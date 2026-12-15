@@ -9,32 +9,32 @@ import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Brand } from "../brand";
 import { Landscape } from "../landscape";
-import type { PlaybackMilestone } from "../playback/Playback";
+import type {
+  GuidedPlaybackTask,
+  PlaybackMilestone,
+} from "../playback/Playback";
 import { createSessionGame } from "../session";
 import { StudioNavigationContext } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
 import { Workspace } from "../workspace";
 import type { GuidedRun, GuidedWorkspace } from "../workspace";
 import { Guide } from "./Guide";
-import {
-  checksCard,
-  conceptSections,
-  fixedCards,
-  fixedExample,
-} from "./fixed-cards";
+import { sections } from "./catalog";
+import type { CardId, TourLaunch } from "./catalog";
 import type { FixedCardId } from "./fixed-cards";
 import {
-  KeepingScene,
-  keepingCards,
-  useKeepingReplayControls,
-} from "./keeping/KeepingScene";
+  FixedAction,
+  FixedDeficits,
+  FixedPlaybackExercise,
+  FixedRunChoice,
+} from "./fixed-practice";
+import { PlannedMixExercise } from "./PlannedMixExercise";
+import { KeepingScene, useKeepingReplayControls } from "./keeping/KeepingScene";
 import type { KeepingCardId } from "./keeping/KeepingScene";
 import { ReelsScene } from "./reels/ReelsScene";
-import { reelCards } from "./reels/cards";
 import type { ReelCardId } from "./reels/cards";
-import type { TourScene } from "./scene";
+import type { SceneCard, TourScene } from "./scene";
 import { SymbolsScene } from "./symbols/SymbolsScene";
-import { symbolCards } from "./symbols/cards";
 import type { SymbolCardId } from "./symbols/cards";
 import "./motion.css";
 
@@ -47,6 +47,8 @@ const tabOrder = [
   "Checks",
 ] as const;
 type Scene = (typeof tabOrder)[number] | "Targets";
+const playbackActions = ["pause", "jump", "advance"] as const;
+const cards = sections.flatMap<SceneCard<CardId>>((section) => section.cards);
 
 function settledElement(
   root: HTMLElement | null,
@@ -152,40 +154,38 @@ const concepts = {
 } as const;
 
 type Concept = keyof typeof concepts;
-type CardId = FixedCardId | SymbolCardId | ReelCardId | KeepingCardId;
 type SampleScene = "fixed" | "symbols" | "reels" | "keeping";
 
-const sections = [
-  ...conceptSections,
-  {
-    label: "Midnight Valley",
-    cards: [
-      ...fixedExample,
-      ...symbolCards,
-      ...reelCards,
-      checksCard,
-      ...keepingCards,
-    ],
-  },
-];
-
 function isSymbolCard(id: CardId): id is SymbolCardId {
-  return symbolCards.some((card) => card.id === id);
+  return belongsTo("symbols", id);
 }
 
 function isReelCard(id: CardId): id is ReelCardId {
-  return reelCards.some((card) => card.id === id);
+  return belongsTo("reel-strips", id);
 }
 
 function isKeepingCard(id: CardId): id is KeepingCardId {
-  return keepingCards.some((card) => card.id === id);
+  return id !== "checks" && belongsTo("check-keep-share", id);
+}
+
+function belongsTo(section: Exclude<TourLaunch, "full">, id: CardId) {
+  return sections.some(
+    (entry) =>
+      entry.id === section && entry.cards.some((card) => card.id === id),
+  );
 }
 
 function isConcept(id: FixedCardId): id is Concept {
   return Object.hasOwn(concepts, id);
 }
 
-export function Sample({ onReturn }: { onReturn: () => void }) {
+export function Sample({
+  launch,
+  onReturn,
+}: {
+  launch: TourLaunch;
+  onReturn: () => void;
+}) {
   const [game] = useState(() => createSessionGame("sample", "Midnight Valley"));
   const [concept, setConcept] = useState<Concept | null>("welcome");
   const [finished, setFinished] = useState(false);
@@ -200,15 +200,15 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
   const [playbackControls, setPlaybackControls] =
     useState<HTMLDivElement | null>(null);
-  const [searchPhase, setSearchPhase] = useState<"hold" | "play" | "best">(
-    "hold",
-  );
+  const [playbackTask, setPlaybackTask] = useState<GuidedPlaybackTask>();
+  const [comparison, setComparison] = useState<{
+    signal: AbortSignal;
+    revision: number;
+  }>();
+  const pausedDraw = useRef(0);
   const [bucketSeed, setBucketSeed] = useState<number>();
   const [practicingSwap, setPracticingSwap] = useState(false);
   const [swapControls, setSwapControls] = useState<HTMLDivElement | null>(null);
-  const [runChoice, setRunChoice] = useState<"short" | "optimized">(
-    "optimized",
-  );
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const [runNavHost, setRunNavHost] = useState<HTMLDivElement | null>(null);
@@ -217,8 +217,6 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   const returnButton = useRef<HTMLButtonElement>(null);
   const view = useRef<Scene>("Targets");
   const transition = useRef<ViewTransition | null>(null);
-  const preparing = useRef<AbortSignal>(null);
-  const pendingRun = useRef<Promise<void> | null>(null);
   const target = useCallback(
     (selector: string) =>
       root.current?.querySelector<HTMLElement>(selector) ?? null,
@@ -294,8 +292,15 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     });
   }
 
-  function pausePlayback() {
-    target(".playback-toggle[data-tour-playing='true']")?.click();
+  function workspace() {
+    const handle = navigation.current;
+    if (!handle) throw new Error("The sample workspace is unavailable.");
+    return handle;
+  }
+
+  function showRun(run: "short" | "optimized", milestone: PlaybackMilestone) {
+    workspace().show(run, "Playback");
+    setMilestone(milestone);
   }
 
   async function prepare(
@@ -303,16 +308,11 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     index: number,
     signal: AbortSignal,
     retrying: boolean,
+    outcome?: string,
   ) {
     signal.throwIfAborted();
-    preparing.current = signal;
-    const selector = fixedCards.find((card) => card.id === id)?.targets[index];
+    const selector = cards.find((card) => card.id === id)?.targets[index];
     if (!selector) throw new Error("The sample workspace is unavailable.");
-    function workspace() {
-      const handle = navigation.current;
-      if (!handle) throw new Error("The sample workspace is unavailable.");
-      return handle;
-    }
 
     const wait = (query: string, stopOnError = false) =>
       settledElement(root.current, query, signal, stopOnError);
@@ -336,42 +336,41 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
       );
       await retry("retry-plan");
     };
-    const generate = async (run: GuidedRun) => {
-      if (workspace().hasRun(run)) return;
-      const button = run === "optimized" ? "generate-variant" : "generate";
-      if (run === "optimized") {
-        await pan("Optimize", () => workspace().resumeSearch(), signal);
-        await retry("retry-search");
-        await wait(".optimize-scrubber input[value='32']", !retrying);
-      } else await plan(run);
-      await wait(action(button), !retrying);
-      await click(action(button));
-      await wait(`[data-tour-run='${run}'] .playback`, true);
-      await pendingRun.current;
-      signal.throwIfAborted();
-    };
-
     setConcept(isConcept(id) ? id : null);
-    pausePlayback();
-    setMilestone(undefined);
 
     switch (id) {
       case "goal":
         await plan("short");
         break;
-      case "plan": {
+      case "plan":
+      case "generate": {
         await plan("short");
         await wait(action("generate"), true);
-        const original = plannedPayoutDraft.current?.();
-        if (!original) throw new Error("The sample plan is unavailable.");
-        signal.throwIfAborted();
-        setExercise(original);
+        if (id === "plan" && outcome === undefined) {
+          const original = plannedPayoutDraft.current?.();
+          if (!original) throw new Error("The sample plan is unavailable.");
+          signal.throwIfAborted();
+          setExercise(original);
+        }
         break;
       }
       case "first-fill":
-        await generate("short");
-        await select("short", "Playback");
-        setMilestone([0, 90_095, 90_096][index]);
+        await pan(
+          "Playback",
+          () => {
+            if (index === 0)
+              workspace().startShortPlayback(
+                outcome === undefined ? 0 : pausedDraw.current,
+              );
+            else workspace().show("short", "Playback");
+          },
+          signal,
+        );
+        if (index === 1 && outcome !== undefined) setMilestone(90_095);
+        else if (index === 1 && retrying) setMilestone(pausedDraw.current);
+        if (index === 2 && outcome === undefined) setMilestone(90_095);
+        if (index === 3 || (index === 2 && outcome !== undefined))
+          setMilestone(90_096);
         break;
       case "shortfall":
         if (index === 0) await select("short", "Overview");
@@ -383,31 +382,43 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
           );
         break;
       case "search":
-        setSearchPhase(index === 0 ? "hold" : "best");
-        await pan("Optimize", () => workspace().resumeSearch(), signal);
-        await retry("retry-search");
-        if (index === 1)
+        if (index === 0) await select("short", "Overview");
+        else {
+          await pan("Optimize", () => workspace().showSearch(), signal);
           await wait(".optimize-scrubber input[value='32']", true);
-        await wait(selector, true);
+        }
         break;
       case "compare":
         if (index === 0) {
-          setSearchPhase("best");
-          await generate("optimized");
-          await select("optimized", "Playback");
-          setMilestone("fill");
+          await pan("Optimize", () => workspace().showSearch(), signal);
+          await wait(".optimize-scrubber input[value='32']", true);
         } else if (index === 1) {
-          await select("optimized", "Compare");
-          await retry("retry-compare");
+          await pan(
+            "Compare",
+            () => {
+              setComparison((previous) => ({
+                signal,
+                revision: (previous?.revision ?? 0) + 1,
+              }));
+              workspace().show("optimized", "Compare");
+            },
+            signal,
+          );
           await wait(".compare-summary", true);
         } else {
-          setRunChoice("optimized");
-          await select("optimized", "Playback");
-          setMilestone("fill");
+          const run =
+            index === 3 || (index === 2 && outcome !== undefined)
+              ? "short"
+              : "optimized";
+          await pan(
+            "Playback",
+            () => showRun(run, run === "short" ? 110_000 : "fill"),
+            signal,
+          );
         }
         break;
       case "bucket":
-        await generate("reference");
+        await workspace().generate("reference", signal);
         if (index === 3) {
           setBucketSeed(undefined);
           await pan(
@@ -438,6 +449,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         );
         break;
       case "checks":
+        await workspace().prepareChecks(signal);
         await select(index === 0 ? "short" : "optimized", "Checks");
         break;
     }
@@ -446,34 +458,59 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     await wait(selector);
   }
 
-  function ready(id: CardId, index: number) {
-    if (id === "search" && index === 0) setSearchPhase("play");
-    if (
-      id === "first-fill" &&
-      index === 0 &&
-      !matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      target(".playback-toggle[data-tour-playing='false']")?.click();
+  async function skipExercise(id: CardId, index: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (isSymbolCard(id) && symbols.current?.skip)
+      return symbols.current.skip(id, index, signal);
+    if (isReelCard(id) && reels.current?.skip)
+      return reels.current.skip(id, index, signal);
+    if (isKeepingCard(id) && keeping.current?.skip)
+      return keeping.current.skip(id, index, signal);
+
+    switch (id) {
+      case "plan":
+        return "100×+ draw odds: 0.030% to 0.031%. Estimate: 196,667 to 190,323 draws. Retained RTP stays at 96%.";
+      case "generate":
+        return generateShort(signal);
+      case "first-fill":
+        if (index === 0) {
+          pausedDraw.current = 0;
+          workspace().startShortPlayback(0);
+          return "Paused at draw 0.";
+        }
+        if (index === 1) return "Paused at draw 90,095 with 70,000 zeros kept.";
+        return "Draw 90,096 was a discarded zero. There are 70,000 zeros and 90,095 total results kept.";
+      case "shortfall":
+        return "The 3× bucket kept 4,154 out of 4,200, leaving 46 spots.";
+      case "search":
+        return startSearch(signal);
+      case "compare":
+        if (index === 0) return generateVariant(signal);
+        return "Short run ended at draw 110,000 with 5,442 spots unfilled.";
+      default:
+        throw new Error("This exercise example is unavailable.");
     }
   }
 
-  const fixed: TourScene<FixedCardId> = {
-    root: () => root.current,
-    prepare,
-    exit() {
-      transition.current?.skipTransition();
-      pausePlayback();
-      setExercise(null);
-      setBucketSeed(undefined);
-      setPracticingSwap(false);
-      setMilestone(undefined);
-    },
-  };
+  async function generateShort(signal: AbortSignal) {
+    await workspace().generate("short", signal);
+    return "Generated the original run with a 110,000-draw budget. Playback is paused.";
+  }
+
+  async function startSearch(signal: AbortSignal) {
+    await workspace().search(signal);
+    return "Generation 32 estimates the pool will fill in 100,348 draws.";
+  }
+
+  async function generateVariant(signal: AbortSignal) {
+    await workspace().generate("optimized", signal);
+    return "Better odds filled the same pool at draw 101,960.";
+  }
 
   function activeScene() {
     switch (currentScene.current) {
       case "fixed":
-        return fixed;
+        return { root: () => root.current, prepare, exit: exitFixed };
       case "symbols":
         return symbols.current;
       case "reels":
@@ -485,7 +522,8 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
 
   const scene: TourScene<CardId> = {
     root: () => activeScene()?.root() ?? null,
-    async prepare(id, index, signal, retrying) {
+    skip: skipExercise,
+    async prepare(id, index, signal, retrying, outcome) {
       signal.throwIfAborted();
       function show(next: SampleScene) {
         currentScene.current = next;
@@ -495,7 +533,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         const symbolScene = symbols.current;
         if (!symbolScene) throw new Error("The Symbols sample is unavailable.");
         show("symbols");
-        await symbolScene.prepare(id, index, signal, retrying);
+        await symbolScene.prepare(id, index, signal, retrying, outcome);
         signal.throwIfAborted();
         // Keep the grid above the highlighted award after viewing the forecast.
         if (id === "symbols-forecast" && index === 1)
@@ -507,20 +545,28 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         const reelScene = reels.current;
         if (!reelScene) throw new Error("The reel sample is unavailable.");
         show("reels");
-        await reelScene.prepare(id, index, signal, retrying);
+        await reelScene.prepare(id, index, signal, retrying, outcome);
       } else if (isKeepingCard(id)) {
         const keepingScene = keeping.current;
         if (!keepingScene)
           throw new Error("The keeping sample is unavailable.");
         show("keeping");
-        await keepingScene.prepare(id, index, signal, retrying);
+        await keepingScene.prepare(id, index, signal, retrying, outcome);
       } else {
         show("fixed");
-        await fixed.prepare(id, index, signal, retrying);
+        await prepare(id, index, signal, retrying, outcome);
       }
     },
     exit: () => activeScene()?.exit(),
   };
+
+  function exitFixed() {
+    transition.current?.skipTransition();
+    setMilestone(undefined);
+    setExercise(null);
+    setBucketSeed(undefined);
+    setPracticingSwap(false);
+  }
 
   function finish() {
     navigation.current?.show("optimized", "Checks");
@@ -606,15 +652,11 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
                       plannedPayoutDraft,
                       milestone,
                       playbackControls,
-                      searchPhase,
+                      playbackTask,
+                      comparison,
                       bucketSeed,
                       practicingSwap,
                       swapControls,
-                      commitRun(destination, commit) {
-                        const signal = preparing.current;
-                        if (signal && !signal.aborted)
-                          pendingRun.current = pan(destination, commit, signal);
-                      },
                     }
               }
             />
@@ -647,42 +689,87 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         )}
         {!finished && (
           <Guide<CardId>
+            launch={launch}
             sections={sections}
             scene={scene}
-            exercise={exercise}
-            extra={(id, index) => {
+            extra={(id, index, attempt, controls) => {
               const replay = extra(id, index);
               if (replay) return replay;
               if (id === "reels-reorder") return <div ref={setReelControls} />;
-              if (id === "first-fill" && index === 0)
-                return <div className="tour-extra" ref={setPlaybackControls} />;
               if (id === "swap")
                 return <div className="tour-extra" ref={setSwapControls} />;
-              if (id === "compare" && index === 2) {
+              if (
+                id === "compare" &&
+                (index === 3 || (index === 2 && attempt.outcome === undefined))
+              ) {
+                const exercise = index === 2 ? attempt : undefined;
                 return (
-                  <label className="tour-extra tour-run-choice">
-                    <span>Run</span>
-                    <select
-                      value={runChoice}
-                      onChange={(event) => {
-                        const run = event.currentTarget.value;
-                        if (run !== "short" && run !== "optimized") return;
-                        setRunChoice(run);
-                        navigation.current?.show(run, "Playback");
-                        setMilestone(run === "short" ? 110_000 : "fill");
-                      }}
-                    >
-                      <option value="optimized">
-                        Better odds · 110,000 draws
-                      </option>
-                      <option value="short">Short run · 110,000 draws</option>
-                    </select>
-                  </label>
+                  <FixedRunChoice
+                    key={index}
+                    attempt={exercise}
+                    initial={exercise ? "optimized" : "short"}
+                    show={(run) =>
+                      showRun(run, run === "short" ? 110_000 : "fill")
+                    }
+                  />
                 );
               }
+              if (attempt.outcome !== undefined) return null;
+              if (id === "plan" && exercise)
+                return (
+                  <PlannedMixExercise
+                    original={exercise}
+                    controls={controls}
+                    onComplete={(message) => attempt.complete(message)}
+                  />
+                );
+              if (id === "generate")
+                return (
+                  <FixedAction
+                    attempt={attempt}
+                    label="Generate"
+                    pendingLabel="Generating…"
+                    run={generateShort}
+                  />
+                );
+              const playbackAction =
+                id === "first-fill" && playbackActions[index];
+              if (playbackAction)
+                return (
+                  <FixedPlaybackExercise
+                    action={playbackAction}
+                    attempt={attempt}
+                    recordDraw={(draw) => {
+                      if (index === 0) pausedDraw.current = draw;
+                    }}
+                    setControls={setPlaybackControls}
+                    setTask={setPlaybackTask}
+                  />
+                );
+              if (id === "shortfall" && index === 0)
+                return (
+                  <FixedDeficits workspace={workspace()} attempt={attempt} />
+                );
+              if (id === "search" && index === 0)
+                return (
+                  <FixedAction
+                    attempt={attempt}
+                    label="Start experiment"
+                    pendingLabel="Searching…"
+                    run={startSearch}
+                  />
+                );
+              if (id === "compare" && index === 0)
+                return (
+                  <FixedAction
+                    attempt={attempt}
+                    label="Generate variant"
+                    pendingLabel="Generating variant…"
+                    run={generateVariant}
+                  />
+                );
               return null;
             }}
-            ready={ready}
             onSkip={onReturn}
             onFinish={finish}
           />

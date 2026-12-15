@@ -1,9 +1,22 @@
 import { LAST_SEARCH_GENERATION } from "../targets/service";
 import type {
   ByBucket,
+  Run,
+  RunSpec,
   SearchGeneration,
   SearchSpec,
 } from "../targets/service";
+
+export function searchRunSpec(spec: RunSpec, run: Run): SearchSpec {
+  return { ...spec, quotas: { mode: "fixed", counts: run.plan.quotas } };
+}
+
+export function variantRunSpec(
+  spec: SearchSpec,
+  selected: SearchGeneration,
+): RunSpec {
+  return { ...spec, thresholds: variantThresholds(spec, selected) };
+}
 
 export const ORIGINAL_THRESHOLDS: ByBucket<number> = [
   0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1,

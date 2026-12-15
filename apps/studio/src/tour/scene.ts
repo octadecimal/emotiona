@@ -4,13 +4,22 @@ export interface SceneCard<Id extends string = string> {
   readonly title: string;
   readonly text: string;
   readonly next: string;
+  readonly exercise?: boolean;
   readonly targets: readonly string[];
   readonly details?: readonly {
     readonly view: string;
     readonly title: string;
     readonly text: string;
     readonly next: string;
+    readonly exercise?: boolean;
   }[];
+}
+
+export interface TourAttempt {
+  readonly signal: AbortSignal;
+  readonly outcome: string | undefined;
+  complete(message: string): void;
+  fail(error: unknown): void;
 }
 
 export interface TourScene<Id extends string = string> {
@@ -20,7 +29,13 @@ export interface TourScene<Id extends string = string> {
     targetIndex: number,
     signal: AbortSignal,
     retrying: boolean,
+    outcome?: string,
   ) => Promise<void>;
+  readonly skip?: (
+    id: Id,
+    targetIndex: number,
+    signal: AbortSignal,
+  ) => Promise<string>;
   readonly exit: () => void;
 }
 

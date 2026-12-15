@@ -5,7 +5,10 @@ const playback = "[data-tour='playback-milestone']";
 const seed = "[data-tour='replayed-seed'] .playback-seed-current";
 const selectedBucket = ".bucket-stats h3";
 
-type CardDetail = Pick<SceneCard, "view" | "title" | "text" | "next">;
+type CardDetail = Pick<
+  SceneCard,
+  "view" | "title" | "text" | "next" | "exercise"
+>;
 
 function cardWithDetails<Id extends string>(
   id: Id,
@@ -82,38 +85,62 @@ export const fixedExample = [
     id: "goal",
     view: "Targets",
     title: "Set the goal",
-    text: "Let’s keep 100,000 results in 110,000 draws. Hit rate is how often a spin pays. Return to player (RTP) is the average share paid back. Volatility describes how much payouts vary.",
+    text: "In Midnight Valley, let’s keep 100,000 results in 110,000 draws. Hit rate is how often a spin pays. Return to player (RTP) is the average share paid back. Volatility describes how much payouts vary.",
     next: "See the payout plan",
     targets: [".targets-input-panel h2"],
   },
   {
     id: "plan",
     view: "Targets",
-    title: "Turn the goal into counts",
-    text: "See how many results to keep at each payout. Try the 100×+ odds if you like. The slider resets when you leave.",
+    title: "Change the 100×+ odds",
+    text: "Adjust the 100×+ odds. Watch the estimate and candidate RTP change while the quotas stay fixed.",
     next: "Start the first run",
     targets: ["[data-tour='planned-mix'] h2"],
+    exercise: true,
+  },
+  {
+    id: "generate",
+    view: "Targets",
+    title: "Generate the short run",
+    text: "The practice odds reset. Generate with the original settings and a 110,000-draw budget.",
+    next: "Control playback",
+    targets: ["[data-tour-action='generate']"],
+    exercise: true,
   },
   cardWithDetails(
     "first-fill",
-    [".playback-timeline", "[data-tour-playback-bucket='0']", seed],
+    [
+      ".playback-timeline",
+      "[data-tour-playback-bucket='0']",
+      "[data-tour-playback-bucket='0']",
+      seed,
+    ],
     [
       {
         view: "Playback",
-        title: "Watch the first run",
-        text: "Playback shows the 110,000 draws in order. Try pausing and moving the draw slider, or jump straight to when the 0× bucket fills.",
-        next: "Pause at a full bucket",
+        title: "Control playback",
+        text: "Start playback, then pause it. If the run ends first, use Replay.",
+        next: "Find the full bucket",
+        exercise: true,
       },
       {
         view: "Playback",
-        title: "The 0× bucket is full",
-        text: "At draw 90,095 we’ve kept all 70,000 zero payouts the plan calls for. Let’s step forward one draw.",
-        next: "Show the next draw",
+        title: "Find the full bucket",
+        text: "Use Jump to 0× fill to find the draw that supplies the last zero the plan calls for.",
+        next: "Advance one draw",
+        exercise: true,
+      },
+      {
+        view: "Playback",
+        title: "Advance one draw",
+        text: "Use +1 draw or press Right Arrow on the Candidate draw slider. Watch the kept counts as the next draw arrives.",
+        next: "Read the result",
+        exercise: true,
       },
       {
         view: "Playback",
         title: "The extra draw is discarded",
-        text: "Draw 90,096 also pays 0×. It counts in all draws and the 0× kept count stays at 70,000.",
+        text: "Draw 90,096 also pays 0×. It counts in all draws. The 0× kept count stays at 70,000 and the total kept stays at 90,095.",
         next: "See what’s missing",
       },
     ],
@@ -127,6 +154,7 @@ export const fixedExample = [
         title: "Find what’s missing",
         text: "We drew 110,000 candidates and kept 94,558. The remaining 5,442 spots need specific payouts. Follow the 2–5× bucket to see one deficit.",
         next: "Open the 3× bucket",
+        exercise: true,
       },
       {
         view: "Buckets",
@@ -138,42 +166,51 @@ export const fixedExample = [
   ),
   cardWithDetails(
     "search",
-    [".optimize-chart", ".optimize-metrics > :first-child"],
+    [".overview-shortfall > :first-child", ".optimize-metrics > :first-child"],
     [
       {
-        view: "Optimize",
+        view: "Overview",
         title: "Search for better odds",
-        text: "Watch the search test sets of odds over 32 generations. Each generation mixes and changes the more promising sets. The plan still asks for the same mix.",
+        text: "Start experiment to test odds over 32 generations. Each generation mixes and changes the more promising sets while the planned counts stay fixed.",
         next: "Read the estimate",
+        exercise: true,
       },
       {
         view: "Optimize",
         title: "Read the estimate",
-        text: "The best odds from the search are estimated to fill the pool in 100,348 draws. Let’s run them to see what happens.",
+        text: "This is a prediction for the same planned counts. Run the selected odds to see whether they fill the pool within the budget.",
         next: "Test the new odds",
       },
     ],
   ),
   cardWithDetails(
     "compare",
-    [playback, ".compare-summary > :first-child", playback],
+    [".optimize-footer", ".compare-summary > :first-child", playback, playback],
     [
       {
-        view: "Playback",
-        title: "The new odds fill the pool",
-        text: "Playback shows an observed fill at draw 101,960 in the same 110,000-draw budget. We can now keep the full planned mix.",
+        view: "Optimize",
+        title: "Generate a variant",
+        text: "Generate a separate run at the same 110,000-draw budget to test the generation 32 estimate.",
         next: "Compare both runs",
+        exercise: true,
       },
       {
         view: "Compare",
         title: "Compare both runs",
-        text: "The short run is our baseline. Its 5,442 empty spots became a full pool with the same planned counts. All-draw RTP includes discards and rose from 74.01% to 108.72%.",
+        text: "Both runs have the same planned counts. The baseline missed 5,442 spots. All-draw RTP includes discards and rose from 74.01% to 108.72%. Kept-result RTP in the filled pool matches the 96% target.",
         next: "Revisit with Run",
       },
       {
         view: "Playback",
-        title: "Revisit either result",
-        text: "Use Run to switch between the short run and the run with better odds. Each keeps its own results.",
+        title: "Revisit the short run",
+        text: "Choose Short run in Run to revisit its 110,000-draw endpoint. Both runs keep their own results.",
+        next: "Read the short run",
+        exercise: true,
+      },
+      {
+        view: "Playback",
+        title: "Read the short run",
+        text: "The short run used all 110,000 draws and left 5,442 spots unfilled. Use Run to see Better odds again.",
         next: "Find a rare spin",
       },
     ],

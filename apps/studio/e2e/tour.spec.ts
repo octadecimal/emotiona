@@ -2,6 +2,17 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import reference from "../../../docs/solar-ridge/reference/runs.json" with { type: "json" };
+import {
+  backTo,
+  card,
+  launchWorkspaceTour,
+  next,
+  primary,
+  reach,
+  show,
+  skipExercise,
+  stepButton,
+} from "./tour-steps";
 
 test("returns to the exact scrolled and paused personal workspace", async ({
   page,
@@ -34,6 +45,9 @@ test("returns to the exact scrolled and paused personal workspace", async ({
   });
   expect(scroll).toBeGreaterThan(0);
   await page.keyboard.press("Enter");
+  await page
+    .getByRole("menuitem", { name: "Take the full tour" })
+    .press("Enter");
   await expect(
     page.getByRole("heading", { name: "Design how a slot pays", exact: true }),
   ).toBeVisible();
@@ -49,10 +63,6 @@ test("returns to the exact scrolled and paused personal workspace", async ({
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scroll);
 });
-
-function card(page: Page) {
-  return page.locator(".tour-card[data-tour-stop]");
-}
 
 test("introduces what Studio makes before the example and odds exercise", async ({
   page,
@@ -177,7 +187,7 @@ test("closes the slider on the first Escape and survives an aborted plan complet
   const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
   await budget.fill("345678");
   const launch = page.getByRole("button", { name: "Guided tour", exact: true });
-  await launch.press("Enter");
+  await launchWorkspaceTour(page);
   await reachExercise(page);
   const plannedMixHeading = page.locator(
     ".sample-workspace [data-tour='planned-mix'] h2",
@@ -192,7 +202,7 @@ test("closes the slider on the first Escape and survives an aborted plan complet
     exercise.getByRole("button", { name: "Undo slider changes" }),
     card(page).getByRole("button", { name: "Skip tour" }),
     card(page).getByRole("button", { name: "Back", exact: true }),
-    card(page).getByRole("button", { name: "Start the first run" }),
+    stepButton(page, "Skip this exercise"),
   ])
     await expect(control).toBeInViewport({ ratio: 1 });
   await clearance(page, plannedMixHeading);
@@ -239,7 +249,7 @@ test("closes the slider on the first Escape and survives an aborted plan complet
   await expect(launch).toBeFocused();
   await expect(budget).toHaveValue("345678");
 
-  await launch.press("Enter");
+  await launchWorkspaceTour(page);
   await reachExercise(page);
   await expect(tune).toContainText("0.030%");
   await tune.press("Enter");
@@ -255,7 +265,7 @@ test("closes the slider on the first Escape and survives an aborted plan complet
   );
   await expect(root).toHaveAttribute("data-exercise-completion", "200");
   await expect(budget).toHaveValue("345678");
-  await launch.press("Enter");
+  await launchWorkspaceTour(page);
   await reachExercise(page);
   await expect(tune).toContainText("0.030%");
   await expect(readout).toContainText("196,667");
@@ -338,49 +348,6 @@ async function recordPans(page: Page) {
   });
 }
 
-async function show(page: Page, id: string, targetIndex = 0) {
-  const dialog = card(page);
-  await expect(dialog).toHaveAttribute("data-tour-stop", id);
-  await expect(dialog).toHaveAttribute("data-tour-target", String(targetIndex));
-  await expect(dialog).toBeVisible();
-}
-
-function primary(page: Page) {
-  return card(page).locator(".tour-card-actions .button-primary");
-}
-
-async function next(page: Page, id: string, targetIndex = 0) {
-  await primary(page).press("Enter");
-  await show(page, id, targetIndex);
-}
-
-async function backTo(page: Page, id: string, targetIndex = 0) {
-  await card(page)
-    .getByRole("button", { name: "Back", exact: true })
-    .press("Enter");
-  await show(page, id, targetIndex);
-}
-
-async function reach(page: Page, id: string, targetIndex = 0) {
-  const seen = new Set<string>();
-  const dialog = card(page).and(page.locator(":visible"));
-  for (;;) {
-    await expect(dialog).toBeVisible();
-    const stop = await dialog.getAttribute("data-tour-stop");
-    const index = await dialog.getAttribute("data-tour-target");
-    const key = `${stop}:${index}`;
-    if (stop === id && index === String(targetIndex)) return;
-    if (seen.has(key))
-      throw new Error(`The tour stalled at ${key} on the way to ${id}`);
-    seen.add(key);
-    const label = await primary(page).innerText();
-    await primary(page).press("Enter");
-    await expect(
-      dialog.getByRole("button", { name: label, exact: true }),
-    ).toHaveCount(0);
-  }
-}
-
 async function reachExercise(page: Page) {
   await reach(page, "plan");
 }
@@ -429,27 +396,30 @@ test("retries first generation, search, optimized generation, and comparison", a
   const launch = page.getByRole("button", { name: "Take the guided tour" });
   await launch.press("Enter");
   await reachExercise(page);
+  await skipExercise(page, "generate");
   const dialog = page.getByRole("alertdialog", { name: "Guided tour paused" });
   const retry = dialog.getByRole("button", { name: "Retry step" });
   const skip = dialog.getByRole("button", { name: "Skip tour" });
   const errors = [
-    ["runs", "first-fill", 0],
-    ["search", "search", 0],
-    ["runs", "compare", 0],
-    ["compare", "compare", 1],
+    ["runs", "Generate", "generate"],
+    ["search", "Start experiment", "search"],
+    ["runs", "Generate variant", "compare"],
   ] as const;
+  const serviceError = {
+    status: 503,
+    json: {
+      error: {
+        code: "service_busy",
+        message: "The service is busy.",
+        path: null,
+      },
+    },
+  };
 
-  for (const [endpoint, id, index] of errors) {
+  for (const [endpoint, action, id] of errors) {
     const route = `**/api/v1/${endpoint}`;
-    await page.route(route, (request) =>
-      request.fulfill({
-        status: 503,
-        json: {
-          error: { code: "service_busy", message: "The service is busy." },
-        },
-      }),
-    );
-    await primary(page).press("Enter");
+    await page.route(route, (request) => request.fulfill(serviceError));
+    await stepButton(page, action).press("Enter");
     await expect(retry).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(skip).toBeFocused();
@@ -457,11 +427,29 @@ test("retries first generation, search, optimized generation, and comparison", a
     await expect(retry).toBeFocused();
     await page.unroute(route);
     await retry.press("Enter");
-    await show(page, id, index);
-    if (id === "first-fill") await reach(page, "shortfall", 1);
-    if (id === "search") await next(page, "search", 1);
+    await show(page, id);
+    await expect(stepButton(page, action)).toBeFocused();
+    if (id === "generate") {
+      await stepButton(page, action).press("Enter");
+      await show(page, "first-fill");
+      await reach(page, "search");
+    }
+    if (id === "search") {
+      await stepButton(page, action).press("Enter");
+      await show(page, "search", 1);
+      await next(page, "compare");
+    }
   }
-  await expect(page.locator(".compare-summary")).toContainText("101,960");
+  const compareRoute = "**/api/v1/compare";
+  await page.route(compareRoute, (route) => route.fulfill(serviceError));
+  await stepButton(page, "Generate variant").press("Enter");
+  await expect(retry).toBeFocused();
+  await page.unroute(compareRoute);
+  await retry.press("Enter");
+  await show(page, "compare", 1);
+  await expect(page.getByRole("group", { name: "Key results" })).toContainText(
+    "101,960",
+  );
   await page.keyboard.press("Escape");
   await expect(launch).toBeFocused();
 });
@@ -474,26 +462,37 @@ test("aborts pending generation when leaving and can launch fresh", async ({
   const launch = page.getByRole("button", { name: "Take the guided tour" });
   await launch.press("Enter");
   await reachExercise(page);
+  await skipExercise(page, "generate");
   const tightRun = "**/api/v1/runs";
-  await page.route(tightRun, () => undefined);
+  let generationRequests = 0;
+  await page.route(tightRun, () => {
+    generationRequests++;
+  });
   const pending = page.waitForRequest(tightRun);
   const aborted = page.waitForEvent("requestfailed", (request) =>
     request.url().endsWith("/api/v1/runs"),
   );
   try {
-    await primary(page).press("Enter");
+    await stepButton(page, "Generate").evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
     expect((await pending).postDataJSON() as unknown).toMatchObject({
       budget: 110_000,
     });
+    await expect(stepButton(page, "Generating…")).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(launch).toBeFocused();
     expect((await aborted).failure()?.errorText).toBe("net::ERR_ABORTED");
+    expect(generationRequests).toBe(1);
   } finally {
     await page.unroute(tightRun);
   }
   await launch.press("Enter");
   await reachExercise(page);
-  await next(page, "first-fill");
+  await skipExercise(page, "generate");
+  await stepButton(page, "Generate").press("Enter");
+  await show(page, "first-fill");
   await expect(
     card(page).getByRole("slider", { name: "Candidate draw" }),
   ).toHaveAttribute("max", "110000");
@@ -507,7 +506,11 @@ test("retries the original plan and can skip a failed search", async ({
   const error = {
     status: 503,
     json: {
-      error: { code: "service_busy", message: "The service is busy." },
+      error: {
+        code: "service_busy",
+        message: "The service is busy.",
+        path: null,
+      },
     },
   };
   const planRoute = "**/api/v1/plan";
@@ -520,16 +523,34 @@ test("retries the original plan and can skip a failed search", async ({
   const dialog = page.getByRole("alertdialog", { name: "Guided tour paused" });
   const retry = dialog.getByRole("button", { name: "Retry step" });
   await expect(retry).toBeFocused();
+  const skipFailedExercise = dialog.getByRole("button", {
+    name: "Skip this exercise",
+  });
+  await expect(skipFailedExercise).toHaveCount(0);
   await page.unroute(planRoute);
   await retry.press("Enter");
   await show(page, "plan");
-  await reach(page, "shortfall", 1);
+  await reach(page, "search");
   await page.route(searchRoute, (route) => route.fulfill(error));
-  await primary(page).press("Enter");
+  await stepButton(page, "Start experiment").press("Enter");
   await expect(retry).toBeFocused();
-  await dialog.getByRole("button", { name: "Skip tour" }).press("Enter");
-  await expect(launch).toBeFocused();
+  await expect(dialog).toHaveAccessibleDescription("The service is busy.");
+  await expect(skipFailedExercise).toBeVisible();
   await page.unroute(searchRoute);
+  await skipFailedExercise.press("Enter");
+  await show(page, "search", 1);
+  await expect(
+    page.locator(".sample-workspace .optimize-scrubber input"),
+  ).toHaveValue("32");
+  const example =
+    "Example. Generation 32 estimates the pool will fill in 100,348 draws.";
+  await expect(card(page)).toContainText(example);
+  await backTo(page, "search");
+  await expect(card(page)).toContainText(example);
+  await expect(stepButton(page, "Next")).toBeFocused();
+  await expect(stepButton(page, "Try again")).toBeVisible();
+  await stepButton(page, "Skip tour").press("Enter");
+  await expect(launch).toBeFocused();
   await launch.press("Enter");
   await show(page, "welcome");
 });
@@ -599,14 +620,25 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(
     sample.getByRole("spinbutton", { name: "Starting seed" }),
   ).toHaveValue("48291");
-  await walk("plan");
+  await activate(primary(page));
+  await show(page, "plan");
   await expect(sample.getByText("196,667", { exact: true })).toBeVisible();
   await expect(
     sample.getByRole("row", { name: /100×\+ 150× 59/ }),
   ).toBeVisible();
-  await walk("first-fill");
+  const { tune, odds } = exerciseControls(page);
+  await expect(tune).toBeFocused();
+  await activate(tune);
+  await expect(odds).toBeFocused();
+  await odds.press("ArrowRight");
+  await show(page, "generate");
+  await expect(card(page)).toContainText(/190,323.*73\.07%.*96\.00%/);
+  await expect(stepButton(page, "Generate")).toBeFocused();
+  await activate(stepButton(page, "Generate"));
+  await show(page, "first-fill");
   const slider = sample.getByRole("slider", { name: "Candidate draw" });
   await expect(slider).toHaveAttribute("max", "110000");
+  await expect(slider).toHaveValue("0");
   const playbackControls = card(page).getByRole("group", {
     name: "Playback controls",
   });
@@ -617,24 +649,18 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   });
   await expect(resume).toBeInViewport({ ratio: 1 });
   await expect(scrub).toBeInViewport({ ratio: 1 });
-  if (phone) {
-    await resume.tap();
-    await pause.tap();
-    await scrub.press("Home");
-    await expect(slider).toHaveValue("0");
-    await scrub.tap();
-    await expect
-      .poll(async () => Number(await slider.inputValue()))
-      .toBeGreaterThan(0);
-  } else {
-    await resume.press("Enter");
-    await pause.press("Enter");
-  }
+  await activate(resume);
+  await scrub.focus();
   await expect(resume).toBeVisible();
-  await scrub.press("Home");
-  await scrub.press("ArrowRight");
-  await expect(slider).toHaveValue("1");
-  await walk("first-fill", 1);
+  await show(page, "first-fill");
+  await activate(resume);
+  await activate(pause);
+  await show(page, "first-fill", 1);
+  const jump = stepButton(page, "Jump to 0× fill");
+  await scrub.press("End");
+  await expect(slider).toHaveValue("110000");
+  await activate(jump);
+  await show(page, "first-fill", 2);
   await expect(slider).toHaveValue("90095");
   await expect(
     sample.getByRole("button", { name: "Resume", exact: true }),
@@ -644,16 +670,30 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     .filter({ hasText: "Retained" })
     .getByRole("definition");
   await expect(retained).toHaveText("90,095");
-  await walk("first-fill", 2);
+  const advance = stepButton(page, "+1 draw");
+  await scrub.press("End");
+  await expect(advance).toBeDisabled();
+  await scrub.press("ArrowRight");
+  await show(page, "first-fill", 2);
+  await activate(jump);
+  await expect(slider).toHaveValue("90095");
+  if (phone) await advance.tap();
+  else await scrub.press("ArrowRight");
+  await show(page, "first-fill", 3);
   await expect(slider).toHaveValue("90096");
   await expect(sample.locator(".playback-seed-current")).toContainText(
     "Discarded",
   );
   await expect(retained).toHaveText("90,095");
-  await backTo(page, "first-fill", 1);
+  await backTo(page, "first-fill", 2);
+  await expect(card(page)).toContainText(/90,096.*discarded.*70,000.*90,095/);
+  await expect(stepButton(page, "Try again")).toBeVisible();
+  await activate(stepButton(page, "Try again"));
   await expect(slider).toHaveValue("90095");
-  await walk("first-fill", 2);
-  await walk("shortfall");
+  await activate(advance);
+  await show(page, "first-fill", 3);
+  await activate(primary(page));
+  await show(page, "shortfall");
   const shortage = sample.getByRole("region", {
     name: "5,442 seeds short across 7 buckets",
   });
@@ -664,30 +704,43 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(
     sample.getByText("94,558", { exact: true }).first(),
   ).toBeVisible();
-  await walk("shortfall", 1);
+  const deficits = card(page).getByRole("combobox", {
+    name: "Bucket deficits",
+  });
+  await deficits.selectOption({ index: 1 });
+  await show(page, "shortfall");
+  await expect(card(page)).toContainText("Choose 2–5×.");
+  await deficits.selectOption({ label: "2–5× · 46 missing" });
+  await show(page, "shortfall", 1);
   const bucket = sample.getByRole("group", { name: "Selected bucket" });
   for (const value of ["3×", "4,154", "4,200"])
     await expect(bucket).toContainText(value);
 
-  await walk("search");
+  await activate(primary(page));
+  await show(page, "search");
+  await activate(stepButton(page, "Start experiment"));
+  await show(page, "search", 1);
   await expect(
     sample.getByRole("heading", { name: "Supply fitness" }),
   ).toBeVisible();
-  await clearance(page, sample.locator(".optimize-chart"));
-  await walk("search", 1);
+  await clearance(page, sample.locator(".optimize-metrics > :first-child"));
   await expect(
     sample.getByRole("slider", { name: "Select generation" }),
   ).toHaveValue("32");
   await expect(sample.getByText("100,348", { exact: true })).toBeVisible();
-  await expect(card(page)).toContainText("estimated");
-  await walk("compare");
-  await expect(sample.getByRole("status")).toContainText(
-    "Pool filled at draw 101,960",
+  await expect(
+    card(page).getByText(
+      "Generation 32 estimates the pool will fill in 100,348 draws.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(card(page)).toHaveAccessibleDescription(
+    /prediction for the same planned counts.*run the selected odds/i,
   );
-  await backTo(page, "search", 1);
-  await expect(sample.getByText("100,348", { exact: true })).toBeVisible();
-  await walk("compare");
-  await walk("compare", 1);
+  await activate(primary(page));
+  await show(page, "compare");
+  await activate(stepButton(page, "Generate variant"));
+  await show(page, "compare", 1);
   const comparison = sample.getByRole("group", { name: "Key results" });
   const activeFill = comparison.locator(":scope > :first-child");
   async function expectReferenceComparison() {
@@ -705,17 +758,38 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     );
   }
   await expectReferenceComparison();
+  const optimizedRunId = await sample.getAttribute("data-tour-run-id");
+  const shortRunId = await sample.getAttribute("data-tour-source-run-id");
+  expect(optimizedRunId).toBeTruthy();
+  expect(shortRunId).toBeTruthy();
+  expect(optimizedRunId).not.toBe(shortRunId);
+  await backTo(page, "compare");
+  await expect(card(page)).toContainText("101,960");
+  await backTo(page, "search", 1);
+  await expect(sample.getByText("100,348", { exact: true })).toBeVisible();
+  await backTo(page, "search");
+  await expect(stepButton(page, "Try again")).toBeVisible();
+  await next(page, "search", 1);
+  await next(page, "compare");
+  await next(page, "compare", 1);
+  await expect(sample).toHaveAttribute("data-tour-run-id", optimizedRunId!);
+  await expect(sample).toHaveAttribute("data-tour-source-run-id", shortRunId!);
+  expect(requests).toMatchObject({ runs: 2, search: 1 });
   await clearance(page, activeFill);
-  await walk("compare", 2);
+  await activate(primary(page));
+  await show(page, "compare", 2);
   const runGuide = card(page).getByRole("combobox", {
     name: "Run",
     exact: true,
   });
   await runGuide.selectOption("short");
+  await show(page, "compare", 3);
   await expect(slider).toHaveValue("110000");
   await expect(sample.getByRole("status")).toContainText("5,442");
+  await expect(sample).toHaveAttribute("data-tour-run-id", shortRunId!);
   await runGuide.selectOption("optimized");
   await expect(slider).toHaveValue("101960");
+  await expect(sample).toHaveAttribute("data-tour-run-id", optimizedRunId!);
 
   await walk("bucket");
   await expect(bucket).toContainText("140 (0.028%)");
@@ -884,6 +958,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     .filter({ hasText: "Observed fill" });
   await expect(fill.locator("td")).toHaveText(["10", "6"]);
   await clearance(page, reelView("compare"));
+  const beforeChecks = { ...requests };
   await walk("checks");
   await expect(reels).toBeHidden();
   for (const id of [
@@ -909,6 +984,8 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     sample.getByRole("heading", { name: "Pool checks failed" }),
   ).toBeVisible();
   await expect(sample.getByText("5,442 seeds missing")).toBeVisible();
+  await expect(sample).toHaveAttribute("data-tour-run-id", shortRunId!);
+  expect(requests).toEqual(beforeChecks);
   await walk("checks", 1);
   await expect(
     sample.getByRole("heading", { name: "Targets met" }),
@@ -916,6 +993,8 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(
     sample.getByText("This pool passed all five checks."),
   ).toBeVisible();
+  await expect(sample).toHaveAttribute("data-tour-run-id", optimizedRunId!);
+  await expect(sample).toHaveAttribute("data-tour-source-run-id", shortRunId!);
   await clearance(page, sample.locator(".checks-header h2"));
   await walk("export-replay");
   await expect(sample).toBeHidden();
@@ -923,6 +1002,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(
     sample.getByText("This pool passed all five checks."),
   ).toBeVisible();
+  expect(requests).toEqual(beforeChecks);
   await walk("export-replay");
   const replayControls = card(page).getByRole("group", {
     name: "Sample replay files",
@@ -1138,7 +1218,7 @@ test("uses the tour pan timings and suspends a personal search until return", as
     page.getByRole("slider", { name: "Select generation" }),
   ).toBeVisible();
   const launch = page.getByRole("button", { name: "Guided tour", exact: true });
-  await launch.press("Enter");
+  await launchWorkspaceTour(page);
   await show(page, "welcome");
   const personalGeneration = page.locator(
     ".workspace:not(.sample-workspace) .optimize-scrubber input",
@@ -1147,12 +1227,12 @@ test("uses the tour pan timings and suspends a personal search until return", as
   expect(Number(cursor)).toBeLessThan(32);
   await reach(page, "first-fill");
   await expect(page.locator(".sample-workspace .playback-toggle")).toHaveText(
-    "Pause",
+    "Resume",
   );
-  await reach(page, "first-fill", 2);
+  await reach(page, "first-fill", 3);
   await recordPans(page);
   await next(page, "shortfall");
-  await next(page, "shortfall", 1);
+  await skipExercise(page, "shortfall", 1);
   await expect(page.locator("html")).toHaveAttribute(
     "data-pan-times",
     phone ? "420ms 490ms " : "510ms 620ms ",
@@ -1176,7 +1256,7 @@ test("skips by keyboard on a reduced-motion phone and preserves a personal draft
   const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
   await budget.fill("345678");
   const launch = page.getByRole("button", { name: "Guided tour", exact: true });
-  await launch.press("Enter");
+  await launchWorkspaceTour(page);
   await expect(primary(page)).toBeFocused();
   await clearance(page, page.locator(".tour-concept"));
   await page.keyboard.press("Tab");

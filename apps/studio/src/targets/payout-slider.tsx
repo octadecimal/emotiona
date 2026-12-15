@@ -133,7 +133,7 @@ export function PayoutSlider({
   changed: boolean;
   onAdjust: (value: string) => void;
   onDragStart: () => void;
-  onDragEnd: () => void;
+  onDragEnd: (released: boolean) => void;
   onUndo: () => void;
   onClose: (restoreFocus: boolean) => void;
   inline?: boolean;
@@ -158,7 +158,7 @@ export function PayoutSlider({
   const limiting = view.projection.supply.limitingBucket;
   const estimate = drawEstimate(view);
   const target = view.projection.retained;
-  const finishDrag = useEffectEvent(() => onDragEnd());
+  const finishDrag = useEffectEvent((released: boolean) => onDragEnd(released));
   const dismiss = useEffectEvent(() => onClose(false));
 
   useLayoutEffect(() => {
@@ -181,7 +181,7 @@ export function PayoutSlider({
       )
         return;
       pointerRef.current = null;
-      finishDrag();
+      finishDrag(event?.type === "pointerup");
       position();
     }
     function outside(event: Event) {
@@ -300,6 +300,7 @@ export function PayoutSlider({
             aria-valuetext={
               isOdds ? display(text) : `${display(text)} retained outcomes`
             }
+            data-tour-focus={inline ? "" : undefined}
             style={
               {
                 "--payout-slider-fill": `${(100 * (currentValue - range.min)) / (range.max - range.min)}%`,

@@ -4,7 +4,7 @@ import {
   createServiceClient,
   parseRunSpec,
 } from "../../targets/service";
-import type { Bundle, Run } from "../../targets/service";
+import type { Bundle, Run, RunSpec } from "../../targets/service";
 
 export const keepingTitle = "Midnight Valley";
 const gameId = "a902ada6-bbbd-4c3c-9963-dc147897076b";
@@ -48,10 +48,14 @@ const service = createServiceClient((path, body, signal) =>
   }),
 );
 
-function checkReference(run: Run, kind: FileKind) {
+export function checkReference(run: Run, kind: FileKind) {
   const expected = fileExamples[kind].run;
   if (
     bundleKind(run.checks) !== kind ||
+    run.plan.estimatedDraws !== String(expected.estimatedDraws) ||
+    run.plan.quotas.some((value, index) => value !== reference.quotas[index]) ||
+    run.candidates.count !== expected.candidates.n ||
+    run.candidates.twicePayout !== expected.candidates.twicePayout ||
     run.retained.count !== expected.retained.n ||
     run.retained.twicePayout !== expected.retained.twicePayout ||
     run.retained.counts.some(
@@ -69,6 +73,39 @@ function checkReference(run: Run, kind: FileKind) {
       "The verified result differs from the Midnight Valley example.",
     );
   }
+}
+
+type CheckRun = "short" | "optimized";
+
+interface CheckRuns {
+  generate(spec: RunSpec, signal: AbortSignal): Promise<Run>;
+  find(kind: CheckRun): { readonly id: string } | undefined;
+  install(
+    kind: CheckRun,
+    spec: RunSpec,
+    result: Run,
+    sourceRunId?: string,
+  ): {
+    readonly id: string;
+  };
+}
+
+// Persist a validated short result before requesting the variant, so a failed
+// or abandoned variant can be retried without repeating completed work.
+export async function prepareCheckRuns(runs: CheckRuns, signal: AbortSignal) {
+  async function prepare(kind: CheckRun, file: FileKind, sourceRunId?: string) {
+    signal.throwIfAborted();
+    const existing = runs.find(kind);
+    if (existing) return existing;
+    const { spec } = fileExamples[file];
+    const result = await runs.generate(spec, signal);
+    signal.throwIfAborted();
+    checkReference(result, file);
+    return runs.install(kind, spec, result, sourceRunId);
+  }
+
+  const short = await prepare("short", "diagnostic");
+  await prepare("optimized", "pool", short.id);
 }
 
 export async function prepareFile(kind: FileKind, signal: AbortSignal) {

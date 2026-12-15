@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { PlaybackHistory } from "./history";
 import type { PlaybackMilestone } from "./Playback";
 import { activateSuccessChime, playSuccessChime } from "./success-chime";
@@ -139,6 +145,11 @@ export function usePlayback(
     setPlaying(!playing);
   }
 
+  const pause = useCallback(() => {
+    setPlaying(false);
+    return cursorRef.current;
+  }, []);
+
   return {
     cursor,
     active: playing,
@@ -146,7 +157,7 @@ export function usePlayback(
     speed,
     setSpeed,
     seek,
-    pause: () => setPlaying(false),
+    pause,
     togglePlayback,
   };
 }
