@@ -1,5 +1,11 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import type { Ref } from "react";
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode, Ref } from "react";
 import { ReplayExamples } from "./ReplayExamples";
 import { OpenGameExample, ShareGameExample } from "./SavedExamples";
 import "./keeping.css";
@@ -102,6 +108,16 @@ export const keepingCards = [
 
 export type KeepingCardId = (typeof keepingCards)[number]["id"];
 
+export function useKeepingReplayControls() {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const extra = useCallback((id: string, targetIndex: number): ReactNode => {
+    return id === "export-replay" && targetIndex === 0 ? (
+      <div ref={setHost} />
+    ) : null;
+  }, []);
+  return { host, extra };
+}
+
 interface Entry {
   readonly id: KeepingCardId;
   readonly key: number;
@@ -147,7 +163,13 @@ function waitForTarget(target: () => HTMLElement | null, signal: AbortSignal) {
   });
 }
 
-export function KeepingScene({ ref }: { ref: Ref<TourScene<KeepingCardId>> }) {
+export function KeepingScene({
+  ref,
+  replayControlsHost,
+}: {
+  ref: Ref<TourScene<KeepingCardId>>;
+  replayControlsHost?: HTMLDivElement | null | undefined;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | null>(null);
   const sequence = useRef(0);
@@ -192,7 +214,10 @@ export function KeepingScene({ ref }: { ref: Ref<TourScene<KeepingCardId>> }) {
         <div key={entry.key} data-keeping-entry={entry.key}>
           <div className="keeping-example" data-keeping-target={entry.id}>
             {entry.id === "export-replay" && (
-              <ReplayExamples lifetime={entry.lifetime} />
+              <ReplayExamples
+                lifetime={entry.lifetime}
+                controlsHost={replayControlsHost}
+              />
             )}
             {entry.id === "open-game" && (
               <OpenGameExample showRestored={entry.targetIndex === 1} />

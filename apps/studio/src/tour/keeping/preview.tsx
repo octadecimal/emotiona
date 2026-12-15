@@ -6,7 +6,11 @@ import "../motion.css";
 import "./preview.css";
 import { Brand } from "../../brand";
 import { keepingTitle } from "./files";
-import { KeepingScene, keepingCards } from "./KeepingScene";
+import {
+  KeepingScene,
+  keepingCards,
+  useKeepingReplayControls,
+} from "./KeepingScene";
 import type { KeepingCardId, TourScene } from "./KeepingScene";
 
 interface Position {
@@ -15,12 +19,14 @@ interface Position {
 }
 
 const first: Position = { card: 0, target: 0 };
+const guided = new URLSearchParams(window.location.search).has("guided");
 
 function Preview() {
   const [position, setPosition] = useState<Position | null>(first);
   const [prepared, setPrepared] = useState<Position>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const { host, extra } = useKeepingReplayControls();
   const scene = useRef<TourScene<KeepingCardId>>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const reopen = useRef<HTMLButtonElement>(null);
@@ -103,7 +109,7 @@ function Preview() {
 
   return (
     <div className="keeping-preview">
-      <header className="studio-header">
+      <header className="studio-header" inert={guided}>
         <div className="studio-container header-content keeping-header">
           <Brand />
           <h1>
@@ -129,6 +135,7 @@ function Preview() {
               {detail.title}
             </h2>
             <p>{detail.text}</p>
+            {guided && ready && extra(card.id, position.target)}
             <nav className="tour-card-actions" aria-label="Tour navigation">
               <button
                 className="button button-quiet"
@@ -186,7 +193,12 @@ function Preview() {
             </div>
           </section>
         )}
-        <KeepingScene ref={scene} />
+        <div inert={guided}>
+          <KeepingScene
+            ref={scene}
+            replayControlsHost={guided ? host : undefined}
+          />
+        </div>
       </main>
     </div>
   );

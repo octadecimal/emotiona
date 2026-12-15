@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { count } from "../../overview/format";
 import { ServiceError } from "../../targets/service";
 import type { VerifiedReplay } from "../../targets/service";
@@ -38,7 +39,13 @@ function downloadFile(file: File) {
   }
 }
 
-export function ReplayExamples({ lifetime }: { lifetime: AbortSignal }) {
+export function ReplayExamples({
+  lifetime,
+  controlsHost,
+}: {
+  lifetime: AbortSignal;
+  controlsHost: HTMLDivElement | null | undefined;
+}) {
   const [opened, setOpened] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const files = useRef(new Map<FileKind, File>());
@@ -92,31 +99,23 @@ export function ReplayExamples({ lifetime }: { lifetime: AbortSignal }) {
     setOpened(!opened);
   }
 
-  return (
+  function downloadButton(kind: FileKind) {
+    return (
+      <button
+        className="button button-secondary"
+        type="button"
+        key={kind}
+        onClick={() => void useFile(kind, "download")}
+      >
+        Download {kind}
+      </button>
+    );
+  }
+
+  const standalone = controlsHost === undefined;
+  const controls = (
     <>
-      <ul className="keeping-file-list">
-        {choices.map(({ kind, label, description }) => {
-          const { run, spec } = fileExamples[kind];
-          return (
-            <li className="keeping-panel keeping-file-row" key={kind}>
-              <div>
-                <h3>{label}</h3>
-                <p className="keeping-facts">
-                  {count(spec.poolSize)} planned · {count(run.retained.n)} kept
-                </p>
-                <p>{description}</p>
-              </div>
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => void useFile(kind, "download")}
-              >
-                Download {kind}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {!standalone && choices.map(({ kind }) => downloadButton(kind))}
       <button
         className="button button-secondary"
         type="button"
@@ -126,24 +125,34 @@ export function ReplayExamples({ lifetime }: { lifetime: AbortSignal }) {
       >
         Open replay
       </button>
-      <div id={chooser} hidden={!opened}>
-        <p>Choose an example JSON file to verify and reopen here.</p>
+      <div id={chooser} className="keeping-replay-chooser" hidden={!opened}>
+        <p>
+          {standalone
+            ? "Choose an example JSON file to verify and reopen here."
+            : "Choose a sample file to verify."}
+        </p>
         <div className="keeping-actions">
           {choices.map(({ kind }) => (
             <button
               className="button button-secondary"
               type="button"
               key={kind}
+              aria-label={`Verify ${kind} example`}
               onClick={() => void useFile(kind, "replay")}
             >
-              Verify {kind} example
+              Verify {kind}
+              {standalone && " example"}
             </button>
           ))}
         </div>
       </div>
-      {status?.type === "working" && <p role="status">{status.text}</p>}
+      {status?.type === "working" && (
+        <p className="keeping-replay-status" role="status">
+          {status.text}
+        </p>
+      )}
       {status?.type === "error" && (
-        <p role="alert">
+        <p className="keeping-replay-status" role="alert">
           {status.text}{" "}
           {status.signedOut && (
             <a href="/sign-in" target="_blank" rel="noreferrer">
@@ -153,7 +162,10 @@ export function ReplayExamples({ lifetime }: { lifetime: AbortSignal }) {
         </p>
       )}
       {status?.type === "replayed" && (
-        <div className="keeping-panel keeping-verified" role="status">
+        <div
+          className="keeping-panel keeping-verified keeping-replay-status"
+          role="status"
+        >
           <h3>Verified {status.replay.bundle.kind} replay</h3>
           <p>
             {status.replay.bundle.kind === "pool"
@@ -173,6 +185,41 @@ export function ReplayExamples({ lifetime }: { lifetime: AbortSignal }) {
           </p>
         </div>
       )}
+    </>
+  );
+
+  return (
+    <>
+      <ul className="keeping-file-list">
+        {choices.map(({ kind, label, description }) => {
+          const { run, spec } = fileExamples[kind];
+          return (
+            <li className="keeping-panel keeping-file-row" key={kind}>
+              <div>
+                <h3>{label}</h3>
+                <p className="keeping-facts">
+                  {count(spec.poolSize)} planned · {count(run.retained.n)} kept
+                </p>
+                <p>{description}</p>
+              </div>
+              {standalone && downloadButton(kind)}
+            </li>
+          );
+        })}
+      </ul>
+      {standalone
+        ? controls
+        : controlsHost &&
+          createPortal(
+            <div
+              className="keeping-replay-controls"
+              role="group"
+              aria-label="Sample replay files"
+            >
+              {controls}
+            </div>,
+            controlsHost,
+          )}
     </>
   );
 }

@@ -167,6 +167,7 @@ The [standalone scene](../../apps/studio/src/tour/keeping/KeepingScene.tsx) teac
 Rules:
 
 - Follow `export-replay` with `open-game` and then `share-result`. Prepare each target inside the scene root before moving guide focus. Abort pending work and clear the examples on exit.
+- Use `useKeepingReplayControls` to place file actions and verification results inside the guide’s focus trap while the sample workspace is inactive.
 - Use the optimized pool and the short-run diagnostic. Download only on request and verify the selected file through Studio’s replay service. Keep the reopened result inside the tour.
 - Use synthetic account examples only. Drafts stay private. Signed-in readers can copy completed public runs into independent games. Tour actions never create, save, copy or change the visibility of a real game.
 

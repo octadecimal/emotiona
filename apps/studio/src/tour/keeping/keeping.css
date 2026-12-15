@@ -98,6 +98,39 @@
   border-color: #47796f;
 }
 
+.keeping-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 6px;
+  margin-block-start: 10px;
+  overflow-wrap: anywhere;
+}
+
+.keeping-replay-controls .button {
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.keeping-replay-controls :is(.keeping-replay-chooser, .keeping-replay-status) {
+  flex-basis: 100%;
+}
+
+.keeping-replay-controls .keeping-actions {
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.keeping-replay-controls .keeping-verified {
+  padding: 8px;
+}
+
+.keeping-replay-controls a {
+  color: var(--color-action);
+  text-decoration: underline;
+}
+
 .keeping-audience {
   text-transform: capitalize;
 }

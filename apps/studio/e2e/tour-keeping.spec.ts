@@ -40,6 +40,142 @@ test("opens the replay file lesson as a temporary example", async ({
   ).toBeInViewport({ ratio: 1 });
 });
 
+test("guided replay controls stay in the keyboard-accessible guide with the scene inactive", async ({
+  page,
+}) => {
+  const effects = trackSideEffects(page);
+  await page.goto(`${preview}?guided`);
+  const initialAddress = page.url();
+  const guide = page.getByRole("region", { name: "Guided tour" });
+  const pool = guide.getByRole("button", {
+    name: "Download pool",
+    exact: true,
+  });
+  await expect(pool).toBeVisible();
+  await expect(
+    guide.getByRole("heading", { name: "Export and reopen a run" }),
+  ).toBeFocused();
+  await expect(
+    page.getByText("100,000 planned · 100,000 kept", { exact: true }),
+  ).toBeVisible();
+  expect(effects).toEqual({ api: [], downloads: [] });
+
+  await page.keyboard.press("Tab");
+  await expect(pool).toBeFocused();
+  const download = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  expect((await download).suggestedFilename()).toBe(
+    "midnight-valley-pool.json",
+  );
+  await page.keyboard.press("Tab");
+  await expect(
+    guide.getByRole("button", { name: "Download diagnostic" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    guide.getByRole("button", { name: "Open replay" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(
+    guide.getByRole("button", { name: "Verify pool example" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    guide.getByRole("button", { name: "Verify diagnostic example" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(guide.getByRole("status")).toContainText(
+    "94,558 of 100,000 kept",
+  );
+  if ((page.viewportSize()?.width ?? 0) === 320) {
+    expect((await guide.boundingBox())?.height).toBeLessThanOrEqual(530);
+  }
+  const next = guide.getByRole("button", { name: "Next", exact: true });
+  await expect(next).toBeInViewport({ ratio: 1 });
+  await next.press("Enter");
+  await expect(
+    guide.getByRole("heading", { name: "Pick up where you left off" }),
+  ).toBeFocused();
+  const background = page.getByRole("button", {
+    name: "Open game",
+    exact: true,
+  });
+  await background.evaluate((button) => button.focus());
+  await expect(
+    guide.getByRole("heading", { name: "Pick up where you left off" }),
+  ).toBeFocused();
+  await background.scrollIntoViewIfNeeded();
+  const bounds = await background.boundingBox();
+  if (!bounds) throw new Error("The visible sample action is missing.");
+  await page.mouse.click(
+    bounds.x + bounds.width / 2,
+    bounds.y + bounds.height / 2,
+  );
+  await expect(background).toHaveAttribute("aria-expanded", "false");
+  await expect(pool).toHaveCount(0);
+  await guide.getByRole("button", { name: "Back" }).press("Enter");
+  await expect(
+    guide.getByRole("heading", { name: "Export and reopen a run" }),
+  ).toBeFocused();
+  await expect(
+    guide.getByRole("button", { name: "Open replay" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await expect(guide.getByRole("status")).toHaveCount(0);
+  await expect(page).toHaveURL(initialAddress);
+  expect(effects).toEqual({
+    api: [
+      "POST /api/v1/runs",
+      "POST /api/v1/export",
+      "POST /api/v1/runs",
+      "POST /api/v1/export",
+      "POST /api/v1/replay",
+    ],
+    downloads: ["midnight-valley-pool.json"],
+  });
+});
+
+test("leaving the guided replay card aborts a pending export before download", async ({
+  page,
+}) => {
+  const effects = trackSideEffects(page);
+  const isExport = (request: Request) =>
+    new URL(request.url()).pathname === "/api/v1/export";
+  let unblock: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  await page.route("**/api/v1/export", async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.goto(`${preview}?guided`);
+    const guide = page.getByRole("region", { name: "Guided tour" });
+    const download = guide.getByRole("button", { name: "Download diagnostic" });
+    await expect(download).toBeVisible();
+    const exporting = page.waitForRequest(isExport);
+    await download.press("Enter");
+    await exporting;
+    await expect(guide.getByRole("status")).toHaveText("Preparing export…");
+    const aborted = page.waitForEvent("requestfailed", { predicate: isExport });
+    await guide
+      .getByRole("button", { name: "Next", exact: true })
+      .press("Enter");
+    await expect(
+      guide.getByRole("heading", { name: "Pick up where you left off" }),
+    ).toBeFocused();
+    unblock?.();
+    expect((await aborted).failure()?.errorText).toMatch(/abort/i);
+    expect(effects).toEqual({
+      api: ["POST /api/v1/runs", "POST /api/v1/export"],
+      downloads: [],
+    });
+  } finally {
+    unblock?.();
+  }
+});
+
 test("the guide demonstrates the restored draft and reader copy with keyboard navigation alone", async ({
   page,
 }) => {
