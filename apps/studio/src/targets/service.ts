@@ -128,6 +128,16 @@ export interface RunComparison {
   readonly sharedSeedPercent: number | null;
 }
 
+export function validGameId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length === 36 &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+      value,
+    )
+  );
+}
+
 const errorStatuses = {
   malformed_json: 400,
   unsupported_api_version: 404,
@@ -1048,31 +1058,31 @@ export function createServiceClient(transport: ServiceTransport) {
     ) {
       signal.throwIfAborted();
       const serializeRun = (input: CompareRunInput, side: string) => {
-        if (typeof input.gameId !== "string" || !input.gameId.trim()) {
+        if (!validGameId(input.gameId)) {
           throw new RunSpecError(
             "Choose a run with a game ID.",
             `/${side}/gameId`,
           );
         }
         const swaps = input.swaps.map(
-          ({ retainedSeed, replacementSeed }, index) => ({
-            retainedSeed: numericInput(
+          ({ retainedSeed, replacementSeed }, index) => [
+            numericInput(
               retainedSeed,
-              `/${side}/swaps/${index}/retainedSeed`,
+              `/${side}/swaps/${index}/0`,
               "retained seed",
               0,
               MAX_SEED,
               true,
             ),
-            replacementSeed: numericInput(
+            numericInput(
               replacementSeed,
-              `/${side}/swaps/${index}/replacementSeed`,
+              `/${side}/swaps/${index}/1`,
               "replacement seed",
               0,
               MAX_SEED,
               true,
             ),
-          }),
+          ],
         );
         return { gameId: input.gameId, spec: parseRunSpec(input.spec), swaps };
       };

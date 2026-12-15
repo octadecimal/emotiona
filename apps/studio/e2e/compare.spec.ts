@@ -137,8 +137,8 @@ test("compares the live Solar Ridge variant to its source and switches baselines
   expect(edited.request().postDataJSON() as unknown).toMatchObject({
     active: {
       swaps: [
-        { retainedSeed: 48_293, replacementSeed: 138_402 },
-        { retainedSeed: 138_402, replacementSeed: 138_403 },
+        [48_293, 138_402],
+        [138_402, 138_403],
       ],
     },
     baseline: { swaps: [] },

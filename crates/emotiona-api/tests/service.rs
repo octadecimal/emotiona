@@ -10,6 +10,8 @@ use tower::ServiceExt;
 const EXAMPLES: &str = include_str!("../../../docs/solar-ridge/service/examples.json");
 const STUDY: &str = include_str!("../../../docs/solar-ridge/service/study.json");
 const REFERENCE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");
+const GAME_ID: &str = "12345678-1234-4321-8abc-123456789abc";
+const OTHER_GAME_ID: &str = "12345678-1234-4321-8abc-123456789abd";
 
 async fn exchange(
     path: &str,
@@ -69,8 +71,8 @@ async fn compare_measures_variant_against_tight_study_run() {
     let (status, result) = post(
         "/api/v1/compare",
         &json!({
-            "active": {"gameId":"solar-ridge", "spec":spec("variant-g32"), "swaps":[]},
-            "baseline": {"gameId":"solar-ridge", "spec":spec("tight"), "swaps":[]}
+            "active": {"gameId":GAME_ID, "spec":spec("variant-g32"), "swaps":[]},
+            "baseline": {"gameId":GAME_ID, "spec":spec("tight"), "swaps":[]}
         }),
     )
     .await;
@@ -95,12 +97,25 @@ async fn compare_measures_variant_against_tight_study_run() {
 #[tokio::test]
 async fn compare_rejects_missing_or_other_game_identity_before_generating() {
     // A zero pool is invalid even with matching IDs, so reaches generation only
-    // after Compare accepts the two matching, nonempty identities.
+    // after Compare accepts the two matching, well-formed identities.
+    let uppercase = GAME_ID.to_uppercase();
     for (active, baseline, code, path) in [
-        ("id-a", "id-b", "mismatched_game_ids", "/baseline/gameId"),
-        ("id-a", " ", "invalid_run_spec", "/baseline/gameId"),
+        (
+            GAME_ID,
+            OTHER_GAME_ID,
+            "mismatched_game_ids",
+            "/baseline/gameId",
+        ),
+        (GAME_ID, " ", "invalid_run_spec", "/baseline/gameId"),
+        (GAME_ID, &uppercase, "invalid_run_spec", "/baseline/gameId"),
+        (
+            "12345678-1234-5321-8abc-123456789abc",
+            GAME_ID,
+            "invalid_run_spec",
+            "/active/gameId",
+        ),
         ("", "", "invalid_run_spec", "/active/gameId"),
-        ("id-a", "id-a", "empty_pool", "/active/spec/poolSize"),
+        (GAME_ID, GAME_ID, "empty_pool", "/active/spec/poolSize"),
     ] {
         let (status, error) = post(
             "/api/v1/compare",
@@ -116,15 +131,68 @@ async fn compare_rejects_missing_or_other_game_identity_before_generating() {
 }
 
 #[tokio::test]
+async fn compare_accepts_two_full_compact_swap_chains_and_validates_tuples() {
+    let start = u32::MAX - 2_000;
+    let active: Vec<_> = (0..1_000)
+        .map(|i| [start + 2 * i, start + 2 * (i + 1)])
+        .collect();
+    let baseline: Vec<_> = (0..1_000)
+        .map(|i| [start + 1_000 + i, start + 1_001 + i])
+        .collect();
+    let mut request = json!({
+        "active": {"gameId":GAME_ID, "spec":zero_targets(1, 2_001, start), "swaps":active},
+        "baseline": {"gameId":GAME_ID, "spec":zero_targets(1, 1_001, start+1_000), "swaps":baseline}
+    });
+    assert!(request.to_string().len() <= 65_536);
+    let (status, result) = post("/api/v1/compare", &request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["sharedSeedCount"], 1);
+    assert_eq!(result["sharedSeedPercent"], 100.0);
+
+    request["baseline"]["swaps"]
+        .as_array_mut()
+        .unwrap()
+        .swap(998, 999);
+    let (status, error) = post("/api/v1/compare", &request).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&error, "invalid_swap", json!("/baseline/swaps/998"));
+
+    for (pair, path) in [
+        (json!([start]), "/baseline/swaps/998"),
+        (json!([start, start + 1, start + 2]), "/baseline/swaps/998"),
+        (
+            json!({"retainedSeed":start, "replacementSeed":start+1}),
+            "/baseline/swaps/998",
+        ),
+        (json!(["4294967293", start + 1]), "/baseline/swaps/998/0"),
+        (
+            json!([start, u64::from(u32::MAX) + 1]),
+            "/baseline/swaps/998/1",
+        ),
+    ] {
+        request["baseline"]["swaps"][998] = pair;
+        let (status, error) = post("/api/v1/compare", &request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_error(&error, "invalid_run_spec", json!(path));
+    }
+    request["baseline"]["swaps"][998] = json!([4_294_967_293_u32, 4_294_967_294_u32]);
+    let body = request.to_string().replace(
+        "[4294967293,4294967294]",
+        "[4294967293,4294967294.00000001]",
+    );
+    let (status, _, bytes) = exchange("/api/v1/compare", Some("application/json"), body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let error = serde_json::from_slice(&bytes).unwrap();
+    assert_error(&error, "invalid_run_spec", json!("/baseline/swaps/998/1"));
+}
+
+#[tokio::test]
 async fn compare_uses_the_final_edited_selection_and_handles_empty_runs() {
     let spec = zero_targets(2, 4, 0);
-    let swaps = [
-        json!({"retainedSeed":0,"replacementSeed":2}),
-        json!({"retainedSeed":2,"replacementSeed":3}),
-    ];
+    let swaps = [json!([0, 2]), json!([2, 3])];
     let mut request = json!({
-        "active": {"gameId":"same-game", "spec":spec, "swaps":swaps},
-        "baseline": {"gameId":"same-game", "spec":zero_targets(1, 3, 3), "swaps":[]}
+        "active": {"gameId":GAME_ID, "spec":spec, "swaps":swaps},
+        "baseline": {"gameId":GAME_ID, "spec":zero_targets(1, 3, 3), "swaps":[]}
     });
     let (status, result) = post("/api/v1/compare", &request).await;
     assert_eq!(status, StatusCode::OK, "{result}");
@@ -137,11 +205,8 @@ async fn compare_uses_the_final_edited_selection_and_handles_empty_runs() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error(&error, "invalid_swap", json!("/active/swaps/0"));
 
-    request["active"] = json!({"gameId":"same-game", "spec":zero_targets(2, 0, 0), "swaps":[]});
-    request["baseline"]["swaps"] = json!([
-        {"retainedSeed":3,"replacementSeed":4},
-        {"retainedSeed":4,"replacementSeed":5}
-    ]);
+    request["active"] = json!({"gameId":GAME_ID, "spec":zero_targets(2, 0, 0), "swaps":[]});
+    request["baseline"]["swaps"] = json!([[3, 4], [4, 5]]);
     let (status, result) = post("/api/v1/compare", &request).await;
     assert_eq!(status, StatusCode::OK, "{result}");
     assert_eq!(result["sharedSeedCount"], 0);

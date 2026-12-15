@@ -210,10 +210,21 @@
       "additionalProperties": false,
       "required": ["gameId", "spec", "swaps"],
       "properties": {
-        "gameId": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "gameId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
         "spec": { "$ref": "#/$defs/RunSpec" },
-        "swaps": { "type": "array", "items": { "$ref": "#/$defs/Swap" } }
+        "swaps": { "type": "array", "items": { "$ref": "#/$defs/CompareSwap" } }
       }
+    },
+    "CompareSwap": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [{ "$ref": "#/$defs/Seed" }, { "$ref": "#/$defs/Seed" }]
     },
     "CompareRequest": {
       "type": "object",

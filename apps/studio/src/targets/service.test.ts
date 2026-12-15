@@ -34,8 +34,74 @@ const completeSpec = parseRunSpec(complete.request.body);
 const completeRun = complete.response.body;
 const completePlan = completeRun.plan;
 if (!completePlan) throw new Error("Missing complete plan.");
+const gameId = "12345678-1234-4321-8abc-123456789abc";
+const otherGameId = "12345678-1234-4321-8abc-123456789abd";
 
 describe("v1 comparison validation", () => {
+  it("fits two complete 1,000-swap chains of ten-digit seeds under 64 KiB", async () => {
+    const seed = 4_294_965_295;
+    const spec = parseRunSpec({
+      ...completeSpec,
+      seed,
+      budget: 2_001,
+      poolSize: 1,
+      rtpPercent: 0,
+      hitPercent: 0,
+      thresholds: Array<number>(9).fill(1),
+    });
+    const baselineSpec = { ...spec, seed: seed + 1_000, budget: 1_001 };
+    const activePairs = Array.from({ length: 1_000 }, (_, index) => [
+      seed + index * 2,
+      seed + (index + 1) * 2,
+    ]);
+    const baselinePairs = Array.from({ length: 1_000 }, (_, index) => [
+      seed + 1_000 + index,
+      seed + 1_001 + index,
+    ]);
+    const input = (inputSpec: typeof spec, pairs: number[][]) => ({
+      gameId,
+      spec: inputSpec,
+      swaps: pairs.map(([retainedSeed, replacementSeed]) => ({
+        retainedSeed: retainedSeed!,
+        replacementSeed: replacementSeed!,
+      })),
+    });
+    const active = input(spec, activePairs);
+    const baseline = input(baselineSpec, baselinePairs);
+    let bytes = 0;
+    const client = createServiceClient((path, body) => {
+      expect(path).toBe("/api/v1/compare");
+      bytes = new TextEncoder().encode(body).byteLength;
+      expect(JSON.parse(body) as unknown).toEqual({
+        active: { ...active, swaps: activePairs },
+        baseline: { ...baseline, swaps: baselinePairs },
+      });
+      return Promise.resolve(
+        json(
+          {
+            error: {
+              code: "service_busy",
+              message: "Retry shortly.",
+              path: null,
+            },
+          },
+          503,
+        ),
+      );
+    });
+    const run = decodeRun(completeRun, completeSpec);
+    await expect(
+      client.compare(
+        active,
+        baseline,
+        { active: run, baseline: run },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ details: { code: "service_busy" } });
+    expect(bytes).toBeGreaterThan(0);
+    expect(bytes).toBeLessThanOrEqual(65_536);
+  });
+
   it("sends game IDs and full ordered swaps and rejects inconsistent results", async () => {
     const run = decodeRun(completeRun, completeSpec);
     const supply = {
@@ -61,17 +127,26 @@ describe("v1 comparison validation", () => {
       sharedSeedPercent: 75,
     };
     const active = {
-      gameId: "solar-ridge",
+      gameId,
       spec: completeSpec,
       swaps: [
         { retainedSeed: 0, replacementSeed: 3 },
         { retainedSeed: 3, replacementSeed: 5 },
       ],
     };
-    const baseline = { gameId: "solar-ridge", spec: completeSpec, swaps: [] };
+    const baseline = { gameId, spec: completeSpec, swaps: [] };
     const client = createServiceClient((path, body) => {
       expect(path).toBe("/api/v1/compare");
-      expect(JSON.parse(body) as unknown).toEqual({ active, baseline });
+      expect(JSON.parse(body) as unknown).toEqual({
+        active: {
+          ...active,
+          swaps: [
+            [0, 3],
+            [3, 5],
+          ],
+        },
+        baseline,
+      });
       return Promise.resolve(json(comparison));
     });
     const results = { active: run, baseline: run };
@@ -95,8 +170,8 @@ describe("v1 comparison validation", () => {
     }
     const mismatched = createServiceClient((_, body) => {
       expect(JSON.parse(body) as unknown).toMatchObject({
-        active: { gameId: "solar-ridge" },
-        baseline: { gameId: "other-game" },
+        active: { gameId },
+        baseline: { gameId: otherGameId },
       });
       return Promise.resolve(
         json(
@@ -114,11 +189,19 @@ describe("v1 comparison validation", () => {
     await expect(
       mismatched.compare(
         active,
-        { ...baseline, gameId: "other-game" },
+        { ...baseline, gameId: otherGameId },
         results,
         signal(),
       ),
     ).rejects.toMatchObject({ details: { code: "mismatched_game_ids" } });
+    expect(() =>
+      client.compare(
+        active,
+        { ...baseline, gameId: gameId.toUpperCase() },
+        results,
+        signal(),
+      ),
+    ).toThrow(RunSpecError);
   });
 });
 

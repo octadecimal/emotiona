@@ -90,7 +90,7 @@ The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `f
 
 ## Compare
 
-Send each completed run under `active` or `baseline` with its original `spec`, its own `gameId`, and the complete ordered `swaps` list. Use `[]` for an unedited run. The service requires exact equality between the two nonempty game IDs before evaluating either run. Game titles play no part in the request. Generate and search share their computation limit with comparison.
+Send each completed run under `active` or `baseline` with its original `spec`, its own `gameId`, and the complete ordered `swaps` list. Each comparison swap is a two-element array `[retainedSeed, replacementSeed]` of unsigned 32-bit seed IDs. For example, `[[50430,256902]]` records one edit, and `[]` represents an unedited run. The compact encoding allows two histories of 1,000 edits each within the 64 KiB request limit. Both game IDs must be lowercase UUIDv4 strings and match exactly before the service evaluates either run. Generate and search share their computation limit with comparison.
 
 | Field | Meaning |
 | --- | --- |
@@ -98,7 +98,7 @@ Send each completed run under `active` or `baseline` with its original `spec`, i
 | `candidates`, `retained` | Signed active-minus-baseline changes in per-bucket `counts`, total `count`, `twicePayout`, `rtpPp`, `hitPp`, and `sigma`. Rate differences are in percentage points and volatility differences are in stake units. Each rate or statistic change is `null` when either corresponding metric is `null`. |
 | `sharedSeedCount`, `sharedSeedPercent` | The number of retained IDs present in both final selections after applying each run's edits, and the percentage they represent out of the active run's retained count. The percentage is `null` when the active retained count is zero. |
 
-Use the original run responses for each run's absolute metrics. Edits preserve bucket counts and payouts. Error paths for comparison inputs are prefixed by `/active` or `/baseline` where applicable.
+Use the original run responses for each run's absolute metrics. Edits preserve bucket counts and payouts. Error paths for comparison inputs are prefixed by `/active` or `/baseline` where applicable. A malformed swap pair reports its index, such as `/baseline/swaps/0`. An invalid retained or replacement seed adds `/0` or `/1` to the pair's path.
 
 ## Errors
 

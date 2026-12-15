@@ -6,6 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_COUNT: u32 = 500_000;
 
+pub(super) fn valid_game_id(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            14 => byte == b'4',
+            19 => matches!(byte, b'8' | b'9' | b'a' | b'b'),
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        })
+}
+
 pub(crate) struct EditedSpec {
     pub(crate) spec: RunSpec,
     pub(crate) swaps: Vec<Swap>,
@@ -27,16 +37,39 @@ pub(crate) fn decode_compare(body: &[u8]) -> Result<(EditedSpec, EditedSpec), Ap
     if game_id(&mut active)? != game_id(&mut baseline)? {
         return Err(ApiError::mismatched_game_ids());
     }
-    Ok((edited_spec(active)?, edited_spec(baseline)?))
+    Ok((compare_run(active)?, compare_run(baseline)?))
 }
 
 fn game_id(fields: &mut Fields<'_, '_>) -> Result<String, ApiError> {
     let id = serde_json::from_str::<String>(fields.take("gameId")?.get())
         .map_err(|_| ApiError::invalid_spec(fields.pointer("gameId")))?;
-    if id.trim().is_empty() {
+    if !valid_game_id(&id) {
         return Err(ApiError::invalid_spec(fields.pointer("gameId")));
     }
     Ok(id)
+}
+
+fn compare_run(mut fields: Fields<'_, '_>) -> Result<EditedSpec, ApiError> {
+    let spec_path = fields.pointer("spec");
+    let spec = run_spec(fields.take("spec")?).map_err(|error| error.under(&spec_path))?;
+    let swaps_path = fields.pointer("swaps");
+    let pairs: Vec<&RawValue> = serde_json::from_str(fields.take("swaps")?.get())
+        .map_err(|_| ApiError::invalid_spec(&swaps_path))?;
+    fields.finish()?;
+    let swaps = pairs
+        .into_iter()
+        .enumerate()
+        .map(|(index, pair)| {
+            let path = format!("{swaps_path}/{index}");
+            let [retained, replacement]: [&RawValue; 2] =
+                serde_json::from_str(pair.get()).map_err(|_| ApiError::invalid_spec(&path))?;
+            Ok(Swap {
+                retained_seed: integer(retained, u32::MAX, &format!("{path}/0"))?,
+                replacement_seed: integer(replacement, u32::MAX, &format!("{path}/1"))?,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok(EditedSpec { spec, swaps })
 }
 
 fn edited_spec(mut fields: Fields<'_, '_>) -> Result<EditedSpec, ApiError> {
