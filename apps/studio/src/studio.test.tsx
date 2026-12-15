@@ -151,7 +151,7 @@ async function generateBudget(
 }
 
 describe("Studio session", () => {
-  it("offers Compare only when a second run of the active game exists", async () => {
+  it("waits for a baseline selection, retries on request and resets when the active run changes", async () => {
     const user = userEvent.setup();
     const generateRun = stubCompleteRun();
     const requests: RequestInit[] = [];
@@ -197,7 +197,16 @@ describe("Studio session", () => {
     await user.click(screen.getByRole("button", { name: "Compare" }));
     expect(screen.getByRole("heading", { name: "Compare runs" })).toHaveFocus();
     const baseline = screen.getByRole("combobox", { name: "Baseline run" });
-    expect(baseline).toHaveValue(first);
+    expect(baseline).toHaveValue("");
+    expect(
+      within(baseline).getByRole("option", { name: "Choose a baseline" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Choose another run from this game to start comparing."),
+    ).toBeVisible();
+    expect(requests).toHaveLength(0);
+    expect(screen.queryByRole("status")).toBeNull();
+    await user.selectOptions(baseline, first);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Retry after a short wait.",
     );
@@ -205,15 +214,17 @@ describe("Studio session", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1]?.body).toBe(requests[0]?.body);
     await user.selectOptions(picker, first);
-    expect(screen.getByRole("combobox", { name: "Baseline run" })).toHaveValue(
-      second,
-    );
+    const newBaseline = screen.getByRole("combobox", { name: "Baseline run" });
+    expect(newBaseline).toHaveValue("");
     expect(requests[1]?.signal?.aborted).toBe(true);
     await act(async () => {
       resolveStale(Response.json({}));
       await stale;
     });
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(requests).toHaveLength(2);
+    await user.selectOptions(newBaseline, second);
+    expect(requests).toHaveLength(3);
   });
 
   it("opens a bucket, finds a seed across buckets and replays its original draw", async () => {

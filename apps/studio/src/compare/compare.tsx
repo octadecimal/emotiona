@@ -60,14 +60,13 @@ export function Compare({ active, runs, request }: CompareProps) {
       ? [{ run, ordinal: index + 1 }]
       : [],
   );
+  const source = alternatives.find(({ run }) => run.id === active.sourceRunId);
   const baseline =
-    alternatives.find(({ run }) => run.id === selected) ??
-    alternatives.find(({ run }) => run.id === active.sourceRunId) ??
-    alternatives.at(-1);
+    alternatives.find(({ run }) => run.id === selected) ?? source;
 
   useEffect(() => heading.current?.focus(), []);
 
-  if (!baseline) return null;
+  if (alternatives.length === 0) return null;
 
   return (
     <section className="compare-view" aria-labelledby="compare-title">
@@ -85,9 +84,15 @@ export function Compare({ active, runs, request }: CompareProps) {
         <label className="compare-picker">
           <span>Baseline run</span>
           <select
-            value={baseline.run.id}
+            value={baseline?.run.id ?? ""}
+            aria-describedby={baseline ? undefined : "compare-baseline-hint"}
             onChange={(event) => setSelected(event.currentTarget.value)}
           >
+            {!source && (
+              <option value="" disabled>
+                Choose a baseline
+              </option>
+            )}
             {alternatives.map((choice) => (
               <option key={choice.run.id} value={choice.run.id}>
                 {label(choice, choice.run.id === active.sourceRunId)}
@@ -96,12 +101,18 @@ export function Compare({ active, runs, request }: CompareProps) {
           </select>
         </label>
       </header>
-      <ComparisonResult
-        key={baseline.run.id}
-        active={active}
-        baseline={baseline.run}
-        request={request}
-      />
+      {baseline ? (
+        <ComparisonResult
+          key={baseline.run.id}
+          active={active}
+          baseline={baseline.run}
+          request={request}
+        />
+      ) : (
+        <p className="compare-panel" id="compare-baseline-hint">
+          Choose another run from this game to start comparing.
+        </p>
+      )}
     </section>
   );
 }

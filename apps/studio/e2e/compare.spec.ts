@@ -88,7 +88,12 @@ test("compares the live Solar Ridge variant to its source and switches baselines
       .getByRole("row", { name: "Candidate budget 110,000 500,000" }),
   ).toBeVisible();
   await picker.selectOption(sourceId);
-  await expect(baseline).toHaveValue(variantId);
+  await expect(baseline).toHaveValue("");
+  await expect(summary).toHaveCount(0);
+  await expect(
+    page.getByText("Choose another run from this game to start comparing."),
+  ).toBeVisible();
+  await baseline.selectOption(variantId);
   await expect(summary).toContainText("-34.71 pp");
 
   await picker.selectOption(initialId);
@@ -126,12 +131,14 @@ test("compares the live Solar Ridge variant to its source and switches baselines
     ).toBeVisible();
   }
 
+  await compare.press("Enter");
+  await expect(baseline).toHaveValue("");
   const response = page.waitForResponse(
     (entry) =>
       new URL(entry.url()).pathname === "/api/v1/compare" &&
       entry.request().method() === "POST",
   );
-  await compare.press("Enter");
+  await baseline.selectOption(variantId);
   const edited = await response;
   expect(edited.status()).toBe(200);
   expect(edited.request().postDataJSON() as unknown).toMatchObject({

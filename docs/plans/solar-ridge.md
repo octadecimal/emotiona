@@ -155,7 +155,7 @@ Compare shows what changed between two runs in the same game. The Solar Ridge va
 
 Rules:
 
-- Default to the variant’s same-game `sourceRunId` when available. Otherwise use the newest other run in the game.
+- Default only to a variant’s same-game `sourceRunId`. When the source is missing, wait for the viewer to select another run from that game. Same-game imports get a new local ID and no source. Keep foreign replays outside the workspace.
 - Send each run’s game ID, original inputs and complete ordered swaps to [`POST /api/v1/compare`](../solar-ridge/service/README.md#compare). Check that the IDs match before evaluating either run.
 - Subtract the baseline from the active run before rounding. Keep estimates separate from observed fill and measure each bucket against its own quota. Divide shared IDs by the active run’s retained count after edits, leaving the percentage unavailable for an empty selection.
 
