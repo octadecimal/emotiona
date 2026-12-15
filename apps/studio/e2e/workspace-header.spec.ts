@@ -40,6 +40,7 @@ test("reserves the expanded space while the opaque header sticks and condenses",
   const heading = page.getByRole("heading", { name: "Workspace fixture" });
   const playback = header.getByRole("button", { name: "Playback" });
   const menu = header.getByRole("button", { name: "Account menu" });
+  const slot = page.locator(".workspace-header-slot");
 
   for (const { width, expanded, collapsed } of [
     { width: 1440, expanded: 68, collapsed: 48 },
@@ -57,9 +58,6 @@ test("reserves the expanded space while the opaque header sticks and condenses",
     await expect(
       header.getByRole("button", { name: "Emotiona Studio home" }),
     ).toHaveCSS("transition-duration", width === 390 ? "0s" : "0.14s");
-    const documentTop = await heading.evaluate(
-      (element) => element.getBoundingClientRect().top + window.scrollY,
-    );
 
     for (const [offset, condensed] of [
       [0, false],
@@ -74,6 +72,7 @@ test("reserves the expanded space while the opaque header sticks and condenses",
       await expect(header).toHaveAttribute("data-condensed", `${condensed}`);
       const height = condensed ? collapsed : expanded;
       await expect(header).toHaveCSS("height", `${height}px`);
+      await expect(slot).toHaveCSS("height", `${expanded - height}px`);
       await expect(
         page.getByRole("status", { name: "Sticky height" }),
       ).toHaveText(String(height));
@@ -88,7 +87,8 @@ test("reserves the expanded space while the opaque header sticks and condenses",
         scroll: window.scrollY,
       }));
       expect(geometry).toEqual({
-        headingTop: documentTop,
+        // The fixture heading starts directly below the header and its slot.
+        headingTop: expanded,
         stickyTop: 0,
         obstruction: `${height}px`,
         scroll: offset,
