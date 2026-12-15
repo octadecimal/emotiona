@@ -63,6 +63,72 @@ fn assert_error(actual: &Value, code: &str, path: Value) {
 }
 
 #[tokio::test]
+async fn search_returns_live_history_and_saved_study_thresholds_replay_exactly() {
+    let reference: Value = serde_json::from_str(REFERENCE).unwrap();
+    let study = fixtures(STUDY);
+    let tight = study.iter().find(|case| case["name"] == "tight").unwrap();
+    let saved = &reference["runs"][2];
+    let mut spec = tight["request"]["body"].clone();
+    spec["quotas"] = json!({ "mode": "fixed", "counts": reference["quotas"] });
+    let (status, search) = post("/api/v1/search", &spec).await;
+    assert_eq!(status, StatusCode::OK, "{search}");
+    let history = search["generations"].as_array().unwrap();
+    assert_eq!(history.len(), 33);
+    assert!(
+        history[0]["candidate"]["thresholds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(Value::as_f64)
+            .eq(spec["thresholds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(Value::as_f64))
+    );
+    for (index, generation) in history.iter().enumerate() {
+        assert_eq!(generation["generation"], index);
+    }
+    assert_eq!(search["selected"], history[32]);
+    let selected = &search["selected"]["candidate"];
+    assert_eq!(selected["estimatedDraws"], "100348");
+    for (live, saved) in selected["thresholds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(saved["thresholds"].as_array().unwrap())
+    {
+        assert!((live.as_f64().unwrap() - saved.as_f64().unwrap()).abs() <= 1e-12);
+    }
+    assert_eq!(search["proportional"]["estimatedDraws"], "100000");
+    spec["thresholds"] = saved["thresholds"].clone();
+    let (status, run) = post("/api/v1/runs", &spec).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(run["lastFillAt"], 101_960);
+    assert_eq!(run["drawBuckets"].as_array().unwrap().len(), 110_000);
+    assert_eq!(run["retained"]["count"], 100_000);
+}
+
+#[tokio::test]
+async fn search_rejects_inadequate_budgets_and_edits_or_run_metadata() {
+    let (status, body) = post("/api/v2/search", &zero_targets(4, 4, 1)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_error(&body, "unsupported_api_version", Value::Null);
+
+    let (status, body) = post("/api/v1/search", &zero_targets(4, 3, 1)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&body, "budget_below_pool", json!("/budget"));
+
+    for field in ["swaps", "sourceRunId", "result"] {
+        let mut spec = zero_targets(4, 4, 1);
+        spec[field] = json!([]);
+        let (status, body) = post("/api/v1/search", &spec).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_error(&body, "invalid_run_spec", json!(format!("/{field}")));
+    }
+}
+
+#[tokio::test]
 async fn swaps_replace_exact_slots_and_undo_to_previous_fingerprints() {
     let seed = u32::MAX - 3;
     let spec = zero_targets(2, 4, seed);

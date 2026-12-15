@@ -280,6 +280,18 @@ test("explains a live run, tightens the budget and preserves both short runs thr
   await expect(tight.getByText("100×+: 24")).toBeVisible();
   await expect(verification.getByText("Never filled")).toBeVisible();
 
+  const startExperiment = page.getByRole("button", {
+    name: "Start experiment",
+  });
+  await expect(startExperiment).toHaveCount(1);
+  await tight.getByRole("button", { name: "Start experiment" }).press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Test changed odds" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Back to source run" }).press("Enter");
+  await expect(overview).toBeFocused();
+  await expect(picker).toHaveValue(tightId);
+
   await tight.getByRole("button", { name: "Increase budget" }).press("Enter");
   await expect(budget).toBeFocused();
   await expect(budget).toHaveValue("110000");

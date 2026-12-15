@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
 import type { BucketView } from "./buckets/buckets";
 import { Landscape } from "./landscape";
+import { Optimize } from "./optimize/optimize";
+import { ORIGINAL_THRESHOLDS } from "./optimize/study";
 import { liveOverview } from "./overview/live-run";
 import { Overview } from "./overview/overview";
 import type { OverviewEdit } from "./overview/types";
@@ -27,6 +29,7 @@ export interface WorkspaceRunActions {
 
 export interface WorkspaceRun {
   readonly id: string;
+  readonly sourceRunId?: string;
   readonly spec: RunSpec;
   readonly result: Run;
   readonly playback: PlaybackRun;
@@ -50,7 +53,7 @@ const initialSpec = parseRunSpec({
   hitPercent: 30,
   volatility: "medium",
   quotas: { mode: "fitted" },
-  thresholds: [0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1],
+  thresholds: ORIGINAL_THRESHOLDS,
 });
 
 const send: ServiceTransport = (path, body, signal) =>
@@ -64,6 +67,10 @@ const send: ServiceTransport = (path, body, signal) =>
 const count = new Intl.NumberFormat("en-US");
 const service = createServiceClient(send);
 const noSwaps: readonly Swap[] = [];
+
+function canExperiment(run: WorkspaceRun): boolean {
+  return run.spec.budget >= run.spec.poolSize && (run.swaps?.length ?? 0) === 0;
+}
 
 function shortageFor({
   spec,
@@ -90,6 +97,7 @@ export function Workspace({
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
+  const [experiment, setExperiment] = useState(false);
   const [view, setView] = useState<(typeof runViews)[number]>("Playback");
   const [bucketViews, setBucketViews] = useState<
     Readonly<Record<string, BucketView>>
@@ -98,32 +106,40 @@ export function Workspace({
   const heading = useRef<HTMLHeadingElement>(null);
   const bucketHeading = useRef<HTMLHeadingElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
+  const overviewTab = useRef<HTMLButtonElement>(null);
+  const restoreOverviewFocus = useRef(false);
   const activeRun = runs.find(({ id }) => id === activeId);
   const visibleRun = editor ? null : activeRun;
   const currentRun = useRef<WorkspaceRun | null | undefined>(null);
 
   useLayoutEffect(() => {
-    currentRun.current = visibleRun;
+    currentRun.current = experiment ? null : visibleRun;
     return () => {
       currentRun.current = null;
     };
-  }, [visibleRun]);
+  }, [visibleRun, experiment]);
 
   useEffect(() => {
-    if (!activeId || editor?.focusField || (!editor && view === "Overview"))
+    if (!activeId || editor?.focusField || experiment) return;
+    if (restoreOverviewFocus.current) {
+      restoreOverviewFocus.current = false;
+      overviewTab.current?.focus();
       return;
+    }
+    if (!editor && view === "Overview") return;
     const target =
       !editor && view === "Buckets"
         ? bucketHeading.current
         : (recoveryHeading.current ?? heading.current);
     target?.focus();
-  }, [activeId, editor, view]);
+  }, [activeId, editor, experiment, view]);
 
   function openEditor(
     entry: WorkspaceRun,
     shortage = shortageFor(entry),
     focusField?: Editor["focusField"],
   ) {
+    setExperiment(false);
     setEditor(
       shortage
         ? { spec: entry.spec, shortage, focusField }
@@ -139,9 +155,10 @@ export function Workspace({
     setEditor({ spec: { ...spec, budget }, focusField: "budget" });
   }
 
-  function generated(spec: RunSpec, result: Run) {
+  function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
     const entry: WorkspaceRun = {
       id: crypto.randomUUID(),
+      ...(sourceRunId === undefined ? {} : { sourceRunId }),
       spec,
       result,
       playback: {
@@ -162,6 +179,7 @@ export function Workspace({
     if (entry.id !== activeId || editor) setReplay(undefined);
     setActiveId(entry.id);
     setEditor(null);
+    setExperiment(false);
   }
 
   function updateBucketView(
@@ -192,28 +210,22 @@ export function Workspace({
 
   function runExperiment(sourceRunId: string) {
     const source = currentRun.current;
-    if (
-      sourceRunId !== source?.id ||
-      (source.swaps?.length ?? 0) > 0 ||
-      source.spec.budget < source.spec.poolSize
-    )
+    if (experiment || sourceRunId !== source?.id || !canExperiment(source))
       return;
-    actions?.startExperiment?.(source.id);
+    if (actions?.startExperiment) actions.startExperiment(source.id);
+    else setExperiment(true);
   }
 
   const experimentAction =
-    actions?.startExperiment &&
-    visibleRun &&
-    visibleRun.spec.budget >= visibleRun.spec.poolSize &&
-    (visibleRun.swaps?.length ?? 0) === 0
+    visibleRun && !experiment && canExperiment(visibleRun)
       ? runExperiment
       : undefined;
   const overview = useMemo(
     () =>
-      view === "Overview" && visibleRun
+      view === "Overview" && visibleRun && !experiment
         ? liveOverview(visibleRun.id, visibleRun.spec, visibleRun.result)
         : null,
-    [view, visibleRun],
+    [view, visibleRun, experiment],
   );
 
   return (
@@ -290,12 +302,13 @@ export function Workspace({
         </div>
       </section>
 
-      {visibleRun && (
+      {visibleRun && !experiment && (
         <nav aria-label="Run views" className="workspace-run-nav">
           {runViews.map((item) => (
             <button
               key={item}
               type="button"
+              ref={item === "Overview" ? overviewTab : undefined}
               aria-current={view === item ? "page" : undefined}
               onClick={() => setView(item)}
             >
@@ -340,6 +353,19 @@ export function Workspace({
           />
         </>
       )}
+      {visibleRun && experiment && (
+        <Optimize
+          key={visibleRun.id}
+          spec={visibleRun.spec}
+          result={visibleRun.result}
+          transport={send}
+          onBack={() => {
+            restoreOverviewFocus.current = view === "Overview";
+            setExperiment(false);
+          }}
+          onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
+        />
+      )}
       {visibleRun && overview && (
         <Overview
           embedded
@@ -359,7 +385,7 @@ export function Workspace({
           }
         />
       )}
-      {visibleRun && view !== "Overview" && (
+      {visibleRun && view !== "Overview" && !experiment && (
         <>
           <div hidden={view !== "Playback"}>
             <Playback

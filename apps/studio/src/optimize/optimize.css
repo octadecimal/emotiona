@@ -1,0 +1,273 @@
+.optimize-view {
+  display: grid;
+  gap: 18px;
+}
+
+.optimize-panel {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 15px;
+  background: var(--color-card);
+  padding: 23px;
+}
+
+.optimize-view h2,
+.optimize-view h3 {
+  font-weight: 660;
+  letter-spacing: -0.02em;
+}
+
+.optimize-view h2 {
+  font-size: 22px;
+}
+
+.optimize-view h3 {
+  font-size: 17px;
+}
+
+.optimize-view p {
+  color: var(--color-secondary);
+}
+
+.optimize-intro {
+  display: grid;
+  gap: 8px;
+}
+
+.optimize-intro-heading,
+.optimize-fitness-heading,
+.optimize-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.optimize-intro strong {
+  color: var(--color-warning);
+}
+
+.optimize-intro .optimize-fixed {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.optimize-fixed span {
+  text-transform: capitalize;
+}
+
+.optimize-method {
+  color: var(--color-secondary);
+  max-width: 76ch;
+}
+
+.optimize-method summary {
+  width: fit-content;
+  min-height: 32px;
+  padding-block: 6px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.optimize-method p + p {
+  margin-top: 8px;
+}
+
+.optimize-results {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 18px;
+}
+
+.optimize-fitness-heading p {
+  font-size: 13px;
+}
+
+.optimize-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px clamp(12px, 3vw, 36px);
+  margin-block: 16px;
+}
+
+.optimize-metrics dt,
+.optimize-scrubber span,
+.optimize-chart {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.optimize-metrics dd {
+  font-size: clamp(16px, 2vw, 24px);
+  font-weight: 670;
+  overflow-wrap: anywhere;
+}
+
+.optimize-metrics div:first-child dd {
+  color: var(--color-action);
+}
+
+.optimize-chart {
+  margin-block: 12px;
+}
+
+.optimize-chart figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.optimize-chart figcaption span {
+  width: 16px;
+  border-top: 2px solid var(--color-action);
+}
+
+.optimize-chart-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: stretch;
+  padding-inline-end: 4px;
+}
+
+.optimize-chart-body svg {
+  width: 100%;
+  height: clamp(112px, 16vw, 172px);
+  overflow: visible;
+}
+
+.optimize-gridlines {
+  stroke: var(--color-line);
+  stroke-width: 1;
+  fill: none;
+}
+
+.optimize-fitness-line {
+  stroke: var(--color-action);
+  fill: none;
+}
+
+polyline.optimize-fitness-line {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.optimize-axis-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-block: -8px;
+  text-align: end;
+}
+
+.optimize-axis-x {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+}
+
+.optimize-scrubber {
+  display: grid;
+  gap: 6px;
+  margin-block: 12px 4px;
+}
+
+.optimize-scrubber input {
+  width: 100%;
+  min-height: 36px;
+  accent-color: var(--color-action);
+}
+
+.optimize-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.optimize-view button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.optimize-odds {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+}
+
+.optimize-odds th,
+.optimize-odds td {
+  padding: 6px 4px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.optimize-odds th:first-child {
+  padding-inline-start: 0;
+  text-align: left;
+}
+
+.optimize-odds :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.optimize-odds thead {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.optimize-odds tbody tr {
+  border-top: 1px solid var(--color-line);
+}
+
+.optimize-odds td:nth-child(3) {
+  color: var(--color-action);
+}
+
+.optimize-odds td:last-child {
+  color: var(--color-secondary);
+}
+
+.optimize-footer p {
+  margin-top: 4px;
+}
+
+.optimize-error p,
+.optimize-footer .optimize-error {
+  color: var(--color-warning);
+}
+
+.optimize-error .button {
+  margin-top: 8px;
+}
+
+@media (max-width: 929px) {
+  .optimize-results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .optimize-view,
+  .optimize-results {
+    gap: 12px;
+  }
+
+  .optimize-panel {
+    border-radius: 12px;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 375px) {
+  .optimize-panel {
+    padding: 12px;
+  }
+
+  .optimize-odds {
+    font-size: 13px;
+  }
+}
