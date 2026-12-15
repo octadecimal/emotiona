@@ -100,9 +100,12 @@ test("runs both symbol modes and reopens the right snapshots in a mixed workspac
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: /Compare|Checks/,
+      name: /Compare/,
     }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Checks", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Buckets", exact: true }),
   ).toBeVisible();
@@ -185,13 +188,13 @@ test("runs both symbol modes and reopens the right snapshots in a mixed workspac
   await page.getByRole("button", { name: "Compare", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Compare runs" }),
-  ).toContainText("Active run Run 5 · 51 draws");
+  ).toContainText("Active run Run 5 · Fixed payouts · 51 draws");
   const baseline = page.getByRole("combobox", { name: "Baseline run" });
   await expect(
-    baseline.getByRole("option", { name: "Run 4 · 50 draws" }),
+    baseline.getByRole("option", { name: "Run 4 · Fixed payouts · 50 draws" }),
   ).toHaveCount(1);
   await expect(baseline.getByRole("option", { name: /Symbols/ })).toHaveCount(
-    0,
+    3,
   );
 
   await picker.selectOption({ label: "Run 2 · Symbols · 0 draws" });

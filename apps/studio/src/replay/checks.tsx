@@ -7,6 +7,7 @@ import { bucketLabels } from "../targets/targets-sheet";
 import "./checks.css";
 
 type Recovery = (field: "budget" | "poolSize") => void;
+type CheckRow = readonly [string, string, string, string, boolean];
 
 export function CheckResults({
   run,
@@ -21,14 +22,12 @@ export function CheckResults({
   onRecover?: Recovery;
   actions?: ReactNode;
 }) {
-  const heading = useId();
   const { checks, retained, plan } = run;
   const passed = bundleKind(checks) === "pool";
   const matched = retained.counts.filter(
     (value, index) => value === plan.quotas[index],
   ).length;
   const missing = spec.poolSize - retained.count;
-  const belowPool = spec.budget < spec.poolSize;
   const rows = [
     [
       "RTP",
@@ -68,6 +67,60 @@ export function CheckResults({
   ] as const;
 
   return (
+    <ChecksLayout
+      rows={rows}
+      quotas={plan.quotas.map((quota, index) => ({
+        label: bucketLabels[index]!,
+        quota,
+        actual: retained.counts[index]!,
+      }))}
+      quotaLabel="Bucket"
+      quotaSummary="Exact bucket counts"
+      passed={passed}
+      missing={missing}
+      budget={spec.budget}
+      poolSize={spec.poolSize}
+      headingRef={headingRef}
+      onRecover={onRecover}
+      actions={actions}
+    />
+  );
+}
+
+export function ChecksLayout({
+  rows,
+  quotas,
+  quotaLabel,
+  quotaSummary,
+  passed,
+  missing,
+  budget,
+  poolSize,
+  method,
+  headingRef,
+  onRecover,
+  actions,
+}: {
+  rows: readonly CheckRow[];
+  quotas: readonly {
+    label: string;
+    quota: number;
+    actual: number;
+    unseen?: boolean;
+  }[];
+  quotaLabel: string;
+  quotaSummary: string;
+  passed: boolean;
+  missing: number;
+  budget: number;
+  poolSize: number;
+  method?: string;
+  headingRef?: Ref<HTMLHeadingElement> | undefined;
+  onRecover?: Recovery | undefined;
+  actions?: ReactNode;
+}) {
+  const heading = useId();
+  return (
     <section className="checks-card" aria-labelledby={heading}>
       <div className="checks-header">
         <div>
@@ -79,6 +132,7 @@ export function CheckResults({
               ? "This pool passed all five checks."
               : "Diagnostic JSON preserves this run for inspection and replay."}
           </p>
+          {method && <p>{method}</p>}
         </div>
         {actions && <div className="checks-actions">{actions}</div>}
       </div>
@@ -88,9 +142,9 @@ export function CheckResults({
             {count(missing)} {missing === 1 ? "seed" : "seeds"} missing
           </strong>
           <p>
-            {belowPool
-              ? `Each draw can retain at most one seed. A budget of ${count(spec.budget)} cannot fill a pool of ${count(spec.poolSize)}. Raise the budget or reduce the pool.`
-              : "Some payouts ran short of their quotas. The bucket counts below show each deficit."}
+            {budget < poolSize
+              ? `Each draw can retain at most one seed. A budget of ${count(budget)} cannot fill a pool of ${count(poolSize)}. Raise the budget or reduce the pool.`
+              : "Some payouts ran short of their quotas. The counts below show each deficit."}
           </p>
           {onRecover && (
             <div className="checks-actions">
@@ -142,28 +196,28 @@ export function CheckResults({
         </ul>
       </div>
       <details className="checks-quota-details" open={missing > 0}>
-        <summary>Exact bucket counts</summary>
+        <summary>{quotaSummary}</summary>
         <table>
           <thead>
             <tr>
-              <th scope="col">Bucket</th>
+              <th scope="col">{quotaLabel}</th>
               <th scope="col">Retained</th>
               <th scope="col">Quota</th>
               <th scope="col">Missing</th>
             </tr>
           </thead>
           <tbody>
-            {plan.quotas.map((quota, index) => {
-              const actual = retained.counts[index]!;
-              return (
-                <tr key={index}>
-                  <th scope="row">{bucketLabels[index]}</th>
-                  <td>{count(actual)}</td>
-                  <td>{count(quota)}</td>
-                  <td>{count(quota - actual)}</td>
-                </tr>
-              );
-            })}
+            {quotas.map(({ label, quota, actual, unseen }) => (
+              <tr key={label}>
+                <th scope="row">
+                  {label}
+                  {unseen && " · Run only"}
+                </th>
+                <td>{count(actual)}</td>
+                <td>{count(quota)}</td>
+                <td>{count(quota - actual)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </details>

@@ -822,11 +822,11 @@ for sub in current activate; do
   expect_out "Skipping $SHA: the active release $NEW1 is newer."
 done
 
-start_case "docs: the pattern list matches the docs_only check in ci.yml"
-ci_globs=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | grep -o "(exclude,glob)[^']*" | sed 's/(exclude,glob)//')
+start_case "docs: the pattern list matches the CI change check"
+ci_globs=$(grep -o "(exclude,glob)[^']*" "$HERE/../../scripts/ci/changes.sh" | sed 's/(exclude,glob)//')
 deploy_globs=$(sed -n "/^DOCS_ONLY_GLOBS=(/,/^)/p" "$DEPLOY" | grep "^  '" | tr -d " '")
-expect "ci.yml lists the docs-only globs" test -n "$ci_globs"
-expect "deploy.sh lists the same globs as ci.yml" test "$ci_globs" = "$deploy_globs"
+expect "the CI change check lists the docs-only globs" test -n "$ci_globs"
+expect "deploy.sh lists the same globs as the CI change check" test "$ci_globs" = "$deploy_globs"
 
 # ---- rule B: the active release -----------------------------------------------
 

@@ -46,6 +46,7 @@ use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SYMBOL_FILE_BYTES: usize = 16 * 1024 * 1024;
 /// Seconds a client should wait before resending a request that got `service_busy`.
 pub const RETRY_AFTER_SECONDS: u32 = 1;
 
@@ -257,6 +258,9 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v2/detail", post(v2::detail))
         .route("/api/v2/swaps", post(v2::swaps))
         .route("/api/v2/search", post(v2::search))
+        .route("/api/v2/compare", post(v2::compare))
+        .route("/api/v2/export", post(v2::export))
+        .route("/api/v2/replay", post(v2::replay))
         .route("/api/games", get(games::context).post(games::operation))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
@@ -622,6 +626,8 @@ async fn handle_with_limit(
                     "request_too_large",
                     if request_limit == MAX_REQUEST_BYTES {
                         "Send only the run inputs in a body of at most 64 KiB."
+                    } else if request_limit == MAX_SYMBOL_FILE_BYTES {
+                        "Open an Emotiona symbol JSON file of at most 16 MiB."
                     } else {
                         "Open an Emotiona JSON file of at most 8 MiB."
                     },
@@ -668,8 +674,8 @@ fn unknown_api(path: &str) -> ApiError {
         && !version.is_empty()
         && match operation {
             "forecast" => version != "v2",
-            "plan" | "runs" => !matches!(version, "v1" | "v2"),
-            "search" | "swaps" | "compare" | "export" | "replay" => version != "v1",
+            "plan" | "runs" | "swaps" | "export" | "replay" => !matches!(version, "v1" | "v2"),
+            "search" | "compare" => version != "v1",
             _ => false,
         }
     {

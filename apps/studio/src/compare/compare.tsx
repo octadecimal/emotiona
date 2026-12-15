@@ -1,5 +1,11 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { count, percent, shareLabel, times } from "../overview/format";
+import { CrossModelComparison } from "../symbols/compare/cross-model-comparison";
+import { isSymbolComparisonRun } from "../symbols/compare/cross-model-service";
+import type {
+  ComparisonRun,
+  CrossModelRequest,
+} from "../symbols/compare/cross-model-service";
 import type {
   CompareRunInput,
   Metrics,
@@ -11,6 +17,7 @@ import { bucketLabels } from "../targets/targets-sheet";
 import type { WorkspaceRun } from "../workspace";
 import { loadedChoice } from "../games/run-catalog";
 import type { RunChoice } from "../games/run-catalog";
+import { TablePanel } from "./table-panel";
 import "./compare.css";
 
 const signedInteger = new Intl.NumberFormat("en-US", {
@@ -31,14 +38,14 @@ const delta = (value: number | null, unit: string) =>
   value === null ? "Unavailable" : `${signedDecimal.format(value)}${unit}`;
 
 interface CompareProps {
-  readonly active: WorkspaceRun;
-  readonly runs: readonly WorkspaceRun[];
-  readonly runOrdinals?: ReadonlyMap<string, number>;
+  readonly active: ComparisonRun;
+  readonly runs: readonly ComparisonRun[];
   readonly focusOnMount?: boolean;
   readonly catalog?: readonly RunChoice[] | undefined;
   readonly loadRun?:
     | ((id: string, signal: AbortSignal) => Promise<WorkspaceRun | null>)
     | undefined;
+  readonly crossModelRequest: CrossModelRequest;
   readonly request: (
     active: CompareRunInput,
     baseline: CompareRunInput,
@@ -48,74 +55,89 @@ interface CompareProps {
 }
 
 function label(
-  { ordinal, budget, swapCount, sourceRunId, variant }: RunChoice,
+  { ordinal, budget, swapCount, sourceRunId, variant, symbol }: RunChoice,
+  showModel: boolean,
   source = false,
 ): string {
-  const labels = [
-    `Run ${ordinal}`,
-    budget === null ? "Unavailable" : `${count(budget)} draws`,
-  ];
+  const labels = [`Run ${ordinal}`];
+  if (showModel) labels.push(symbol ? "Symbols" : "Fixed payouts");
+  labels.push(budget === null ? "Unavailable" : `${count(budget)} draws`);
   if (swapCount) labels.push("Edited");
   if (source) labels.push("Source run");
-  else if (variant ?? sourceRunId !== undefined) labels.push("Odds variant");
+  else if (variant ?? sourceRunId !== undefined)
+    labels.push(symbol ? "Symbol variant" : "Odds variant");
   return labels.join(" · ");
 }
 
 export function Compare({
   active,
   runs,
-  runOrdinals,
   request,
   catalog,
   loadRun,
+  crossModelRequest,
   focusOnMount = true,
 }: CompareProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const title = useId();
   const hint = useId();
   const [selected, setSelected] = useState<string>();
+  const loaded = new Map(runs.map((run) => [run.id, run]));
   const choices =
     catalog ??
     runs.flatMap((run, index) =>
-      run.gameId === active.gameId
-        ? [loadedChoice(run, runOrdinals?.get(run.id) ?? index + 1)]
-        : [],
+      run.gameId === active.gameId ? [loadedChoice(run, index + 1)] : [],
     );
-  const alternatives = choices.filter(
-    ({ id, budget }) => id !== active.id && budget !== null,
-  );
+  const alternatives = choices.filter(({ id, budget, symbol }) => {
+    if (id === active.id || budget === null) return false;
+    const run = loaded.get(id);
+    return run ? run.gameId === active.gameId : !symbol && Boolean(loadRun);
+  });
   const source = alternatives.find(({ id }) => id === active.sourceRunId);
   const baseline = alternatives.find(({ id }) => id === selected) ?? source;
   const activeChoice = choices.find(({ id }) => id === active.id);
-  const baselineRun = runs.find(
-    ({ id, gameId }) => id === baseline?.id && active.gameId === gameId,
-  );
   const baselineId = baseline?.id;
-  const [failed, setFailed] = useState<string>();
+  const baselineRun = baselineId ? loaded.get(baselineId) : undefined;
+  const showModel =
+    isSymbolComparisonRun(active) || alternatives.some(({ symbol }) => symbol);
+  const [failed, setFailed] = useState<{
+    readonly id: string;
+    readonly message: string;
+  }>();
   const [attempt, setAttempt] = useState(0);
   const hydrate = useEffectEvent((id: string, signal: AbortSignal) =>
     loadRun?.(id, signal),
   );
-
   useEffect(() => {
     if (!baselineId || baselineRun) return;
     const abort = new AbortController();
-    void hydrate(baselineId, abort.signal)?.then(
-      (run) => {
-        if (!abort.signal.aborted && !run)
-          setFailed("This baseline run is unavailable.");
-      },
-      (error: unknown) => {
-        if (!abort.signal.aborted)
-          setFailed(
-            error instanceof Error
-              ? error.message
-              : "Could not restore the baseline.",
-          );
-      },
-    );
+    queueMicrotask(() => {
+      if (abort.signal.aborted) return;
+      void hydrate(baselineId, abort.signal)?.then(
+        (run) => {
+          if (
+            !abort.signal.aborted &&
+            (run?.id !== baselineId || run.gameId !== active.gameId)
+          )
+            setFailed({
+              id: baselineId,
+              message: "This baseline run is unavailable.",
+            });
+        },
+        (error: unknown) => {
+          if (!abort.signal.aborted)
+            setFailed({
+              id: baselineId,
+              message:
+                error instanceof Error
+                  ? error.message
+                  : "Could not restore the baseline.",
+            });
+        },
+      );
+    });
     return () => abort.abort();
-  }, [baselineId, baselineRun, attempt]);
+  }, [active.gameId, baselineId, baselineRun, attempt]);
 
   useEffect(() => {
     if (focusOnMount) heading.current?.focus();
@@ -132,7 +154,7 @@ export function Compare({
           </h2>
           <p>
             <span>Active run</span>{" "}
-            {label(activeChoice ?? loadedChoice(active, 1))}
+            {label(activeChoice ?? loadedChoice(active, 1), showModel)}
           </p>
           <p className="compare-direction">Change = active − baseline</p>
         </div>
@@ -153,23 +175,29 @@ export function Compare({
             )}
             {alternatives.map((choice) => (
               <option key={choice.id} value={choice.id}>
-                {label(choice, choice.id === active.sourceRunId)}
+                {label(choice, showModel, choice.id === active.sourceRunId)}
               </option>
             ))}
           </select>
         </label>
       </header>
       {baselineRun ? (
-        <ComparisonResult
-          key={baselineRun.id}
+        <SelectedComparison
+          key={JSON.stringify([
+            active.id,
+            active.edit?.fingerprint ?? "",
+            baselineRun.id,
+            baselineRun.edit?.fingerprint ?? "",
+          ])}
           active={active}
           baseline={baselineRun}
           request={request}
+          crossModelRequest={crossModelRequest}
         />
       ) : baseline ? (
-        failed ? (
+        failed?.id === baseline.id ? (
           <div className="compare-panel compare-error">
-            <p role="alert">{failed}</p>
+            <p role="alert">{failed.message}</p>
             <button
               type="button"
               className="button button-secondary"
@@ -192,6 +220,25 @@ export function Compare({
         </p>
       )}
     </section>
+  );
+}
+
+function SelectedComparison({
+  active,
+  baseline,
+  request,
+  crossModelRequest,
+}: Pick<CompareProps, "active" | "request" | "crossModelRequest"> & {
+  baseline: ComparisonRun;
+}) {
+  return isSymbolComparisonRun(active) || isSymbolComparisonRun(baseline) ? (
+    <CrossModelComparison
+      active={active}
+      baseline={baseline}
+      request={crossModelRequest}
+    />
+  ) : (
+    <ComparisonResult active={active} baseline={baseline} request={request} />
   );
 }
 
@@ -473,57 +520,4 @@ function InputComparison({
 
 function profile(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function TablePanel({
-  title,
-  columns,
-  rows,
-  className = "",
-  description,
-}: {
-  title: string;
-  columns: readonly string[];
-  rows: readonly (readonly string[])[];
-  className?: string;
-  description?: string;
-}) {
-  const headingId = `compare-${title.toLowerCase().replaceAll(" ", "-")}`;
-  return (
-    <section
-      className={`compare-panel compare-table-panel ${className}`}
-      aria-labelledby={headingId}
-    >
-      <h3 id={headingId}>{title}</h3>
-      {description && <p>{description}</p>}
-      <div
-        className="compare-scroll"
-        role="group"
-        aria-labelledby={headingId}
-        tabIndex={0}
-      >
-        <table aria-labelledby={headingId}>
-          <thead>
-            <tr>
-              {columns.map((column) => (
-                <th scope="col" key={column}>
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([name, ...values]) => (
-              <tr key={name}>
-                <th scope="row">{name}</th>
-                {values.map((value, index) => (
-                  <td key={columns[index + 1]}>{value}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
 }

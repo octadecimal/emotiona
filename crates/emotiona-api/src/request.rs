@@ -16,6 +16,16 @@ pub(super) fn valid_game_id(value: &str) -> bool {
         })
 }
 
+pub(super) fn valid_title(title: &str) -> bool {
+    // Match the browser's String.trim whitespace and UTF-16 length rules.
+    !title
+        .trim_matches(|value: char| {
+            value == '\u{feff}' || (value.is_whitespace() && value != '\u{85}')
+        })
+        .is_empty()
+        && title.encode_utf16().count() <= 512
+}
+
 pub(crate) struct EditedSpec {
     pub(crate) spec: RunSpec,
     pub(crate) swaps: Vec<Swap>,
@@ -44,7 +54,7 @@ pub(crate) fn decode_compare(body: &[u8]) -> Result<(EditedSpec, EditedSpec), Ap
     Ok((compare_run(active)?, compare_run(baseline)?))
 }
 
-fn game_id(fields: &mut Fields<'_, '_>) -> Result<String, ApiError> {
+pub(super) fn game_id(fields: &mut Fields<'_, '_>) -> Result<String, ApiError> {
     let id = serde_json::from_str::<String>(fields.take("gameId")?.get())
         .map_err(|_| ApiError::invalid_spec(fields.pointer("gameId")))?;
     if !valid_game_id(&id) {

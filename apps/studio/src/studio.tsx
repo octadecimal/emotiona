@@ -27,7 +27,7 @@ import { Brand } from "./brand";
 import { StudioHelp } from "./help/studio-help";
 import { ReleaseVersion } from "./release-history/release-version";
 import { ReleaseUpdate } from "./release-history/release-update";
-import type { ReplaySource } from "./targets/service";
+import type { FileExportSource } from "./replay/replay";
 import {
   AccountButton,
   AccountsButton,
@@ -40,12 +40,7 @@ import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 import { Sample } from "./tour/Sample";
-import {
-  CopyRunDialog,
-  GameBrowser,
-  RecentGames,
-  SaveStatus,
-} from "./games/game-views";
+import { CopyRunDialog, GameBrowser, SaveStatus } from "./games/game-views";
 import type { Visibility } from "./games/client";
 import { linkedGame, useSavedGames } from "./games/use-saved-games";
 import type { RecoveryAccess } from "./games/use-saved-games";
@@ -60,7 +55,7 @@ interface StudioSession {
   create: (event: MouseEvent<HTMLButtonElement>) => void;
   explore: () => void;
   tour: (event: MouseEvent<HTMLButtonElement>) => void;
-  registerExport: (source: ReplaySource | null) => void;
+  registerExport: (source: FileExportSource | null) => void;
   onReplayOpenChange: (open: boolean) => void;
   welcome: ReturnType<typeof useSavedGames> | null;
   onBrowse: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -124,9 +119,11 @@ function StudioLayout() {
   const trigger = useRef<HTMLButtonElement | null>(null);
   const transitioning = useRef(false);
   const returningFromExample = useRef(false);
-  const activeExport = useRef<ReplaySource | null>(null);
-  const [discardExport, setDiscardExport] = useState<ReplaySource | null>(null);
-  const registerExport = useCallback((source: ReplaySource | null) => {
+  const activeExport = useRef<FileExportSource | null>(null);
+  const [discardExport, setDiscardExport] = useState<FileExportSource | null>(
+    null,
+  );
+  const registerExport = useCallback((source: FileExportSource | null) => {
     activeExport.current = source;
   }, []);
   const navigate = rootRoute.useNavigate();
@@ -141,7 +138,6 @@ function StudioLayout() {
   const saved = useSavedGames(
     account?.username,
     savedGames,
-    onWelcome && linked === null,
     (id) => {
       window.history.replaceState(null, "", `/games/${id}`);
       trigger.current = null;
@@ -591,34 +587,12 @@ const welcomeRoute = createRoute({
         onTour={tour}
         onReplayOpenChange={onReplayOpenChange}
         onOpen={welcome ? onBrowse : undefined}
-        returning={Boolean(welcome?.recents.length)}
-        sessionOnly={Boolean(welcome)}
-        recents={
-          welcome && (
-            <>
-              {welcome.failure && !welcome.pending && (
-                <p role="alert">{welcome.failure}</p>
-              )}
-              {welcome.recentError && (
-                <p role="status">
-                  Recent games could not be loaded.{" "}
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={welcome.retryRecents}
-                  >
-                    Retry
-                  </button>
-                </p>
-              )}
-              <RecentGames
-                games={welcome.recents}
-                busy={welcome.pending}
-                onOpen={(id) => void welcome.open(id)}
-              />
-            </>
-          )
+        notice={
+          welcome && welcome.failure && !welcome.pending
+            ? welcome.failure
+            : undefined
         }
+        sessionOnly={Boolean(welcome)}
       />
     );
   },

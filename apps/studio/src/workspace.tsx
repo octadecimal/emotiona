@@ -40,10 +40,14 @@ import type { PlaybackRun, PlaybackShortage } from "./playback";
 import type { PlaybackMilestone } from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
+import type { FileExportSource } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
 import { createSymbolDraft } from "./symbols";
 import { createSymbolClient } from "./symbols/client";
+import { SymbolCheckResults } from "./symbols/checks";
+import type { SymbolExportSource, VerifiedSymbolReplay } from "./symbols/files";
 import type { SubmittedSymbolRun, SymbolDraft } from "./symbols";
+import { createCrossModelRequest } from "./symbols/compare/cross-model-service";
 import { SymbolSearch } from "./symbols/search/symbol-search";
 import { SymbolBuckets } from "./symbols/symbol-buckets";
 import { createSymbolStarter } from "./symbols/starter";
@@ -165,6 +169,7 @@ export const initialSpec = parseRunSpec({
 
 const count = new Intl.NumberFormat("en-US");
 const service = createServiceClient(sendStudioRequest);
+const compareCrossModel = createCrossModelRequest(sendStudioRequest);
 const noSwaps: readonly Swap[] = [];
 
 export interface SavedWorkspace {
@@ -219,7 +224,7 @@ function shortageFor({
 interface WorkspaceProps {
   game: SessionGame;
   actions: WorkspaceRunActions | undefined;
-  registerExport?: ((source: ReplaySource | null) => void) | undefined;
+  registerExport?: ((source: FileExportSource | null) => void) | undefined;
   onSessionOnlyChange?: ((dirty: boolean) => void) | undefined;
   active?: boolean;
   guide?: WorkspaceGuide | undefined;
@@ -319,7 +324,9 @@ function GameWorkspace({
   const hasSavedWorkspace = Boolean(saved);
   const hydrated = useRef(new Set<string>());
   const loaded = new Map(fixedRuns.map((run) => [run.id, run]));
-  const localRuns = runs.filter((run) => !hydrated.current.has(run.id));
+  const localRuns = runs.filter(
+    (run) => run.gameId === game.id && !hydrated.current.has(run.id),
+  );
   const localIds = new Set(localRuns.map((run) => run.id));
   // A retried catalog can contain a just-saved run. Preserve its place in
   // the sequence of fixed and session-only runs added by this tab.
@@ -328,35 +335,25 @@ function GameWorkspace({
       ?.filter((entry) => !localIds.has(entry.runId))
       .map((entry) => {
         const run = loaded.get(entry.runId);
-        return run ? loadedChoice(run, entry.ordinal) : storedChoice(entry);
+        const choice = storedChoice(entry);
+        return run
+          ? { ...choice, ...loadedChoice(run, entry.ordinal) }
+          : choice;
       }) ?? [];
-  const localChoices = localRuns.map((run, index) => {
-    const ordinal = (storedChoices.at(-1)?.ordinal ?? 0) + index + 1;
-    return isFixedRun(run)
-      ? loadedChoice(run, ordinal)
-      : {
-          id: run.id,
-          ordinal,
-          budget: run.submitted.spec.budget,
-          swapCount: run.swaps?.length ?? 0,
-          symbol: true,
-        };
-  });
+  const localChoices = localRuns.map((run, index) =>
+    loadedChoice(run, (storedChoices.at(-1)?.ordinal ?? 0) + index + 1),
+  );
   const choices = [...storedChoices, ...localChoices];
-  const fixedChoices = choices.filter((run) => !("symbol" in run));
   const rememberViewed = useEffectEvent((id: string) => saved?.onViewed?.(id));
   useEffect(() => {
     if (active && visibleRun) rememberViewed(visibleRun.id);
   }, [active, visibleRun]);
   const canCompare =
     !reader &&
-    visibleRun &&
-    fixedChoices.some((run) => run.id !== visibleRun.id && run.budget !== null);
+    visibleEntry &&
+    choices.some((run) => run.id !== visibleEntry.id && run.budget !== null);
   const view =
-    (selectedView === "Compare" && !canCompare) ||
-    (symbolRun && selectedView === "Checks")
-      ? "Playback"
-      : selectedView;
+    selectedView === "Compare" && !canCompare ? "Playback" : selectedView;
   const currentRun = useRef<RunEntry | null | undefined>(null);
   const exportSource = useMemo<ReplaySource | null>(
     () =>
@@ -372,11 +369,24 @@ function GameWorkspace({
         : null,
     [activeRun, game.name],
   );
+  const symbolExport = useMemo<SymbolExportSource | null>(
+    () =>
+      activeEntry && !isFixedRun(activeEntry)
+        ? {
+            gameId: activeEntry.gameId,
+            title: game.name,
+            submitted: activeEntry.submitted,
+            swaps: activeEntry.swaps ?? noSwaps,
+            edit: activeEntry.edit,
+          }
+        : null,
+    [activeEntry, game.name],
+  );
 
   useLayoutEffect(() => {
-    registerExport?.(exportSource);
+    registerExport?.(symbolExport ?? exportSource);
     return () => registerExport?.(null);
-  }, [exportSource, registerExport]);
+  }, [exportSource, symbolExport, registerExport]);
 
   useLayoutEffect(() => {
     currentRun.current =
@@ -453,18 +463,17 @@ function GameWorkspace({
 
   async function loadRun(id: string, signal: AbortSignal) {
     const existing = loaded.get(id);
-    if (existing) return existing;
+    if (existing) return existing.gameId === game.id ? existing : null;
     const result = await saved?.readRun(id, signal);
     if (signal.aborted || !result) return null;
     const run = hydrateWorkspaceRun(result);
-    if (run) {
-      hydrated.current.add(id);
-      setRuns((previous) =>
-        previous.some(({ id: known }) => known === id)
-          ? previous
-          : [...previous, run],
-      );
-    }
+    if (!run || run.id !== id || run.gameId !== game.id) return null;
+    hydrated.current.add(id);
+    setRuns((previous) =>
+      previous.some(({ id: known }) => known === id)
+        ? previous
+        : [...previous, run],
+    );
     return run;
   }
 
@@ -778,6 +787,34 @@ function GameWorkspace({
       })),
     };
     generatedSymbol(submitted, draft, source.id);
+  }
+
+  const canImportSymbols = authoring && game.kind === "personal" && !guide;
+
+  function importSymbol(replayed: VerifiedSymbolReplay) {
+    if (!canImportSymbols || !active || replayed.gameId !== game.id) return;
+    const { submitted, swaps, edit } = replayed;
+    const draft = createSymbolDraft(submitted.spec);
+    const entry: SymbolWorkspaceRun = {
+      model: "Symbols",
+      id: crypto.randomUUID(),
+      gameId: game.id,
+      submitted,
+      draft,
+      playback: symbolPlayback(submitted),
+      swaps,
+      edit,
+    };
+    symbolsDraft.current = {
+      model: "Symbols",
+      draft,
+      submittedDraft: draft,
+      starter: false,
+    };
+    setSessionOnly(true);
+    setRuns((previous) => [...previous, entry]);
+    setView("Checks");
+    showRun(entry);
   }
 
   function updateBucketView(
@@ -1101,11 +1138,7 @@ function GameWorkspace({
       {visibleEntry && !experiment && (
         <nav aria-label="Run views" className="workspace-run-nav">
           {runViews
-            .filter((item) =>
-              symbolRun
-                ? item !== "Compare" && item !== "Checks"
-                : item !== "Compare" || canCompare,
-            )
+            .filter((item) => item !== "Compare" || canCompare)
             .map((item) => (
               <button
                 key={item}
@@ -1305,6 +1338,38 @@ function GameWorkspace({
               onSwaps={(swaps, edit) => acceptSwaps(symbolRun, swaps, edit)}
             />
           )}
+          {view === "Checks" && symbolExport && (
+            <SymbolCheckResults
+              submitted={symbolRun.submitted}
+              headingRef={checksHeading}
+              onRecover={
+                authoring
+                  ? (field) => openSymbolEditor(symbolRun, field)
+                  : undefined
+              }
+              actions={
+                <>
+                  <ExportButton
+                    key={`${symbolRun.id}:${symbolRun.edit?.fingerprint ?? ""}`}
+                    source={symbolExport}
+                  />
+                  {authoring && active && (
+                    <ReplayLauncher
+                      key={symbolRun.id}
+                      gameId={game.id}
+                      audience={saved?.visibility}
+                      onReplay={(replayed) =>
+                        addRun(replayed.spec, replayed.run, replayed)
+                      }
+                      onSymbolReplay={
+                        canImportSymbols ? importSymbol : undefined
+                      }
+                    />
+                  )}
+                </>
+              }
+            />
+          )}
         </>
       )}
       {visibleRun && overview && (
@@ -1327,15 +1392,16 @@ function GameWorkspace({
           }
         />
       )}
-      {visibleRun && view === "Compare" && !experiment && (
+      {visibleEntry && view === "Compare" && !experiment && (
         <Compare
-          key={visibleRun.id}
-          active={visibleRun}
+          key={visibleEntry.id}
+          active={visibleEntry}
           focusOnMount={!guide}
-          runs={fixedRuns}
-          catalog={fixedChoices}
+          runs={runs}
+          catalog={choices}
           loadRun={saved ? loadRun : undefined}
           request={service.compare}
+          crossModelRequest={compareCrossModel}
         />
       )}
       {visibleRun && view !== "Overview" && !experiment && (
@@ -1386,6 +1452,9 @@ function GameWorkspace({
                       audience={saved?.visibility}
                       onReplay={(replayed) =>
                         addRun(replayed.spec, replayed.run, replayed)
+                      }
+                      onSymbolReplay={
+                        canImportSymbols ? importSymbol : undefined
                       }
                     />
                   )}

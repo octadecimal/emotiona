@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request, TestInfo } from "@playwright/test";
+import type { CrossModelResult } from "../src/symbols/compare/cross-model-service";
 
 test.use({
   baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
@@ -7,14 +8,14 @@ test.use({
 });
 
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u });
+  page.getByRole("heading", { name: "Welcome to Emotiona Studio" });
 const seed = (page: Page) =>
   page.getByRole("spinbutton", { name: "Starting seed" });
 const runPicker = (page: Page) =>
   page.getByRole("combobox", { name: "Run", exact: true });
 const dialog = (page: Page) => page.getByRole("dialog");
-const recents = (page: Page) =>
-  page.getByRole("region", { name: "Recent games" });
+const expectNoRecentGames = (page: Page) =>
+  expect(page.getByRole("region", { name: "Recent games" })).toHaveCount(0);
 const saved = (page: Page) =>
   page.getByRole("status", { name: "" }).filter({ hasText: /^Saved$/u });
 const gamePath = /\/games\/[a-f0-9-]{36}$/u;
@@ -82,7 +83,7 @@ function gameOperation(request: Request): string | undefined {
   return payload.operation.type;
 }
 
-test("restores a private draft through its game URL, recent entry and second sign-in", async ({
+test("restores a private draft through Open game and a second sign-in", async ({
   page,
   browser,
 }, testInfo) => {
@@ -147,12 +148,12 @@ test("restores a private draft through its game URL, recent entry and second sig
   await expect(saved(page)).toBeVisible();
 
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  const recent = recents(page).getByRole("button", {
-    name: /Draft-only ridge/iu,
-  });
-  await expect(recent).toContainText("Private");
-  await expect(recent).toContainText("Draft only");
-  await recent.click();
+  await expectNoRecentGames(page);
+  await page.getByRole("button", { name: "Open game", exact: true }).click();
+  await dialog(page).getByRole("searchbox").fill("Draft-only ridge");
+  await dialog(page)
+    .getByRole("button", { name: /Draft-only ridge/iu })
+    .click();
   await expect(page).toHaveURL(gameUrl);
   await expect(seed(page)).toHaveValue("19317");
   await page.close();
@@ -163,7 +164,10 @@ test("restores a private draft through its game URL, recent entry and second sig
   try {
     const other = await second.newPage();
     await signInAtWelcome(other, owner);
-    await recents(other)
+    await expectNoRecentGames(other);
+    await other.getByRole("button", { name: "Open game", exact: true }).click();
+    await dialog(other).getByRole("searchbox").fill("Draft-only ridge");
+    await dialog(other)
       .getByRole("button", { name: /Draft-only ridge/iu })
       .click();
     await expect(other).toHaveURL(gameUrl);
@@ -242,6 +246,14 @@ test("restores run order, selection and swaps while exposing only completed publ
   });
   try {
     const reader = await visitor.newPage();
+    const owner = user(testInfo, "saved");
+    const shortId = gameUrl.split("/").at(-1)!.slice(0, 8);
+    const publicRow = dialog(reader)
+      .getByRole("button")
+      .filter({ has: reader.getByText(title, { exact: true }) })
+      .filter({
+        has: reader.getByText(`${owner} · ${shortId}`, { exact: true }),
+      });
     const received: string[] = [];
     await reader.route("**/api/games", async (route) => {
       const response = await route.fetch();
@@ -254,9 +266,7 @@ test("restores run order, selection and swaps while exposing only completed publ
       .click();
     await dialog(reader).getByRole("button", { name: "Public games" }).click();
     await dialog(reader).getByRole("searchbox").fill(title);
-    await dialog(reader)
-      .getByRole("button", { name: /Public run history/iu })
-      .click();
+    await publicRow.click();
     await expect(reader).toHaveURL(gameUrl);
     await expect(reader.getByText(/View only/u)).toBeVisible();
     await expect(runPicker(reader)).toHaveValue(secondId);
@@ -343,17 +353,24 @@ test("restores run order, selection and swaps while exposing only completed publ
       /no longer available/iu,
     );
     await expect(runPicker(reader)).toHaveCount(0);
-    await expect(
-      recents(reader).getByRole("button", { name: /View only/iu }),
-    ).toHaveCount(0);
+    await expectNoRecentGames(reader);
     await reader
       .getByRole("button", { name: "Open game", exact: true })
       .click();
     await dialog(reader).getByRole("button", { name: "Public games" }).click();
+    const searched = reader.waitForResponse((response) => {
+      const request = response.request();
+      if (gameOperation(request) !== "list") return false;
+      const { operation } = request.postDataJSON() as {
+        operation: { scope: string; search?: string };
+      };
+      return operation.scope === "public" && operation.search === title;
+    });
     await dialog(reader).getByRole("searchbox").fill(title);
-    await expect(
-      dialog(reader).getByText("No games match your search."),
-    ).toBeVisible();
+    expect((await searched).ok()).toBe(true);
+    await expect(dialog(reader).getByText("Finding games…")).toHaveCount(0);
+    await expect(dialog(reader).getByRole("alert")).toHaveCount(0);
+    await expect(publicRow).toHaveCount(0);
     await reader.goto(gameUrl);
     await expect(reader.getByRole("alert")).toBeVisible();
     await expect(runPicker(reader)).toHaveCount(0);
@@ -364,7 +381,7 @@ test("restores run order, selection and swaps while exposing only completed publ
   }
 });
 
-test("limits recents to three and finds the oldest duplicate name in My games", async ({
+test("finds the oldest duplicate name in My games without a recent-games section", async ({
   page,
 }, testInfo) => {
   await signInAtWelcome(page, user(testInfo, "saved"));
@@ -375,11 +392,8 @@ test("limits recents to three and finds the oldest duplicate name in My games", 
     await createGame(page, title, "Private");
   }
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(recents(page).getByRole("button")).toHaveCount(3);
+  await expectNoRecentGames(page);
   const shortId = new URL(first).pathname.slice(7, 15);
-  await expect(
-    recents(page).getByRole("button", { name: new RegExp(shortId, "u") }),
-  ).toHaveCount(0);
   await page.getByRole("button", { name: "Open game", exact: true }).click();
   await dialog(page).getByRole("searchbox").fill("duplicate meadows");
   await expect(
@@ -391,9 +405,7 @@ test("limits recents to three and finds the oldest duplicate name in My games", 
   await expect(page).toHaveURL(first);
   await expect(seed(page)).toHaveValue("17003");
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(recents(page).getByRole("button").first()).toContainText(
-    shortId,
-  );
+  await expectNoRecentGames(page);
 });
 
 test("restores a variant with its saved source as the comparison default", async ({
@@ -611,7 +623,6 @@ test("keeps samples and tours temporary across return and reload without game wr
     "open",
     "detail",
     "list",
-    "recent",
     "runs",
     "run",
     "position",
@@ -682,9 +693,7 @@ test("keeps samples and tours temporary across return and reload without game wr
   expect(writes).toEqual([]);
 
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Welcome back" }),
-  ).toBeVisible();
+  await expect(welcome(page)).toBeVisible();
   await takeTour.click();
   await expect(tour).toBeVisible();
   await page.keyboard.press("Escape");
@@ -772,7 +781,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
     exact: true,
   });
   await budget.fill("18");
-  await generate(page, 1);
+  const originalId = await generate(page, 1);
   await page.getByRole("button", { name: "Edit targets", exact: true }).click();
   await editSeed(page, "2341");
   await expect(saved(page)).toBeVisible();
@@ -832,10 +841,14 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await page.getByRole("button", { name: "Compare", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Compare runs" }),
-  ).toContainText("Active run Run 3 · 19 draws");
-  await expect(
-    page.getByRole("combobox", { name: "Baseline run" }).getByRole("option"),
-  ).toHaveText(["Choose a baseline", "Run 1 · 18 draws"]);
+  ).toContainText("Active run Run 3 · Fixed payouts · 19 draws");
+  const compare = page.getByRole("button", { name: "Compare", exact: true });
+  const baseline = page.getByRole("combobox", { name: "Baseline run" });
+  await expect(baseline.getByRole("option")).toHaveText([
+    "Choose a baseline",
+    "Run 1 · Fixed payouts · 18 draws",
+    "Run 2 · Symbols · 200 draws",
+  ]);
 
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -850,9 +863,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   const symbolLabel = "Run 2 · Symbols · 200 draws";
   await picker.selectOption({ label: symbolLabel });
   const symbolId = await picker.inputValue();
-  await expect(
-    page.getByRole("button", { name: "Compare", exact: true }),
-  ).toHaveCount(0);
+  await expect(compare).toBeVisible();
   await page.getByRole("button", { name: "Buckets", exact: true }).click();
   const lookup = page.getByRole("textbox", { name: "Find seed" });
   await lookup.fill("48,308");
@@ -883,5 +894,44 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await expect(
     page.getByRole("button", { name: "Select retained seed 48,308" }),
   ).toBeVisible();
+
+  await compare.click();
+  await expect(baseline).toHaveValue("");
+  await expect(baseline.getByRole("option")).toHaveText([
+    "Choose a baseline",
+    "Run 1 · Fixed payouts · 18 draws",
+    "Run 3 · Fixed payouts · 19 draws",
+  ]);
+  const restored = page.waitForResponse(
+    (response) => gameOperation(response.request()) === "run",
+  );
+  const compared = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v2/compare" &&
+      response.request().method() === "POST",
+  );
+  await baseline.selectOption(originalId);
+  const read = await restored;
+  expect(read.status()).toBe(200);
+  expect(read.request().postDataJSON() as unknown).toMatchObject({
+    operation: { type: "run", runId: originalId },
+  });
+  const comparison = await compared;
+  expect(comparison.status()).toBe(200);
+  expect(comparison.request().postDataJSON() as unknown).toMatchObject({
+    active: { apiVersion: 2, spec: { budget: 200 }, swaps: [] },
+    baseline: { apiVersion: 1, spec: { budget: 18 }, swaps: [] },
+  });
+  const result = (await comparison.json()) as CrossModelResult;
+  expect(result.keys).toEqual(expect.arrayContaining(["1/2", "16/5"]));
+  expect(result.active.candidates.count).toBe(200);
+  expect(result.baseline.candidates.count).toBe(18);
+  await expect(
+    page.getByRole("table", { name: "Candidates" }).getByRole("row", {
+      name: "Count 200 18 +182",
+    }),
+  ).toBeVisible();
+  await expect(picker).toHaveValue(symbolId);
+  await expect(baseline).toHaveValue(originalId);
   expect(writes).toEqual([]);
 });

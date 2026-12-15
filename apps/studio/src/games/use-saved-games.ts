@@ -23,7 +23,6 @@ import type {
   Visibility,
 } from "./client";
 import { errorText } from "./game-views";
-import type { RecentGame } from "./game-views";
 import { SaveController } from "./save-controller";
 import type { GameSaveSnapshot } from "./save-controller";
 import { bindSaveLifecycle } from "./save-lifecycle";
@@ -64,7 +63,6 @@ function unavailable(error: unknown) {
 export function useSavedGames(
   username: string | undefined,
   enabled: boolean,
-  welcome: boolean,
   onOpened: (gameId: string) => void,
   onLostAccess: (gameId: string) => void,
   registerRecovery: ((access: RecoveryAccess | null) => void) | undefined,
@@ -76,9 +74,6 @@ export function useSavedGames(
     () => new SaveController(client, { initialSpec }),
   );
   const [entry, setEntry] = useState<Entry | null>(null);
-  const [recents, setRecents] = useState<readonly RecentGame[]>([]);
-  const [recentError, setRecentError] = useState("");
-  const [recentAttempt, setRecentAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [copyRunId, setCopyRunId] = useState<string | null>(null);
@@ -138,99 +133,11 @@ export function useSavedGames(
     return client.connect(username, signal);
   }
 
-  useEffect(() => {
-    if (!enabled || !username || !welcome) return;
-    const accountName = username;
-    let abort: AbortController;
-    function refresh() {
-      abort?.abort();
-      abort = new AbortController();
-      const { signal } = abort;
-      async function load() {
-        try {
-          const context = await client.connect(accountName, signal);
-          const games = await client.recent(context, signal);
-          if (signal.aborted) return;
-          setRecents(games);
-          setRecentError("");
-          const rows = await Promise.all(
-            games.map(async (row): Promise<RecentGame | null> => {
-              try {
-                const game = await client.detail(
-                  context,
-                  row.gameId,
-                  "detail",
-                  signal,
-                );
-                const revision =
-                  game.access === "owner"
-                    ? game.contentRevision
-                    : game.publicRevision;
-                const page = await client.runs(
-                  context,
-                  game.gameId,
-                  revision,
-                  undefined,
-                  signal,
-                );
-                const selected = page.runs.find(
-                  ({ runId }) =>
-                    runId ===
-                    (game.access === "owner"
-                      ? game.working.selectedRunId
-                      : game.readerRunId),
-                );
-                const length = page.runs.length;
-                const edited =
-                  selected?.availability === "available" &&
-                  selected.summary.swapCount > 0;
-                const count = `${length}${page.nextOrdinal ? "+" : ""} ${length === 1 ? "run" : "runs"}`;
-                return {
-                  ...row,
-                  detail:
-                    game.access === "public"
-                      ? count
-                      : !length
-                        ? "Draft only"
-                        : game.working.view === "targets"
-                          ? `${count} · Targets draft`
-                          : edited
-                            ? `${count} · Run ${selected.ordinal} edited`
-                            : count,
-                };
-              } catch (error) {
-                return unavailable(error) ? null : row;
-              }
-            }),
-          );
-          if (!signal.aborted) setRecents(rows.filter((row) => row !== null));
-        } catch (error) {
-          if (signal.aborted) return;
-          if (isSessionFailure(error)) reportUnauthenticated();
-          else setRecentError(errorText(error));
-        }
-      }
-      void load();
-    }
-    refresh();
-    window.addEventListener("focus", refresh);
-    function visible() {
-      if (document.visibilityState === "visible") refresh();
-    }
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      abort.abort();
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [client, enabled, username, welcome, recentAttempt]);
-
   const reader = entry?.kind === "reader" ? entry : null;
   function loseReaderAccess(gameId: string) {
     readerAbort.current?.abort();
     setCopyRunId(null);
     setEntry((current) => (current?.game.id === gameId ? null : current));
-    setRecents((current) => current.filter((row) => row.gameId !== gameId));
     setFailure("This game is no longer available.");
     onLostAccess(gameId);
   }
@@ -240,7 +147,6 @@ export function useSavedGames(
       readerAbort.current?.abort();
       setCopyRunId(null);
       setEntry(null);
-      setRecents((current) => current.filter((row) => row.gameId !== id));
       setFailure("This game is no longer available.");
       navigateLostAccess(id);
     } else if (isSessionFailure(error)) reportUnauthenticated();
@@ -525,9 +431,6 @@ export function useSavedGames(
     workspace,
     state,
     reader,
-    recents,
-    recentError,
-    retryRecents: () => setRecentAttempt((value) => value + 1),
     pending,
     failure: failure ?? ("loadFailure" in state ? state.loadFailure : null),
     open,

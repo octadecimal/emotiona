@@ -20,7 +20,10 @@ Emotiona's five Nx targets delegate to Cargo and currently disable caching. The 
 
 ### Slice 1: Make deterministic checks cacheable
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Enable Nx caching for deterministic Cargo targets whose declared inputs fully describe their results. Start with targets that only report a verdict. Keep build caching disabled until necessary artifacts can be restored in a clean workspace.
 

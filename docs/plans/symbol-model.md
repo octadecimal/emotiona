@@ -246,19 +246,17 @@ Rules:
 
 ### Slice 11: Export and verify versioned symbol runs
 
-- **Status:** in progress
+- **Status:** merged in #107
 - **Depends on:** Slice 10, solar-ridge/6
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Members can review all five checks and export a symbol pool or diagnostic. [Replay](../../crates/emotiona-api/src/v2/bundle.rs) regenerates the run from the file and verifies its evidence before [Studio](../../apps/studio/src/symbols/files.ts) opens it.
 
-**Outcome** Extend Checks and replay under explicit version dispatch. Canonicalize typed generation inputs, expanded paths, ID-to-weight and award mapping, resolved quotas, fit basis, sample method and parameters, algorithm revisions and ordered edits. Hash with a distinct SHA-256 domain. Keep presentation, title, game ID and session ID outside math identity. Validate and carry symbol labels and art separately. Order equivalent fields canonically, preserving order where it affects evaluation.
+Rules:
 
-Regenerate in Rust from the bundle alone without rerunning search or consulting mutable templates. Verify fingerprint, plan, checks, classification, ordered IDs and any supplied derived evidence before changing session state. Reject unsupported version combinations and oversized or malformed input. Preserve foreign game isolation and exact restoration.
-
-**Changes for members** Review observed values against targets, export a pool or diagnostic and reopen it with the original rules and results. Earlier v1 files still open through their existing reader.
-
-**Verify** Round-trip exact, sampled, edited, optimized when available, empty and short runs. Tamper with a path, weight, estimator version, award, swap, ID order and verdict independently. Test whitespace and key rearrangement, same-title foreign imports and cancellation. Verify unchanged v1 fingerprints and results.
+- Dispatch by the file version. Send the original JSON to the matching reader. Only v2 replay accepts a 16 MiB request. Keep the v2 export request within 64 KiB and the replay response within 8 MiB.
+- Preserve the submitted spec, including explicit counts and the original fit basis. Hash it with the current plan’s resolved quotas and ordered swaps using the [v2 fingerprint](../symbol-model/v2/README.md#files-and-math-identity). Keep presentation and session identifiers outside the hash.
+- Use the regenerated run for Playback and the verified edited order for membership. Match games by UUID. Give a same-game import a fresh session-only run ID without inferring a source. Keep foreign replays read-only.
 
 ### Slice 12: Search symbol frequencies without moving the goal
 
@@ -276,29 +274,30 @@ Rules:
 
 ### Slice 13: Compare actual returns across models
 
-- **Status:** in progress
+- **Status:** merged in #106
 - **Depends on:** Slice 9, solar-ridge/8
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+[Compare](../../apps/studio/src/compare/compare.tsx) shows how two runs from the same game differ in settings, estimated and observed fill, candidate and retained results, and shared seed IDs. Fixed-payout pairs stay on v1. The [v2 comparison service](../../crates/emotiona-api/README.md#symbol-calculations) handles pairs that include a symbol run.
 
-**Outcome** Validate same-game identity at the service boundary before comparison. Extend the service and view to align by union of exact normalized returns, including conversion of v1 half-stakes. Distinguish an absent key, an unseen forecast and an observed zero. Compute supply against each run's own quotas. Subtract baseline from active before rounding. Use edited memberships for overlap and the active retained count as denominator.
+Rules:
 
-**Changes for members** Compare a variant with its source or two eligible runs. See model, rule, stake, weight and award differences, forecast method, estimated versus actual fill, candidate and retained metrics, deficits and shared IDs. A shared seed ID need not produce the same grid or payout.
-
-**Verify** Check different key orders, unequal line counts, equivalent rational returns, mixed v1/v2 runs, both directions of comparison, empty populations, edits and same-title foreign games. Whichever of 10 and 13 lands second verifies that swapping one seed in otherwise identical symbol pools reduces overlap by one while preserving metrics. Whichever of 12 and 13 lands second verifies the variant defaults to its source. Preserve the reference 92,217 shared IDs and 34.71 percentage point candidate RTP change.
+- Offer available runs from the same game ID. Only preselect a variant’s available source. Validate both game IDs before regenerating either run from its original inputs and ordered swaps.
+- Align the union of exact normalized returns, including v1 half-stakes. Distinguish a missing plan key from a zero quota and an unseen forecast from an observed zero. Use each run’s own quotas and subtract baseline from active before rounding.
+- Count shared seed IDs after edits and divide by the active retained count. A shared ID can produce different grids and returns.
 
 ### Slice 14: Verify the combined Studio workflow
 
-- **Status:** in progress
+- **Status:** merged in #111
 - **Depends on:** Slice 11, Slice 12, Slice 13, solar-ridge/9, visual-configuration/4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [member guide](../symbol-model/README.md) and [desktop and phone journeys](../../apps/studio/e2e/symbol-workflow.spec.ts) follow a short pool through inspection, a swap, search, comparison, replay and Undo. Studio Help explains both symbol modes, and the baseline picker fits a 320px screen with an edited source selected.
 
-**Outcome** Add cross-feature regression journeys, reproducible study inputs and member guidance. Keep the existing thirteen-stop tour on its v1 inputs. No new tour or standalone artifact is required.
+Rules:
 
-**Verify** On desktop and phone, configure a custom game, change a line and award, resize, review, generate, diagnose a shortfall, inspect, swap, search from the original, generate, compare and replay. Cover exact and estimated forecasts across both modes. Restore a paused personal workspace after a tour and foreign import. Verify the unchanged 0.030% → 0.031% slider exercise and restoration, seed 50,430 at 150×, initial fill 208,421, 5,442 missing at 110,000 draws and the saved variant's 101,960 fill.
+- Use the [study inputs](../../apps/studio/e2e/symbol-workflow-study.ts) to check exact and estimated odds in both modes. Trial 2 lowers the estimate from 334 to 265 draws. Both runs retain 17 of 20 seeds and share 16 after the swap.
+- Keep the [13-stop tour](../../apps/studio/e2e/tour.spec.ts) on its [v1 inputs](../solar-ridge/reference/runs.json). Check that leaving the tour or a foreign replay restores the personal run and its paused draw.
 
 ## Considered and set aside
 
