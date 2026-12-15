@@ -8,6 +8,7 @@ mod metrics;
 mod model;
 mod planning;
 mod run;
+mod search;
 mod stream;
 
 pub use edits::edited_order;
@@ -25,6 +26,7 @@ pub use planning::{
     Checks, FITTER_REVISION, Plan, Quota, Quotas, RunError, RunSpec, SignedFraction, TargetIssue,
 };
 pub use run::Run;
+pub use search::{Search, SearchEstimate, SearchStep, SearchTrial};
 pub use stream::STREAM_REVISION;
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ import {
   decodeSymbolRun,
 } from "./results";
 import type { DecodedSymbolRun } from "./results";
+import { decodeSymbolSearch } from "./search/contract";
 import type {
   SymbolForecast,
   SymbolForecastRequest,
@@ -31,7 +32,8 @@ export type SymbolServicePath =
   | "/api/v2/plan"
   | "/api/v2/runs"
   | "/api/v2/detail"
-  | "/api/v2/swaps";
+  | "/api/v2/swaps"
+  | "/api/v2/search";
 
 export type SymbolTransport = (
   path: SymbolServicePath,
@@ -218,6 +220,25 @@ export function createSymbolClient(transport: SymbolTransport) {
         run: frozenJson(decoded.run),
         spec: displayed.spec,
       });
+    },
+    async search(input: SymbolRunSpec, plan: SymbolPlan, signal: AbortSignal) {
+      signal.throwIfAborted();
+      const serialized = JSON.stringify({
+        ...input,
+        quotas: {
+          mode: "explicit",
+          counts: input.fitBasis?.quotas ?? plan.quotas,
+        },
+      });
+      const spec = parseSymbolRunSpec(serialized);
+      requireContract(
+        spec.budget >= spec.poolSize,
+        "/budget",
+        "Raise the budget to at least the pool size before searching.",
+        "budget_below_pool",
+      );
+      const body = await request("/api/v2/search", serialized, signal);
+      return frozenJson(decodeSymbolSearch(body, spec, plan));
     },
     async detail(
       submitted: SubmittedSymbolRun,

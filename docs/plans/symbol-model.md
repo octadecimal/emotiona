@@ -262,21 +262,17 @@ Regenerate in Rust from the bundle alone without rerunning search or consulting 
 
 ### Slice 12: Search symbol frequencies without moving the goal
 
-- **Status:** in progress
+- **Status:** merged in #96
 - **Depends on:** Slice 9, solar-ridge/7, solar-ridge/17
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Studio can [search symbol weights](../../apps/studio/src/symbols/search/symbol-search.tsx) and generate a separate variant from the source or a rechecked alternative. The [search service](../../crates/emotiona-api/README.md#symbol-calculations) ranks proposals by the unrounded supply estimate and keeps the source unless an alternative strictly improves it.
 
-**Outcome** Search only valid integer symbol weights. Freeze geometry, mode, paths, awards, seed, budget, pool, targets, resolved quotas and source target σ. Carry the original fitting weights and forecast settings in a variant's fit basis so Rust can recompute and validate the frozen reference even after re-export or another search. A normal math edit explicitly exits that comparison and refits. Reject submitted swaps. Offer the original unedited inputs only by explicit choice for an edited run.
+Rules:
 
-For a variant, validate the original allocation against the frozen source key table. Join the new forecast by exact amount. Give newly seen keys zero quota and preserve missing zero-count source keys in provenance. Require every positive quota to have support in the ordinary variant forecast before a step can be selected. Apply this same rule to generation, further searches and replay. Ordinary explicit draft reconciliation resumes only on leaving the frozen basis.
-
-Start with the source. Use a versioned, bounded deterministic sequence of single-weight increases and decreases, fixed sample streams shared across competing proposals and stable tie order. Minimize the largest unrounded positive quota-to-probability ratio. Reject a proposal missing required support. Recheck finalists against the ordinary planning method and include the source as fallback. Report an unchanged best honestly. Do not promise the free-bucket optimum is achievable.
-
-**Changes for members** See which weights changed, the limiting payout and the estimated effect, pause or select a step, then explicitly generate a separate unswapped variant to measure actual fill.
-
-**Verify** Reject budgets below pool size. Check repeatability, ties, missing support, no improvement, stale selections and search limits. For source keys [0, 1, 2] with counts [6, 4, 0], allow forecast keys [0, 1, 3] and refuse [0, 2, 3]. Verify frozen counts and target σ through selection, generation, a second search and replay even when fresh fitting would differ. Preserve the edited source. Whichever of 10 and 12 lands second tests the edited entry. Whichever of 11 and 12 lands second verifies variant replay.
+- Send the original generation inputs without swaps to `POST /api/v2/search`. For an edited run, wait for **Use original run for search**. Link the new run to its immediate source with `sourceRunId` and start it without swaps.
+- Select only the source or a finalist with a supported ordinary forecast. Use its rechecked estimate and verify the selected plan before generation.
+- Preserve the first `fitBasis`, its explicit counts and the original target variance through generation, further searches and replay. Join quotas by exact return. **Edit and refit** leaves the frozen comparison.
 
 ### Slice 13: Compare actual returns across models
 

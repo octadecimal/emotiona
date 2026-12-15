@@ -5,6 +5,7 @@ import { requireContract, SymbolContractError } from "./errors";
 import type { SymbolServiceProblem } from "./errors";
 import type { Swap } from "../targets/service";
 import type { SymbolDetail } from "./edits";
+import type { SymbolSearchResult } from "./search/types";
 import type {
   SymbolForecast,
   SymbolForecastRequest,
@@ -33,6 +34,7 @@ interface SymbolDefinitions {
     readonly swaps: readonly Swap[];
   };
   SwapResult: { readonly shuffledSeeds: string; readonly fingerprint: string };
+  Search: SymbolSearchResult;
   ErrorResponse: { readonly error: SymbolServiceProblem };
 }
 

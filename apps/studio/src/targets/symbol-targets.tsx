@@ -68,6 +68,8 @@ export function SymbolTargets({
   const activeRun = useRef<AbortController | null>(null);
   const focusInput = useRef<HTMLInputElement>(null);
   const configure = useRef<HTMLButtonElement>(null);
+  const refitButton = useRef<HTMLButtonElement>(null);
+  const focusAfterRefit = useRef(false);
   const client = useMemo(() => createSymbolClient(sendStudioRequest), []);
   const projection = useMemo(
     () => ({
@@ -134,10 +136,14 @@ export function SymbolTargets({
     failure?.path;
   const belowPool = spec !== null && spec.budget < spec.poolSize;
   const hasChanges = JSON.stringify(draft) !== JSON.stringify(submittedDraft);
+  const frozen = Boolean(draft.originalVariant);
 
   useLayoutEffect(() => {
-    focusInput.current?.focus();
-  }, [focusField]);
+    if (focusField || focusAfterRefit.current) {
+      (frozen ? refitButton.current : focusInput.current)?.focus();
+      focusAfterRefit.current = false;
+    }
+  }, [focusField, frozen]);
 
   useLayoutEffect(() => {
     if (!active) setGenerating(false);
@@ -194,6 +200,13 @@ export function SymbolTargets({
     );
   }
 
+  function refit() {
+    const { originalVariant, ...editable } = draft;
+    if (!originalVariant) return;
+    focusAfterRefit.current = true;
+    update({ ...editable, quotas: { mode: "fitted" } }, true);
+  }
+
   return (
     <section
       className="targets-sheet targets-embedded"
@@ -222,13 +235,39 @@ export function SymbolTargets({
           aria-labelledby={id + "-settings"}
         >
           <h2 id={id + "-settings"}>Run settings</h2>
+          {frozen ? (
+            <div className="targets-guidance">
+              <p>
+                This variant keeps the source payout quotas and target σ. Edit
+                and refit to calculate new quotas and target σ from this draft.
+              </p>
+              <button
+                ref={refitButton}
+                type="button"
+                className="button button-secondary"
+                onClick={refit}
+              >
+                Edit and refit
+              </button>
+            </div>
+          ) : (
+            submittedDraft.originalVariant && (
+              <p className="targets-guidance" role="status">
+                This draft is using a new fit. Its quotas and target σ can
+                change as you edit.
+              </p>
+            )
+          )}
           <div className="targets-fields">
             {fields.map(([key, pointer, label, min, max, step]) => (
               <label key={key}>
                 <span>{label}</span>
                 <input
-                  ref={focusField === key ? focusInput : undefined}
+                  ref={
+                    (focusField ?? "budget") === key ? focusInput : undefined
+                  }
                   type="number"
+                  disabled={frozen}
                   min={min}
                   max={max}
                   step={step}
@@ -247,6 +286,7 @@ export function SymbolTargets({
             <label>
               <span>Volatility (σ) profile</span>
               <select
+                disabled={frozen}
                 value={draft.volatility}
                 onChange={({ currentTarget: { value } }) => {
                   const volatility = VOLATILITIES.find(
@@ -309,7 +349,7 @@ export function SymbolTargets({
                 type="button"
                 className="button button-secondary"
                 aria-haspopup="dialog"
-                disabled={generating}
+                disabled={generating || frozen}
                 onClick={() => setEditor({ id: ++editId.current, draft })}
               >
                 Configure symbols

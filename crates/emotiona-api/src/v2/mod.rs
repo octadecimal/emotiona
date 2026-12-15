@@ -13,8 +13,10 @@ use crate::{ApiError, AppState, UnsupportedQuota, handle};
 mod edits;
 mod request;
 mod response;
+mod search;
 
 pub(super) use edits::{detail, swaps};
+pub(super) use search::search;
 
 #[derive(Serialize)]
 struct Versions {

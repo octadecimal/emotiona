@@ -41,8 +41,10 @@ import type { PlaybackMilestone } from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
+import { createSymbolDraft } from "./symbols";
 import { createSymbolClient } from "./symbols/client";
 import type { SubmittedSymbolRun, SymbolDraft } from "./symbols";
+import { SymbolSearch } from "./symbols/search/symbol-search";
 import { SymbolBuckets } from "./symbols/symbol-buckets";
 import { createSymbolStarter } from "./symbols/starter";
 import {
@@ -88,6 +90,7 @@ interface SymbolWorkspaceRun {
   readonly model: "Symbols";
   readonly id: string;
   readonly gameId: string;
+  readonly sourceRunId?: string;
   readonly submitted: SubmittedSymbolRun;
   readonly draft: SymbolDraft;
   readonly playback: ReturnType<typeof symbolPlayback>;
@@ -187,8 +190,9 @@ export interface SavedWorkspace {
   readonly onViewed?: ((runId: string) => void) | undefined;
 }
 
-function canExperiment(run: WorkspaceRun): boolean {
-  return run.spec.budget >= run.spec.poolSize;
+function canExperiment(run: RunEntry): boolean {
+  const spec = isFixedRun(run) ? run.spec : run.submitted.spec;
+  return spec.budget >= spec.poolSize;
 }
 
 function readMessage(error: unknown) {
@@ -285,7 +289,7 @@ function GameWorkspace({
   }, [model]);
   const [experiment, setExperiment] = useState(false);
   const [pendingExperiment, setPendingExperiment] = useState<{
-    source: WorkspaceRun;
+    source: RunEntry;
     trigger: HTMLButtonElement;
   } | null>(null);
   const [selectedView, setView] =
@@ -716,6 +720,8 @@ function GameWorkspace({
     entry: SymbolWorkspaceRun,
     focusField?: OverviewEdit["field"],
   ) {
+    setExperiment(false);
+    setPendingExperiment(null);
     const shortage = symbolShortage(entry.submitted);
     const opening: SymbolEditingState = {
       model: "Symbols",
@@ -729,11 +735,16 @@ function GameWorkspace({
     setEditor(opening);
   }
 
-  function generatedSymbol(submitted: SubmittedSymbolRun, draft: SymbolDraft) {
+  function generatedSymbol(
+    submitted: SubmittedSymbolRun,
+    draft: SymbolDraft,
+    sourceRunId?: string,
+  ) {
     const entry: SymbolWorkspaceRun = {
       model: "Symbols",
       id: crypto.randomUUID(),
       gameId: game.id,
+      ...(sourceRunId === undefined ? {} : { sourceRunId }),
       submitted,
       draft,
       playback: symbolPlayback(submitted),
@@ -747,6 +758,26 @@ function GameWorkspace({
     setRuns((previous) => [...previous, entry]);
     setView("Playback");
     showRun(entry);
+  }
+
+  function addSymbolVariant(
+    source: SymbolWorkspaceRun,
+    submitted: SubmittedSymbolRun,
+  ) {
+    const variant = createSymbolDraft(submitted.spec);
+    const weights = new Map(
+      variant.symbols.map(({ id, weight }) => [id, weight]),
+    );
+    const draft: SymbolDraft = {
+      ...source.draft,
+      originalVariant: submitted.spec,
+      quotas: variant.quotas,
+      symbols: source.draft.symbols.map((symbol) => ({
+        ...symbol,
+        weight: weights.get(symbol.id) ?? symbol.weight,
+      })),
+    };
+    generatedSymbol(submitted, draft, source.id);
   }
 
   function updateBucketView(
@@ -824,7 +855,7 @@ function GameWorkspace({
     );
   }
 
-  function startExperiment(source: WorkspaceRun) {
+  function startExperiment(source: RunEntry) {
     if (actions?.startExperiment) actions.startExperiment(source.id);
     else setExperiment(true);
   }
@@ -833,7 +864,7 @@ function GameWorkspace({
     const source = currentRun.current;
     if (
       sourceRunId !== source?.id ||
-      !isFixedRun(source) ||
+      source.gameId !== game.id ||
       !canExperiment(source)
     )
       return;
@@ -842,7 +873,7 @@ function GameWorkspace({
   }
 
   const experimentAction =
-    authoring && visibleRun && !experiment && canExperiment(visibleRun)
+    authoring && visibleEntry && !experiment && canExperiment(visibleEntry)
       ? requestExperiment
       : undefined;
   const overview = useMemo(
@@ -855,7 +886,7 @@ function GameWorkspace({
 
   const symbolSummary = useMemo(
     () =>
-      view === "Overview" && symbolRun
+      view === "Overview" && symbolRun && !experiment
         ? symbolOverview(
             symbolRun.id,
             symbolRun.submitted,
@@ -863,7 +894,7 @@ function GameWorkspace({
             symbolRun.edit?.shuffledSeeds,
           )
         : null,
-    [view, symbolRun],
+    [view, symbolRun, experiment],
   );
   const modelSelector = game.kind === "personal" && !guide && (
     <div className="targets-model-selector">
@@ -977,18 +1008,18 @@ function GameWorkspace({
                         Copy run
                       </button>
                     )}
-                    {view === "Playback" && experimentAction && (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={(event) =>
-                          experimentAction(visibleRun.id, event.currentTarget)
-                        }
-                      >
-                        Start experiment
-                      </button>
-                    )}
                   </>
+                )}
+                {visibleEntry && view === "Playback" && experimentAction && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={(event) =>
+                      experimentAction(visibleEntry.id, event.currentTarget)
+                    }
+                  >
+                    Start experiment
+                  </button>
                 )}
               </div>
             )}
@@ -1196,7 +1227,7 @@ function GameWorkspace({
       )}
       {active &&
         pendingExperiment &&
-        pendingExperiment.source === visibleRun && (
+        pendingExperiment.source === visibleEntry && (
           <OriginalRunDialog
             onCancel={() => setPendingExperiment(null)}
             onConfirm={() => {
@@ -1210,7 +1241,22 @@ function GameWorkspace({
             }}
           />
         )}
-      {symbolRun && (
+      {symbolRun && experiment && (
+        <SymbolSearch
+          key={symbolRun.id}
+          client={symbolClient}
+          spec={symbolRun.submitted.spec}
+          plan={symbolRun.submitted.run.plan}
+          retainedCount={symbolRun.submitted.run.retained.count}
+          active={active}
+          onBack={() => {
+            restoreOverviewFocus.current = view === "Overview";
+            setExperiment(false);
+          }}
+          onGenerated={(submitted) => addSymbolVariant(symbolRun, submitted)}
+        />
+      )}
+      {symbolRun && !experiment && (
         <>
           {symbolSummary && (
             <Overview
@@ -1222,6 +1268,7 @@ function GameWorkspace({
                 if (index >= 0) openBucket(runId, index);
               }}
               onRequestEdit={({ field }) => openSymbolEditor(symbolRun, field)}
+              onStartExperiment={experimentAction}
             />
           )}
           <div hidden={view !== "Playback"}>

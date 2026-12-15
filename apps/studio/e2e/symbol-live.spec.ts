@@ -96,8 +96,11 @@ test("runs both symbol modes and reopens the right snapshots in a mixed workspac
   ).toBeVisible();
   await expect(page.getByText(/Pool filled at draw 482,778/)).toBeVisible();
   await expect(
+    page.getByRole("button", { name: "Start experiment", exact: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("button", {
-      name: /Start experiment|Compare|Checks/,
+      name: /Compare|Checks/,
     }),
   ).toHaveCount(0);
   await expect(
@@ -154,6 +157,9 @@ test("runs both symbol modes and reopens the right snapshots in a mixed workspac
   await budget(page).fill("1");
   await generate(page);
   await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Start experiment", exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Reduce pool size" }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Retained pool size" }),
