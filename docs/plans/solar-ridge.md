@@ -29,7 +29,7 @@ The [original design proposal](../solar-ridge/implementation-plan.md) records po
 
 **Outcome** The existing `emotiona-core` crate fits or validates quotas, forecasts supply, and evaluates a full draw budget. It selects the earliest qualifying seeds, shuffles the retained pool deterministically, and computes candidate and retained metrics and all five export checks. Fixed quotas use the fitted profile for the volatility target.
 
-**Verify** Use all three [reference runs](../solar-ridge/reference/runs.json) with their supplied thresholds. Check exact quotas, counts, half-stake totals, last fill, estimates, and shuffled prefixes, plus repeatability of the full order and consistency of intermediate fills. Cover invalid totals, positive quotas with zero probability, seed range overflow, empty denominators, rounding boundaries, and tolerances before display rounding. Run `cargo test --locked -p emotiona-core` and `corepack pnpm check`.
+**Verify** Use all three [reference runs](../solar-ridge/reference/runs.json) with their supplied thresholds. Check exact quotas, counts, half-stake totals, last fill, estimates, and shuffled prefixes, plus repeatability of the full order and consistency of intermediate fills. The fitted Medium target and both complete runs have σ ≈ 5.1970557 and all five checks pass. The tight run has σ ≈ 4.6205269 and fails all five checks. Cover invalid totals, positive quotas with zero probability, seed range overflow, empty denominators, rounding boundaries, and tolerances before display rounding. Run `cargo test --locked -p emotiona-core` and `corepack pnpm check`.
 
 ### Slice 2: Serve plans and runs
 
@@ -47,9 +47,9 @@ The [original design proposal](../solar-ridge/implementation-plan.md) records po
 - **Depends on:** Slice 2
 - **Gates:** Confirm session lifetime and persistence, frontend build tooling, chart rendering for Playback, and browser-test tooling.
 
-**Outcome** A viewer can create a blank personal game or open labeled Solar Ridge, edit targets, and generate directly into Playback. Playback supports pause, seek, speed, next event, and Skip to end without changing the run. New game gives a confirmation before discarding personal work. Slice 6 adds the export action to that confirmation, and Slice 9 adds the guided tour entry.
+**Outcome** A viewer can create a blank personal game or open labeled Solar Ridge. The targets sheet explains session lifetime before the first run and previews the keep fraction, planned counts, RTP contribution, limiting bucket, and estimated draws. Viewers can use fitted quotas or enter explicit quotas that total the pool size. Generate opens Playback with pause, seek, speed, next event, and Skip to end. New game gives a confirmation before discarding personal work. Slice 6 adds the export action to that confirmation, and Slice 9 adds the guided tour entry.
 
-**Verify** Exercise first visit, blank name, example labels, stale or failed responses, successful and short runs, and reverse seeks against Rust results. Confirm Skip preserves the run and moves only the cursor. Wire the frontend checks into the Nx baseline and check the isolated preview at desktop and phone widths.
+**Verify** Exercise first visit, blank name, example labels, fitted and explicit quotas, impossible-input messages, and stale or failed responses. In Playback, check the early coincidence and separation captions, milestone labels and bucket-fill streaks, and accelerated discards after final fill. Verify reverse seeks against Rust results and confirm Skip changes only the cursor. A short run stops at the full budget, reports the missing count, and offers to revisit targets. Slice 4 adds the specific budget and pool recovery actions. Wire frontend checks into Nx and exercise the desktop and phone previews with keyboard input and reduced motion. Milestones stay visible and actionable without animation.
 
 ### Slice 4: Explain results and shortfalls
 
@@ -58,12 +58,13 @@ The [original design proposal](../solar-ridge/implementation-plan.md) records po
 
 **Outcome** Overview shows the four summary cards, distribution, contribution, and convergence using the approved layout. Candidate shares and retained shares each use their own denominator. Viewers can tighten the budget, see per-bucket deficits, and recover by raising the budget or reducing the pool.
 
-**Verify** Check the 100×+ values of 140 out of 500,000 candidates and 59 out of 100,000 retained seeds. Cover zero buckets, accessible data rows, count and share modes, both scales, and 5,442 missing seeds across seven buckets. Verify that the below-pool-budget case directs viewers to budget and pool edits.
+**Verify** Check the 100×+ values of 140 out of 500,000 candidates and 59 out of 100,000 retained seeds. Cover zero buckets, accessible data rows, count and share modes, both scales, and 5,442 missing seeds across seven buckets. Verify keyboard access to chart data and controls, static charts with reduced motion, and the budget and pool edits offered when the candidate budget is below the pool size.
 
 ### Slice 5: Inspect, swap, and undo
 
 - **Status:** proposed
 - **Depends on:** Slice 4
+- **Gates:** Confirm how the run contract carries ordered swap pairs and how swaps affect run identity and reproducibility.
 
 **Outcome** A viewer can open a payout bucket, filter candidates, look up a seed across buckets, and replay its draw. Rust validates same-bucket swaps. The UI records and can undo each swap and labels Playback as pre-swap.
 
@@ -87,7 +88,7 @@ The [original design proposal](../solar-ridge/implementation-plan.md) records po
 
 **Outcome** Viewers can run the optional odds experiment, see its progress and estimated draw count, pause, select a generation, and explicitly generate a separate run. Quotas, seed, budget, pool size, and targets stay fixed. Swaps do not transfer to changed odds.
 
-**Verify** Test deterministic search independently of the saved thresholds. Compare the selected variant's estimate of 100,348 with actual fill at 101,960, and verify the full 110,000-draw budget is evaluated. Cover a budget below pool size and an edited run whose swap pair becomes invalid under variant odds.
+**Verify** Run the reference search independently and check that the selected generation is 32, the estimate is 100,348, and each threshold is within 1e-12 of the saved value. Use the saved thresholds for the reference run and verify actual fill at 101,960 over the full 110,000-draw budget. Cover a budget below pool size and the edited tight-run pair 48,293 ↔ 138,402, which becomes invalid under the variant odds.
 
 ### Slice 8: Compare actual runs
 
@@ -96,16 +97,16 @@ The [original design proposal](../solar-ridge/implementation-plan.md) records po
 
 **Outcome** Compare defaults to the variant's same-game source, shows estimated and observed fill separately, and makes deficits or spare supply, changed inputs, both sets of metrics, and seed overlap readable.
 
-**Verify** Compare the variant against the tight run. Check the 34.71 percentage point increase in candidate RTP and the variant's 108.72% candidate RTP and 96.00% retained RTP at display precision. Verify missing fill and the shared-ID ratio against the active retained count. Reject comparisons across game IDs even when names match.
+**Verify** Compare the variant against the tight run. Check the 34.71 percentage point increase in candidate RTP and the variant's 108.72% candidate RTP and 96.00% retained RTP at display precision. Verify the tight run's missing fill and shared IDs of 92,217 out of the active variant's 100,000 retained seeds (92.217%). Reject comparisons across game IDs even when names match.
 
 ### Slice 9: Finish the isolated guided tour
 
 - **Status:** proposed
 - **Depends on:** Slice 8
 
-**Outcome** The thirteen Joyride stops use the real controls in the isolated Midnight Valley sample. Finish leaves the sample open; returning restores the prior workspace, focus, scroll, and paused state.
+**Outcome** The thirteen Joyride stops use the real controls in the isolated Midnight Valley sample. The sample uses the reference inputs for the demonstrated runs under its own game ID. Finish leaves the sample open, and returning restores the prior workspace, focus, scroll, and paused state.
 
-**Verify** Exercise Back, Skip, Escape, Finish, deliberate export and replay, and return to active work. Confirm no automatic download or sample state entering personal comparisons. Check the approved tour-only pans, immediate manual navigation, one mounted destination, tooltip clearance, keyboard operation, reduced motion, and desktop and narrow-phone layouts.
+**Verify** Check the guided run values, shortfall, and seed inspection against the reference fixture and product specification. Exercise Back, Skip, Escape, Finish, deliberate export and replay, and return to active work. Confirm no automatic download or sample state entering personal comparisons. Check the approved tour-only pans, immediate manual navigation, one mounted destination, tooltip clearance, keyboard operation, reduced motion, and desktop and narrow-phone layouts.
 
 ## Delivery
 
