@@ -166,7 +166,7 @@ Picked for a build by the user on 2026-12-14.
 
 - **Status:** merged in #10
 - **Depends on:** Slice 1
-- **Merge:** after testing
+- **Merge:** on green
 
 `emotiona_core::comparison::compare` compares two evaluated runs, including incomplete pools. The saved variant and tight run share 92,217 retained seeds, and the variant’s candidate RTP is 34.71 percentage points higher.
 
