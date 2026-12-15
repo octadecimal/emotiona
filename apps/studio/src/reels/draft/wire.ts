@@ -1,7 +1,7 @@
-import { Ajv2020 } from "ajv/dist/2020";
-import v1 from "../../../../../docs/solar-ridge/service/schema.json";
-import v2 from "../../../../../docs/symbol-model/v2/schema.json";
-import v3 from "../../../../../docs/reel-strips/v3/schema.json";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import v1 from "../../../../../docs/solar-ridge/service/schema.json" with { type: "json" };
+import v2 from "../../../../../docs/symbol-model/v2/schema.json" with { type: "json" };
+import v3 from "../../../../../docs/reel-strips/v3/schema.json" with { type: "json" };
 import { requireContract, SymbolContractError } from "../../symbols/errors";
 import type { SymbolServiceProblem } from "../../symbols/errors";
 import {

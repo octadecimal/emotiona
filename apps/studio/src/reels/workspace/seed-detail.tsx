@@ -19,7 +19,7 @@ export function SeedDetail({
   seed: number;
   client: ReelWorkspaceClient;
   busy: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   onSwap:
     | ((entry: ReelEntry, retained: number, replacement: number) => void)
     | undefined;
@@ -27,7 +27,10 @@ export function SeedDetail({
   const { submitted, edit } = entry;
   const { model } = submitted.spec;
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  const interactive = onClose !== undefined;
+  useEffect(() => {
+    if (interactive) heading.current?.focus();
+  }, [interactive]);
   const result = useReelRequest(String(seed), (signal) =>
     client.detail(submitted, seed, signal),
   );
@@ -64,9 +67,11 @@ export function SeedDetail({
         <h2 ref={heading} tabIndex={-1}>
           Seed {seed} detail
         </h2>
-        <button type="button" onClick={onClose}>
-          Close detail
-        </button>
+        {onClose && (
+          <button type="button" onClick={onClose}>
+            Close detail
+          </button>
+        )}
       </div>
       {result.status === "pending" && (
         <p role="status">Loading submitted reel stops…</p>

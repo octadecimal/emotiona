@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode, Ref } from "react";
+import { waitForTarget } from "../scene";
 import type { SceneCard, TourScene } from "../scene";
 import { ReplayExamples } from "./ReplayExamples";
 import { OpenGameExample, ShareGameExample } from "./SavedExamples";
@@ -96,44 +97,6 @@ interface Entry {
   readonly key: number;
   readonly targetIndex: number;
   readonly lifetime: AbortSignal;
-}
-
-function waitForTarget(target: () => HTMLElement | null, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    let frame: number;
-    const deadline = performance.now() + 5_000;
-
-    function abort() {
-      cancelAnimationFrame(frame);
-      reject(
-        new DOMException("Sample preparation was cancelled.", "AbortError"),
-      );
-    }
-
-    function check(now: number) {
-      const element = target();
-      const rect = element?.getBoundingClientRect();
-      if (
-        element &&
-        rect &&
-        rect.width > 0 &&
-        rect.height > 0 &&
-        getComputedStyle(element).visibility === "visible"
-      ) {
-        signal.removeEventListener("abort", abort);
-        resolve();
-      } else if (now >= deadline) {
-        signal.removeEventListener("abort", abort);
-        reject(new Error("This part of the sample took too long to load."));
-      } else {
-        frame = requestAnimationFrame(check);
-      }
-    }
-
-    signal.addEventListener("abort", abort, { once: true });
-    frame = requestAnimationFrame(check);
-  });
 }
 
 export function KeepingScene({

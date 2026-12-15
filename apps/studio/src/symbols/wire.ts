@@ -1,6 +1,6 @@
-import { Ajv2020 } from "ajv/dist/2020";
-import v1Schema from "../../../../docs/solar-ridge/service/schema.json";
-import v2Schema from "../../../../docs/symbol-model/v2/schema.json";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import v1Schema from "../../../../docs/solar-ridge/service/schema.json" with { type: "json" };
+import v2Schema from "../../../../docs/symbol-model/v2/schema.json" with { type: "json" };
 import { requireContract, SymbolContractError } from "./errors";
 import type { SymbolServiceProblem } from "./errors";
 import type { Swap } from "../targets/service";

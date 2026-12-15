@@ -29,6 +29,9 @@ import {
   useKeepingReplayControls,
 } from "./keeping/KeepingScene";
 import type { KeepingCardId } from "./keeping/KeepingScene";
+import { ReelsScene } from "./reels/ReelsScene";
+import { reelCards } from "./reels/cards";
+import type { ReelCardId } from "./reels/cards";
 import type { TourScene } from "./scene";
 import { SymbolsScene } from "./symbols/SymbolsScene";
 import { symbolCards } from "./symbols/cards";
@@ -149,19 +152,29 @@ const concepts = {
 } as const;
 
 type Concept = keyof typeof concepts;
-type CardId = FixedCardId | SymbolCardId | KeepingCardId;
-type SampleScene = "fixed" | "symbols" | "keeping";
+type CardId = FixedCardId | SymbolCardId | ReelCardId | KeepingCardId;
+type SampleScene = "fixed" | "symbols" | "reels" | "keeping";
 
 const sections = [
   ...conceptSections,
   {
     label: "Midnight Valley",
-    cards: [...fixedExample, ...symbolCards, checksCard, ...keepingCards],
+    cards: [
+      ...fixedExample,
+      ...symbolCards,
+      ...reelCards,
+      checksCard,
+      ...keepingCards,
+    ],
   },
 ];
 
 function isSymbolCard(id: CardId): id is SymbolCardId {
   return symbolCards.some((card) => card.id === id);
+}
+
+function isReelCard(id: CardId): id is ReelCardId {
+  return reelCards.some((card) => card.id === id);
 }
 
 function isKeepingCard(id: CardId): id is KeepingCardId {
@@ -179,8 +192,10 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   const [visibleScene, setVisibleScene] = useState<SampleScene>("fixed");
   const currentScene = useRef<SampleScene>("fixed");
   const symbols = useRef<TourScene<SymbolCardId>>(null);
+  const reels = useRef<TourScene<ReelCardId>>(null);
   const keeping = useRef<TourScene<KeepingCardId>>(null);
   const { host, extra } = useKeepingReplayControls();
+  const [reelControls, setReelControls] = useState<HTMLDivElement | null>(null);
   const [exercise, setExercise] = useState<PayoutDraft | null>(null);
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
   const [playbackControls, setPlaybackControls] =
@@ -461,6 +476,8 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         return fixed;
       case "symbols":
         return symbols.current;
+      case "reels":
+        return reels.current;
       case "keeping":
         return keeping.current;
     }
@@ -486,6 +503,11 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
             .root()
             ?.querySelector("[data-symbol-tour-target='seed']")
             ?.scrollIntoView({ block: "start", behavior: "instant" });
+      } else if (isReelCard(id)) {
+        const reelScene = reels.current;
+        if (!reelScene) throw new Error("The reel sample is unavailable.");
+        show("reels");
+        await reelScene.prepare(id, index, signal, retrying);
       } else if (isKeepingCard(id)) {
         const keepingScene = keeping.current;
         if (!keepingScene)
@@ -609,6 +631,13 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
             </div>
             <div
               className="studio-container"
+              hidden={visibleScene !== "reels"}
+              inert
+            >
+              <ReelsScene ref={reels} controlsHost={reelControls} />
+            </div>
+            <div
+              className="studio-container"
               hidden={visibleScene !== "keeping"}
               inert
             >
@@ -624,6 +653,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
             extra={(id, index) => {
               const replay = extra(id, index);
               if (replay) return replay;
+              if (id === "reels-reorder") return <div ref={setReelControls} />;
               if (id === "first-fill" && index === 0)
                 return <div className="tour-extra" ref={setPlaybackControls} />;
               if (id === "swap")

@@ -185,14 +185,14 @@ Rules:
 
 ### Slice 9: Add a reel-strip version of Midnight Valley
 
-- **Status:** in progress
+- **Status:** merged in #147
 - **Merge:** on green
 - **Depends on:** Slice 8, reel-strips/10
 
-Picked for a build by the user on 2026-12-15.
+Five [Reel strips cards](../../apps/studio/src/tour/reels/cards.ts) follow Symbols. Grouping the cherries on Reel 1 lowers the forecast hit rate from 68.75% to 65.625% with the same symbol counts. Seed 48,365 shows how Reel 2 wraps from stop 3 to stop 0.
 
-**Outcome** Extend the example after Symbols using the shipped Reel strips editor and verified sample results. Use one reorder to show how neighboring symbols can change the payout forecast even when symbol counts stay the same. Show how to inspect a seed’s stops, use Optimize strip order, and test and compare a separate variant. Connect it to the shared Checks, replay and saving cards.
+Rules:
 
-**Changes for members** See when reel order matters and how to verify its effect with the same Studio workflow.
-
-**Verify** Add a CI regression check for the example reorder, forecast and optimized variant against the shipped engine. Walk the expanded section on desktop and phone and rerun the complete tour and isolation checks from slice 8. This slice needs the live editor, search, sample inspection and mixed comparison from `reel-strips/10` to verify the guided workflow against Studio.
+- Keep the reorder temporary and its controls inside the guide. Clear edits on exit. Return to fixed payouts for Checks, replay and saving.
+- Keep the four planned wins fixed. Optimize strip order predicts six draws instead of seven. The separate variant fills at draw 10 and its source at draw 6.
+- Reproduce the recorded forecasts, seed, search, runs and comparison through the [shipped services](../../apps/studio/e2e/tour-reels-service.spec.ts). Keep the sample independent of personal games.
