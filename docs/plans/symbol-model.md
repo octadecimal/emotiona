@@ -105,15 +105,17 @@ Keep new work under `crates/emotiona-core/src/symbols`, `crates/emotiona-api/src
 
 ### Slice 1: Bound exact and estimated calculations
 
-- **Status:** in progress
+- **Status:** merged in #49
 - **Depends on:** solar-ridge/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [isolated benchmark and measurements](../symbol-model/calculation-limits.md) cover 25 and 32 overlapping lines in Both, a 448-tier Any Pays table and two exact cross-checks. The study leaves v1 and the live application unchanged.
 
-**Outcome** Establish reproducible cost limits for decisions 5–6 before clients depend on a forecast. Publish the benchmark inputs, measurements, selected algorithm revisions, work formula, sample sizes, rare-count warning threshold and rejection rules. Include the exact marginal calculation, integer repair, and bit-length and state limits for intermediate values. Keep exploratory work isolated from production.
+Rules:
 
-**Verify** Compare exhaustive enumeration and grouped counts on small unequal-weight models. Check the six-symbol 5×3 default with 25 shared lines in Both, a 6×5 game with over 25 lines and a large Any Pays table. Measure cold and repeated planning, search, a 500,000-draw run, memory and encoded sizes. Compare repeated sample estimates with known exact cases across independent sample domains. Require bounded time and memory, a usable default and predictable refusal before expensive allocation. If a required case cannot fit, report the measured constraint for a plan revision before Slice 2.
+- Apply the [work, key and arithmetic bounds](../symbol-model/calculation-limits.md#admission-before-simulation) before allocation. Reject excess work explicitly. Count planned and run-only keys together against 1,024.
+- Select exact evaluation by input size, up to 250,000 states and 20 million work units. Keep marginal candidate RTP exact in either mode.
+- Forecast on 100,000 complete grids and test search proposals on 25,000 in separate domains when estimating. Flag counts 1–29, treat zero observations as unseen and recheck finalists with the ordinary forecast.
 
 ### Slice 2: Publish the v2 contract and independent examples
 
