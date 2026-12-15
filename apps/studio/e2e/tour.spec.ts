@@ -1,0 +1,484 @@
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+test("returns to the exact scrolled and paused personal workspace", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: /Create your game/ }).press("Enter");
+  const name = page.getByRole("textbox");
+  await name.fill("Personal Ridge");
+  await name.press("Enter");
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+  const draw = page.getByRole("textbox", { name: "Go to draw" });
+  await draw.fill("123456");
+  await draw.press("Enter");
+  const slider = page.getByRole("slider", { name: "Candidate draw" });
+  await expect(slider).toHaveValue("123456");
+  const trigger = page.getByRole("button", {
+    name: "Guided tour",
+    exact: true,
+  });
+  await trigger.focus();
+  const run = await page
+    .getByRole("combobox", { name: "Run", exact: true })
+    .inputValue();
+  const scroll = await page.evaluate(() => {
+    window.scrollTo(0, 400);
+    return window.scrollY;
+  });
+  expect(scroll).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Midnight Valley", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Personal Ridge" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(slider).toHaveValue("123456");
+  await expect(
+    page.getByRole("combobox", { name: "Run", exact: true }),
+  ).toHaveValue(run);
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scroll);
+});
+
+function card(page: Page) {
+  return page.locator(".tour-card");
+}
+
+test("keeps keyboard focus on Back as a tooltip settles", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Take the guided tour" })
+    .press("Enter");
+
+  async function focusOnStep(primaryName: string) {
+    const primary = card(page).getByRole("button", {
+      name: primaryName,
+      exact: true,
+    });
+    await expect
+      .poll(
+        async () => {
+          await page.clock.runFor(16);
+          return primary.evaluateAll(
+            (elements) => elements[0] === document.activeElement,
+          );
+        },
+        { intervals: [20] },
+      )
+      .toBe(true);
+  }
+
+  await focusOnStep("Review the mix");
+  await page.keyboard.press("Enter");
+  await focusOnStep("Generate the pool");
+  const back = card(page).getByRole("button", { name: "Back", exact: true });
+  await page.keyboard.press("Shift+Tab");
+  await expect(back).toBeFocused();
+  await page.clock.runFor(150);
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await focusOnStep("Review the mix");
+});
+
+test("traps keyboard focus in the paused tour and lets a reader retry", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const runs = "**/api/v1/runs";
+  await page.route(runs, (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        error: { code: "service_busy", message: "The run service is busy." },
+      },
+    }),
+  );
+  await page.goto("/");
+  const launch = page.getByRole("button", { name: "Take the guided tour" });
+  await launch.press("Enter");
+  await expect(card(page).getByText("1 of 13")).toBeVisible();
+  await advance(page, "Review the mix", 2);
+  await card(page)
+    .getByRole("button", { name: "Generate the pool" })
+    .press("Enter");
+  const dialog = page.getByRole("alertdialog", { name: "Guided tour paused" });
+  const retry = dialog.getByRole("button", { name: "Retry step" });
+  const skip = dialog.getByRole("button", { name: "Skip tour" });
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(retry).toBeFocused();
+  await page.unroute(runs);
+  await page.keyboard.press("Enter");
+  await expect(card(page).getByText("3 of 13")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(launch).toBeFocused();
+});
+
+async function advance(page: Page, label: string, step: number) {
+  await card(page)
+    .getByRole("button", { name: label, exact: true })
+    .press("Enter");
+  await expect(
+    card(page).getByText(`${step} of 13`, { exact: true }),
+  ).toBeVisible();
+}
+
+async function clearance(page: Page, target: Locator) {
+  await expect
+    .poll(async () => {
+      const tooltip = await card(page).boundingBox();
+      const item = await target.boundingBox();
+      const viewport = page.viewportSize();
+      if (!tooltip || !item || !viewport) return false;
+      const clearance = Math.max(
+        tooltip.x - item.x - item.width,
+        item.x - tooltip.x - tooltip.width,
+        tooltip.y - item.y - item.height,
+        item.y - tooltip.y - tooltip.height,
+      );
+      return (
+        tooltip.x >= 15 &&
+        tooltip.y >= 0 &&
+        tooltip.x + tooltip.width <= viewport.width - 15 &&
+        tooltip.y + tooltip.height <= viewport.height &&
+        tooltip.width <= 364 &&
+        item.y >= 0 &&
+        item.y + item.height <= viewport.height &&
+        clearance >= 18
+      );
+    })
+    .toBe(true);
+}
+
+async function recordPans(page: Page) {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    root.dataset.panTimes = "";
+    new MutationObserver(() => {
+      const duration = root.style.getPropertyValue("--tour-pan-time");
+      if (duration) root.dataset.panTimes += `${duration} `;
+    }).observe(root, { attributes: true, attributeFilter: ["style"] });
+  });
+}
+
+test("takes the real 13-stop journey and leaves the sample open for deliberate export and replay", async ({
+  page,
+}, info) => {
+  const phone = info.project.name === "narrow-phone";
+  await page.setViewportSize(
+    phone ? { width: 390, height: 844 } : { width: 1440, height: 970 },
+  );
+  test.setTimeout(70_000);
+  await page.goto("/");
+  if (phone) {
+    await page.getByRole("button", { name: "Create your game" }).press("Enter");
+    const name = page.getByRole("textbox", { name: "Game name" });
+    await name.fill("Midnight Valley");
+    await name.press("Enter");
+    for (const budget of ["80000", "90000"]) {
+      await page
+        .getByRole("spinbutton", { name: "Candidate budget" })
+        .fill(budget);
+      const generate = page.getByRole("button", {
+        name: "Generate",
+        exact: true,
+      });
+      await expect(generate).toBeEnabled();
+      await generate.press("Enter");
+      await expect(
+        page.getByRole("heading", { name: "Selection playback" }),
+      ).toBeVisible();
+      if (budget === "80000")
+        await page.getByRole("button", { name: "Edit targets" }).press("Enter");
+    }
+  }
+  const requests = { runs: 0, search: 0, export: 0 };
+  let downloads = 0;
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/runs") requests.runs++;
+    if (path === "/api/v1/search") requests.search++;
+    if (path === "/api/v1/export") requests.export++;
+  });
+  page.on("download", () => downloads++);
+  const launch = page.getByRole("button", {
+    name: phone ? "Guided tour" : "Take the guided tour",
+    exact: true,
+  });
+  await launch.press("Enter");
+  await expect(card(page).getByText("1 of 13")).toBeVisible();
+  await expect(
+    card(page).getByRole("button", { name: "Review the mix" }),
+  ).toBeFocused();
+  await clearance(page, page.locator(".sample-workspace .workspace-frame"));
+  await advance(page, "Review the mix", 2);
+  const sample = page.locator(".sample-workspace");
+  await expect(sample.getByText("196,667", { exact: true })).toBeVisible();
+  await expect(
+    sample.getByRole("row", { name: /100×\+ 150× 59/ }),
+  ).toBeVisible();
+  await advance(page, "Generate the pool", 3);
+  await clearance(page, sample.locator(".playback-chart"));
+  const slider = sample.getByRole("slider", { name: "Candidate draw" });
+  await expect(slider).toHaveValue("149259");
+  await expect(sample.getByRole("status")).toContainText(/lifted retained RTP/);
+  await advance(page, "Back", 2);
+  await advance(page, "Generate the pool", 3);
+  expect(requests.runs).toBe(1);
+  await advance(page, "See the last fill", 4);
+  await expect(slider).toHaveValue("208421");
+  await expect(sample.getByRole("status")).toContainText(
+    "Pool filled at draw 208,421",
+  );
+  await advance(page, "View distribution", 5);
+  await expect(sample.locator(".playback")).toHaveCount(0);
+  await expect(
+    sample.getByText("Candidate 73.02%", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    sample.getByText("96.00%", { exact: true }).first(),
+  ).toBeVisible();
+  await clearance(page, sample.locator(".overview-distribution"));
+  await advance(page, "Inspect the 100×+ bucket", 6);
+  const bucket = sample.getByRole("group", { name: "Selected bucket" });
+  await expect(bucket).toContainText("140 (0.028%)");
+  await expect(bucket).toContainText("59 (0.059%)");
+  await expect(
+    sample.getByRole("row", { name: /50,430 2,140 Retained/ }),
+  ).toBeVisible();
+  await advance(page, "Replay draw", 6);
+  await expect(
+    card(page).getByRole("heading", { name: "Replay draw 2,140" }),
+  ).toBeVisible();
+  await expect(slider).toHaveValue("2140");
+  await advance(page, "Tighten budget", 7);
+  await expect(
+    sample.getByRole("spinbutton", { name: "Candidate budget" }),
+  ).toHaveValue("110000");
+  await advance(page, "Generate with 110,000 draws", 8);
+  const shortage = sample.getByRole("region", {
+    name: "5,442 seeds short across 7 buckets",
+  });
+  await expect(shortage.getByRole("listitem")).toHaveCount(7);
+  await expect(
+    sample.getByText("94,558", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    sample.getByText("85.82%", { exact: true }).first(),
+  ).toBeVisible();
+  await advance(page, "Start experiment", 9);
+  await expect(
+    sample.getByRole("heading", { name: "Supply fitness" }),
+  ).toBeVisible();
+  await clearance(page, sample.locator(".optimize-chart"));
+  await advance(page, "Inspect best", 10);
+  await expect(
+    sample.getByRole("slider", { name: "Select generation" }),
+  ).toHaveValue("32");
+  await expect(sample.getByText("100,348", { exact: true })).toBeVisible();
+  await advance(page, "Generate variant", 11);
+  await expect(sample.getByRole("status")).toContainText(
+    "Pool filled at draw 101,960",
+  );
+  await advance(page, "Back", 10);
+  await advance(page, "Generate variant", 11);
+  await advance(page, "Compare with the tight run", 12);
+  const comparison = sample.getByRole("group", { name: "Key results" });
+  await expect(comparison).toContainText("Draw 101,960");
+  await expect(comparison).toContainText("Never filled");
+  await expect(comparison).toContainText("+34.71 pp");
+  await expect(sample.getByRole("table", { name: "Candidates" })).toContainText(
+    "108.72%",
+  );
+  await expect(sample.getByRole("table", { name: "Retained" })).toContainText(
+    "96.00%",
+  );
+  await advance(page, "Review checks", 13);
+  await expect(
+    sample.getByRole("heading", { name: "Targets met" }),
+  ).toBeVisible();
+  await card(page).getByRole("button", { name: "Finish" }).press("Enter");
+  await expect(card(page)).toHaveCount(0);
+  const returnButton = page.getByRole("button", { name: "Return to studio" });
+  await expect(returnButton).toBeFocused();
+  await expect(
+    page.getByText(/Export anything.*return.*reload or close/i),
+  ).toBeVisible();
+  expect(requests).toEqual({ runs: 3, search: 1, export: 0 });
+  expect(downloads).toBe(0);
+
+  const download = page.waitForEvent("download");
+  await sample.getByRole("button", { name: "Export pool JSON" }).press("Enter");
+  const path = await (await download).path();
+  const bundle: unknown = JSON.parse(await readFile(path, "utf8"));
+  expect(bundle).toMatchObject({
+    title: "Midnight Valley",
+    gameId: expect.stringMatching(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    ),
+    kind: "pool",
+    spec: {
+      seed: 48_291,
+      budget: 110_000,
+      poolSize: 100_000,
+    },
+  });
+  expect(bundle).toHaveProperty("shuffledSeeds.0", 137545);
+  await sample.getByRole("button", { name: "Open replay" }).press("Enter");
+  await page
+    .getByRole("dialog")
+    .getByLabel("Emotiona JSON file")
+    .setInputFiles(path, { timeout: 5000 });
+  const picker = sample.getByRole("combobox", { name: "Run", exact: true });
+  await expect(picker.getByRole("option")).toHaveCount(4);
+  await picker.selectOption({ label: "Run 1 · 500,000 draws" });
+  const nav = sample.getByRole("navigation", { name: "Run views" });
+  await nav.getByRole("button", { name: "Overview" }).press("Enter");
+  await expect(
+    sample.getByRole("heading", { name: "Payout distribution" }),
+  ).toBeVisible();
+  await expect(page.locator("html")).not.toHaveClass(/tour-panning/);
+  const distribution = sample.getByRole("region", {
+    name: "Payout distribution",
+  });
+  await distribution
+    .getByRole("button", { name: /^100×\+ distribution/ })
+    .press("Enter");
+  await expect(bucket).toContainText("100×+ bucket");
+  await nav.getByRole("button", { name: "Overview" }).press("Enter");
+  await distribution
+    .locator("summary")
+    .filter({ hasText: "Bucket data" })
+    .press("Enter");
+  await distribution
+    .getByRole("button", { name: "Select 100×+ bucket" })
+    .press("Enter");
+  await expect(bucket).toContainText("100×+ bucket");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => innerWidth),
+  );
+  await returnButton.press("Enter");
+  await expect(launch).toBeFocused();
+  await expect(sample).toHaveCount(0);
+  if (phone) {
+    await expect(
+      page
+        .getByRole("combobox", { name: "Run", exact: true })
+        .getByRole("option"),
+    ).toHaveText(["Run 1 · 80,000 draws", "Run 2 · 90,000 draws"]);
+    await page
+      .getByRole("button", { name: "Compare", exact: true })
+      .press("Enter");
+    await expect(
+      page.getByRole("combobox", { name: "Baseline run" }).getByRole("option"),
+    ).toHaveText(["Choose a baseline", "Run 1 · 80,000 draws"]);
+    await page
+      .getByRole("button", { name: "Checks", exact: true })
+      .press("Enter");
+    await page.getByRole("button", { name: "Open replay" }).press("Enter");
+    await page.getByLabel("Emotiona JSON file").setInputFiles(path);
+    const foreign = page.getByRole("dialog", {
+      name: "Midnight Valley replay",
+    });
+    await expect(
+      foreign.getByRole("heading", { name: "Targets met" }),
+    ).toBeVisible();
+    await foreign.getByRole("button", { name: "Return" }).press("Enter");
+    await expect(
+      page
+        .getByRole("combobox", { name: "Run", exact: true })
+        .getByRole("option"),
+    ).toHaveCount(2);
+  }
+});
+
+test("uses tour pan timings and suspends a personal search until return", async ({
+  page,
+}, info) => {
+  const phone = info.project.name === "narrow-phone";
+  await page.setViewportSize(
+    phone ? { width: 375, height: 812 } : { width: 1440, height: 970 },
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Explore Solar Ridge/ })
+    .press("Enter");
+  await page
+    .getByRole("spinbutton", { name: "Candidate budget" })
+    .fill("110000");
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+  await page.getByRole("button", { name: "Start experiment" }).press("Enter");
+  await expect(
+    page.getByRole("slider", { name: "Select generation" }),
+  ).toBeVisible();
+  const launch = page.getByRole("button", { name: "Guided tour", exact: true });
+  await launch.press("Enter");
+  await expect(card(page).getByText("1 of 13")).toBeVisible();
+  const personalGeneration = page.locator(
+    ".workspace:not(.sample-workspace) .optimize-scrubber input",
+  );
+  const cursor = await personalGeneration.inputValue();
+  expect(Number(cursor)).toBeLessThan(32);
+  await recordPans(page);
+  await advance(page, "Review the mix", 2);
+  await advance(page, "Generate the pool", 3);
+  await advance(page, "See the last fill", 4);
+  await advance(page, "View distribution", 5);
+  await expect(page.locator(".sample-workspace .playback")).toHaveCount(0);
+  await advance(page, "Inspect the 100×+ bucket", 6);
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-pan-times",
+    phone ? "420ms 490ms " : "510ms 620ms ",
+  );
+  await expect(personalGeneration).toHaveValue(cursor);
+  await page.keyboard.press("Escape");
+  await expect(launch).toBeFocused();
+  await expect(personalGeneration).not.toHaveValue(cursor);
+});
+
+test("skips by keyboard on a reduced-motion phone and preserves a personal draft", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create your game" }).press("Enter");
+  const name = page.getByRole("textbox", { name: "Game name" });
+  await name.fill("Midnight Valley");
+  await name.press("Enter");
+  const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
+  await budget.fill("345678");
+  const launch = page.getByRole("button", { name: "Guided tour", exact: true });
+  await launch.press("Enter");
+  await expect(
+    card(page).getByRole("button", { name: "Review the mix" }),
+  ).toBeFocused();
+  await clearance(page, page.locator(".sample-workspace .workspace-frame"));
+  await page.keyboard.press("Tab");
+  await expect(
+    card(page).getByRole("button", { name: "Skip tour" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(launch).toBeFocused();
+  await expect(budget).toHaveValue("345678");
+  await expect(page.getByRole("navigation", { name: "Run views" })).toHaveCount(
+    0,
+  );
+});

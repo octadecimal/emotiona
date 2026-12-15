@@ -219,6 +219,7 @@ export function Distribution({
                   key={bucket.id}
                   type="button"
                   className="overview-bucket-bars"
+                  data-tour-bucket={bucket.id}
                   aria-label={`${bucket.label} distribution, ${valueLabel(candidates)} candidates, ${valueLabel(retained)} retained`}
                   aria-pressed={selected?.id === bucket.id}
                   onClick={() => select(bucket)}

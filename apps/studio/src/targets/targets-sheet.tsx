@@ -515,6 +515,7 @@ function TargetsEditor({
                   className="button button-secondary"
                   type="button"
                   onClick={retryPlan}
+                  data-tour-action="retry-plan"
                 >
                   Retry plan
                 </button>
@@ -527,7 +528,7 @@ function TargetsEditor({
           className="targets-panel targets-mix-panel"
           aria-labelledby={`${id}-mix`}
         >
-          <div className="targets-mix-header">
+          <div className="targets-mix-header" data-tour="planned-mix">
             <h2 id={`${id}-mix`}>Planned payout mix</h2>
             <div className="targets-mix-actions">
               <button
@@ -654,6 +655,7 @@ function TargetsEditor({
                 !plan || generating || generationIssue?.retryable === false
               }
               type="submit"
+              data-tour-action="generate"
               aria-describedby={`${id}-session`}
             >
               {generating
@@ -689,7 +691,7 @@ function TargetsEditor({
     step,
   }: (typeof numberFields)[number]) {
     return (
-      <label key={key}>
+      <label key={key} data-tour={key === "budget" ? "budget" : undefined}>
         <span>{label}</span>
         <input
           type="number"

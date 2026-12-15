@@ -18,8 +18,9 @@ test("opens the labeled Solar Ridge example and returns to Welcome directly", as
     page.getByRole("spinbutton", { name: "Starting seed" }),
   ).toHaveValue("48291");
   await expect(
-    page.getByRole("button", { name: /playback|edit targets|tour/i }),
+    page.getByRole("button", { name: /playback|edit targets/i }),
   ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Guided tour" })).toBeVisible();
 
   await page.getByRole("button", { name: "Welcome" }).click();
   await expect(
