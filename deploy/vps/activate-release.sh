@@ -31,6 +31,12 @@ ID_RE='^[0-9a-f]{40}-[0-9]{1,20}$'
 # Output may go to a dropped SSH connection; a failed write must never abort the run.
 log() { printf '%s\n' "$*" >&2 || true; }
 
+# The very first output: the hash of this script, so CI can tell which helper
+# is installed. A failed write must not abort the run.
+helper_sha=$(sha256sum -- "${BASH_SOURCE[0]}" | cut -d' ' -f1)
+# SIGPIPE is ignored in a subshell so a closed stdout cannot kill the script here.
+(trap '' PIPE; printf 'helper activate-release sha256=%s\n' "$helper_sha") || true
+
 usage() {
   log "usage: activate-release <sha>-<artifact id>  (gzip tar archive on stdin)"
   exit 64

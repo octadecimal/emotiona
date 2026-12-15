@@ -2,7 +2,7 @@
 
 These files install and run Emotiona releases on the VPS.
 CI builds `emotiona-release.tar.gz` and sends it over SSH to the activation script.
-The Cloudflare Tunnel config is not touched.
+The tunnel that carries `emotiona.app` to the API is described under [Cloudflare Tunnel](#cloudflare-tunnel).
 
 ## Files
 
@@ -12,6 +12,7 @@ The Cloudflare Tunnel config is not touched.
 | `activate-release.sh`      | `/usr/local/lib/emotiona/activate-release`  | Validates, installs, starts, and checks one release.             |
 | `deploy-command.sh`        | `/usr/local/lib/emotiona/deploy-command`    | SSH forced command for `emotiona-deploy`.                        |
 | `emotiona.service`         | `/etc/systemd/system/emotiona.service`      | Hardened systemd unit for `emotiona-api`.                        |
+| `cloudflared.yml`          | `/etc/cloudflared/config.yml`               | Credential-free Cloudflare Tunnel config for `emotiona.app`.     |
 | `test-activate-release.sh` | not installed                               | Tests both scripts with a stub service.                          |
 
 ## Install
@@ -43,6 +44,8 @@ Keep the one-year immutable cache for hashed assets under `/assets/`.
 ## Activation
 
 `activate-release <sha>-<artifact id>` reads the gzip tar archive on stdin.
+Its first stdout line is always `helper activate-release sha256=<64 hex>`, the SHA-256 of the installed script itself.
+It is printed before the arguments are checked and before the lock, so CI can tell which helper version ran.
 
 1. It takes a lock, so only one activation runs at a time.
    After the archive is read it ignores SIGHUP and SIGPIPE, and once the swap is about to happen it ignores SIGINT and SIGTERM too.
@@ -81,6 +84,7 @@ The `emotiona-deploy` key can only run `deploy-command`.
 It accepts exactly one command, `activate <40 lowercase hex>-<1 to 20 digit artifact id>`, and runs `sudo -n /usr/local/lib/emotiona/activate-release <id>` with stdin passed through.
 There is no environment override, so the command and paths are fixed.
 Anything else is refused with exit 126.
+The first line of stdout is the helper line, `helper activate-release sha256=<64 hex>`.
 The last line of stdout on success is:
 
 ```text
@@ -91,6 +95,49 @@ activated <id> release=<sha> index-sha256=<hex>
 The forced command accepts nothing else, so CI (hosting/4) cannot run its own health or page checks over SSH.
 Instead it parses the last stdout line of the activation, checks `release` equals the commit sha, and compares `index-sha256` with the SHA-256 of the archive's own `web/sign-in.html`.
 The activation has already checked `/api/health` and the signed-out `/` on the server, and rolled back if either failed, so a non-zero exit or a mismatch means the deploy failed.
+
+## Updating the server setup
+
+Re-run `install.sh` whenever anything in `deploy/vps/` changes: `activate-release.sh`, `deploy-command.sh`, `emotiona.service`, or `install.sh` itself.
+Do it before the merge whose release needs the change deploys.
+Install from the commit that will deploy, then merge.
+
+The deploy job compares the helper's reported `sha256` with `deploy/vps/activate-release.sh` at the deploying commit.
+If they differ, or the helper prints no line, the job fails with exit 3 and says the helper is stale.
+The helper still activates and verifies on its own, so the release is either live and healthy or rolled back.
+If a deploy already failed with the stale-helper error, install and then re-run the failed deploy job.
+
+To install again, reuse the deploy key already on the server, so nobody needs the public key file:
+
+```sh
+scp -r deploy/vps emotiona:/tmp/emotiona-vps
+ssh emotiona 'sudo sed -n "s/^restrict,command=\"[^\"]*\" //p" /var/lib/emotiona-deploy/.ssh/authorized_keys > /tmp/emotiona-deploy.pub && cd /tmp/emotiona-vps && sudo ./install.sh /tmp/emotiona-deploy.pub && rm -rf /tmp/emotiona-vps /tmp/emotiona-deploy.pub'
+```
+
+Then check that the installed helper is the one in Git.
+The two hashes must be equal:
+
+```sh
+ssh emotiona 'sha256sum /usr/local/lib/emotiona/activate-release'
+sha256sum deploy/vps/activate-release.sh
+```
+
+## Cloudflare Tunnel
+
+`cloudflared.yml` is the tunnel config, installed as `/etc/cloudflared/config.yml`.
+It holds no credentials; the tunnel credentials file stays in `/etc/cloudflared` on the server and never goes into Git.
+The service unit runs `cloudflared --no-autoupdate --config /etc/cloudflared/config.yml tunnel run`.
+
+Apply a change by copying the file, validating it, installing it, and restarting the service:
+
+```sh
+scp deploy/vps/cloudflared.yml emotiona:/tmp/
+ssh emotiona 'sudo cloudflared tunnel --config /tmp/cloudflared.yml ingress validate && sudo install -m 0644 -o root -g root /tmp/cloudflared.yml /etc/cloudflared/config.yml && sudo systemctl restart cloudflared && rm /tmp/cloudflared.yml'
+```
+
+Keep the catch-all `http_status:404` rule last, so any other host name gets a 404.
+Do not set `originRequest.httpHostHeader`.
+The API compares `Origin` with the original `Host`, and cloudflared forwards that header unchanged.
 
 ## Tests
 

@@ -443,13 +443,13 @@ case_bad_arguments() {
     "$sha-123456789012345678901"
   )
   local arg
-  bash "$ACTIVATE" </dev/null 2>/dev/null
+  bash "$ACTIVATE" </dev/null >/dev/null 2>&1
   check "no argument exits 64" eq "$?" 64
   for arg in "${bad[@]}"; do
-    bash "$ACTIVATE" "$arg" </dev/null 2>/dev/null
+    bash "$ACTIVATE" "$arg" </dev/null >/dev/null 2>&1
     check "argument '$arg' exits 64" eq "$?" 64
   done
-  bash "$ACTIVATE" "$sha-1" extra </dev/null 2>/dev/null
+  bash "$ACTIVATE" "$sha-1" extra </dev/null >/dev/null 2>&1
   check "extra argument exits 64" eq "$?" 64
   check "nothing created" test ! -e "$EMOTIONA_ROOT/releases"
 }
@@ -748,7 +748,33 @@ $CASE/fresh: unchanged"
 $CASE/plain: unchanged"
 }
 
+case_helper_version_line() {
+  setup helper
+  local id sha want out_usage
+  id=$(id_for 1)
+  sha=$(sha_for 1)
+  want="helper activate-release sha256=$(sha256sum "$ACTIVATE" | cut -d' ' -f1)"
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$id" "$CASE/r1.tgz"
+  check "success exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "first stdout line is the helper line" eq "$(head -n1 <<<"$OUT")" "$want"
+  check "helper line has a 64 hex hash" grep -Eq '^helper activate-release sha256=[0-9a-f]{64}$' <<<"$(head -n1 <<<"$OUT")"
+  check "result line is still last" eq "$(tail -n1 <<<"$OUT")" \
+    "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/sign-in.html")"
+  check "helper line appears once" eq "$(grep -c '^helper activate-release' <<<"$OUT")" 1
+
+  out_usage=$(bash "$ACTIVATE" not-an-id </dev/null 2>/dev/null)
+  check "usage failure exits 64" eq "$?" 64
+  check "usage failure prints the helper line first" eq "$(head -n1 <<<"$out_usage")" "$want"
+  out_usage=$(bash "$ACTIVATE" </dev/null 2>/dev/null)
+  check "no-argument failure prints only the helper line" eq "$out_usage" "$want"
+  EMOTIONA_MAX_ARCHIVE_BYTES=100 run_activate "$id" "$CASE/r1.tgz"
+  check "rejected archive exits 65" eq "$RC" 65
+  check "rejected archive prints the helper line" eq "$(head -n1 <<<"$OUT")" "$want"
+}
+
 CASES=(
+  case_helper_version_line
   case_first_activation
   case_second_release_and_bad_health
   case_crashing_release_rolls_back

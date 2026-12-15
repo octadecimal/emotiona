@@ -13,10 +13,15 @@
 # activate  Streams the archive over SSH to the emotiona-deploy forced command
 #           (deploy/vps/README.md) and checks the result line it prints. Needs
 #           GITHUB_SHA, GITHUB_REPOSITORY, ARTIFACT_ID, DEPLOY_HOST,
-#           DEPLOY_KNOWN_HOSTS, DEPLOY_SSH_KEY and EMOTIONA_INDEX_PAGE, and
-#           optionally DEPLOY_SSH_TIMEOUT in seconds (default 300). The key is
+#           DEPLOY_KNOWN_HOSTS, DEPLOY_SSH_KEY, EMOTIONA_INDEX_PAGE and
+#           PUBLIC_URL (https://host, no trailing slash), and optionally
+#           DEPLOY_SSH_TIMEOUT in seconds (default 300), PUBLIC_CHECK_TIMEOUT
+#           (default 90) and PUBLIC_CHECK_INTERVAL (default 5). The key is
 #           written to a private temporary directory that is removed on exit
 #           and is never printed. This script never enables shell tracing.
+#           It also checks that the VPS helper is the one in this checkout
+#           (exit 3 when not) and, after the result line verifies, polls
+#           PUBLIC_URL until it serves this release (exit 4 when it does not).
 set -euo pipefail
 
 SHA_PATTERN='^[0-9a-f]{40}$'
@@ -65,6 +70,54 @@ cmd_current() {
   fi
 }
 
+# public_check <url> <sha> <index hash> <timeout> <interval> <private dir>
+# Polls until /api/health reports <sha> and a signed-out / hashes to <index hash>
+# in the same attempt. No request or sleep runs past the deadline. Fails with 4.
+public_check() {
+  local url=$1 sha=$2 want_index=$3 timeout=$4 interval=$5 dir=$6
+  local want_health deadline remaining cap sleep_for rc body got last="no attempt was made"
+  want_health=$(printf '{"status":"ok","release":"%s"}' "$sha")
+  deadline=$((SECONDS + timeout))
+  while :; do
+    remaining=$((deadline - SECONDS))
+    cap=$((remaining < 1 ? 1 : remaining < 10 ? remaining : 10))
+    rc=0
+    curl -fsS --max-time "$cap" -A emotiona-deploy-check -H 'Cache-Control: no-cache' \
+      -o "$dir/health" "$url/api/health" 2>/dev/null || rc=$?
+    if [[ $rc -ne 0 ]]; then
+      last="the health request failed (curl exit $rc)"
+    else
+      body=$(tr '\r\n' '  ' <"$dir/health")
+      if [[ $body != "$want_health" ]]; then
+        last="/api/health said: ${body:0:200}"
+      else
+        rc=0
+        curl -fsS --max-time "$cap" -A emotiona-deploy-check -H 'Cache-Control: no-cache' \
+          -o "$dir/page" "$url/" 2>/dev/null || rc=$?
+        if [[ $rc -ne 0 ]]; then
+          last="the request for / failed (curl exit $rc)"
+        else
+          got=$(sha256sum -- "$dir/page")
+          got=${got%% *}
+          if [[ $got == "$want_index" ]]; then
+            printf 'Public check passed: %s serves %s.\n' "$url" "$sha"
+            if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+              printf 'Public check passed: %s serves %s.\n' "$url" "$sha" >>"$GITHUB_STEP_SUMMARY"
+            fi
+            return 0
+          fi
+          last="the page at / has sha256 $got and differs from the archive's $want_index"
+        fi
+      fi
+    fi
+    remaining=$((deadline - SECONDS))
+    if [[ $remaining -le 0 ]]; then break; fi
+    sleep_for=$((remaining < interval ? remaining : interval))
+    sleep "$sleep_for"
+  done
+  die "$url did not serve $sha within ${timeout}s. Last seen: $last." 4
+}
+
 cmd_activate() {
   local archive=$1
   require_sha
@@ -92,6 +145,20 @@ cmd_activate() {
 
   local timeout_seconds=${DEPLOY_SSH_TIMEOUT:-300}
   [[ $timeout_seconds =~ ^[0-9]+$ ]] || die "DEPLOY_SSH_TIMEOUT must be a number of seconds."
+
+  local public_url=${PUBLIC_URL:-}
+  [[ $public_url =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*$ ]] ||
+    die "PUBLIC_URL must look like https://emotiona.app, without a trailing slash."
+  local check_timeout=${PUBLIC_CHECK_TIMEOUT:-90} check_interval=${PUBLIC_CHECK_INTERVAL:-5}
+  [[ $check_timeout =~ ^[0-9]+$ ]] || die "PUBLIC_CHECK_TIMEOUT must be a number of seconds."
+  [[ $check_interval =~ ^[0-9]+$ ]] || die "PUBLIC_CHECK_INTERVAL must be a number of seconds."
+
+  # deploy.sh runs from the checkout, so this is the helper at the deploying commit.
+  local helper_file helper_expected
+  helper_file=$(dirname "${BASH_SOURCE[0]}")/../vps/activate-release.sh
+  [[ -f $helper_file ]] || die "Cannot find deploy/vps/activate-release.sh next to this script."
+  helper_expected=$(sha256sum -- "$helper_file")
+  helper_expected=${helper_expected%% *}
 
   [[ -f $archive ]] || die "Release archive $archive does not exist."
 
@@ -129,6 +196,24 @@ cmd_activate() {
     <"$archive" >"$dir/out" || status=$?
   cat "$dir/out"
 
+  # The helper prints its own sha256 first. A missing or different one means the
+  # server runs another helper than this commit has; fail even if the release went live.
+  local helper_seen helper_problem=""
+  helper_seen=$(sed -n -E 's/^helper activate-release sha256=([0-9a-f]{64})$/\1/p' "$dir/out" | head -n 1)
+  if [[ -z $helper_seen ]]; then
+    helper_problem="The VPS activation helper reported no version line, so it differs from deploy/vps/activate-release.sh at this commit. Re-run deploy/vps/install.sh as deploy/vps/README.md describes (Updating the server setup), then re-run this job."
+  elif [[ $helper_seen != "$helper_expected" ]]; then
+    helper_problem="The VPS activation helper (sha256 $helper_seen) differs from deploy/vps/activate-release.sh at this commit (sha256 $helper_expected). Re-run deploy/vps/install.sh as deploy/vps/README.md describes (Updating the server setup), then re-run this job."
+  fi
+  if [[ -n $helper_problem ]]; then
+    case $status in
+      0) die "$helper_problem" 3 ;;
+      # The helper never ran, so a missing line says nothing about it.
+      124 | 126 | 137 | 255) [[ -z $helper_seen ]] || printf '::error::%s\n' "$helper_problem" >&2 ;;
+      *) printf '::error::%s\n' "$helper_problem" >&2 ;;
+    esac
+  fi
+
   case $status in
     0) ;;
     1) die "Activation failed; the server rolled back to the previous release or had none to return to. See the server log above." 1 ;;
@@ -157,6 +242,8 @@ cmd_activate() {
   if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     printf 'Deployed %s (artifact %s, index-sha256 %s).\n' "$sha" "$artifact" "$expected_index" >>"$GITHUB_STEP_SUMMARY"
   fi
+
+  public_check "$public_url" "$sha" "$expected_index" "$check_timeout" "$check_interval" "$dir"
 }
 
 case ${1:-} in

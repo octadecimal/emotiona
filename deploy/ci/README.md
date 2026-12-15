@@ -148,12 +148,37 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work:
    last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
    hash of the archive's `web/sign-in.html`.
+5. It polls `$PUBLIC_URL` (`https://emotiona.app`) from the runner until the
+   site serves this release, for up to 90 seconds with a 5-second pause
+   (`PUBLIC_CHECK_TIMEOUT` and `PUBLIC_CHECK_INTERVAL` change both). Each attempt
+   needs `GET /api/health` to return exactly `{"status":"ok","release":"<sha>"}`
+   and a signed-out `GET /` to hash to the archive's `web/sign-in.html`, both
+   in the same attempt. Requests send `Cache-Control: no-cache`. No request or
+   pause runs past the deadline.
+
+Before step 4, the job checks the helper. The helper prints
+`helper activate-release sha256=<hash>` first. The job compares that hash with
+`deploy/vps/activate-release.sh` at the deploying commit. A missing line or a
+different hash fails the job with exit 3 and a message to re-run
+`deploy/vps/install.sh` as [`deploy/vps/README.md`](../vps/README.md) describes.
+The helper still activates and verifies on its own, so the release is either
+live and healthy or rolled back. If activation also failed, the job prints the
+helper error as an extra line and exits with the activation status.
+
+Exit codes of `deploy.sh activate`, besides the activation statuses above:
+
+| Code | Meaning                                                                      |
+| ---- | ---------------------------------------------------------------------------- |
+| 3    | The VPS helper differs from `deploy/vps/activate-release.sh` at this commit. |
+| 4    | `$PUBLIC_URL` did not serve this release before the deadline.                |
+
+On a failed public check the error names what was last seen: the first 200
+characters of the health body, that the page hash differed, or that a request
+failed. The superseded skip before SSH makes no public check.
 
 The page is set once, as `EMOTIONA_INDEX_PAGE: web/sign-in.html` in the job.
 Signed-out visitors get only the sign-in page, so activation serves it at `/`
 and reports its hash as `index-sha256`.
-
-Public health and page checks wait for hosting/8, which opens emotiona.app.
 
 ## Tests
 
@@ -161,11 +186,15 @@ Public health and page checks wait for hosting/8, which opens emotiona.app.
 bash deploy/ci/test-deploy.sh
 ```
 
-The tests run `deploy.sh` against stub `gh` and `ssh` programs and need only
-bash, coreutils, gzip and GNU tar. They cover a `main` ref that moved before
-each check, API failures, every activation status, wrong result lines, input
-validation, key file permissions and removal, and that the key is never
-printed. CI runs them and `shellcheck deploy/ci/*.sh` in the `check` job.
+The tests run `deploy.sh` against stub `gh`, `ssh` and `curl` programs and need
+only bash, coreutils, gzip and GNU tar. They cover a `main` ref that moved before
+each check, API failures, every activation status, wrong result lines, the
+stale-helper check (missing line, wrong hash, with and without a failed
+activation), the public checks (success, a release that propagates late, health
+or page mismatches, failing requests, the deadline, no checks after a skip or a
+failed activation), input validation including `PUBLIC_URL`, key file
+permissions and removal, and that the key is never printed. CI runs them and
+`shellcheck deploy/ci/*.sh` in the `check` job.
 
 `actionlint` 1.7.12 does not know the `queue` concurrency key yet, so lint the
 workflow with `-ignore 'unexpected key "queue" for "concurrency" section'`.

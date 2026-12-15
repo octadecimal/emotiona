@@ -203,6 +203,8 @@ jobs:
       # The page activation serves at / for signed-out visitors and hashes into
       # index-sha256: the sign-in page.
       EMOTIONA_INDEX_PAGE: web/sign-in.html
+      # The public site the job checks after activation.
+      PUBLIC_URL: https://emotiona.app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

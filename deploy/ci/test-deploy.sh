@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for deploy.sh, the script the CI deploy job runs.
 #
-# Needs only bash, coreutils, gzip and GNU tar. Stub gh and ssh programs stand
-# in for GitHub and the VPS, so nothing here touches a network.
+# Needs only bash, coreutils, gzip and GNU tar. Stub gh, ssh and curl programs stand
+# in for GitHub, the VPS and the public site, so nothing here touches a network.
 #
 # The bash -c snippets take their values as positional arguments, so their
 # single-quoted "$1" is meant to expand in the child shell, not here.
@@ -70,11 +70,50 @@ fi
 if [ -n "${STUB_SSH_SLEEP:-}" ]; then
   exec sleep "$STUB_SSH_SLEEP"
 fi
+if [ -n "${STUB_HELPER_LINE:-}" ]; then printf '%s\n' "$STUB_HELPER_LINE"; fi
 printf '%s' "$STUB_SSH_STDOUT"
 echo "${STUB_SSH_STDERR:-stub ssh: remote activation log line}" >&2
 exit "${STUB_SSH_STATUS:-0}"
 EOF
-chmod +x "$STUB_BIN/gh" "$STUB_BIN/ssh"
+cat >"$STUB_BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+# Stub of the public site. Health is the first URL ending in /api/health; any
+# other URL is the page. Every call's arguments are logged, one per line.
+printf '%s\n' "$@" >>"$STUB_LOG/curl-args"
+out=""
+url=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = -o ]; then out=$arg; fi
+  case $arg in https://*) url=$arg ;; esac
+  prev=$arg
+done
+printf '%s\n' "$url" >>"$STUB_LOG/curl-urls"
+if [ "${STUB_CURL_FAIL:-0}" = 1 ]; then
+  echo "curl: (22) The requested URL returned error: 502" >&2
+  exit 22
+fi
+case $url in
+  */api/health)
+    n=$(($(cat "$STUB_LOG/health-count" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$STUB_LOG/health-count"
+    if [ "$n" -le "${STUB_HEALTH_STALE_ATTEMPTS:-0}" ]; then
+      body=$(printf '{"status":"ok","release":"%s"}' "$STUB_OLD_SHA")
+    else
+      body=${STUB_HEALTH_BODY:-$(printf '{"status":"ok","release":"%s"}' "$GITHUB_SHA")}
+    fi
+    printf '%s' "$body" >"${out:-/dev/stdout}"
+    ;;
+  *)
+    if [ -n "${STUB_PAGE_BODY:-}" ]; then
+      printf '%s' "$STUB_PAGE_BODY" >"${out:-/dev/stdout}"
+    else
+      cat "$STUB_PAGE_FILE" >"${out:-/dev/stdout}"
+    fi
+    ;;
+esac
+EOF
+chmod +x "$STUB_BIN/gh" "$STUB_BIN/ssh" "$STUB_BIN/curl"
 
 # ---- fixtures ---------------------------------------------------------------
 
@@ -112,6 +151,17 @@ result_line() { # <id> <release> <hash>
   printf 'activated %s release=%s index-sha256=%s\n' "$1" "$2" "$3"
 }
 GOOD_LINE=$(result_line "$SHA-$ARTIFACT" "$SHA" "$SIGNIN_HASH")
+
+# The stub ssh prints this helper line first, like the real helper does. It is
+# the hash of the real deploy/vps/activate-release.sh, which deploy.sh checks.
+HELPER_HASH=$(sha256sum "$HERE/../vps/activate-release.sh" | cut -d' ' -f1)
+GOOD_HELPER_LINE="helper activate-release sha256=$HELPER_HASH"
+WRONG_HELPER_LINE="helper activate-release sha256=$(printf '%064d' 7)"
+
+# The page the stub public site serves: the archive's sign-in page, byte for byte.
+tar -xOzf "$ARCHIVE" web/sign-in.html >"$TMP/served-page"
+tar -xOzf "$ARCHIVE" web/index.html >"$TMP/served-index-page"
+PUBLIC_URL=https://emotiona.example
 
 # ---- helpers ----------------------------------------------------------------
 
@@ -206,6 +256,12 @@ run_deploy() {
     EMOTIONA_INDEX_PAGE=web/sign-in.html \
     STUB_MAIN_SHA="$SHA" \
     STUB_SSH_STDOUT="$GOOD_LINE" \
+    STUB_HELPER_LINE="$GOOD_HELPER_LINE" \
+    STUB_PAGE_FILE="$TMP/served-page" \
+    STUB_OLD_SHA="$OTHER_SHA" \
+    PUBLIC_URL="$PUBLIC_URL" \
+    PUBLIC_CHECK_TIMEOUT=2 \
+    PUBLIC_CHECK_INTERVAL=1 \
     "${overrides[@]}" \
     bash "$DEPLOY" "$@" >"$OUT" 2>&1
   STATUS=$?
@@ -344,7 +400,7 @@ run_deploy STUB_SSH_STDOUT="$GOOD_LINE"$'\n\n' -- activate "$ARCHIVE"
 expect_status 0
 
 start_case "activate: another configured page hashes that page"
-run_deploy EMOTIONA_INDEX_PAGE=web/index.html \
+run_deploy EMOTIONA_INDEX_PAGE=web/index.html STUB_PAGE_FILE="$TMP/served-index-page" \
   STUB_SSH_STDOUT="$(result_line "$SHA-$ARTIFACT" "$SHA" "$INDEX_HASH")" -- activate "$ARCHIVE"
 expect_status 0
 
@@ -411,6 +467,142 @@ expect_status 64
 start_case "usage: no subcommand"
 run_deploy --
 expect_status 64
+
+curl_urls() { cat "$STUB_LOG/curl-urls" 2>/dev/null || true; }
+curl_called() { [ -e "$STUB_LOG/curl-urls" ]; }
+expect_no_curl() { expect "curl was not called" bash -c '! [ -e "$1" ]' _ "$STUB_LOG/curl-urls"; }
+curl_arg() { grep -qxF -- "$1" "$STUB_LOG/curl-args" 2>/dev/null; }
+
+start_case "helper: correct line"
+run_deploy -- activate "$ARCHIVE"
+expect_status 0
+expect "helper line not an error" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
+
+start_case "helper: line missing on success"
+run_deploy STUB_HELPER_LINE= -- activate "$ARCHIVE"
+expect_status 3
+expect_out "::error::"
+expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "deploy/vps/install.sh"
+expect_out "deploy/vps/README.md"
+expect_no_curl
+
+start_case "helper: wrong hash on success"
+run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
+expect_status 3
+expect_out "differs from deploy/vps/activate-release.sh"
+expect_no_curl
+
+start_case "helper: malformed line on success"
+run_deploy STUB_HELPER_LINE="helper activate-release sha256=abc" -- activate "$ARCHIVE"
+expect_status 3
+expect_no_curl
+
+start_case "helper: wrong hash with remote status 1"
+run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
+expect_status 1
+expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "Activation failed; the server rolled back"
+expect_no_curl
+
+start_case "helper: missing line with remote status 65"
+run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=65 -- activate "$ARCHIVE"
+expect_status 65
+expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "The server rejected the release archive."
+
+start_case "helper: no helper message when ssh itself failed"
+run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=255 -- activate "$ARCHIVE"
+expect_status 255
+expect "no stale-helper claim" bash -c '! grep -q "activation helper" "$1"' _ "$OUT"
+
+start_case "public: success"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
+expect_status 0
+expect_tmpdir_empty
+expect_out "Public check passed: $PUBLIC_URL serves $SHA."
+expect "health URL fetched" bash -c 'grep -qxF "$1/api/health" "$2"' _ "$PUBLIC_URL" "$STUB_LOG/curl-urls"
+expect "page URL fetched" bash -c 'grep -qxF "$1/" "$2"' _ "$PUBLIC_URL" "$STUB_LOG/curl-urls"
+expect "curl fails on HTTP errors" curl_arg -fsS
+expect "curl has a request timeout" curl_arg --max-time
+expect "curl names itself" curl_arg emotiona-deploy-check
+expect "curl bypasses caches" curl_arg 'Cache-Control: no-cache'
+expect "summary has the public check" bash -c 'grep -q "Public check passed" "$1"' _ "$TMP/summary"
+expect "summary keeps the Deployed line" bash -c 'grep -q "^Deployed $1" "$2"' _ "$SHA" "$TMP/summary"
+rm -f "$TMP/summary"
+
+start_case "public: health reports the old release until it propagates"
+run_deploy PUBLIC_CHECK_TIMEOUT=10 PUBLIC_CHECK_INTERVAL=1 STUB_HEALTH_STALE_ATTEMPTS=2 -- activate "$ARCHIVE"
+expect_status 0
+expect_out "Public check passed: $PUBLIC_URL serves $SHA."
+expect "health polled three times" test "$(cat "$STUB_LOG/health-count")" = 3
+expect "page fetched only once health matched" test "$(grep -c '/$' "$STUB_LOG/curl-urls")" = 1
+
+start_case "public: health never matches"
+run_deploy STUB_HEALTH_BODY='{"status":"ok","release":"'"$OTHER_SHA"'"}' -- activate "$ARCHIVE"
+expect_status 4
+expect_out "::error::"
+expect_out "$OTHER_SHA"
+expect "more than one attempt" test "$(cat "$STUB_LOG/health-count")" -ge 2
+
+start_case "public: long health body is truncated"
+run_deploy STUB_HEALTH_BODY="$(printf 'x%.0s' $(seq 1 300))" -- activate "$ARCHIVE"
+expect_status 4
+expect "no more than 200 chars of body" bash -c '! grep -q "x\{201\}" "$1"' _ "$OUT"
+expect "200 chars of body shown" bash -c 'grep -q "x\{200\}" "$1"' _ "$OUT"
+
+start_case "public: page hash differs"
+run_deploy STUB_PAGE_BODY="<html>something else</html>" -- activate "$ARCHIVE"
+expect_status 4
+expect_out "::error::"
+expect_out "differ"
+
+start_case "public: curl fails throughout"
+run_deploy STUB_CURL_FAIL=1 -- activate "$ARCHIVE"
+expect_status 4
+expect_out "::error::"
+expect_out "request failed"
+
+start_case "public: never sleeps past the deadline"
+began=$SECONDS
+run_deploy PUBLIC_CHECK_TIMEOUT=1 PUBLIC_CHECK_INTERVAL=30 STUB_CURL_FAIL=1 -- activate "$ARCHIVE"
+expect_status 4
+expect "finished well before one interval" test "$((SECONDS - began))" -lt 10
+
+start_case "public: tmpdir is clean after a public failure"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" STUB_CURL_FAIL=1 -- activate "$ARCHIVE"
+expect_status 4
+expect_tmpdir_empty
+
+start_case "public: superseded run makes no public check"
+run_deploy STUB_MAIN_SHA="$OTHER_SHA" -- activate "$ARCHIVE"
+expect_status 0
+expect_no_curl
+
+start_case "public: failed activation makes no public check"
+run_deploy STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
+expect_status 1
+expect_no_curl
+
+start_case "public: bad result line makes no public check"
+run_deploy STUB_SSH_STDOUT="something else" -- activate "$ARCHIVE"
+expect_nonzero
+expect_no_curl
+
+start_case "public: PUBLIC_CHECK_TIMEOUT and INTERVAL accept 0"
+run_deploy PUBLIC_CHECK_TIMEOUT=0 PUBLIC_CHECK_INTERVAL=0 -- activate "$ARCHIVE"
+expect_status 0
+expect "one attempt was made" curl_called
+
+for bad in "http://emotiona.example" "https://emotiona.example/" "" "https://emotiona.example/app" \
+  "https://emotiona.example:8443" "https://-bad.example" "https://emotiona.example?x=1" "emotiona.example"; do
+  invalid "PUBLIC_URL '$bad'" "$ARCHIVE" "PUBLIC_URL=$bad"
+  expect_no_curl
+done
+invalid "PUBLIC_CHECK_TIMEOUT abc" "$ARCHIVE" PUBLIC_CHECK_TIMEOUT=abc
+invalid "PUBLIC_CHECK_INTERVAL -1" "$ARCHIVE" PUBLIC_CHECK_INTERVAL=-1
 
 CASE="key secrecy"
 expect "the key never appeared in any output" test "$SENTINEL_LEAKED" = 0
