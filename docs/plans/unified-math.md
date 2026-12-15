@@ -18,6 +18,7 @@ Studio asks authors to choose between three models. The fixed payout study can p
 2. Support optional manual payouts, locked settings and automatic optimization of unlocked inputs. Compare natural, planned and final distributions across Game, Targets, Generate, Analyze and Export. Confirmed 2026-12-15.
 3. Keep each payout’s share fixed. Manual seed weights change the relative likelihood of outcomes within that payout and preserve RTP. Confirmed 2026-12-15.
 4. Start the implementation series at 1.0.0. Prioritize parallel work with minimal conflicts and merge the plan and all slices on green. Confirmed 2026-12-15.
+5. Land the [hands-on 0.x tour](interactive-tour.md#release-order) before 1.0.0. This later instruction limits when Decision 4 applies. Parallel work can continue (December 15, 2026).
 
 ## Proposed behavior
 
@@ -30,6 +31,8 @@ For a full bucket, select the payout with probability q/N and then a seed with p
 Use this common example in independent tests. Of 10 seeds, six pay zero, three pay 2× and one pays 3×. At weights 1, 2 and 3 the three 2× seeds have unconditional probabilities 5%, 10% and 15%. RTP stays 90%, hit rate 40% and maximum 3×. Removing one 2× seed leaves a shortfall even if the others have large weights. A separate tiny executable grid fixture must prove the evaluator and replay paths.
 
 ## Slices
+
+**Before the first implementation merge** Check [the tour plan on main](interactive-tour.md#slices). Keep host auto-merge off for slice 1 and hold its merge until all five tour slices have merged and main is still on 0.x (Decision 5). Then apply the existing merge-on-green policy to the current head in the order below. This is a merge constraint only.
 
 Start 1, 2, 3, 4, 5 and 6 together. Each can test against the examples above or existing evaluators using private fixtures. Slice 1 alone owns shared schemas and cross-language vectors. Starters 2–6 test in isolation using private fixtures and temporary adapters. Build must hold their merges and leave host auto-merge off until 1 lands. Each starter then updates from main, replaces its own temporary adapters with v4 types, runs the shared vectors and gets fresh green checks before merge. Reserve core module registration for 1 using empty module roots where needed, service registration for 9, saved-game adapters for 10 and Studio routing for 12. Keep new UI work isolated until wired. Each slice updates only its own plan section.
 
