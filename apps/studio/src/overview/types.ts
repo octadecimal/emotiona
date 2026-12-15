@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 export interface OverviewMetrics {
   count: number;
   rtpPercent: number | null;
@@ -63,6 +65,7 @@ export interface OverviewEdit {
 
 interface OverviewContentProps {
   run: OverviewRun;
+  headingRef?: Ref<HTMLHeadingElement>;
   history?: OverviewHistory;
   onSelectBucket?: ((selection: BucketSelection) => void) | undefined;
   onRequestEdit?: (edit: OverviewEdit) => void;

@@ -11,9 +11,16 @@ import {
 import { ACTIONS, EVENTS, Joyride, STATUS } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
 import type { RefObject } from "react";
+import { useStudioNavigation } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
 import { PlannedMixExercise } from "./PlannedMixExercise";
 import type { ExerciseControls } from "./PlannedMixExercise";
+import {
+  cardGap,
+  placeTourTarget,
+  spotlightPadding,
+  targetGap,
+} from "./position";
 
 const stops = [
   {
@@ -121,6 +128,8 @@ const TooltipContext = createContext<{
   shown: boolean;
   exercise: PayoutDraft | null;
   controls: RefObject<ExerciseControls | null>;
+  card: RefObject<HTMLDivElement | null>;
+  stickyHeight: number;
 } | null>(null);
 
 function GuidedTooltip({
@@ -146,10 +155,14 @@ function GuidedTooltip({
   return (
     <div
       {...tooltipProps}
+      ref={context?.card}
       className="tour-card"
       aria-labelledby={title}
       aria-describedby={text}
-      style={{ visibility: shown ? "visible" : "hidden" }}
+      style={{
+        visibility: shown ? "visible" : "hidden",
+        maxHeight: `calc(100dvh - ${(context?.stickyHeight ?? 0) + 32}px)`,
+      }}
     >
       <div className="tour-card-header">
         <span>
@@ -219,12 +232,15 @@ export function Guide({
   onSkip,
   onFinish,
 }: GuideProps) {
+  const { stickyHeight } = useStudioNavigation();
   const [index, setIndex] = useState(0);
   const [replaying, setReplaying] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
-  const [phone] = useState(() => matchMedia("(max-width: 640px)").matches);
+  const [phone, setPhone] = useState(
+    () => matchMedia("(max-width: 640px)").matches,
+  );
   const [reduce] = useState(
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -232,6 +248,8 @@ export function Guide({
   const readyFrame = useRef(0);
   const retryButton = useRef<HTMLButtonElement>(null);
   const controls = useRef<ExerciseControls>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const currentStop = replaying && index === 5 ? replayStop : stops[index];
 
   useEffect(
     () => () => {
@@ -255,18 +273,43 @@ export function Guide({
     return () => document.removeEventListener("keydown", dismiss, true);
   }, [error, onSkip, shown]);
 
+  useLayoutEffect(() => {
+    if (!shown || !currentStop) return;
+    const selector = currentStop.target;
+    let frame = 0;
+    function place() {
+      const item = target(selector);
+      const narrow = matchMedia("(max-width: 640px)").matches;
+      setPhone(narrow);
+      if (item) {
+        const cardHeight = narrow
+          ? card.current?.getBoundingClientRect().height
+          : 0;
+        placeTourTarget(item, stickyHeight, cardHeight);
+      }
+    }
+    function resize() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    }
+    if (reduce) resize();
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      cancelAnimationFrame(frame);
+    };
+  }, [currentStop, reduce, shown, stickyHeight, target]);
+
+  const shiftOptions = {
+    padding: { top: stickyHeight + 16, right: 16, bottom: 16, left: 16 },
+    crossAxis: true,
+  };
+
   const steps: Step[] = stops.map((stop, stepIndex) => {
     const detail = replaying && stepIndex === 5 ? replayStop : stop;
     return {
       target: () => target(detail.target),
       placement: phone ? "bottom" : stepIndex === 1 ? "left" : "right",
-      ...(stepIndex === 1 && {
-        floatingOptions: {
-          // An open slider can make the tooltip taller than the space beside
-          // the target. Keep the controls in reach even when they overlap it.
-          shiftOptions: { padding: 16, crossAxis: true },
-        },
-      }),
       title: detail.title,
       content: detail.text,
       locale: { next: detail.next, last: detail.next, skip: "Skip tour" },
@@ -334,7 +377,9 @@ export function Guide({
   }
 
   return (
-    <TooltipContext.Provider value={{ shown, exercise, controls }}>
+    <TooltipContext.Provider
+      value={{ shown, exercise, controls, card, stickyHeight }}
+    >
       <Joyride
         key={`${replaying}:${attempt}`}
         continuous
@@ -349,18 +394,18 @@ export function Guide({
           blockTargetInteraction: true,
           beforeTimeout: 0,
           dismissKeyAction: false,
-          offset: 18,
+          offset: cardGap,
           overlayClickAction: false,
           overlayColor: "rgba(6, 10, 17, .68)",
           scrollDuration: reduce ? 0 : 360,
-          scrollOffset: phone ? 26 : 70,
+          scrollOffset: stickyHeight + targetGap,
           skipScroll: reduce,
           skipBeacon: true,
-          spotlightPadding: 5,
+          spotlightPadding,
           spotlightRadius: 10,
           zIndex: 150,
         }}
-        floatingOptions={{ strategy: "fixed", shiftOptions: { padding: 16 } }}
+        floatingOptions={{ strategy: "fixed", shiftOptions }}
         styles={{
           tooltip: { width: "min(364px, calc(100vw - 32px))", padding: 0 },
         }}

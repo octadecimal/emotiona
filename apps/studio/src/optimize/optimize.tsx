@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Ref } from "react";
 import {
   createServiceClient,
   PAYOUTS,
@@ -45,7 +46,8 @@ interface OptimizeProps {
   readonly spec: RunSpec;
   readonly result: Run;
   readonly transport: ServiceTransport;
-  readonly onBack: () => void;
+  readonly onBack?: () => void;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly onGenerated: (spec: RunSpec, result: Run) => void;
   readonly active?: boolean;
   readonly guide?: SearchGuide | undefined;
@@ -68,6 +70,7 @@ export function Optimize({
   result,
   transport,
   onBack,
+  headingRef,
   onGenerated,
   active = true,
   guide,
@@ -93,7 +96,7 @@ export function Optimize({
   );
 
   const focusHeading = useEffectEvent(() => {
-    if (!guide && active) heading.current?.focus();
+    if (!guide && active && !headingRef) heading.current?.focus();
   });
   useEffect(() => focusHeading(), []);
 
@@ -133,16 +136,18 @@ export function Optimize({
     <section className="optimize-view" aria-labelledby={title}>
       <div className="optimize-panel optimize-intro">
         <div className="optimize-intro-heading">
-          <h2 id={title} ref={heading} tabIndex={-1}>
+          <h2 id={title} ref={headingRef ?? heading} tabIndex={-1}>
             Test changed odds
           </h2>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onBack}
-          >
-            Back to source run
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={onBack}
+            >
+              Back to source run
+            </button>
+          )}
         </div>
         <p>
           {missing > 0 ? (

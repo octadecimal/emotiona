@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expectStaticLandscape } from "./landscape-assertions";
 
 async function openExample(page: Page) {
@@ -29,6 +29,184 @@ async function seek(page: Page, position: number) {
     page.getByRole("slider", { name: "Candidate draw" }),
   ).toHaveValue(String(position));
 }
+
+async function revealInRail(rail: Locator, control: Locator) {
+  await expect
+    .poll(async () => {
+      const [bounds, item] = await Promise.all([
+        rail.boundingBox(),
+        control.boundingBox(),
+      ]);
+      return Boolean(
+        bounds &&
+        item &&
+        item.x >= bounds.x - 1 &&
+        item.x + item.width <= bounds.x + bounds.width + 1,
+      );
+    })
+    .toBe(true);
+}
+
+async function belowDock(dock: Locator, destination: Locator) {
+  await expect(destination).toBeFocused();
+  await expect
+    .poll(async () => {
+      const [row, target] = await Promise.all([
+        dock.boundingBox(),
+        destination.boundingBox(),
+      ]);
+      return Boolean(row && target && target.y >= row.y + row.height + 7);
+    })
+    .toBe(true);
+}
+
+async function expectDocumentPadding(header: Locator) {
+  await expect
+    .poll(() =>
+      header.evaluate((element) => {
+        const offset = Number.parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingTop,
+        );
+        return Math.abs(offset - element.getBoundingClientRect().height - 8);
+      }),
+    )
+    .toBeLessThan(0.5);
+}
+
+test("keeps the run picker and a keyboard-accessible rail above long results", async ({
+  page,
+}, info) => {
+  const phone = info.project.name === "narrow-phone";
+  await page.setViewportSize(
+    phone ? { width: 320, height: 568 } : { width: 1440, height: 970 },
+  );
+  await openExample(page);
+
+  const header = page.locator(".workspace-header");
+  const dock = header.locator(".studio-run-nav-host > .workspace-run-dock");
+  const views = dock.getByRole("navigation", { name: "Run views" });
+  const picker = dock.getByRole("combobox", { name: "Run", exact: true });
+  const current = views.locator('[aria-current="page"]');
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(current).toHaveText("Targets");
+  await expect(picker).toHaveCount(0);
+  await generate.press("Enter");
+  await expect(current).toHaveText("Playback");
+  const first = await picker.inputValue();
+  const edit = page.getByRole("button", { name: "Edit targets", exact: true });
+  await edit.press("Enter");
+  await expect(current).toHaveText("Targets");
+  await expect(picker).toBeVisible();
+  await belowDock(
+    header,
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  );
+  await page
+    .getByRole("spinbutton", { name: "Candidate budget" })
+    .fill("90000");
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+  const ineligible = "Example · Run 2 · 90,000 draws";
+  await expect(
+    picker.getByRole("option", { name: ineligible, exact: true }),
+  ).toBeAttached();
+  await expect(header).toHaveAttribute("data-docked", String(phone));
+  await expect(page.locator(".workspace-run-dock")).toHaveCount(1);
+  await picker.selectOption(first);
+  const pickerSummary = dock.locator(".workspace-run-selection");
+  await expect(pickerSummary).toBeVisible();
+  await expect(pickerSummary).toContainText("Run 1");
+  await views.getByRole("button", { name: "Buckets" }).press("Enter");
+  const bucketsHeading = page.getByRole("heading", {
+    name: "Buckets",
+    exact: true,
+  });
+  await belowDock(header, bucketsHeading);
+  await expectDocumentPadding(header);
+  if (phone) {
+    await expect(header).toHaveAttribute("data-condensed", "true");
+    const withoutInset = await header.evaluate(
+      (element) => element.getBoundingClientRect().height,
+    );
+    for (const inset of [11, 0]) {
+      await header.evaluate((element, inset) => {
+        if (inset) element.style.paddingTop = `${inset}px`;
+        else element.style.removeProperty("padding-top");
+      }, inset);
+      expect(
+        await header.evaluate(
+          (element) => element.getBoundingClientRect().height,
+        ),
+      ).toBeCloseTo(withoutInset + inset);
+      await expectDocumentPadding(header);
+      await belowDock(header, bucketsHeading);
+      await expect
+        .poll(async () => {
+          const [row, heading] = await Promise.all([
+            header.boundingBox(),
+            bucketsHeading.boundingBox(),
+          ]);
+          return row && heading
+            ? Math.abs(heading.y - row.y - row.height - 8)
+            : Infinity;
+        })
+        .toBeLessThan(1);
+    }
+  }
+  const scroll = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(scroll).toBeGreaterThan(400);
+  await expect(dock).toBeInViewport({ ratio: 1 });
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  const pickerStart = await picker.boundingBox();
+  await picker.focus();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+  const destinations = ["Overview", "Playback", "Buckets", "Compare", "Checks"];
+  for (const name of destinations) {
+    await page.keyboard.press("Tab");
+    const button = views.getByRole("button", { name, exact: true });
+    await expect(button).toBeFocused();
+    await revealInRail(views, button);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+  }
+  expect((await picker.boundingBox())?.x).toBe(pickerStart?.x);
+
+  await page.keyboard.press("Enter");
+  await belowDock(
+    header,
+    page.getByRole("heading", { name: "Targets met", exact: true }),
+  );
+  await expect(current).toHaveText("Checks");
+  if (phone) {
+    await views.evaluate((rail) => {
+      rail.scrollLeft = 0;
+    });
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    expect(await views.evaluate((rail) => rail.scrollLeft)).toBe(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await revealInRail(views, current);
+  }
+
+  await picker.selectOption({ label: ineligible });
+  await views.getByRole("button", { name: "Playback" }).press("Enter");
+  await expect(current).toHaveText("Playback");
+  await expect(
+    page.getByRole("button", { name: "Start experiment" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Run views" })).toHaveCount(
+    1,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => innerWidth),
+  );
+});
 
 test("plays the fitted Rust run and preserves the trace through reverse seeks and Skip", async ({
   page,
@@ -145,8 +323,10 @@ test("edits explicit quotas, explains impossible plans, and recovers a live shor
 
   await picker.focus();
   await page.keyboard.press("Tab");
-  await expect(editTargets).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Overview", exact: true }),
+  ).toBeFocused();
+  await editTargets.press("Enter");
   await expect(page.getByRole("heading", { name: "Targets" })).toBeFocused();
   const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
   await budget.fill("90000");
@@ -223,7 +403,7 @@ test("explains a live run, tightens the budget and preserves both short runs thr
   const playback = views.getByRole("button", { name: "Playback" });
   await expect(playback).toHaveAttribute("aria-current", "page");
   await overview.press("Enter");
-  await expect(overview).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeFocused();
   await expect(overview).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Solar Ridge" })).toHaveCount(
     1,

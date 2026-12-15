@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Ref } from "react";
 import type { SymbolClient, SubmittedSymbolRun } from "../client";
 import type { SymbolPlan, SymbolRunSpec } from "../types";
 import { payoutLabel } from "../editor/forecast-panel";
@@ -30,7 +31,8 @@ interface SymbolSearchProps {
   readonly plan: SymbolPlan;
   readonly retainedCount: number;
   readonly active: boolean;
-  readonly onBack: () => void;
+  readonly onBack?: () => void;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly onGenerated: (variant: SubmittedSymbolRun) => void;
 }
 
@@ -41,6 +43,7 @@ export function SymbolSearch({
   retainedCount,
   active,
   onBack,
+  headingRef,
   onGenerated,
 }: SymbolSearchProps) {
   const title = useId();
@@ -54,23 +57,25 @@ export function SymbolSearch({
   );
 
   useLayoutEffect(() => {
-    heading.current?.focus();
-  }, []);
+    if (!headingRef) heading.current?.focus();
+  }, [headingRef]);
 
   return (
     <section className="optimize-view symbol-search" aria-labelledby={title}>
       <div className="optimize-panel optimize-intro">
         <div className="optimize-intro-heading">
-          <h2 id={title} ref={heading} tabIndex={-1}>
+          <h2 id={title} ref={headingRef ?? heading} tabIndex={-1}>
             Search symbol frequencies
           </h2>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onBack}
-          >
-            Back to source run
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={onBack}
+            >
+              Back to source run
+            </button>
+          )}
         </div>
         <p>
           {missing > 0 && (

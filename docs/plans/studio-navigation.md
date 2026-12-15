@@ -48,21 +48,16 @@ Rules:
 
 ### Slice 2: Dock the active run and views above the landscape
 
-- **Status:** in progress
+- **Status:** merged in #121
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The active workspace keeps its run picker and current view above the landscape. On phones the picker stays put while the view names scroll. Midnight Valley uses its own controls after Finish and keeps the header in normal flow during the tour.
 
-**Outcome** The selected run and current section stay apparent from the top of Overview to the last row of a long table (decisions 2 and 5).
+Rules:
 
-**Changes for members** Switch runs and views without scrolling back. On phones swipe across the view names or use the keyboard. The current view stays in sight when it changes.
-
-- Move the existing run selector and **Run views** out of the scrolling content, once each. Use the same run IDs, labels, availability and handlers. On a narrow screen keep the compact run selector fixed at the start of row two. Only the adjacent labels scroll horizontally, with an overflow cue. Reveal the active item on mount, view or run changes and resize, and the focused item on Tab without pulling the document. Never fight a manual swipe. Use a mint underline and weight as well as color, one `aria-current="page"` on the effective view and ordinary keyboard buttons.
-- Preserve Overview, Playback, Buckets, Compare and Checks in their existing order when available. Keep Compare conditional and respect model-specific Checks support on the integrated branch. Use the effective fallback after a run switch. The original mockup included Optimize. Today it starts an experiment with eligibility checks and possible confirmation. Keep **Start experiment** contextual. During an experiment show **Optimize** and the existing way back in the sticky area. While editing show **Targets** and the run picker if available, including before the first run as a label alone. Indicate restoring or unavailable results truthfully. No fabricated tabs, silent generation, draft loss or bypassed confirmation.
-- Keep the landscape, Edit targets, metrics and charts in normal flow. On explicit view changes focus the destination heading without a browser jump, then reveal it below the visible header with a small gap. Respect more specific focus destinations for errors, recovery, drill-downs and replay. Keep a usable fallback if a focused action disappears. Reserve the measured obstruction plus 8 px once for document scrolling. Recheck after settling. Offset viewport-sticky Targets summaries as well. Preserve local table, editor and dialog scroll containers.
-- Slice 2 owns a separate host inside the sample root in `tour/Sample.tsx`. Keep its header in normal flow during guidance and its existing sticky return bar after Finish. While guiding, keep unobtrusive orientation without interactive background actions. After Finish expose the sample picker and Run views in the sample shell. Never send sample controls into the hidden personal header. Use the actual visible obstruction, or zero if hidden. Replace the independent 26/70 px assumptions in [Guide](../../apps/studio/src/tour/Guide.tsx) and [Sample](../../apps/studio/src/tour/Sample.tsx) with the same measurement for Joyride and reduced-motion positioning. Account for spotlight padding and card space separately. Wait for the destination and sticky layout to settle. Keep the sample's post-Finish return and reminder clear of navigation.
-
-**Verify** Exercise the existing live, bucket, optimization, comparison, replay and [tour](../../apps/studio/e2e/tour.spec.ts) journeys. At 320 × 568, 390 × 844 and desktop reach both ends of the row, switch to an ineligible run, generate from Targets, open an edited-run experiment and return. Confirm one active destination and no duplicate controls from hidden workspaces. Verify keyboard focus, heading and target bounds below the dock in both motion modes. Check the first banner, slider, seed replay, chart and final Checks spotlight, including a resize. At 390 px check the guiding header still scrolls and the picker and Run views are visible inside the finished sample. Keep card controls reachable for tall targets. Skip, Escape and return after Finish restore the prior scroll, focus, paused run and edits.
+- Only the active workspace may portal controls into its nearest navigation host. Keep the sample host separate from the personal workspace.
+- Show the effective destination for the selected run. Keep Start experiment contextual and preserve confirmation for edited runs.
+- Reveal focused and selected views within the rail without moving the document. When a view opens, place its heading below the measured sticky stack with an 8 px gap and preserve more specific recovery and drill-down focus.
 
 ### Slice 3: Move saving and sharing into Game Settings and the example into Help
 

@@ -797,7 +797,7 @@ describe("Studio session", () => {
     expect(playback).toHaveAttribute("aria-current", "page");
     overview?.focus();
     await user.keyboard("{Enter}");
-    expect(overview).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Overview" })).toHaveFocus();
     expect(overview).toHaveAttribute("aria-current", "page");
     expect(screen.getAllByRole("main")).toHaveLength(1);
     expect(
@@ -965,7 +965,11 @@ describe("Studio session", () => {
     expect(
       screen.getByRole("heading", { name: "Test changed odds" }),
     ).toHaveFocus();
-    expect(screen.queryByRole("navigation", { name: "Run views" })).toBeNull();
+    expect(
+      within(screen.getByRole("navigation", { name: "Run views" })).getByText(
+        "Optimize",
+      ),
+    ).toHaveAttribute("aria-current", "page");
     const searches = fetch.mock.calls.filter(
       ([path]) => path === "/api/v1/search",
     );
