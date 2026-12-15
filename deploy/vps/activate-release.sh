@@ -50,13 +50,16 @@ fi
 
 RELEASES=$ROOT/releases
 CURRENT=$ROOT/current
+READY=$ROOT/ready-release
 mkdir -p "$RELEASES"
 
 WORK=""
 STAGING=""
+READY_TMP=""
 cleanup() {
   if [ -n "$STAGING" ]; then rm -rf "$STAGING"; fi
   if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
+  if [ -n "$READY_TMP" ]; then rm -f "$READY_TMP"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -245,10 +248,40 @@ restart_service() {
   "$SYSTEMCTL" restart "$SERVICE" 9>&-
 }
 
+# Keep readiness absent for the full swap and verification, even when rechecking
+# the same ID or rolling back to a release that was ready earlier.
+invalidate_readiness() {
+  if ! rm -f "$READY"; then
+    REASON="could not remove the readiness marker"
+    return 1
+  fi
+}
+
+# Staging the marker beside its destination guarantees a same-filesystem rename.
+publish_readiness() {
+  local verified_id=$1
+  if READY_TMP=$(mktemp "$ROOT/.ready-release.XXXXXX") &&
+    printf '%s\n' "$verified_id" >"$READY_TMP" &&
+    chgrp "$SERVICE_GROUP" "$READY_TMP" &&
+    chmod 0640 "$READY_TMP" &&
+    mv -T "$READY_TMP" "$READY"; then
+    READY_TMP=""
+    return 0
+  fi
+  if [ -n "$READY_TMP" ] && rm -f "$READY_TMP"; then READY_TMP=""; fi
+  REASON="could not publish the readiness marker for $verified_id"
+  return 1
+}
+
+verify_and_publish() {
+  local verified_id=$1
+  verify "${verified_id%%-*}" "$RELEASES/$verified_id" && publish_readiness "$verified_id"
+}
+
 # Atomically point current at a release (relative link target).
 swap_current() {
-  rm -f "$CURRENT.new"
-  ln -s "releases/$1" "$CURRENT.new"
+  rm -f "$CURRENT.new" || return 1
+  ln -s "releases/$1" "$CURRENT.new" || return 1
   mv -T "$CURRENT.new" "$CURRENT"
 }
 
@@ -263,7 +296,7 @@ if [ "$cur_target" = "releases/$id" ] && [ -d "$RELEASES/$id" ]; then
   log "release $id is already current; checking it without a restart"
   rm -rf "$STAGING"
   STAGING=""
-  if verify "$sha" "$RELEASES/$id"; then
+  if invalidate_readiness && verify_and_publish "$id"; then
     report_success
     exit 0
   fi
@@ -274,7 +307,8 @@ fi
 prev_id=""
 if [ -n "$cur_target" ]; then
   candidate=${cur_target##*/}
-  if [[ $candidate =~ $ID_RE ]] && [ "$candidate" != "$id" ] && [ -d "$RELEASES/$candidate" ]; then
+  if [[ $candidate =~ $ID_RE ]] && [ "$cur_target" = "releases/$candidate" ] &&
+    [ "$candidate" != "$id" ] && [ -d "$RELEASES/$candidate" ]; then
     prev_id=$candidate
   fi
 fi
@@ -289,11 +323,25 @@ fi
 mv -T "$STAGING" "$RELEASES/$id"
 STAGING=""
 
-swap_current "$id"
+if ! invalidate_readiness; then
+  rm -rf "${RELEASES:?}/$id"
+  log "activation of $id failed: $REASON"
+  exit 1
+fi
+if ! swap_current "$id"; then
+  rm -f "$CURRENT.new"
+  rm -rf "${RELEASES:?}/$id"
+  log "activation of $id failed: could not swap current"
+  if [ -n "$prev_id" ] && ! verify_and_publish "$prev_id"; then
+    log "could not restore readiness for $prev_id: $REASON"
+    exit 2
+  fi
+  exit 1
+fi
 touch "$RELEASES/$id"
 
 fail_activation() {
-  local reason=$1 prev_sha
+  local reason=$1
   if [ -z "$prev_id" ]; then
     rm -f "$CURRENT"
     "$SYSTEMCTL" stop "$SERVICE" 9>&- || true
@@ -302,23 +350,26 @@ fail_activation() {
     exit 1
   fi
   log "activation of $id failed: $reason; rolling back to $prev_id"
-  swap_current "$prev_id"
-  prev_sha=$(head -n1 "$RELEASES/$prev_id/release.txt" 2>/dev/null || true)
-  if [ -z "$prev_sha" ]; then prev_sha=${prev_id%%-*}; fi
-  if restart_service && verify "$prev_sha" "$RELEASES/$prev_id"; then
+  if ! swap_current "$prev_id"; then
+    rm -f "$CURRENT.new"
+    log "activation of $id failed: could not swap current to $prev_id"
+    exit 2
+  fi
+  REASON="systemctl restart $SERVICE failed"
+  if restart_service && verify_and_publish "$prev_id"; then
     rm -rf "${RELEASES:?}/$id"
     log "activation of $id failed: $reason; rolled back to $prev_id"
     exit 1
   fi
   rm -rf "${RELEASES:?}/$id"
-  log "activation of $id failed: $reason; rollback to $prev_id failed"
+  log "activation of $id failed: $reason; rollback to $prev_id failed: $REASON"
   exit 2
 }
 
 if ! restart_service; then
   fail_activation "systemctl restart $SERVICE failed"
 fi
-if ! verify "$sha" "$RELEASES/$id"; then
+if ! verify_and_publish "$id"; then
   fail_activation "$REASON"
 fi
 

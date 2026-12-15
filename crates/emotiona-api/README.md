@@ -99,6 +99,16 @@ An account is `{"username", "role", "disabled", "createdAt", "sessions"}`. `role
 
 It needs no sign-in, no origin check, does no simulation work and ignores the run limit. Other methods get a 405 JSON error. The endpoint is not part of the v1 contract.
 
+## Verified release history
+
+Signed-in clients can read `GET /api/changelog` on the Studio origin. Polling this endpoint never extends the 12-hour idle timeout. It returns the packaged JSON snapshot with `runtimeDigest` and newest-first `entries`. Responses include `Cache-Control: private, no-store` and `Vary: Cookie`. A missing or expired session gets 401 even when no update is available.
+
+Use a same-origin fetch from Studio. The browser can omit `Origin` on a GET. If supplied, its authority must match `Host`. A supplied `Sec-Fetch-Site` must be `same-origin`, so direct address-bar navigation with `Sec-Fetch-Site: none` gets 403.
+
+The service binds the snapshot in `web/.vite/release-history.json` to the release directory resolved at startup. The first entry's SHA must match `EMOTIONA_RELEASE`. Each request also checks that `current` still selects that directory and that the [activation helper](../../deploy/vps/README.md#before-enabling-release-updates) published the exact release ID, including the artifact number.
+
+Missing or invalid history, an unverified release or a switch in progress returns 503 with `Retry-After`. Keep using the loaded build and retry later. A standalone development build has no activation marker. Public health remains available independently.
+
 ## Static files
 
 These rules apply only when `EMOTIONA_STATIC_DIR` is set.
@@ -118,7 +128,7 @@ These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 **For everyone.**
 
 - Every `/api` path stays with the API. Unknown API paths still return the JSON 404 error, or 401 without a session. This holds for `/%61pi`, `//api` and `/./api`, which mean the same path. A path such as `/apiary` is a client route.
-- `/.vite/*`, the build's manifest, is a 404 for everyone.
+- `/.vite/*`, including the build manifest and private release history, is a 404 for everyone.
 - A file under `/assets/` is served with `Cache-Control: public, max-age=31536000, immutable`. A missing asset is a 404 with `no-store` and never falls back to the index page.
 - Any other file is served with `Cache-Control: no-cache`.
 - Any other path with GET or HEAD gets `index.html` with status 200, so deep links to client routes work.

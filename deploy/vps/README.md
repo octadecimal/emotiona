@@ -28,6 +28,18 @@ Each item prints `unchanged` or `updated`, so the installer can run again safely
 It enables the service but never starts it, because activation does that.
 If the unit changed while the service runs, restart the service to apply it.
 
+### Before enabling release updates
+
+Install the updated `activate-release.sh` with the installer above **before** enabling the changelog on the VPS.
+The helper lives outside the archive, so shipping a new binary alone cannot update it.
+If the release is already running, repeat activation with the same ID and archive to run verification and publish readiness.
+Never create the marker by hand.
+
+Configure the reverse proxy and CDN to bypass caching for `/api/changelog` on every status.
+Forward cookies and preserve `Vary: Cookie` and `Cache-Control: private, no-store`.
+Revalidate signed-in HTML on every navigation, including deep links, and never store the signed-out page.
+Keep the one-year immutable cache for hashed assets under `/assets/`.
+
 ## Activation
 
 `activate-release <sha>-<artifact id>` reads the gzip tar archive on stdin.
@@ -39,15 +51,19 @@ If the unit changed while the service runs, restart the service to apply it.
    Only regular files and directories under `bin`, `web`, and `release.txt` are allowed.
    Absolute paths, `..`, links, duplicates, and a `release.txt` that is not exactly the sha plus one newline are rejected.
 3. It sets root ownership with group `emotiona`, modes 0750 for directories and the binary, 0640 for files, and writes `release.env`.
-4. It moves the release to `/opt/emotiona/releases/<id>` and swaps `/opt/emotiona/current` atomically.
-5. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new sha; no request or sleep runs past that deadline.
-   Then it requires a signed-out `/` to match the release's `web/sign-in.html` byte for byte; signed-out visitors get only the sign-in page.
+4. It moves the release to `/opt/emotiona/releases/<id>`, clears the previous readiness marker before switching releases and swaps `/opt/emotiona/current` atomically.
+5. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new SHA.
+   Then it requires a signed-out `/` to match the release's `web/sign-in.html` byte for byte.
    The archive must therefore contain `web/sign-in.html` as well as `web/index.html`.
-6. On failure it points `current` back at the previous release, restarts, and checks that release.
+6. While still holding the lock, it atomically publishes `/opt/emotiona/ready-release` with the verified `<sha>-<artifact id>` and a newline.
+   The service group can read the marker outside the web tree.
+7. On failure, including a failure to publish the marker, it points `current` back at the previous release, restarts, and checks that release before restoring its readiness.
    With no previous release it stops the service and removes `current`.
-7. On success it keeps the five newest releases, never removing the current or previous one.
+8. On success it keeps the five newest releases, never removing the current or previous one.
 
-Re-activating the current id only re-runs the checks, without a restart.
+Re-activating the current ID clears readiness and repeats the checks without a restart.
+If verification or publication fails, the feed stays unavailable until a successful activation.
+An older archive can still pass the health and page checks. Without the private snapshot and a supporting API it offers no update.
 
 | Exit code | Meaning                                                    |
 | --------- | ---------------------------------------------------------- |

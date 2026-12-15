@@ -99,7 +99,7 @@ pub(crate) async fn guard(
         {
             // A request with no cookie cannot be signed in, so skip the database.
             if let (_, Some(token)) = cookie_token(request.headers()) {
-                match lookup(auth, token).await {
+                match lookup(auth, token, true).await {
                     Ok(Some(current)) => {
                         request.extensions_mut().insert(current);
                     }
@@ -128,9 +128,21 @@ pub(crate) async fn guard(
         return next.run(request).await;
     }
 
+    let is_changelog = path == crate::changelog::PATH;
+    if is_changelog {
+        let headers = request.headers();
+        // Browser GETs may omit Origin. When the browser supplies origin
+        // information, require it to describe this origin.
+        if !same_origin_fetch_site(headers)
+            || (headers.contains_key(ORIGIN) && !is_same_origin(headers, request.uri()))
+        {
+            return rejection(ApiError::forbidden_origin());
+        }
+    }
+
     let (sent, token) = cookie_token(request.headers());
     let current = match token {
-        Some(token) => match lookup(auth, token).await {
+        Some(token) => match lookup(auth, token, !is_changelog).await {
             Ok(current) => current,
             Err(()) => return rejection(ApiError::internal()),
         },
@@ -160,8 +172,16 @@ fn is_admin_path(path: &str) -> bool {
 
 /// The account behind `token`, off the async runtime. `Err` means the store
 /// failed, which is logged.
-async fn lookup(auth: Auth, token: String) -> Result<Option<CurrentAccount>, ()> {
-    match tokio::task::spawn_blocking(move || auth.authenticate(&token)).await {
+async fn lookup(auth: Auth, token: String, touch: bool) -> Result<Option<CurrentAccount>, ()> {
+    match tokio::task::spawn_blocking(move || {
+        if touch {
+            auth.authenticate(&token)
+        } else {
+            auth.authenticate_passive(&token)
+        }
+    })
+    .await
+    {
         Ok(Ok(current)) => Ok(current),
         Ok(Err(error)) => {
             eprintln!("session lookup failed: {error}");
@@ -208,6 +228,10 @@ fn is_same_origin(headers: &HeaderMap, uri: &Uri) -> bool {
         return false;
     }
 
+    same_origin_fetch_site(headers)
+}
+
+fn same_origin_fetch_site(headers: &HeaderMap) -> bool {
     headers
         .get_all("sec-fetch-site")
         .iter()

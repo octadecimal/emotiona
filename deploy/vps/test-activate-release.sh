@@ -73,6 +73,23 @@ esac
 EOF
 chmod +x "$STUB_SYSTEMCTL"
 
+# Inject failures at the atomic rename for current or the marker.
+mkdir "$TMP/bin"
+cat >"$TMP/bin/mv" <<'EOF'
+#!/usr/bin/env bash
+if [ "${!#}" = "$EMOTIONA_ROOT/ready-release" ] && [ -n "${STUB_FAIL_MARKER_ID:-}" ]; then
+  marker=$(cat "${@: -2:1}")
+  if [ "$STUB_FAIL_MARKER_ID" = all ] || [ "$marker" = "$STUB_FAIL_MARKER_ID" ]; then
+    exit 1
+  fi
+fi
+if [ "${!#}" = "$EMOTIONA_ROOT/current" ] && [ "${STUB_FAIL_SWAP:-}" = true ]; then
+  exit 1
+fi
+exec /usr/bin/mv "$@"
+EOF
+chmod +x "$TMP/bin/mv"
+
 # Archive builder for malformed archives.
 cat >"$TMP/bad_archive.py" <<'EOF'
 import io
@@ -201,7 +218,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = ('{"status":"ok","release":"%s"}' % shown).encode()
         elif self.path == "/":
             # Signed out, the real server serves the sign-in page here.
-            if mode == "bad-index":
+            if mode == "bad-index" or os.path.exists(os.path.join(os.environ["STUB_STATE"], "bad-sign-in")):
                 body = b"<html>not the release sign-in page</html>\n"
             else:
                 page = "index.html" if mode == "serves-index" else "sign-in.html"
@@ -246,13 +263,13 @@ setup() {
   EMOTIONA_LOCK_FILE=$CASE/lock
   export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
     EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE
-  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES
+  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP
   : >"$STUB_STATE/calls"
 }
 
 # run_activate <id> <archive>: sets OUT, ERR, RC.
 run_activate() {
-  OUT=$(bash "$ACTIVATE" "$1" <"$2" 2>"$CASE/stderr")
+  OUT=$(PATH="$TMP/bin:$PATH" bash "$ACTIVATE" "$1" <"$2" 2>"$CASE/stderr")
   RC=$?
   ERR=$(cat "$CASE/stderr")
 }
@@ -276,6 +293,7 @@ served_release() {
 }
 index_sha_of() { sha256sum "$1" | cut -d' ' -f1; }
 no_dot_dirs() { [ -z "$(find "$EMOTIONA_ROOT/releases" -mindepth 1 -maxdepth 1 -name '.*' 2>/dev/null)" ]; }
+ready_marker() { cat "$EMOTIONA_ROOT/ready-release" 2>/dev/null; }
 snapshot() { printf '%s|%s|%s' "$(current_target)" "$(release_dirs)" "$(count_calls restart)"; }
 
 # ---- cases --------------------------------------------------------------------
@@ -292,6 +310,10 @@ case_first_activation() {
     "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/sign-in.html")"
   check "health serves the release" eq "$(served_release)" "$sha"
   check "current symlink" eq "$(current_target)" "releases/$id"
+  check "marker contains the exact release ID and newline" cmp -s \
+    "$EMOTIONA_ROOT/ready-release" <(printf '%s\n' "$id")
+  check "marker mode and service group" eq \
+    "$(stat -c '%a %G' "$EMOTIONA_ROOT/ready-release" 2>/dev/null)" "640 $EMOTIONA_SERVICE_GROUP"
   local rel=$EMOTIONA_ROOT/releases/$id
   check "release dir 750" eq "$(stat -c %a "$rel")" 750
   check "bin dir 750" eq "$(stat -c %a "$rel/bin")" 750
@@ -322,6 +344,7 @@ case_second_release_and_bad_health() {
   check "message names the rollback" grep -q "rolled back to $(id_for 2)" <<<"$ERR"
   check "current is back on release 2" eq "$(current_target)" "releases/$(id_for 2)"
   check "stub serves release 2" eq "$(served_release)" "$(sha_for 2)"
+  check "verified rollback restores readiness for release 2" eq "$(ready_marker)" "$(id_for 2)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 3)"
   check "no temp dirs left" no_dot_dirs
 }
@@ -472,7 +495,61 @@ case_reactivate_current() {
   check "same result line" eq "$OUT" "$first"
   check "no second restart" eq "$(count_calls restart)" 1
   check "current unchanged" eq "$(current_target)" "releases/$(id_for 1)"
+  check "repeat publishes readiness" eq "$(ready_marker)" "$(id_for 1)"
   check "no temp dirs left" no_dot_dirs
+
+  touch "$STUB_STATE/bad-sign-in"
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "failed same-ID verification exits 1" eq "$RC" 1
+  check "failed same-ID verification invalidates readiness" test ! -e "$EMOTIONA_ROOT/ready-release"
+  rm "$STUB_STATE/bad-sign-in"
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "same-ID retry restores readiness" eq "$(ready_marker)" "$(id_for 1)"
+  check "same-ID retries do not restart" eq "$(count_calls restart)" 1
+}
+
+case_marker_publish_failure() {
+  setup markerfailure
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  export STUB_FAIL_MARKER_ID=all
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "first marker failure exits 1" eq "$RC" 1
+  check "first marker failure removes current" eq "$(current_target)" none
+  check "first marker failure leaves no marker" test ! -e "$EMOTIONA_ROOT/ready-release"
+
+  unset STUB_FAIL_MARKER_ID
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  export STUB_FAIL_MARKER_ID
+  STUB_FAIL_MARKER_ID=$(id_for 2)
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "candidate marker failure exits 1" eq "$RC" 1
+  check "candidate marker failure names the marker" grep -q "readiness marker" <<<"$ERR"
+  check "candidate marker failure rolls back" eq "$(current_target)" "releases/$(id_for 1)"
+  check "candidate marker failure restores previous marker" eq "$(ready_marker)" "$(id_for 1)"
+
+  STUB_FAIL_MARKER_ID=all
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "same-ID marker failure exits 1" eq "$RC" 1
+  check "same-ID marker failure leaves no marker" test ! -e "$EMOTIONA_ROOT/ready-release"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "rollback marker failure exits 2" eq "$RC" 2
+  check "rollback marker failure leaves no marker" test ! -e "$EMOTIONA_ROOT/ready-release"
+  check "failed publications clean up temporary markers" \
+    test -z "$(find "$EMOTIONA_ROOT" -maxdepth 1 -name '.ready-release.*' -print)"
+}
+
+case_swap_failure_restores_readiness() {
+  setup swapfailure
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  export STUB_FAIL_SWAP=true
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "swap failure exits 1" eq "$RC" 1
+  check "current is still release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "readiness restored for release 1" eq "$(ready_marker)" "$(id_for 1)"
+  check "swap failure does not restart the service" eq "$(count_calls restart)" 1
 }
 
 case_closed_output_still_rolls_back() {
@@ -585,6 +662,7 @@ case_signals_after_swap_still_roll_back() {
     sleep 0.05
   done
   check "swap happened" eq "$(current_target)" "releases/$(id_for 2)"
+  check "no release is ready during verification" test ! -e "$EMOTIONA_ROOT/ready-release"
   kill -TERM "$pid" 2>/dev/null
   sleep 0.3
   kill -INT "$pid" 2>/dev/null
@@ -682,6 +760,8 @@ CASES=(
   case_pruning
   case_lock_contention
   case_reactivate_current
+  case_marker_publish_failure
+  case_swap_failure_restores_readiness
   case_closed_output_still_rolls_back
   case_first_activation_fails
   case_deploy_command
