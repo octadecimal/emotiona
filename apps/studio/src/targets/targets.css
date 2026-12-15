@@ -427,3 +427,46 @@
     padding-left: 1px;
   }
 }
+.targets-model-selector,
+.targets-model-selector label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.targets-model-selector select {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-input);
+  color: var(--color-foreground);
+}
+
+.targets-symbol-summary {
+  margin-block: 12px;
+  color: var(--color-secondary);
+}
+
+.targets-symbol-footer {
+  margin-top: 16px;
+}
+
+.targets-symbol-dialog {
+  position: fixed;
+  z-index: 11;
+  inset: 12px 0;
+  width: min(1200px, calc(100% - 24px));
+  margin-inline: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(10px, 2vw, 22px);
+  border: 1px solid var(--color-line);
+  border-radius: 15px;
+  background: var(--color-canvas);
+}

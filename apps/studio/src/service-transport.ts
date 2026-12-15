@@ -1,11 +1,12 @@
 import { reportUnauthenticated } from "./auth/client";
-import type { ServiceTransport } from "./targets/service";
+import type { SymbolServicePath } from "./symbols/client";
+import type { ServicePath } from "./targets/service";
 
-export const sendStudioRequest: ServiceTransport = async (
-  path,
-  body,
-  signal,
-) => {
+export async function sendStudioRequest(
+  path: ServicePath | SymbolServicePath,
+  body: string,
+  signal: AbortSignal,
+): Promise<Response> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -14,4 +15,4 @@ export const sendStudioRequest: ServiceTransport = async (
   });
   if (response.status === 401 && !signal.aborted) reportUnauthenticated();
   return response;
-};
+}

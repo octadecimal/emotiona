@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { Ref } from "react";
+import { ExactReturns } from "../symbols/exact-returns";
 import { createPlaybackHistory } from "./history";
 import type {
   PlaybackEvent,
@@ -42,6 +43,12 @@ const gapFormat = new Intl.NumberFormat("en-US", {
 
 function bucketLabel(run: PlaybackRun, bucket: number) {
   return run.bucketLabels?.[bucket] ?? `${rate.format(run.payouts[bucket]!)}×`;
+}
+
+function payoutLabel(run: PlaybackRun, bucket: number) {
+  return (
+    run.exactPayouts?.labels[bucket] ?? `${rate.format(run.payouts[bucket]!)}×`
+  );
 }
 
 function eventLabel(
@@ -243,6 +250,21 @@ export function Playback({
     (quota, index) => quota > 0 && snapshot.buckets[index] === quota,
   ).length;
   const quotaCount = run.quotas.filter((quota) => quota > 0).length;
+  const exact = run.exactPayouts;
+  const rows = exact
+    ? exact.groups.map(({ label, buckets }) => ({
+        label,
+        quota: buckets.reduce((sum, bucket) => sum + run.quotas[bucket]!, 0),
+        retained: buckets.reduce(
+          (sum, bucket) => sum + snapshot.buckets[bucket]!,
+          0,
+        ),
+      }))
+    : run.quotas.map((quota, bucket) => ({
+        label: bucketLabel(run, bucket),
+        quota,
+        retained: snapshot.buckets[bucket]!,
+      }));
 
   return (
     <div className="playback">
@@ -371,11 +393,14 @@ export function Playback({
         {shortage && (
           <div className="playback-shortage">
             <ul aria-label="Bucket deficits">
-              {shortage.deficits.map(({ bucket, missing }) => (
-                <li key={bucket}>
-                  {bucketLabel(run, bucket)} needs {count.format(missing)} more
-                </li>
-              ))}
+              {rows.map(
+                ({ label, quota, retained }) =>
+                  quota > retained && (
+                    <li key={label}>
+                      {label} needs {count.format(quota - retained)} more
+                    </li>
+                  ),
+              )}
             </ul>
             {onRecover && (
               <button
@@ -433,7 +458,7 @@ export function Playback({
                 <>
                   <p>
                     Seed #{count.format(currentSeed.seed)} ·{" "}
-                    {rate.format(run.payouts[currentSeed.bucket]!)}×
+                    {payoutLabel(run, currentSeed.bucket)}
                   </p>
                   <p
                     className={
@@ -472,7 +497,7 @@ export function Playback({
                         <tr key={seed.draw}>
                           <th scope="row">{count.format(seed.draw)}</th>
                           <td>{count.format(seed.seed)}</td>
-                          <td>{rate.format(run.payouts[seed.bucket]!)}×</td>
+                          <td>{payoutLabel(run, seed.bucket)}</td>
                           <td>{seed.kept ? "Kept" : "Discarded"}</td>
                         </tr>
                       ))}
@@ -510,18 +535,20 @@ export function Playback({
           aria-labelledby={bucketHeading}
         >
           <div className="playback-section-head">
-            <h2 id={bucketHeading}>Bucket fill</h2>
+            <h2 id={bucketHeading}>
+              {exact ? "Payout group fill" : "Bucket fill"}
+            </h2>
             <p className="playback-fill-badge">
-              {filled} of {quotaCount} filled
+              {filled} of {quotaCount}{" "}
+              {exact ? "exact quotas filled" : "filled"}
             </p>
           </div>
           <p>Earliest seeds fill each quota</p>
           <ul>
-            {run.quotas.map((quota, bucket) => {
-              const retained = snapshot.buckets[bucket]!;
+            {rows.map(({ quota, retained, label }, bucket) => {
               const done = quota > 0 && retained === quota;
-              const label = bucketLabel(run, bucket);
               const fillStreak =
+                !exact &&
                 cursor > 0 &&
                 milestones.some(
                   (event) =>
@@ -532,7 +559,7 @@ export function Playback({
               return (
                 <li key={bucket}>
                   <div className="playback-bucket-label">
-                    {onOpenBucket ? (
+                    {onOpenBucket && !exact ? (
                       <button
                         className="playback-link"
                         type="button"
@@ -590,6 +617,20 @@ export function Playback({
               );
             })}
           </ul>
+          {exact && (
+            <ExactReturns
+              rows={exact.detailOrder.map((index) => ({
+                label: exact.labels[index]!,
+                quota: run.quotas[index]!,
+                retainedCount: snapshot.buckets[index]!,
+                fillAt:
+                  (exact.fillAt[index] ?? Infinity) <= cursor
+                    ? exact.fillAt[index]!
+                    : null,
+                unseen: exact.unseen[index]!,
+              }))}
+            />
+          )}
         </section>
       </div>
     </div>

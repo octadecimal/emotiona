@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FormEvent, Ref } from "react";
+import type { FormEvent, ReactNode, Ref } from "react";
 import type { SessionGame } from "../session";
 import {
   beginPayoutPlan,
@@ -47,6 +47,9 @@ export interface TargetsSheetProps {
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly focusField?: "budget" | "poolSize" | undefined;
   readonly plannedPayoutDraft?: Ref<() => PayoutDraft | null> | undefined;
+  readonly modelSelector?: ReactNode;
+  readonly savedDraft?: FixedTargetsDraft | undefined;
+  readonly onDraftChange?: ((draft: FixedTargetsDraft) => void) | undefined;
 }
 
 export { bucketLabels } from "./payout-labels";
@@ -72,6 +75,12 @@ type Draft = Record<NumberField, string> & {
   readonly counts: readonly string[];
   readonly thresholds: RunSpec["thresholds"];
 };
+
+export interface FixedTargetsDraft {
+  readonly fields: Draft;
+  readonly fittedBaseline: readonly number[] | null;
+  readonly derived: Readonly<{ odds: boolean; quotas: boolean }>;
+}
 
 interface Issue {
   readonly message: string;
@@ -193,19 +202,26 @@ function TargetsEditor({
   headingRef,
   focusField,
   plannedPayoutDraft,
+  modelSelector,
+  savedDraft,
+  onDraftChange,
 }: TargetsSheetProps) {
   const id = useId();
-  const [draft, setDraft] = useState(() => initialDraft(initialSpec));
+  const [draft, setDraft] = useState(
+    () => savedDraft?.fields ?? initialDraft(initialSpec),
+  );
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [editor, setEditor] = useState<{
     draft: PayoutDraft;
     phase: PayoutEditPhase;
     fittedBaseline: readonly number[] | null;
   } | null>(null);
-  const [derived, setDerived] = useState({ odds: false, quotas: false });
+  const [derived, setDerived] = useState(
+    () => savedDraft?.derived ?? { odds: false, quotas: false },
+  );
   const [fittedBaseline, setFittedBaseline] = useState<
     readonly number[] | null
-  >(null);
+  >(savedDraft?.fittedBaseline ?? null);
   const client = useMemo(() => createServiceClient(transport), [transport]);
   const configure = useRef<HTMLButtonElement>(null);
   const activeRun = useRef<AbortController | null>(null);
@@ -214,6 +230,9 @@ function TargetsEditor({
   useLayoutEffect(() => {
     focusedInput.current?.focus();
   }, [focusField]);
+  useLayoutEffect(() => {
+    onDraftChange?.({ fields: draft, fittedBaseline, derived });
+  }, [onDraftChange, draft, fittedBaseline, derived]);
   const validation = useMemo(() => validateDraft(draft), [draft]);
   const spec = validation.spec;
   const pendingTargets = useMemo(
@@ -472,6 +491,7 @@ function TargetsEditor({
           page clears your work.
         </p>
       </div>
+      {modelSelector}
       <form className="targets-form" noValidate onSubmit={generate}>
         <section
           className="targets-panel targets-input-panel"

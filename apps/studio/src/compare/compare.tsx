@@ -36,6 +36,7 @@ interface RunChoice {
 interface CompareProps {
   readonly active: WorkspaceRun;
   readonly runs: readonly WorkspaceRun[];
+  readonly runOrdinals?: ReadonlyMap<string, number>;
   readonly focusOnMount?: boolean;
   readonly request: (
     active: CompareRunInput,
@@ -56,6 +57,7 @@ function label({ run, ordinal }: RunChoice, source = false): string {
 export function Compare({
   active,
   runs,
+  runOrdinals,
   request,
   focusOnMount = true,
 }: CompareProps) {
@@ -65,7 +67,7 @@ export function Compare({
   const [selected, setSelected] = useState<string>();
   const alternatives = runs.flatMap((run, index) =>
     run.id !== active.id && run.gameId === active.gameId
-      ? [{ run, ordinal: index + 1 }]
+      ? [{ run, ordinal: runOrdinals?.get(run.id) ?? index + 1 }]
       : [],
   );
   const source = alternatives.find(({ run }) => run.id === active.sourceRunId);
@@ -87,7 +89,10 @@ export function Compare({
           </h2>
           <p>
             <span>Active run</span>{" "}
-            {label({ run: active, ordinal: runs.indexOf(active) + 1 })}
+            {label({
+              run: active,
+              ordinal: runOrdinals?.get(active.id) ?? runs.indexOf(active) + 1,
+            })}
           </p>
           <p className="compare-direction">Change = active − baseline</p>
         </div>

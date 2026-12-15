@@ -5,14 +5,23 @@ import type { OverviewHistory } from "./types";
 const width = 600;
 const height = 180;
 
-function checkpoints(payouts: readonly number[], interval: number) {
+export function convergenceCheckpoints(
+  payouts: readonly number[],
+  interval: number,
+  stakeUnits = 1,
+) {
   let payoutTotal = 0;
   const values = new Map<number, number>();
   for (const [index, payout] of payouts.entries()) {
     payoutTotal += payout;
     const sample = index + 1;
     if (sample === 1 || sample % interval === 0 || sample === payouts.length) {
-      values.set(sample, (100 * payoutTotal) / sample);
+      values.set(
+        sample,
+        stakeUnits === 1
+          ? (100 * payoutTotal) / sample
+          : payoutTotal / (sample * (stakeUnits / 100)),
+      );
     }
   }
   return values;
@@ -25,8 +34,16 @@ function ConvergenceData({ history }: { history: OverviewHistory }) {
     history.shuffledRetainedPayouts.length,
   );
   const interval = Math.max(1, Math.ceil(sampleCount / 60));
-  const candidates = checkpoints(history.candidatePayouts, interval);
-  const retained = checkpoints(history.shuffledRetainedPayouts, interval);
+  const candidates = convergenceCheckpoints(
+    history.candidatePayouts,
+    interval,
+    history.stakeUnits,
+  );
+  const retained = convergenceCheckpoints(
+    history.shuffledRetainedPayouts,
+    interval,
+    history.stakeUnits,
+  );
   const samples = Array.from(
     new Set([...candidates.keys(), ...retained.keys()]),
   ).sort((a, b) => a - b);

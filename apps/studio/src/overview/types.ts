@@ -12,6 +12,8 @@ export interface OverviewBucket {
   quota: number;
   candidateCount: number;
   retainedCount: number;
+  retainedPayout?: number;
+  unseen?: boolean;
 }
 
 export interface OverviewRun {
@@ -26,6 +28,7 @@ export interface OverviewRun {
   candidates: OverviewMetrics;
   retained: OverviewMetrics;
   buckets: readonly OverviewBucket[];
+  exactReturns?: readonly OverviewBucket[];
   targets: {
     rtpPercent: number;
     hitPercent: number;
@@ -45,6 +48,7 @@ export interface OverviewHistory {
   description?: string;
   candidatePayouts: readonly number[];
   shuffledRetainedPayouts: readonly number[];
+  stakeUnits?: number;
 }
 
 export interface BucketSelection {
