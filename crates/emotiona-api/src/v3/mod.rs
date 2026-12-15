@@ -16,9 +16,11 @@ pub(crate) mod bundle;
 mod compare;
 pub(crate) mod request;
 mod response;
+mod search;
 
 pub(super) use bundle::{export, replay};
 pub(super) use compare::compare;
+pub(super) use search::search;
 
 pub(super) async fn forecast(
     State(state): State<AppState>,
@@ -135,7 +137,7 @@ async fn calculate(
     )
     .await
     .map_err(|mut error| {
-        if error.body.code == "request_too_large" {
+        if error.body.code == "request_too_large" && error.body.path.is_none() {
             error.body.message = format!(
                 "Send a JSON document of at most {} uncompressed UTF-8 bytes.",
                 document.max_bytes()

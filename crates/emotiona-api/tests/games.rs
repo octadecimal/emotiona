@@ -2084,8 +2084,28 @@ async fn reel_variants_require_deliberate_same_model_links_and_keep_the_frozen_c
 
     let examples = reel_examples();
     let source = &named(&examples, "arrangement-first")["request"]["body"]["spec"];
-    let first = &named(&examples, "arrangement-chain")["request"]["body"]["spec"];
-    let chained = &named(&examples, "arrangement-chained-run")["request"]["body"];
+    let first = &owner
+        .v1(
+            &router,
+            "/api/v3/search",
+            json!({"spec": source, "swaps": []}),
+        )
+        .await["selected"]["spec"];
+    let chained = &owner
+        .v1(
+            &router,
+            "/api/v3/search",
+            json!({"spec": first, "swaps": []}),
+        )
+        .await["selected"]["spec"];
+    assert_eq!(
+        first,
+        &named(&examples, "arrangement-chain")["request"]["body"]["spec"]
+    );
+    assert_eq!(
+        chained,
+        &named(&examples, "arrangement-chained-run")["request"]["body"]
+    );
     let mut original = append(&game, RUN, "reel-original", 3, source.clone());
     original["model"] = json!("reels");
     owner.ok(&router, original).await;

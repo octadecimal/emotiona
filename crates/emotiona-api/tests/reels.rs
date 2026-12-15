@@ -318,9 +318,6 @@ async fn serves_the_independently_verified_reel_exchanges() {
         let name = exchange["name"].as_str().unwrap();
         let request = &exchange["request"];
         let path = request["path"].as_str().unwrap();
-        if path == "/api/v3/search" {
-            continue;
-        }
         let input = request["rawBody"]
             .as_str()
             .map_or_else(|| request["body"].to_string(), str::to_owned);
@@ -349,4 +346,54 @@ async fn serves_the_independently_verified_reel_exchanges() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn arrangement_search_preserves_line_marginals_and_uses_authenticated_slots() {
+    let site = common::site().without_static().runs(1);
+    let router = site.signed_in_router().await;
+    let path = "/api/v3/search";
+    let spec = example("starter-plan")["request"]["body"].clone();
+    let input = serde_json::json!({"spec": spec, "swaps": []}).to_string();
+    let (status, body) = post(site.router(), path, input.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    let slot = site.run_limit.acquire().await.unwrap();
+    let (status, body) = post(router.clone(), path, input.clone()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "service_busy");
+    drop(slot);
+
+    let (status, result) = post(router.clone(), path, input.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["selected"]["index"], 10);
+    assert_eq!(result["source"]["forecast"]["expectedRtp"], "675/4");
+    assert_eq!(result["finalists"][0]["forecast"]["expectedRtp"], "675/4");
+    assert_eq!(result["source"]["estimate"]["limitingRatio"], "648/43");
+    assert_eq!(
+        result["finalists"][0]["estimate"]["limitingRatio"],
+        "15552/1267"
+    );
+    assert_eq!(
+        result["selected"]["spec"]["fitBasis"]["strips"],
+        spec["model"]["strips"]
+    );
+    let original = spec["model"]["strips"].as_array().unwrap();
+    let variant = result["selected"]["spec"]["model"]["strips"]
+        .as_array()
+        .unwrap();
+    assert_ne!(variant, original);
+    for (old, new) in original.iter().zip(variant) {
+        let counts = |strip: &Value| {
+            let mut symbols: Vec<_> = strip
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(Value::as_u64)
+                .collect();
+            symbols.sort_unstable();
+            symbols
+        };
+        assert_eq!(counts(old), counts(new));
+    }
+    assert_eq!(post(router, path, input).await.1, result);
 }

@@ -1,0 +1,63 @@
+.arrangement-search {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
+.arrangement-search .arrangement-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 0;
+}
+
+.arrangement-facts dt,
+.arrangement-search .reel-draft-card p {
+  color: var(--reel-draft-muted);
+}
+
+.arrangement-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.arrangement-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 10px;
+}
+
+.arrangement-search summary {
+  cursor: pointer;
+}
+
+.arrangement-search :is(input, summary, button):focus-visible {
+  outline: 2px solid #ffce94;
+  outline-offset: 3px;
+}
+
+.arrangement-search .arrangement-originals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  width: fit-content;
+  font-size: inherit;
+  color: inherit;
+}
+
+.arrangement-search .arrangement-originals input {
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--reel-draft-accent);
+}
+
+.arrangement-search [role="alert"] {
+  color: #ffd29f;
+}
+
+.arrangement-supply {
+  padding-inline-start: 20px;
+}

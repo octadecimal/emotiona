@@ -150,12 +150,30 @@ impl ValidatedModel {
         admission: Admission,
     ) -> Result<Plan, RunError> {
         validate_targets(spec.rtp_micros, spec.hit_micros)?;
+        self.resolve_forecast(spec, self.forecast_using(admission.algorithm)?)
+    }
+
+    pub(super) fn plan_with_forecast(
+        &self,
+        spec: &RunSpec,
+        forecast: &Forecast,
+    ) -> Result<Plan, RunError> {
+        let admission = self.admit_run(spec)?;
+        if admission.algorithm == forecast.algorithm {
+            validate_targets(spec.rtp_micros, spec.hit_micros)?;
+            self.resolve_forecast(spec, forecast.clone())
+        } else {
+            self.plan_admitted(spec, admission)
+        }
+    }
+
+    fn resolve_forecast(&self, spec: &RunSpec, forecast: Forecast) -> Result<Plan, RunError> {
         let Forecast {
             algorithm,
             multi_line_hit_rate,
             unreachable_tiers,
             distribution,
-        } = self.forecast_using(admission.algorithm)?;
+        } = forecast;
         let inputs = spec.fit_inputs();
         let (resolved, current) = if let Some(basis) = &spec.fit_basis {
             let invalid = RunError::InvalidFitBasis {

@@ -1,6 +1,6 @@
 # Reel service v3
 
-The [Rust service](../../../crates/emotiona-api/src/v3/mod.rs) accepts authenticated reel requests for all operations below except `search`, which is reserved for arrangement optimization. Each request supplies its own inputs. These routes do not read or update saved games.
+The [Rust service](../../../crates/emotiona-api/src/v3/mod.rs) accepts authenticated reel requests for the operations below. Each request supplies its own inputs. These routes do not read or update saved games.
 
 The [schema](schema.json) fixes the shapes, [engine rules](math.md) fix the calculations and [calculation study](../calculation-limits.md) supplies the admission bounds. Validate the relationships below as well as the schema. Keep the [fixed-payout](../../solar-ridge/service/README.md) and [independent-symbol](../../symbol-model/v2/README.md) readers, streams, files and fingerprints unchanged.
 
