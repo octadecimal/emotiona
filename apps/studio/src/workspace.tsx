@@ -44,6 +44,7 @@ import { sendStudioRequest } from "./service-transport";
 import { createSymbolDraft } from "./symbols";
 import { createSymbolClient } from "./symbols/client";
 import type { SubmittedSymbolRun, SymbolDraft } from "./symbols";
+import { createCrossModelRequest } from "./symbols/compare/cross-model-service";
 import { SymbolSearch } from "./symbols/search/symbol-search";
 import { SymbolBuckets } from "./symbols/symbol-buckets";
 import { createSymbolStarter } from "./symbols/starter";
@@ -165,6 +166,7 @@ export const initialSpec = parseRunSpec({
 
 const count = new Intl.NumberFormat("en-US");
 const service = createServiceClient(sendStudioRequest);
+const compareCrossModel = createCrossModelRequest(sendStudioRequest);
 const noSwaps: readonly Swap[] = [];
 
 export interface SavedWorkspace {
@@ -319,7 +321,9 @@ function GameWorkspace({
   const hasSavedWorkspace = Boolean(saved);
   const hydrated = useRef(new Set<string>());
   const loaded = new Map(fixedRuns.map((run) => [run.id, run]));
-  const localRuns = runs.filter((run) => !hydrated.current.has(run.id));
+  const localRuns = runs.filter(
+    (run) => run.gameId === game.id && !hydrated.current.has(run.id),
+  );
   const localIds = new Set(localRuns.map((run) => run.id));
   // A retried catalog can contain a just-saved run. Preserve its place in
   // the sequence of fixed and session-only runs added by this tab.
@@ -328,30 +332,23 @@ function GameWorkspace({
       ?.filter((entry) => !localIds.has(entry.runId))
       .map((entry) => {
         const run = loaded.get(entry.runId);
-        return run ? loadedChoice(run, entry.ordinal) : storedChoice(entry);
+        const choice = storedChoice(entry);
+        return run
+          ? { ...choice, ...loadedChoice(run, entry.ordinal) }
+          : choice;
       }) ?? [];
-  const localChoices = localRuns.map((run, index) => {
-    const ordinal = (storedChoices.at(-1)?.ordinal ?? 0) + index + 1;
-    return isFixedRun(run)
-      ? loadedChoice(run, ordinal)
-      : {
-          id: run.id,
-          ordinal,
-          budget: run.submitted.spec.budget,
-          swapCount: run.swaps?.length ?? 0,
-          symbol: true,
-        };
-  });
+  const localChoices = localRuns.map((run, index) =>
+    loadedChoice(run, (storedChoices.at(-1)?.ordinal ?? 0) + index + 1),
+  );
   const choices = [...storedChoices, ...localChoices];
-  const fixedChoices = choices.filter((run) => !("symbol" in run));
   const rememberViewed = useEffectEvent((id: string) => saved?.onViewed?.(id));
   useEffect(() => {
     if (active && visibleRun) rememberViewed(visibleRun.id);
   }, [active, visibleRun]);
   const canCompare =
     !reader &&
-    visibleRun &&
-    fixedChoices.some((run) => run.id !== visibleRun.id && run.budget !== null);
+    visibleEntry &&
+    choices.some((run) => run.id !== visibleEntry.id && run.budget !== null);
   const view =
     (selectedView === "Compare" && !canCompare) ||
     (symbolRun && selectedView === "Checks")
@@ -453,18 +450,17 @@ function GameWorkspace({
 
   async function loadRun(id: string, signal: AbortSignal) {
     const existing = loaded.get(id);
-    if (existing) return existing;
+    if (existing) return existing.gameId === game.id ? existing : null;
     const result = await saved?.readRun(id, signal);
     if (signal.aborted || !result) return null;
     const run = hydrateWorkspaceRun(result);
-    if (run) {
-      hydrated.current.add(id);
-      setRuns((previous) =>
-        previous.some(({ id: known }) => known === id)
-          ? previous
-          : [...previous, run],
-      );
-    }
+    if (!run || run.id !== id || run.gameId !== game.id) return null;
+    hydrated.current.add(id);
+    setRuns((previous) =>
+      previous.some(({ id: known }) => known === id)
+        ? previous
+        : [...previous, run],
+    );
     return run;
   }
 
@@ -1102,9 +1098,7 @@ function GameWorkspace({
         <nav aria-label="Run views" className="workspace-run-nav">
           {runViews
             .filter((item) =>
-              symbolRun
-                ? item !== "Compare" && item !== "Checks"
-                : item !== "Compare" || canCompare,
+              item === "Compare" ? canCompare : !symbolRun || item !== "Checks",
             )
             .map((item) => (
               <button
@@ -1327,15 +1321,16 @@ function GameWorkspace({
           }
         />
       )}
-      {visibleRun && view === "Compare" && !experiment && (
+      {visibleEntry && view === "Compare" && !experiment && (
         <Compare
-          key={visibleRun.id}
-          active={visibleRun}
+          key={visibleEntry.id}
+          active={visibleEntry}
           focusOnMount={!guide}
-          runs={fixedRuns}
-          catalog={fixedChoices}
+          runs={runs}
+          catalog={choices}
           loadRun={saved ? loadRun : undefined}
           request={service.compare}
+          crossModelRequest={compareCrossModel}
         />
       )}
       {visibleRun && view !== "Overview" && !experiment && (

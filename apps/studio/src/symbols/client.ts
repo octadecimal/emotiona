@@ -33,7 +33,8 @@ export type SymbolServicePath =
   | "/api/v2/runs"
   | "/api/v2/detail"
   | "/api/v2/swaps"
-  | "/api/v2/search";
+  | "/api/v2/search"
+  | "/api/v2/compare";
 
 export type SymbolTransport = (
   path: SymbolServicePath,
@@ -63,7 +64,7 @@ function frozenJson<T>(value: T): T {
   return value;
 }
 
-async function responseBody(
+export async function readSymbolResponseBody(
   response: Response,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
@@ -161,7 +162,7 @@ export function createSymbolClient(transport: SymbolTransport) {
       );
     }
     signal.throwIfAborted();
-    const body = await responseBody(response, signal);
+    const body = await readSymbolResponseBody(response, signal);
     signal.throwIfAborted();
     if (response.status !== 200)
       throw decodeSymbolServiceError(

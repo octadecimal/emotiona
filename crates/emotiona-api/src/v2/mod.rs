@@ -10,11 +10,13 @@ use serde::Serialize;
 
 use crate::{ApiError, AppState, UnsupportedQuota, handle};
 
+mod compare;
 mod edits;
 mod request;
 mod response;
 mod search;
 
+pub(super) use compare::compare;
 pub(super) use edits::{detail, swaps};
 pub(super) use search::search;
 
