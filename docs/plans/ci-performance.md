@@ -20,14 +20,15 @@ Emotiona's five Nx targets delegate to Cargo and currently disable caching. The 
 
 ### Slice 1: Make deterministic checks cacheable
 
-- **Status:** in progress
+- **Status:** merged in #117
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Nx now reuses successful Rust format, lint and typecheck results locally. An isolated regression test checks cache hits, forced runs, invalidation and failure reporting.
 
-**Outcome** Enable Nx caching for deterministic Cargo targets whose declared inputs fully describe their results. Start with targets that only report a verdict. Keep build caching disabled until necessary artifacts can be restored in a clean workspace.
+Rules:
 
-**Verify** Compare a clean run, a warm hit, and a forced fresh run. Confirm that relevant source, manifests and lockfile, Rust version, platform, flags and configuration invalidate their affected tasks. Include shared fixtures such as the reference JSON under `docs/` when tests read them. Verify that changed failing input runs the task and fails CI.
+- Include Rust sources, tests, manifests, lockfile, toolchain, platform and configuration in cache decisions. Include external fixtures for checks that compile the tests. Run Cargo again when overrides make reuse unsafe.
+- Keep the mixed Rust test suite uncached because it exercises host networking, filesystem permissions and timing. Keep the build uncached until a clean workspace can restore its artifacts.
 
 ### Slice 2: Share Nx results across trusted CI runs
 
