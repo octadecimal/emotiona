@@ -1,0 +1,42 @@
+[Unit]
+Description=Litestream backup of the Emotiona accounts database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+# Runs as emotiona so the database, its -wal and -shm files and Litestream's
+# .accounts.sqlite3-litestream metadata directory keep the service's ownership.
+# systemd reads the root-only EnvironmentFile before it drops privileges.
+User=emotiona
+Group=emotiona
+EnvironmentFile=/etc/emotiona/litestream.env
+ExecStart=/usr/local/bin/litestream replicate -config /etc/emotiona/litestream.yml
+Restart=always
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/emotiona/data
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

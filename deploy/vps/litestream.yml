@@ -1,0 +1,14 @@
+# Managed by deploy/vps/install-backup.sh. Restore steps: deploy/vps/BACKUP.md.
+# Credentials and the endpoint come from /etc/emotiona/litestream.env
+# (LITESTREAM_ACCESS_KEY_ID, LITESTREAM_SECRET_ACCESS_KEY, LITESTREAM_R2_ENDPOINT).
+snapshot:
+  interval: 24h    # one full snapshot a day
+  retention: 720h  # keep 30 days of snapshots
+dbs:
+  - path: /var/lib/emotiona/data/accounts.sqlite3
+    replica:
+      type: s3
+      bucket: emotiona-backups
+      path: accounts
+      endpoint: ${LITESTREAM_R2_ENDPOINT}
+      region: auto
