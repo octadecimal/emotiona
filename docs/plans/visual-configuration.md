@@ -39,21 +39,17 @@ Rules:
 
 ### Slice 2: Visual payout editor
 
-- **Status:** in progress
+- **Status:** merged in #42
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [payout editor](../../apps/studio/src/targets/payout-editor.tsx) pairs precise odds and quota fields with sliders and live projections for nine fixed payouts. The [isolated preview](../../apps/studio/e2e/payout-editor/preview.tsx) and [browser tests](../../apps/studio/e2e/payout-editor.spec.ts) use the reference and high-precision study fixtures.
 
-**Outcome** A responsive, fixture-backed component preview of the payout editor demonstrates the agreed slider interaction before it joins the live workspace. It displays fixed payout values and edits odds and quotas.
+Rules:
 
-The slice covers:
-
-- Let operators type precise values or open a slider. Show slider controls on row hover or focus for pointer layouts, and always on touch layouts. Keep one ordinary tab stop per editable field. Document **Alt + ↓** and provide an accessible equivalent to open the slider. Use a local range appropriate for the bucket, with 0.001 percentage-point steps around the original 100×+ odds. Escape closes the popover, keeps the draft value and restores focus to the originating control.
-- Anchor the popover beside the field where space allows. Keep it usable at narrow widths and visual viewport zoom. Preserve its position and focus during drag or an inline validation change. **Undo slider changes** restores the opening odds or quota state and the associated 0× value, using the captured thresholds for an odds edit.
-- Follow decision 2 for the field and live readouts. Show expected candidate RTP, the limiting bucket and estimated draws for odds changes, and planned retained metrics for quota changes. Explain the limiting bucket when the estimate levels off. Keep invalid totals understandable without interrupting the gesture. Keep the slider's accessible value current and announce changed validity or limiting-bucket status when the value settles.
-
-**Verify** In desktop and phone browser tests, sample multiple numeric and metric changes before release using mouse and touch. Check that release leaves the last value reflected, and that undo and Escape behave as labeled. Test 320 px layout, 200% zoom, regular tab order, invalid manual totals, reduced motion and accessible labels. Increase 100×+ odds from 0.030% to 0.031% with the step control or keyboard, and drag within that local range. Check 151,283 estimated draws at 0.039% and 147,543 at 0.040%, with the limiting bucket changing from 100×+ to <1×.
+- Pass the current `PayoutDraft` back to the editor on every change. Update projections during `editing` and use the final draft from `settled` to flush pending work on release.
+- Keep one tab stop per editable field. Support Alt + ↓ and the slider button. Escape keeps the edit and restores focus. **Undo slider changes** restores the opening odds or quotas and the associated 0× adjustment from the captured draft.
+- Keep the 100×+ odds step at 0.001 percentage points around 0.030%. Show the limiting bucket alongside the draw estimate and keep the `tune-100-plus-odds` trigger available for the guided exercise.
 
 ### Slice 3: Integrate payout configuration with Targets
 

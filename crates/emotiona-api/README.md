@@ -5,22 +5,63 @@ One binary serves the built Studio, a health check and the v1 API on one origin.
 ## Run it
 
 ```sh
-cargo run --locked --release -p emotiona-api
+EMOTIONA_DATA_DIR=/var/lib/emotiona cargo run --locked --release -p emotiona-api
 ```
 
-The service logs one line to stderr when it is ready. It names the address, release, static directory and run limit.
+The service logs one line to stderr when it is ready. It names the address, release, static directory, data directory and run limit.
 
 ## Environment
 
-Every variable is optional. An invalid value stops the service at start with an `invalid EMOTIONA_...` error.
+Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the service at start with an `invalid EMOTIONA_...` error.
 
 | Variable | Default | Rules |
 | --- | --- | --- |
+| `EMOTIONA_DATA_DIR` | none, required | An existing directory that does not contain, and is not inside, `EMOTIONA_STATIC_DIR`. The service keeps its SQLite database, `accounts.sqlite3`, there and creates the file on first use (mode 0600 on Unix). The account commands need it too. |
 | `EMOTIONA_ADDR` | `127.0.0.1:8080` | A socket address such as `0.0.0.0:8080` or `[::1]:8081`. |
-| `EMOTIONA_STATIC_DIR` | unset | A directory that holds `index.html`. Unset serves the API only. |
+| `EMOTIONA_STATIC_DIR` | unset | A built Studio: a directory that holds `index.html`, `sign-in.html` and `.vite/manifest.json` (Vite's `build.manifest`) with a `sign-in.html` entry. Unset serves the API only. |
 | `EMOTIONA_RELEASE` | `dev` | Any non-empty UTF-8 text. It is reported by the health endpoint. |
 | `EMOTIONA_MAX_RUNS` | one less than the CPU count, at least 1 | A positive integer. |
 | `EMOTIONA_DRAIN_SECONDS` | `10` | A positive integer. |
+
+## Accounts
+
+Accounts live in `accounts.sqlite3` inside `EMOTIONA_DATA_DIR`. Passwords are stored only as argon2id hashes. A database written by a newer release is refused at start.
+
+Two commands create accounts. Each reads the password from stdin to the end, drops one trailing newline and then one trailing carriage return, and needs `EMOTIONA_DATA_DIR`.
+
+```sh
+printf '%s\n' "$PASSWORD" | emotiona-api create-root studio-root
+printf '%s\n' "$PASSWORD" | emotiona-api create-member studio-member
+```
+
+- A username is lowercased, then must be 1 to 32 characters of `a-z`, `0-9`, `.`, `_` or `-`, starting with a letter or digit. Names are unique.
+- A password is 1 to 1024 bytes of UTF-8.
+- `create-root` refuses to run once any root account exists, whatever its name.
+- A success prints `created root account <name>` or `created member account <name>` to stderr and exits 0. A failure prints `error: <message>` and exits 1. Any other arguments print the usage and exit 2.
+
+Do not put a password on the command line. Pipe it, so it stays out of shell history and the process list.
+
+## Sign-in
+
+Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a signed-in session. This includes `/api/v1/*`, `/api/auth/me`, `/api/auth/logout` and unknown `/api` paths, however they are spelled (`/%61pi`, `//api`, `/./api`). A request without a valid session gets 401 `unauthenticated`. Studio's own pages and code need a session too; see [Static files](#static-files). Only the sign-in page and its files are public.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/auth/login` | Body exactly `{"username": "...", "password": "..."}`, at most 4 KiB. 200 returns `{"username","role"}` and sets the cookie. 400 `invalid_login` for any other body. 401 `invalid_credentials` for an unknown user, a wrong password or a disabled account, with identical bodies. 429 `too_many_attempts` with `Retry-After`. |
+| `POST /api/auth/logout` | Ends the session. 204, and the cookie is cleared. |
+| `GET /api/auth/me` | 200 with `{"username","role"}`. |
+
+The cookie is `__Host-emotiona_session=<token>; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Strict`. It is cleared with an empty value and `Max-Age=0`. The token is 32 random bytes in base64url. Only its SHA-256 is stored. Auth responses carry `Cache-Control: no-store`.
+
+A session ends after 12 hours without a request or 7 days after sign-in, and when its account is disabled. Activity is recorded at most once a minute.
+
+**Unsafe methods.** Any method other than GET, HEAD and OPTIONS on an `/api` path other than health must carry exactly one `Origin` that is `http://` or `https://` plus the `Host` header's authority and nothing else, compared without regard to case. A `Sec-Fetch-Site` header, when present, must be `same-origin`. Otherwise the answer is 403 `forbidden_origin`. The body must then be `application/json`, or the answer is 415. A client that is not a browser sends the cookie and such an `Origin` itself.
+
+**Attempt limit.** Failed sign-ins are counted in a sliding 900-second window: 5 per username (case-insensitive, unknown and invalid names included) and 20 per client address. A limited request answers 429 without checking the password. A success clears that username's failures. Counts are kept in memory and reset when the service restarts.
+
+**Client address.** This is the TCP peer. When the peer is a loopback address, which is where `cloudflared` connects from, exactly one parsable `CF-Connecting-IP` header names the visitor instead. From any other peer the header is ignored.
+
+**Local preview.** Chromium and Firefox accept `Secure` cookies on `http://127.0.0.1` and `http://localhost`, so sign-in works there without TLS. Safari does not. Use the HTTPS tailnet URL in Safari.
 
 ## Health
 
@@ -30,17 +71,34 @@ Every variable is optional. An invalid value stops the service at start with an 
 {"status":"ok","release":"dev"}
 ```
 
-It needs no sign-in, does no simulation work and ignores the run limit. Other methods get a 405 JSON error. The endpoint is not part of the v1 contract.
+It needs no sign-in, no origin check, does no simulation work and ignores the run limit. Other methods get a 405 JSON error. The endpoint is not part of the v1 contract.
 
 ## Static files
 
 These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
-- Every `/api` path stays with the API. Unknown API paths still return the JSON 404 error. This holds for `/%61pi`, `//api` and `/./api`, which mean the same path. A path such as `/apiary` is a client route.
-- A file under `/assets/` is served with `Cache-Control: public, max-age=31536000, immutable`. A missing asset is a 404 and never falls back to the index page.
+**Start.** The service reads `.vite/manifest.json` and `sign-in.html` once. It refuses to start with `invalid EMOTIONA_STATIC_DIR: ...` when the manifest is missing or unreadable, has no `sign-in.html` entry with `isEntry`, imports a chunk it does not define, or the page is missing. It also refuses to start with `invalid EMOTIONA_DATA_DIR: overlaps EMOTIONA_STATIC_DIR` when the two directories are the same or one is inside the other, after resolving symbolic links and `..`, so the account database can never be served as a file.
+
+**The public set.** It holds the `sign-in.html` entry's `file`, `css` and `assets`, plus the same fields of every chunk in its `imports`, followed transitively. That covers the sign-in script, the shared chunk it imports, their CSS, fonts and the logo. `dynamicImports` are left out: a chunk loaded only on demand is not needed to show the sign-in page, and listing it could expose code the sign-in page never runs. A build whose sign-in page needs a dynamic chunk fails in the browser journeys, not silently in production. A path is public only when its decoded, normalized form (`/%61ssets`, `//assets` and `/./assets` all mean `/assets`) equals a path in the set exactly.
+
+**Without a session** (no cookie, or one that is invalid, expired or disabled), for GET and HEAD:
+
+- A public file is served as below, with the same immutable caching for everyone.
+- Any other path under `/assets/` is a 404 with `Cache-Control: no-store`. Studio's script and CSS are never sent.
+- Any other path, including `/`, `/workspace`, `/sign-in`, `/index.html`, `/overview.html` and `/targets.html`, is a 200 with the bytes of `sign-in.html`, `Cache-Control: no-store` and `Vary: Cookie`. The page's script then asks `GET /api/auth/me` and sends a signed-in visitor on to the page they asked for.
+
+**With a session**, files are served as before, with `Vary: Cookie` added to pages. `/sign-in` still returns the sign-in page, whose script redirects.
+
+**For everyone.**
+
+- Every `/api` path stays with the API. Unknown API paths still return the JSON 404 error, or 401 without a session. This holds for `/%61pi`, `//api` and `/./api`, which mean the same path. A path such as `/apiary` is a client route.
+- `/.vite/*`, the build's manifest, is a 404 for everyone.
+- A file under `/assets/` is served with `Cache-Control: public, max-age=31536000, immutable`. A missing asset is a 404 with `no-store` and never falls back to the index page.
 - Any other file is served with `Cache-Control: no-cache`.
 - Any other path with GET or HEAD gets `index.html` with status 200, so deep links to client routes work.
 - Other methods on these paths get a 405.
+
+A request for a page or a Studio file looks up its session only when it carries the session cookie. Requests for the public set never touch the database. If the store fails during that lookup, the answer is a 500 `internal_error`, never a page.
 
 ## Run limit
 

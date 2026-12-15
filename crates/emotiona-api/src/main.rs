@@ -1,11 +1,11 @@
-use emotiona_api::{Config, default_run_limit};
+use emotiona_api::{Auth, AuthError, Config, default_run_limit};
 use std::{
     env,
     ffi::OsString,
     future::Future,
-    io,
+    io::{self, Read as _},
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     process,
     sync::Arc,
@@ -15,6 +15,12 @@ use tokio::{net::TcpListener, sync::Semaphore};
 
 const DEFAULT_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
 const DEFAULT_RELEASE: &str = "dev";
+const USAGE: &str = "usage: emotiona-api [create-root <username> | create-member <username>]\n\
+  With no arguments, serves Studio and the API.\n\
+  create-root and create-member read the new account's password from stdin.\n\
+  Both need EMOTIONA_DATA_DIR.";
+/// The longest password, plus room for a trailing `\r\n` and one byte to detect excess.
+const MAX_PASSWORD_INPUT: u64 = 1024 + 3;
 /// How long a stop request waits for in-flight work before the process gives up.
 const DEFAULT_DRAIN_SECONDS: u32 = 10;
 
@@ -53,7 +59,42 @@ fn configured_static_dir(value: Option<OsString>) -> io::Result<Option<PathBuf>>
             format!("{} does not contain index.html", path.display()),
         ));
     }
+    // The manifest and the sign-in entry say what a signed-out visitor may fetch.
+    emotiona_api::check_static_dir(&path)?;
     Ok(Some(path))
+}
+
+/// Refuses a data dir and a static dir that contain one another, or are the
+/// same directory: the account database must never be served as a file.
+fn check_disjoint(data_dir: &Path, static_dir: Option<&Path>) -> io::Result<()> {
+    let Some(static_dir) = static_dir else {
+        return Ok(());
+    };
+    let data = data_dir
+        .canonicalize()
+        .map_err(|error| invalid("EMOTIONA_DATA_DIR", error))?;
+    let files = static_dir
+        .canonicalize()
+        .map_err(|error| invalid("EMOTIONA_STATIC_DIR", error))?;
+    if data.starts_with(&files) || files.starts_with(&data) {
+        return Err(invalid("EMOTIONA_DATA_DIR", "overlaps EMOTIONA_STATIC_DIR"));
+    }
+    Ok(())
+}
+
+fn configured_data_dir(value: Option<OsString>) -> io::Result<PathBuf> {
+    const NAME: &str = "EMOTIONA_DATA_DIR";
+    let Some(value) = value else {
+        return Err(invalid(NAME, "value is required"));
+    };
+    let path = PathBuf::from(value);
+    if !path.is_dir() {
+        return Err(invalid(
+            NAME,
+            format!("{} is not an existing directory", path.display()),
+        ));
+    }
+    Ok(path)
 }
 
 fn configured_release(value: Result<String, env::VarError>) -> io::Result<String> {
@@ -119,35 +160,107 @@ fn shutdown_signal() -> io::Result<Signal> {
 async fn run() -> io::Result<bool> {
     let address = configured_address(env::var("EMOTIONA_ADDR"))?;
     let static_dir = configured_static_dir(env::var_os("EMOTIONA_STATIC_DIR"))?;
+    let data_dir = configured_data_dir(env::var_os("EMOTIONA_DATA_DIR"))?;
+    check_disjoint(&data_dir, static_dir.as_deref())?;
     let release = configured_release(env::var("EMOTIONA_RELEASE"))?;
     let max_runs = configured_max_runs(env::var("EMOTIONA_MAX_RUNS"), default_run_limit())?;
     let drain = configured_drain(env::var("EMOTIONA_DRAIN_SECONDS"))?;
 
+    let auth = Auth::open(&data_dir).map_err(io::Error::other)?;
     let run_limit = Arc::new(Semaphore::new(max_runs as usize));
     let listener = TcpListener::bind(address).await?;
     let signal = shutdown_signal()?;
     eprintln!(
-        "Emotiona API listening on {} (release {release}, static dir {}, run limit {max_runs})",
+        "Emotiona API listening on {} (release {release}, static dir {}, data dir {}, run limit {max_runs})",
         listener.local_addr()?,
         static_dir
             .as_deref()
             .map_or_else(|| "none".into(), |dir| dir.display().to_string()),
+        data_dir.display(),
     );
-    emotiona_api::serve(
-        listener,
-        Config {
-            static_dir,
-            release,
-            run_limit,
-            run_gate: None,
-        },
-        signal,
-        drain,
-    )
-    .await
+    let mut config = Config::new(auth);
+    config.static_dir = static_dir;
+    config.release = release;
+    config.run_limit = run_limit;
+    emotiona_api::serve(listener, config, signal, drain).await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Serve,
+    CreateRoot(String),
+    CreateMember(String),
+}
+
+/// `None` means the arguments are not a command; the caller prints the usage.
+fn parse_command(args: &[OsString]) -> Option<Command> {
+    let args: Vec<&str> = args.iter().map(|arg| arg.to_str()).collect::<Option<_>>()?;
+    match args.as_slice() {
+        [] => Some(Command::Serve),
+        ["create-root", name] => Some(Command::CreateRoot((*name).into())),
+        ["create-member", name] => Some(Command::CreateMember((*name).into())),
+        _ => None,
+    }
+}
+
+/// The password from `input`: everything up to the end, minus one trailing
+/// `\n` and then one trailing `\r`.
+fn read_password(input: impl io::Read) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    input
+        .take(MAX_PASSWORD_INPUT)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("cannot read the password: {error}"))?;
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    String::from_utf8(bytes).map_err(|_| "password must be valid UTF-8".into())
+}
+
+/// Creates one account and returns the line to report.
+fn create_account(root: bool, username: &str, input: impl io::Read) -> Result<String, String> {
+    let data_dir =
+        configured_data_dir(env::var_os("EMOTIONA_DATA_DIR")).map_err(|error| error.to_string())?;
+    let auth = Auth::open(&data_dir).map_err(|error| error.to_string())?;
+    let password = read_password(input)?;
+    let (role, created) = if root {
+        ("root", auth.create_root(username, &password))
+    } else {
+        ("member", auth.create_member(username, &password))
+    };
+    let name = username.to_ascii_lowercase();
+    match created {
+        Ok(()) => Ok(format!("created {role} account {name}")),
+        Err(AuthError::UsernameTaken) => Err(format!("account {name} already exists")),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn main() {
+    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let Some(command) = parse_command(&args) else {
+        eprintln!("{USAGE}");
+        process::exit(2);
+    };
+    let (root, username) = match command {
+        Command::Serve => process::exit(serve()),
+        Command::CreateRoot(username) => (true, username),
+        Command::CreateMember(username) => (false, username),
+    };
+    match create_account(root, &username, io::stdin()) {
+        Ok(message) => eprintln!("{message}"),
+        Err(message) => {
+            eprintln!("error: {message}");
+            process::exit(1);
+        }
+    }
+}
+
+/// Runs the service and returns the process exit code.
+fn serve() -> i32 {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -155,7 +268,7 @@ fn main() {
         Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("error: {error}");
-            process::exit(1);
+            return 1;
         }
     };
     let code = match runtime.block_on(run()) {
@@ -174,7 +287,7 @@ fn main() {
     };
     // Dropping the runtime would wait for blocking runs; leave them behind instead.
     runtime.shutdown_background();
-    process::exit(code);
+    code
 }
 
 #[cfg(test)]
@@ -212,8 +325,20 @@ mod tests {
         );
     }
 
+    /// A Vite build that has a sign-in entry.
+    fn write_build(path: &Path) {
+        std::fs::create_dir_all(path.join(".vite")).unwrap();
+        std::fs::write(path.join("index.html"), "<html>").unwrap();
+        std::fs::write(path.join("sign-in.html"), "<html>sign in").unwrap();
+        std::fs::write(
+            path.join(".vite/manifest.json"),
+            r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+        )
+        .unwrap();
+    }
+
     #[test]
-    fn static_dir_is_optional_and_must_hold_an_index() {
+    fn static_dir_is_optional_and_must_hold_a_build_with_a_sign_in_entry() {
         assert_eq!(configured_static_dir(None).unwrap(), None);
 
         let dir = tempfile::tempdir().unwrap();
@@ -223,6 +348,12 @@ mod tests {
             "EMOTIONA_STATIC_DIR",
         );
         std::fs::write(path.join("index.html"), "<html>").unwrap();
+        // An index alone is not enough: the manifest names the sign-in files.
+        invalid(
+            configured_static_dir(Some(path.clone().into())).unwrap_err(),
+            "EMOTIONA_STATIC_DIR",
+        );
+        write_build(&path);
         assert_eq!(
             configured_static_dir(Some(path.clone().into())).unwrap(),
             Some(path.clone())
@@ -238,6 +369,50 @@ mod tests {
                 "EMOTIONA_STATIC_DIR",
             );
         }
+
+        std::fs::write(path.join(".vite/manifest.json"), "{}").unwrap();
+        invalid(
+            configured_static_dir(Some(path.into())).unwrap_err(),
+            "EMOTIONA_STATIC_DIR",
+        );
+    }
+
+    #[test]
+    fn data_and_static_dirs_must_not_overlap() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, files) = (root.path().join("data"), root.path().join("site"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&files).unwrap();
+        check_disjoint(&data, Some(&files)).unwrap();
+        check_disjoint(&data, None).unwrap();
+
+        let inside_static = files.join("data");
+        let inside_data = data.join("site");
+        std::fs::create_dir_all(&inside_static).unwrap();
+        std::fs::create_dir_all(&inside_data).unwrap();
+        for (data, files) in [
+            (&inside_static, &files),
+            (&data, &inside_data),
+            (&data, &data),
+            (&files, &files),
+            // A spelling that leads back to the same place.
+            (&data, &data.join("..").join("data")),
+        ] {
+            invalid(
+                check_disjoint(data, Some(files)).unwrap_err(),
+                "EMOTIONA_DATA_DIR",
+            );
+            assert!(
+                check_disjoint(data, Some(files))
+                    .unwrap_err()
+                    .to_string()
+                    .ends_with("overlaps EMOTIONA_STATIC_DIR")
+            );
+        }
+        // Names that merely share a prefix do not overlap.
+        let sibling = root.path().join("data-two");
+        std::fs::create_dir_all(&sibling).unwrap();
+        check_disjoint(&sibling, Some(&data)).unwrap();
     }
 
     #[test]
@@ -293,6 +468,29 @@ mod tests {
             invalid(
                 configured_drain(Ok(value.into())).unwrap_err(),
                 "EMOTIONA_DRAIN_SECONDS",
+            );
+        }
+    }
+
+    #[test]
+    fn data_dir_is_required_and_must_be_a_directory() {
+        invalid(configured_data_dir(None).unwrap_err(), "EMOTIONA_DATA_DIR");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        assert_eq!(
+            configured_data_dir(Some(path.clone().into())).unwrap(),
+            path
+        );
+        std::fs::write(path.join("file"), "x").unwrap();
+        for value in [
+            OsString::new(),
+            path.join("missing").into(),
+            path.join("file").into(),
+        ] {
+            invalid(
+                configured_data_dir(Some(value)).unwrap_err(),
+                "EMOTIONA_DATA_DIR",
             );
         }
     }

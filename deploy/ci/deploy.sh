@@ -88,7 +88,7 @@ cmd_activate() {
   [[ -n ${DEPLOY_SSH_KEY:-} ]] || die "DEPLOY_SSH_KEY is empty."
 
   local index_page=${EMOTIONA_INDEX_PAGE:-}
-  [[ $index_page =~ ^web/[A-Za-z0-9._-]+\.html$ ]] || die "EMOTIONA_INDEX_PAGE must look like web/index.html."
+  [[ $index_page =~ ^web/[A-Za-z0-9._-]+\.html$ ]] || die "EMOTIONA_INDEX_PAGE must look like web/sign-in.html."
 
   local timeout_seconds=${DEPLOY_SSH_TIMEOUT:-300}
   [[ $timeout_seconds =~ ^[0-9]+$ ]] || die "DEPLOY_SSH_TIMEOUT must be a number of seconds."

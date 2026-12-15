@@ -26,7 +26,18 @@ lockfiles when dependencies change.
 
 ### Run Studio
 
-Use two terminals at the repository root. Start the Rust service in the first.
+Studio needs a signed-in account, and accounts live in a data directory. Create
+one once for local use, with the password `test`. In PowerShell:
+
+```powershell
+$env:EMOTIONA_DATA_DIR = (New-Item -ItemType Directory -Force target/local-data).FullName
+"test" | cargo run --locked --release -p emotiona-api -- create-member me
+```
+
+Use `create-root` instead of `create-member` for the first, root account. The
+directory holds `accounts.sqlite3`. It sits under `target`, which Git ignores and
+`cargo clean` removes. Start the Rust service in the same terminal so it uses
+the same `EMOTIONA_DATA_DIR`.
 
 ```sh
 cargo run --locked --release -p emotiona-api
@@ -45,5 +56,7 @@ ports for both processes. For example, in PowerShell set
 `$env:EMOTIONA_API_ORIGIN = "http://127.0.0.1:43132"` before starting Vite.
 Use the same API port in both settings and a different port for Studio.
 
-Open the local URL printed by Vite. Previewing a plan and generating a run
-require the service. Reloading or closing the page clears the game and its runs.
+Open the local URL printed by Vite and sign in with the account you created.
+Chromium and Firefox accept the secure session cookie on `http://127.0.0.1` and
+`localhost`. For Safari, use an HTTPS URL.
+Reloading or closing the page clears the game and its runs.

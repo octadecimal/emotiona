@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+mod common;
+
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -15,6 +17,9 @@ const STEP: Duration = Duration::from_millis(25);
 
 /// A running service. The process is killed if a test fails before it exits.
 struct Server {
+    _data: tempfile::TempDir,
+    /// `Cookie` header value of a signed-in member.
+    cookie: String,
     child: Child,
     address: SocketAddr,
     stderr: Arc<Mutex<String>>,
@@ -22,8 +27,22 @@ struct Server {
 
 impl Server {
     fn start(drain_seconds: u32) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        // Sessions live in the database, so this cookie works on the service.
+        let cookie = {
+            let auth = common::member_auth(data.path());
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(common::sign_in(
+                    emotiona_api::app(emotiona_api::Config::new(auth)),
+                    common::MEMBER,
+                    common::PASSWORD,
+                ))
+        };
         let mut child = Command::new(env!("CARGO_BIN_EXE_emotiona-api"))
             .env("EMOTIONA_ADDR", "127.0.0.1:0")
+            .env("EMOTIONA_DATA_DIR", data.path())
             .env("EMOTIONA_DRAIN_SECONDS", drain_seconds.to_string())
             .env_remove("EMOTIONA_STATIC_DIR")
             .env_remove("EMOTIONA_MAX_RUNS")
@@ -46,6 +65,8 @@ impl Server {
             }
         });
         let mut server = Self {
+            _data: data,
+            cookie,
             child,
             address: "127.0.0.1:0".parse().unwrap(),
             stderr,
@@ -115,9 +136,10 @@ fn run_body() -> String {
         .to_string()
 }
 
-fn run_headers(body_length: usize) -> String {
+fn run_headers(cookie: &str, body_length: usize) -> String {
     format!(
-        "POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\
+        "POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\
+         Cookie: {cookie}\r\nConnection: close\r\n\
          Content-Type: application/json\r\nContent-Length: {body_length}\r\n\r\n"
     )
 }
@@ -142,7 +164,7 @@ fn sigterm_lets_an_in_flight_run_finish_and_exits_cleanly() {
     let (first, rest) = body.split_at(body.len() / 2);
     let mut in_flight = server.connect().unwrap();
     in_flight
-        .write_all(run_headers(body.len()).as_bytes())
+        .write_all(run_headers(&server.cookie, body.len()).as_bytes())
         .unwrap();
     in_flight.write_all(first.as_bytes()).unwrap();
     thread::sleep(Duration::from_millis(300));
@@ -179,8 +201,12 @@ fn a_stalled_request_makes_the_drain_time_out() {
     let mut stalled = server.connect().unwrap();
     stalled
         .write_all(
-            b"POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\n\
-              Content-Type: application/json\r\nContent-Length: 100\r\n\r\n",
+            format!(
+                "POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\
+                 Cookie: {}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n",
+                server.cookie
+            )
+            .as_bytes(),
         )
         .unwrap();
     thread::sleep(Duration::from_millis(300));
