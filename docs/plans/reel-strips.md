@@ -71,15 +71,17 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 1: Measure reel calculations and pin limits
 
-- **Status:** in progress
+- **Status:** merged in #128
 - **Merge:** on green
 - **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
 
-Picked for a build by the user on 2026-12-15.
+The [isolated Rust study](../reel-strips/calculation-limits.md) compares raw stop enumeration, grouped windows and Any Pays count convolution against an independent oracle. It records timing, peak memory and admission limits for exact and estimated forecasts, paired edits and arrangement search.
 
-**Outcome** Isolated feasibility and admission study with a brute-force oracle, deterministic estimator, exact marginal methods and representative workloads. Benchmark 5×3 and larger valid workloads for both rule modes, with unequal strip lengths, repeated windows, rare awards, sparse support and a representative arrangement search. Compare straightforward enumeration, window grouping and bounded Any Pays count convolution. Publish timing and peak memory, deterministic ceilings for exact and sampled work, keys, intermediate arithmetic, trace, search, paired forecasts and wire size. Set limits that permit the chosen starter and reject oversized work before allocation. Record the forecast method changes needed to preserve rare-award semantics.
+Rules:
 
-**Verify** Check exact masses and expected RTP against independent enumeration, including the reference fixture, wrap and unequal lengths, Both wins and ties, all-paying and all-losing cases. Verify bounds at and beyond the ceiling and when compact encoding grows. Repeated runs give the same vectors and admission decision.
+- Allow up to 256 stops per reel. Apply the [admission bounds](../reel-strips/calculation-limits.md#admission-decision) before large allocations and check actual encoded bytes against the service and replay limits.
+- Use bounded exact joint evaluation when eligible. Otherwise sample 65,536 whole grids for the ordinary forecast. Share stops across paired estimates of equal lengths and recheck trial winners with the ordinary method.
+- Keep candidate RTP exact in both modes. When a joint forecast uses sampling, preserve its method and sample count. An unobserved payout is unseen unless a separate proof excludes it. Reject unsupported positive quotas and preserve newly observed run keys at zero quota.
 
 ### Slice 2: Freeze the reel contract and independent vectors
 
