@@ -140,11 +140,27 @@ async fn drain_gives_up_on_a_run_that_outlasts_the_bound() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn drain_includes_a_forecast_whose_client_disconnected() {
-    let exchanges: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../docs/symbol-model/v2/examples.json")).unwrap();
+    verify_forecast_drain(
+        include_str!("../../../docs/symbol-model/v2/examples.json"),
+        "sampled-sparse-forecast",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn drain_includes_a_reel_forecast_whose_client_disconnected() {
+    verify_forecast_drain(
+        include_str!("../../../docs/reel-strips/v3/examples.json"),
+        "lines-aabb",
+    )
+    .await;
+}
+
+async fn verify_forecast_drain(examples: &str, name: &str) {
+    let exchanges: Vec<serde_json::Value> = serde_json::from_str(examples).unwrap();
     let example = exchanges
         .iter()
-        .find(|exchange| exchange["name"] == "sampled-sparse-forecast")
+        .find(|exchange| exchange["name"] == name)
         .unwrap();
     let request = &example["request"];
     let mut stuck = stuck_request(

@@ -72,7 +72,7 @@ fn side(mut fields: Fields<'_, '_>, prefix: &str) -> Result<ComparisonRun, ApiEr
     .map_err(|error| error.under(prefix))
 }
 
-fn population(value: ComparisonPopulation) -> Value {
+pub(crate) fn population(value: ComparisonPopulation) -> Value {
     let method = match value.method {
         ForecastMethod::Exact => "exact",
         ForecastMethod::Estimated => "estimated",
@@ -88,7 +88,7 @@ fn population(value: ComparisonPopulation) -> Value {
     })
 }
 
-fn fixed(raw: &RawValue, swaps: &[Swap]) -> Result<ComparisonRun, ApiError> {
+pub(crate) fn fixed(raw: &RawValue, swaps: &[Swap]) -> Result<ComparisonRun, ApiError> {
     let spec = run_spec(raw).map_err(ApiError::under_spec)?;
     let run = evaluate_edited(&spec, swaps).map_err(|error| {
         let mut api = swap_error(error);
@@ -102,7 +102,7 @@ fn fixed(raw: &RawValue, swaps: &[Swap]) -> Result<ComparisonRun, ApiError> {
     Ok(run.into())
 }
 
-fn symbols(raw: &RawValue, swaps: &[Swap]) -> Result<ComparisonRun, ApiError> {
+pub(crate) fn symbols(raw: &RawValue, swaps: &[Swap]) -> Result<ComparisonRun, ApiError> {
     let (model, spec) = generation(raw.get().as_bytes()).map_err(ApiError::under_spec)?;
     let admission = model
         .admit(spec.seed, spec.budget, spec.pool_size)

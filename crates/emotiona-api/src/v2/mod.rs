@@ -11,10 +11,10 @@ use serde::Serialize;
 use crate::{ApiError, AppState, MAX_REQUEST_BYTES, UnsupportedQuota, handle_with_limit};
 
 pub(crate) mod bundle;
-mod compare;
-mod edits;
+pub(super) mod compare;
+pub(super) mod edits;
 pub(crate) mod request;
-mod response;
+pub(super) mod response;
 mod search;
 
 pub(super) use bundle::{export, replay};
@@ -149,7 +149,7 @@ fn model_error(error: Error) -> ApiError {
     }
 }
 
-fn run_error(error: RunError) -> ApiError {
+pub(crate) fn run_error(error: RunError) -> ApiError {
     let status = match error.code() {
         "retry_exhausted" | "internal_error" => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::UNPROCESSABLE_ENTITY,

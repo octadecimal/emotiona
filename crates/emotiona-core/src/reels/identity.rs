@@ -4,7 +4,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{Volatility, swaps::Swap};
 
-use super::{Direction, FitBasis, Quota, QuotaMode, Quotas, Rules, Run, RunSpec, ValidatedModel};
+use super::{
+    Direction, FitBasis, Plan, Quota, QuotaMode, Quotas, Rules, Run, RunSpec, ValidatedModel,
+};
 
 pub const API_VERSION: u8 = 3;
 pub const ENGINE_VERSION: u8 = 3;
@@ -18,9 +20,18 @@ impl ValidatedModel {
 
     /// Fingerprint a generated run with its original inputs and validated edits.
     pub fn run_fingerprint(&self, spec: &RunSpec, run: &Run, swaps: &[Swap]) -> String {
+        self.fingerprint(spec, &run.plan, swaps)
+    }
+
+    /// Fingerprint the original inputs and resolved plan without drawing the run.
+    pub fn original_fingerprint(&self, spec: &RunSpec, plan: &Plan) -> String {
+        self.fingerprint(spec, plan, &[])
+    }
+
+    fn fingerprint(&self, spec: &RunSpec, plan: &Plan, swaps: &[Swap]) -> String {
         hash(
             b"emotiona-reel-v3\0",
-            &self.run_bytes(spec, &run.plan.quotas, swaps),
+            &self.run_bytes(spec, &plan.quotas, swaps),
         )
     }
 

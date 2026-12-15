@@ -105,7 +105,7 @@ fn document(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
     Ok(fields)
 }
 
-pub(super) fn versions(raw: &RawValue, path: &str) -> Result<(), ApiError> {
+pub(crate) fn versions(raw: &RawValue, path: &str) -> Result<(), ApiError> {
     let mut versions = Fields::new(raw, path)?;
     let mut supported = true;
     for (key, expected) in VERSIONS.fields() {

@@ -1,6 +1,8 @@
 # Reel service v3
 
-This contract reserves the reel operations for Rust and Studio. It adds no live routes. The [schema](schema.json) fixes the shapes, [engine rules](math.md) fix the calculations and [calculation study](../calculation-limits.md) supplies the admission bounds. Validate the relationships below as well as the schema. Keep the [fixed-payout](../../solar-ridge/service/README.md) and [independent-symbol](../../symbol-model/v2/README.md) readers, streams, files and fingerprints unchanged.
+The [Rust service](../../../crates/emotiona-api/src/v3/mod.rs) accepts authenticated reel requests for all operations below except `search`, which is reserved for arrangement optimization. Each request supplies its own inputs. These routes do not read or update saved games.
+
+The [schema](schema.json) fixes the shapes, [engine rules](math.md) fix the calculations and [calculation study](../calculation-limits.md) supplies the admission bounds. Validate the relationships below as well as the schema. Keep the [fixed-payout](../../solar-ridge/service/README.md) and [independent-symbol](../../symbol-model/v2/README.md) readers, streams, files and fingerprints unchanged.
 
 Start with the [5×3 starter](#starter-proof) and [fixture walkthrough](#fixture-walkthrough). The [exchanges](examples.json) give full request and response bodies. The [vectors](vectors.json) isolate the byte encodings, grids, distributions and search decisions.
 

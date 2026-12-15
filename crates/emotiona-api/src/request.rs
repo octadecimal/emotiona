@@ -200,6 +200,44 @@ impl<'a, 'p> Fields<'a, 'p> {
         Ok(Self { values, path })
     }
 
+    pub(super) fn bounded(
+        raw: &'a RawValue,
+        path: &'p str,
+        limit: usize,
+    ) -> Result<Self, ApiError> {
+        use serde::{
+            Deserializer as _,
+            de::{Error as _, MapAccess, Visitor},
+        };
+        use std::fmt;
+
+        struct BoundedFields(usize);
+
+        impl<'de> Visitor<'de> for BoundedFields {
+            type Value = BTreeMap<String, &'de RawValue>;
+
+            fn expecting(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(output, "an object with at most {} fields", self.0)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut fields = BTreeMap::new();
+                while let Some(key) = map.next_key()? {
+                    if fields.len() == self.0 {
+                        return Err(A::Error::custom("too many object fields"));
+                    }
+                    fields.insert(key, map.next_value()?);
+                }
+                Ok(fields)
+            }
+        }
+
+        let values = serde_json::Deserializer::from_str(raw.get())
+            .deserialize_map(BoundedFields(limit))
+            .map_err(|_| ApiError::invalid_spec(path))?;
+        Ok(Self { values, path })
+    }
+
     pub(super) fn take(&mut self, key: &str) -> Result<&'a RawValue, ApiError> {
         self.take_optional(key)
             .ok_or_else(|| ApiError::invalid_spec(self.pointer(key)))
