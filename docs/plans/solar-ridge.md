@@ -132,14 +132,16 @@ Rules:
 
 ### Slice 10: Welcome and session foundation
 
-- **Status:** in progress
-- **Merge:** after testing
+- **Status:** merged in #12
+- **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Studio opens on Welcome and offers a named personal game or the labeled Solar Ridge example. The Nx project includes the workspace frame, strict frontend checks, isolated component tests and desktop and phone browser journeys.
 
-**Outcome** Under decisions 1, 3, 4 and 6, register Studio in Nx, set up strict frontend checks and open on Welcome. Create a named personal game or enter the labeled example. Give each game a stable session ID independent of its display name. Show the reload warning before work begins. Provide the workspace frame, keyboard focus handling, navigation and isolated component test setup. Keep unavailable actions hidden until integrated. No API calls or chart package required.
+Rules:
 
-**Verify** Run Vitest and Playwright through Nx on desktop and narrow phones. Cover blank names, same-name games with distinct IDs, example labels, discard confirmation, keyboard focus, reload clearing session data and no persistence. Check the frontend preview independently. Backend health becomes applicable when the service lands.
+- Use the session game ID for identity and the game kind for example labels. Names can repeat.
+- Keep one active game in memory. Explain the reload reset on Welcome and confirm before discarding personal work. Canceling a replacement keeps the current game.
+- Return focus to the invoking control on cancel and to the new heading on navigation. Show actions only when their destination is available.
 
 ### Slice 11: Define service examples and validation rules
 
