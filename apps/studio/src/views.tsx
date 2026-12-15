@@ -221,8 +221,7 @@ export function Welcome({
   onTour,
   onReplayOpenChange,
   onOpen,
-  returning = false,
-  recents,
+  notice,
   sessionOnly = false,
 }: {
   onCreate: ButtonHandler;
@@ -230,8 +229,7 @@ export function Welcome({
   onTour: ButtonHandler;
   onReplayOpenChange: (open: boolean) => void;
   onOpen?: ButtonHandler | undefined;
-  returning?: boolean;
-  recents?: ReactNode;
+  notice?: string | undefined;
   sessionOnly?: boolean;
 }) {
   return (
@@ -240,45 +238,39 @@ export function Welcome({
         <Landscape animated />
         <div className="welcome-copy">
           <PageHeading>
-            {returning ? (
-              "Welcome back"
-            ) : (
-              <>
-                Welcome to
-                <br /> Emotiona Studio
-              </>
-            )}
+            <>
+              Welcome to
+              <br /> Emotiona Studio
+            </>
           </PageHeading>
           <p className="welcome-purpose">
-            {returning
-              ? "Fixed-payout games save automatically. Only you can see unfinished drafts."
-              : "Explore how payout targets and generator odds shape a pool of slot outcomes."}
+            Explore how payout targets and generator odds shape a pool of slot
+            outcomes.
           </p>
           <div className="welcome-actions">
-            {onOpen && returning && <OpenGameButton onClick={onOpen} primary />}
+            {onOpen && <OpenGameButton onClick={onOpen} />}
             <button
-              className={`button button-${returning ? "secondary" : "primary"}`}
+              className={`button button-${onOpen ? "secondary" : "primary"}`}
               type="button"
-              aria-label={returning ? "New game · Create your game" : undefined}
               onClick={onCreate}
             >
               <Icon>
                 <path d="M12 5v14M5 12h14" />
               </Icon>{" "}
-              {returning ? "New game" : "Create your game"}
+              Create your game
             </button>
-            {onOpen && !returning && <OpenGameButton onClick={onOpen} />}
           </div>
+          {notice && <p role="alert">{notice}</p>}
           <div className="welcome-actions welcome-tools">
             <button
-              className={`button button-${returning ? "quiet" : "secondary"}`}
+              className="button button-secondary"
               type="button"
               onClick={onTour}
             >
               <TourIcon /> Take the guided tour
             </button>
             <button
-              className={`button button-${returning ? "quiet" : "secondary"} example-action`}
+              className="button button-secondary example-action"
               type="button"
               onClick={onExplore}
             >
@@ -288,8 +280,9 @@ export function Welcome({
           </div>
           {onOpen ? (
             <p className="session-note">
-              {!returning &&
-                "Fixed-payout games save automatically. Only you can see unfinished drafts. "}
+              {
+                "Fixed-payout games save automatically. Only you can see unfinished drafts. "
+              }
               {sessionOnly && "Symbol drafts and runs are session only. "}
               {"Samples and replays live in this tab."}
             </p>
@@ -298,24 +291,13 @@ export function Welcome({
           )}
         </div>
       </section>
-      {recents}
     </main>
   );
 }
 
-function OpenGameButton({
-  onClick,
-  primary = false,
-}: {
-  onClick: ButtonHandler;
-  primary?: boolean;
-}) {
+function OpenGameButton({ onClick }: { onClick: ButtonHandler }) {
   return (
-    <button
-      className={`button button-${primary ? "primary" : "secondary"}`}
-      type="button"
-      onClick={onClick}
-    >
+    <button className="button button-primary" type="button" onClick={onClick}>
       <Icon>
         <path d="M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1M3 19l3-8h16l-3 9H3Z" />
       </Icon>
