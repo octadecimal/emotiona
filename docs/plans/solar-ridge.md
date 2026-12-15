@@ -218,6 +218,14 @@ Rules:
 
 **Verify** Swap 48,293 ↔ 138,402 on the tight run and exercise the approved entry and cancellation. Confirm the edited IDs remain intact, the variant has no swaps, and Rust rejects that pair under the variant odds. Check the same rejection on replay once Slice 6 and this slice have both landed, with the later PR owning that check.
 
+### Slice 18: Align the original probability table with the study
+
+- **Status:** proposed
+
+**Outcome** Correct the three original probabilities in the [product specification](../solar-ridge/product.md#reference-run-for-acceptance) identified during [the search implementation](https://github.com/octadecimal/emotiona/pull/11). For 10–20×, 20–50× and 50–100× the table shows 0.85%, 0.34% and 0.18%. The original cumulative thresholds imply 0.90%, 0.36% and 0.11%. Copying the table into a generator changes the reference results. Preserve the saved thresholds, payouts, quotas and engine behavior.
+
+**Verify** Subtract adjacent cumulative thresholds in both initial and tight [reference runs](../solar-ridge/reference/runs.json), starting at zero. Compare all nine percentages to the corrected table and confirm they sum to 100%. Run `cargo test --locked -p emotiona-core --test reference` to confirm unchanged results.
+
 ## Delivery
 
 Build each authorized slice from the protected default branch and run the relevant tests for that slice. For UI changes, exercise the affected browser journeys and verify the feature-worktree preview with synthetic data before handoff. Use the product specification and the three screenshots for observable acceptance, with the product specification governing older labels. Hosting, authentication, deployment, Hybrid, and optional zoom are outside this implementation plan.
