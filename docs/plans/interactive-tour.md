@@ -134,22 +134,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 5: Practise the concepts and verify a finished pool
 
-- **Status:** in progress
+- **Status:** merged in #158
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Visitors can replay seed 42, draw into a full bucket and switch to the finished pool in Checks. They can verify its file, reopen an example owner’s private draft and see what a public reader can copy. The recap distinguishes completed exercises from skipped examples for this visit.
 
-**Outcome** Use slice 1's concept hosts, independent Checks setup and completion behavior to finish sections 1, 2 and 6 (Decisions 1–3).
+Rules:
 
-**Changes for members** Try a seed and a full bucket early. Finish by checking a pool, verifying a file and exploring safe examples of private and public games.
-
-- Section 1 has three short reading prompts covering payout frequency, the pool and Plan → Draw → Check.
-- Section 2 starts with two illustrative actions. Replay seed 42 to see 3× again. Draw a third 3× into the full example bucket and see it discarded at 2/2. Read how odds affect time to fill and how genetic search mixes and varies odds while preserving counts.
-- In section 6, read the short run's failed Checks. Switch to Better odds and confirm all five pass. Contrast a pool with a diagnostic. Open replay and choose Verify pool. Advance on successful verification of the synthetic file. Opening the chooser alone makes no request. Keep downloads separate and explicit.
-- Choose Open game and the example owner's private game. Confirm the restored draft and show how to revisit runs. Open Game Settings in the sharing example, reveal its audience and explain the illustrated reader's independent copy. Recap only results covered in this visit, distinguishing skipped examples from completed actions.
-
-**Verify** Test isolated starts, section 2 → 3 and 5 → 6 transitions, failed or expired verification, retry, skip and leaving during a request. Check that a direct section 6 visit never claims the learner ran earlier experiments. Assert zero account mutations or downloads from ordinary navigation.
+- Build the recap from recorded outcomes for this visit. Preparing a run for Checks gives no credit for earlier exercises.
+- Open replay only reveals the choices. Advance on a verified pool, cancel pending work on exit and keep downloads explicit.
+- Use synthetic games for the owner and reader examples. Neither opening a draft nor showing a private copy writes to an account.
 
 ## Acceptance across slices
 
