@@ -69,18 +69,16 @@ Compare independent builds with different SHAs and only documentation, workflow 
 
 ### Slice 3: Serve only verified updates
 
-- **Status:** in progress
+- **Status:** merged in #62
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Signed-in tabs can read the verified release history without extending their session. The [activation helper](../../deploy/vps/README.md#before-enabling-release-updates) publishes readiness after checking health and the signed-out page, including on repeat activation and rollback.
 
-**Outcome** A signed-in tab can tell which release has passed activation without extending its idle session.
+Rules:
 
-- Serve `GET /api/changelog` as same-origin JSON with `Cache-Control: private, no-store` and `Vary: Cookie`. Require a valid, unexpired session without advancing its idle timestamp. Return 401 on expiry. Keep sign-in assets and public health unchanged.
-- Validate the private packaged snapshot against the process release SHA. Under the activation lock, atomically publish a readiness marker outside the web tree for the exact release ID only after health and signed-out page hash checks succeed. Verify the process, current release directory, history head and marker agree before responding. Return a retryable 503 during a mismatch. Never serve the SPA fallback as history.
-- Handle repeat activation, failed marker publication and rollback through the existing verification path. Restore readiness for the verified previous release. Older releases without support make no update offer. Document installing the updated activation helper before enabling the feature on the VPS. Keep hashed assets immutable and ensure HTML revalidation and proxy cache bypass for the feed.
-
-**Verify** Use local API and shell fixtures for idle expiry, 401, cache headers, missing markers, a symlink switch before restart, verification failure, repeated activation and rollback. Confirm the feed stays unavailable until activation succeeds and the existing health response and sign-in hash still match.
+- Fetch `GET /api/changelog` from the Studio origin. It returns the newest-first packaged snapshot, 401 for a missing or expired session, or 503 with `Retry-After` when unavailable. Polling never advances the idle timer.
+- The head SHA in `web/.vite/release-history.json` must match `EMOTIONA_RELEASE`. The startup release directory, `current` and the exact `<sha>-<artifact id>` in `/opt/emotiona/ready-release` must agree. Never offer an update from public health alone.
+- Install the updated helper before enabling updates. Under the activation lock, clear readiness before switching or rechecking and publish it atomically only after verification. Bypass proxy caching for the feed and preserve `Cache-Control: private, no-store` and `Vary: Cookie`.
 
 ### Slice 4: Browse compact release history
 
