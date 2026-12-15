@@ -98,25 +98,22 @@ Rules:
 
 ### Slice 5: Accounts and sign-in
 
-- **Status:** in progress
+- **Status:** merged in #38
 - **Depends on:** Slice 1, solar-ridge/3
 - **Merge:** after testing
 
-Picked for a build by the user on 2026-12-14.
+Emotiona requires a signed-in account. Accounts (argon2id hashes) and sessions (SHA-256 token hashes) live in SQLite in `EMOTIONA_DATA_DIR`. Signed-out visitors get only a separate sign-in page and its own files, and Studio's pages, code and API need a session. The [service README](../../crates/emotiona-api/README.md) documents sign-in, the account commands and the static-file rules.
 
-**Outcome** Under decision 3, every Studio page and API route except health, the sign-in page and its assets requires a signed-in account.
+Rules:
 
-The slice covers:
-
-- **Storage.** SQLite lives in `EMOTIONA_DATA_DIR`, with versioned migrations. Store accounts with argon2id password hashes, a role of root or member, and a disabled flag.
-- **Sessions.** Keep a sessions table that stores only token hashes, with idle and absolute expiry.
-- **Cookie.** The session cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Strict`.
-- **Endpoints.** Add `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`. State-changing requests require JSON and a same-origin `Origin` header.
-- **Sign-in limits.** Limit sign-in attempts per username and per client address. Trust `CF-Connecting-IP` only on loopback connections from the tunnel. Errors never reveal whether an account exists.
-- **Root account.** A `create-root` subcommand reads the root password from stdin and refuses to run once a root exists. On the VPS it runs once, with the password for `dylanh` collected by secure request. Local and test accounts use the password `test`.
-- **Studio.** A sign-in screen, sign-out and a redirect after expiry. Studio sessions stay in memory as Studio decisions 6 and 7 require.
-
-**Verify** Service tests cover each route's access, wrong passwords, disabled accounts, expiry, cookie attributes, rejected cross-origin requests and the attempt limit. A browser journey covers sign-in, a deep link redirect, sign-out and expiry at desktop and phone widths. Confirm the database holds no plaintext passwords or tokens. Run `corepack pnpm check` and the Studio browser tests.
+- `EMOTIONA_DATA_DIR` is required, must exist, and must not overlap `EMOTIONA_STATIC_DIR`. Create accounts with `emotiona-api create-root <name>` (it refuses once a root exists) and `create-member <name>`, with the password on stdin.
+- Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a session and answers 401 `unauthenticated` without one. New API routes are covered automatically.
+- Requests other than GET, HEAD and OPTIONS to `/api` need `Content-Type: application/json` and an `Origin` whose authority equals `Host`, or they get 403 `forbidden_origin`. A proxy in front must forward the original `Host`.
+- The session cookie is `__Host-emotiona_session` with `Path=/`, `HttpOnly`, `Secure` and `SameSite=Strict`. Sessions end after 12 idle hours or 7 days.
+- Sign-in failures are limited to 5 per username and 20 per client address in 15 minutes. `CF-Connecting-IP` counts only from a loopback peer. Unknown, wrong and disabled accounts get the same 401 `invalid_credentials`.
+- Studio builds two Vite entries with a manifest. Only `sign-in.html` and its manifest import closure are public, and the sign-in entry must not import Studio modules. A signed-out page request gets `sign-in.html` with `no-store`, a Studio asset gets 404, and `/.vite/` is never served.
+- Release and deploy checks compare a signed-out `/` with `web/sign-in.html`. `activate-release.sh` reports that hash as `index-sha256`.
+- E2E runs through `apps/studio/e2e/run.ts`, which creates `studio-root`, `studio-member` and `studio-guest` with the password `test`. Specs run signed in through the `setup` project's saved state.
 
 ### Slice 6: Admin accounts
 
