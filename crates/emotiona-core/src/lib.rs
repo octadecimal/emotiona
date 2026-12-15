@@ -1,5 +1,7 @@
 //! Core library for Emotiona.
 
+pub mod comparison;
+
 pub const BUCKETS: usize = 9;
 pub const PAYOUTS: [f64; BUCKETS] = [0.0, 0.5, 1.5, 3.0, 7.0, 14.0, 32.0, 65.0, 150.0];
 
