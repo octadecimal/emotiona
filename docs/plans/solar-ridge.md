@@ -285,7 +285,10 @@ Rules:
 
 ### Slice 18: Align the original probability table with the study
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Correct the three original probabilities in the [product specification](../solar-ridge/product.md#reference-run-for-acceptance) identified during [the search implementation](https://github.com/octadecimal/emotiona/pull/11). For 10–20×, 20–50× and 50–100× the table shows 0.85%, 0.34% and 0.18%. The original cumulative thresholds imply 0.90%, 0.36% and 0.11%. Copying the table into a generator changes the reference results. Preserve the saved thresholds, payouts, quotas and engine behavior.
 
