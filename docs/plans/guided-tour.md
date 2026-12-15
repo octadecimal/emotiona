@@ -126,9 +126,11 @@ Rules:
 
 ### Slice 5: Teach the basics and rebuild the fixed-payout journey
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 4
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Deliver the first two sections and the fixed-payout part of the example through Checks. Own Guide, Sample, the tour sequence and existing fixed-payout journey coverage. Reuse the three [reference runs](../solar-ridge/reference/runs.json) and the existing odds exercise. Introduce terms with small examples before showing a live Spotlight target that uses them.
 
@@ -140,9 +142,11 @@ Rules:
 
 ### Slice 6: Demonstrate Symbols with a second version of Midnight Valley
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** symbol-model/14
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Build the four Symbols cards as a standalone tour-local scene. Reuse the shipped Symbols editor presentations and verified, deterministic example data. Give the organizer scenes with stable identities and targets. Keep sample Settings and any temporary interactions local to the scene. Work in parallel with slice 5 by leaving Guide and Sample integration to slice 8.
 
@@ -154,9 +158,11 @@ Rules:
 
 ### Slice 7: Teach replay files, saving and sharing in a temporary sample
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** saved-games/5, studio-navigation/3
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Build the replay file and saved-game cards as standalone tour-local scenes. Prepare a completed sample pool and a short-run diagnostic from verified reference data. Use the existing file verification path for a deliberately chosen sample bundle. Illustrate Open game, autosave, Game Settings, and the reader’s Copy run flow with labeled synthetic examples. Leave tour orchestration to slice 8.
 
@@ -168,9 +174,11 @@ Rules:
 
 ### Slice 8: Join the full Midnight Valley walkthrough
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, Slice 7
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Integrate the finished scenes and their tested target contracts into the tour controller from slice 5. Insert the Symbols cards after the fixed-payout inspection and before Checks. Follow Checks with replay files, saved games and sharing. Reuse the fixed-payout sample across scene transitions so that Finish can expose the optimized run with Checks selected. Point visitors to Help and Explore Solar Ridge when they finish.
 
@@ -180,9 +188,11 @@ Rules:
 
 ### Slice 9: Add a reel-strip version of Midnight Valley
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 8, reel-strips/10
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Extend the example after Symbols using the shipped Reel strips editor and verified sample results. Use one reorder to show how neighboring symbols can change the payout forecast even when symbol counts stay the same. Show how to inspect a seed’s stops, use Optimize strip order, and test and compare a separate variant. Connect it to the shared Checks, replay and saving cards.
 
