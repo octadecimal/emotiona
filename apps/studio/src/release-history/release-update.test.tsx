@@ -152,29 +152,27 @@ it("preserves an offer through outages and unrelated histories but withdraws a c
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-it.each(["Changelog", "Open replay", "Create your game"])(
-  "waits for the %s dialog to close",
-  async (name) => {
-    const pending = delayedResponse();
-    vi.stubGlobal("fetch", () => pending.response);
-    const user = userEvent.setup();
-    await welcome();
-    await user.click(
-      screen.getByRole("button", {
-        name: name === "Changelog" ? /changelog/ : name,
-      }),
-    );
-    await screen.findByRole("dialog", { name });
-    await finishPending(pending, incoming);
-    expect(
-      screen.queryByRole("alertdialog", { name: "Update available" }),
-    ).toBeNull();
-    await user.keyboard("{Escape}");
-    expect(
-      await screen.findByRole("alertdialog", { name: "Update available" }),
-    ).toBeVisible();
-  },
-);
+it.each([
+  { trigger: /changelog/, title: "Changelog" },
+  { trigger: "Open replay", title: "Open replay" },
+  { trigger: "Create your game", title: "Create your game" },
+  { trigger: "Help", title: "How Emotiona builds slot math" },
+])("waits for the $title dialog to close", async ({ trigger, title }) => {
+  const pending = delayedResponse();
+  vi.stubGlobal("fetch", () => pending.response);
+  const user = userEvent.setup();
+  await welcome();
+  await user.click(screen.getByRole("button", { name: trigger }));
+  await screen.findByRole("dialog", { name: title });
+  await finishPending(pending, incoming);
+  expect(
+    screen.queryByRole("alertdialog", { name: "Update available" }),
+  ).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(
+    await screen.findByRole("alertdialog", { name: "Update available" }),
+  ).toBeVisible();
+});
 
 it("waits for the active game even when account pages hide the workspace", async () => {
   const pending = delayedResponse();
