@@ -117,21 +117,22 @@ Rules:
 
 ### Slice 6: Admin accounts
 
-- **Status:** in progress
+- **Status:** merged in #53
 - **Depends on:** Slice 5
 - **Merge:** after testing
 
-Picked for a build by the user on 2026-12-14.
+The root account manages accounts from Studio's **Accounts** page: it lists them, adds members with an initial password, disables and enables them, resets passwords and signs them out everywhere. Every account changes its own password from **Your account**. The routes sit under `/api`, so Slice 5's session gate and origin rule cover them. The [service README](../../crates/emotiona-api/README.md#account-management) documents the endpoints.
 
-**Outcome** The root account manages accounts from an admin section, and every account can change its own password.
+Rules:
 
-The slice covers:
-
-- **Admin actions.** Root can list accounts, create a member with an initial password, disable or enable an account, reset a password and revoke an account's sessions.
-- **Access.** The admin routes return 403 for members and hide their navigation entry.
-- **Safety rules.** The root account cannot be disabled or demoted, and the service enforces this. Changing a password revokes the account's other sessions.
-
-**Verify** Service tests cover each admin action for root and for members, the root protections, duplicate usernames and session revocation. A browser journey has root create a member, who then signs in, changes their password and is refused access to the admin section.
+- Admin routes live under `/api/admin`. The guard answers 403 `forbidden` to a session that is not root on any `/api/admin` path, however it is spelled, and each admin handler checks the role again.
+- The store refuses every admin change to a root account with `root_protected`, and no code path changes an account's role. Root changes its own password through `POST /api/auth/password`.
+- Disabling an account, resetting its password and revoking its sessions delete its sessions in the same transaction. Enabling never revives them. A self change needs the current password, deletes the account's other sessions and keeps the current one.
+- Schema version 2 adds `accounts.credential_version`. Disabling, enabling, resetting, revoking and changing a password bump it in the same transaction. A sign-in or self change commits only when the version still equals the one it verified, so a sign-in that raced a change gets 401 `invalid_credentials` and a password change gets 409 `credentials_changed`.
+- Wrong current passwords count against the sign-in attempt limit for the username and the address. An invalid new password is refused first and costs no attempt.
+- Request bodies are JSON objects of at most 4 KiB with exactly the documented fields, or 400 `invalid_request`. Wrong methods get a JSON 405 `method_not_allowed`, and an invalid or undecodable `{username}` gets a JSON 404 `account_not_found`. Usernames and passwords follow `create-member`'s rules. Responses carry `no-store`, and no log line holds a password, token or body.
+- Members never see the **Accounts** header entry. At 420 px and below the header entries show icons only, and the header fits at 320 px.
+- E2E `admin.spec.ts` creates its own members with per-project, per-run names and never changes the passwords of the shared `studio-*` accounts.
 
 ### Slice 7: Back up the accounts database
 
