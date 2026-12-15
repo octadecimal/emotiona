@@ -34,27 +34,17 @@ Start all three together at high priority (decision 4). Slice 1 owns the shell i
 
 ### Slice 1: Keep game and global actions in a compact sticky header
 
-- **Status:** in progress
+- **Status:** merged in #120
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The workspace header keeps the game name, home logo, Help, tour star and account menu in reach while the landscape scrolls. On narrow screens the menu also holds New game and the version. The shell reserves space as it shrinks and provides slots for run navigation and game identity.
 
-Mockup: [R1 · Desktop, phone and Game Settings](mockups/studio-navigation/1.html)
+Rules:
 
-**Outcome** The app header stays in reach without pinning the landscape or moving the document when it shrinks (decisions 2, 3 and 5).
-
-**Changes for members** Use the logo to return home and the star beside Help to take the tour. Your game stays visible as you scroll.
-
-- On wide screens use one opaque row in the existing Studio container. Order it logo, run navigation, game identity and settings, New game, version, Help, Guided tour and an account menu. Keep account, root-only Accounts and sign-out reachable with existing role and update guards. Never add creation for readers. Preserve command names and keyboard access. On narrow screens move New game and the version into the menu and use the mark, flexible game name, Help, star and menu. Keep the full name accessible and ellipsize long names.
-- With 10 px margins and four 44 px targets, the identity button gets the remaining space (124 px at 320, 109 at 305 before gaps). The gear shares this hit area. Put warning text below the truncated name and replace the gear with a warning or progress mark as needed. An example over a saved game uses this space for **Return to game** with the Example badge in the landscape and run picker. No overlap, hidden focus or page-wide overflow.
-- This changes [Help placement](studio-help.md) and [version and sign-out placement](release-history.md) only in the workspace. Keep the current Welcome and account-page layout. Update the workspace assertions in [release-history.spec.ts](../../apps/studio/e2e/release-history.spec.ts). Keep the version label, Preview and Development distinctions. Escape returns to the menu trigger. Record the durable menu trigger for actions launched there. On cancelling Create, discard, sign-out or changelog, focus that trigger even if the item unmounted. After resize use the equivalent visible control if needed.
-- Reference checked in Folkstead at `df35085f` in `apps/web/src/scroll-state.ts`, `styles.css` and `apps/web-e2e/src/sticky-header.spec.ts`. Adopt its stable reserved slot, collapse past 24 px, expand below 4 px, hold between, and fold away the wordmark. Proposed Studio dimensions differ. Go from 68 to 48 px on desktop and 52 to 44 px on phones, plus a docked 44 px navigation row whenever controls cannot fit, always by 800 px. Switch based on available space, including text zoom. No third row. Use at least 44 px hit areas, a short transition and instant changes with reduced motion.
-- Keep controls mounted through scroll condensation, preserve focus and never let the empty reserved area intercept clicks. Read initial and restored scroll, update only on threshold crossings, and measure the visible stack on resize, wrapping, mount and transition. Count safe-area insets once. Keep menus and dialogs above navigation. Limit scroll updates to the shell. Do not rerender charts or restart playback.
-- Keep the existing **Emotiona Studio home** button and guarded exit handler. Remove only the ordinary **← Welcome** action. Keep **Return to game** for a temporary example over a saved game, including the existing first return via logo. Keep **Return to studio** after the tour. Use a named **Guided tour** icon with a focus/hover tooltip beside **Help**. Retain the labeled Welcome launch. Never expose the underlying workspace's controls on account pages or during the tour.
-
-**Ownership** Slice 1 scopes sticky styles to the main shell and owns the launch icon rules in `tour/motion.css`, header rules in `release-history/release-history.css`, workspace geometry in [studio-help.spec.ts](../../apps/studio/e2e/studio-help.spec.ts) and ordinary Welcome locators in `saved-games.spec.ts`. Slice 2 owns sample rules. Slice 3 owns the example steps and save assertions in that same journey. Preserve both sets on integration.
-
-**Verify** Cover [Studio](../../apps/studio/src/studio.test.tsx), auth, admin, release history and responsive browser journeys. Replace ordinary Welcome button locators with the logo and preserve cancel, focus, discard, export and failed-flush assertions. At 1440, 800, 390 and 320 px scroll 0 → 25 → 10 → 3. Check stable document coordinates, sticky top, no flicker and keyboard focus through resize, menu, Help and tour return. Include root and reader accounts, long names, reduced motion and a short 200% zoom viewport. At 305 and 320 px check the warning and example return independently. Cancel New game and Sign out with pending symbol work from the phone menu and check focus.
+- Only the active workspace may portal its run controls into the nearest shell. Use the shell’s measured visible height for scroll clearance, including any docked row and safe-area inset, exactly once.
+- Read `runNavHost` and `stickyHeight` from `useStudioNavigation()` in the controls that need them. Use `--studio-sticky-height` for CSS offsets. Keep charts and playback independent of scroll updates.
+- Pass the active owner’s settings trigger as `gameIdentity` to `WorkspaceHeader`. Keep the game name as the fallback and Return to game for an example over a saved game.
+- Keep the logo on the guarded exit path. Restore focus to the menu trigger after cancelling an action launched there.
 
 ### Slice 2: Dock the active run and views above the landscape
 
