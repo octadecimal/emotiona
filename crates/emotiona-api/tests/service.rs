@@ -273,9 +273,13 @@ async fn search_returns_live_history_and_saved_study_thresholds_replay_exactly()
 
 #[tokio::test]
 async fn search_rejects_inadequate_budgets_and_edits_or_run_metadata() {
-    let (status, body) = post("/api/v2/search", &zero_targets(4, 4, 1)).await;
+    let (status, body) = post("/api/v9/search", &zero_targets(4, 4, 1)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_error(&body, "unsupported_api_version", Value::Null);
+
+    let (status, body) = post("/api/v2/search", &zero_targets(4, 4, 1)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&body, "invalid_run_spec", json!("/versions"));
 
     let (status, body) = post("/api/v1/search", &zero_targets(4, 3, 1)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

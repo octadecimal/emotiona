@@ -147,8 +147,10 @@ async fn serves_shared_symbol_exchanges_over_http() {
         let name = exchange["name"].as_str().unwrap();
         let request = &exchange["request"];
         let path = request["path"].as_str().unwrap();
-        if !matches!(path, "/api/v2/forecast" | "/api/v2/plan" | "/api/v2/runs")
-            && name != "unknown-route-version"
+        if !matches!(
+            path,
+            "/api/v2/forecast" | "/api/v2/plan" | "/api/v2/runs" | "/api/v2/search"
+        ) && name != "unknown-route-version"
         {
             continue;
         }
@@ -187,6 +189,79 @@ async fn serves_shared_symbol_exchanges_over_http() {
             assert_eq!(received, expected, "{name}");
         }
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn searches_again_and_generates_without_refitting_the_first_allocation() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let mut spec = example("ten-seed-fit-high");
+    spec["model"]["symbols"][1]["weight"] = json!(2);
+    spec["model"]["symbols"].as_array_mut().unwrap().reverse();
+    spec["budget"] = json!(500);
+    spec["poolSize"] = json!(100);
+    spec["rtpMicros"] = json!(90_000_000);
+    let search = |spec: &Value| {
+        let body = spec.to_string();
+        let server = &server;
+        async move {
+            let (status, result) = server.post("/api/v2/search", &body, JSON).await;
+            assert_eq!(status, 200, "{result}");
+            result
+        }
+    };
+    let first = search(&spec).await;
+    assert_eq!(first, search(&spec).await);
+    assert_eq!(first["source"]["estimatedDraws"], "1234");
+    assert_eq!(first["selected"]["estimate"]["estimatedDraws"], "202");
+    let variant = &first["selected"]["spec"];
+    assert_eq!(variant["model"]["symbols"][0]["id"], "b");
+    assert_eq!(
+        variant["fitBasis"]["weights"],
+        json!([{"id":"a","weight":1},{"id":"b","weight":2}])
+    );
+    let second = search(variant).await;
+    assert_eq!(second["selected"]["index"], 0);
+    assert_eq!(second["selected"]["spec"], *variant);
+
+    let (status, run) = server
+        .post("/api/v2/runs", &variant.to_string(), JSON)
+        .await;
+    assert_eq!(status, 200, "{run}");
+    assert_eq!(run["plan"]["quotas"], variant["fitBasis"]["quotas"]);
+    assert_eq!(run["plan"]["projected"]["counts"], json!([60, 12, 6, 22]));
+    assert_eq!(run["plan"]["targetVariance"], "153/100");
+
+    let mut refit = variant.clone();
+    refit.as_object_mut().unwrap().remove("fitBasis");
+    refit["quotas"] = json!({"mode":"fitted"});
+    let (status, plan) = server.post("/api/v2/plan", &refit.to_string(), JSON).await;
+    assert_eq!(status, 200, "{plan}");
+    assert_eq!(plan["projected"]["counts"], json!([60, 11, 8, 21]));
+    assert_eq!(plan["targetVariance"], "151/100");
+
+    spec["swaps"] = json!([]);
+    let (status, error) = server.post("/api/v2/search", &spec.to_string(), JSON).await;
+    assert_eq!(status, 422, "{error}");
+    assert_eq!(error["error"]["path"], "/swaps");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn first_supported_trial_wins_an_exact_tie() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let mut spec = example("fair-line-plan");
+    spec["model"]["symbols"][0]["tiers"][0]["award"] = json!(100);
+    spec["rtpMicros"] = json!(50_000_000);
+    let (status, result) = server.post("/api/v2/search", &spec.to_string(), JSON).await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["trials"].as_array().unwrap().len(), 3);
+    assert_eq!(result["trials"][1]["estimate"]["score"], "2/3");
+    assert_eq!(result["trials"][2]["estimate"]["score"], "2/3");
+    assert_eq!(result["finalists"][0]["index"], 1);
+    assert_eq!(result["selected"]["index"], 1);
     server.stop().await;
 }
 

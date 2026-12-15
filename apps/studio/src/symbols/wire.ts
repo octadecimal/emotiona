@@ -3,6 +3,7 @@ import v1Schema from "../../../../docs/solar-ridge/service/schema.json";
 import v2Schema from "../../../../docs/symbol-model/v2/schema.json";
 import { requireContract, SymbolContractError } from "./errors";
 import type { SymbolServiceProblem } from "./errors";
+import type { SymbolSearchResult } from "./search/types";
 import type {
   SymbolForecast,
   SymbolForecastRequest,
@@ -24,6 +25,7 @@ interface SymbolDefinitions {
   Forecast: SymbolForecast;
   Plan: SymbolPlan;
   Run: SymbolRun;
+  Search: SymbolSearchResult;
   ErrorResponse: { readonly error: SymbolServiceProblem };
 }
 

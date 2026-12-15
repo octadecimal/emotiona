@@ -1,0 +1,22 @@
+.symbol-search .optimize-scrubber select {
+  appearance: auto;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-card);
+  padding: 6px 10px;
+}
+
+.symbol-search .optimize-odds th:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.symbol-search .optimize-footer button {
+  white-space: normal;
+}
+
+.symbol-search .optimize-footer p {
+  overflow-wrap: anywhere;
+}

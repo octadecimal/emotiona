@@ -12,6 +12,9 @@ use crate::{ApiError, AppState, UnsupportedQuota, handle};
 
 mod request;
 mod response;
+mod search;
+
+pub(super) use search::search;
 
 #[derive(Serialize)]
 struct Versions {

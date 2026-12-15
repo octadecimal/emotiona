@@ -59,6 +59,7 @@ pub enum TargetIssue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunError {
     Model(Error),
+    BudgetBelowPool,
     InvalidTarget { path: &'static str, maximum: u64 },
     InvalidQuotas,
     InvalidQuotaTotal { expected: u32, actual: u64 },
@@ -81,6 +82,7 @@ impl RunError {
                 Error::InvalidGrid | Error::Arithmetic => "internal_error",
             },
             Self::InvalidTarget { .. } => "invalid_run_spec",
+            Self::BudgetBelowPool => "budget_below_pool",
             Self::InvalidQuotas => "invalid_quotas",
             Self::InvalidQuotaTotal { .. } => "invalid_quota_total",
             Self::InvalidFitBasis => "invalid_fit_basis",
@@ -102,6 +104,7 @@ impl RunError {
                 Error::InvalidGrid | Error::RetryExhausted | Error::Arithmetic => None,
             },
             Self::InvalidTarget { path, .. } => Some(path),
+            Self::BudgetBelowPool => Some("/budget"),
             Self::InvalidQuotas | Self::InvalidQuotaTotal { .. } => Some("/quotas/counts"),
             Self::InvalidFitBasis => Some("/fitBasis/weights"),
             Self::UnsuppliedQuota { .. } | Self::EstimateOverflow => Some("/quotas"),
@@ -130,6 +133,9 @@ impl fmt::Display for RunError {
                 formatter.write_str("The symbol calculation failed its exact arithmetic checks.")
             }
             Self::Model(error) => error.fmt(formatter),
+            Self::BudgetBelowPool => {
+                formatter.write_str("Raise the budget to at least the pool size before searching.")
+            }
             Self::InvalidTarget { path, maximum } => {
                 write!(
                     formatter,
@@ -333,7 +339,7 @@ impl ValidatedModel {
             ..*spec
         })?;
         let forecast = self.forecast()?;
-        require_support(&plan.quotas, &forecast)?;
+        (plan.estimated_draws, plan.limiting_key) = estimate_supply(&plan.quotas, &forecast)?;
 
         // Only zero quotas can disappear or be added under new weights. This
         // changes alignment and supply while payout metrics and the variance
@@ -349,7 +355,6 @@ impl ValidatedModel {
                     .map_or(0, |index| plan.quotas[index].count),
             })
             .collect();
-        (plan.estimated_draws, plan.limiting_key) = estimate_supply(&quotas, &forecast)?;
         plan.projected.counts = quotas.iter().map(|quota| quota.count).collect();
         plan.forecast = forecast;
         plan.quotas = quotas;
@@ -403,26 +408,42 @@ fn estimate_supply(
     quotas: &[Quota],
     forecast: &Forecast,
 ) -> Result<(BigUint, PayoutKey), RunError> {
+    let (ratio, key) = supply_ratio(quotas, forecast)?;
+    Ok((ceil_ratio(&ratio), key))
+}
+
+pub(super) fn ceil_ratio(ratio: &Fraction) -> BigUint {
+    (ratio.numerator() + ratio.denominator() - 1u32) / ratio.denominator()
+}
+
+pub(super) fn supply_ratio(
+    quotas: &[Quota],
+    forecast: &Forecast,
+) -> Result<(Fraction, PayoutKey), RunError> {
     // All probabilities have one denominator. Compare q/mass by cross product
-    // (< 788 bits), then multiply by that denominator once and ceil the winner.
-    let limiting = quotas
-        .iter()
-        .zip(&forecast.entries)
-        .filter(|(quota, _)| quota.count > 0)
-        .reduce(|(best, best_entry), (quota, entry)| {
-            if &best_entry.mass * quota.count > &entry.mass * best.count {
-                (quota, entry)
-            } else {
-                (best, best_entry)
-            }
-        })
-        .ok_or(Error::Arithmetic)?;
-    let (quota, entry) = limiting;
-    let estimate = (&forecast.denominator * quota.count + &entry.mass - 1u32) / &entry.mass;
-    if estimate.bits() > 2048 {
+    // (< 788 bits), then multiply by that denominator once for the winner.
+    // Equal ratios keep the lowest key because the frozen quotas are sorted.
+    let mut limiting = None;
+    for quota in quotas.iter().filter(|quota| quota.count > 0) {
+        let entry = forecast
+            .entry(quota.key)
+            .filter(|entry| entry.mass.bits() > 0)
+            .ok_or_else(|| RunError::UnsuppliedQuota {
+                key: quota.key,
+                support: forecast.support(quota.key),
+            })?;
+        if limiting.is_none_or(|(best, mass, _): (u32, &BigUint, PayoutKey)| {
+            mass * quota.count > &entry.mass * best
+        }) {
+            limiting = Some((quota.count, &entry.mass, quota.key));
+        }
+    }
+    let (count, mass, key) = limiting.ok_or(Error::Arithmetic)?;
+    let numerator = &forecast.denominator * count;
+    if numerator.bits() > 2048 {
         return Err(RunError::EstimateOverflow);
     }
-    Ok((estimate, quota.key))
+    Ok((Fraction::reduced(numerator, mass.clone()), key))
 }
 
 #[cfg(test)]
