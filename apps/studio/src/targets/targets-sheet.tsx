@@ -1,4 +1,11 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent, Ref } from "react";
 import type { SessionGame } from "../session";
 import {
@@ -39,6 +46,7 @@ export interface TargetsSheetProps {
   readonly embedded?: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly focusField?: "budget" | "poolSize" | undefined;
+  readonly plannedPayoutDraft?: Ref<() => PayoutDraft | null> | undefined;
 }
 
 export { bucketLabels } from "./payout-labels";
@@ -184,6 +192,7 @@ function TargetsEditor({
   embedded = false,
   headingRef,
   focusField,
+  plannedPayoutDraft,
 }: TargetsSheetProps) {
   const id = useId();
   const [draft, setDraft] = useState(() => initialDraft(initialSpec));
@@ -240,6 +249,21 @@ function TargetsEditor({
   const generating = currentGeneration?.status === "running";
   const belowPool = spec !== null && spec.budget < spec.poolSize;
 
+  function payoutDraft(spec: RunSpec): PayoutDraft {
+    return {
+      ...createPayoutDraft(spec),
+      fittedCounts:
+        spec.quotas.mode === "fitted" ? (plan?.quotas ?? null) : null,
+      targetSigma: plan?.targetSigma ?? null,
+    };
+  }
+
+  useImperativeHandle(
+    plannedPayoutDraft,
+    () => () =>
+      spec && plan && planning.isCurrent() ? payoutDraft(spec) : null,
+  );
+
   useLayoutEffect(() => {
     generated.current = onGenerated;
   }, [onGenerated]);
@@ -281,14 +305,8 @@ function TargetsEditor({
 
   function openPayoutEditor() {
     if (!spec) return;
-    const opening = createPayoutDraft(spec);
     setEditor({
-      draft: {
-        ...opening,
-        fittedCounts:
-          spec.quotas.mode === "fitted" ? (plan?.quotas ?? null) : null,
-        targetSigma: plan?.targetSigma ?? null,
-      },
+      draft: payoutDraft(spec),
       phase: "settled",
       fittedBaseline,
     });

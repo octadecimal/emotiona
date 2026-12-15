@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { Brand } from "../brand";
 import type { PlaybackMilestone } from "../playback/Playback";
 import { createSessionGame } from "../session";
+import type { PayoutDraft } from "../targets/payout-draft";
 import { Workspace } from "../workspace";
 import type { GuidedWorkspace } from "../workspace";
 import { Guide } from "./Guide";
@@ -72,12 +73,14 @@ function settledElement(
 export function Sample({ onReturn }: { onReturn: () => void }) {
   const [game] = useState(() => createSessionGame("sample", "Midnight Valley"));
   const [finished, setFinished] = useState(false);
+  const [exercise, setExercise] = useState<PayoutDraft | null>(null);
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
   const [searchPhase, setSearchPhase] = useState<"hold" | "play" | "best">(
     "hold",
   );
   const root = useRef<HTMLDivElement>(null);
   const navigation = useRef<GuidedWorkspace>(null);
+  const plannedPayoutDraft = useRef<() => PayoutDraft | null>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
   const scene = useRef<Scene>("Targets");
   const transition = useRef<ViewTransition | null>(null);
@@ -178,6 +181,9 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         if (index === 1) {
           if (target(action("retry-plan"))) await click(action("retry-plan"));
           await wait(action("generate"), true);
+          const original = plannedPayoutDraft.current?.();
+          if (!original) throw new Error("The sample plan is unavailable.");
+          setExercise(original);
         }
         break;
       case 2:
@@ -301,6 +307,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
             ? undefined
             : {
                 navigation,
+                plannedPayoutDraft,
                 milestone,
                 searchPhase,
                 commitRun(destination, commit) {
@@ -311,6 +318,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
       />
       {!finished && (
         <Guide
+          exercise={exercise}
           prepare={prepare}
           ready={ready}
           target={target}

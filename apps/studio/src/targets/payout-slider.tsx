@@ -22,7 +22,7 @@ export interface OpenPayoutSlider {
   bucket: Bucket;
   anchor: HTMLElement;
   origin: HTMLElement;
-  input: HTMLInputElement;
+  input: HTMLElement;
   trigger: HTMLButtonElement;
   snapshot: PayoutDraft;
   range: PayoutSliderRange;
@@ -125,6 +125,7 @@ export function PayoutSlider({
   onDragEnd,
   onUndo,
   onClose,
+  inline = false,
 }: {
   active: OpenPayoutSlider;
   id: string;
@@ -135,6 +136,7 @@ export function PayoutSlider({
   onDragEnd: () => void;
   onUndo: () => void;
   onClose: (restoreFocus: boolean) => void;
+  inline?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -163,7 +165,7 @@ export function PayoutSlider({
     const panel = panelRef.current;
     if (!panel) return;
     function position(event?: Event) {
-      if (pointerRef.current !== null || !panelRef.current) return;
+      if (inline || pointerRef.current !== null || !panelRef.current) return;
       if (
         event?.type === "scroll" &&
         event.target instanceof Node &&
@@ -206,15 +208,17 @@ export function PayoutSlider({
     });
     visual?.addEventListener("scroll", position, { passive: true, signal });
     visual?.addEventListener("resize", position, { signal });
-    document.addEventListener("pointerdown", outside, {
-      capture: true,
-      signal,
-    });
-    document.addEventListener("focusin", outside, { signal });
+    if (!inline) {
+      document.addEventListener("pointerdown", outside, {
+        capture: true,
+        signal,
+      });
+      document.addEventListener("focusin", outside, { signal });
+    }
     position();
     rangeRef.current?.focus({ preventScroll: true });
     return () => events.abort();
-  }, [anchor, trigger]);
+  }, [anchor, inline, trigger]);
 
   function nudge(direction: number) {
     const next = Math.max(
@@ -224,12 +228,12 @@ export function PayoutSlider({
     if (next !== currentValue) onAdjust(sliderText(field, next));
   }
 
-  return createPortal(
+  const panel = (
     <div
       ref={panelRef}
       id={id}
       className="payout-slider"
-      role="dialog"
+      role={inline ? "group" : "dialog"}
       aria-labelledby={`${id}-title`}
       onKeyDown={(event) => {
         if (
@@ -240,6 +244,7 @@ export function PayoutSlider({
           event.stopPropagation();
           onClose(true);
         } else if (
+          !inline &&
           event.key === "Tab" &&
           event.target instanceof HTMLElement &&
           ((event.shiftKey &&
@@ -384,7 +389,13 @@ export function PayoutSlider({
           <span id={`${id}-opening`}>Opened at {display(range.opening)}</span>
         </div>
       </div>
-    </div>,
-    active.anchor.closest("[data-payout-dialog]") ?? document.body,
+    </div>
   );
+
+  return inline
+    ? panel
+    : createPortal(
+        panel,
+        active.anchor.closest("[data-payout-dialog]") ?? document.body,
+      );
 }

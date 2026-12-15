@@ -10,6 +10,10 @@ import {
 } from "react";
 import { ACTIONS, EVENTS, Joyride, STATUS } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
+import type { RefObject } from "react";
+import type { PayoutDraft } from "../targets/payout-draft";
+import { PlannedMixExercise } from "./PlannedMixExercise";
+import type { ExerciseControls } from "./PlannedMixExercise";
 
 const stops = [
   {
@@ -22,7 +26,7 @@ const stops = [
   {
     view: "Targets",
     title: "Review the planned mix",
-    text: "Each payout has a quota. Together the quotas retain 100,000 seeds with 96% RTP and a 30% hit rate.",
+    text: "Raise the odds to 0.031% to see how many draws you save. The sample resets the odds when you leave this step.",
     next: "Generate the pool",
     target: "[data-tour='planned-mix']",
   },
@@ -113,7 +117,11 @@ const replayStop = {
   target: "[data-tour='replayed-seed']",
 };
 
-const TooltipReady = createContext(false);
+const TooltipContext = createContext<{
+  shown: boolean;
+  exercise: PayoutDraft | null;
+  controls: RefObject<ExerciseControls | null>;
+} | null>(null);
 
 function GuidedTooltip({
   index,
@@ -124,7 +132,9 @@ function GuidedTooltip({
   backProps,
   primaryProps,
 }: TooltipRenderProps) {
-  const shown = useContext(TooltipReady);
+  const context = useContext(TooltipContext);
+  const shown = context?.shown ?? false;
+  const exercise = index === 1 ? context?.exercise : null;
   const title = useId();
   const text = useId();
   const primary = useRef<HTMLButtonElement>(null);
@@ -157,7 +167,13 @@ function GuidedTooltip({
       </div>
       <h2 id={title}>{step.title}</h2>
       <p id={text}>{step.content}</p>
-      <div className="tour-card-actions">
+      {context && exercise && shown && (
+        <PlannedMixExercise original={exercise} controls={context.controls} />
+      )}
+      <div
+        className="tour-card-actions"
+        onClickCapture={() => context?.controls.current?.discard()}
+      >
         <button {...skipProps} type="button" className="button button-quiet">
           Skip tour
         </button>
@@ -182,6 +198,7 @@ function GuidedTooltip({
 }
 
 interface GuideProps {
+  readonly exercise: PayoutDraft | null;
   readonly prepare: (
     index: number,
     replaying: boolean,
@@ -195,6 +212,7 @@ interface GuideProps {
 }
 
 export function Guide({
+  exercise,
   prepare,
   ready,
   target,
@@ -213,6 +231,7 @@ export function Guide({
   const pending = useRef<AbortController | null>(null);
   const readyFrame = useRef(0);
   const retryButton = useRef<HTMLButtonElement>(null);
+  const controls = useRef<ExerciseControls>(null);
 
   useEffect(
     () => () => {
@@ -228,6 +247,8 @@ export function Guide({
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
+      if (controls.current?.closeSlider()) return;
+      controls.current?.discard();
       onSkip();
     }
     document.addEventListener("keydown", dismiss, true);
@@ -238,7 +259,14 @@ export function Guide({
     const detail = replaying && stepIndex === 5 ? replayStop : stop;
     return {
       target: () => target(detail.target),
-      placement: phone ? "bottom" : "right",
+      placement: phone ? "bottom" : stepIndex === 1 ? "left" : "right",
+      ...(stepIndex === 1 && {
+        floatingOptions: {
+          // An open slider can make the tooltip taller than the space beside
+          // the target. Keep the controls in reach even when they overlap it.
+          shiftOptions: { padding: 16, crossAxis: true },
+        },
+      }),
       title: detail.title,
       content: detail.text,
       locale: { next: detail.next, last: detail.next, skip: "Skip tour" },
@@ -306,7 +334,7 @@ export function Guide({
   }
 
   return (
-    <TooltipReady.Provider value={shown}>
+    <TooltipContext.Provider value={{ shown, exercise, controls }}>
       <Joyride
         key={`${replaying}:${attempt}`}
         continuous
@@ -370,6 +398,6 @@ export function Guide({
           }
         }}
       />
-    </TooltipReady.Provider>
+    </TooltipContext.Provider>
   );
 }

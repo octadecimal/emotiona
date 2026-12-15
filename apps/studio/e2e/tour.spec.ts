@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import reference from "../../../docs/solar-ridge/reference/runs.json" with { type: "json" };
 
 test("returns to the exact scrolled and paused personal workspace", async ({
   page,
@@ -52,6 +53,172 @@ test("returns to the exact scrolled and paused personal workspace", async ({
 function card(page: Page) {
   return page.locator(".tour-card");
 }
+
+function exerciseControls(page: Page) {
+  const exercise = card(page).getByRole("group", {
+    name: "Try the 100×+ odds",
+  });
+  return {
+    exercise,
+    tune: exercise.getByRole("button", { name: "Tune 100×+ draw odds" }),
+    odds: exercise.getByRole("slider", { name: "100×+ draw odds" }),
+    readout: exercise.locator(".tour-odds-readout"),
+  };
+}
+
+test("restores the exercise on Back before the pending drag can reach planning", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const requests: (string | null)[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/plan")
+      requests.push(request.postData());
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Take the guided tour" })
+    .press("Enter");
+  await advance(page, "Review the mix", 2);
+  const { tune, odds, readout } = exerciseControls(page);
+  await tune.press("Alt+ArrowDown");
+  await expect(odds).toBeFocused();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  // Hold a drag without letting its coalescing timer or a pointer release run.
+  await odds.evaluate((input) => {
+    input.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, "31000");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(readout).toContainText("190,323");
+  const back = card(page).getByRole("button", { name: "Back", exact: true });
+  await back.evaluate((button: HTMLButtonElement) => button.click());
+  await page.clock.runFor(150);
+  await page.clock.resume();
+  await expect(card(page).getByText("1 of 13")).toBeVisible();
+  await advance(page, "Review the mix", 2);
+  await expect(tune).toContainText("0.030%");
+  await expect(readout).toContainText("196,667");
+  expect(requests.length).toBeGreaterThan(0);
+  expect(new Set(requests).size).toBe(1);
+  await tune.press("Enter");
+  await expect(odds).toBeFocused();
+  if (info.project.name === "narrow-phone") await back.tap();
+  else await back.click();
+  await expect(card(page).getByText("1 of 13")).toBeVisible();
+});
+
+test("closes the slider on the first Escape and survives an aborted plan completing after Skip", async ({
+  page,
+}, info) => {
+  await page.setViewportSize(
+    info.project.name === "narrow-phone"
+      ? { width: 320, height: 640 }
+      : { width: 1366, height: 768 },
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const fetchPlan = window.fetch.bind(window);
+    window.fetch = async (input, options) => {
+      if (
+        input !== "/api/v1/plan" ||
+        typeof options?.body !== "string" ||
+        !options.body.includes("0.99969")
+      )
+        return fetchPlan(input, options);
+
+      const state = document.documentElement.dataset;
+      // Let the actual plan finish even if the app aborts its own request.
+      const release = new Promise<void>((resolve) => {
+        window.addEventListener("release-exercise-response", () => resolve(), {
+          once: true,
+        });
+      });
+      options.signal?.addEventListener("abort", () => {
+        state.exercisePlan = "aborted";
+      });
+      state.exercisePlan = "requested";
+      const response = await fetchPlan(input, { ...options, signal: null });
+      await release;
+      state.exerciseCompletion = String(response.status);
+      return response;
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create your game" }).press("Enter");
+  const name = page.getByRole("textbox", { name: "Game name" });
+  await name.fill("Personal Payouts");
+  await name.press("Enter");
+  const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
+  await budget.fill("345678");
+  const launch = page.getByRole("button", { name: "Guided tour", exact: true });
+  await launch.press("Enter");
+  await advance(page, "Review the mix", 2);
+  const { exercise, tune, odds, readout } = exerciseControls(page);
+  await tune.press("Enter");
+  await expect(odds).toBeFocused();
+  for (const control of [
+    tune,
+    readout,
+    exercise.getByRole("button", { name: "Undo slider changes" }),
+    card(page).getByRole("button", { name: "Skip tour" }),
+    card(page).getByRole("button", { name: "Back", exact: true }),
+    card(page).getByRole("button", { name: "Generate the pool" }),
+  ])
+    await expect(control).toBeInViewport({ ratio: 1 });
+  if (info.project.name === "desktop")
+    await clearance(
+      page,
+      page.locator(".sample-workspace [data-tour='planned-mix']"),
+    );
+  await page.keyboard.press("ArrowRight");
+  await expect(readout).toContainText("190,323");
+  await exercise
+    .getByRole("button", { name: "Undo slider changes" })
+    .press("Enter");
+  await expect(odds).toBeFocused();
+  await expect(readout).toContainText("196,667");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(odds).toHaveCount(0);
+  await expect(tune).toBeFocused();
+  await expect(tune).toContainText("0.031%");
+  await page.keyboard.press("Escape");
+  await expect(launch).toBeFocused();
+  await expect(budget).toHaveValue("345678");
+
+  await launch.press("Enter");
+  await advance(page, "Review the mix", 2);
+  await expect(tune).toContainText("0.030%");
+  await tune.press("Enter");
+  await odds.press("ArrowRight");
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-exercise-plan", "requested");
+  const skip = card(page).getByRole("button", { name: "Skip tour" });
+  await skip.click();
+  await expect(launch).toBeFocused();
+  await expect(root).toHaveAttribute("data-exercise-plan", "aborted");
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("release-exercise-response")),
+  );
+  await expect(root).toHaveAttribute("data-exercise-completion", "200");
+  await expect(budget).toHaveValue("345678");
+  await launch.press("Enter");
+  await advance(page, "Review the mix", 2);
+  await expect(tune).toContainText("0.030%");
+  await expect(readout).toContainText("196,667");
+});
 
 test("keeps keyboard focus on Back as a tooltip settles", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -207,10 +374,14 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
     }
   }
   const requests = { runs: 0, search: 0, export: 0 };
+  const runSpecs: (string | null)[] = [];
   let downloads = 0;
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (path === "/api/v1/runs") requests.runs++;
+    if (path === "/api/v1/runs") {
+      requests.runs++;
+      runSpecs.push(request.postData());
+    }
     if (path === "/api/v1/search") requests.search++;
     if (path === "/api/v1/export") requests.export++;
   });
@@ -219,6 +390,9 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
     name: phone ? "Guided tour" : "Take the guided tour",
     exact: true,
   });
+  const originalPlan = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/v1/plan",
+  );
   await launch.press("Enter");
   await expect(card(page).getByText("1 of 13")).toBeVisible();
   await expect(
@@ -231,12 +405,39 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
   await expect(
     sample.getByRole("row", { name: /100×\+ 150× 59/ }),
   ).toBeVisible();
-  await advance(page, "Generate the pool", 3);
+  const { exercise, tune, odds, readout } = exerciseControls(page);
+  await expect(exercise.getByText("Auto-balance on")).toBeVisible();
+  await expect(exercise.getByText("72.92%")).toBeVisible();
+  await expect(exercise.getByText("96.00%")).toBeVisible();
+  await expect(tune).toHaveAttribute("data-tour", "tune-100-plus-odds");
+  await expect(tune).toContainText("0.030%");
+  if (phone) await tune.tap();
+  else await tune.press("Enter");
+  await expect(odds).toBeFocused();
+  if (phone)
+    await exercise
+      .getByRole("button", { name: "Increase 100×+ draw odds" })
+      .tap();
+  else await page.keyboard.press("ArrowRight");
+  await expect(odds).toHaveAttribute("aria-valuetext", "0.031%");
+  await expect(readout).toContainText("190,323");
+  await expect(readout).toContainText("73.07%");
+  await expect(readout).toContainText("96.00%");
+  const generateSample = card(page).getByRole("button", {
+    name: "Generate the pool",
+  });
+  if (phone) await generateSample.tap();
+  else await generateSample.click();
+  await expect(card(page).getByText("3 of 13")).toBeVisible();
+  expect(runSpecs[0]).toBe((await originalPlan).postData());
   await clearance(page, sample.locator(".playback-chart"));
   const slider = sample.getByRole("slider", { name: "Candidate draw" });
   await expect(slider).toHaveValue("149259");
   await expect(sample.getByRole("status")).toContainText(/lifted retained RTP/);
   await advance(page, "Back", 2);
+  await expect(tune).toContainText("0.030%");
+  await expect(readout).toContainText("196,667");
+  await expect(odds).toHaveCount(0);
   await advance(page, "Generate the pool", 3);
   expect(requests.runs).toBe(1);
   await advance(page, "See the last fill", 4);
@@ -319,6 +520,21 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
     page.getByText(/Export anything.*return.*reload or close/i),
   ).toBeVisible();
   expect(requests).toEqual({ runs: 3, search: 1, export: 0 });
+  expect(runSpecs.map((body) => JSON.parse(body ?? "null") as unknown)).toEqual(
+    reference.runs.map(({ name, budget, thresholds }) => ({
+      seed: reference.seed,
+      budget,
+      poolSize: reference.poolSize,
+      rtpPercent: reference.rtpPercent,
+      hitPercent: reference.hitPercent,
+      volatility: "medium",
+      quotas:
+        name === "variant-g32"
+          ? { mode: "fixed", counts: reference.quotas }
+          : { mode: "fitted" },
+      thresholds,
+    })),
+  );
   expect(downloads).toBe(0);
 
   const download = page.waitForEvent("download");

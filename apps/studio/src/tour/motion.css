@@ -88,6 +88,101 @@
   line-height: 1.45;
 }
 
+.tour-odds {
+  margin-top: 12px;
+  border: 1px solid #47796f;
+  border-radius: 10px;
+  padding: 8px;
+  background: #132b33;
+}
+
+.tour-odds-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  color: #bcc7d8;
+  font-size: 11px;
+}
+
+.tour-odds-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  border: 1px solid #47796f;
+  border-radius: 7px;
+  padding: 0 6px;
+  background: #203d45;
+  color: #f1f5fc;
+  font-size: 12px;
+  touch-action: manipulation;
+}
+
+.tour-odds-trigger strong,
+.tour-odds-trigger svg {
+  color: #68e5ca;
+}
+
+.tour-odds-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tour-odds-readout {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 7px 0 0;
+  color: #bcc7d8;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.tour-odds-readout dd {
+  margin-top: 3px;
+  color: #f1f5fc;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-odds .payout-slider {
+  position: relative;
+  z-index: auto;
+  margin-top: 8px;
+  box-shadow: none;
+}
+
+.tour-odds .payout-slider::before,
+.tour-odds .payout-slider-value,
+.tour-odds .payout-slider-impact {
+  display: none;
+}
+
+.tour-odds .payout-slider-content {
+  padding: 3px 8px 5px;
+}
+
+.tour-odds .payout-slider-heading {
+  display: flex;
+}
+
+.tour-odds .payout-slider-heading h3 {
+  font-size: 12px;
+}
+
+.tour-odds .payout-slider-track {
+  margin-top: 0;
+}
+
+.tour-odds .payout-slider-scale {
+  display: flex;
+  margin-bottom: 4px;
+}
+
 .tour-card-actions {
   display: flex;
   flex-wrap: wrap;
