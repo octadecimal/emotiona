@@ -41,25 +41,20 @@ Keep membership, titles and run IDs outside math identity. Names can repeat. Tre
 
 ### Slice 1: Store owned games and guard revisions
 
-- **Status:** in progress
+- **Status:** merged in #69
 - **Depends on:** hosting/5, solar-ridge/6
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [games API](../../crates/emotiona-api/README.md#saved-games) stores owned games, per-model drafts, selection, recent opens and compact run records. It checks access and revisions for each change. Slice 2 connects verified runs and copies to this store.
 
-**Outcome** The Rust service can create, find and reopen games for the signed-in member. Every write is conditional from the first save (decisions 1–5 and 7).
+Rules:
 
-- Add indexed game, working state, run and recent records in `accounts.sqlite3` under `EMOTIONA_DATA_DIR`. Use foreign keys and an additive, transactionally versioned workspace schema. Keep the existing account `user_version` compatible with the previous binary, which [rejects newer versions](../../crates/emotiona-api/src/auth/store.rs). Refuse unknown workspace formats safely. Keep calculations and serialization outside the auth connection's critical section.
-- Put bounded, versioned JSON operations under `/api/games`. Use the existing [session and origin guard](../../crates/emotiona-api/src/auth/http.rs), private no-store responses and strict decoders. Derive the owner from the session. Bind requests to the opening account with a server-checked context so a cookie change in another tab cannot create or copy work into a different account. Never grant root implicit access to private work.
-- The server issues fresh lowercase UUIDv4 game IDs for creation and copies. Reject any supplied destination ID before lookup. A matching replay ID confers no ownership. Use an account-scoped operation ID for idempotency. Return the original result for an identical authorized retry after a lost acknowledgement. Reject reuse for different content. A delayed retry cannot roll back a later revision.
-- Check the live session, ownership, affected IDs and expected content revision in the transaction that commits an edit and increments that revision. Return 409 on a stale edit. Content writes cannot change visibility. Check the visibility revision separately for owner privacy changes. Making a game private works even with conflicting content. Making it public also requires confirmation against the current content revision, so unseen runs cannot be published.
-- Require the expected audience on writes that expose a run or change publicly visible results. If visibility changed, hold the write and show the current audience before retrying. Draft-only edits can continue across a visibility change. Never auto-retry a widening of access.
-- Separate owner reads from a public response built from an explicit allowlist. Search by title or owner and page with a stable tie-breaker. Omit private games and games without completed runs from other members' results. Return the same missing response for hidden and absent IDs. Recheck access for details, individual runs, copies and recents. A public view must reveal no draft text, draft status, selection, private timestamp or draft revision.
-- Apply decision 7 to discovery, links, open readers and copies. Check the reader's own active session. Disabling an owner blocks their writes and preserves all records and visibility choices. Re-enabling restores access to their work.
-- Visitors may see the last change to publicly visible runs and their own last-opened time. Use only public changes for shared ordering, cursors and revision tokens. A draft save must leave the public response and page order unchanged.
-- Record opens separately from saves. Filter before limiting recents. A read or a visitor's selection cannot invalidate the owner's edits. Define request, response and storage bounds with boundary fixtures. Reject oversized writes atomically and visibly. Never evict an older game or run to fit a new one.
-
-**Verify** Use a populated accounts database. Upgrade twice, save, restart, run the previous binary against it, then reopen with the new binary and verify accounts, sessions and games. Test two writers at one revision, retry after a lost response, same-title games, switched credentials, revoked sessions, unauthorized IDs, signed-out access, origin failures and rollback on storage errors. Race public reads against a privacy change and verify new requests lose access. Verify client-supplied destination IDs fail identically for known private and unknown IDs. Disable and re-enable the owner, then the reader. Test public access and private isolation in both cases. Compare public pages before and after a draft-only save.
+- Keep workspace schema versions independent of SQLite's account `user_version`. Preserve account and workspace records together when backing up or restoring `accounts.sqlite3`.
+- Keep the context from `GET /api/games` with the opening account. Recheck the exact live session, context and access inside the transaction. Root has no special access to games. Disabled owners' public completed runs remain visible to active members.
+- Let the server assign game IDs. Reuse an account-scoped operation ID only for an identical retry. Its receipt describes the original save, even after newer edits.
+- Check content and visibility revisions separately. Publishing requires current content. Making a game private does not. Confirm the expected audience and its revision when adding or editing a result.
+- Keep drafts, owner selection and private timestamps out of public responses, ordering and cursors. Record each member's opens and reading position separately. Filter inaccessible games before limiting recents.
+- Verify and encode bounded run records outside the database lock. Reject oversized writes without evicting existing work.
 
 ### Slice 2: Restore verified runs and make independent copies
 
