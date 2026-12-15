@@ -1,0 +1,147 @@
+.keeping-example {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.keeping-example h3,
+.keeping-example h4 {
+  font-weight: 680;
+}
+
+.keeping-example p {
+  color: var(--color-secondary);
+}
+
+.keeping-example a {
+  color: var(--color-action);
+  text-decoration: underline;
+}
+
+.keeping-file-list,
+.keeping-perspectives {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+
+.keeping-panel {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-card);
+  padding: 14px;
+}
+
+.keeping-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.keeping-file-row h3 {
+  font-size: 16px;
+}
+
+.keeping-example .keeping-facts {
+  color: var(--color-foreground);
+  font-weight: 600;
+}
+
+.keeping-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.keeping-perspectives .keeping-panel {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 8px;
+}
+
+.keeping-panel .keeping-restored {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  border-top: 1px solid var(--color-line);
+  padding-top: 10px;
+}
+
+.keeping-run-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  font-weight: 650;
+}
+
+.keeping-run-picker select {
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #3b4d5b;
+  border-radius: 8px;
+  background: var(--color-input);
+  padding: 6px 8px;
+}
+
+.keeping-example .button {
+  min-height: 44px;
+}
+
+.keeping-verified {
+  border-color: #47796f;
+}
+
+.keeping-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 6px;
+  margin-block-start: 10px;
+  overflow-wrap: anywhere;
+}
+
+.keeping-replay-controls .button {
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.keeping-replay-controls :is(.keeping-replay-chooser, .keeping-replay-status) {
+  flex-basis: 100%;
+}
+
+.keeping-replay-controls .keeping-actions {
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.keeping-replay-controls .keeping-verified {
+  padding: 8px;
+}
+
+.keeping-replay-controls a {
+  color: var(--color-action);
+  text-decoration: underline;
+}
+
+.keeping-audience {
+  text-transform: capitalize;
+}
+
+@media (max-width: 700px) {
+  .keeping-example {
+    gap: 8px;
+  }
+
+  .keeping-file-row {
+    row-gap: 5px;
+    padding: 8px 10px;
+  }
+}
