@@ -34,8 +34,10 @@ Start all three together at high priority (decision 4). Slice 1 owns the shell i
 
 ### Slice 1: Keep game and global actions in a compact sticky header
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [R1 · Desktop, phone and Game Settings](mockups/studio-navigation/1.html)
 
@@ -56,8 +58,10 @@ Mockup: [R1 · Desktop, phone and Game Settings](mockups/studio-navigation/1.htm
 
 ### Slice 2: Dock the active run and views above the landscape
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** The selected run and current section stay apparent from the top of Overview to the last row of a long table (decisions 2 and 5).
 
@@ -72,8 +76,10 @@ Mockup: [R1 · Desktop, phone and Game Settings](mockups/studio-navigation/1.htm
 
 ### Slice 3: Move saving and sharing into Game Settings and the example into Help
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Owners can check what has saved, recover interrupted work and control who can open this game without leaving the current view (decision 1).
 
