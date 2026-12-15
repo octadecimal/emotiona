@@ -3,18 +3,25 @@
 #
 # Installed as /usr/local/lib/emotiona/restore-backup and run as root.
 #
+# Design: the backup user takes no part in a restore. Everything root reads,
+# checks, chowns or moves lives under $RESTORE_ROOT (root-only, mode 700), so
+# nobody else can swap a path under root's feet.
+#
 # Usage:
 #   restore-backup preview [--timestamp <YYYY-MM-DDTHH:MM:SSZ> | --txid <16 hex digits>]
-#       Restores the backup into a new scratch directory as emotiona-backup,
-#       checks it and lists its accounts. Prints the restored path, its sha256,
-#       the accounts and the exact apply command. Changes nothing that is live.
-#       Works on a fresh server (no state dir, no live database yet).
+#       Runs `litestream restore` as root (with only the credentials file added
+#       to its environment) into a new root-only run dir
+#       $RESTORE_ROOT/<stamp>/accounts.sqlite3, checks it, and prints
+#       `restored: <path>`, `sha256: <hex>`, the accounts and their count, and
+#       the exact apply command. Changes nothing that is live. Any failure
+#       removes the run dir. Works on a fresh server (no live database).
 #   restore-backup apply <path printed by preview> <sha256 printed by preview>
-#       Copies the previewed file into a root-only staging dir, refuses unless
-#       the copy has that sha256 and passes the checks, then stops the app and
-#       backups, moves the live database aside into the staging dir, installs
-#       the staged copy and starts the units again. It never reads the previewed
-#       path again, so emotiona-backup cannot change what gets installed.
+#       Refuses unless the path is $RESTORE_ROOT/<stamp>/accounts.sqlite3 in a
+#       chain of non-symlink, root-owned, mode-700 dirs, RESTORE_ROOT and the
+#       data dir are on one device, and the file has that sha256 and passes the
+#       checks. Then it stops the app and backups, moves the live database aside
+#       into <run dir>/replaced and renames the previewed file into place (no
+#       copy), then starts the units again.
 #
 # Stop order: emotiona.service, litestream.path, litestream.service. The app
 # stops writing first, then Litestream's shutdown sync flushes the final writes.
@@ -25,18 +32,20 @@
 # started (a fresh server had them stopped).
 #
 # Once the first unit is stopped, SIGTERM, SIGINT and SIGHUP (and an unexpected
-# exit) are handled: before the new database is installed the moved files are put
-# back and the previous units restart; after it, the units are started. Repeated
-# signals are ignored while that runs. The progress is journalled in
-# <staging dir>/journal.
+# exit) are handled, and SIGPIPE is ignored so a closed stdout or stderr cannot
+# kill the recovery: before the new database is installed the moved files are
+# put back and the previous units restart; after it, the units are started.
+# Repeated signals are ignored while that runs. The progress is journalled in
+# <run dir>/journal: moved, installed, start-failed <unit>, started,
+# rolled-back, rollback-incomplete <names>, finished-after-interruption.
 #
 # Exit codes: 0 done, 1 failed, 64 bad usage, 75 an activation or restore holds
 # the lock, 129/130/143 interrupted by SIGHUP/SIGINT/SIGTERM (128 + the signal,
 # after the rollback or after finishing the start).
 #
-# The EMOTIONA_*, LITESTREAM_* and BACKUP_USER variables exist only for the
-# test harness. In production sudo resets the environment, so the defaults
-# always apply.
+# The EMOTIONA_*, LITESTREAM_* variables exist only for the test harness (data
+# dir, backup state dir, restore root, lock file, proc root, app user). In
+# production sudo resets the environment, so the defaults always apply.
 set -euo pipefail
 umask 077
 
@@ -49,11 +58,9 @@ CONFIG=${LITESTREAM_CONFIG:-/etc/emotiona/litestream.yml}
 CREDENTIALS=${LITESTREAM_ENV:-/etc/emotiona/litestream.env}
 LITESTREAM=${LITESTREAM_BIN:-/usr/local/bin/litestream}
 APP_USER=${EMOTIONA_USER:-emotiona}
-BACKUP_USER=${BACKUP_USER:-emotiona-backup}
 
 DB=$DATA/accounts.sqlite3
-META=$STATE/accounts.sqlite3-litestream
-RESTORE_DIR=$STATE/restore
+META=$STATE/accounts.sqlite3-litestream # apply moves it aside
 UNITS=(litestream.service litestream.path emotiona.service)      # start order
 STOP_ORDER=(emotiona.service litestream.path litestream.service) # stop order
 
@@ -93,23 +100,24 @@ sha_of() {
   printf '%s' "${out%% *}"
 }
 
-# make_private_dir <dir> <owner>: a new 0700 dir; fails if it already exists.
-make_private_dir() {
-  local dir=$1 owner=$2
+# require_private_dir <dir>: not a symlink, a dir, owned by the running uid
+# (-O, the same as comparing with `id -u`), mode 700.
+require_private_dir() {
+  local dir=$1
   if [ -L "$dir" ]; then die "$dir is a symlink; refusing to use it"; fi
-  mkdir -m 0700 -- "$dir" || die "could not create $dir"
-  chown "$owner:$owner" "$dir" || die "could not set the owner of $dir"
+  [ -d "$dir" ] || die "$dir is not a directory"
+  [ -O "$dir" ] || die "$dir is not owned by uid $(id -u)"
+  [ "$(stat -c %a -- "$dir")" = 700 ] || die "$dir must have mode 700"
 }
 
-# ensure_private_dir <dir> <owner>: like make_private_dir, but keeps an existing dir.
-ensure_private_dir() {
-  local dir=$1 owner=$2
-  if [ -L "$dir" ]; then die "$dir is a symlink; refusing to use it"; fi
-  if [ -e "$dir" ]; then
-    [ -d "$dir" ] || die "$dir is not a directory"
-    return 0
+# prepare_restore_root: the root-only dir that holds every run dir.
+prepare_restore_root() {
+  if [ -L "$RESTORE_ROOT" ]; then die "$RESTORE_ROOT is a symlink; refusing to use it"; fi
+  if [ -e "$RESTORE_ROOT" ]; then
+    require_private_dir "$RESTORE_ROOT"
+  else
+    mkdir -m 0700 -- "$RESTORE_ROOT" || die "could not create $RESTORE_ROOT"
   fi
-  make_private_dir "$dir" "$owner"
 }
 
 # check_db <file>: integrity and the accounts table, read without touching the file.
@@ -137,6 +145,12 @@ require_root() {
   [ "$(id -u)" = 0 ] || die "must run as root"
 }
 
+RUN="" # the run dir: $RESTORE_ROOT/<stamp>
+
+remove_run() {
+  if [ -n "$RUN" ]; then rm -rf -- "$RUN" || log "restore-backup: could not remove $RUN"; fi
+}
+
 preview() {
   local -a pick=()
   while [ "$#" -gt 0 ]; do
@@ -156,40 +170,39 @@ preview() {
   done
   require_root
 
-  # A fresh server has no state dir yet.
-  ensure_private_dir "$STATE" "$BACKUP_USER"
-  ensure_private_dir "$RESTORE_DIR" "$BACKUP_USER"
-  local dir
-  dir=$RESTORE_DIR/$(stamp)
-  make_private_dir "$dir" "$BACKUP_USER"
-  local out=$dir/accounts.sqlite3
+  prepare_restore_root
+  RUN=$RESTORE_ROOT/$(stamp)
+  mkdir -m 0700 -- "$RUN" || die "could not create $RUN"
+  # Any failure from here on removes the run dir.
+  trap remove_run EXIT
+  local out=$RUN/accounts.sqlite3
 
+  # Root runs litestream; only it gets the credentials file.
   systemd-run --quiet --pipe --wait --collect \
-    -p "User=$BACKUP_USER" -p "Group=$BACKUP_USER" -p "SupplementaryGroups=$APP_USER" \
     -p UMask=0077 -p "EnvironmentFile=$CREDENTIALS" \
     "$LITESTREAM" restore -config "$CONFIG" "${pick[@]}" -o "$out" "$DB" ||
-    die "litestream restore failed; scratch dir $dir"
-  if [ ! -f "$out" ] || [ -L "$out" ]; then die "litestream did not write $out"; fi
+    die "litestream restore failed"
+  if [ ! -f "$out" ] || [ -L "$out" ]; then die "litestream did not write a regular file at $out"; fi
   check_db "$out"
 
-  local sha
+  local sha accounts
   sha=$(sha_of "$out")
+  accounts=$(list_accounts "$out")
+  trap - EXIT
   printf 'restored: %s\n' "$out"
   printf 'sha256: %s\n' "$sha"
-  list_accounts "$out"
-  printf 'apply with: restore-backup apply %s %s\n' "$out" "$sha"
+  printf '%s\n' "$accounts"
+  printf 'apply with: sudo /usr/local/lib/emotiona/restore-backup apply %s %s\n' "$out" "$sha"
 }
 
 # ---- apply --------------------------------------------------------------------
 
 declare -A WAS_ACTIVE=()
-RUN=""      # per-run staging dir under $RESTORE_ROOT
-STAGED=""   # the staged copy of the previewed database
-JOURNAL=""  # progress journal
-REPLACED="" # where the replaced live files go
-MOVED=()    # names moved into $REPLACED, in order
+CAND_FILE="" # the previewed file, installed by rename
+JOURNAL=""   # progress journal
+REPLACED=""  # where the replaced live files go
+MOVED=()     # names moved into $REPLACED, in order
 PENDING_NAME="" # a move that may have finished without being recorded yet
-TMP_DB=""
 INSTALLED=0
 IN_CRITICAL=0
 HOLDERS=""
@@ -199,15 +212,16 @@ journal() {
   printf '%s\n' "$*" >>"$JOURNAL" || log "restore-backup: could not write $JOURNAL"
 }
 
-# drop_run: nothing was changed, so the staging dir is not needed.
-drop_run() {
-  if [ -n "$RUN" ]; then rm -rf -- "$RUN" || log "restore-backup: could not remove $RUN"; fi
+# cleanup_created: remove what apply made (never the previewed file) when it
+# refuses or fails before anything has moved.
+cleanup_created() {
+  if [ -n "$JOURNAL" ]; then rm -f -- "$JOURNAL" || true; fi
+  if [ -n "$REPLACED" ]; then rmdir -- "$REPLACED" 2>/dev/null || true; fi
 }
 
-# refuse <message>: nothing has been stopped; clean up and exit 1.
+# refuse <message>: nothing has been stopped; exit 1 (the EXIT trap cleans up).
 refuse() {
   log "restore-backup: $*"
-  drop_run
   exit 1
 }
 
@@ -218,6 +232,7 @@ start_previous() {
     if [ "${WAS_ACTIVE[$unit]}" = 1 ]; then
       sctl start "$unit" || {
         log "could not start $unit"
+        journal "start-failed $unit"
         failed=1
       }
     fi
@@ -233,6 +248,7 @@ start_final() {
     if [ "$unit" != emotiona.service ] || [ "${WAS_ACTIVE[$unit]}" = 1 ]; then
       sctl start "$unit" || {
         log "could not start $unit"
+        journal "start-failed $unit"
         failed=1
       }
     fi
@@ -265,7 +281,7 @@ stop_failed() {
     if [ "${WAS_ACTIVE[$unit]}" = 1 ]; then before=active; fi
     log "restore-backup: $unit is ${state:-unknown} now (was $before)"
   done
-  drop_run
+  cleanup_created
   exit 1
 }
 
@@ -275,7 +291,7 @@ back_out() {
   leave_critical
   log "restore-backup: $1; nothing was changed"
   start_previous || log "restore-backup: some units did not start; check systemctl status"
-  drop_run
+  cleanup_created
   exit 1
 }
 
@@ -320,7 +336,7 @@ reconcile_progress() {
     fi
     PENDING_NAME=""
   fi
-  if [ "$INSTALLED" != 1 ] && [ -n "$TMP_DB" ] && [ ! -e "$TMP_DB" ] && [ -e "$DB" ]; then
+  if [ "$INSTALLED" != 1 ] && [ ! -e "$CAND_FILE" ] && [ -e "$DB" ]; then
     mark_installed
   fi
 }
@@ -338,15 +354,11 @@ manual_recovery() {
   log "restore-backup: progress journal: $JOURNAL"
 }
 
-# roll_back <reason> <exit code>: remove the temp copy, put the old files back
-# in reverse order without overwriting anything, restart the previous units.
+# roll_back <reason> <exit code>: put the old files back in reverse order
+# without overwriting anything, restart the previous units.
 roll_back() {
   local reason=$1 code=$2 i name src dest
   local -a pending=()
-  if [ -n "$TMP_DB" ]; then
-    rm -f -- "$TMP_DB" || log "could not remove $TMP_DB"
-    TMP_DB=""
-  fi
   for ((i = ${#MOVED[@]} - 1; i >= 0; i--)); do
     name=${MOVED[i]}
     src=$(source_of "$name")
@@ -363,10 +375,12 @@ roll_back() {
   done
   log "restore-backup: $reason"
   if [ "${#pending[@]}" -ne 0 ]; then
+    journal "rollback-incomplete ${pending[*]}"
     log "restore-backup: the old database could not be put back completely; nothing was started"
     manual_recovery "${pending[@]}"
     exit "$code"
   fi
+  journal rolled-back
   log "restore-backup: the old database was put back unchanged"
   start_previous || log "restore-backup: some units did not start; check systemctl status"
   exit "$code"
@@ -379,6 +393,7 @@ abort_critical() {
   leave_critical
   reconcile_progress
   if [ "$INSTALLED" = 1 ]; then
+    journal finished-after-interruption
     log "restore-backup: $reason; the restored database is already in place, so the units are being started"
     start_final || log "restore-backup: some units did not start; check systemctl status"
     log "restore-backup: the replaced files are in $REPLACED (journal $JOURNAL)"
@@ -399,8 +414,11 @@ on_exit() {
   abort_critical "$rc" "stopped unexpectedly (status $rc)"
 }
 
+# enter_critical: from here to the units being started. A closed stdout or
+# stderr must not kill the recovery, so SIGPIPE stays ignored to the end.
 enter_critical() {
   IN_CRITICAL=1
+  trap '' PIPE
   trap 'on_signal 143 SIGTERM' TERM
   trap 'on_signal 130 SIGINT' INT
   trap 'on_signal 129 SIGHUP' HUP
@@ -409,13 +427,14 @@ enter_critical() {
 
 # scan_holders: sets HOLDERS to the PIDs that hold the database, -wal or -shm
 # open (compared by device and inode, so another path or hard link counts too),
-# and HOLD_PROBLEM when it cannot tell. A stat failure is fine only when the fd
-# entry is gone; an fd dir that cannot be listed while the pid exists is not.
+# and HOLD_PROBLEM when it cannot tell. The proc listing must work and be
+# non-empty. A stat failure is fine only when the fd entry is gone; an fd dir
+# that cannot be listed while the pid exists is not.
 scan_holders() {
   HOLDERS=""
   HOLD_PROBLEM=""
   local -a ids=()
-  local f id piddir pid fd fid
+  local f id piddir pid fd fid seen=0
   for f in "$DB" "$DB-wal" "$DB-shm"; do
     if [ -e "$f" ]; then
       id=$(stat -L -c %d:%i -- "$f") || {
@@ -425,11 +444,17 @@ scan_holders() {
       ids+=("$id")
     fi
   done
+  # No database files: nothing can hold them.
   [ "${#ids[@]}" -gt 0 ] || return 0
 
+  if [ ! -d "$PROC_ROOT" ] || ! ls -A -- "$PROC_ROOT" >/dev/null 2>&1; then
+    HOLD_PROBLEM="could not read $PROC_ROOT"
+    return 0
+  fi
   shopt -s nullglob
   for piddir in "$PROC_ROOT"/[0-9]*; do
     pid=${piddir##*/}
+    seen=$((seen + 1))
     case $pid in "$$" | "$BASHPID") continue ;; esac
     [ -e "$piddir" ] || continue
     if ! ls -A -- "$piddir/fd" >/dev/null 2>&1; then
@@ -456,6 +481,7 @@ scan_holders() {
     done
   done
   shopt -u nullglob
+  if [ "$seen" -eq 0 ]; then HOLD_PROBLEM="$PROC_ROOT lists no processes"; fi
 }
 
 # move_aside <name>: move a live file or the metadata dir into $REPLACED.
@@ -474,33 +500,26 @@ move_aside() {
   record_moved "$name"
 }
 
-# prepare_staging_root: the root-only dir that holds every run's staged copy.
-prepare_staging_root() {
-  if [ -L "$RESTORE_ROOT" ]; then die "$RESTORE_ROOT is a symlink; refusing to use it"; fi
-  if [ -e "$RESTORE_ROOT" ]; then
-    [ -d "$RESTORE_ROOT" ] || die "$RESTORE_ROOT is not a directory"
-    # -O: owned by the effective uid, the same check as comparing with `id -u`
-    # (the tests do not run as root and stub id).
-    [ -O "$RESTORE_ROOT" ] || die "$RESTORE_ROOT is not owned by uid $(id -u)"
-    [ "$(stat -c %a -- "$RESTORE_ROOT")" = 700 ] || die "$RESTORE_ROOT must have mode 700"
-  else
-    mkdir -m 0700 -- "$RESTORE_ROOT" || die "could not create $RESTORE_ROOT"
-  fi
-}
-
 apply() {
   [ "$#" -eq 2 ] || usage
-  local cand=$1 want_sha=$2 real stamp_dir
+  local cand=$1 want_sha=$2 stamp_dir
   [[ $want_sha =~ $SHA_RE ]] || usage
   require_root
 
-  [[ $cand == "$RESTORE_DIR"/*/accounts.sqlite3 ]] || die "$cand is not $RESTORE_DIR/<stamp>/accounts.sqlite3"
-  stamp_dir=${cand#"$RESTORE_DIR"/}
+  [[ $cand == "$RESTORE_ROOT"/*/accounts.sqlite3 ]] || die "$cand is not $RESTORE_ROOT/<stamp>/accounts.sqlite3"
+  stamp_dir=${cand#"$RESTORE_ROOT"/}
   stamp_dir=${stamp_dir%/accounts.sqlite3}
-  [[ $stamp_dir =~ $STAMP_RE ]] || die "$cand is not $RESTORE_DIR/<stamp>/accounts.sqlite3"
-  real=$(realpath -e -- "$cand") || die "$cand does not exist"
-  [ "$real" = "$cand" ] || die "$cand resolves to $real; symlinks are not allowed"
-  if [ ! -f "$cand" ] || [ -L "$cand" ]; then die "$cand is not a regular file"; fi
+  [[ $stamp_dir =~ $STAMP_RE ]] || die "$cand is not $RESTORE_ROOT/<stamp>/accounts.sqlite3"
+  # Every link of the chain must be ours and private, so nobody can swap one.
+  require_private_dir "$RESTORE_ROOT"
+  RUN=$RESTORE_ROOT/$stamp_dir
+  require_private_dir "$RUN"
+  if [ -L "$cand" ]; then die "$cand is a symlink; refusing to use it"; fi
+  [ -f "$cand" ] || die "$cand is not a regular file"
+  [ -O "$cand" ] || die "$cand is not owned by uid $(id -u)"
+  # The final mv must be a rename, so both must be on one device.
+  [ "$(stat -c %d -- "$RESTORE_ROOT")" = "$(stat -c %d -- "$DATA")" ] ||
+    die "$RESTORE_ROOT and $DATA are on different devices; the install must be a rename"
 
   exec 9>"$LOCK_FILE" || die "could not open $LOCK_FILE"
   if ! flock -n 9; then
@@ -508,24 +527,19 @@ apply() {
     exit 75
   fi
 
-  # Stage the candidate where emotiona-backup cannot reach it, then check the
-  # copy. Everything from here on uses the copy and never $cand again.
-  prepare_staging_root
-  RUN=$RESTORE_ROOT/$(stamp)
-  mkdir -m 0700 -- "$RUN" || die "could not create $RUN"
+  CAND_FILE=$cand
   JOURNAL=$RUN/journal
-  STAGED=$RUN/candidate.sqlite3
+  REPLACED=$RUN/replaced
+  # From here on a refusal or failure removes what apply made, never $cand.
+  trap cleanup_created EXIT
   : >"$JOURNAL" || refuse "could not create $JOURNAL"
-  dd if="$cand" of="$STAGED" bs=1M iflag=nofollow,nonblock status=none ||
-    refuse "could not copy $cand (not a regular file?); nothing was changed"
+
   local got
-  got=$(sha_of "$STAGED")
-  [ "$got" = "$want_sha" ] ||
-    refuse "$cand has sha256 $got, not $want_sha; nothing was changed"
-  (check_db "$STAGED") || {
-    drop_run
-    exit 1
-  }
+  got=$(sha_of "$cand")
+  [ "$got" = "$want_sha" ] || refuse "$cand has sha256 $got, not $want_sha; nothing was changed"
+  check_db "$cand"
+  local accounts
+  accounts=$(list_accounts "$cand")
 
   local unit state
   for unit in "${UNITS[@]}"; do
@@ -554,40 +568,38 @@ apply() {
   if [ -n "$HOLD_PROBLEM" ]; then back_out "cannot tell whether the database is open ($HOLD_PROBLEM)"; fi
   if [ -n "$HOLDERS" ]; then back_out "the database is still open by PID(s):$HOLDERS"; fi
 
-  REPLACED=$RUN/replaced
   mkdir -m 0700 -- "$REPLACED" || back_out "could not create $REPLACED"
-
-  TMP_DB=$(mktemp "$DATA/.restore.XXXXXX") || undo "could not create a temporary file in $DATA"
-  cat -- "$STAGED" >"$TMP_DB" || undo "could not copy $STAGED"
-  chown "$APP_USER:$APP_USER" "$TMP_DB" || undo "could not set the owner of the restored copy"
-  chmod 0660 "$TMP_DB" || undo "could not set the mode of the restored copy"
 
   local name
   for name in accounts.sqlite3 accounts.sqlite3-wal accounts.sqlite3-shm accounts.sqlite3-litestream; do
     move_aside "$name"
   done
 
-  mv -T -- "$TMP_DB" "$DB" || undo "could not move the restored copy to $DB"
+  # Hand the file to the app only now, still inside the root-only run dir, so
+  # every refusal or rollback before this point leaves it root's and a retry
+  # passes the ownership check above.
+  chown "$APP_USER:$APP_USER" "$cand" || undo "could not set the owner of $cand"
+  chmod 0660 "$cand" || undo "could not set the mode of $cand"
+  mv -T -- "$cand" "$DB" || undo "could not move $cand to $DB"
   mark_installed
-  TMP_DB=""
 
   local failed=0
   start_final || failed=1
-  journal started
-  trap - TERM INT HUP EXIT
-  IN_CRITICAL=0
-
   local -a want=(litestream.service litestream.path)
   if [ "${WAS_ACTIVE[emotiona.service]}" = 1 ]; then want+=(emotiona.service); fi
   for unit in "${want[@]}"; do
     if [ "$(unit_state "$unit")" != active ]; then
       log "restore-backup: $unit is not active"
+      journal "start-failed $unit"
       failed=1
     fi
   done
+  if [ "$failed" -eq 0 ]; then journal started; fi
+  trap - TERM INT HUP EXIT
+  IN_CRITICAL=0
 
   printf 'replaced: %s\n' "$REPLACED"
-  list_accounts "$STAGED"
+  printf '%s\n' "$accounts"
   if [ "$failed" -ne 0 ]; then
     log "restore-backup: the restored database is in place, but a unit failed to start (see above)"
     log "restore-backup: the replaced database is in $REPLACED"

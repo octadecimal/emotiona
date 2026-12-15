@@ -12,7 +12,7 @@ A restore rebuilds the database on a fresh server, or recovers an earlier state 
 | `litestream.service`     | `/etc/systemd/system/litestream.service`     | Runs `litestream replicate` as `emotiona-backup`.                    |
 | `litestream.path`        | `/etc/systemd/system/litestream.path`        | Starts the service once the database exists.                         |
 | `backup-prepare.sh`      | `/usr/local/lib/emotiona/backup-prepare`     | Gives the database files group read and write before each start.     |
-| `restore-backup.sh`      | `/usr/local/lib/emotiona/restore-backup`     | Restores into a scratch copy, then swaps it in under guard.          |
+| `restore-backup.sh`      | `/usr/local/lib/emotiona/restore-backup`     | Restores into a root-only copy, then swaps it in under guard.        |
 | `test-install-backup.sh` | not installed                                | Tests the installer with stubs and no network.                       |
 | `test-restore-backup.sh` | not installed                                | Tests the restore script with stubs.                                 |
 
@@ -146,7 +146,9 @@ A healthy log shows `replicating to` once, then `compaction complete` lines afte
    sudo /usr/local/lib/emotiona/restore-backup preview --txid 00000000000000a1
    ```
 
-   It restores into `/var/lib/emotiona-backup/restore/<stamp>/accounts.sqlite3` as `emotiona-backup` and runs `PRAGMA integrity_check`.
+   It runs `litestream restore` as root into a new root-only directory, `/var/lib/emotiona-restore/<stamp>/accounts.sqlite3` (0700, root), and runs `PRAGMA integrity_check`.
+   The credentials reach only Litestream's environment, through systemd's `EnvironmentFile`.
+   No other user can write to that directory, so the file root later changes and installs is exactly the one it checked.
    It prints:
    - the path and the file's SHA-256;
    - each account's username, role and disabled flag, and the count;
@@ -157,34 +159,36 @@ A healthy log shows `replicating to` once, then `compaction complete` lines afte
 2. Make that copy live with the command `preview` printed:
 
    ```sh
-   sudo /usr/local/lib/emotiona/restore-backup apply /var/lib/emotiona-backup/restore/<stamp>/accounts.sqlite3 <sha256>
+   sudo /usr/local/lib/emotiona/restore-backup apply /var/lib/emotiona-restore/<stamp>/accounts.sqlite3 <sha256>
    ```
 
    Before it stops anything, `apply`:
 
+   - refuses unless the restore directory, its `<stamp>` directory and the file are root-owned, private and not symlinks;
+   - refuses unless the restore directory is on the same filesystem as the data directory, so the final step is an atomic rename;
    - takes the deploy lock (`/run/lock/emotiona-activate.lock`), so no activation can run during the swap, and exits 75 if one holds it;
-   - copies the file, without following symlinks, into a new root-only directory `/var/lib/emotiona-restore/<stamp>/`;
-   - refuses unless the copy has the SHA-256 you gave it and passes the integrity check. From then on it uses only that copy, so `emotiona-backup` cannot change what gets installed after the preview;
+   - refuses unless the file has the SHA-256 you gave it and passes the integrity check, then makes it `emotiona`'s with mode 0660 while it is still in the root-only directory;
    - refuses unless `systemctl is-active` reports each unit as plainly `active`, `inactive` or `failed`.
 
    Then it:
 
    - stops `emotiona.service` first, then `litestream.path` and `litestream.service`, so Litestream's shutdown sync uploads the app's last writes;
-   - refuses unless every unit then reports `inactive` or `failed`, and no process holds the database, `-wal` or `-shm` open. It compares device and inode, so a hard link or other path counts, and an unreadable `/proc` entry also refuses;
+   - refuses unless every unit then reports `inactive` or `failed`, and no process holds the database, `-wal` or `-shm` open. It compares device and inode, so a hard link or other path counts. It also refuses if it cannot read `/proc`, finds no processes, or cannot read a process's open files;
    - on refusal, starts again whatever was running and moves nothing;
-   - moves the old database with its `-wal` and `-shm` files and Litestream's metadata into `replaced/` in that directory, writing each step to its `journal`;
-   - installs the copy as `emotiona`, mode 0660;
-   - starts `litestream.service`, then `litestream.path`, then the app if it was running, and checks they are active.
+   - moves the old database with its `-wal` and `-shm` files and Litestream's metadata into `replaced/` beside the file, writing each step to a `journal` there;
+   - renames the restored file into the data directory;
+   - starts `litestream.service`, then `litestream.path`, then the app if it was running. Only after all of them are active does it record `started` in the journal.
 
    If a step fails, or the run is interrupted with Ctrl-C, SIGTERM or a dropped SSH session before the new database is in place, `apply` puts the old files back and starts the previous units.
    After the new database is in place, an interruption only finishes starting the units.
+   It ignores SIGPIPE while it recovers, so a closed terminal cannot stop it halfway.
    If it cannot put a file back, it starts nothing and prints the exact `mv` and `systemctl start` commands to finish by hand, with the journal's path.
    It exits 0 when done, 1 on failure, 64 for bad usage, 75 when the lock is held, and 129, 130 or 143 after handling SIGHUP, SIGINT or SIGTERM.
 
    With its metadata moved aside, Litestream starts a fresh replication from the restored file.
    The replaced database stays in `/var/lib/emotiona-restore/<stamp>/replaced` until you delete it.
 
-Delete old directories under `/var/lib/emotiona-backup/restore` and `/var/lib/emotiona-restore` when you no longer need them, because they hold password hashes.
+Delete old directories under `/var/lib/emotiona-restore` when you no longer need them, because they hold password hashes.
 
 ## Rebuild on a fresh server
 
