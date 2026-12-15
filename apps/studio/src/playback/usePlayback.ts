@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PlaybackHistory } from "./history";
 import type { PlaybackMilestone } from "./Playback";
+import { activateSuccessChime, playSuccessChime } from "./success-chime";
 
 const motionPreference = "(prefers-reduced-motion: reduce)";
 
@@ -37,6 +38,20 @@ export function usePlayback(
   }, [reduce]);
 
   useEffect(() => {
+    if (!visible || typeof document === "undefined") return;
+    if (navigator.userActivation?.hasBeenActive) activateSuccessChime();
+    const unlockFromGesture = (event: Event) => {
+      if (event.isTrusted) activateSuccessChime();
+    };
+    document.addEventListener("click", unlockFromGesture, true);
+    document.addEventListener("keydown", unlockFromGesture, true);
+    return () => {
+      document.removeEventListener("click", unlockFromGesture, true);
+      document.removeEventListener("keydown", unlockFromGesture, true);
+    };
+  }, [visible]);
+
+  useEffect(() => {
     if (!visible || !playing) return;
 
     let frame = 0;
@@ -62,6 +77,15 @@ export function usePlayback(
         if (next !== undefined && position >= next) {
           position = next;
           holdUntil = time + 520 / speed;
+          if (
+            history.events.some(
+              (item) =>
+                item.draw === next &&
+                (item.kind === "bucket-fill" || item.kind === "pool-fill"),
+            )
+          ) {
+            playSuccessChime();
+          }
           event++;
         }
         const draw = Math.floor(position);
