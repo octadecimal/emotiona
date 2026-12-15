@@ -2,7 +2,7 @@
 
 **Status:** proposed
 
-The user approved the initial design and requested a planning PR on 2026-12-14. Each slice below is proposed. The build records authorization when the user selects a slice.
+The user approved the initial design and requested a planning PR on 2026-12-14. Slice 1 was selected on 2026-12-14. The remaining work is proposed. The build records authorization when the user selects a slice.
 
 [Planning index](../plans.md) · [Design packet](../solar-ridge/README.md) · [Product specification](../solar-ridge/product.md) · [Visual and interaction guide](../solar-ridge/style-guide.md) · [Reference runs](../solar-ridge/reference/runs.json)
 
@@ -18,8 +18,27 @@ The Solar Ridge study retains 94,558 of the requested 100,000 seeds at a 110,000
 2. The initial demo uses synthetic slot math and original Emotiona replay files. It excludes wagering, reel gameplay, certification claims, and Bloom compatibility. Confirmed 2026-12-14.
 3. Nx and the existing Cargo workspace organize the repository, with pnpm through Corepack and explicit Cargo targets. Rust owns the backend. The frontend uses React 19, Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride. Confirmed 2026-12-14.
 4. Frontend code and tests use strict TypeScript, type-aware linting, and validation at trust boundaries. Feature worktrees start isolated demos with separate ports and synthetic data. Confirmed 2026-12-14.
+5. Plan independent work in parallel while preserving the running Rust baseline. Confirmed 2026-12-14.
+6. Studio uses Vite, Vitest and Playwright. Sessions live in memory and reset on reload. Defer the chart rendering choice to Playback. Confirmed 2026-12-14.
 
 The [original design proposal](../solar-ridge/implementation-plan.md) records possible module and interface shapes. The slice gates below identify the choices that still need confirmation.
+
+## Parallel work
+
+Slice numbers are stable references. Start work when the listed prerequisites have merged, the user has resolved any gate in a reviewed plan change, and the slice has been picked. The order a viewer uses the product does not determine build order.
+
+| Work that can overlap | What lets it start | Where it comes together |
+| --- | --- | --- |
+| Rust baseline (1), Welcome (10), service examples (11) | Independent roots. Only 11 needs a contract decision. | Service (2) uses 1 and 11. Welcome needs neither. |
+| Search (12), comparison (13), service (2) | The core from 1. Only 2 also needs 11 and a framework choice. | Optimize (7) consumes 12 and Compare (8) consumes 13. |
+| Overview (4), Playback (14), targets and client (15) | Welcome provides the shell. Only 15 needs 11. Resolve chart rendering in 14 before selecting a shared chart library. | Live generation (3) joins 2, 14 and 15. Recovery (16) connects 3 and 4. |
+| Inspection (5), recovery (16), odds experiment (7) | Each uses live runs from 3 plus its own listed inputs and decisions. | Replay (6) uses swaps. Compare (8) uses variants. Edited-run search (17) joins 5 and 7. Tour (9) exercises the integrated paths. |
+
+Slice 10 initializes frontend manifests, the lockfile, routing, theme and session boundary. Slice 2 initializes service registration. Keep feature modules and tests separate. Slice 14 owns any approved Playback dependency and lockfile update. Slice 15 uses the existing tooling. Slice 4 ships its own accessible HTML and SVG renderer for Slice 16 to reuse.
+
+When ready branches overlap in a manifest, lockfile, Rust module list, service registry or route table, merge those PRs in this priority order, skipping absent or blocked branches: 1, 10, 11, 2, 12, 13, 4, 14, 15, 3, 5, 7, 16, 6, 8, 17, 9. This breaks ties between eligible PRs without holding up unrelated work. After each overlapping merge, verify the combined registrations and rerun affected checks. Each PR edits only its own slice section.
+
+Use [reference runs](../solar-ridge/reference/runs.json) for summary values. They contain shuffled prefixes, not complete histories. Use small, explicit test histories with known order for chart and cursor behavior. Keep fixtures out of production paths. Never synthesize missing draws from totals. Live acceptance uses Rust results. Apply decisions 3, 4 and 6 throughout.
 
 ## Slices
 
@@ -37,41 +56,40 @@ Picked for a build by the user on 2026-12-14.
 ### Slice 2: Serve plans and runs
 
 - **Status:** proposed
-- **Depends on:** Slice 1
-- **Gates:** Confirm the Rust service framework, request and response contract, numeric precision, versioning, and input and payload limits.
+- **Depends on:** Slice 1, Slice 11
+- **Gates:** Confirm the Rust service framework.
 
 **Outcome** A Rust service validates planning and generation requests and exposes complete results and compact pre-swap playback data. The core owns math. Protocol conversion stays at the service boundary. A draw budget below the requested pool size yields a valid shortage result with actionable recovery guidance.
 
-**Verify** Exercise the reference requests, malformed thresholds, unsupported versions, range overflow, recoverable failures, and a 90,000-draw budget for a 100,000-seed pool. Measure the size and latency of the 500,000-draw response and verify early and final playback events against the core output. Run the API tests and workspace checks.
+**Verify** Run the Slice 11 contract examples against the real handler. Exercise the reference requests, malformed thresholds, unsupported versions, range overflow, recoverable failures, and a 90,000-draw budget for a 100,000-seed pool. Measure the size and latency of the 500,000-draw response and verify early and final playback events against the core output. Run the API tests and workspace checks.
 
 ### Slice 3: Welcome through Playback
 
 - **Status:** proposed
-- **Depends on:** Slice 2
-- **Gates:** Confirm session lifetime and persistence, frontend build tooling, chart rendering for Playback, and browser-test tooling.
+- **Depends on:** Slice 2, Slice 14, Slice 15
 
-**Outcome** A viewer can create a blank personal game or open labeled Solar Ridge. The targets sheet explains session lifetime before the first run and previews the keep fraction, planned counts, RTP contribution, limiting bucket, and estimated draws. Viewers can use fitted quotas or enter explicit quotas that total the pool size. Generate opens Playback with pause, seek, speed, next event, and Skip to end. New game gives a confirmation before discarding personal work. Slice 6 adds the export action to that confirmation, and Slice 9 adds the guided tour entry.
+**Outcome** Connect the validated client, workspace and Playback to the live service. Provide optional workspace actions for opening a bucket by run and bucket ID and starting an experiment by source run ID. Test absent and registered actions. Keep unavailable controls hidden. A viewer can create a blank personal game or open labeled Solar Ridge. The targets sheet explains session lifetime before the first run and previews the keep fraction, planned counts, RTP contribution, limiting bucket, and estimated draws. Viewers can use fitted quotas or enter explicit quotas that total the pool size. Generate opens Playback with pause, seek, speed, next event, and Skip to end. New game gives a confirmation before discarding personal work. Slice 6 adds the export action to that confirmation, and Slice 9 adds the guided tour entry.
 
-**Verify** Exercise first visit, blank name, example labels, fitted and explicit quotas, impossible-input messages, and stale or failed responses. In Playback, check the early coincidence and separation captions, milestone labels and bucket-fill streaks, and accelerated discards after final fill. Verify reverse seeks against Rust results and confirm Skip changes only the cursor. A short run stops at the full budget, reports the missing count, and offers to revisit targets. Slice 4 adds the specific budget and pool recovery actions. Wire frontend checks into Nx and exercise the desktop and phone previews with keyboard input and reduced motion. Milestones stay visible and actionable without animation.
+**Verify** Exercise first visit, blank name, example labels, fitted and explicit quotas, impossible-input messages, and stale or failed responses. In Playback, check the early coincidence and separation captions, milestone labels and bucket-fill streaks, and accelerated discards after final fill. Verify reverse seeks against Rust results and confirm Skip changes only the cursor. A short run stops at the full budget, reports the missing count, and offers to revisit targets. Slice 16 adds the specific budget and pool recovery actions. Run the integrated workflow through Nx and exercise the desktop and phone previews with keyboard input and reduced motion. Milestones stay visible and actionable without animation.
 
 ### Slice 4: Explain results and shortfalls
 
 - **Status:** proposed
-- **Depends on:** Slice 3
+- **Depends on:** Slice 10
 
-**Outcome** Overview shows the four summary cards, distribution, contribution, and convergence using the approved layout. Candidate shares and retained shares each use their own denominator. Viewers can tighten the budget, see per-bucket deficits, and recover by raising the budget or reducing the pool.
+**Outcome** In an isolated component preview, Overview shows the four summary cards, distribution, contribution, and convergence using the approved layout. Candidate shares and retained shares each use their own denominator. Show per-bucket deficits and emit chart and row selections and budget and pool edit requests to the host. Use the same accessible HTML and SVG renderer in preview and production without adding a chart dependency. Slice 16 connects the actions and verifies live convergence.
 
-**Verify** Check the 100×+ values of 140 out of 500,000 candidates and 59 out of 100,000 retained seeds. Cover zero buckets, accessible data rows, count and share modes, both scales, and 5,442 missing seeds across seven buckets. Verify keyboard access to chart data and controls, static charts with reduced motion, and the budget and pool edits offered when the candidate budget is below the pool size.
+**Verify** Use summary fixtures and a small shuffled history for convergence. Check the 100×+ values of 140 out of 500,000 candidates and 59 out of 100,000 retained seeds. Cover zero buckets, accessible data rows, count and share modes, both scales, and 5,442 missing seeds across seven buckets. Verify keyboard access to chart data and controls, static charts with reduced motion, and the budget and pool edits offered when the candidate budget is below the pool size.
 
 ### Slice 5: Inspect, swap, and undo
 
 - **Status:** proposed
-- **Depends on:** Slice 4
+- **Depends on:** Slice 3
 - **Gates:** Confirm how the run contract carries ordered swap pairs and how swaps affect run identity and reproducibility.
 
-**Outcome** A viewer can open a payout bucket, filter candidates, look up a seed across buckets, and replay its draw. Rust validates same-bucket swaps. The UI records and can undo each swap and labels Playback as pre-swap.
+**Outcome** A viewer can open a payout bucket from the Buckets tab, filter candidates, look up a seed across buckets, and replay its draw. Rust validates same-bucket swaps. The UI records and can undo each swap and labels Playback as pre-swap. Register the bucket action from Slice 3. Keep edited runs out of search until Slice 17 connects them.
 
-**Verify** Find seed 50,430 paying 150× in the baseline. Confirm that valid swaps update the ordered IDs while preserving quotas and aggregate metrics, and that undo restores the exact order. Cover invalid pairs and make sure inspection and swap state track the current run.
+**Verify** Check the Slice 3 bucket action registered by this slice opens the requested bucket and rejects stale run IDs. Find seed 50,430 paying 150× in the baseline. Confirm that valid swaps update the ordered IDs while preserving quotas and aggregate metrics, and that undo restores the exact order. Cover invalid pairs and make sure inspection and swap state track the current run.
 
 ### Slice 6: Check, export, and replay
 
@@ -86,30 +104,102 @@ Picked for a build by the user on 2026-12-14.
 ### Slice 7: Test changed odds
 
 - **Status:** proposed
-- **Depends on:** Slice 6
-- **Gates:** Confirm how an edited run enters search. The design proposal keeps the edits and offers the original run as the source.
+- **Depends on:** Slice 3, Slice 12
 
-**Outcome** Viewers can run the optional odds experiment, see its progress and estimated draw count, pause, select a generation, and explicitly generate a separate run. Quotas, seed, budget, pool size, and targets stay fixed. Swaps do not transfer to changed odds.
+**Outcome** Connect the Slice 12 search to the service and Studio for unedited runs. Register the Slice 3 experiment action only for eligible sources. Build search inputs from unchanged generation parameters and quotas only. Viewers can run the optional odds experiment, see its progress and estimated draw count, pause, select a generation, and explicitly generate a separate run. Quotas, seed, budget, pool size, and targets stay fixed. Reject edited sources until Slice 17 supplies the approved entry path.
 
-**Verify** Run the reference search independently and check that the selected generation is 32, the estimate is 100,348, and each threshold is within 1e-12 of the saved value. Use the saved thresholds for the reference run and verify actual fill at 101,960 over the full 110,000-draw budget. Cover a budget below pool size and the edited tight-run pair 48,293 ↔ 138,402, which becomes invalid under the variant odds.
+**Verify** Run the reference search independently and check that the selected generation is 32, the estimate is 100,348, and each threshold is within 1e-12 of the saved value. Use the saved thresholds for the reference run and verify actual fill at 101,960 over the full 110,000-draw budget. Check that a budget below pool size disables search and that only the allowed generation inputs reach the search service.
 
 ### Slice 8: Compare actual runs
 
 - **Status:** proposed
-- **Depends on:** Slice 7
+- **Depends on:** Slice 7, Slice 13
 
-**Outcome** Compare defaults to the variant's same-game source, shows estimated and observed fill separately, and makes deficits or spare supply, changed inputs, both sets of metrics, and seed overlap readable.
+**Outcome** Enforce game identity at the service boundary before invoking Slice 13. Compare defaults to the variant's same-game source, shows estimated and observed fill separately, and makes deficits or spare supply, changed inputs, both sets of metrics, and seed overlap readable.
 
 **Verify** Compare the variant against the tight run. Check the 34.71 percentage point increase in candidate RTP and the variant's 108.72% candidate RTP and 96.00% retained RTP at display precision. Verify the tight run's missing fill and shared IDs of 92,217 out of the active variant's 100,000 retained seeds (92.217%). Reject comparisons across game IDs even when names match.
 
 ### Slice 9: Finish the isolated guided tour
 
 - **Status:** proposed
-- **Depends on:** Slice 8
+- **Depends on:** Slice 6, Slice 8, Slice 16, Slice 17
 
-**Outcome** The thirteen Joyride stops use the real controls in the isolated Midnight Valley sample. The sample uses the reference inputs for the demonstrated runs under its own game ID. Finish leaves the sample open, and returning restores the prior workspace, focus, scroll, and paused state.
+**Outcome** The thirteen Joyride stops use the real controls in the isolated Midnight Valley sample. The sample uses the reference inputs for the demonstrated runs under its own game ID. Finish leaves the sample open with **Return to studio** and a reminder to export before leaving. Explain the in-memory session lifetime when closing the sample. Returning restores the prior workspace, focus, scroll, and paused state.
 
-**Verify** Check the guided run values, shortfall, and seed inspection against the reference fixture and product specification. Exercise Back, Skip, Escape, Finish, deliberate export and replay, and return to active work. Confirm no automatic download or sample state entering personal comparisons. Check the approved tour-only pans, immediate manual navigation, one mounted destination, tooltip clearance, keyboard operation, reduced motion, and desktop and narrow-phone layouts.
+**Verify** Check the guided run values, shortfall, and seed inspection against the reference fixture and product specification. Exercise Back, Skip, Escape, Finish, deliberate export and replay, and return to active work. Check the export reminder, session explanation, chart and row navigation to the same bucket and the tight-run recovery link to search. Confirm no automatic download or sample state entering personal comparisons. Check the approved tour-only pans, immediate manual navigation, one mounted destination, tooltip clearance, keyboard operation, reduced motion, and desktop and narrow-phone layouts.
+
+### Slice 10: Welcome and session foundation
+
+- **Status:** proposed
+
+**Outcome** Under decisions 1, 3, 4 and 6, register Studio in Nx, set up strict frontend checks and open on Welcome. Create a named personal game or enter the labeled example. Give each game a stable session ID independent of its display name. Show the reload warning before work begins. Provide the workspace frame, keyboard focus handling, navigation and isolated component test setup. Keep unavailable actions hidden until integrated. No API calls or chart package required.
+
+**Verify** Run Vitest and Playwright through Nx on desktop and narrow phones. Cover blank names, same-name games with distinct IDs, example labels, discard confirmation, keyboard focus, reload clearing session data and no persistence. Check the frontend preview independently. Backend health becomes applicable when the service lands.
+
+### Slice 11: Define service examples and validation rules
+
+- **Status:** proposed
+- **Gates:** Confirm the request and response contract, numeric precision, versioning, and input and payload limits.
+
+**Outcome** A versioned service specification and machine-readable examples under `docs/solar-ridge/service/` let client and server implement the same boundary independently. Cover planning, generation, compact pre-swap playback, incomplete supply and recoverable errors. Map exact integer totals and cumulative thresholds to the study. Keep game identity separate from math inputs. Leave swap, bundle and search extensions to their own decisions.
+
+**Verify** Validate examples against the agreed schema, including a small complete trace, a short run, an invalid request and an unsupported version. Cross-check summary fields against the reference data. The service and client must each consume these examples in their own tests.
+
+### Slice 12: Search generator odds in Rust
+
+- **Status:** proposed
+- **Depends on:** Slice 1
+
+**Outcome** A separate core search module implements [Reproducing the search](../solar-ridge/product.md#reproducing-the-search) over immutable baseline inputs. Return ordered generation results, the limiting bucket, score, thresholds and proportional reference. No session, swap handling, service or export dependency.
+
+**Verify** Reproduce generation 32, estimate 100,348 and threshold agreement within 1e-12. Check stable ties, repeatability, unchanged source inputs and rejection of impossible budgets. Independently generate with saved thresholds and verify fill at 101,960.
+
+### Slice 13: Compare completed calculations in Rust
+
+- **Status:** proposed
+- **Depends on:** Slice 1
+
+**Outcome** A separate core comparison module takes two actual run results and computes candidate and retained differences, supply surplus or deficit, estimated and observed fill, and retained seed intersection relative to the active run. Accept incomplete pools. Game authorization belongs to the caller in Slice 8.
+
+**Verify** Generate tight and variant results using the saved thresholds without running search. Check 92,217 shared IDs, the 34.71 percentage point candidate RTP change at display precision, missing fill and reversed denominators. Cover identical inputs and an empty active pool.
+
+### Slice 14: Playback controls and draw history
+
+- **Status:** proposed
+- **Depends on:** Slice 10
+- **Gates:** Confirm Playback chart rendering.
+
+**Outcome** Render the approved Playback layout in isolation against ordered draw events supplied by the host. Own the cursor, controls, timing and accessible data equivalent. Slice 3 adapts the live response to these inputs.
+
+**Verify** Use small explicit histories for early coincidence, first fill, divergence, completion with trailing discards and a shortage. Pause, reverse seek, step to the next milestone and skip without mutating results. Check keyboard, phone and reduced-motion behavior.
+
+### Slice 15: Targets and validated service client
+
+- **Status:** proposed
+- **Depends on:** Slice 10, Slice 11
+
+**Outcome** Build the targets sheet and a typed client using the agreed service examples and a test transport. Show keep fraction, planned counts, RTP contributions, limiting bucket and estimated draws, fitted and explicit quota modes, and actionable validation. Keep calculations in Rust. This slice owns client decoding and request lifecycle. Slice 3 supplies live transport and navigation.
+
+**Verify** Exercise example responses, malformed payloads, infeasible inputs, invalid quota totals, network failures and stale responses after a game switch. Verify seed and threshold round trips at the agreed precision.
+
+### Slice 16: Live Overview and recovery
+
+- **Status:** proposed
+- **Depends on:** Slice 3, Slice 4
+
+**Outcome** Open Overview from a finished run, show live metrics and convergence in labeled sampling order, tighten the budget, and apply recovery actions through Targets. Preserve the failed run when generating another. This slice alone connects chart and row selection to the workspace bucket action and offers the workspace odds experiment from a feasible shortfall. Use the actions from Slice 3 when registered. For budgets below pool size explain that each draw supplies at most one seed, hide the odds experiment and lead with editing the budget or pool.
+
+**Verify** Generate the initial run, tighten to 110,000 draws and check 5,442 missing across seven buckets. Verify the live 100×+ values from Slice 4, both denominators and observed fill. At 110,000 draws verify the experiment receives the short run ID. At 90,000 verify the explanation, no Optimize offer, both edits and retained history. Exercise both actions with test handlers and absent handlers. Whichever of 5 and 16 lands second checks live chart and row navigation. Whichever of 7 and 16 lands second checks live recovery into search.
+
+### Slice 17: Connect edited runs to search
+
+- **Status:** proposed
+- **Depends on:** Slice 5, Slice 7
+- **Gates:** Confirm how an edited run enters search. The design proposal keeps the edits and offers the original run as the source.
+
+**Outcome** Implement the confirmed edited-run entry in the workspace experiment action and enforce it at the service boundary. Preserve the edited run and never copy swaps into changed odds. Under the proposed original-source option, offer **Use original run for search** and require explicit selection before starting.
+
+**Verify** Swap 48,293 ↔ 138,402 on the tight run and exercise the approved entry and cancellation. Confirm the edited IDs remain intact, the variant has no swaps, and Rust rejects that pair under the variant odds. Check the same rejection on replay once Slice 6 and this slice have both landed, with the later PR owning that check.
 
 ## Delivery
 
