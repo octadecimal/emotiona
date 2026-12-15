@@ -1,0 +1,180 @@
+use crate::ApiError;
+use emotiona_core::{BUCKETS, Quotas, RunSpec, Volatility};
+use serde_json::value::RawValue;
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_COUNT: u32 = 500_000;
+
+pub(crate) fn decode(body: &[u8]) -> Result<RunSpec, ApiError> {
+    let text = std::str::from_utf8(body).map_err(|_| ApiError::malformed_json())?;
+    let raw: &RawValue = serde_json::from_str(text).map_err(|_| ApiError::malformed_json())?;
+    validate_unique_keys(raw.get()).ok_or_else(ApiError::malformed_json)?;
+    let mut fields = Fields::new(raw, "")?;
+    let seed = integer(fields.take("seed")?, u32::MAX, "/seed")?;
+    let budget = integer(fields.take("budget")?, MAX_COUNT, "/budget")?;
+    let pool_size = integer(fields.take("poolSize")?, MAX_COUNT, "/poolSize")?;
+    let rtp_percent = bounded_number(fields.take("rtpPercent")?, 15_000.0, "/rtpPercent")?;
+    let hit_percent = bounded_number(fields.take("hitPercent")?, 100.0, "/hitPercent")?;
+    let volatility =
+        match serde_json::from_str::<String>(fields.take("volatility")?.get()).as_deref() {
+            Ok("low") => Volatility::Low,
+            Ok("medium") => Volatility::Medium,
+            Ok("high") => Volatility::High,
+            _ => return Err(ApiError::invalid_spec("/volatility")),
+        };
+    let quotas = quotas(fields.take("quotas")?)?;
+    let thresholds = bucket_array(fields.take("thresholds")?, "/thresholds", number)?;
+    fields.finish()?;
+
+    Ok(RunSpec {
+        seed,
+        budget,
+        pool_size,
+        rtp_percent,
+        hit_percent,
+        volatility,
+        quotas,
+        thresholds,
+    })
+}
+
+/// RawValue has already checked token syntax and nesting. Walk the string tokens
+/// to validate their decoded contents and catch equivalent escaped object keys.
+fn validate_unique_keys(text: &str) -> Option<()> {
+    let bytes = text.as_bytes();
+    let mut objects = Vec::new();
+    let mut offset = 0;
+    while let Some(&byte) = bytes.get(offset) {
+        match byte {
+            b'{' => objects.push(BTreeSet::new()),
+            b'}' => {
+                objects.pop()?;
+            }
+            b'"' => {
+                let mut string =
+                    serde_json::Deserializer::from_str(&text[offset..]).into_iter::<String>();
+                let key = string.next()?.ok()?;
+                offset += string.byte_offset();
+                let next_token = bytes[offset..]
+                    .iter()
+                    .find(|byte| !byte.is_ascii_whitespace());
+                if next_token == Some(&b':') && !objects.last_mut()?.insert(key) {
+                    return None;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        offset += 1;
+    }
+    Some(())
+}
+
+struct Fields<'a> {
+    values: BTreeMap<String, &'a RawValue>,
+    path: &'static str,
+}
+
+impl<'a> Fields<'a> {
+    fn new(raw: &'a RawValue, path: &'static str) -> Result<Self, ApiError> {
+        if !raw.get().starts_with('{') {
+            return Err(ApiError::invalid_spec(path));
+        }
+        let values = serde_json::from_str(raw.get()).map_err(|_| ApiError::malformed_json())?;
+        Ok(Self { values, path })
+    }
+
+    fn take(&mut self, key: &str) -> Result<&'a RawValue, ApiError> {
+        self.values
+            .remove(key)
+            .ok_or_else(|| ApiError::invalid_spec(self.pointer(key)))
+    }
+
+    fn finish(self) -> Result<(), ApiError> {
+        match self.values.first_key_value() {
+            Some((key, _)) => Err(ApiError::invalid_spec(self.pointer(key))),
+            None => Ok(()),
+        }
+    }
+
+    fn pointer(&self, key: &str) -> String {
+        format!(
+            "{}/{}",
+            self.path,
+            key.replace('~', "~0").replace('/', "~1")
+        )
+    }
+}
+
+fn quotas(raw: &RawValue) -> Result<Quotas, ApiError> {
+    let mut fields = Fields::new(raw, "/quotas")?;
+    let mode = serde_json::from_str::<String>(fields.take("mode")?.get());
+    let quotas = match mode.as_deref() {
+        Ok("fitted") => Quotas::Fitted,
+        Ok("fixed") => {
+            let counts = bucket_array(fields.take("counts")?, "/quotas/counts", |value, path| {
+                integer(value, MAX_COUNT, path)
+            })?;
+            Quotas::Fixed(counts)
+        }
+        _ => return Err(ApiError::invalid_spec("/quotas/mode")),
+    };
+    fields.finish()?;
+    Ok(quotas)
+}
+
+fn bucket_array<T: Default + Copy>(
+    raw: &RawValue,
+    path: &str,
+    convert: impl Fn(&RawValue, &str) -> Result<T, ApiError>,
+) -> Result<[T; BUCKETS], ApiError> {
+    let values: [&RawValue; BUCKETS] =
+        serde_json::from_str(raw.get()).map_err(|_| ApiError::invalid_spec(path))?;
+    let mut result = [T::default(); BUCKETS];
+    for (index, (destination, value)) in result.iter_mut().zip(values).enumerate() {
+        *destination = convert(value, &format!("{path}/{index}"))?;
+    }
+    Ok(result)
+}
+
+fn number(raw: &RawValue, path: &str) -> Result<f64, ApiError> {
+    // Rust parses the original decimal directly to binary64. It also returns
+    // infinity for a syntactically valid overflow, which field validation rejects.
+    raw.get().parse().map_err(|_| ApiError::invalid_spec(path))
+}
+
+fn bounded_number(raw: &RawValue, max: f64, path: &str) -> Result<f64, ApiError> {
+    let value = number(raw, path)?;
+    if (0.0..=max).contains(&value) {
+        Ok(value)
+    } else {
+        Err(ApiError::invalid_spec(path))
+    }
+}
+
+fn integer(raw: &RawValue, max: u32, path: &str) -> Result<u32, ApiError> {
+    let value = bounded_number(raw, f64::from(max), path)?;
+    let (coefficient, exponent) = raw.get().split_once(['e', 'E']).unwrap_or((raw.get(), "0"));
+    let coefficient = coefficient.trim_start_matches('-');
+    // Check the decimal before rounding, including fractions that would round
+    // to an integer in binary64. A zero coefficient is independent of exponent.
+    let Some(last_nonzero) = coefficient
+        .bytes()
+        .rposition(|digit| matches!(digit, b'1'..=b'9'))
+    else {
+        return Ok(0);
+    };
+    let decimal = coefficient.find('.').unwrap_or(coefficient.len());
+    let minimum_exponent = last_nonzero as i32 - decimal as i32 + i32::from(last_nonzero < decimal);
+    let exponent = exponent.parse::<i32>().unwrap_or_else(|_| {
+        if exponent.starts_with('-') {
+            i32::MIN
+        } else {
+            i32::MAX
+        }
+    });
+    if exponent < minimum_exponent || value.fract() != 0.0 {
+        return Err(ApiError::invalid_spec(path));
+    }
+    Ok(value as u32)
+}
