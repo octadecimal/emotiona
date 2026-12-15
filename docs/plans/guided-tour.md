@@ -170,17 +170,18 @@ Rules:
 
 ### Slice 8: Join the full Midnight Valley walkthrough
 
-- **Status:** in progress
+- **Status:** merged in #140
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, Slice 7
 
-Picked for a build by the user on 2026-12-15.
+The [guided sample](../../apps/studio/src/tour/Sample.tsx) takes Midnight Valley from fixed payouts through Symbols, Checks, replay files, saved games and sharing. Finish opens the optimized run’s Checks and points visitors to Help and Explore Solar Ridge.
 
-**Outcome** Integrate the finished scenes and their tested target contracts into the tour controller from slice 5. Insert the Symbols cards after the fixed-payout inspection and before Checks. Follow Checks with replay files, saved games and sharing. Reuse the fixed-payout sample across scene transitions so that Finish can expose the optimized run with Checks selected. Point visitors to Help and Explore Solar Ridge when they finish.
+Rules:
 
-**Changes for members** One guided visit now follows Midnight Valley from the introductory concepts through fixed payouts, Symbols, checks, replays, saving and sharing.
-
-**Verify** Run the complete journey on desktop and at phone widths down to 320 × 640, with keyboard input and reduced motion. Exercise forward and Back across every section and scene boundary. Check focus, Escape, retry, stale requests, explicit file actions, and Finish. Check Skip and Return from Welcome, a paused personal run and a public reader workspace. Verify the original URL, selected run, playback position, draft, scroll and focus, and confirm that there were no tour-triggered account writes.
+- Insert new examples after Symbols and before Checks. Route stable card IDs through [TourScene](../../apps/studio/src/tour/scene.ts) and keep the fixed workspace mounted so Back and Finish reuse its runs and search.
+- Keep the background inert while guiding. Put replay controls and verification inside the guide. Opening the chooser alone makes no request and downloads nothing.
+- Keep each target and its explanation readable together at 320 × 640. Check both directions across scene boundaries in the [tour journey](../../apps/studio/e2e/tour.spec.ts).
+- Skip and Return restore the original URL, run, paused draw, draft, scroll and focus without account writes. Cover Welcome, a personal game and a [public reader](../../apps/studio/e2e/saved-games.spec.ts).
 
 ### Slice 9: Add a reel-strip version of Midnight Valley
 
