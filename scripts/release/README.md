@@ -45,10 +45,13 @@ bash scripts/release/test-smoke.sh
 ```
 
 `smoke.sh` starts the extracted binary with production-like settings and
-checks the layout, `/api/health`, `/`, a plan request and SIGTERM shutdown.
+creates a root account (`smoke-root`) in a temporary `EMOTIONA_DATA_DIR`, then
+checks the layout, `/api/health`, `/`, that a plan request without a session
+gets 401, sign-in, the plan request with the session, and SIGTERM shutdown.
 `test-smoke.sh` tests both scripts against a python stub and needs no Rust
 build.
 
-`smoke_plan_request` in `smoke.sh` is the one place to change when sign-in
-arrives. It reads `docs/solar-ridge/service/examples.json`, or the file named
+`smoke_plan_request` in `smoke.sh` signs in through `POST /api/auth/login`
+(with a same-origin `Origin` header) and sends the session cookie it gets back
+with the plan request. It reads `docs/solar-ridge/service/examples.json`, or the file named
 by `EMOTIONA_SMOKE_EXAMPLES`.

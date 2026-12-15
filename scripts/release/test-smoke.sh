@@ -30,6 +30,31 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 here = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(here, "stub.json")) as f:
     cfg = json.load(f)
+COOKIE = "__Host-emotiona_session"
+TOKEN = "t" * 43
+
+if len(sys.argv) > 1:
+    # create-root <username>: password on stdin, data dir from the environment.
+    if sys.argv[1] != "create-root" or len(sys.argv) != 3:
+        sys.stderr.write("error: unknown command\n")
+        sys.exit(1)
+    data = os.environ.get("EMOTIONA_DATA_DIR", "")
+    if cfg.get("create_root_fail") or not os.path.isdir(data):
+        sys.stderr.write("error: cannot create the root account\n")
+        sys.exit(1)
+    password = sys.stdin.read()
+    if password.endswith("\n"):
+        password = password[:-1]
+    with open(os.path.join(data, "root.json"), "w") as f:
+        json.dump({"username": sys.argv[2], "password": password}, f)
+    sys.stderr.write(f"created root account {sys.argv[2]}\n")
+    sys.exit(0)
+
+if not os.path.isdir(os.environ.get("EMOTIONA_DATA_DIR", "")):
+    sys.stderr.write("error: EMOTIONA_DATA_DIR is not a directory\n")
+    sys.exit(1)
+data_dir = os.environ["EMOTIONA_DATA_DIR"]
+
 if cfg.get("pidfile"):
     with open(cfg["pidfile"], "w") as f:
         f.write(str(os.getpid()))
@@ -71,9 +96,44 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send(404, b"{}", "application/json", "no-store")
 
+    def same_origin(self):
+        return self.headers.get("Origin") == "http://" + (self.headers.get("Host") or "")
+
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        if self.path == "/api/v1/plan":
+        raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path == "/api/auth/login":
+            if not self.same_origin():
+                self.send(403, b'{"error":{"code":"forbidden_origin"}}', "application/json", "no-store")
+                return
+            try:
+                creds = json.loads(raw)
+                with open(os.path.join(data_dir, "root.json")) as f:
+                    root = json.load(f)
+            except (ValueError, OSError):
+                self.send(401, b'{"error":{"code":"invalid_credentials"}}', "application/json", "no-store")
+                return
+            if cfg.get("login_fail") or creds != root:
+                self.send(401, b'{"error":{"code":"invalid_credentials"}}', "application/json", "no-store")
+                return
+            body = json.dumps({"username": root["username"], "role": "root"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header(
+                "Set-Cookie",
+                f"{COOKIE}={TOKEN}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Strict",
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/api/v1/plan":
+            if not cfg.get("plan_open"):
+                if self.headers.get("Cookie") != f"{COOKIE}={TOKEN}":
+                    self.send(401, b'{"error":{"code":"unauthenticated"}}', "application/json", "no-store")
+                    return
+                if not self.same_origin():
+                    self.send(403, b'{"error":{"code":"forbidden_origin"}}', "application/json", "no-store")
+                    return
             self.send(200, json.dumps(cfg["plan_body"]).encode(), "application/json", "no-store")
         else:
             self.send(404, b"{}", "application/json", "no-store")
@@ -150,6 +210,9 @@ run_case "wrong release in health fails" fail '{"health_release":"deadbeef"}'
 run_case "health status 500 fails" fail '{"health_status":500}'
 run_case "health other JSON fails" fail '{"health_body":"{\"status\":\"ok\"}"}'
 run_case "index bytes differ fails" fail '{"index_body":"<html>other</html>\n"}'
+run_case "plan endpoint open without a session fails" fail '{"plan_open":true}'
+run_case "login failure fails" fail '{"login_fail":true}'
+run_case "create-root failure fails" fail '{"create_root_fail":true}'
 run_case "plan response differs fails" fail '{"plan_body":{"quotas":[9]}}'
 run_case "release.txt mismatch fails" fail '{}' "ffffffffffffffffffffffffffffffffffffffff"
 # Exact-byte checks on release.txt; the stub's health stays correct, so only the
