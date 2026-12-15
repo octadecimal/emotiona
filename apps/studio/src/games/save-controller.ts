@@ -80,10 +80,12 @@ export type GameSaveSnapshot =
       readonly loadFailure: string | null;
       readonly recoveryFailure: string | null;
       readonly recovering: boolean;
+      readonly recoveryPending: boolean;
       readonly pendingCount: number;
       readonly dirty: boolean;
       readonly saveStatus: SaveStatus;
       readonly issue: SaveIssue | null;
+      readonly contentIssue: SaveIssue | null;
       readonly visibilityIssue: SaveIssue | null;
       readonly pendingVisibility: Visibility | null;
     };
@@ -328,9 +330,11 @@ export class SaveController {
         loadFailure: this.loadFailure,
         recoveryFailure: work.recoveryFailure,
         recovering: work.recovering,
+        recoveryPending: work.recovery !== null,
         pendingCount: work.pending.length,
         dirty: unsaved,
         issue,
+        contentIssue: work.contentIssue,
         visibilityIssue: work.visibilityIssue,
         saveStatus:
           issue && issue.kind !== "queue-full"
@@ -759,15 +763,20 @@ export class SaveController {
       this.loadAbort ||
       work.sharing ||
       work.recovering ||
-      (desired !== "public" && desired !== "private") ||
-      (desired === "public" &&
-        (work.contentIssue?.kind === "content-conflict" || !isEditable(work)))
+      work.recovery ||
+      (desired !== "public" && desired !== "private")
     )
       return false;
     if (work.game.visibility === desired) {
       this.update({ visibilityIssue: null });
       this.publish();
       return true;
+    }
+    if (
+      desired === "public" &&
+      (work.contentIssue?.kind === "content-conflict" || !isEditable(work))
+    ) {
+      return false;
     }
     this.update({
       sharing: {

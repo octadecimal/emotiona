@@ -40,7 +40,8 @@ import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 import { Sample } from "./tour/Sample";
-import { CopyRunDialog, GameBrowser, SaveStatus } from "./games/game-views";
+import { CopyRunDialog, GameBrowser } from "./games/game-views";
+import { GameSettings } from "./games/game-settings";
 import type { Visibility } from "./games/client";
 import { linkedGame, useSavedGames } from "./games/use-saved-games";
 import type { RecoveryAccess } from "./games/use-saved-games";
@@ -104,6 +105,11 @@ function StudioLayout() {
   const [sessionOnlyDirty, setSessionOnlyDirty] = useState(false);
   const [createAttempted, setCreateAttempted] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [blockedExit, setBlockedExit] = useState<{
+    gameId: string;
+    action: ExitAction;
+  } | null>(null);
+  const exitRecovery = useRef<HTMLParagraphElement>(null);
   const [linked, setLinked] = useState(() =>
     savedGames ? linkedGame(window.location.pathname) : null,
   );
@@ -144,6 +150,7 @@ function StudioLayout() {
       session.set(null);
       setLinked(null);
       setSessionOnlyDirty(false);
+      setBlockedExit(null);
       setModal(null);
       void navigate({ to: "/workspace", replace: true });
     },
@@ -233,7 +240,13 @@ function StudioLayout() {
         discard ||
         (saved.controller.getSnapshot().phase !== "locked" &&
           (await saved.controller.flush()));
-      if (!ready) return;
+      if (!ready) {
+        const current = saved.controller.getSnapshot();
+        if (!ownerActive && current.phase === "open") {
+          setBlockedExit({ gameId: current.game.gameId, action });
+        }
+        return;
+      }
       if (action === "new") {
         setCreateAttempted(false);
         saved.clearError();
@@ -256,6 +269,7 @@ function StudioLayout() {
     trigger.current = event.currentTarget;
     if (temporary && action === "welcome" && saved.entry) {
       returningFromExample.current = true;
+      setBlockedExit(null);
       session.set(null);
       return;
     }
@@ -343,7 +357,42 @@ function StudioLayout() {
   const copyRunId = saved.copyRunId;
   const reader = saved.reader;
   const ownerActive =
-    onWorkspace && !touring && !temporary && !suspended && !signingOut;
+    onWorkspace &&
+    !touring &&
+    !temporary &&
+    !suspended &&
+    !signingOut &&
+    saved.state.phase !== "locked";
+  const ownerState =
+    owner &&
+    saved.state.phase === "open" &&
+    owner.game.id === saved.state.game.gameId &&
+    saved.state.game.owner === account?.username
+      ? saved.state
+      : null;
+  const showExitRecovery =
+    !ownerActive &&
+    !touring &&
+    !suspended &&
+    !signingOut &&
+    ownerState?.dirty &&
+    ownerState.game.gameId === blockedExit?.gameId;
+  useEffect(() => {
+    if (showExitRecovery) exitRecovery.current?.focus();
+  }, [showExitRecovery, blockedExit]);
+  useEffect(() => {
+    if (ownerActive) setBlockedExit(null);
+  }, [ownerActive]);
+  const gameIdentity =
+    ownerActive && ownerState ? (
+      <GameSettings
+        key={ownerState.epoch}
+        state={ownerState}
+        controller={saved.controller}
+        actionTaken={saved.installOwner}
+        sessionOnly={sessionOnlyDirty}
+      />
+    ) : null;
   const recheckSignOut = useEffectEvent((event: BeforeUnloadEvent) => {
     if (sessionOnlyDirty && !signingOut) {
       event.preventDefault();
@@ -365,6 +414,7 @@ function StudioLayout() {
           {game && (
             <WorkspaceActions
               game={game}
+              gameIdentity={gameIdentity}
               onWelcome={(event) => requestExit("welcome", event)}
               onCreate={studio.create}
               onTour={studio.tour}
@@ -380,7 +430,12 @@ function StudioLayout() {
                 <ReleaseVersion onOpenChange={setChangelogOpen} />
               )}
               {account && !suspended && (
-                <StudioHelp onOpenChange={setHelpOpen} />
+                <StudioHelp
+                  onOpenChange={setHelpOpen}
+                  onExplore={
+                    ownerActive && saved.entry ? studio.explore : undefined
+                  }
+                />
               )}
               {account?.role === "root" && (
                 <AccountsButton
@@ -404,6 +459,33 @@ function StudioLayout() {
         </div>
       </header>
       {account && <ReleaseUpdate safe={refreshSafe} />}
+      {showExitRecovery && (
+        <div className="studio-container">
+          <div className="saved-work-notice">
+            <p
+              role="alert"
+              ref={exitRecovery}
+              tabIndex={-1}
+              className="game-settings-exit-alert"
+            >
+              {blockedExit?.action === "sign-out"
+                ? "Couldn’t sign out."
+                : "Couldn’t leave the game."}{" "}
+              Return to your saved game and open Game settings to recover
+              pending changes.
+            </p>
+            {!onWorkspace && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => void navigate({ to: "/workspace" })}
+              >
+                {temporary ? "Return to example" : "Return to game"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div hidden={touring} inert={touring}>
         {linked && onWelcome ? (
           <main className="studio-container">
@@ -440,28 +522,6 @@ function StudioLayout() {
           hidden={!ownerActive}
           inert={!ownerActive}
         >
-          {owner && saved.state.phase === "open" && !suspended && (
-            <div className="studio-container">
-              <SaveStatus
-                state={saved.state}
-                controller={saved.controller}
-                actionTaken={saved.installOwner}
-                sessionOnly={sessionOnlyDirty}
-              />
-            </div>
-          )}
-          {ownerActive && (
-            <div className="studio-container saved-sample-action">
-              <button
-                type="button"
-                className="button button-quiet"
-                onClick={studio.explore}
-              >
-                Explore Solar Ridge{" "}
-                <span className="example-badge">Example</span>
-              </button>
-            </div>
-          )}
           {saved.failure && !modal && (
             <p className="auth-banner" role="alert">
               {saved.failure}

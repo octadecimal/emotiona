@@ -145,6 +145,7 @@ function ExampleBadge() {
 
 interface WorkspaceActionsProps {
   game: SessionGame;
+  gameIdentity?: ReactNode;
   onWelcome: ButtonHandler;
   onCreate: ButtonHandler;
   onTour: ButtonHandler;
@@ -154,6 +155,7 @@ interface WorkspaceActionsProps {
 
 export function WorkspaceActions({
   game,
+  gameIdentity,
   onWelcome,
   onCreate,
   onTour,
@@ -174,13 +176,15 @@ export function WorkspaceActions({
           {returnLabel}
         </button>
       </nav>
-      <p
-        className={`current-game${game.kind === "example" ? " current-example" : ""}`}
-      >
-        <span className="sr-only">Current game</span>
-        <span className="current-name">{game.name}</span>
-        {game.kind === "example" && <ExampleBadge />}
-      </p>
+      {gameIdentity ?? (
+        <p
+          className={`current-game${game.kind === "example" ? " current-example" : ""}`}
+        >
+          <span className="sr-only">Current game</span>
+          <span className="current-name">{game.name}</span>
+          {game.kind === "example" && <ExampleBadge />}
+        </p>
+      )}
       <button
         className="button button-quiet tour-launch"
         type="button"

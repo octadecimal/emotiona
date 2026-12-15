@@ -16,8 +16,6 @@ const runPicker = (page: Page) =>
 const dialog = (page: Page) => page.getByRole("dialog");
 const expectNoRecentGames = (page: Page) =>
   expect(page.getByRole("region", { name: "Recent games" })).toHaveCount(0);
-const saved = (page: Page) =>
-  page.getByRole("status", { name: "" }).filter({ hasText: /^Saved$/u });
 const gamePath = /\/games\/[a-f0-9-]{36}$/u;
 const session = "__Host-emotiona_session";
 
@@ -72,7 +70,7 @@ async function generate(page: Page, ordinal: number) {
   await expect(runPicker(page)).toHaveValue(
     (await generatedRun.getAttribute("value")) ?? "unselected",
   );
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   return runPicker(page).inputValue();
 }
 
@@ -83,6 +81,287 @@ function gameOperation(request: Request): string | undefined {
   return payload.operation.type;
 }
 
+const settingsTrigger = (page: Page) =>
+  page.getByRole("button", { name: /^Game settings/u });
+const settings = (page: Page) =>
+  page.getByRole("dialog", { name: /^Game settings/u });
+
+async function expectWarningInTrigger(page: Page, warning: string) {
+  const trigger = settingsTrigger(page);
+  await expect(trigger).toHaveAccessibleName(new RegExp(warning, "u"));
+  const label = trigger.getByText(warning, { exact: true });
+  await expect(label).toBeInViewport({ ratio: 1 });
+  expect(
+    await label.evaluate((element) => {
+      const button = element.closest("button");
+      if (!button) return false;
+      const labelBounds = element.getBoundingClientRect();
+      const buttonBounds = button.getBoundingClientRect();
+      return (
+        element.scrollWidth <= element.clientWidth &&
+        button.scrollWidth <= button.clientWidth &&
+        labelBounds.right <= buttonBounds.right &&
+        labelBounds.bottom <= buttonBounds.bottom
+      );
+    }),
+  ).toBe(true);
+}
+
+async function requireSaved(page: Page, text = "Saved") {
+  await settingsTrigger(page).click();
+  await expect(settings(page).getByText(text, { exact: true })).toBeVisible();
+  await settings(page).getByRole("button", { name: "Close" }).click();
+}
+
+async function exploreFromHelp(page: Page) {
+  const explore = page.getByRole("button", { name: /Explore Solar Ridge/u });
+  await expect(explore).toHaveCount(0);
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await explore.click();
+  const example = page.getByRole("heading", {
+    name: "Solar Ridge",
+    exact: true,
+  });
+  await expect(example).toBeFocused();
+  await expect(settingsTrigger(page)).toHaveCount(0);
+}
+
+function latch() {
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
+
+test("keeps a dropped save recoverable after closing settings and returns focus", async ({
+  page,
+}, testInfo) => {
+  await signInAtWelcome(page, user(testInfo, "saved"));
+  const name = "A very long ridge name for the narrowest Studio header";
+  await createGame(page, name, "Private");
+  const trigger = settingsTrigger(page);
+  await expect(trigger).toHaveAccessibleName(new RegExp(name, "u"));
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("complementary", { name: "Game saving and sharing" }),
+  ).toHaveCount(0);
+
+  const receiptGate = latch();
+  const sent = latch();
+  const attempts: string[] = [];
+  let acknowledgedRevision: number | undefined;
+  await page.route("**/api/games", async (route) => {
+    if (gameOperation(route.request()) !== "saveDraft") return route.continue();
+    attempts.push(route.request().postData() ?? "");
+    if (attempts.length === 1) {
+      const receipt = await route.fetch();
+      expect(receipt.ok()).toBe(true);
+      const acknowledged = (await receipt.json()) as {
+        contentRevision: number;
+      };
+      const submitted = route.request().postDataJSON() as {
+        operation: { expectedContentRevision: number };
+      };
+      acknowledgedRevision = submitted.operation.expectedContentRevision + 1;
+      expect(acknowledged.contentRevision).toBe(acknowledgedRevision);
+      sent.release();
+      await receiptGate.pending;
+      await route.abort();
+    } else await route.continue();
+  });
+  try {
+    await editSeed(page, "813");
+    await sent.pending;
+    await trigger.click();
+    await expect(settings(page)).toContainText("Saving…");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(settings(page)).toHaveCount(0);
+  } finally {
+    receiptGate.release();
+  }
+
+  await expectWarningInTrigger(page, "Not saved");
+  await trigger.click();
+  await expect(settings(page).getByRole("alert")).toBeFocused();
+  await settings(page).getByRole("button", { name: "Retry save" }).click();
+  await expect(
+    settings(page).getByText("Saved", { exact: true }),
+  ).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toBe(attempts[0]);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  const reopened = page.waitForResponse(
+    (response) => gameOperation(response.request()) === "open",
+  );
+  await page.reload();
+  await expect(seed(page)).toHaveValue("813");
+  expect((await (await reopened).json()) as unknown).toMatchObject({
+    contentRevision: acknowledgedRevision,
+  });
+
+  await trigger.click();
+  const makePublic = settings(page).getByRole("button", {
+    name: "Make public",
+  });
+  await makePublic.click();
+  const confirmation = page.getByRole("dialog", { name: "Make game public?" });
+  await expect(
+    confirmation.getByRole("button", { name: "Cancel" }),
+  ).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(makePublic).toBeFocused();
+  await expect(
+    settings(page).getByText("Private", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("keeps failed draft and audience writes separately recoverable", async ({
+  page,
+}, testInfo) => {
+  await signInAtWelcome(page, user(testInfo, "saved"));
+  await createGame(page, "Two pending saves");
+  const attempts = new Map<string, string[]>();
+  await page.route("**/api/games", async (route) => {
+    const type = gameOperation(route.request());
+    if (type !== "saveDraft" && type !== "setVisibility")
+      return route.continue();
+    const bodies = attempts.get(type) ?? [];
+    bodies.push(route.request().postData() ?? "");
+    attempts.set(type, bodies);
+    if (bodies.length > 1) return route.continue();
+    await route.fulfill({
+      status: 500,
+      json: {
+        error: {
+          code: "internal_error",
+          message:
+            type === "saveDraft"
+              ? "Draft write interrupted."
+              : "Audience receipt unavailable.",
+          path: null,
+        },
+      },
+    });
+  });
+
+  await editSeed(page, "714");
+  await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+  await settingsTrigger(page).click();
+  await settings(page).getByRole("button", { name: "Make private" }).click();
+  await dialog(page).getByRole("button", { name: "Make private" }).click();
+  const alert = settings(page).getByRole("alert");
+  await expect(alert).toContainText("Draft write interrupted.");
+  await expect(alert).toContainText("Audience receipt unavailable.");
+  await expect(
+    settings(page).getByText("Public", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    settings(page).getByText("Change to private unconfirmed", { exact: true }),
+  ).toBeVisible();
+  await settings(page).getByRole("button", { name: "Retry save" }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(
+    settings(page).getByText("Saved", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    settings(page).getByText("Private", { exact: true }),
+  ).toBeVisible();
+  for (const type of ["saveDraft", "setVisibility"]) {
+    const bodies = attempts.get(type);
+    expect(bodies).toHaveLength(2);
+    expect(bodies?.[1]).toBe(bodies?.[0]);
+  }
+  await page.reload();
+  await expect(seed(page)).toHaveValue("714");
+});
+
+test("returns from blocked sign-out on account and example pages to recover changes", async ({
+  page,
+}, testInfo) => {
+  await signInAtWelcome(page, user(testInfo, "saved"));
+  const url = await createGame(page, "Hidden pending work", "Private");
+  let failDraft = true;
+  await page.route("**/api/games", async (route) => {
+    if (!failDraft || gameOperation(route.request()) !== "saveDraft")
+      return route.continue();
+    await route.fulfill({
+      status: 500,
+      json: {
+        error: {
+          code: "internal_error",
+          message: "Draft write interrupted.",
+          path: null,
+        },
+      },
+    });
+  });
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "Couldn’t sign out." });
+  const returnToGame = page.getByRole("button", {
+    name: "Return to game",
+    exact: true,
+  });
+  const account = page.getByRole("heading", {
+    name: "Your account",
+    exact: true,
+  });
+  const example = page.getByRole("heading", {
+    name: "Solar Ridge",
+    exact: true,
+  });
+
+  for (const [surface, value] of [
+    ["account", "432"],
+    ["example", "433"],
+    ["account above example", "434"],
+  ] as const) {
+    failDraft = true;
+    await editSeed(page, value);
+    await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+    if (surface !== "account") await exploreFromHelp(page);
+    if (surface !== "example") {
+      await page
+        .getByRole("button", { name: "Your account", exact: true })
+        .click();
+      await expect(account).toBeVisible();
+    }
+    await expect(settingsTrigger(page)).toHaveCount(0);
+    await expect(alert).toHaveCount(0);
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(alert).toBeFocused();
+    await expect(settingsTrigger(page)).toHaveCount(0);
+    if (surface === "account above example") {
+      await expect(account).toBeVisible();
+      await page
+        .getByRole("button", { name: "Return to example", exact: true })
+        .click();
+      await expect(example).toBeVisible();
+      await expect(alert).toBeVisible();
+    }
+    await returnToGame.click();
+    await expect(alert).toHaveCount(0);
+    await expect(page).toHaveURL(url);
+    await expect(seed(page)).toHaveValue(value);
+    await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+    failDraft = false;
+    await settingsTrigger(page).click();
+    await settings(page).getByRole("button", { name: "Retry save" }).click();
+    await expect(
+      settings(page).getByText("Saved", { exact: true }),
+    ).toBeVisible();
+    await settings(page).getByRole("button", { name: "Close" }).click();
+  }
+  await page.reload();
+  await expect(seed(page)).toHaveValue("434");
+});
+
 test("restores a private draft through Open game and a second sign-in", async ({
   page,
   browser,
@@ -91,7 +370,7 @@ test("restores a private draft through Open game and a second sign-in", async ({
   await signInAtWelcome(page, owner);
   const gameUrl = await createGame(page, "Draft-only ridge", "Private");
   await editSeed(page, "19317");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   await page.reload();
   await expect(seed(page)).toHaveValue("19317");
 
@@ -135,7 +414,7 @@ test("restores a private draft through Open game and a second sign-in", async ({
   });
   await budget.fill("");
   await budget.blur();
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   await page.reload();
   await expect(budget).toHaveValue("");
   await expect(
@@ -145,7 +424,7 @@ test("restores a private draft through Open game and a second sign-in", async ({
     .getByRole("button", { name: "Discard changes", exact: true })
     .click();
   await editSeed(page, "19317");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
   await expectNoRecentGames(page);
@@ -200,12 +479,12 @@ test("restores run order, selection and swaps while exposing only completed publ
   }
   await page.getByRole("button", { name: "Swap seeds", exact: true }).click();
   await expect(runPicker(page).getByRole("option")).toContainText("Edited");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   await page.getByRole("button", { name: "Edit targets", exact: true }).click();
   await editSeed(page, "48296");
   const secondId = await generate(page, 2);
   await runPicker(page).selectOption(firstId);
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   const requested: string[] = [];
   const record = (request: Request) => {
@@ -239,7 +518,7 @@ test("restores run order, selection and swaps while exposing only completed publ
   page.off("request", record);
   await page.getByRole("button", { name: "Edit targets", exact: true }).click();
   await editSeed(page, "887766");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   const visitor = await browser.newContext({
     baseURL: new URL(page.url()).origin,
@@ -270,6 +549,26 @@ test("restores run order, selection and swaps while exposing only completed publ
     await expect(reader).toHaveURL(gameUrl);
     await expect(reader.getByText(/View only/u)).toBeVisible();
     await expect(runPicker(reader)).toHaveValue(secondId);
+    await expect(settingsTrigger(reader)).toHaveCount(0);
+    const sampleWrites: string[] = [];
+    reader.on("request", (request) => {
+      const operation = gameOperation(request);
+      if (
+        operation &&
+        !["detail", "run", "runs", "position"].includes(operation)
+      ) {
+        sampleWrites.push(operation);
+      }
+    });
+    await exploreFromHelp(reader);
+    await expect(reader).toHaveURL(gameUrl);
+    await editSeed(reader, "913");
+    await reader
+      .getByRole("button", { name: "Return to game", exact: true })
+      .click();
+    await expect(reader).toHaveURL(gameUrl);
+    await expect(runPicker(reader)).toHaveValue(secondId);
+    expect(sampleWrites).toEqual([]);
     await expect(
       reader.getByRole("button", {
         name: /Edit targets|Make private|Start experiment/iu,
@@ -332,21 +631,30 @@ test("restores run order, selection and swaps while exposing only completed publ
         },
       });
     });
+    await settingsTrigger(page).click();
     await page
       .getByRole("button", { name: "Make private", exact: true })
       .click();
     await dialog(page)
       .getByRole("button", { name: "Make private", exact: true })
       .click();
-    await expect(page.getByRole("alert")).toHaveText(
+    await expect(page.getByRole("alert")).toContainText(
       "Visibility temporarily unavailable.",
     );
     await expect(
-      page.getByRole("status").filter({ hasText: /^Public$/u }),
+      settings(page).getByText("Change to private unconfirmed", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await settings(page).getByRole("button", { name: "Close" }).click();
+    await expectWarningInTrigger(page, "Check sharing");
+    await settingsTrigger(page).click();
+    await expect(
+      settings(page).getByText("Public", { exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Retry save", exact: true }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: /^Private$/u }),
+      settings(page).getByText("Private", { exact: true }),
     ).toBeVisible();
     await reader.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(reader.getByRole("alert")).toContainText(
@@ -387,7 +695,7 @@ test("finds the oldest duplicate name in My games without a recent-games section
   await signInAtWelcome(page, user(testInfo, "saved"));
   const first = await createGame(page, "Duplicate Meadows", "Private");
   await editSeed(page, "17003");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   for (const title of ["East Meadows", "West Meadows", "Duplicate Meadows"]) {
     await createGame(page, title, "Private");
   }
@@ -430,7 +738,7 @@ test("restores a variant with its saved source as the comparison default", async
   await expect(
     runPicker(page).getByRole("option", { name: /Run 2 ·/u }),
   ).toBeAttached();
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   const variant = await runPicker(page).inputValue();
   expect(variant).not.toBe(original);
   await page.reload();
@@ -468,11 +776,13 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
     else await route.continue();
   });
   await editSeed(page, "109");
-  await expect(
-    page.getByRole("status").filter({ hasText: /^Not saved$/u }),
-  ).toBeVisible();
+  await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+  await settingsTrigger(page).click();
   await page.getByRole("button", { name: "Retry save", exact: true }).click();
-  await expect(saved(page)).toBeVisible();
+  await expect(
+    settings(page).getByText("Saved", { exact: true }),
+  ).toBeVisible();
+  await settings(page).getByRole("button", { name: "Close" }).click();
   expect(attempted).toHaveLength(2);
   expect(attempted[0]).toBe(attempted[1]);
   await page.unroute("**/api/games");
@@ -499,8 +809,22 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
     await newest.goto(original);
     await expect(seed(newest)).toHaveValue("109");
     await editSeed(newest, "211");
-    await expect(saved(newest)).toBeVisible();
+    await requireSaved(newest);
+    const sharingWrites: string[] = [];
+    newest.on("request", (request) => {
+      if (gameOperation(request) === "setVisibility")
+        sharingWrites.push(request.postData() ?? "");
+    });
+    await settingsTrigger(newest).click();
+    await settings(newest)
+      .getByRole("button", { name: "Make private", exact: true })
+      .click();
+    await expect(
+      dialog(newest).getByRole("button", { name: "Cancel", exact: true }),
+    ).toBeFocused();
     await editSeed(page, "212");
+    await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+    await settingsTrigger(page).click();
     await expect(
       page.getByRole("button", { name: "Save as private copy" }),
     ).toBeVisible();
@@ -511,11 +835,8 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
       .getByRole("button", { name: "Make private", exact: true })
       .click();
     await expect(
-      page.getByRole("status").filter({ hasText: /^Private$/u }),
+      settings(page).getByText("Private", { exact: true }),
     ).toBeVisible();
-    await newest
-      .getByRole("button", { name: "Make private", exact: true })
-      .click();
     await dialog(newest)
       .getByRole("button", { name: "Make private", exact: true })
       .click();
@@ -523,8 +844,13 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
       /visibility changed/iu,
     );
     await expect(
-      newest.getByRole("status").filter({ hasText: /^Private$/u }),
+      settings(newest).getByText("Private", { exact: true }),
     ).toBeVisible();
+    await settings(newest)
+      .getByRole("button", { name: "Keep private" })
+      .click();
+    await expect(settings(newest).getByRole("alert")).toHaveCount(0);
+    expect(sharingWrites).toHaveLength(1);
     await newest
       .getByRole("button", { name: "Make public", exact: true })
       .click();
@@ -535,28 +861,32 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
       .getByRole("button", { name: "Make public", exact: true })
       .click();
     await expect(
-      newest.getByRole("status").filter({ hasText: /^Public$/u }),
+      settings(newest).getByText("Public", { exact: true }),
     ).toBeVisible();
+    await settings(newest).getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Save as private copy" }).click();
     await expect(page).not.toHaveURL(original);
     await expect(page).toHaveURL(gamePath);
     await expect(seed(page)).toHaveValue("212");
+    await settingsTrigger(page).click();
     await expect(
-      page.getByRole("status").filter({ hasText: /^Private$/u }),
+      settings(page).getByText("Private", { exact: true }),
     ).toBeVisible();
 
     await page.goto(original);
     await expect(seed(page)).toHaveValue("211");
     await editSeed(newest, "313");
-    await expect(saved(newest)).toBeVisible();
+    await requireSaved(newest);
     await editSeed(page, "314");
+    await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+    await settingsTrigger(page).click();
     await page
       .getByRole("button", { name: "Reload latest", exact: true })
       .click();
     await dialog(page)
       .getByRole("button", { name: "Cancel", exact: true })
       .click();
-    await expect(seed(page)).toHaveValue("314");
+    await expect(settings(page)).toBeVisible();
     await page
       .getByRole("button", { name: "Reload latest", exact: true })
       .click();
@@ -600,7 +930,7 @@ test("locks expired edits and clears them after signing in to another account", 
   await expire("522");
   await signIn(page, user(testInfo, "saved"));
   await expect(seed(page)).toHaveValue("522");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   await expire("523");
   await signIn(page, user(testInfo, "reader"));
@@ -657,7 +987,7 @@ test("keeps samples and tours temporary across return and reload without game wr
 
   const gameUrl = await createGame(page, "Temporary context host", "Private");
   await editSeed(page, "21522");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   writes.length = 0;
 
   const workspaceTour = page.getByRole("button", {
@@ -666,6 +996,7 @@ test("keeps samples and tours temporary across return and reload without game wr
   });
   await workspaceTour.click();
   await expect(tour).toBeVisible();
+  await expect(settingsTrigger(page)).toHaveCount(0);
   await expect(page).toHaveURL(gameUrl);
   await page.keyboard.press("Escape");
   await expect(workspaceTour).toBeFocused();
@@ -675,25 +1006,32 @@ test("keeps samples and tours temporary across return and reload without game wr
   await page.reload();
   await expect(seed(page)).toHaveValue("21522");
 
-  const openSample = page.getByRole("button", {
-    name: /Explore Solar Ridge/iu,
-  });
-  await openSample.click();
+  await exploreFromHelp(page);
   await expect(sample).toBeVisible();
   await editSeed(page, "675");
   await page
     .getByRole("button", { name: "Return to game", exact: true })
     .click();
   await expect(seed(page)).toHaveValue("21522");
-  await openSample.click();
+  await exploreFromHelp(page);
   await expect(sample).toBeVisible();
   await page.reload();
   await expect(seed(page)).toHaveValue("21522");
   await expect(page).toHaveURL(gameUrl);
   expect(writes).toEqual([]);
 
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Emotiona Studio home", exact: true })
+    .click();
   await expect(welcome(page)).toBeVisible();
+  await page.getByRole("button", { name: /Explore Solar Ridge/u }).click();
+  await expect(sample).toBeVisible();
+  await expect(settingsTrigger(page)).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Emotiona Studio home", exact: true })
+    .click();
+  await expect(welcome(page)).toBeVisible();
+  await expectNoRecentGames(page);
   await takeTour.click();
   await expect(tour).toBeVisible();
   await page.keyboard.press("Escape");
@@ -716,7 +1054,7 @@ test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
   await signInAtWelcome(page, user(testInfo, "saved"));
   const url = await createGame(page, "Fixed and Symbol drafts", "Private");
   await editSeed(page, "22941");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -740,13 +1078,9 @@ test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
     runPicker(page).getByRole("option", { name: "Run 1 · Symbols · 12 draws" }),
   ).toBeAttached();
   const symbolRun = await runPicker(page).inputValue();
-  await expect(
-    page.getByRole("status").filter({ hasText: /^Fixed-payout game saved$/iu }),
-  ).toBeVisible();
+  await requireSaved(page, "Fixed-payout game saved");
 
-  await page
-    .getByRole("button", { name: "Explore Solar Ridge", exact: false })
-    .click();
+  await exploreFromHelp(page);
   await expect(
     page.getByRole("heading", { name: "Solar Ridge", exact: true }),
   ).toBeVisible();
@@ -794,7 +1128,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   const originalId = await generate(page, 1);
   await page.getByRole("button", { name: "Edit targets", exact: true }).click();
   await editSeed(page, "2341");
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   let catalogAvailable = false;
   await page.route("**/api/games", async (route) => {
@@ -835,7 +1169,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await expect(
     runPicker(page).getByRole("option", { name: /19 draws/iu }),
   ).toBeAttached();
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
 
   catalogAvailable = true;
   await page
@@ -904,7 +1238,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   ).toBeVisible();
 
   await compare.click();
-  await expect(saved(page)).toBeVisible();
+  await requireSaved(page);
   await expect(baseline).toHaveValue("");
   await expect(baseline.getByRole("option")).toHaveText([
     "Choose a baseline",
