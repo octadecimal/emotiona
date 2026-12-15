@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,11 +15,11 @@ const accounts = [
   ["create-member", "studio-guest"],
 ] as const;
 
-function run(command: string, args: string[], cwd: string) {
+function run(command: string, args: string[], cwd: string, shell = false) {
   const result = spawnSync(command, args, {
     cwd,
     stdio: "inherit",
-    shell: process.platform === "win32",
+    shell: shell && process.platform === "win32",
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
@@ -71,19 +72,21 @@ const binary = join(
 );
 
 try {
+  // Run Vite's own entry with this Node, so the path needs no shell quoting.
   run(
-    "corepack",
+    process.execPath,
     [
-      "pnpm",
-      "exec",
-      "vite",
+      join(studioRoot, "node_modules", "vite", "bin", "vite.js"),
       "build",
       "--outDir",
-      JSON.stringify(staticDir),
+      staticDir,
       "--emptyOutDir",
     ],
     studioRoot,
   );
+  if (!existsSync(join(staticDir, "index.html"))) {
+    throw new Error(`The Studio build did not write ${staticDir}/index.html`);
+  }
   await mkdir(dataDir);
   for (const [command, name] of accounts) {
     const result = spawnSync(binary, [command, name], {
