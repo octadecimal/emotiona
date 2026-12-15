@@ -129,3 +129,27 @@ test("root disables a member, who is signed out on the next request", async ({
     await memberContext.close();
   }
 });
+
+test("generated runs survive a visit to Accounts", async ({ page }) => {
+  await signInAtRoot(page, "studio-root", "test");
+  await page.getByRole("button", { name: /Explore Solar Ridge/ }).click();
+  await page.getByRole("spinbutton", { name: "Candidate budget" }).fill("2000");
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  const picker = page.getByRole("combobox", { name: "Run", exact: true });
+  await expect(picker).toBeVisible({ timeout: 30_000 });
+  const run = await picker.inputValue();
+  expect(run).not.toBe("");
+
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Accounts", exact: true }),
+  ).toBeVisible();
+  await expect(picker).toBeHidden();
+  await expectNoOverflow(page);
+  await page.getByRole("button", { name: "Back to Studio" }).click();
+
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveValue(run);
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  await expectNoOverflow(page);
+});
