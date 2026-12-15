@@ -213,10 +213,12 @@ export function Welcome({
   onCreate,
   onExplore,
   onTour,
+  onReplayOpenChange,
 }: {
   onCreate: ButtonHandler;
   onExplore: () => void;
   onTour: ButtonHandler;
+  onReplayOpenChange: (open: boolean) => void;
 }) {
   return (
     <main className="studio-container">
@@ -256,7 +258,7 @@ export function Welcome({
             >
               <SunIcon /> Explore Solar Ridge <ExampleBadge />
             </button>
-            <ReplayLauncher />
+            <ReplayLauncher onOpenChange={onReplayOpenChange} />
           </div>
           <SessionNote />
         </div>

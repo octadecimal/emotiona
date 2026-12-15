@@ -86,24 +86,18 @@ Rules:
 
 ### Slice 5: Require refresh when work is safe
 
-- **Status:** in progress
+- **Status:** merged in #77
 - **Depends on:** Slice 2, Slice 3, Slice 4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Studio checks for activated releases while members work. A changed runtime shows a notice during play and a required update on an idle Welcome screen. Members can review every intervening version before refreshing.
 
-**Outcome** Integrate the stamped build, activated feed and compact list into a single update flow (decisions 2 and 3).
+Rules:
 
-**Changes for members** A newer release with the same runtime stays silent. A changed runtime shows every new version since the loaded build, newest first, in one update. A game that could be lost gets a notice until it is safe to refresh. The required dialog has one persistent **Refresh Emotiona** button.
-
-- Check on signed-in startup, focus, visibility return, page restoration, reconnect and every three visible minutes. Deduplicate, time out and cancel stale requests. Validate JSON, unique entries, numeric version order and the loaded SHA/version anchor. Ignore invalid or unrelated histories. Retry outages without losing work. Respect session expiry without triggering an automatic page reload from a background poll.
-- Require both a newer activated version and a different valid runtime digest (decision 4). Compare directly to the running tab, even if several deployments were skipped. For equal digests, suppress both the notice and dialog. Keep the running label and history accurate until natural navigation loads the newer build.
-- Show only the prefix newer than the loaded entry, including PRs never deployed separately. Update the open list if a newer release arrives. Withdraw obsolete offers on confirmed rollback or a return to the loaded runtime. Never prompt a downgrade.
-- Defer across active games, unsaved forms, conflicting or failed saves, pending work and other dialogs. Follow existing safe-exit and export flows. Until the saved-games work proposed in #54 can confirm restoration of the exact current revision, drafts, runs and selection, wait for safe exit. A replay export alone cannot establish full recovery. Recheck safety before navigation.
-- Use a named Radix alert dialog with trapped focus, an announced update, accessible disclosures and a scrollable list above the fixed action. Prevent Escape and backdrop dismissal. No close affordance or automatic reload.
-- On click recheck the activated target. If it changes, update the list before another confirmation. Request fresh HTML for the current URL with a one-time cache-busting parameter, preserving existing query, fragment and saved-game recovery information. Remove the temporary parameter on startup. Verify the loaded stamp meets the target. On stale HTML or an interrupted check show a clear retry state, never a reload loop.
-
-**Verify** Run packaged builds against isolated data. From 0.17.0 to 0.18.1 show exactly 0.18.1, 0.18.0 and 0.17.1 because #46 changed Studio, even though #49 only added a benchmark under docs. From 0.18.0 to 0.18.1 alone show nothing. Also test multiple metadata-only deploys, a skipped runtime deploy followed by docs, a runtime revert and server-only changes. Cover 0.9 versus 0.10, an update during play, safe exit, confirmed recovery, another deployment while open, expiry, offline recovery, stale HTML, rollback and successful one-click refresh. Exercise keyboard and phone flows, including disclosure without dismissal.
+- Only signed-in release builds check `/api/changelog`. Check at startup, on focus, visibility return, page restoration and reconnect, and every three visible minutes. Stop on session expiry without redirecting the tab or extending the session.
+- Compare the activated version and runtime digest with the loaded document. Require strictly ordered, unique entries and the loaded SHA and version. Show only the newer entries. Withdraw the offer on a confirmed rollback or return to the loaded runtime.
+- Keep active and hidden work protected until safe exit or confirmed restoration of the exact revision, drafts, runs and selection. A replay export alone cannot establish recovery. Wait for the entire guided sample, pending work and other dialogs to close.
+- Keep **Refresh Emotiona** available below the shared list. Recheck safety and activation on click. Ask again if the target changed. Preserve the current URL and recovery data, remove the one-time marker on startup and verify the loaded stamp. Offer a retry on failure without reloading automatically.
 
 ## Delivery checks
 

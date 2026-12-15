@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Studio } from "../studio";
 import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
@@ -23,6 +23,8 @@ function leaveForSignIn(expired: boolean) {
 export function AuthGate() {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutPending = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,10 +51,17 @@ export function AuthGate() {
   );
 
   const handleSignOut = useCallback(() => {
+    if (signOutPending.current) return;
+    signOutPending.current = true;
     setSignOutFailed(false);
+    setSigningOut(true);
     signOut().then(
       () => window.location.assign("/sign-in?signed-out=1"),
-      () => setSignOutFailed(true),
+      () => {
+        signOutPending.current = false;
+        setSigningOut(false);
+        setSignOutFailed(true);
+      },
     );
   }, []);
 
@@ -75,7 +84,11 @@ export function AuthGate() {
           Sign-out failed. Check the connection and try again.
         </p>
       )}
-      <Studio account={state.account} onSignOut={handleSignOut} />
+      <Studio
+        account={state.account}
+        onSignOut={handleSignOut}
+        signingOut={signingOut}
+      />
     </>
   );
 }

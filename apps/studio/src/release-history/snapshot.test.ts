@@ -80,6 +80,12 @@ describe("the running build stamp", () => {
     ["empty history", { ...snapshot, entries: [] }],
     ["invalid runtime digest", { ...snapshot, runtimeDigest: "G".repeat(64) }],
     ["duplicate releases", { ...snapshot, entries: [latest, latest] }],
+    ["duplicate PRs", { ...snapshot, entries: [latest, { ...root, pr: 46 }] }],
+    ["oldest-first entries", { ...snapshot, entries: [root, latest] }],
+    [
+      "duplicate versions",
+      { ...snapshot, entries: [latest, { ...root, version: latest.version }] },
+    ],
   ])("rejects %s", (_name, value) => {
     expect(
       readReleaseSnapshot(stampedDocument(JSON.stringify(value))),
