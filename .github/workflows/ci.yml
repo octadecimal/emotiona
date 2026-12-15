@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -57,6 +58,34 @@ jobs:
           fi
 
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+      - name: Check Conventional Commit title and subjects
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^[:space:]()]+\))?!?: [^[:space:]].*$'
+          status=0
+          check() {
+            if [[ ! "$2" =~ $pattern ]]; then
+              printf '%s "%s" must use type(scope)!: description (scope and ! are optional).\n' "$1" "$2" >&2
+              status=1
+            fi
+          }
+
+          check "Pull request title" "$PR_TITLE"
+          if ! commits=$(git log --no-merges --format='%H %s' "$PR_BASE_SHA..$PR_HEAD_SHA"); then
+            echo "Unable to read pull request commit subjects from Git history." >&2
+            exit 1
+          fi
+          while IFS=' ' read -r sha subject; do
+            [[ -n "$sha" ]] || continue
+            check "Commit $sha" "$subject"
+          done <<< "$commits"
+          exit "$status"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
