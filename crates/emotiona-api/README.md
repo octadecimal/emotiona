@@ -43,7 +43,7 @@ Do not put a password on the command line. Pipe it, so it stays out of shell his
 
 ## Sign-in
 
-Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a signed-in session. This includes `/api/v1/*`, `/api/auth/me`, `/api/auth/logout` and unknown `/api` paths, however they are spelled (`/%61pi`, `//api`, `/./api`). A request without a valid session gets 401 `unauthenticated`. Studio's own pages and code need a session too; see [Static files](#static-files). Only the sign-in page and its files are public.
+Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a signed-in session. This includes `/api/v1/*`, `/api/auth/me`, `/api/auth/logout` and unknown `/api` paths, however they are spelled (`/%61pi`, `//api`, `/./api`). A request without a valid session gets 401 `unauthenticated`. Studio's own pages and code need a session too. The sign-in page, its dependencies, and the install resources are public. See [Static files](#static-files).
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -243,11 +243,11 @@ These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
 **Start.** The service reads `.vite/manifest.json` and `sign-in.html` once. It refuses to start with `invalid EMOTIONA_STATIC_DIR: ...` when the manifest is missing or unreadable, has no `sign-in.html` entry with `isEntry`, imports a chunk it does not define, or the page is missing. It also refuses to start with `invalid EMOTIONA_DATA_DIR: overlaps EMOTIONA_STATIC_DIR` when the two directories are the same or one is inside the other, after resolving symbolic links and `..`, so the account database can never be served as a file.
 
-**The public set.** It holds the `sign-in.html` entry's `file`, `css` and `assets`, plus the same fields of every chunk in its `imports`, followed transitively. That covers the sign-in script, the shared chunk it imports, their CSS, fonts and the logo. `dynamicImports` are left out: a chunk loaded only on demand is not needed to show the sign-in page, and listing it could expose code the sign-in page never runs. A build whose sign-in page needs a dynamic chunk fails in the browser journeys, not silently in production. A path is public only when its decoded, normalized form (`/%61ssets`, `//assets` and `/./assets` all mean `/assets`) equals a path in the set exactly.
+**The public set.** It holds the `sign-in.html` entry's `file`, `css` and `assets`, plus the same fields of every chunk in its `imports`, followed transitively. That covers the sign-in script, the shared chunk it imports, their CSS, fonts and the logo. The install resources `/manifest.webmanifest`, `/emotiona-192.png` and `/emotiona-512.png` are also public. `dynamicImports` are left out: a chunk loaded only on demand is not needed to show the sign-in page, and listing it could expose code the sign-in page never runs. A build whose sign-in page needs a dynamic chunk fails in the browser journeys, not silently in production. A path is public only when its decoded, normalized form (`/%61ssets`, `//assets` and `/./assets` all mean `/assets`) equals a path in the set exactly.
 
 **Without a session** (no cookie, or one that is invalid, expired or disabled), for GET and HEAD:
 
-- A public file is served as below, with the same immutable caching for everyone.
+- A public file is served as below, with the same caching for everyone.
 - Any other path under `/assets/` is a 404 with `Cache-Control: no-store`. Studio's script and CSS are never sent.
 - Any other path, including `/`, `/workspace`, `/sign-in`, `/index.html`, `/overview.html` and `/targets.html`, is a 200 with the bytes of `sign-in.html`, `Cache-Control: no-store` and `Vary: Cookie`. The page's script then asks `GET /api/auth/me` and sends a signed-in visitor on to the page they asked for.
 
@@ -258,6 +258,7 @@ These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 - Every `/api` path stays with the API. Unknown API paths still return the JSON 404 error, or 401 without a session. This holds for `/%61pi`, `//api` and `/./api`, which mean the same path. A path such as `/apiary` is a client route.
 - `/.vite/*`, including the build manifest and private release history, is a 404 for everyone.
 - A file under `/assets/` is served with `Cache-Control: public, max-age=31536000, immutable`. A missing asset is a 404 with `no-store` and never falls back to the index page.
+- The unversioned install resources use `Cache-Control: no-cache`; if missing they return 404 rather than the index page.
 - Any other file is served with `Cache-Control: no-cache`.
 - Any other path with GET or HEAD gets `index.html` with status 200, so deep links to client routes work.
 - Other methods on these paths get a 405.

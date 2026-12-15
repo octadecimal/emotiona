@@ -402,6 +402,14 @@ fn plain_not_found() -> Response {
     response
 }
 
+/// Unversioned install resources needed before the visitor signs in.
+fn is_install_file(path: &str) -> bool {
+    matches!(
+        path,
+        "/manifest.webmanifest" | "/emotiona-192.png" | "/emotiona-512.png"
+    )
+}
+
 impl StaticFiles {
     fn new(dir: &Path, site: Arc<Site>) -> Self {
         Self {
@@ -436,15 +444,16 @@ impl StaticFiles {
         }
         let segments = path_segments(request.uri().path());
         let first = segments.first().map(String::as_str);
+        let normalized = format!("/{}", segments.join("/"));
+        let install_file = is_install_file(&normalized);
         // The build's own bookkeeping is for nobody.
         if first == Some(".vite") {
             return plain_not_found();
         }
         let reads = matches!(*request.method(), Method::GET | Method::HEAD);
         if reads {
-            let normalized = format!("/{}", segments.join("/"));
             let signed_in = auth::http::has_session(&request);
-            if !signed_in && !self.site.is_public(&normalized) {
+            if !signed_in && !install_file && !self.site.is_public(&normalized) {
                 return if first == Some("assets") {
                     plain_not_found()
                 } else {
@@ -456,7 +465,7 @@ impl StaticFiles {
             }
         }
         let is_asset = request.uri().path().starts_with("/assets/");
-        let served = if is_asset {
+        let served = if is_asset || install_file {
             self.assets
                 .clone()
                 .oneshot(request)
@@ -471,6 +480,12 @@ impl StaticFiles {
         };
         let Ok(mut response) = served; // `ServeDir` never fails.
         let found = response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+        if found && normalized == "/manifest.webmanifest" {
+            response.headers_mut().insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static("application/manifest+json"),
+            );
+        }
         let cache_control = match (found, is_asset) {
             (true, true) => Some("public, max-age=31536000, immutable"),
             (true, false) => Some("no-cache"),
