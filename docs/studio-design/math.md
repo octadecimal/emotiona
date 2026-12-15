@@ -65,3 +65,19 @@ Use the grouped Analyze navigation (study B). Results contains Overview, Distrib
 - Personal reusable games and components include symbols, line sets, strips, tables, behaviors, mixes, constraints and distributions. Map dependencies and validate imports from sheets, CSV or definitions. Independent copies with origin metadata are the proposed default.
 - Verify required math, replay, reachability, probability mass and mandatory quotas separately from preferences. Classify verified, verified with deviations, incomplete and invalid. Seven seeds can carry the intended probability for ten but cannot satisfy a mandatory count of ten. Verified exports require all mandatory checks. Clearly marked development exports may contain incomplete valid data with disclosed gaps. Exclude invalid outcomes and never present incomplete math as verified.
 - Export a versioned game definition, seeds, exact effective odds, complete event sequences, math summary and verification manifest. Each outcome supplies every grid, winning position, transformation, transition, counter, multiplier, intermediate award and final return needed for presentation without executing the math. Include revision, engine settings, integrity evidence and unresolved requirements. Studio's generic player should consume the same events in natural, pool, selected, scenario and automated playback modes.
+
+## Export review
+
+Always enter Export on **Readiness**, including for a completed run. Keep the selected revision and run visible across Readiness, Package and Round replay. Changing runs refreshes eligibility and evidence. Expand each check to see the measured result, requirement and any gap. Never let a previous selection bypass a failed check.
+
+| Run in the [Export study](mockups/export.html) | Verified | Development |
+| --- | --- | --- |
+| 08 · Mandatory checks pass | Available | Available |
+| 09 · 197 of 200 required 900× seeds, full 0.01% probability represented | Blocked | Available with the missing count disclosed |
+| 10 · Deterministic replay mismatch | Blocked | Blocked for this run |
+
+Package previews the manifest, resolved definition, weighted pool and complete rounds. Keep identity, verification status, gaps, exact odds and essential math in the core package. Allow omitting the detailed math report and supporting replay evidence. The study's JSON download contains illustrative excerpts. File names and encoding remain design examples.
+
+Round replay pairs the grid and running total with the ordered events and selected event payload. In the sample, the paid spin awards 2× and two free spins add 1× and 2×. A consumer should reconstruct the 5× result using the delivered events alone. Keep these events even when the optional replay evidence is omitted.
+
+A missing seed count and missing probability coverage require separate checks. Run 09 demonstrates only the former. Never silently redistribute unrepresented probability or claim the incomplete pool delivers the target RTP.

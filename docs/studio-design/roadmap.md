@@ -40,14 +40,15 @@ These are ownership suggestions for later design, not a build schedule. Separate
 
 Build around useful vertical slices when planning. For example, one tiny deterministic game through targeting and export can expose contract errors early. Do not require all ten areas to finish before any end-to-end verification. Keep demo previews, anonymized fixtures and nonproduction data separate from saved games.
 
-## Remaining reviews
+## Remaining decisions
 
-1. **Targets** — Reviewed. Apply valid changes immediately with grouped undo. Carry exact locks, unallocated mass and overlapping requirements into feasibility design.
-2. **Optimize** — Reviewed. Preserve Basic presets, Advanced weights, live comparison and explicit acceptance. Define score normalization, solver budgets and automatic tuning boundaries in planning.
-3. **Generate** — Retain approved animation. Explore budget exhaustion, control versus playback, exact bucket drill-down, discovery reuse and pool refinement.
-4. **Analyze** — Reviewed. Keep the summary concise and all nine views accessible via one grouped navigation component.
-5. **Export** — Inspect a consumer-ready round, manifest and eligibility checks. Confirm development package semantics for missing probability mass.
-6. **Finalize** — Reconcile units, tie breaking, recursion and execution limits, feature catalog, engine limits, retention, compatibility, release criteria, saved-game security and cross-plan dependencies. Agree the actual scopes before picking work.
+All six workflow stages have been reviewed. Use the [study index](README.md#evidence-and-review-sequence) for approved interactions and the domain notes for the underlying rules.
+
+- **Development export** — Decide what a consumer may do when a positive-probability payout has no retained outcome. The approved shortfall example has complete probability coverage.
+- **Release** — Confirm which iteration receives 1.0.0 after the tour prerequisite and which milestones belong to the redesign.
+- **Scope** — Agree the first end-to-end milestone and record dependencies between the ten areas. Keep implementation choices in their owning plans.
+
+Carry the agreed 1× total wager, exact probabilities, replay identity and preservation of original saves into Foundation. Specify tie breaking, recursion, execution limits and the initial feature catalog with Game configuration and Features. Targets and Optimization own infeasibility diagnostics, scoring and budgets. Generation and Experimentation must settle retention and reuse against saved-game access rules. Export and Foundation should share a consumer fixture from the outset.
 
 ## Deferred deliberately
 
