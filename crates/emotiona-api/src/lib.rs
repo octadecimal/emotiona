@@ -11,9 +11,11 @@ use axum::{
     routing::{any, get, post},
 };
 use emotiona_core::{
-    RunError, evaluate_with_trace, plan,
+    RunError,
+    comparison::compare,
+    evaluate_with_trace, plan,
     search::{SearchError, search},
-    swaps::{SwapError, apply_swaps},
+    swaps::{SwapError, apply_swaps, evaluate_edited},
 };
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -191,6 +193,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
         .route("/api/v1/swaps", post(swap_request))
+        .route("/api/v1/compare", post(compare_request))
         .route("/api/v1/export", post(export_request))
         .route("/api/v1/replay", post(replay_request))
         .route("/api", any(unknown_api_route))
@@ -467,6 +470,25 @@ async fn swap_request(
     .await
 }
 
+async fn compare_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(request, Some(state.run_limit), state.run_gate, |body| {
+        let (active, baseline) = request::decode_compare(body)?;
+        let active = evaluate_edited(&active.spec, &active.swaps)
+            .map_err(|error| swap_error(error).under("/active"))?;
+        let baseline = evaluate_edited(&baseline.spec, &baseline.swaps)
+            .map_err(|error| swap_error(error).under("/baseline"))?;
+        encode(&response::Comparison::new(
+            compare(&active, &baseline),
+            &active,
+            &baseline,
+        ))
+    })
+    .await
+}
+
 fn swap_error(error: SwapError) -> ApiError {
     match error {
         SwapError::Run(error) => ApiError::from(error).under_spec(),
@@ -580,8 +602,11 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (Some(version), Some("plan" | "runs" | "search" | "swaps" | "export" | "replay"), None) =
-        (segments.next(), segments.next(), segments.next())
+    if let (
+        Some(version),
+        Some("plan" | "runs" | "search" | "swaps" | "compare" | "export" | "replay"),
+        None,
+    ) = (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && version != "v1"
     {
@@ -595,7 +620,7 @@ fn unknown_api(path: &str) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps, /api/v1/export or /api/v1/replay.",
+        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps, /api/v1/compare, /api/v1/export or /api/v1/replay.",
         None,
     )
 }
@@ -653,9 +678,22 @@ impl ApiError {
         )
     }
 
-    fn under_spec(mut self) -> Self {
-        self.body.path = self.body.path.map(|path| format!("/spec{path}"));
+    fn under(mut self, prefix: &str) -> Self {
+        self.body.path = self.body.path.map(|path| format!("{prefix}{path}"));
         self
+    }
+
+    fn under_spec(self) -> Self {
+        self.under("/spec")
+    }
+
+    fn mismatched_game_ids() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "mismatched_game_ids",
+            "Choose a baseline run from the same game as the active run.",
+            Some("/baseline/gameId"),
+        )
     }
 
     fn busy() -> Self {

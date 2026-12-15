@@ -1,6 +1,6 @@
 //! Validate manual edits against a generated pool in sampling order.
 
-use crate::{Quotas, RunError, RunSpec, Volatility, bucket_for_seed, evaluate};
+use crate::{Quotas, RunError, RunResult, RunSpec, Volatility, bucket_for_seed, evaluate};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -35,6 +35,13 @@ pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapErr
         shuffled_seeds,
         fingerprint: fingerprint(spec, swaps),
     })
+}
+
+/// Evaluate the run and apply its ordered edits, preserving pre-edit draw statistics.
+pub fn evaluate_edited(spec: &RunSpec, swaps: &[Swap]) -> Result<RunResult, SwapError> {
+    let mut run = evaluate(spec).map_err(SwapError::Run)?;
+    run.shuffled_seeds = edited_order(spec, run.shuffled_seeds, swaps)?;
+    Ok(run)
 }
 
 /// Apply the same ordered validation to the sampling order of an already

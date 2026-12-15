@@ -147,6 +147,7 @@ async fn v1_routes_me_logout_and_unknown_api_paths_need_a_session() {
             "/api/v1/plan",
             "/api/v1/runs",
             "/api/v1/swaps",
+            "/api/v1/compare",
             "/api/auth/logout",
             "/api/nope",
             "/api/v2/runs",

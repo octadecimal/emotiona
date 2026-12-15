@@ -251,6 +251,25 @@ try {
   assert.equal(validateRun({ ...complete, drawBuckets: [9] }), false);
   assert.equal(validateRun({ ...complete, shuffledSeeds: [0, 0] }), false);
   assert.equal(validateRun({ ...complete, lastFillAt: 0 }), false);
+  const validateCompareRequest = definition("CompareRequest");
+  const validateComparison = definition("Comparison");
+  for (const code of ["unauthenticated", "forbidden_origin", "mismatched_game_ids", "bundle_mismatch", "unsupported_bundle_version"]) {
+    validate(validateError, { error: { code, message: "Request rejected.", path: null } });
+  }
+  const runInput = { gameId: "12345678-1234-4321-8abc-123456789abc", spec, swaps: [] };
+  validate(validateCompareRequest, { active: runInput, baseline: runInput });
+  validate(validateCompareRequest, { active: { ...runInput, swaps: [[0, maxSeed]] }, baseline: runInput });
+  assert.equal(validateCompareRequest({ active: runInput, baseline: { ...runInput, gameId: " " } }), false);
+  assert.equal(validateCompareRequest({ active: runInput, baseline: { ...runInput, gameId: runInput.gameId.toUpperCase() } }), false);
+  for (const pair of [[0], [0, 1, 2], [0, maxSeed + 1], { retainedSeed: 0, replacementSeed: 1 }]) {
+    assert.equal(validateCompareRequest({ active: { ...runInput, swaps: [pair] }, baseline: runInput }), false);
+  }
+  assert.equal(validateCompareRequest({ active: { ...runInput, name: "Solar Ridge" }, baseline: runInput }), false);
+  const emptySupply = { estimatedDraws: "4", lastFillAt: null, shortage: 4, candidateSupply: [-2, -2, 0, 0, 0, 0, 0, 0, 0] };
+  const emptyDelta = { counts: Array(9).fill(0), count: 0, twicePayout: 0, rtpPp: null, hitPp: null, sigma: null };
+  const emptyComparison = { active: emptySupply, baseline: emptySupply, candidates: emptyDelta, retained: emptyDelta, sharedSeedCount: 0, sharedSeedPercent: null };
+  validate(validateComparison, emptyComparison);
+  assert.equal(validateComparison({ ...emptyComparison, active: { ...emptySupply, estimatedDraws: 4 } }), false);
   const unsupplied = byName("unsupplied-bucket").response.body.error;
   const { bucket, ...missingBucket } = unsupplied;
   assert.equal(validateError({ error: missingBucket }), false);
