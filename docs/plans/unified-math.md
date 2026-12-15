@@ -39,8 +39,10 @@ Until 12, keep v4 provisional behind test-only entry points, including service r
 
 ### Slice 1: Unified game contract and 1.0.0
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Define the canonical game, target, resolved plan, run and weighted pool exchange in Rust and strict TypeScript (Decisions 1–4).
 
@@ -54,8 +56,10 @@ Pin the independent source to the existing v2 cell stream and the strip source t
 
 ### Slice 2: Grid evaluation and natural odds
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Produce a deterministic grid, award breakdown and natural distribution for either source (Decision 1).
 
@@ -65,8 +69,10 @@ Wrap existing symbols and reels evaluators in a private core module. Preserve st
 
 ### Slice 3: Payout planning and feasibility
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Resolve requested odds or fitted targets into exact quotas (Decisions 1–2).
 
@@ -76,8 +82,10 @@ Own the core planner. Reuse fit tolerances, integer rounding and bounded repair.
 
 ### Slice 4: Conditional seed weights
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Compute exact probabilities for complete pools (Decision 3).
 
@@ -87,8 +95,10 @@ Own the core weighting module. Distinct seeds yielding identical grids count sep
 
 ### Slice 5: Game editor
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Compose one isolated Game editor using existing Studio controls and local fixtures (Decisions 1–2).
 
@@ -100,8 +110,10 @@ Own the new editor directory. Support dimensions, symbols, optional award edits,
 
 ### Slice 6: Targets and distribution views
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Build isolated Targets and Analyze components against the common example (Decisions 2–3).
 
@@ -113,9 +125,11 @@ Own new distribution components. Show fitted and explicit mixes, quota approval,
 
 ### Slice 7: Locked search and seed collection
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1, Slice 2, Slice 3
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Find real seeds under the accepted plan using the shared contract, evaluator and planner (Decisions 1–2).
 
@@ -125,9 +139,11 @@ Own core search and collection. Start with fixed settings. Allow bounded, seeded
 
 ### Slice 8: Weighted export and independent replay
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1, Slice 2, Slice 4
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Verify exported membership and weights without rerunning optimization (Decisions 1–3).
 
@@ -137,9 +153,11 @@ Use the canonical exchange, actual evaluator and exact sampler. Own core pool as
 
 ### Slice 9: Generation service and client
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 7, Slice 8
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Expose integrated forecasting, fitting, search, collection, edits, verification and export (Decisions 1–3).
 
@@ -149,9 +167,11 @@ Own API routes and typed client. Wire search output to pool assembly, validate b
 
 ### Slice 10: Saved games and legacy compatibility
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Persist unified drafts and immutable run snapshots with the new schema (Decisions 1–3).
 
@@ -163,9 +183,11 @@ Own storage, save and restore adapters. Preserve account isolation, sharing, cop
 
 ### Slice 11: Generate and inspect weighted seeds
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1, Slice 4
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Build an isolated run workspace using the contract and sampler vectors (Decisions 2–3).
 
@@ -177,9 +199,11 @@ Own Generate and seed detail components. Show lock changes, candidate comparison
 
 ### Slice 12: Studio integration and cutover
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, Slice 9, Slice 10, Slice 11
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Connect the editors and run workspace to the live client and persistence (Decisions 1–3).
 
@@ -191,9 +215,11 @@ Own shell, navigation, state adapters and activation. Replace new-game model sel
 
 ### Slice 13: Guided example and help
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 12
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Teach the shipped workflow with a reproducible example (Decisions 1–3).
 
