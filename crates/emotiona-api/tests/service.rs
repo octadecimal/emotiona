@@ -1,0 +1,478 @@
+use axum::{
+    body::{Body, Bytes, to_bytes},
+    http::{Request, StatusCode, header::CONTENT_TYPE},
+};
+use emotiona_core::{BUCKETS, Quotas, RunSpec, Volatility, evaluate, evaluate_with_trace};
+use serde_json::{Value, json};
+use std::{collections::BTreeSet, time::Instant};
+use tower::ServiceExt;
+
+const EXAMPLES: &str = include_str!("../../../docs/solar-ridge/service/examples.json");
+const STUDY: &str = include_str!("../../../docs/solar-ridge/service/study.json");
+const REFERENCE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");
+
+async fn exchange(
+    path: &str,
+    content_type: Option<&str>,
+    body: impl Into<Body>,
+) -> (StatusCode, Option<String>, Bytes) {
+    let mut request = Request::post(path);
+    if let Some(content_type) = content_type {
+        request = request.header(CONTENT_TYPE, content_type);
+    }
+    let response = emotiona_api::router()
+        .oneshot(request.body(body.into()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    let content_type = parts
+        .headers
+        .get(CONTENT_TYPE)
+        .map(|value| value.to_str().unwrap().to_owned());
+    let bytes = to_bytes(body, 9 * 1024 * 1024).await.unwrap();
+    (parts.status, content_type, bytes)
+}
+
+async fn post(path: &str, body: &Value) -> (StatusCode, Value) {
+    let (status, content_type, bytes) =
+        exchange(path, Some("application/json"), body.to_string()).await;
+    assert_eq!(content_type.as_deref(), Some("application/json"));
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+fn fixtures(source: &str) -> Vec<Value> {
+    serde_json::from_str(source).unwrap()
+}
+
+fn zero_targets(pool: u32, budget: u32, seed: u32) -> Value {
+    json!({
+        "seed": seed, "budget": budget, "poolSize": pool, "rtpPercent": 0, "hitPercent": 0,
+        "volatility": "low", "quotas": {"mode": "fitted"}, "thresholds": [1,1,1,1,1,1,1,1,1]
+    })
+}
+
+fn assert_error(actual: &Value, code: &str, path: Value) {
+    assert!(
+        actual["error"]["message"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+    let mut expected = json!({"error": {"code": code, "path": path}});
+    expected["error"]["message"] = actual["error"]["message"].clone();
+    assert_eq!(actual, &expected);
+}
+
+#[tokio::test]
+async fn serves_every_contract_exchange() {
+    for case in fixtures(EXAMPLES) {
+        let request = &case["request"];
+        let response = &case["response"];
+        let body = request["rawBody"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| request["body"].to_string());
+        let (status, content_type, bytes) = exchange(
+            request["path"].as_str().unwrap(),
+            request["contentType"].as_str().or(Some("application/json")),
+            body,
+        )
+        .await;
+        assert_eq!(
+            u64::from(status.as_u16()),
+            response["status"].as_u64().unwrap(),
+            "{}",
+            case["name"]
+        );
+        assert_eq!(
+            content_type.as_deref(),
+            Some("application/json"),
+            "{}",
+            case["name"]
+        );
+        let actual: Value = serde_json::from_slice(&bytes).unwrap();
+        let mut expected = response["body"].clone();
+        if !status.is_success() {
+            assert!(
+                actual["error"]["message"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty())
+            );
+            expected["error"]["message"] = actual["error"]["message"].clone();
+        }
+        assert_json(&actual, &expected, &case["name"].to_string(), true);
+    }
+}
+
+fn assert_json(actual: &Value, expected: &Value, path: &str, complete: bool) {
+    match expected {
+        Value::Object(fields) => {
+            let object = actual.as_object().expect(path);
+            if complete {
+                assert_eq!(object.len(), fields.len(), "{path}");
+            }
+            for (key, value) in fields {
+                let path = format!("{path}/{key}");
+                assert_json(object.get(key).expect(&path), value, &path, complete);
+            }
+        }
+        Value::Array(values) => {
+            let array = actual.as_array().expect(path);
+            assert_eq!(array.len(), values.len(), "{path}");
+            for (index, (actual, expected)) in array.iter().zip(values).enumerate() {
+                assert_json(actual, expected, &format!("{path}/{index}"), complete);
+            }
+        }
+        Value::Number(number) => {
+            // JSON has a single number type. Compare exact binary64 values
+            // even when the fixture writes an integer and the service writes a float.
+            assert_eq!(actual.as_f64(), number.as_f64(), "{path}");
+        }
+        _ => assert_eq!(actual, expected, "{path}"),
+    }
+}
+
+fn integer(value: &Value) -> u32 {
+    value.as_u64().unwrap().try_into().unwrap()
+}
+
+fn study_spec(body: &Value) -> RunSpec {
+    RunSpec {
+        seed: integer(&body["seed"]),
+        budget: integer(&body["budget"]),
+        pool_size: integer(&body["poolSize"]),
+        rtp_percent: body["rtpPercent"].as_f64().unwrap(),
+        hit_percent: body["hitPercent"].as_f64().unwrap(),
+        volatility: Volatility::Medium,
+        quotas: match body["quotas"]["mode"].as_str().unwrap() {
+            "fitted" => Quotas::Fitted,
+            "fixed" => {
+                Quotas::Fixed(serde_json::from_value(body["quotas"]["counts"].clone()).unwrap())
+            }
+            mode => panic!("unexpected fixture mode {mode}"),
+        },
+        thresholds: serde_json::from_value(body["thresholds"].clone()).unwrap(),
+    }
+}
+
+fn assert_core_playback(actual: &Value, spec: &RunSpec) {
+    let mut expected_trace = Vec::new();
+    let core = evaluate_with_trace(spec, |bucket| expected_trace.push(bucket)).unwrap();
+    assert_eq!(actual["shuffledSeeds"], json!(core.shuffled_seeds));
+    assert_eq!(actual["bucketFillAt"], json!(core.bucket_fill_at));
+    assert_eq!(actual["lastFillAt"], json!(core.last_fill_at));
+    assert_eq!(
+        actual["candidates"]["sigma"].as_f64(),
+        core.candidates.sigma
+    );
+    assert_eq!(actual["retained"]["sigma"].as_f64(), core.retained.sigma);
+    assert_eq!(
+        actual["plan"]["targetSigma"].as_f64(),
+        Some(core.plan.target_sigma)
+    );
+    assert_eq!(
+        actual["candidates"]["counts"],
+        json!(core.candidates.counts)
+    );
+    assert_eq!(actual["retained"]["counts"], json!(core.retained.counts));
+
+    let trace = actual["drawBuckets"].as_array().unwrap();
+    assert_eq!(trace.len(), spec.budget as usize);
+    let mut drawn = [0; BUCKETS];
+    let mut retained = [0; BUCKETS];
+    let mut fills = [None; BUCKETS];
+    let mut retained_ids = BTreeSet::new();
+    for (index, (bucket, expected)) in trace.iter().zip(expected_trace).enumerate() {
+        let bucket = integer(bucket) as usize;
+        assert_eq!(bucket, usize::from(expected), "draw {}", index + 1);
+        drawn[bucket] += 1;
+        if retained[bucket] < core.plan.quotas[bucket] {
+            retained[bucket] += 1;
+            retained_ids.insert(spec.seed + index as u32);
+            if retained[bucket] == core.plan.quotas[bucket] {
+                fills[bucket] = Some(index as u32 + 1);
+            }
+        }
+    }
+    assert_eq!(drawn, core.candidates.counts);
+    assert_eq!(retained, core.retained.counts);
+    assert_eq!(fills, core.bucket_fill_at);
+    assert_eq!(retained_ids.len(), core.shuffled_seeds.len());
+    assert_eq!(retained_ids, core.shuffled_seeds.into_iter().collect());
+
+    // Probe the core directly at early draws, fill boundaries and the end of the budget.
+    let checkpoints = [1, 2, 3, spec.budget].into_iter().chain(
+        core.bucket_fill_at
+            .into_iter()
+            .flatten()
+            .flat_map(|fill| [fill - 1, fill, fill + 1]),
+    );
+    for draw in checkpoints.filter(|draw| (1..=spec.budget).contains(draw)) {
+        let single = evaluate(&RunSpec {
+            seed: spec.seed + (draw - 1),
+            budget: 1,
+            ..*spec
+        })
+        .unwrap();
+        let bucket = single
+            .candidates
+            .counts
+            .iter()
+            .position(|&count| count == 1)
+            .unwrap();
+        assert_eq!(trace[draw as usize - 1], json!(bucket), "draw {draw}");
+    }
+}
+
+#[tokio::test]
+async fn reproduces_study_playback_and_90000_draw_shortage() {
+    let reference: Value = serde_json::from_str(REFERENCE).unwrap();
+    let references = reference["runs"].as_array().unwrap();
+    let study = fixtures(STUDY);
+    for (case, reference) in study.iter().zip(references) {
+        let request = &case["request"];
+        let input = &request["body"];
+        assert_eq!(case["name"], reference["name"]);
+        assert_eq!(input["thresholds"], reference["thresholds"]);
+
+        let (status, actual) = post(request["path"].as_str().unwrap(), input).await;
+        assert_eq!(status, StatusCode::OK);
+        let mut expected = case["expectedSummary"].clone();
+        let prefix = expected
+            .as_object_mut()
+            .unwrap()
+            .remove("firstFiveShuffledSeeds")
+            .unwrap();
+        assert_json(&actual, &expected, case["name"].as_str().unwrap(), false);
+        assert_eq!(
+            &actual["shuffledSeeds"].as_array().unwrap()[..5],
+            prefix.as_array().unwrap()
+        );
+        assert_core_playback(&actual, &study_spec(input));
+
+        let (status, plan) = post("/api/v1/plan", input).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(plan, actual["plan"]);
+    }
+    assert_eq!(study.len(), references.len());
+
+    let mut input = study[1]["request"]["body"].clone();
+    input["budget"] = json!(90_000);
+    let (status, actual) = post("/api/v1/runs", &input).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actual["candidates"]["count"], json!(90_000));
+    assert!(integer(&actual["retained"]["count"]) <= 90_000);
+    assert_eq!(actual["lastFillAt"], Value::Null);
+    assert_eq!(actual["checks"]["poolSize"], json!(false));
+    assert_eq!(actual["checks"]["quotas"], json!(false));
+    assert_eq!(
+        actual["plan"]["keepPercent"].as_f64(),
+        Some(100.0 * 100_000.0 / 90_000.0)
+    );
+    assert_core_playback(&actual, &study_spec(&input));
+}
+
+#[tokio::test]
+async fn serves_largest_trace_and_retained_id_payload() {
+    let input = zero_targets(500_000, 500_000, u32::MAX - 499_999);
+    let start = Instant::now();
+    let (status, content_type, bytes) =
+        exchange("/api/v1/runs", Some("application/json"), input.to_string()).await;
+    let elapsed = start.elapsed();
+    eprintln!("maximum run: {} bytes in {elapsed:?}", bytes.len());
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(content_type.as_deref(), Some("application/json"));
+    assert!((6_500_000..=8 * 1024 * 1024).contains(&bytes.len()));
+    let actual: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(actual["lastFillAt"], json!(500_000));
+    assert_eq!(actual["retained"]["count"], json!(500_000));
+    assert_core_playback(&actual, &study_spec(&input));
+}
+
+#[tokio::test]
+async fn enforces_request_byte_limit_inclusively() {
+    let mut body = zero_targets(1, 1, u32::MAX).to_string().into_bytes();
+    body.resize(64 * 1024, b' ');
+    let (status, _, bytes) = exchange("/api/v1/plan", Some("application/json"), body.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["estimatedDraws"],
+        json!("1")
+    );
+
+    body.push(b' ');
+    let (status, content_type, bytes) =
+        exchange("/api/v1/plan", Some("application/json"), body).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(content_type.as_deref(), Some("application/json"));
+    assert_error(
+        &serde_json::from_slice(&bytes).unwrap(),
+        "request_too_large",
+        Value::Null,
+    );
+}
+
+#[tokio::test]
+async fn rejects_bad_transport_and_json_before_schema_validation() {
+    let cases: &[(Option<&str>, &[u8], StatusCode, &str)] = &[
+        (
+            Some("application/json"),
+            b"{\"seed\":1,\"s\\u0065ed\":2}",
+            StatusCode::BAD_REQUEST,
+            "malformed_json",
+        ),
+        (
+            Some("application/json"),
+            b"{\"extra\":[{\"a\":1,\"a\":2}]}",
+            StatusCode::BAD_REQUEST,
+            "malformed_json",
+        ),
+        (
+            Some("application/json"),
+            b"{} {}",
+            StatusCode::BAD_REQUEST,
+            "malformed_json",
+        ),
+        (
+            Some("application/json"),
+            b"{\"seed\":\"\xFF\"}",
+            StatusCode::BAD_REQUEST,
+            "malformed_json",
+        ),
+        (
+            None,
+            b"{}",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+        ),
+        (
+            Some("application/problem+json"),
+            b"{}",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+        ),
+    ];
+    for &(media_type, body, expected_status, code) in cases {
+        let (status, content_type, bytes) = exchange("/api/v1/plan", media_type, body).await;
+        assert_eq!(status, expected_status, "{}", String::from_utf8_lossy(body));
+        assert_eq!(content_type.as_deref(), Some("application/json"));
+        assert_error(&serde_json::from_slice(&bytes).unwrap(), code, Value::Null);
+    }
+    let (status, _, _) = exchange(
+        "/api/v1/plan",
+        Some("Application/JSON; charset=UTF-8"),
+        zero_targets(1, 1, 0).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn validates_field_shapes_and_numeric_edges() {
+    let examples = [
+        ("budget", json!(0.5), "invalid_run_spec", "/budget"),
+        (
+            "seed",
+            json!(4_294_967_296_u64),
+            "invalid_run_spec",
+            "/seed",
+        ),
+        ("poolSize", json!(500_001), "invalid_run_spec", "/poolSize"),
+        ("thresholds", json!([1]), "invalid_run_spec", "/thresholds"),
+        (
+            "thresholds",
+            json!([0, 0, 0, 0, 0, 0, 0, "1", 1]),
+            "invalid_run_spec",
+            "/thresholds/7",
+        ),
+        (
+            "thresholds",
+            json!([0, 0, 0, 0, 0, 0, 0, 0, 0.9]),
+            "invalid_thresholds",
+            "/thresholds",
+        ),
+        (
+            "thresholds",
+            json!([-0.2, 0, 0, 0, 0, 0, 0, 0, 1]),
+            "invalid_thresholds",
+            "/thresholds",
+        ),
+        (
+            "rtpPercent",
+            json!(15_001),
+            "invalid_run_spec",
+            "/rtpPercent",
+        ),
+        ("hitPercent", json!(-0.1), "invalid_run_spec", "/hitPercent"),
+        (
+            "volatility",
+            json!("Medium"),
+            "invalid_run_spec",
+            "/volatility",
+        ),
+        (
+            "quotas",
+            json!({"mode":"fitted","~/": []}),
+            "invalid_run_spec",
+            "/quotas/~0~1",
+        ),
+        (
+            "quotas",
+            json!({"mode":"fixed","counts":[500001,0,0,0,0,0,0,0,0]}),
+            "invalid_run_spec",
+            "/quotas/counts/0",
+        ),
+    ];
+    for (field, value, code, path) in examples {
+        let mut input = zero_targets(1, 1, 0);
+        input[field] = value;
+        let (status, actual) = post("/api/v1/plan", &input).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_error(&actual, code, json!(path));
+    }
+    let (status, actual) = post("/api/v1/plan", &json!([])).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&actual, "invalid_run_spec", json!(""));
+
+    let input = r#"{"seed":-0.0,"budget":1e0,"poolSize":1.0,"rtpPercent":-0.0,"hitPercent":-0.0,"volatility":"high","quotas":{"mode":"fixed","counts":[1.0,-0.0,0,0,0,0,0,0,0]},"thresholds":[0.9999999999999999,1,1,1,1,1,1,1,1]}"#;
+    let (status, _, bytes) = exchange("/api/v1/plan", Some("application/json"), input).await;
+    assert_eq!(status, StatusCode::OK);
+    let actual: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(actual["estimatedDraws"], json!("2"));
+
+    let over = input.replace("0.9999999999999999", "1e400");
+    let (status, _, bytes) = exchange("/api/v1/plan", Some("application/json"), over).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(
+        &serde_json::from_slice(&bytes).unwrap(),
+        "invalid_thresholds",
+        json!("/thresholds"),
+    );
+
+    let fractional = input.replace("1e0", "1.00000000000000001");
+    let (status, _, bytes) = exchange("/api/v1/plan", Some("application/json"), fractional).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(
+        &serde_json::from_slice(&bytes).unwrap(),
+        "invalid_run_spec",
+        json!("/budget"),
+    );
+
+    let integral = input.replace("1e0", "10.00e-1");
+    let (status, _, _) = exchange("/api/v1/plan", Some("application/json"), integral).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn unknown_api_paths_have_json_errors() {
+    for path in ["/api", "/api/v1/unknown", "/api/v5/plan"] {
+        let (status, actual) = post(path, &Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(actual["error"]["code"].is_string());
+        assert!(
+            actual["error"]["message"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        );
+        assert_eq!(actual["error"]["path"], Value::Null);
+    }
+}

@@ -60,6 +60,18 @@ pub struct Plan {
     pub limiting_bucket: usize,
 }
 
+impl Plan {
+    /// Planned RTP contribution in percentage points for each bucket.
+    pub fn rtp_contribution_points(&self) -> Option<[f64; BUCKETS]> {
+        let count: u64 = self.quotas.into_iter().map(u64::from).sum();
+        (count != 0).then(|| {
+            std::array::from_fn(|bucket| {
+                100.0 * (f64::from(self.quotas[bucket]) * PAYOUTS[bucket]) / count as f64
+            })
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Metrics {
     pub counts: [u32; BUCKETS],
@@ -165,6 +177,14 @@ pub fn plan(spec: &RunSpec) -> Result<Plan, RunError> {
 }
 
 pub fn evaluate(spec: &RunSpec) -> Result<RunResult, RunError> {
+    evaluate_with_trace(spec, |_| {})
+}
+
+/// Evaluates a run and reports each draw's zero-based bucket in draw order.
+pub fn evaluate_with_trace(
+    spec: &RunSpec,
+    mut on_draw: impl FnMut(u8),
+) -> Result<RunResult, RunError> {
     let plan = plan(spec)?;
     let mut candidate_counts = [0; BUCKETS];
     let mut retained_counts = [0; BUCKETS];
@@ -176,6 +196,7 @@ pub fn evaluate(spec: &RunSpec) -> Result<RunResult, RunError> {
         let bucket = spec
             .thresholds
             .partition_point(|&threshold| threshold <= fraction);
+        on_draw(bucket as u8);
         candidate_counts[bucket] += 1;
 
         let quota = plan.quotas[bucket];
@@ -345,7 +366,32 @@ fn within(observed: Option<f64>, target: f64, tolerance: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{round_ties_up, within};
+    use super::{
+        Quotas, RunSpec, Volatility, evaluate, evaluate_with_trace, round_ties_up, within,
+    };
+
+    #[test]
+    fn trace_keeps_early_fills_and_later_discards_in_draw_order() {
+        let spec = RunSpec {
+            seed: 0,
+            budget: 8,
+            pool_size: 4,
+            rtp_percent: 25.0,
+            hit_percent: 50.0,
+            volatility: Volatility::Medium,
+            quotas: Quotas::Fixed([1, 3, 0, 0, 0, 0, 0, 0, 0]),
+            thresholds: [0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        };
+        let mut trace = Vec::new();
+        let run = evaluate_with_trace(&spec, |bucket| trace.push(bucket)).unwrap();
+        assert_eq!(trace, [0, 0, 1, 0, 1, 0, 1, 1]);
+        assert_eq!(run, evaluate(&spec).unwrap());
+        assert_eq!(run.last_fill_at, Some(7));
+        assert_eq!(
+            run.plan.rtp_contribution_points(),
+            Some([0.0, 37.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        );
+    }
 
     #[test]
     fn rounding_moves_signed_ties_toward_positive_infinity() {
