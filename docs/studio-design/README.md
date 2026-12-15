@@ -1,0 +1,39 @@
+# Emotiona Studio · master design in progress
+
+**Design checkpoint · 15 December 2026 · after Features, before the Targets review**
+
+Use this as the entry point for continuing design. The owner approved one product vision, ten focused planning areas and independently deliverable slices. This is a record of the brainstorm. It makes no build, merge, deployment or release decision. No new slices have been picked.
+
+1. Read [Game and Studio](game.md) for authoring, the guided workflow and the Features boundary.
+2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
+3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and open questions.
+4. Start at the **Targets** review below. Preserve agreed decisions. Discuss a new choice only where a real tradeoff remains.
+
+## Product direction
+
+A designer can start with the experience they want, a handcrafted game or a mixture of the two. All paths open the same editable game. Start with a valid playable configuration. Keep the **planned payout mix** immediately accessible. A designer can go straight to targets and skip optimization.
+
+A game describes what can actually occur. Optimize unlocked parameters toward the desired natural distribution, discover seeds that earn the requested outcomes, then select and weight a diverse pool. The planned mix has final authority over probabilities within what the rules permit. Every retained award must be earned by a replayable round. Never invent a grid to satisfy a quota.
+
+Separate editing, game optimization, generation and pool optimization. Give everything useful defaults, allow inspection and progressively disclose control. The current product boundary ends with verified math and complete precomputed playable outcomes. Presentation belongs to the consuming application.
+
+## Evidence and review sequence
+
+These are self-contained, local HTML studies. Open them in a browser. Use **Reset sample** or reload to restore the fixture. They contain sample math and partial interactions. Later studies build on earlier ones. Use the named study for each decision. A chart, label, slider limit, sample count or sample algorithm alone does not establish a requirement.
+
+| Study | What to try | Decision carried forward |
+| --- | --- | --- |
+| [01 · Shell](mockups/studio.html) | Compare From template with Quick start. Open and close the inspector. | Overall layout liked. Contextual landing is a working assumption. |
+| [02 · Generate](mockups/generate.html) | Select a filling bucket, seek, pause and play. | Keep animated charts, visible progress and optional completion chimes. Revisit deeper generation controls later. |
+| [03 · Editors](mockups/editors.html) | Follow Diamond from Symbols to Reels and Paytable. | Shared selection and inspector. Symbols table stays read-only. |
+| [04 · Reel scrolling](mockups/reels-live.html) | Drag the slider through a cyclic boundary. | Live input while dragging. Coalesce frame updates if needed. |
+| [05 · Mixed lengths](mockups/variable-reels.html) | Move the 6-stop strip beside 72, 100, 48 and 120-stop neighbors. | Independent lengths and positions. One-reel and linked movement. Add per-reel bounds and locks. |
+| [06 · Paytable](mockups/paytable.html) | Lock an award, bound another, preview a steep progression and undo. | Inspector editing. Suggestions preserve locks. No inline editing yet. |
+| [07 · Paylines and rules](mockups/paylines-rules.html) | Disable line 4 and test. Sample return changes from 29× to 4×. | Keep path authoring separate from rule evaluation. Test on a manual grid. |
+| [08 · Features](mockups/features.html) | Award two spins and step through the last-spin retrigger. | Flow, Rules and Test share one definition. Save freeform graph authoring for later. |
+
+## Resume here
+
+The owner agreed to checkpoint now, then visually explore **Targets → Optimize → Generate → Analyze → Export**. Start Targets with a ranges-first editor, exact payout drill-down, separate chance and population, RTP contributions, synchronized charts, locks, balancing and explicit feasibility feedback. Compare whole-round and feature scopes. Preserve the current Studio identity and approved shell. The old Targets tab in these studies is a placeholder.
+
+After those reviews, reconcile open items and finalize the master design. Then create focused plans with explicit slice dependencies and approved mockup references under the repository's [planning index](../plans.md). The detailed Flow canvas gets its own later brainstorm. No new thread is needed for this checkpoint.

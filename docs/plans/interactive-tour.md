@@ -24,9 +24,9 @@ Keep one story across three experiments. Better odds fill the fixed pool. A bett
 
 ## Release order
 
-The first [unified math implementation](unified-math.md#slice-1-unified-game-contract-and-100) changes the version to 1.0.0, ahead of the Studio cutover. Decision 5 takes precedence over immediate merge on green. The [unified math build owner](unified-math.md#slices) must keep auto-merge off and hold that first merge while parallel work continues. Before releasing the hold, verify all five tour slices have merged on main and the version is still 0.x. Then the existing merge-on-green policy resumes. Use ordinary nonbreaking subjects for the tour. No tag or deployment is requested.
+Decision 5 still applies after retirement of the previous math plan. Before any change that would advance the version to 1.0.0, verify all five tour slices have merged on main and the version is still 0.x. The [Studio design checkpoint](../studio-design/roadmap.md) leaves the release milestone open. Use ordinary nonbreaking subjects for the tour. No tag or deployment is requested.
 
-Use the current Fixed Payouts, Symbols and Reel Strips workflows throughout. No unified math slice is a prerequisite. If main crosses 1.0.0 early, stop the 0.x rollout and report the conflict instead of silently retargeting it.
+Use the current Fixed Payouts, Symbols and Reel Strips workflows throughout. The tour has no dependency on the future Studio plans. If main crosses 1.0.0 early, stop the 0.x rollout and report the conflict instead of silently retargeting it.
 
 ## Tour contract
 
