@@ -17,11 +17,11 @@ For personal games this plan revises the lifetime in Studio decisions 6 and 7 an
 ## Decisions
 
 1. Save personal work to the signed-in account so it can be restored on reload, after closing a tab or on another device. Include pending edits, completed runs, swaps and selection. Protect newer saves from stale tabs. Confirmed 2026-12-14.
-2. Keep every personal game, with one open at a time and independent drafts and runs. Show a few recent games and let Open game find the rest. Confirmed 2026-12-14.
+2. Keep every personal game, with one open at a time and independent drafts and runs. Use Open game to browse saved games. Updated 2026-12-15.
 3. Each game has an owner. New games default to public. The owner can make a game private. Confirmed 2026-12-14.
 4. Other signed-in members can view the owner and completed runs of a public game, including settings, results and swaps. Drafts stay private. Members can experiment in a separate copy. Confirmed 2026-12-14.
 5. When saves conflict, pause and offer a private copy of the local version or a confirmed discard and reload of the latest. Never overwrite the newer game. Confirmed 2026-12-14.
-6. Use Welcome R2. Reload reopens that game. A fresh visit or sign-in starts on Welcome with the three most recently opened games. Approved 2026-12-14.
+6. Use Welcome R2. Reloading a game's direct URL reopens that game. A fresh visit or sign-in starts on Welcome with Open game and no Recent games section. Updated 2026-12-15.
 7. Disabling an account prevents owner sign-in. Other signed-in members can still view and copy its public completed runs. Private games and drafts stay private. Confirmed 2026-12-14.
 
 ## Proposed design
@@ -95,7 +95,9 @@ Rules:
 - **Depends on:** Slice 3, solar-ridge/9, hosting/6
 - **Merge:** on green
 
-[Studio](../../apps/studio/src/studio.tsx) opens personal games at `/games/<uuid>`. Welcome shows up to three accessible recent games and lets members search their own games or browse other members’ public results. Owners can resume fixed-payout drafts across devices and readers can copy a completed run into an independent game.
+[Studio](../../apps/studio/src/studio.tsx) opens personal games at `/games/<uuid>`. #95 added a Welcome section for up to three accessible recent games and an Open game picker for searching owned games and browsing other members’ public results. Owners can resume fixed-payout drafts across devices and readers can copy a completed run into an independent game.
+
+Follow-up, 2026-12-15. Welcome now uses Open game to browse and resume saved games. The Recent games section was removed. Direct game URLs, access checks, reading position and stored open history still work.
 
 Rules:
 

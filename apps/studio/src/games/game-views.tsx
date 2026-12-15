@@ -9,9 +9,6 @@ import type {
 } from "./client";
 import type { GameSaveSnapshot, SaveController } from "./save-controller";
 
-export type RecentGame = Awaited<ReturnType<GamesClient["recent"]>>[number] & {
-  readonly detail?: string;
-};
 const dates = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -71,28 +68,20 @@ function GameRow({
   game,
   onOpen,
   disabled,
-  recent = false,
-  lead = false,
 }: {
-  game: GameEntry & {
-    readonly lastOpenedAt?: number;
-    readonly detail?: string;
-  };
+  game: GameEntry;
   onOpen: (id: string) => void;
   disabled: boolean;
-  recent?: boolean;
-  lead?: boolean;
 }) {
   const owner = game.access === "owner";
   const visibility = owner ? game.visibility : "public";
-  const seconds =
-    game.lastOpenedAt ?? (owner ? game.savedAt : game.publicChangedAt);
+  const seconds = owner ? game.savedAt : game.publicChangedAt;
   const date = new Date(seconds * 1000);
   const validDate = !Number.isNaN(date.getTime());
   return (
     <button
       type="button"
-      className={`saved-game-row${lead ? " saved-game-lead" : ""}`}
+      className="saved-game-row"
       onClick={() => onOpen(game.gameId)}
       disabled={disabled}
     >
@@ -106,51 +95,15 @@ function GameRow({
         <small>
           {game.owner} · {game.gameId.slice(0, 8)}
         </small>
-        {(game.detail || !owner) && (
-          <small>
-            {game.detail}
-            {game.detail && !owner ? " · " : ""}
-            {!owner && "View only"}
-          </small>
-        )}
+        {!owner && <small>View only</small>}
       </span>
       <span className="saved-game-date">
         {validDate && (
           <time dateTime={date.toISOString()}>{dates.format(date)}</time>
         )}
-        <span>{recent && owner ? "Resume" : "Open"} →</span>
+        <span>Open →</span>
       </span>
     </button>
-  );
-}
-
-export function RecentGames({
-  games,
-  onOpen,
-  busy,
-}: {
-  games: readonly RecentGame[];
-  onOpen: (id: string) => void;
-  busy: boolean;
-}) {
-  if (!games.length) return null;
-  return (
-    <section className="recent-games" aria-labelledby="recent-games-title">
-      <div className="saved-games-title">
-        <h2 id="recent-games-title">Recent games</h2>
-        <span>Last opened</span>
-      </div>
-      {games.map((game, index) => (
-        <GameRow
-          key={game.gameId}
-          game={game}
-          onOpen={onOpen}
-          disabled={busy}
-          recent
-          lead={index === 0}
-        />
-      ))}
-    </section>
   );
 }
 
