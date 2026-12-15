@@ -176,7 +176,8 @@ function Shortfall({
 function Verification({ run, passed }: { run: OverviewRun; passed: boolean }) {
   const heading = useId();
   const { checks, retained, targets } = run;
-  const bucketsMet = run.buckets.filter(
+  const quotas = run.exactReturns ?? run.buckets;
+  const bucketsMet = quotas.filter(
     (bucket) => bucket.retainedCount === bucket.quota,
   ).length;
   const rows = [
@@ -206,7 +207,7 @@ function Verification({ run, passed }: { run: OverviewRun; passed: boolean }) {
     },
     {
       label: "Bucket quotas",
-      observed: `${count(bucketsMet)} of ${count(run.buckets.length)}`,
+      observed: `${count(bucketsMet)} of ${count(quotas.length)}`,
       target: "All quotas exact",
       passed: checks.quotas,
     },

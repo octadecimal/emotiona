@@ -24,6 +24,15 @@ import type { PlaybackMilestone } from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
+import type { SubmittedSymbolRun, SymbolDraft } from "./symbols";
+import { createSymbolStarter } from "./symbols/starter";
+import {
+  symbolPlayback,
+  symbolOverview,
+  symbolShortage,
+} from "./symbols/live-run";
+import { SymbolTargets } from "./targets/symbol-targets";
+import type { FixedTargetsDraft } from "./targets/targets-sheet";
 import type { PayoutDraft } from "./targets/payout-draft";
 import type { SessionGame } from "./session";
 import { createServiceClient, parseRunSpec, PAYOUTS } from "./targets/service";
@@ -56,9 +65,37 @@ export interface WorkspaceRun {
   readonly edit?: SwapResult;
 }
 
+interface SymbolWorkspaceRun {
+  readonly model: "Symbols";
+  readonly id: string;
+  readonly gameId: string;
+  readonly submitted: SubmittedSymbolRun;
+  readonly draft: SymbolDraft;
+  readonly playback: ReturnType<typeof symbolPlayback>;
+}
+
+type RunEntry = WorkspaceRun | SymbolWorkspaceRun;
+
+function isFixedRun(entry: RunEntry): entry is WorkspaceRun {
+  return !("model" in entry);
+}
+
 interface Editor {
+  readonly model?: undefined;
   readonly spec: RunSpec;
+  readonly submittedSpec?: RunSpec;
+  readonly savedDraft?: FixedTargetsDraft;
   readonly shortage?: PlaybackShortage;
+  readonly focusField?: OverviewEdit["field"] | undefined;
+}
+
+interface SymbolEditingState {
+  readonly model: "Symbols";
+  readonly draft: SymbolDraft;
+  readonly submittedDraft: SymbolDraft;
+  readonly starter: boolean;
+  readonly shortage?: PlaybackShortage;
+  readonly labels?: readonly string[] | undefined;
   readonly focusField?: OverviewEdit["field"] | undefined;
 }
 
@@ -124,28 +161,57 @@ function shortageFor({
   };
 }
 
-export function Workspace({
-  game,
-  actions,
-  registerExport,
-  active = true,
-  guide,
-}: {
+interface WorkspaceProps {
   game: SessionGame;
   actions: WorkspaceRunActions | undefined;
   registerExport?: (source: ReplaySource | null) => void;
+  onSessionOnlyChange?: (dirty: boolean) => void;
   active?: boolean;
   guide?: WorkspaceGuide | undefined;
-}) {
+}
+
+export function Workspace(props: WorkspaceProps) {
+  return <GameWorkspace key={props.game.id} {...props} />;
+}
+
+function GameWorkspace({
+  game,
+  actions,
+  registerExport,
+  onSessionOnlyChange,
+  active = true,
+  guide,
+}: WorkspaceProps) {
   const suspendedRef = useRef(!active || Boolean(guide));
   useLayoutEffect(() => {
     suspendedRef.current = !active || Boolean(guide);
   }, [active, guide]);
   const shortageTitle = useId();
   const guidedSearch = useRef<OddsSearch | null>(null);
-  const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
+  const [runs, setRuns] = useState<readonly RunEntry[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
+  const [editor, setEditor] = useState<Editor | SymbolEditingState | null>({
+    spec: initialSpec,
+  });
+  const fixedDraft = useRef<Editor>({ spec: initialSpec });
+  const symbolsDraft = useRef<SymbolEditingState | null>(null);
+  const [sessionOnly, setSessionOnly] = useState(false);
+  useLayoutEffect(() => {
+    onSessionOnlyChange?.(sessionOnly);
+  }, [onSessionOnlyChange, sessionOnly]);
+  useLayoutEffect(
+    () => () => onSessionOnlyChange?.(false),
+    [onSessionOnlyChange],
+  );
+  const selector = useRef<HTMLSelectElement>(null);
+  const restoreSelector = useRef(false);
+  const model = editor?.model ?? "Fixed payouts";
+  useLayoutEffect(() => {
+    if (restoreSelector.current) {
+      restoreSelector.current = false;
+      selector.current?.focus();
+    }
+  }, [model]);
   const [experiment, setExperiment] = useState(false);
   const [pendingExperiment, setPendingExperiment] = useState<{
     source: WorkspaceRun;
@@ -163,15 +229,28 @@ export function Workspace({
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
   const overviewTab = useRef<HTMLButtonElement>(null);
   const restoreOverviewFocus = useRef(false);
-  const activeRun = runs.find(({ id }) => id === activeId);
+  const activeEntry = runs.find(({ id }) => id === activeId);
+  const activeRun =
+    activeEntry && isFixedRun(activeEntry) ? activeEntry : undefined;
+  const visibleEntry = editor ? null : activeEntry;
   const visibleRun = editor ? null : activeRun;
+  const symbolRun =
+    visibleEntry && !isFixedRun(visibleEntry) ? visibleEntry : null;
+  const fixedRuns = useMemo(() => runs.filter(isFixedRun), [runs]);
+  const runOrdinals = useMemo(
+    () => new Map(runs.map(({ id }, index) => [id, index + 1])),
+    [runs],
+  );
   const canCompare =
     visibleRun &&
-    runs.some(
+    fixedRuns.some(
       (run) => run.id !== visibleRun.id && run.gameId === visibleRun.gameId,
     );
   const view =
-    selectedView === "Compare" && !canCompare ? "Playback" : selectedView;
+    (selectedView === "Compare" && !canCompare) ||
+    (symbolRun && selectedView !== "Playback" && selectedView !== "Overview")
+      ? "Playback"
+      : selectedView;
   const currentRun = useRef<WorkspaceRun | null | undefined>(null);
   const exportSource = useMemo<ReplaySource | null>(
     () =>
@@ -203,6 +282,7 @@ export function Workspace({
   useEffect(() => {
     if (!activeId || editor?.focusField || experiment || suspendedRef.current)
       return;
+    if (editor && selector.current === document.activeElement) return;
     if (restoreOverviewFocus.current) {
       restoreOverviewFocus.current = false;
       overviewTab.current?.focus();
@@ -225,11 +305,12 @@ export function Workspace({
   ) {
     setExperiment(false);
     setPendingExperiment(null);
-    setEditor(
-      shortage
-        ? { spec: entry.spec, shortage, focusField }
-        : { spec: entry.spec, focusField },
-    );
+    setEditor({
+      spec: entry.spec,
+      submittedSpec: entry.spec,
+      ...(shortage ? { shortage } : {}),
+      focusField,
+    });
   }
 
   function tightenBudget({ spec }: WorkspaceRun) {
@@ -238,7 +319,11 @@ export function Workspace({
         ? 110_000
         : spec.budget;
     setPendingExperiment(null);
-    setEditor({ spec: { ...spec, budget }, focusField: "budget" });
+    setEditor({
+      spec: { ...spec, budget },
+      submittedSpec: spec,
+      focusField: "budget",
+    });
   }
 
   function addRun(
@@ -278,10 +363,19 @@ export function Workspace({
   }
 
   function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
+    if (editor && !editor.model && game.kind === "personal") {
+      fixedDraft.current = {
+        spec,
+        submittedSpec: spec,
+        ...(fixedDraft.current.savedDraft
+          ? { savedDraft: fixedDraft.current.savedDraft }
+          : {}),
+      };
+    }
     addRun(spec, result, undefined, sourceRunId);
   }
 
-  function showRun(entry: WorkspaceRun) {
+  function showRun(entry: RunEntry) {
     if (entry.id !== activeId || editor) setReplay(undefined);
     setActiveId(entry.id);
     setEditor(null);
@@ -290,38 +384,99 @@ export function Workspace({
   }
 
   useImperativeHandle(guide?.navigation, () => ({
-    hasRun: (runIndex) => Boolean(runs[runIndex]),
+    hasRun: (runIndex) => Boolean(fixedRuns[runIndex]),
     show(runIndex, destination) {
-      const run = runs[runIndex];
+      const run = fixedRuns[runIndex];
       if (!run) return;
       if (run !== visibleRun || experiment) showRun(run);
       setView(destination);
     },
     planInitial() {
-      if (!editor || editor.spec.budget !== initialSpec.budget) {
+      if (
+        !editor ||
+        editor.model ||
+        editor.spec.budget !== initialSpec.budget
+      ) {
         setEditor({ spec: initialSpec });
         setExperiment(false);
       }
     },
     planTight() {
-      if (runs[0]) {
-        showRun(runs[0]);
-        tightenBudget(runs[0]);
+      if (fixedRuns[0]) {
+        showRun(fixedRuns[0]);
+        tightenBudget(fixedRuns[0]);
       }
     },
     inspect() {
-      if (runs[0]) {
-        showRun(runs[0]);
-        showBucket(runs[0].id, 8);
+      if (fixedRuns[0]) {
+        showRun(fixedRuns[0]);
+        showBucket(fixedRuns[0].id, 8);
       }
     },
     resumeSearch() {
-      if (runs[1]) {
-        showRun(runs[1]);
-        startExperiment(runs[1]);
+      if (fixedRuns[1]) {
+        showRun(fixedRuns[1]);
+        startExperiment(fixedRuns[1]);
       }
     },
   }));
+
+  function switchModel(next: string) {
+    if (next === model) return;
+    restoreSelector.current = true;
+    if (next === "Symbols") {
+      setSessionOnly(true);
+      if (!symbolsDraft.current) {
+        const draft = createSymbolStarter();
+        symbolsDraft.current = {
+          model: "Symbols",
+          draft,
+          submittedDraft: draft,
+          starter: true,
+        };
+      }
+      setEditor(symbolsDraft.current);
+    } else {
+      setEditor(fixedDraft.current);
+    }
+  }
+
+  function openSymbolEditor(
+    entry: SymbolWorkspaceRun,
+    focusField?: OverviewEdit["field"],
+  ) {
+    const shortage = symbolShortage(entry.submitted);
+    const opening: SymbolEditingState = {
+      model: "Symbols",
+      draft: entry.draft,
+      submittedDraft: entry.draft,
+      starter: false,
+      ...(shortage ? { shortage, labels: entry.playback.bucketLabels } : {}),
+      focusField: focusField ?? (shortage ? "budget" : undefined),
+    };
+    symbolsDraft.current = opening;
+    setEditor(opening);
+  }
+
+  function generatedSymbol(submitted: SubmittedSymbolRun, draft: SymbolDraft) {
+    const entry: SymbolWorkspaceRun = {
+      model: "Symbols",
+      id: crypto.randomUUID(),
+      gameId: game.id,
+      submitted,
+      draft,
+      playback: symbolPlayback(submitted),
+    };
+    symbolsDraft.current = {
+      model: "Symbols",
+      draft,
+      submittedDraft: draft,
+      starter: false,
+    };
+    setRuns((previous) => [...previous, entry]);
+    setView("Playback");
+    showRun(entry);
+  }
 
   function updateBucketView(
     runId: string,
@@ -377,6 +532,31 @@ export function Workspace({
     [view, visibleRun, experiment],
   );
 
+  const symbolSummary = useMemo(
+    () =>
+      view === "Overview" && symbolRun
+        ? symbolOverview(symbolRun.id, symbolRun.submitted, symbolRun.playback)
+        : null,
+    [view, symbolRun],
+  );
+  const modelSelector = game.kind === "personal" && !guide && (
+    <div className="targets-model-selector">
+      <label>
+        <span>Generation model</span>
+        <select
+          ref={selector}
+          value={model}
+          onChange={(event) => switchModel(event.currentTarget.value)}
+        >
+          <option>Fixed payouts</option>
+          <option>Symbols</option>
+        </select>
+      </label>
+      {model === "Symbols" && (
+        <span className="targets-session">Session only</span>
+      )}
+    </div>
+  );
   const sample = game.kind === "sample";
   const playback = visibleRun && !experiment && (
     <Playback
@@ -408,12 +588,12 @@ export function Workspace({
               )}
               {sample && <span className="example-badge">Guided sample</span>}
             </div>
-            {activeRun && (
+            {activeEntry && (
               <div className="workspace-run-actions">
                 <label className="workspace-run-picker">
                   <span className="sr-only">Run</span>
                   <select
-                    value={visibleRun?.id ?? ""}
+                    value={visibleEntry?.id ?? ""}
                     onChange={(event) => {
                       const run = runs.find(
                         ({ id }) => id === event.currentTarget.value,
@@ -426,17 +606,36 @@ export function Workspace({
                         Select a run
                       </option>
                     )}
-                    {runs.map(({ id, spec, swaps }, index) => (
-                      <option value={id} key={id}>
-                        {game.kind === "example" ? "Example · " : ""}
-                        Run {index + 1}
-                        {(swaps?.length ?? 0) > 0 ? " · Edited" : ""}
-                        {" · "}
-                        {count.format(spec.budget)} draws
-                      </option>
-                    ))}
+                    {runs.map((entry, index) => {
+                      const fixed = isFixedRun(entry);
+                      const budget = fixed
+                        ? entry.spec.budget
+                        : entry.submitted.spec.budget;
+                      return (
+                        <option value={entry.id} key={entry.id}>
+                          {game.kind === "example" ? "Example · " : ""}
+                          Run {index + 1}
+                          {!fixed
+                            ? " · Symbols"
+                            : (entry.swaps?.length ?? 0) > 0
+                              ? " · Edited"
+                              : ""}
+                          {" · "}
+                          {count.format(budget)} draws
+                        </option>
+                      );
+                    })}
                   </select>
                 </label>
+                {symbolRun && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => openSymbolEditor(symbolRun)}
+                  >
+                    Edit targets
+                  </button>
+                )}
                 {visibleRun && (
                   <>
                     <button
@@ -463,21 +662,27 @@ export function Workspace({
             )}
           </div>
           <p>
-            {visibleRun
-              ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
-              : game.kind === "example"
-                ? "Payout quota case study"
-                : sample
+            {symbolRun
+              ? `Seed ${count.format(symbolRun.submitted.spec.seed)} · Symbols · ${symbolRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"}`
+              : visibleRun
+                ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
+                : game.kind === "example"
                   ? "Payout quota case study"
-                  : "Personal game"}
+                  : sample
+                    ? "Payout quota case study"
+                    : "Personal game"}
           </p>
         </div>
       </section>
 
-      {visibleRun && !experiment && (
+      {visibleEntry && !experiment && (
         <nav aria-label="Run views" className="workspace-run-nav">
           {runViews
-            .filter((item) => item !== "Compare" || canCompare)
+            .filter((item) =>
+              symbolRun
+                ? item === "Playback" || item === "Overview"
+                : item !== "Compare" || canCompare,
+            )
             .map((item) => (
               <button
                 key={item}
@@ -506,23 +711,56 @@ export function Workspace({
               <ul aria-label="Bucket deficits">
                 {editor.shortage.deficits.map(({ bucket, missing }) => (
                   <li key={bucket}>
-                    {bucketLabels[bucket]} needs {count.format(missing)} more
+                    {(editor.model ? editor.labels : bucketLabels)?.[bucket]}{" "}
+                    needs {count.format(missing)} more
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          <TargetsSheet
-            game={game}
-            initialSpec={editor.spec}
-            submittedSpec={activeRun?.spec ?? editor.spec}
-            transport={sendStudioRequest}
-            onGenerated={generated}
-            embedded
-            headingRef={heading}
-            focusField={guide ? undefined : editor.focusField}
-            plannedPayoutDraft={guide?.plannedPayoutDraft}
-          />
+          {editor.model ? (
+            <SymbolTargets
+              initialDraft={editor.draft}
+              submittedDraft={editor.submittedDraft}
+              starter={editor.starter}
+              modelSelector={modelSelector}
+              onDraftChange={(draft) => {
+                symbolsDraft.current = {
+                  ...editor,
+                  draft,
+                  focusField: undefined,
+                };
+              }}
+              onGenerated={generatedSymbol}
+              headingRef={heading}
+              focusField={editor.focusField}
+            />
+          ) : (
+            <TargetsSheet
+              game={game}
+              initialSpec={editor.spec}
+              submittedSpec={editor.submittedSpec ?? editor.spec}
+              savedDraft={editor.savedDraft}
+              onDraftChange={
+                game.kind === "personal"
+                  ? (savedDraft) => {
+                      fixedDraft.current = {
+                        ...editor,
+                        savedDraft,
+                        focusField: undefined,
+                      };
+                    }
+                  : undefined
+              }
+              modelSelector={modelSelector}
+              transport={sendStudioRequest}
+              onGenerated={generated}
+              embedded
+              headingRef={heading}
+              focusField={guide ? undefined : editor.focusField}
+              plannedPayoutDraft={guide?.plannedPayoutDraft}
+            />
+          )}
         </>
       )}
       {visibleRun && experiment && (
@@ -564,6 +802,28 @@ export function Workspace({
           }}
         />
       )}
+      {symbolRun && (
+        <>
+          {symbolSummary && (
+            <Overview
+              embedded
+              run={symbolSummary.run}
+              history={symbolSummary.history}
+              onRequestEdit={({ field }) => openSymbolEditor(symbolRun, field)}
+            />
+          )}
+          <div hidden={view !== "Playback"}>
+            <Playback
+              key={symbolRun.id}
+              run={symbolRun.playback}
+              headingRef={heading}
+              visible={active && view === "Playback"}
+              recoveryLabel="Review shortfall and edit targets"
+              onRecover={() => openSymbolEditor(symbolRun)}
+            />
+          </div>
+        </>
+      )}
       {visibleRun && overview && (
         <Overview
           embedded
@@ -588,7 +848,8 @@ export function Workspace({
           key={visibleRun.id}
           active={visibleRun}
           focusOnMount={!guide}
-          runs={runs}
+          runs={fixedRuns}
+          runOrdinals={runOrdinals}
           request={service.compare}
         />
       )}

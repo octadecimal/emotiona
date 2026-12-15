@@ -6,6 +6,18 @@ export interface PlaybackRun {
   readonly targetRtp: number;
   readonly startingSeed: number;
   readonly bucketLabels?: readonly string[];
+  readonly exactPayouts?: {
+    readonly units: readonly number[];
+    readonly stakeUnits: number;
+    readonly labels: readonly string[];
+    readonly fillAt: readonly (number | null)[];
+    readonly unseen: readonly boolean[];
+    readonly detailOrder: readonly number[];
+    readonly groups: readonly {
+      readonly label: string;
+      readonly buckets: readonly number[];
+    }[];
+  };
 }
 
 export interface PlaybackPoint {
@@ -63,8 +75,33 @@ function countThrough(draws: readonly number[], cursor: number) {
   return low;
 }
 
-function percent(payout: number, count: number) {
-  return count === 0 ? null : (100 * payout) / count;
+function percent(payout: number, count: number, stakeUnits: number) {
+  return count === 0
+    ? null
+    : stakeUnits === 1
+      ? (100 * payout) / count
+      : payout / (count * (stakeUnits / 100));
+}
+
+function differentReturns(
+  retainedTotal: number,
+  draw: number,
+  candidateTotal: number,
+  retained: number,
+  exact: boolean,
+) {
+  const retainedProduct = retainedTotal * draw;
+  const candidateProduct = candidateTotal * retained;
+  if (
+    exact &&
+    (!Number.isSafeInteger(retainedProduct) ||
+      !Number.isSafeInteger(candidateProduct))
+  )
+    return (
+      BigInt(retainedTotal) * BigInt(draw) !==
+      BigInt(candidateTotal) * BigInt(retained)
+    );
+  return retainedProduct !== candidateProduct;
 }
 
 /** Index once per run. Each cursor lookup visits only bucket counts and visible data. */
@@ -82,10 +119,12 @@ export function createPlaybackHistory(run: PlaybackRun): PlaybackHistory {
   let candidateTotal = 0;
   let retainedTotal = 0;
   let retained = 0;
+  const payouts = run.exactPayouts?.units ?? run.payouts;
+  const stakeUnits = run.exactPayouts?.stakeUnits ?? 1;
 
   for (let draw = 1; draw <= budget; draw++) {
     const bucket = run.bucketIndices[draw - 1]!;
-    const payout = run.payouts[bucket]!;
+    const payout = payouts[bucket]!;
     const quota = run.quotas[bucket]!;
     const draws = bucketDraws[bucket]!;
     candidateTotal += payout;
@@ -96,7 +135,7 @@ export function createPlaybackHistory(run: PlaybackRun): PlaybackHistory {
       retained++;
       if (draws.length === quota) {
         const fill = { draw, bucket, kind: "bucket-fill" } as const;
-        events.push(fill);
+        if (!run.exactPayouts || !firstFill) events.push(fill);
         firstFill ??= fill;
       }
       if (retained === poolSize) {
@@ -109,7 +148,13 @@ export function createPlaybackHistory(run: PlaybackRun): PlaybackHistory {
       !firstDivergence &&
       retained > 0 &&
       retained < draw &&
-      retainedTotal * draw !== candidateTotal * retained
+      differentReturns(
+        retainedTotal,
+        draw,
+        candidateTotal,
+        retained,
+        Boolean(run.exactPayouts),
+      )
     ) {
       firstDivergence = { draw, kind: "divergence" };
       events.push(firstDivergence);
@@ -123,8 +168,12 @@ export function createPlaybackHistory(run: PlaybackRun): PlaybackHistory {
   function point(draw: number): PlaybackPoint {
     return {
       draw,
-      candidateRtp: percent(candidates[draw]!, draw),
-      retainedRtp: percent(retainedPayouts[draw]!, retainedCounts[draw]!),
+      candidateRtp: percent(candidates[draw]!, draw, stakeUnits),
+      retainedRtp: percent(
+        retainedPayouts[draw]!,
+        retainedCounts[draw]!,
+        stakeUnits,
+      ),
     };
   }
 

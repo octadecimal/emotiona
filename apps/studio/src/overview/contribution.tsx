@@ -12,6 +12,13 @@ const colors = [
 ];
 
 function contributionGroups(run: OverviewRun) {
+  if (run.exactReturns)
+    return run.buckets
+      .filter((bucket) => bucket.payout > 0)
+      .map(({ label, retainedPayout }) => ({
+        label,
+        payoutTotal: retainedPayout ?? 0,
+      }));
   const individual = run.buckets.filter(
     (bucket) => bucket.payout > 0 && bucket.payout < 20,
   );

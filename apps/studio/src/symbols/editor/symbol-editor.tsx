@@ -31,6 +31,7 @@ import type {
   SymbolEditorPlan,
   SymbolEditorProjection,
 } from "./projection";
+import { RetryCalculation } from "./retry-calculation";
 import { useProjection } from "./use-projection";
 import "./symbol-editor.css";
 
@@ -718,7 +719,29 @@ export function SymbolEditor({
           ) : plan.pending ? (
             <p>Updating projected plan…</p>
           ) : null}
-          {problem && <p className="symbol-warning">{problem}</p>}
+          {problem && (
+            <p className="symbol-warning" role="alert">
+              {problem}
+            </p>
+          )}
+          {forecast.retryAt !== undefined && (
+            <RetryCalculation
+              key={forecast.retryAt}
+              at={forecast.retryAt}
+              onRetry={forecast.retry}
+            >
+              Retry forecast
+            </RetryCalculation>
+          )}
+          {plan.retryAt !== undefined && (
+            <RetryCalculation
+              key={plan.retryAt}
+              at={plan.retryAt}
+              onRetry={plan.retry}
+            >
+              Retry plan
+            </RetryCalculation>
+          )}
           {quotaIssue && (
             <p className="symbol-warning">
               Repair the marked explicit counts before applying.
@@ -817,6 +840,12 @@ export function SymbolEditor({
       <dialog
         ref={deleteDialog}
         aria-labelledby={deleteId}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          closeDelete(false);
+        }}
         onCancel={(event) => {
           event.preventDefault();
           closeDelete(false);

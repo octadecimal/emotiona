@@ -1,0 +1,33 @@
+.exact-return-details {
+  margin-top: 12px;
+}
+
+.exact-return-details summary {
+  cursor: pointer;
+  color: var(--color-secondary);
+}
+
+.exact-return-scroll {
+  overflow: auto;
+}
+
+.exact-return-details table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.exact-return-details :is(th, td) {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--color-line);
+  white-space: nowrap;
+  text-align: start;
+}
+
+.exact-return-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}

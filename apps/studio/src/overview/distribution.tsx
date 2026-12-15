@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { ExactReturns } from "../symbols/exact-returns";
 import type { OverviewRun, OverviewBucket } from "./types";
 import { count, points, share, shareLabel } from "./format";
 
@@ -43,7 +44,7 @@ function describeBuckets(run: OverviewRun) {
     retainedShare: share(bucket.retainedCount, run.retained.count),
     kept: share(bucket.retainedCount, bucket.candidateCount),
     contribution: share(
-      bucket.retainedCount * bucket.payout,
+      bucket.retainedPayout ?? bucket.retainedCount * bucket.payout,
       run.retained.count,
     ),
     missing: Math.max(0, bucket.quota - bucket.retainedCount),
@@ -300,6 +301,9 @@ export function Distribution({
           </table>
         </div>
       </details>
+      {run.exactReturns && (
+        <ExactReturns key={run.id} rows={run.exactReturns} />
+      )}
     </section>
   );
 }
