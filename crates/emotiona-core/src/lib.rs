@@ -12,6 +12,7 @@ const VOLATILITY_BANDS: [f64; POSITIVE_BUCKETS] = [0.0, 0.0, -1.0, -1.0, -1.0, 1
 const MIXER_RANGE: f64 = (1_u64 << u32::BITS) as f64;
 
 pub mod search;
+pub mod swaps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Volatility {
@@ -192,10 +193,7 @@ pub fn evaluate_with_trace(
     let mut bucket_fill_at = [None; BUCKETS];
     for offset in 0..spec.budget {
         let seed = spec.seed + offset;
-        let fraction = f64::from(mix(seed)) / MIXER_RANGE;
-        let bucket = spec
-            .thresholds
-            .partition_point(|&threshold| threshold <= fraction);
+        let bucket = bucket_for_seed(spec, seed);
         on_draw(bucket as u8);
         candidate_counts[bucket] += 1;
 
@@ -235,6 +233,12 @@ pub fn evaluate_with_trace(
         shuffled_seeds,
         checks,
     })
+}
+
+fn bucket_for_seed(spec: &RunSpec, seed: u32) -> usize {
+    let fraction = f64::from(mix(seed)) / MIXER_RANGE;
+    spec.thresholds
+        .partition_point(|&threshold| threshold <= fraction)
 }
 
 fn percent(numerator: f64, denominator: u32) -> Option<f64> {

@@ -107,15 +107,17 @@ Rules:
 
 ### Slice 5: Inspect, swap, and undo
 
-- **Status:** in progress
+- **Status:** merged in #39
 - **Depends on:** Slice 3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Open Buckets from an Overview bar, a data row or Playback. Filter candidates, find seeds across payout ranges and replay the original draw. In the initial run, seed 50,430 pays 150× at draw 2,140.
 
-**Outcome** A viewer can open a payout bucket from the Buckets tab, filter candidates, look up a seed across buckets, and replay its draw. Apply decision 10 for swap validation, run identity, labeling and Undo. Register the bucket action from Slice 3. Keep edited runs out of search until Slice 17 connects them.
+Rules:
 
-**Verify** Check the Slice 3 bucket action registered by this slice opens the requested bucket and rejects stale run IDs. Find seed 50,430 paying 150× in the baseline. Apply two swaps, then undo each. Check one stable picker entry, the Edited label until the last undo, exact order and fingerprint at each step, unchanged quotas and metrics, and original Playback. Reject invalid pairs without partial edits. Switch runs and verify inspection and swaps stay with their run.
+- Keep inspection state, the original result and ordered swaps with one session run ID. Reject stale bucket actions and responses. Show Edited and label Playback as pre-swap while swaps remain.
+- Send the original spec and complete swap list to `POST /api/v1/swaps`. Reuse `emotiona_core::swaps::apply_swaps` for validation and the canonical SHA-256 fingerprint. A same-bucket replacement takes the retained seed’s shuffled slot.
+- Undo removes the last pair. An empty list restores the original order and fingerprint. Keep edited runs out of search until Slice 17.
 
 ### Slice 6: Check, export, and replay
 

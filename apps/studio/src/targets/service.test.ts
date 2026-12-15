@@ -34,6 +34,43 @@ const completeRun = complete.response.body;
 const completePlan = completeRun.plan;
 if (!completePlan) throw new Error("Missing complete plan.");
 
+describe("v1 swap validation", () => {
+  const original = decodeRun(completeRun, completeSpec);
+  const swaps = [{ retainedSeed: 0, replacementSeed: 3 }];
+  const fingerprint = "e".repeat(64);
+
+  it("accepts only the exact sampling order and a canonical digest", async () => {
+    const client = createServiceClient((path, submitted) => {
+      expect(path).toBe("/api/v1/swaps");
+      expect(JSON.parse(submitted) as unknown).toEqual({
+        spec: completeSpec,
+        swaps,
+      });
+      return Promise.resolve(
+        json({ shuffledSeeds: [3, 4, 1, 2], fingerprint }),
+      );
+    });
+    await expect(
+      client.swap(completeSpec, original, swaps, signal()),
+    ).resolves.toEqual({
+      shuffledSeeds: [3, 4, 1, 2],
+      fingerprint,
+    });
+    for (const response of [
+      { shuffledSeeds: [4, 3, 1, 2], fingerprint },
+      { shuffledSeeds: [3, 4, 1, 2], fingerprint: fingerprint.toUpperCase() },
+      { shuffledSeeds: [3, 4, 1, 2], fingerprint: fingerprint + "\n" },
+      { shuffledSeeds: [3, 4, 1, 2], fingerprint, extra: true },
+    ]) {
+      const wrong = createServiceClient(() => Promise.resolve(json(response)));
+      await expect(
+        wrong.swap(completeSpec, original, swaps, signal()),
+      ).rejects.toBeInstanceOf(InvalidResponseError);
+    }
+    expect(original.shuffledSeeds).toEqual([0, 4, 1, 2]);
+  });
+});
+
 describe("v1 example exchanges", () => {
   it.each(examples)("$name", async (fixture) => {
     const { status, body } = fixture.response;
