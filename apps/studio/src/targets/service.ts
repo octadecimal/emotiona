@@ -143,7 +143,7 @@ export interface ReplayedRun extends ReplaySource {
   readonly edit: SwapResult;
 }
 
-interface Bundle extends SwapResult {
+export interface Bundle extends SwapResult {
   readonly schemaVersion: 1;
   readonly engineVersion: 1;
   readonly kind: "pool" | "diagnostic";
@@ -938,7 +938,7 @@ function decodeSearch(body: unknown, spec: SearchSpec): OddsSearch {
   return { generations, selected, proportional };
 }
 
-function decodeChecks(value: unknown): Checks {
+export function decodeChecks(value: unknown): Checks {
   const checks = record(value, invalid);
   exactKeys(checks, ["rtp", "hitRate", "volatility", "poolSize", "quotas"]);
   return {
@@ -950,7 +950,7 @@ function decodeChecks(value: unknown): Checks {
   };
 }
 
-function readFingerprint(value: unknown): string {
+export function readFingerprint(value: unknown): string {
   if (
     typeof value !== "string" ||
     value.length !== 64 ||
@@ -965,25 +965,28 @@ function readReplayInputs(value: Record<string, unknown>) {
   if (!validGameId(gameId) || !validGameTitle(title)) {
     return invalid("Invalid Emotiona game identity or title.");
   }
-  if (!Array.isArray(swaps) || swaps.length > MAX_BUNDLE_SWAPS)
-    return invalid("Invalid Emotiona swap list.");
-  const spec = parseRunSpec(value.spec);
   return {
     gameId,
     title,
-    spec,
-    swaps: swaps.map((value: unknown): Swap => {
-      const pair = record(value, invalid);
-      exactKeys(pair, ["retainedSeed", "replacementSeed"]);
-      return {
-        retainedSeed: readNumber(pair.retainedSeed, 0, MAX_SEED, true),
-        replacementSeed: readNumber(pair.replacementSeed, 0, MAX_SEED, true),
-      };
-    }),
+    spec: parseRunSpec(value.spec),
+    swaps: decodeSwaps(swaps),
   };
 }
 
-function decodeBundle(body: unknown): Bundle {
+export function decodeSwaps(swaps: unknown): readonly Swap[] {
+  if (!Array.isArray(swaps) || swaps.length > MAX_BUNDLE_SWAPS)
+    return invalid("Invalid Emotiona swap list.");
+  return swaps.map((value: unknown): Swap => {
+    const pair = record(value, invalid);
+    exactKeys(pair, ["retainedSeed", "replacementSeed"]);
+    return {
+      retainedSeed: readNumber(pair.retainedSeed, 0, MAX_SEED, true),
+      replacementSeed: readNumber(pair.replacementSeed, 0, MAX_SEED, true),
+    };
+  });
+}
+
+export function decodeBundle(body: unknown): Bundle {
   const bundle = record(body, invalid);
   exactKeys(bundle, [
     "schemaVersion",
