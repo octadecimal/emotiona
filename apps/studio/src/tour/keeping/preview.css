@@ -1,0 +1,65 @@
+.keeping-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 364px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(12px, 3vw, 32px);
+  max-width: 1080px;
+  padding-block: 24px;
+}
+
+.keeping-header {
+  max-width: 1080px;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.keeping-header h1 {
+  font-weight: 650;
+  text-align: end;
+}
+
+.keeping-header small {
+  display: block;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.keeping-preview .keeping-card {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+
+.keeping-card .tour-card-header {
+  flex-wrap: wrap;
+}
+
+.keeping-card .button {
+  min-height: 44px;
+}
+
+.keeping-card .button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (max-width: 700px) {
+  .keeping-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding-block: 12px;
+  }
+
+  .keeping-header {
+    min-height: 56px;
+  }
+
+  .keeping-preview .keeping-card {
+    padding: 12px 14px;
+  }
+
+  .keeping-card .tour-progress {
+    margin-block: 8px 10px;
+  }
+}
