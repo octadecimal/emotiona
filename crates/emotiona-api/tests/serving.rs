@@ -340,6 +340,10 @@ async fn saturated_run_limit_returns_service_busy() {
             "path": null
         }})
     );
+    let (response, swap_error) = post(&site, "/api/v1/swaps").await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(header(&response, RETRY_AFTER), "1");
+    assert_eq!(swap_error, body);
 
     // Plans and health never touch the run limit.
     let (response, _) = post(&site, "/api/v1/plan").await;

@@ -13,23 +13,29 @@ function reducedMotion() {
   return window.matchMedia?.(motionPreference).matches ?? false;
 }
 
-export function usePlayback(history: PlaybackHistory) {
+export function usePlayback(
+  history: PlaybackHistory,
+  initialDraw: number | undefined,
+  visible: boolean,
+) {
   const reduce = useSyncExternalStore(
     subscribeMotion,
     reducedMotion,
     () => true,
   );
-  const [cursor, setCursor] = useState(0);
-  const [playing, setPlaying] = useState(() => !reduce && history.budget > 0);
+  const [cursor, setCursor] = useState(initialDraw ?? 0);
+  const [playing, setPlaying] = useState(
+    () => initialDraw === undefined && !reduce && history.budget > 0,
+  );
   const [speed, setSpeed] = useState(1);
-  const cursorRef = useRef(0);
+  const cursorRef = useRef(initialDraw ?? 0);
 
   useEffect(() => {
     if (reduce) setPlaying(false);
   }, [reduce]);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!visible || !playing) return;
 
     let frame = 0;
     let previousTime: number | undefined;
@@ -71,7 +77,7 @@ export function usePlayback(history: PlaybackHistory) {
 
     frame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(frame);
-  }, [playing, history, speed]);
+  }, [playing, history, speed, visible]);
 
   function seek(draw: number) {
     setPlaying(false);
