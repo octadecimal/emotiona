@@ -4,9 +4,6 @@
 
 <p align="center">A studio for exploring slot math.</p>
 
-Set payout targets, generate synthetic slot outcomes, and replay draws in seed
-order.
-
 ## Quick start
 
 ### Prerequisites
