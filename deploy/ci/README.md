@@ -125,3 +125,46 @@ SSH runs with strict host key checking against that line only.
 variable, because the job's `if` is evaluated before the environment loads.
 It stays unset until hosting/8. Setting it to `true` makes the next push to
 `main` deploy.
+
+## How the job runs
+
+The job runs only on pushes to `main`, after `release` succeeds, when
+`EMOTIONA_DEPLOY_ENABLED` is `true`. Runs share the `emotiona-production`
+concurrency group with `queue: max`, so they wait in order instead of
+cancelling each other. [`deploy.sh`](deploy.sh) does the work:
+
+1. `deploy.sh current` skips the run when `main` has moved past its commit.
+   It runs before the job downloads the release or joins the tailnet. A failed
+   GitHub API call fails the job; it never counts as superseded.
+2. The job downloads the `release` job's artifact and joins the tailnet.
+3. `deploy.sh activate` checks that the archive's `release.txt` is the commit
+   and hashes the archive's index page. It writes the key to a private
+   temporary directory that is deleted on exit, checks `main` once more, and
+   streams the archive to `activate <sha>-<artifact id>` with strict host key
+   checking and a 300-second limit.
+4. It fails on any non-zero activation status, naming it: 1 rolled back,
+   2 rollback failed, 64 usage, 65 archive rejected, 75 lock held, 126 refused,
+   255 SSH failure. On 0 it requires the last line to be
+   `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
+   hash of the archive's index page.
+
+The index page is set once, as `EMOTIONA_INDEX_PAGE` in the job. When
+signed-out visitors get the sign-in page (hosting/5), it becomes
+`web/sign-in.html`.
+
+Public health and page checks wait for hosting/8, which opens emotiona.app.
+
+## Tests
+
+```sh
+bash deploy/ci/test-deploy.sh
+```
+
+The tests run `deploy.sh` against stub `gh` and `ssh` programs and need only
+bash, coreutils, gzip and GNU tar. They cover a `main` ref that moved before
+each check, API failures, every activation status, wrong result lines, input
+validation, key file permissions and removal, and that the key is never
+printed. CI runs them and `shellcheck deploy/ci/*.sh` in the `check` job.
+
+`actionlint` 1.7.12 does not know the `queue` concurrency key yet, so lint the
+workflow with `-ignore 'unexpected key "queue" for "concurrency" section'`.
