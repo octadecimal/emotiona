@@ -9,6 +9,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Studio saved games](plans/saved-games.md) | Saving drafts and runs to an account, restoring recent games, or opening and copying public games |
 | [Visual configuration](plans/visual-configuration.md) | Editing payout odds and quotas in Studio, adding the guided slider exercise, or deciding how to author symbols and custom payouts |
 | [Symbol-driven generation](plans/symbol-model.md) | Authoring executable symbols, deriving payout probabilities, or fitting, generating and replaying symbol runs alongside v1 studies |
+| [Reel-strip authoring](plans/reel-strips.md) | Editing ordered cyclic reels, forecasting how adjacency changes payouts, or generating, comparing and replaying reel-strip runs |
 | [CI performance](plans/ci-performance.md) | Designing or implementing remote Nx caching or browser test sharding |
 | [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, or opening emotiona.app |
 | [Release versions and Studio changelog](plans/release-history.md) | Deriving versions in CI, packaging release history, or showing changes and required updates in Studio |
