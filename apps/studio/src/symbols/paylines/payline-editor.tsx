@@ -14,15 +14,16 @@ import type {
   PaylineBounds,
   PaylineDirection,
   PaylineDraft,
+  PaylineMode,
 } from "./payline-draft";
 import "./paylines.css";
 
 export interface PaylineEditorProps {
   readonly draft: PaylineDraft;
   readonly bounds: PaylineBounds;
-  readonly canUndo: boolean;
+  readonly canUndo?: boolean;
   readonly onAction: (action: PaylineAction) => void;
-  readonly onUndo: () => void;
+  readonly onUndo?: () => void;
 }
 
 const directions: Record<PaylineDirection, string> = {
@@ -100,13 +101,15 @@ function PathDrawing({
   );
 }
 
-function ResizeControls({
+export function PaylineResizeControls({
   dimensions,
   bounds,
+  mode = "lines",
   onResize,
 }: {
   dimensions: GridDimensions;
   bounds: PaylineBounds;
+  mode?: PaylineMode;
   onResize: (dimensions: GridDimensions) => void;
 }) {
   const hintId = useId();
@@ -127,7 +130,7 @@ function ResizeControls({
 
   function resize() {
     const next = { columns: Number(columns), rows: Number(rows) };
-    const issue = dimensionIssue(next, bounds, "lines");
+    const issue = dimensionIssue(next, bounds, mode);
     setError(issue ? sizeMessage(issue, bounds) : "");
     if (!issue) onResize(next);
   }
@@ -144,7 +147,7 @@ function ResizeControls({
           Columns
           <input
             type="number"
-            min={3}
+            min={mode === "lines" ? 3 : 1}
             max={bounds.maxColumns}
             step={1}
             value={columns}
@@ -442,7 +445,7 @@ export function PaylineEditor({
           <small>CONFIGURE SYMBOLS</small>
           <h2 id={headingId}>Paylines</h2>
         </div>
-        <ResizeControls
+        <PaylineResizeControls
           dimensions={draft.dimensions}
           bounds={bounds}
           onResize={(dimensions) =>
@@ -589,16 +592,18 @@ export function PaylineEditor({
       </div>
       <footer className="payline-footer">
         <div className="payline-tools">
-          <button
-            type="button"
-            disabled={!canUndo}
-            onClick={() => {
-              returnToLine.current = true;
-              onUndo();
-            }}
-          >
-            Undo
-          </button>
+          {onUndo && (
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={() => {
+                returnToLine.current = true;
+                onUndo();
+              }}
+            >
+              Undo
+            </button>
+          )}
           <button
             type="button"
             className="payline-remove"
