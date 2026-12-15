@@ -133,15 +133,17 @@ Rules:
 
 ### Slice 3: Derive awards and probabilities in Rust
 
-- **Status:** in progress
+- **Status:** merged in #65
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [Rust symbol engine](../../crates/emotiona-core/src/symbols/mod.rs) validates models, draws deterministic grids and forecasts Lines and Any Pays returns. It reconstructs winning cells and paid tiers on demand.
 
-**Outcome** Implement one validated model, grid sampler, award evaluator and forecast in the core for decisions 1–6. Return the grid and winning evidence on demand. Keep the hot draw loop free of per-draw explanation storage.
+Rules:
 
-**Verify** Reproduce Slice 2 vectors, including forced rejection and retry. Exhaust small grids. With fair A/B cells and two three-cell lines sharing exactly one cell, the probability both read AAA is 1/32, even though each alone is 1/8. On AAAABBB with only three-match tiers paying A 1× and B 2×, Both selects the four As and awards 1×. On AAABBB it selects the three Bs. Check multiple winning symbols, tier gaps, equal-award Both ties, all-identical rows, direction reversal, equivalent weight ratios in the exact distribution and per-grid award sums. Check reproducible sampled counts, unit mass and the exact-to-estimated boundary. For six weights of ten with the first raised to eleven, verify boundary tickets, forced retries and roughly 96% unchanged cells over a pinned large stream. For 15 cells and six equal symbols, first tiers at three give zero losses, while tiers at five give 234,657,423,000 losing grids out of 470,184,984,576. Match exact marginal RTP in both forecast modes against small exhaustive cases.
+- Build a `ValidatedModel` and call `admit` with the submitted seed, budget and pool size before reserving run storage. Supply weight changes in ascending symbol ID order.
+- Use `draw_awards` for actual draws and `inspect_seed` for details. Keep the reduced `PayoutKey` when matching an award across tables.
+- Use `forecast` for ordinary estimates and `search_trial_forecast` for trials. Read exact candidate RTP from `expected_rtp` and distinguish unseen amounts from impossible ones with `support`.
 
 ### Slice 4: Validate the symbol draft and service client
 
