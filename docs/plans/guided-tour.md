@@ -47,8 +47,10 @@ Withdrawn in #104. [#103](https://github.com/octadecimal/emotiona/pull/103) clos
 
 ### Slice 3: Show how a designer fills the pool
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** One continuous Midnight Valley tour tells a complete story in eight stops, then offers five stops for a closer look (decisions 1–3).
 
@@ -103,8 +105,10 @@ Keep the first eight stops read-only apart from tour controls. **Skip tour** rem
 
 ### Slice 4: Explain the optional odds experiment
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A visitor can connect a small change in the chance of a rare payout to the number of draws the pool might need (decisions 1 and 3). Work against the current component and validated draft, independently of the order of the tour.
 
