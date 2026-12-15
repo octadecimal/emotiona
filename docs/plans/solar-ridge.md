@@ -1,8 +1,8 @@
 # Emotiona Studio
 
-**Status:** proposed
+**Status:** active
 
-The user approved the initial design and requested a planning PR on 2026-12-14. Slice 1 was selected on 2026-12-14. The remaining work is proposed. The build records authorization when the user selects a slice.
+The user approved the initial design on 2026-12-14. The first build delivered the Rust baseline, Welcome, odds search and run comparison. Each remaining slice needs a separate build selection.
 
 [Planning index](../plans.md) · [Design packet](../solar-ridge/README.md) · [Product specification](../solar-ridge/product.md) · [Visual and interaction guide](../solar-ridge/style-guide.md) · [Reference runs](../solar-ridge/reference/runs.json)
 
