@@ -148,9 +148,12 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
    last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
    hash of the archive's `web/sign-in.html`. It writes `activated=true` to the
-   step outputs as soon as ssh returned 0 and the last line is that result line
-   for this commit and artifact, before the setup check and before the index
-   hash comparison. Those checks then run and may still fail the step.
+   step outputs as soon as the last non-blank stdout line is that result line for
+   this commit and artifact, whatever ssh returned (the line is only printed
+   after the server activated, so an ssh drop with status 255 after it still
+   means live), before the setup check and before the index hash comparison.
+   Those checks then run and may still fail the step, with the status-specific
+   exit for a non-zero ssh status.
 5. **Record the activation** runs when `activated` is `true`, even if the
    activate step failed afterwards (`if: !cancelled() && ...`). It does nothing
    but succeed; its name is a contract (see rule B).
@@ -193,9 +196,11 @@ goes on to the next one. Non-runtime is exactly what the `docs_only` check in
 `.github/workflows/ci.yml` excludes: `**/*.md`, `docs/plans/mockups/*/*.html`
 and images under `docs/` (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `svg`).
 `deploy.sh` keeps the same list in `DOCS_ONLY_GLOBS`, and a test compares the
-two lists so they cannot drift. The check fails closed: a failed compare call, a
-missing or empty file list, or a list that may be cut short (300 or more
-files, the most the API lists) counts as a runtime change, so the normal rule applies. The ignored
+two lists so they cannot drift. The check fails closed. A real runtime path,
+an empty file list, or a list that may be cut short (300 or more files, the most
+the API lists) counts as a runtime change, so the normal rule applies. A failed
+compare call, a missing or malformed file list, or a glob that cannot be turned
+into a pattern is exit 5, never a skip and never a guess. The ignored
 commit still deploys afterwards as its own release; nothing folds commits
 together. Rule B does not look at paths: an active release that is ahead of
 ours skips whatever it changed.
@@ -204,11 +209,12 @@ ours skips whatever it changed.
 `head_sha` of the run whose marker step finished last (by the step's
 `completed_at`, not by when the run was created). The marker is a successful
 step named `Record the activation` in the job `deploy`, in any attempt of any
-run (`jobs?filter=all`, paged 100 jobs at a time), including earlier attempts of
+run (`jobs?filter=all`, every page of 100 jobs; a run whose pages never end, 100 full pages, is exit 5), including earlier attempts of
 the current run. It only runs once `activate` saw the server report the
 release. The runs of this workflow on `main` (`actions/workflows/<id>/runs`)
 are paged, 100 at a time, until at least 100 other runs were seen or the pages
-run out. The search orders them by `updated_at`, keeps the latest
+run out. If 10 full pages were read and fewer than 100 other runs were seen, the
+history is incomplete and that is exit 5, not a deploy and not a skip. The search orders them by `updated_at`, keeps the latest
 `completed_at` it finds, and stops
 as soon as the next run was last updated before that time, because a run cannot
 hold a marker that completed after its own last update. A rerun that activated
@@ -235,18 +241,25 @@ skips with the same message. If it cannot be read the job only warns and goes by
 GitHub. If it disagrees with the recorded activation the job warns about the
 mismatch. A compare failure here is an API failure.
 
-**Known limit: an ssh drop after activation.** The marker needs the result
+**Known limit: an ssh drop before the result line.** The marker needs the result
 line. If the SSH connection drops after the server activated but before the
 result line arrives (for example exit 255 with no result line), the release is
-live but no marker is written. The health cross-check then still sees the live
+live but no marker is written. A drop after the result line is fine: the marker
+is written whatever the ssh status. The health cross-check then still sees the live
 commit when it is ahead of ours. A server-side ordering guard is a follow-up.
 
-**Unexpected values.** Run, job and step values are checked against allowlists
-(run and job status: `queued`, `in_progress`, `completed`, `waiting`,
-`requested`, `pending`; step conclusion: `success`, `failure`, `cancelled`,
-`skipped`, `neutral`, `timed_out`, `action_required`, or no conclusion and no
-time for a step that has not finished). A missing, `null` or unknown value is
-exit 5, as is a failing command in this path such as `sort`.
+**Unexpected values.** Run, job and step values are checked against allowlists,
+and the whole value must match one entry (`queued in_progress` is rejected).
+Status: `queued`, `in_progress`, `completed`, `waiting`, `requested`, `pending`.
+Conclusion: `success`, `failure`, `cancelled`, `skipped`, `neutral`, `timed_out`,
+`action_required`. A completed job has a conclusion; a job that is not completed
+has none. A marker step is ignored only when it is provably unfinished: its
+status is not `completed`, or it has no status and its job has not completed.
+A completed step needs a valid conclusion; only `success` counts. A completed
+job or step with a missing conclusion, a job with a status but a conclusion that
+does not fit it, or any unknown value is exit 5, as is a failing command in this
+path such as `sort`. A finished marker step inside a job that is still running
+still counts: that is a normal activation in progress.
 
 **Manual changes are not seen.** An activation or rollback done by hand on the
 VPS (see `deploy/vps/README.md`, "Rolling back by hand") is not recorded in
@@ -313,13 +326,14 @@ the tests. They cover rule A (a stream of merges that all deploy, pending deploy
 jobs of each status, newer, older and diverged runs, documentation-only
 commits and the fail-closed cases, and that the pattern list matches `ci.yml`), rule B (newer, older, equal,
 diverged, unknown and absent markers, skipped marker steps, a rerun that wins by
-time, the early stop by `updated_at`), the health cross-check, every GitHub API
-failure and malformed value (exit 5, never a skip), `activated=true` only on a
-verified result, the setup check (missing, wrong, malformed, repeated and
+time, the early stop by `updated_at`, markers on job page 11, an incomplete run
+history, job and step state combinations), the health cross-check, every GitHub API
+failure and malformed value (exit 5, never a skip), `activated=true` whenever the verified result line was printed, whatever the ssh status, and never without it, the setup check (missing, wrong, malformed, repeated and
 conflicting helper lines), the `public` subcommand (late propagation, mismatches,
 failing requests, the deadline in milliseconds), input validation including
-`PUBLIC_URL` and leading-zero numbers, key file permissions and removal, and
-that the key is never printed. CI runs them and `shellcheck deploy/ci/*.sh` in
+`PUBLIC_URL` and leading-zero numbers, key file permissions and removal, a contract test that parses `ci.yml` (the
+marker and public check steps, their `if:` and the `activate` id), and that the
+key is never printed. CI runs them and `shellcheck deploy/ci/*.sh` in
 the `check` job.
 
 `actionlint` 1.7.12 does not know the `queue` concurrency key yet, so lint the

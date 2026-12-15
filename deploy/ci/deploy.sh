@@ -85,13 +85,32 @@ validate_ordering_inputs() {
   require_public_url
 }
 
-RUN_STATUSES=' queued in_progress completed waiting requested pending '
-STEP_CONCLUSIONS=' success failure cancelled skipped neutral timed_out action_required '
 TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-MAX_PAGES=10
+MAX_RUN_PAGES=10
+MAX_JOB_PAGES=100
 
-# in_set <value> <set>: the set is a space-padded word list.
-in_set() { [[ $2 == *" $1 "* ]]; }
+# is_status <value>: a run, job or step status; the whole value must match.
+is_status() {
+  case $1 in
+    queued | in_progress | completed | waiting | requested | pending) return 0 ;;
+  esac
+  return 1
+}
+
+# is_conclusion <value>: a job or step conclusion; the whole value must match.
+is_conclusion() {
+  case $1 in
+    success | failure | cancelled | skipped | neutral | timed_out | action_required) return 0 ;;
+  esac
+  return 1
+}
+
+# job_state_ok <status> <conclusion>: a completed job has a conclusion, any
+# other job has none.
+job_state_ok() {
+  is_status "$1" || return 1
+  if [[ $1 == completed ]]; then is_conclusion "$2"; else [[ $2 == null ]]; fi
+}
 
 # gh_value <description> <endpoint> <jq filter>: prints the filtered output.
 gh_value() {
@@ -125,8 +144,8 @@ compare_status() {
 
 # paged <description> <endpoint without page> <jq filter>: prints the filtered
 # output of every page. The filter must print the number of items on the page
-# as its first line; paging goes on while a page is full (100 items), up to
-# MAX_PAGES pages. Every line after a page's first is printed.
+# as its first line; paging goes on while a page is full (100 items). Pages are
+# never dropped silently: if MAX_JOB_PAGES pages are all full, that is exit 5.
 paged() {
   local page=1 out count rest all=""
   while :; do
@@ -135,7 +154,10 @@ paged() {
     [[ $count =~ ^[0-9]+$ && $count -le 100 ]] || api_die "unexpected item count for $1."
     if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else rest=""; fi
     if [[ -n $rest ]]; then all+=$rest$'\n'; fi
-    if [[ $count -lt 100 || $page -ge $MAX_PAGES ]]; then break; fi
+    if [[ $count -lt 100 ]]; then break; fi
+    if [[ $page -ge $MAX_JOB_PAGES ]]; then
+      api_die "$1 has more than $MAX_JOB_PAGES pages."
+    fi
     page=$((page + 1))
   done
   printf '%s' "$all"
@@ -144,10 +166,12 @@ paged() {
 # Runs of this workflow on main, this run excluded, sorted by updated_at, newest
 # first: one "<id> <head sha> <status> <updated_at>" line each. Sets RUNS. The
 # workflow's own run list is read page by page (100 runs a page) until at least
-# 100 other runs were seen or the pages run out.
+# 100 other runs were seen or the pages run out. If MAX_RUN_PAGES pages are read,
+# fewer than 100 other runs were seen and more pages exist, that is exit 5: the
+# history is incomplete, so the job neither skips nor deploys.
 RUNS=""
 load_runs() {
-  local workflow page=1 out count rest line id head status updated eligible=0 all=""
+  local workflow page=1 out count rest line id head status updated extra eligible=0 all=""
   workflow=$(gh_value "this run's workflow" "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" .workflow_id) || exit $?
   [[ $workflow =~ ^[0-9]+$ ]] || api_die "unexpected workflow id."
   while :; do
@@ -159,14 +183,17 @@ load_runs() {
     if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else rest=""; fi
     while IFS= read -r line; do
       [[ -n $line ]] || continue
-      read -r id head status updated <<<"$line"
-      if ! { [[ $id =~ ^[0-9]+$ && $head =~ $SHA_PATTERN && $updated =~ $TIMESTAMP_PATTERN ]] && in_set "$status" "$RUN_STATUSES"; }; then
+      read -r id head status updated extra <<<"$line"
+      if ! { [[ -z $extra && $id =~ ^[0-9]+$ && $head =~ $SHA_PATTERN && $updated =~ $TIMESTAMP_PATTERN ]] && is_status "$status"; }; then
         api_die "unexpected workflow run."
       fi
       all+=$line$'\n'
       eligible=$((eligible + 1))
     done <<<"$rest"
-    if [[ $count -lt 100 || $eligible -ge 100 || $page -ge $MAX_PAGES ]]; then break; fi
+    if [[ $eligible -ge 100 || $count -lt 100 ]]; then break; fi
+    if [[ $page -ge $MAX_RUN_PAGES ]]; then
+      api_die "the run history has more than $MAX_RUN_PAGES pages and fewer than 100 other runs were found."
+    fi
     page=$((page + 1))
   done
   RUNS=$(LC_ALL=C sort -k4,4r <<<"$all") || api_die "could not sort the workflow runs."
@@ -209,32 +236,38 @@ glob_regex() {
   printf '^%s$' "$regex"
 }
 
+# is_docs_path <path>: 0 when the path matches one of the documentation globs.
 is_docs_path() {
-  local glob
+  local glob re
   for glob in "${DOCS_ONLY_GLOBS[@]}"; do
-    [[ $1 =~ $(glob_regex "$glob") ]] && return 0
+    re=$(glob_regex "$glob") || api_die "could not build a pattern for $glob."
+    [[ -n $re && $re != '^$' ]] || api_die "empty pattern for $glob."
+    [[ $1 =~ $re ]] && return 0
   done
   return 1
 }
 
 # changes_only_docs <head>: returns 0 only when every path changed between this
-# commit and <head> (renames count both names) is a non-runtime path. It fails
-# closed, to "runtime": a failed API call, a missing or empty file list, or a
-# list that may be cut short (COMPARE_FILE_LIMIT files or more).
+# commit and <head> (renames count both names) is a non-runtime path. Returns 1,
+# "runtime", for a real runtime change, an empty list, or a list that may be cut
+# short (COMPARE_FILE_LIMIT files or more). A failed API call or a malformed
+# answer is exit 5: the normal rule must never run on a guess.
 changes_only_docs() {
   local out first rest path count=0
   out=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$1?per_page=$COMPARE_FILE_LIMIT" --jq \
-    'if .files == null then "MISSING" else (.files | length | tostring), (.files[] | .filename, (.previous_filename // empty)) end' 2>/dev/null) || return 1
+    'if .files == null then "MISSING" else (.files | length | tostring), (.files[] | .filename, (.previous_filename // empty)) end' 2>/dev/null) ||
+    api_die "could not read the files changed between $GITHUB_SHA and $1."
   first=${out%%$'\n'*}
-  [[ $first =~ ^[0-9]+$ ]] || return 1
-  [[ $first -ge 1 && $first -lt $COMPARE_FILE_LIMIT ]] || return 1
-  if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else return 1; fi
+  [[ $first =~ ^[0-9]+$ ]] || api_die "the compare answer for $1 has no file list."
+  [[ $first -lt $COMPARE_FILE_LIMIT ]] || return 1
+  [[ $first -ge 1 ]] || return 1
+  if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else api_die "the compare answer for $1 lists no paths."; fi
   while IFS= read -r path; do
-    [[ -n $path ]] || return 1
+    [[ -n $path ]] || api_die "the compare answer for $1 has an empty path."
     is_docs_path "$path" || return 1
     count=$((count + 1))
   done <<<"$rest"
-  [[ $count -ge $first ]]
+  [[ $count -ge $first ]] || api_die "the compare answer for $1 lists fewer paths than it counts."
 }
 
 # Rule A. Returns 0 (and says why) only when a NEWER main commit has a run whose
@@ -243,16 +276,19 @@ changes_only_docs() {
 # progress under a stream of merges. A newer commit that only changes
 # documentation never counts either; it deploys later as its own release.
 newer_deploy_is_pending() {
-  local id head status updated state job_status statuses
+  local id head status updated state job_status job_conclusion extra jobs line
   while IFS=' ' read -r id head status updated; do
     [[ -n $id && $status != completed && $head != "$GITHUB_SHA" ]] || continue
     state=$(compare_status "$GITHUB_SHA" "$head") || exit $?
     [[ $state == ahead ]] || continue
-    statuses=$(paged "the jobs of run $id" "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-      '(.jobs | length | tostring), (.jobs[] | select(.name == "deploy") | (.status // "null"))') || exit $?
-    while IFS= read -r job_status; do
-      [[ -n $job_status ]] || continue
-      in_set "$job_status" "$RUN_STATUSES" || api_die "unexpected job status."
+    jobs=$(paged "the jobs of run $id" "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+      '(.jobs | length | tostring), (.jobs[] | select(.name == "deploy") | "\(.status // "null") \(.conclusion // "null")")') || exit $?
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      read -r job_status job_conclusion extra <<<"$line"
+      if [[ -n $extra ]] || ! job_state_ok "$job_status" "$job_conclusion"; then
+        api_die "unexpected deploy job state in run $id."
+      fi
       if [[ $job_status != completed ]]; then
         if changes_only_docs "$head"; then
           printf 'Run %s for newer main commit %s has a pending deploy job but only changes documentation; not waiting for it.\n' "$id" "$head"
@@ -261,7 +297,7 @@ newer_deploy_is_pending() {
         printf 'Skipping %s: run %s for newer main commit %s has a pending deploy job.\n' "$GITHUB_SHA" "$id" "$head"
         return 0
       fi
-    done <<<"$statuses"
+    done <<<"$jobs"
   done <<<"$RUNS"
   return 1
 }
@@ -269,22 +305,34 @@ newer_deploy_is_pending() {
 # run_marker_time <run id> <attempt to leave out, or 0>: sets MARKER_TIME to the
 # latest completed_at of a successful marker step in a job named "deploy", over
 # all attempts of the run (filter=all) except the one left out; "" when none.
+# Job and step status and conclusion are all read, never guessed. A marker step
+# is ignored only when it is provably unfinished: its status is not completed, or
+# it has no status and its job has not completed. A completed step or job
+# without a valid conclusion is exit 5.
 MARKER_TIME=""
 run_marker_time() {
-  local lines line conclusion completed
+  local lines line jstatus jconclusion sstatus sconclusion completed extra
   MARKER_TIME=""
   lines=$(paged "the jobs of run $1" "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?filter=all&per_page=100" \
-    "(.jobs | length | tostring), (.jobs[] | select(.name == \"deploy\" and .run_attempt != $2) | .steps[]? | select(.name == \"$MARKER_STEP\") | \"\\(.conclusion // \"null\") \\(.completed_at // \"null\")\")") || exit $?
+    "(.jobs | length | tostring), (.jobs[] | select(.name == \"deploy\" and .run_attempt != $2) as \$j | \$j.steps[]? | select(.name == \"$MARKER_STEP\") | \"\\(\$j.status // \"null\") \\(\$j.conclusion // \"null\") \\(.status // \"null\") \\(.conclusion // \"null\") \\(.completed_at // \"null\")\")") || exit $?
   while IFS= read -r line; do
     [[ -n $line ]] || continue
-    read -r conclusion completed <<<"$line"
-    if [[ $conclusion == null ]]; then
-      # A step that has not finished has neither a conclusion nor a time.
-      [[ $completed == null ]] || api_die "a marker step has a time but no conclusion."
+    read -r jstatus jconclusion sstatus sconclusion completed extra <<<"$line"
+    if [[ -n $extra || -z $completed ]] || ! job_state_ok "$jstatus" "$jconclusion"; then
+      api_die "unexpected job state around a marker step."
+    fi
+    if [[ $sstatus == null ]]; then
+      # No step status: only the job can show that the step has not finished.
+      [[ $jstatus != completed ]] || api_die "a completed job has a marker step without a status."
       continue
     fi
-    in_set "$conclusion" "$STEP_CONCLUSIONS" || api_die "unexpected step conclusion."
-    [[ $conclusion == success ]] || continue
+    is_status "$sstatus" || api_die "unexpected marker step status."
+    if [[ $sstatus != completed ]]; then
+      [[ $sconclusion == null ]] || api_die "an unfinished marker step has a conclusion."
+      continue
+    fi
+    is_conclusion "$sconclusion" || api_die "a completed marker step has no valid conclusion."
+    [[ $sconclusion == success ]] || continue
     [[ $completed =~ $TIMESTAMP_PATTERN ]] || api_die "unexpected step timestamp."
     if [[ -z $MARKER_TIME || $completed > $MARKER_TIME ]]; then MARKER_TIME=$completed; fi
   done <<<"$lines"
@@ -579,15 +627,16 @@ cmd_activate() {
     <"$archive" >"$dir/out" || status=$?
   cat "$dir/out"
 
-  # The release is live once ssh returned 0 and the last line is the result line
-  # for this commit and artifact. Record that at once, before the setup check and
-  # before the index hash comparison, so the Record the activation step runs even
-  # when this step goes on to fail. A drop of the SSH connection after the
-  # activation but before the result line leaves no marker (a known limit).
+  # The release is live once the last non-blank stdout line is the result line for
+  # this commit and artifact, whatever ssh returned: the line is only printed after
+  # the server activated, so a drop of the connection (255) after it, or any other
+  # non-zero status, still means live. Record that at once, before any other check,
+  # so the Record the activation step runs even when this step goes on to fail. A
+  # drop before the result line leaves no marker (a known limit).
   local last result_pattern
   last=$(grep -v '^[[:space:]]*$' "$dir/out" | tail -n 1 || true)
   result_pattern='^activated ([0-9a-f]{40}-[0-9]{1,20}) release=([0-9a-f]{40}) index-sha256=([0-9a-f]{64})$'
-  if [[ $status -eq 0 && $last =~ $result_pattern && ${BASH_REMATCH[1]} == "$sha-$artifact" && ${BASH_REMATCH[2]} == "$sha" ]]; then
+  if [[ $last =~ $result_pattern && ${BASH_REMATCH[1]} == "$sha-$artifact" && ${BASH_REMATCH[2]} == "$sha" ]]; then
     printf 'activated=true\n' >>"$GITHUB_OUTPUT" || die "cannot write to GITHUB_OUTPUT"
   fi
 

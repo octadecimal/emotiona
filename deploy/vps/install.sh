@@ -56,17 +56,22 @@ ensure_dir() {
   printf '%s: updated\n' "$path"
 }
 
+# check_dest <path>: the path must be absent or a regular file. A symlink, a
+# directory, a fifo or a device is refused, so nothing reads from or replaces it.
+check_dest() {
+  if [ -L "$1" ]; then
+    die "$1 is a symlink; refusing to replace it"
+  fi
+  if [ -e "$1" ] && [ ! -f "$1" ]; then
+    die "$1 exists but is not a regular file; refusing to replace it"
+  fi
+}
+
 # install_file <source file> <dest> <mode> <owner:group>
 # Sets CHANGED=1 when it replaced the destination, 0 when it left it alone.
 install_file() {
   local src=$1 dest=$2 mode=$3 owner=$4 tmp
-  if [ -L "$dest" ]; then
-    die "$dest is a symlink; refusing to replace it"
-  fi
-  # Only a regular file may be replaced: not a directory, fifo or device.
-  if [ -e "$dest" ] && [ ! -f "$dest" ]; then
-    die "$dest exists but is not a regular file; refusing to replace it"
-  fi
+  check_dest "$dest"
   if [ -f "$dest" ] && cmp -s "$src" "$dest" &&
     [ "$(mode_of "$(stat -c %a "$dest")")" -eq "$(mode_of "$mode")" ] &&
     [ "$(stat -c %U:%G "$dest")" = "$owner" ]; then
@@ -173,6 +178,8 @@ EOF
   sshd_conf=/etc/ssh/sshd_config.d/20-emotiona-deploy.conf
   mkdir -p /etc/ssh/sshd_config.d || die "cannot create /etc/ssh/sshd_config.d"
   sshd_backup=""
+  # Before the backup copy: cp must never read a fifo or follow a symlink.
+  check_dest "$sshd_conf"
   if [ -e "$sshd_conf" ]; then
     sshd_backup=$tmp_dir/sshd.conf.previous
     cp -p "$sshd_conf" "$sshd_backup" || die "cannot back up $sshd_conf"

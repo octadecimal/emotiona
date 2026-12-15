@@ -30,6 +30,8 @@ mkdir -p "$STUB_BIN" "$STUB_LOG"
 
 SHA=0123456789abcdef0123456789abcdef01234567
 OTHER_SHA=fedcba9876543210fedcba9876543210fedcba98
+NEW1=1111111111111111111111111111111111111111
+NEW2=2222222222222222222222222222222222222222
 ARTIFACT=42
 HOST=100.69.210.5
 REPO=owner/repo
@@ -67,9 +69,23 @@ paged() {
   [ -z "$value" ] && return 0
   while IFS= read -r line; do
     if [ "$3" = 1 ]; then
-      case $line in *" "*) printf '%s\n' "$line" ;; *) printf 'success %s\n' "$line" ;; esac
+      # Marker fixtures: a bare time is a finished marker in a finished job; two
+      # words are "<step conclusion> <time>" for a finished step in a finished job;
+      # five words are given in full: job status, job conclusion, step status,
+      # step conclusion, time.
+      case $line in
+        *" "*" "*" "*" "*) printf "%s\n" "$line" ;;
+        *" "*) printf "completed success completed %s\n" "$line" ;;
+        *) printf "completed success completed success %s\n" "$line" ;;
+      esac
     else
-      printf '%s\n' "$line"
+      # Job fixtures: a bare status gets its usual conclusion (success when
+      # completed, null otherwise); two words are given in full.
+      case $line in
+        *" "*) printf "%s\n" "$line" ;;
+        completed) printf "completed success\n" ;;
+        *) printf "%s null\n" "$line" ;;
+      esac
     fi
   done <<<"$value"
 }
@@ -361,6 +377,8 @@ run_deploy() {
     GITHUB_RUN_ID=9000 \
     GITHUB_RUN_ATTEMPT=2 \
     STUB_COMPARE_$OTHER_SHA=behind \
+    STUB_FILES_$NEW1="$(printf '1\napps/api/main.rs')" \
+    STUB_FILES_$NEW2="$(printf '1\napps/api/main.rs')" \
     STUB_SSH_STDOUT="$GOOD_LINE" \
     STUB_HELPER_LINE="$GOOD_HELPER_LINE" \
     STUB_PAGE_FILE="$TMP/served-page" \
@@ -510,8 +528,6 @@ expect_status 64
 
 # ---- ordering rules and the public check -------------------------------------
 
-NEW1=1111111111111111111111111111111111111111
-NEW2=2222222222222222222222222222222222222222
 T1=2026-01-01T01:00:00Z
 T3=2026-01-01T03:00:00Z
 T4=2026-01-01T04:00:00Z
@@ -630,7 +646,7 @@ expect_out "differs from the files in deploy/vps/"
 expect_out "The server rejected the release archive."
 
 start_case "helper: no helper message when ssh itself failed"
-run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=255 -- activate "$ARCHIVE"
+run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=255 STUB_SSH_STDOUT="" -- activate "$ARCHIVE"
 expect_status 255
 expect_not_activated
 expect "no stale-helper claim" bash -c '! grep -q "activation helper" "$1"' _ "$OUT"
@@ -744,6 +760,13 @@ docs_case() { # <name> <deploy|skip> <STUB_FILES_<NEW1> value>
       run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
         STUB_JOBS_102=waiting STUB_FILES_$NEW1="$files" -- activate "$ARCHIVE"
     fi
+    if [ "$want" = error ]; then
+      expect_status 5
+      expect_out "GitHub API failed while checking deploy order"
+      expect "not reported as a skip" bash -c '! grep -q "Skipping" "$1"' _ "$OUT"
+      if [ "$sub" = current ]; then expect_no_ok; else expect_no_ssh; expect_not_activated; fi
+      continue
+    fi
     expect_status 0
     if [ "$want" = deploy ]; then
       if [ "$sub" = current ]; then expect_ok_written; else expect "ssh called" ssh_called; expect_activated; fi
@@ -763,8 +786,10 @@ docs_case "an image under apps is runtime" skip "$(files_out apps/studio/public/
 docs_case "json under docs is runtime" skip "$(files_out docs/data.json)"
 docs_case "a mockup page deeper than the mockup folder is runtime" skip "$(files_out docs/plans/mockups/01/sub/x.html)"
 docs_case "markdown-like extension is runtime" skip "$(files_out notes.mdx)"
-docs_case "compare for the file list fails" skip FAIL
-docs_case "the file list is missing" skip MISSING
+docs_case "compare for the file list fails" error FAIL
+docs_case "the file list is missing" error MISSING
+docs_case "the file list has a count but no paths" error "$(printf '2\n')"
+docs_case "the file list has fewer paths than it counts" error "$(printf '3\nAGENTS.md')"
 docs_case "the file list may be truncated (300 files)" skip "$(printf '300\nAGENTS.md')"
 docs_case "no files listed" skip "$(files_out)"
 
@@ -992,7 +1017,7 @@ run_deploy STUB_SSH_STDOUT="something else" -- activate "$ARCHIVE"
 expect_nonzero
 expect_not_activated
 start_case "activated: not written on a failed activation"
-run_deploy STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
+run_deploy STUB_SSH_STATUS=1 STUB_SSH_STDOUT="" -- activate "$ARCHIVE"
 expect_not_activated
 
 start_case "activate: summary says Activated, not Deployed"
@@ -1178,9 +1203,24 @@ run_deploy STUB_SSH_STDOUT="$(result_line "$SHA-43" "$SHA" "$SIGNIN_HASH")" -- a
 expect_nonzero
 expect_not_activated
 
-start_case "activated: no marker when ssh did not return 0, even with a result line"
+start_case "activated: marker written when ssh returns 255 after the result line"
+run_deploy STUB_SSH_STATUS=255 -- activate "$ARCHIVE"
+expect_status 255
+expect_activated
+
+start_case "activated: marker written when ssh returns 1 after the result line"
 run_deploy STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
 expect_status 1
+expect_activated
+
+start_case "activated: marker written when ssh returns 65 after the result line"
+run_deploy STUB_SSH_STATUS=65 -- activate "$ARCHIVE"
+expect_status 65
+expect_activated
+
+start_case "activated: no marker when ssh fails without a result line"
+run_deploy STUB_SSH_STATUS=255 STUB_SSH_STDOUT="" -- activate "$ARCHIVE"
+expect_status 255
 expect_not_activated
 
 # ---- helper lines: every later helper line is refused --------------------------------
@@ -1265,8 +1305,8 @@ api_fail "marker conclusion unknown" STUB_MARKERS_201="weird $T3"
 api_fail "marker success without a time" STUB_MARKERS_201="success null"
 api_fail "marker time without a conclusion" STUB_MARKERS_201="null $T3"
 
-start_case "status: an unfinished marker step (null null) is ignored"
-run_deploy STUB_RUNS="201 $OTHER_SHA completed $T4" STUB_MARKERS_201="null null" -- current
+start_case "status: an unfinished marker step (in_progress, no conclusion) is ignored"
+run_deploy STUB_RUNS="201 $OTHER_SHA completed $T4" STUB_MARKERS_201="in_progress null in_progress null null" -- current
 expect_status 0
 expect_ok_written
 expect_out "No earlier activation found"
@@ -1276,6 +1316,142 @@ run_deploy STUB_RUNS="201 $NEW1 completed $T4" STUB_MARKERS_201=$'failure '"$T3"
   STUB_COMPARE_$NEW1=ahead -- current
 expect_status 0
 expect_ok_written
+
+# ---- exact enums, job and step states ----------------------------------------------------------
+
+api_fail "run status with two words" STUB_RUNS="102 $NEW1 queued in_progress $T5"
+api_fail "run line with an extra field" STUB_RUNS="102 $NEW1 in_progress $T5 extra"
+api_fail "job status with two words" STUB_JOBS_102="queued in_progress"
+api_fail "job line with an extra field" STUB_JOBS_102="completed success extra"
+api_fail "completed job without a conclusion" STUB_JOBS_102="completed null"
+api_fail "completed job with an unknown conclusion" STUB_JOBS_102="completed weird"
+api_fail "unfinished job with a conclusion" STUB_JOBS_102="waiting success"
+api_fail "compare status with two words" STUB_COMPARE_$NEW1="ahead behind"
+api_fail "marker line with an extra field" STUB_MARKERS_201="completed success completed success $T3 extra"
+api_fail "marker step status with two words" STUB_MARKERS_201="completed success queued in_progress null $T3"
+api_fail "marker step conclusion with two words" STUB_MARKERS_201="completed success completed success failure $T3"
+api_fail "completed marker job without a conclusion" STUB_MARKERS_201="completed null completed success $T3"
+api_fail "unfinished marker job with a conclusion" STUB_MARKERS_201="in_progress success completed success $T3"
+api_fail "completed marker job with an unknown conclusion" STUB_MARKERS_201="completed weird completed success $T3"
+api_fail "completed marker step without a conclusion" STUB_MARKERS_201="completed success completed null $T3"
+api_fail "completed marker step with an unknown conclusion" STUB_MARKERS_201="completed success completed weird $T3"
+api_fail "marker step without a status in a completed job" STUB_MARKERS_201="completed success null null null"
+api_fail "unfinished marker step with a conclusion" STUB_MARKERS_201="in_progress null in_progress success null"
+api_fail "marker step with a status that is not known" STUB_MARKERS_201="in_progress null started null null"
+
+for unfinished in "in_progress null null null null" "in_progress null in_progress null null" \
+  "completed success queued null null" "queued null pending null null"; do
+  start_case "status: a provably unfinished marker step is ignored ($unfinished)"
+  run_deploy STUB_RUNS="201 $OTHER_SHA completed $T4" STUB_MARKERS_201="$unfinished" -- current
+  expect_status 0
+  expect_ok_written
+  expect_out "No earlier activation found"
+done
+
+start_case "status: a finished marker step in a job still running counts"
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="in_progress null completed success $T4" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+
+# ---- the history is never cut short -------------------------------------------------------------
+
+start_case "history: a marker on job page 11 of a run is found"
+cnt=()
+for i in 1 2 3 4 5 6 7 8 9 10; do cnt+=("STUB_JOBCOUNT_701_$i=100"); done
+run_deploy STUB_RUNS="701 $NEW1 completed $T9" "${cnt[@]}" \
+  STUB_MARKERS_701_P11="$T4" STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+expect "page 11 was read" gh_asked "runs/701/jobs?filter=all&per_page=100&page=11"
+
+start_case "history: a newer marker of this run's earlier attempt on job page 11 wins"
+cnt=()
+for i in 1 2 3 4 5 6 7 8 9 10; do cnt+=("STUB_JOBCOUNT_9000_$i=100"); done
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T3" "${cnt[@]}" \
+  STUB_MARKERS_9000_P11="$T4" STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_ok_written
+expect_out "not the newest commit among the recorded activations"
+
+start_case "history: jobs that never run out of full pages are an API failure"
+cnt=()
+for i in $(seq 1 100); do cnt+=("STUB_JOBCOUNT_701_$i=100"); done
+run_deploy STUB_RUNS="701 $NEW1 completed $T9" "${cnt[@]}" -- current
+expect_status 5
+expect_no_ok
+
+start_case "history: the page cap of runs with fewer than 100 runs seen is exit 5 (current)"
+cnt=()
+for i in 1 2 3 4 5 6 7 8 9 10; do cnt+=("STUB_RUNCOUNT_$i=100"); done
+run_deploy STUB_RUNS="801 $OTHER_SHA completed $T9" "${cnt[@]}" -- current
+expect_status 5
+expect_no_ok
+expect "not reported as a skip" bash -c '! grep -q "Skipping" "$1"' _ "$OUT"
+start_case "history: the page cap of runs with fewer than 100 runs seen is exit 5 (activate)"
+run_deploy STUB_RUNS="801 $OTHER_SHA completed $T9" "${cnt[@]}" -- activate "$ARCHIVE"
+expect_status 5
+expect_no_ssh
+expect_not_activated
+
+start_case "history: 100 other runs on the first page need no more pages"
+runs=""
+for i in $(seq 1 100); do runs+="$((1000 + i)) $OTHER_SHA completed $T1"$'\n'; done
+run_deploy STUB_RUNCOUNT_1=100 STUB_RUNS="${runs%$'\n'}" -- current
+expect_status 0
+expect_ok_written
+expect "no second page" bash -c '! grep -q "page=2" "$1"' _ "$STUB_LOG/gh-calls"
+
+# ---- the documentation glob helpers fail closed ---------------------------------------------------
+
+glob_case() { # <name> <glob_regex body>
+  start_case "docs: $1"
+  bash -c '
+    eval "$(sed -n "/^is_docs_path()/,/^}/p" "$1")"
+    api_die() { echo "api_die: $*"; exit 5; }
+    DOCS_ONLY_GLOBS=("**/*.md")
+    '"$2"'
+    is_docs_path README.md
+  ' _ "$DEPLOY" >"$OUT" 2>&1
+  STATUS=$?
+  expect_status 5
+  expect_out "api_die:"
+}
+glob_case "a glob_regex that fails is exit 5" 'glob_regex() { return 1; }'
+glob_case "a glob_regex that prints nothing is exit 5" 'glob_regex() { :; }'
+
+# ---- the workflow contract ---------------------------------------------------------------------
+
+# One "<name>|<id>|<if>" line for each step of the deploy job in ci.yml, in order.
+workflow_steps=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk '
+  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { injob = ($1 == "deploy:"); next }
+  !injob { next }
+  /^      - name:/ { if (name != "") print name "|" id "|" cond; name = $0; sub(/^      - name:[[:space:]]*/, "", name); id = ""; cond = ""; next }
+  /^        id:/ && name != "" { id = $0; sub(/^        id:[[:space:]]*/, "", id); next }
+  /^        if:/ && name != "" { cond = $0; sub(/^        if:[[:space:]]*/, "", cond); next }
+  END { if (name != "") print name "|" id "|" cond }
+')
+want_if="\${{ !cancelled() && steps.activate.outputs.activated == 'true' }}"
+step_at() { printf '%s\n' "$workflow_steps" | sed -n "${1}p"; }
+activate_line=$(printf '%s\n' "$workflow_steps" | grep -n '^Activate the release|' | cut -d: -f1)
+
+start_case "workflow: the deploy job's steps were parsed"
+expect "steps were found" test -n "$workflow_steps"
+expect "the activate step exists once" test -n "$activate_line" -a "$(printf '%s\n' "$workflow_steps" | grep -c '^Activate the release|')" = 1
+
+start_case "workflow: the activate step has id activate"
+expect "id is activate" test "$(step_at "$activate_line" | cut -d'|' -f2)" = activate
+
+start_case "workflow: Record the activation comes right after Activate the release"
+expect "next step is the marker" test "$(step_at $((activate_line + 1)) | cut -d'|' -f1)" = "Record the activation"
+expect "the marker step is named exactly as deploy.sh looks for it" \
+  bash -c 'grep -q "^MARKER_STEP=.Record the activation.$" "$1"' _ "$DEPLOY"
+expect "the marker runs even after a failed step, unless cancelled" \
+  test "$(step_at $((activate_line + 1)) | cut -d'|' -f3)" = "$want_if"
+
+start_case "workflow: Check emotiona.app comes after the marker with the same condition"
+expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check emotiona.app"
+expect "same condition" test "$(step_at $((activate_line + 2)) | cut -d'|' -f3)" = "$want_if"
 
 # ---- the public deadline -------------------------------------------------------------------------
 

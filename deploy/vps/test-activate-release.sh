@@ -903,7 +903,135 @@ case_install_helpers_fail_loudly() {
   check "write_manifest leaves no output file" test ! -e "$CASE/manifest-out"
 }
 
+# Runs a copy of install.sh against a fake root: every absolute path under /var,
+# /opt, /usr and /etc points into $CASE/fake, and the system commands are stubs.
+# Variables: INSTALL_FAIL=<systemctl subcommand> makes that subcommand fail.
+prepare_fake_installer() {
+  local fake=$CASE/fake bin=$CASE/bin f
+  rm -rf "$fake" "$bin" "$CASE/pkg"
+  mkdir -p "$bin" "$CASE/pkg" "$fake/var/lib" "$fake/opt" "$fake/usr/local/lib" \
+    "$fake/etc/ssh/sshd_config.d" "$fake/etc/sudoers.d" "$fake/etc/systemd/system"
+  for f in activate-release.sh deploy-command.sh emotiona.service; do cp "$HERE/$f" "$CASE/pkg/$f"; done
+  sed -E "s#(^|[ \"=])/(var|opt|usr|etc)/#\\1$fake/\\2/#g" "$INSTALL" >"$CASE/pkg/install.sh"
+  cat >"$bin/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = -u ]; then echo 0; else exec /usr/bin/id "$@"; fi
+EOF
+  cat >"$bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >>"$FAKE_LOG"
+[ "$1" = "${INSTALL_FAIL:-}" ] && exit 1
+case $1 in is-active | is-enabled) exit 1 ;; esac
+exit 0
+EOF
+  for f in useradd sshd visudo ssh-keygen chown; do printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/$f"; done
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/getent"
+  chmod +x "$bin"/*
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests test\n' >"$CASE/key.pub"
+  : >"$CASE/fake.log"
+}
+run_fake_installer() { # <env assignments...>
+  env PATH="$CASE/bin:$PATH" FAKE_LOG="$CASE/fake.log" "$@" timeout 20 bash "$CASE/pkg/install.sh" "$CASE/key.pub" >"$CASE/install.out" 2>&1
+}
+
+case_installer_manifest_is_last() {
+  setup installer
+  local manifest rc
+  manifest=$CASE/fake/usr/local/lib/emotiona/installed.sha256
+  prepare_fake_installer
+
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "the installer runs to the end on a fake root" test "$rc" -eq 0
+  check "the manifest is written" test -f "$manifest"
+  check "the manifest matches the copied files" eq "$(cat "$manifest")" \
+    "$(cd "$CASE/pkg" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh)"
+  check "the sshd drop-in was installed" test -f "$CASE/fake/etc/ssh/sshd_config.d/20-emotiona-deploy.conf"
+
+  # A failure in the service step leaves no manifest.
+  for step in daemon-reload enable; do
+    prepare_fake_installer
+    run_fake_installer INSTALL_FAIL=$step
+    rc=$?
+    check "a failing systemctl $step ends the installer non-zero" test "$rc" -ne 0
+    check "a failing systemctl $step leaves no manifest" test ! -e "$manifest"
+    check "a failing systemctl $step says why" grep -q "install.sh:" "$CASE/install.out"
+  done
+
+  # An old manifest stays untouched when a later step fails.
+  prepare_fake_installer
+  mkdir -p "$CASE/fake/usr/local/lib/emotiona"
+  printf 'old manifest\n' >"$manifest"
+  run_fake_installer INSTALL_FAIL=enable
+  check "a failing install leaves the old manifest untouched" eq "$(cat "$manifest")" "old manifest"
+
+  # The manifest install is the very last install_file in main.
+  check "the manifest is the last install_file call" bash -c \
+    'grep -n "^  install_file" "$1" | tail -n 1 | grep -q installed.sha256' _ "$INSTALL"
+  check "the manifest is written after every systemctl call" bash -c \
+    '[ "$(grep -n "^  install_file\|^    systemctl\|^  write_manifest" "$1" | tail -n 2 | cut -d: -f2- | grep -c "write_manifest\|installed.sha256")" -eq 2 ]' _ "$INSTALL"
+}
+
+case_installer_refuses_odd_destinations() {
+  setup installer-dest
+  local conf rc
+  conf=$CASE/fake/etc/ssh/sshd_config.d/20-emotiona-deploy.conf
+  prepare_fake_installer
+
+  # A fifo where the sshd drop-in goes: refused before any backup copy reads it.
+  mkfifo "$conf"
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "a fifo as the sshd drop-in ends the installer non-zero" test "$rc" -ne 0
+  check "a fifo as the sshd drop-in is named as not a regular file" grep -q "not a regular file" "$CASE/install.out"
+  check "the backup copy never ran on the fifo" bash -c '! grep -q "cannot back up" "$1"' _ "$CASE/install.out"
+  rm -f "$conf"
+
+  # A symlink too.
+  prepare_fake_installer
+  ln -s /etc/passwd "$conf"
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "a symlink as the sshd drop-in ends the installer non-zero" test "$rc" -ne 0
+  check "a symlink as the sshd drop-in is refused" grep -q "is a symlink" "$CASE/install.out"
+  check "the symlink target was not touched" test -s /etc/passwd
+
+  # A directory in place of an installed file.
+  prepare_fake_installer
+  mkdir -p "$CASE/fake/etc/sudoers.d/emotiona-deploy"
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "a directory as the sudoers file ends the installer non-zero" test "$rc" -ne 0
+  check "a directory as the sudoers file is refused" grep -q "not a regular file" "$CASE/install.out"
+}
+
+# install_file must replace a file with mv -fT: when something puts a directory
+# at the destination between the checks and the move, plain mv would move the
+# new file INTO that directory and report success.
+case_install_file_uses_no_target_directory() {
+  setup mvt
+  local owner out rc d=$CASE/dest
+  owner=$(id -un):$(id -gn)
+  mkdir "$d"
+  printf 'new\n' >"$CASE/new"
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    # chown runs after the destination checks and before the move.
+    chown() { mkdir "$d/file"; }
+    install_file "$CASE/new" "$d/file" 0644 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "a directory that appears at the destination ends non-zero" test "$rc" -ne 0
+  check "it never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "the directory stays empty" eq "$(ls -A "$d/file")" ""
+  check "no temporary file is left" eq "$(ls -A "$d")" "file"
+}
+
 CASES=(
+  case_installer_manifest_is_last
+  case_installer_refuses_odd_destinations
+  case_install_file_uses_no_target_directory
   case_install_helpers_fail_loudly
   case_install_manifest
   case_helper_version_line

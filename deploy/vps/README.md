@@ -126,6 +126,7 @@ The helper's first line carries the SHA-256 of the manifest file.
 `deploy.sh` builds the same manifest from the checkout and compares the two hashes.
 `.gitattributes` keeps every file in `deploy/vps/` on LF line endings, so a Windows checkout hashes the same as Linux.
 Do not edit the manifest by hand; run `install.sh` again instead.
+`install.sh` refuses to touch a destination that is a symlink or not a regular file (a directory, fifo or device), before it reads or replaces it, and stops at the first failing step; the manifest is only written once every step before it succeeded.
 
 ### When the comparison happens
 
