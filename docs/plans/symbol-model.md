@@ -105,8 +105,11 @@ Keep new work under `crates/emotiona-core/src/symbols`, `crates/emotiona-api/src
 
 ### Slice 1: Bound exact and estimated calculations
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** solar-ridge/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Establish reproducible cost limits for decisions 5–6 before clients depend on a forecast. Publish the benchmark inputs, measurements, selected algorithm revisions, work formula, sample sizes, rare-count warning threshold and rejection rules. Include the exact marginal calculation, integer repair, and bit-length and state limits for intermediate values. Keep exploratory work isolated from production.
 
@@ -114,8 +117,11 @@ Keep new work under `crates/emotiona-core/src/symbols`, `crates/emotiona-api/src
 
 ### Slice 2: Publish the v2 contract and independent examples
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, solar-ridge/11
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Define closed schemas, field errors, limits, canonical encodings and independent golden exchanges for model, forecast, plan, run, seed detail, swaps, search, comparison and bundles. Specify domain tags, retry rules, byte order, default tables, tie breaks and exact versus estimated provenance. Distinguish API, engine, estimator, fitter and bundle versions. Include rational payout keys, integer percentage targets in millionths of a percentage point, count and mass encodings and nullable metrics. Use decimal strings for integers beyond the safe wire range. Specify bounded arbitrary-precision integer and rational arithmetic in Rust and BigInt for exact client operations. Pin the Rust dependency and bit limits before freezing the fixtures. Even 60,000¹⁵ requires 239 bits before reduction.
 
@@ -125,8 +131,11 @@ Use the v1 seed, pool and budget limits. Bound requests at 64 KiB and responses 
 
 ### Slice 3: Derive awards and probabilities in Rust
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Implement one validated model, grid sampler, award evaluator and forecast in the core for decisions 1–6. Return the grid and winning evidence on demand. Keep the hot draw loop free of per-draw explanation storage.
 
@@ -134,8 +143,11 @@ Use the v1 seed, pool and budget limits. Bound requests at 64 KiB and responses 
 
 ### Slice 4: Validate the symbol draft and service client
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, solar-ridge/15
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Introduce a discriminated symbol client and draft alongside the nine-entry v1 types. Preserve invalid intermediate edits locally. Validate external JSON at runtime, including versions, numeric bounds, key uniqueness and ordering, method provenance, counts, trace indices, IDs, fills and consistency with the submitted plan. Reject caller-supplied thresholds or derived probabilities. Keep pending inputs separate from submitted snapshots.
 
@@ -143,7 +155,10 @@ Use the v1 seed, pool and budget limits. Bound requests at 64 KiB and responses 
 
 ### Slice 5: Draw paylines and resize the game grid
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 Mockup: [Payline editor, default 5×3](mockups/symbol-model/5.html)
 
@@ -155,8 +170,11 @@ Start with 25 unique paths. Preview and confirm template replacement. Apply a co
 
 ### Slice 6: Fit, generate and check symbol pools
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Implement the proposed fitter, explicit allocation, supply estimates, deterministic selection, shuffle, metrics and five checks in the core. Preserve the original plan alongside the run key table, full draw indices, per-key fills, observed totals and ordered retained IDs. Use checked wide arithmetic for products, squares and comparisons. Specify reproducible square-root comparisons at tolerance boundaries.
 
@@ -170,8 +188,11 @@ Also cover infeasible and sample-limited targets, zero hits, all hits, a single 
 
 ### Slice 7: Author symbols, awards and quotas together
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 4, Slice 5, visual-configuration/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Deliver a fixture-backed editor for both modes. Reuse the payout editor's accessible input, live feedback and review patterns. Show weights and normalized chances beside each symbol, per-line or whole-grid units beside awards, and the effective total stake. Preview a grid and explain each winning path or symbol. Only active rules block Apply or enter the request. Preserve dormant paths and tiers in the draft, flag incompatibilities and require repair on reactivation. Bind tiers to stable symbol IDs in both modes. Review effects before deleting a symbol. A replacement gets a fresh ID even with the same name. Undo restores the original mappings.
 
@@ -183,8 +204,11 @@ Show expected payout odds as read-only. Update provisional values while editing,
 
 ### Slice 8: Serve bounded symbol plans and runs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 6, solar-ridge/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Register stateless v2 forecast, plan and run handlers under the existing API boundary. Forecast a valid model even while targets or quotas need repair. Reject unknown fields, unsupported versions, excessive work and invalid specs with recoverable codes and paths. Keep CPU work off async workers and under the service's concurrency and drain controls, including expensive forecasts. Preserve busy retry guidance.
 
@@ -192,8 +216,11 @@ Show expected payout odds as read-only. Update provisional values while editing,
 
 ### Slice 9: Generate and understand a symbol run in Studio
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 7, Slice 8, visual-configuration/3, solar-ridge/16
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Wire the editor into Targets and connect the live run to Playback, Overview and recovery. Use version-aware adapters for dynamic exact returns, display groups and run-local key indices. Keep sampling order separate from draw order. Preserve the tour and hide actions until their version supports them.
 
@@ -203,8 +230,11 @@ Show expected payout odds as read-only. Update provisional values while editing,
 
 ### Slice 10: Explain a seed and edit the retained order
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 9, solar-ridge/5
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Extend inspection and ordered swaps to the new model. Recompute one requested seed from the immutable spec in Rust. Return cell IDs, matched coordinates, winning counts, direction, component awards, stake and exact result. Validate every pair sequentially against current membership and equal exact total return. Replace in place, atomically, maintaining the ordered edit history and fingerprint.
 
@@ -214,8 +244,11 @@ Show expected payout odds as read-only. Update provisional values while editing,
 
 ### Slice 11: Export and verify versioned symbol runs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 10, solar-ridge/6
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Extend Checks and replay under explicit version dispatch. Canonicalize typed generation inputs, expanded paths, ID-to-weight and award mapping, resolved quotas, fit basis, sample method and parameters, algorithm revisions and ordered edits. Hash with a distinct SHA-256 domain. Keep presentation, title, game ID and session ID outside math identity. Validate and carry symbol labels and art separately. Order equivalent fields canonically, preserving order where it affects evaluation.
 
@@ -227,8 +260,11 @@ Regenerate in Rust from the bundle alone without rerunning search or consulting 
 
 ### Slice 12: Search symbol frequencies without moving the goal
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 9, solar-ridge/7, solar-ridge/17
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Search only valid integer symbol weights. Freeze geometry, mode, paths, awards, seed, budget, pool, targets, resolved quotas and source target σ. Carry the original fitting weights and forecast settings in a variant's fit basis so Rust can recompute and validate the frozen reference even after re-export or another search. A normal math edit explicitly exits that comparison and refits. Reject submitted swaps. Offer the original unedited inputs only by explicit choice for an edited run.
 
@@ -242,8 +278,11 @@ Start with the source. Use a versioned, bounded deterministic sequence of single
 
 ### Slice 13: Compare actual returns across models
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 9, solar-ridge/8
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Validate same-game identity at the service boundary before comparison. Extend the service and view to align by union of exact normalized returns, including conversion of v1 half-stakes. Distinguish an absent key, an unseen forecast and an observed zero. Compute supply against each run's own quotas. Subtract baseline from active before rounding. Use edited memberships for overlap and the active retained count as denominator.
 
@@ -253,8 +292,11 @@ Start with the source. Use a versioned, bounded deterministic sequence of single
 
 ### Slice 14: Verify the combined Studio workflow
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 11, Slice 12, Slice 13, solar-ridge/9, visual-configuration/4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Add cross-feature regression journeys, reproducible study inputs and member guidance. Keep the existing thirteen-stop tour on its v1 inputs. No new tour or standalone artifact is required.
 
