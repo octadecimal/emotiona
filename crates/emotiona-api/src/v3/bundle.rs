@@ -3,8 +3,13 @@ use axum::{
     response::Response,
 };
 use emotiona_core::reels::{BUNDLE_VERSION, Run, WireDocument};
+use emotiona_core::{
+    reels::{RunSpec, ValidatedModel},
+    swaps::Swap,
+};
 use serde::Serialize;
-use serde_json::{Value, value::RawValue};
+use serde_json::{Value, json, value::RawValue};
+use sha2::{Digest as _, Sha256};
 
 use super::{calculate, edit, problem, regenerate, request, response};
 use crate::{
@@ -12,6 +17,102 @@ use crate::{
     request::{Fields, game_id, valid_title},
     v2::response::checks,
 };
+
+pub(crate) struct Regenerated {
+    pub(crate) raw_spec: Box<RawValue>,
+    model: ValidatedModel,
+    spec: RunSpec,
+    run: Run,
+    swaps: Vec<Swap>,
+    edited: Option<Vec<u32>>,
+    pub(crate) run_fingerprint: String,
+    pub(crate) fingerprint: String,
+}
+
+impl Regenerated {
+    pub(crate) fn new(raw_spec: &RawValue, swaps: Vec<Swap>) -> Result<Self, ApiError> {
+        let (model, spec) = request::checked_spec(raw_spec)?;
+        let run = regenerate(&model, &spec, None)?;
+        let run_fingerprint = model.run_fingerprint(&spec, &run, &[]);
+        let mut verified = Self {
+            raw_spec: raw_spec.to_owned(),
+            model,
+            spec,
+            run,
+            swaps: Vec::new(),
+            edited: None,
+            fingerprint: run_fingerprint.clone(),
+            run_fingerprint,
+        };
+        verified.replace_swaps(swaps)?;
+        Ok(verified)
+    }
+
+    pub(crate) fn replace_swaps(&mut self, swaps: Vec<Swap>) -> Result<(), ApiError> {
+        let edited = edit(&self.model, &self.spec, &self.run, &swaps)?;
+        self.fingerprint = edited.fingerprint;
+        self.edited = edited.order;
+        self.swaps = swaps;
+        Ok(())
+    }
+
+    pub(crate) fn kind(&self) -> &'static str {
+        kind(&self.run)
+    }
+
+    pub(crate) fn wire_swaps(&self) -> Vec<Value> {
+        self.swaps
+            .iter()
+            .map(|swap| {
+                json!({
+                    "retainedSeed": swap.retained_seed,
+                    "replacementSeed": swap.replacement_seed,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn summary(&self) -> Value {
+        json!({
+            "poolSize": self.spec.pool_size,
+            "retained": self.run.retained.count,
+            "missingSeeds": self.spec.pool_size - self.run.retained.count,
+            "drawBudget": self.spec.budget,
+            "swapCount": self.swaps.len(),
+            "checks": checks(self.run.checks),
+        })
+    }
+
+    pub(crate) fn evidence(&self) -> Value {
+        let mut order = Sha256::new();
+        for seed in self.order() {
+            order.update(seed.to_be_bytes());
+        }
+        let plan = response::plan(&self.run.plan).to_string();
+        json!({
+            "checks": checks(self.run.checks),
+            "specDigest": format!("{:x}", Sha256::digest(self.raw_spec.get().as_bytes())),
+            "planDigest": format!("{:x}", Sha256::digest(plan.as_bytes())),
+            "editedOrderDigest": format!("{:x}", order.finalize()),
+            "runFingerprint": self.run_fingerprint,
+        })
+    }
+
+    fn order(&self) -> &[u32] {
+        self.edited.as_deref().unwrap_or(&self.run.shuffled_seeds)
+    }
+
+    pub(crate) fn wire_order(&self) -> Result<Option<String>, ApiError> {
+        self.edited
+            .as_deref()
+            .map(response::packed_seeds)
+            .transpose()
+    }
+
+    pub(crate) fn wire_run(&self) -> Result<Value, ApiError> {
+        response::run(&self.run)
+    }
+}
 
 pub(crate) async fn export(
     State(state): State<AppState>,

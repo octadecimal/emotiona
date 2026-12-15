@@ -19,6 +19,7 @@ import type {
   SymbolPlan,
   SymbolQuota,
   SymbolRules,
+  SymbolRun,
   SymbolRunSpec,
   WeightedSymbol,
 } from "../../symbols/types";
@@ -117,6 +118,8 @@ type ReelProblem =
 interface ReelDefinitions {
   ForecastRequest: ReelForecastRequest;
   RunSpec: ReelRunSpec;
+  FitBasis: NonNullable<ReelRunSpec["fitBasis"]>;
+  Run: Omit<SymbolRun, "plan"> & { readonly plan: ReelPlan };
   Forecast: ReelForecast;
   Plan: ReelPlan;
   KeyedCounts: readonly SymbolQuota[];

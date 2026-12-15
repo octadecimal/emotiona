@@ -4,6 +4,7 @@ import {
   GamesError,
   isSessionFailure,
   listRuns,
+  REEL_MODEL,
   SYMBOL_MODEL,
   validateAppend,
 } from "./client";
@@ -29,6 +30,8 @@ import {
 import type { FixedDraft } from "./fixed-draft";
 import { decodeSavedSymbolDraft, encodeSavedSymbolDraft } from "./symbol-draft";
 import type { SavedSymbolDraft } from "./symbol-draft";
+import { decodeSavedReelDraft, encodeSavedReelDraft } from "./reel-draft";
+import type { SavedReelDraft } from "./reel-draft";
 
 const MAX_CHANGES = 256;
 const MAX_RUN_CHANGES = 16;
@@ -69,6 +72,9 @@ export type GameSaveSnapshot =
       readonly game: OwnerGame;
       readonly draft: FixedDraft | null;
       readonly symbolDraft: SavedSymbolDraft | null;
+      readonly reelDraft: SavedReelDraft | null;
+      readonly reelDraftStatus: DraftStatus;
+      readonly reelsSupported: boolean;
       readonly symbolsSupported: boolean;
       readonly symbolDraftStatus: DraftStatus;
       readonly selection: Pick<
@@ -141,8 +147,14 @@ interface Workspace {
   readonly symbolDraft: SavedSymbolDraft | null;
   readonly symbolDraftStatus: DraftStatus;
   readonly symbolsSupported: boolean;
+  readonly reelDraft: SavedReelDraft | null;
+  readonly reelDraftStatus: DraftStatus;
+  readonly reelsSupported: boolean;
   readonly pending: Pending[];
-  readonly verifiedRuns: Map<string, typeof FIXED_MODEL | typeof SYMBOL_MODEL>;
+  readonly verifiedRuns: Map<
+    string,
+    typeof FIXED_MODEL | typeof SYMBOL_MODEL | typeof REEL_MODEL
+  >;
   readonly contentIssue: SaveIssue | null;
   readonly visibilityIssue: SaveIssue | null;
   readonly recoveryFailure: string | null;
@@ -192,13 +204,38 @@ function equalAudience(left: Audience, right: Audience): boolean {
   );
 }
 
+function supportsModel(workspace: Workspace, model: string): boolean {
+  switch (model) {
+    case FIXED_MODEL:
+      return true;
+    case SYMBOL_MODEL:
+      return workspace.symbolsSupported;
+    case REEL_MODEL:
+      return workspace.reelsSupported;
+    default:
+      return false;
+  }
+}
+
 function isEditable(workspace: Workspace): boolean {
   const { activeModel, view } = optimisticSelection(workspace);
   return (
-    (activeModel === FIXED_MODEL ||
-      (activeModel === SYMBOL_MODEL && workspace.symbolsSupported)) &&
+    supportsModel(workspace, activeModel) &&
     (view === "targets" || view === "run")
   );
+}
+
+function activeDraftStatus(workspace: Workspace, model: string): DraftStatus {
+  switch (model) {
+    case FIXED_MODEL:
+      return workspace.draftStatus;
+    case SYMBOL_MODEL:
+      return workspace.symbolDraftStatus;
+    case REEL_MODEL:
+      return workspace.reelDraftStatus;
+    default:
+      return "unsupported";
+  }
 }
 
 function dirty(workspace: Workspace): boolean {
@@ -318,13 +355,16 @@ export class SaveController {
         symbolDraft: work.symbolDraft,
         symbolDraftStatus: work.symbolDraftStatus,
         symbolsSupported: work.symbolsSupported,
+        reelDraft: work.reelDraft,
+        reelDraftStatus: work.reelsSupported
+          ? work.reelDraftStatus
+          : "unsupported",
+        reelsSupported: work.reelsSupported,
         selection,
         editable:
           isEditable(work) &&
           (selection.view === "run" ||
-            (selection.activeModel === SYMBOL_MODEL
-              ? work.symbolDraftStatus === "ready"
-              : work.draftStatus === "ready")) &&
+            activeDraftStatus(work, selection.activeModel) === "ready") &&
           !work.recovering &&
           work.recovery === null,
         loadFailure: this.loadFailure,
@@ -378,6 +418,9 @@ export class SaveController {
     const symbols = game.working.drafts[SYMBOL_MODEL];
     const symbolDraft =
       symbols === undefined ? null : decodeSavedSymbolDraft(symbols);
+    const reelsSupported = this.client.supportsReels(session.context);
+    const reels = game.working.drafts[REEL_MODEL];
+    const reelDraft = reels === undefined ? null : decodeSavedReelDraft(reels);
     this.workspace = {
       session,
       game: freeze(game),
@@ -388,6 +431,9 @@ export class SaveController {
         symbolDraft?.status === "ready" ? freeze(symbolDraft.draft) : null,
       symbolDraftStatus: symbolDraft?.status ?? "ready",
       symbolsSupported: this.client.supportsSymbols(session.context),
+      reelsSupported,
+      reelDraft: reelDraft?.status === "ready" ? freeze(reelDraft.draft) : null,
+      reelDraftStatus: reelDraft?.status ?? "ready",
       pending: [],
       verifiedRuns: new Map(),
       contentIssue: null,
@@ -576,10 +622,26 @@ export class SaveController {
     }
   }
 
+  updateReelDraft(draft: SavedReelDraft): boolean {
+    const work = this.editable();
+    if (!work?.reelsSupported || work.reelDraftStatus !== "ready") return false;
+    try {
+      const encoded = freeze(encodeSavedReelDraft(draft));
+      return this.enqueue(
+        {
+          type: "saveDraft",
+          model: REEL_MODEL,
+          draft: encoded,
+        },
+        { reelDraft: freeze(draft) },
+      );
+    } catch {
+      return false;
+    }
+  }
+
   select(selection: Selection): boolean {
     if (
-      (selection.activeModel !== FIXED_MODEL &&
-        selection.activeModel !== SYMBOL_MODEL) ||
       (selection.view !== "targets" && selection.view !== "run") ||
       (selection.selectedRunId === null
         ? selection.view === "run"
@@ -587,9 +649,7 @@ export class SaveController {
     )
       return false;
     const work = this.editable();
-    if (!work) return false;
-    if (selection.activeModel === SYMBOL_MODEL && !work.symbolsSupported)
-      return false;
+    if (!work || !supportsModel(work, selection.activeModel)) return false;
     const selectedRunId =
       selection.selectedRunId ?? optimisticSelection(work).selectedRunId;
     return this.enqueue({
@@ -605,7 +665,7 @@ export class SaveController {
     const model = "model" in input ? input.model : FIXED_MODEL;
     if (
       !work ||
-      (model === SYMBOL_MODEL && !work.symbolsSupported) ||
+      !supportsModel(work, model) ||
       work.verifiedRuns.has(input.runId) ||
       ("sourceRunId" in input &&
         input.sourceRunId !== undefined &&
@@ -624,7 +684,7 @@ export class SaveController {
     const model = input.model ?? FIXED_MODEL;
     if (
       work?.verifiedRuns.get(input.runId) !== model ||
-      (model === SYMBOL_MODEL && !work.symbolsSupported)
+      !supportsModel(work, model)
     )
       return false;
     try {
@@ -699,7 +759,7 @@ export class SaveController {
 
   private enqueue(
     change: Change,
-    drafts?: Pick<Partial<Workspace>, "draft" | "symbolDraft">,
+    drafts?: Pick<Partial<Workspace>, "draft" | "symbolDraft" | "reelDraft">,
   ): boolean {
     const work = this.editable();
     if (!work) return false;
@@ -1370,6 +1430,7 @@ export class SaveController {
         epoch,
         game: this.applyAudience(work.game, latest),
         symbolsSupported: this.client.supportsSymbols(context),
+        reelsSupported: this.client.supportsReels(context),
         recovering: false,
         contentIssue:
           latest.contentRevision === work.game.contentRevision
@@ -1468,7 +1529,9 @@ function validateRecoveryDraft(game: OwnerGame) {
         ? decodeFixedDraft(raw)
         : activeModel === SYMBOL_MODEL
           ? decodeSavedSymbolDraft(raw)
-          : undefined;
+          : activeModel === REEL_MODEL
+            ? decodeSavedReelDraft(raw)
+            : undefined;
   if (decoded && decoded.status !== "ready") {
     throw new GamesError(
       "invalid_response",

@@ -72,7 +72,7 @@ function mode(value: unknown) {
   return value === "lines" || value === "any-pays" ? value : invalid();
 }
 
-function readPaylines(value: unknown): PaylineDraft {
+export function readSavedPaylines(value: unknown): PaylineDraft {
   const raw = readRecord(value);
   exactFields(raw, [
     "dimensions",
@@ -230,7 +230,7 @@ function readDraft(value: unknown): SymbolDraft {
   );
   return {
     mode: mode(raw.mode),
-    paylines: readPaylines(raw.paylines),
+    paylines: readSavedPaylines(raw.paylines),
     symbols,
     seed: text(raw.seed),
     budget: text(raw.budget),

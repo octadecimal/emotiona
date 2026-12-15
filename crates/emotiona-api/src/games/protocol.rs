@@ -15,13 +15,102 @@ pub(super) const MAX_RUNS: i64 = 4_096;
 pub(super) const INITIAL_MODEL: &str = "solar-ridge";
 pub(super) const SYMBOL_MODEL: &str = "symbols";
 pub(super) const SYMBOL_DRAFT_VERSION: u8 = 1;
+pub(super) const REEL_MODEL: &str = "reels";
+pub(super) const REEL_DRAFT_VERSION: u8 = 1;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RunModel {
+    Fixed,
+    Symbols,
+    Reels,
+}
+
+impl RunModel {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Fixed => INITIAL_MODEL,
+            Self::Symbols => SYMBOL_MODEL,
+            Self::Reels => REEL_MODEL,
+        }
+    }
+
+    pub(super) fn versions(self) -> (i64, i64) {
+        use crate::{bundle, v2::bundle as symbols};
+        use emotiona_core::reels;
+        match self {
+            Self::Fixed => (bundle::SCHEMA_VERSION.into(), bundle::ENGINE_VERSION.into()),
+            Self::Symbols => (
+                symbols::BUNDLE_VERSION.into(),
+                symbols::ENGINE_VERSION.into(),
+            ),
+            Self::Reels => (reels::BUNDLE_VERSION.into(), reels::ENGINE_VERSION.into()),
+        }
+    }
+
+    pub(super) fn stored(schema: i64, engine: i64) -> Option<Self> {
+        [Self::Fixed, Self::Symbols, Self::Reels]
+            .into_iter()
+            .find(|model| model.versions() == (schema, engine))
+    }
+}
+
+pub(super) fn reel_write_version(model: &str, version: Option<u8>) -> bool {
+    if model == REEL_MODEL {
+        version == Some(REEL_DRAFT_VERSION)
+    } else {
+        version.is_none()
+    }
+}
 
 pub(super) fn draft_limit(model: &str) -> usize {
-    if model == SYMBOL_MODEL {
+    if matches!(model, SYMBOL_MODEL | REEL_MODEL) {
         60 * 1024
     } else {
         MAX_DRAFT_BYTES
     }
+}
+
+// The service keeps editor text opaque, but only accepts private versioned
+// draft sessions. Preview controls and fixture options are never part of one.
+pub(super) fn valid_draft(model: &str, draft: &Value) -> bool {
+    fn raw_reel(value: &Value) -> bool {
+        const REQUIRED: &[&str] = &[
+            "strips",
+            "symbols",
+            "mode",
+            "lines",
+            "seed",
+            "budget",
+            "poolSize",
+            "rtp",
+            "hit",
+            "volatility",
+            "quotaMode",
+            "quotas",
+        ];
+        value.as_object().is_some_and(|raw| {
+            REQUIRED.iter().all(|key| raw.contains_key(*key))
+                && raw.keys().all(|key| {
+                    REQUIRED.contains(&key.as_str())
+                        || matches!(key.as_str(), "reconciledKeys" | "originalVariant")
+                })
+        })
+    }
+
+    if draft.is_null() {
+        return true;
+    }
+    let Some(draft) = draft.as_object() else {
+        return false;
+    };
+    model != REEL_MODEL
+        || (draft.len() == 4
+            && draft.get("version").and_then(Value::as_u64) == Some(REEL_DRAFT_VERSION.into())
+            && draft.get("applied").is_some_and(raw_reel)
+            && draft
+                .get("editor")
+                .is_some_and(|editor| editor.is_null() || raw_reel(editor))
+            && draft.get("modified").is_some_and(Value::is_boolean))
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, Default, PartialEq, Eq)]
@@ -106,6 +195,8 @@ pub(super) enum Operation {
         game_id: String,
         expected_content_revision: i64,
         model: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reel_draft_version: Option<u8>,
         draft: Value,
     },
     SetSelection {
@@ -113,6 +204,8 @@ pub(super) enum Operation {
         game_id: String,
         expected_content_revision: i64,
         active_model: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reel_draft_version: Option<u8>,
         view: View,
         selected_run_id: Option<String>,
     },
@@ -211,18 +304,21 @@ impl Operation {
                 game_id,
                 expected_content_revision,
                 model,
+                reel_draft_version,
                 draft,
                 ..
             } => {
                 valid_game_id(game_id)
                     && *expected_content_revision > 0
                     && valid_key(model)
-                    && (draft.is_object() || draft.is_null())
+                    && reel_write_version(model, *reel_draft_version)
+                    && valid_draft(model, draft)
             }
             Self::SetSelection {
                 game_id,
                 expected_content_revision,
                 active_model,
+                reel_draft_version,
                 view,
                 selected_run_id,
                 ..
@@ -230,6 +326,7 @@ impl Operation {
                 valid_game_id(game_id)
                     && *expected_content_revision > 0
                     && valid_key(active_model)
+                    && reel_write_version(active_model, *reel_draft_version)
                     && (*view != View::Run || selected_run_id.is_some())
                     && selected_run_id.as_deref().is_none_or(valid_game_id)
             }

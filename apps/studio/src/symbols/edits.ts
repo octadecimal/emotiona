@@ -205,7 +205,9 @@ export function verifySymbolSwap(
 }
 
 export function symbolSwapOrder(
-  submitted: SubmittedSymbolRun,
+  submitted: Pick<SubmittedSymbolRun, "drawKeyIndices" | "shuffledSeedIds"> & {
+    readonly spec: { readonly seed: number };
+  },
   swaps: readonly Swap[],
   fingerprint: string,
 ): SwapResult {

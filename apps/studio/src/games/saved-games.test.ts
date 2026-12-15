@@ -18,6 +18,10 @@ import { editPayoutOdds } from "../targets/payout-draft";
 import { parseRunSpec } from "../targets/service";
 import { createSymbolStarter } from "../symbols/starter";
 import { decodeSavedSymbolDraft } from "./symbol-draft";
+import reelExamples from "../../../../docs/reel-strips/v3/examples.json";
+import { hashReelRun } from "../reels/draft/identity";
+import { openReelDraft } from "../reels/draft/draft";
+import { readReelRunSpec } from "../reels/draft/wire";
 
 const A = "2feb45a0-513c-412f-8e22-2f7f30c5eff2";
 const B = "b6a6979d-9bdc-46aa-9f31-3f7f7a4c1745";
@@ -93,7 +97,11 @@ type Operation = {
 };
 type Responder = (action: Operation) => Response | Promise<Response>;
 
-function harness(symbolDraftVersion?: number) {
+function harness(
+  symbolDraftVersion?: number,
+  reelDraftVersion?: number,
+  enableReels = reelDraftVersion !== undefined,
+) {
   let stored = game();
   let accountContext = CONTEXT;
   let simulate: Responder | undefined;
@@ -111,7 +119,12 @@ function harness(symbolDraftVersion?: number) {
       });
     expect(path).toBe("/api/games");
     if (init.method === "GET")
-      return json({ version: 1, context: accountContext, symbolDraftVersion });
+      return json({
+        version: 1,
+        context: accountContext,
+        symbolDraftVersion,
+        reelDraftVersion,
+      });
     if (typeof init.body !== "string") throw new Error("Missing body");
     const envelope = JSON.parse(init.body) as {
       version: number;
@@ -218,7 +231,9 @@ function harness(symbolDraftVersion?: number) {
     if (operation.operationId) receipts.set(operation.operationId, result);
     return json(result);
   }
-  const client = createGamesClient(transport);
+  const client = createGamesClient(transport, {
+    reels: enableReels,
+  });
   const controller = new SaveController(client, {
     initialSpec: spec,
     id: () => `op-${++nextId}`,
@@ -1294,5 +1309,263 @@ it("continues the hide flush when the tab becomes visible before the receipt", a
     "open",
     "saveDraft",
     "setSelection",
+  ]);
+});
+
+it("restores a dormant reel draft with separate applied and invalid editor values", async () => {
+  const h = harness(undefined, 1);
+  const applied = openReelDraft(
+    readReelRunSpec(
+      reelExamples.find(({ name }) => name === "starter-recovery")?.request
+        .body,
+    ),
+  );
+  const editor = {
+    ...applied,
+    poolSize: "4e",
+    quotas: [{ key: "0/1", count: "-" }],
+  };
+  h.stored = game(A, 3, {
+    reels: { version: 1, applied, editor, modified: true },
+  });
+  await h.controller.open(OPERATOR, A);
+  expect(h.controller.getSnapshot()).toMatchObject({
+    phase: "open",
+    reelsSupported: true,
+    reelDraftStatus: "ready",
+    reelDraft: { applied, editor, modified: true },
+    selection: { activeModel: "solar-ridge" },
+  });
+});
+
+function reelFixture(name: string) {
+  const fixture = reelExamples.find((example) => example.name === name);
+  if (!fixture) throw new Error("Missing reel fixture " + name);
+  return fixture;
+}
+
+it("retries versioned reel changes without coalescing across a model switch", async () => {
+  const h = harness(1, 1);
+  await h.controller.open(OPERATOR, A);
+  const applied = openReelDraft(
+    readReelRunSpec(reelFixture("starter-recovery").request.body),
+  );
+  const session = (poolSize: string) => ({
+    applied,
+    editor: { ...applied, poolSize },
+    modified: true,
+  });
+  expect(h.controller.updateReelDraft(session("4e"))).toBe(true);
+  expect(h.controller.updateReelDraft(session("4e-"))).toBe(true);
+
+  h.use((operation) => {
+    const response = h.server(operation);
+    if (operation.type === "saveDraft") throw new TypeError("receipt lost");
+    return response;
+  });
+  expect(await h.controller.flush()).toBe(false);
+  const attempted = h.bodies.at(-1);
+  expect(h.requests.at(-1)).toMatchObject({
+    model: "reels",
+    reelDraftVersion: 1,
+    draft: { editor: { poolSize: "4e-" } },
+  });
+
+  h.use(undefined);
+  expect(await h.controller.retry()).toBe(true);
+  expect(
+    h.controller.select({
+      activeModel: "reels",
+      view: "targets",
+      selectedRunId: null,
+    }),
+  ).toBe(true);
+  expect(
+    h.controller.select({
+      activeModel: "symbols",
+      view: "targets",
+      selectedRunId: null,
+    }),
+  ).toBe(true);
+  expect(h.controller.updateReelDraft(session("4e-2"))).toBe(true);
+  expect(await h.controller.flush()).toBe(true);
+  expect(h.bodies.filter((body) => body === attempted)).toHaveLength(2);
+  expect(h.requests.slice(-3)).toMatchObject([
+    { type: "setSelection", activeModel: "reels", reelDraftVersion: 1 },
+    { type: "setSelection", activeModel: "symbols" },
+    {
+      type: "saveDraft",
+      model: "reels",
+      draft: { editor: { poolSize: "4e-2" } },
+    },
+  ]);
+  h.controller.clear();
+  await h.controller.open(OPERATOR, A);
+  expect(h.controller.getSnapshot()).toMatchObject({
+    reelDraft: session("4e-2"),
+    selection: { activeModel: "symbols" },
+  });
+});
+
+it.each(["copy", "reload"] as const)(
+  "resolves a reel conflict by %s without silently discarding the local draft",
+  async (decision) => {
+    const h = harness(1, 1);
+    const applied = openReelDraft(
+      readReelRunSpec(reelFixture("starter-recovery").request.body),
+    );
+    const local = {
+      applied,
+      editor: { ...applied, poolSize: "4e" },
+      modified: true,
+    };
+    const remote = {
+      applied,
+      editor: { ...applied, poolSize: "7." },
+      modified: true,
+    };
+    await h.controller.open(OPERATOR, A);
+    h.stored = game(A, 2, { reels: { version: 1, ...remote } });
+    expect(h.controller.updateReelDraft(local)).toBe(true);
+    expect(await h.controller.flush()).toBe(false);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      issue: { kind: "content-conflict" },
+      reelDraft: local,
+    });
+
+    if (decision === "copy") {
+      h.use((action) => {
+        if (action.type === "copyConflict") {
+          expect(action).toMatchObject({
+            baseContentRevision: 1,
+            changes: [
+              {
+                type: "saveDraft",
+                model: "reels",
+                reelDraftVersion: 1,
+                draft: { version: 1, ...local },
+              },
+            ],
+          });
+          return json(receipt(game(B, 2)));
+        }
+        if (action.type === "open" && action.gameId === B) {
+          return json(game(B, 2, { reels: { version: 1, ...local } }));
+        }
+        return h.server(action);
+      });
+      expect(await h.controller.copyConflict()).toBe(true);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        game: { gameId: B },
+        reelDraft: local,
+      });
+    } else {
+      expect(await h.controller.reloadLatest(false)).toBe(false);
+      expect(h.controller.getSnapshot()).toMatchObject({ reelDraft: local });
+      h.use(() => failure("internal_error", 500));
+      expect(await h.controller.reloadLatest(true)).toBe(false);
+      expect(h.controller.getSnapshot()).toMatchObject({ reelDraft: local });
+      h.use(undefined);
+      expect(await h.controller.reloadLatest(true)).toBe(true);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        game: { gameId: A, contentRevision: 2 },
+        reelDraft: remote,
+      });
+    }
+  },
+);
+
+it("hydrates verified reel evidence separately from Playback and keeps unsupported history addressable", async () => {
+  const bundle = reelFixture("replay-ordered-edits").request.body;
+  const run = reelFixture("replay-ordered-edits").response.body.run;
+  if (
+    !bundle ||
+    !("fingerprint" in bundle) ||
+    !bundle.fingerprint ||
+    !bundle.swaps ||
+    !run
+  )
+    throw new Error("Missing ordered replay evidence");
+  const spec = readReelRunSpec(bundle.spec);
+  const runFingerprint = await hashReelRun(spec, run.plan.quotas, []);
+  const row = {
+    availability: "available",
+    ordinal: 1,
+    origin: "generated",
+    sourceRunId: null,
+    kind: bundle.kind,
+    schemaVersion: 3,
+    engineVersion: 3,
+    model: "reels",
+    runId: RUN,
+    fingerprint: bundle.fingerprint,
+    summary: {
+      poolSize: spec.poolSize,
+      retained: run.retained.count,
+      missingSeeds: spec.poolSize - run.retained.count,
+      drawBudget: spec.budget,
+      swapCount: bundle.swaps.length,
+      checks: run.checks,
+    },
+  };
+  const response = {
+    ...row,
+    gameId: A,
+    revision: 1,
+    spec,
+    run,
+    swaps: bundle.swaps,
+    runFingerprint,
+    editedShuffledSeeds: bundle.shuffledSeeds,
+    evidence: {
+      checks: bundle.checks,
+      runFingerprint,
+      specDigest: "a".repeat(64),
+      planDigest: "b".repeat(64),
+      editedOrderDigest: "c".repeat(64),
+    },
+  };
+  const supported = harness(1, 1);
+  const transport: Responder = (operation) => {
+    if (operation.type === "run") return json(response);
+    if (operation.type === "runs")
+      return json({ gameId: A, revision: 1, runs: [row], nextOrdinal: null });
+    throw new Error("Unexpected operation " + operation.type);
+  };
+  supported.use(transport);
+  await supported.client.connect(OPERATOR, new AbortController().signal);
+  const hydrated = await supported.client.run(CONTEXT, A, RUN, 1);
+  expect(hydrated).toMatchObject({
+    model: "reels",
+    submitted: { spec, run, runFingerprint },
+    swaps: bundle.swaps,
+    edit: { fingerprint: bundle.fingerprint },
+  });
+  if (hydrated.availability !== "available" || hydrated.model !== "reels")
+    throw new Error("Reel history did not hydrate");
+  expect(Array.from(hydrated.submitted.shuffledSeedIds)).toContain(17);
+  expect(hydrated.edit.shuffledSeeds).not.toContain(17);
+  expect(hydrated.edit.shuffledSeeds).toContain(33);
+  supported.use(() =>
+    json({ ...response, editedShuffledSeeds: run.shuffledSeeds }),
+  );
+  await expect(supported.client.run(CONTEXT, A, RUN, 1)).rejects.toThrow();
+
+  const older = harness(1, undefined, true);
+  older.use(transport);
+  await older.client.connect(OPERATOR, new AbortController().signal);
+  expect(older.client.supportsReels(CONTEXT)).toBe(false);
+  expect(() =>
+    older.client.prepare(CONTEXT, {
+      type: "saveDraft",
+      gameId: A,
+      operationId: "old-service-draft",
+      expectedContentRevision: 1,
+      model: "reels",
+      draft: {},
+    }),
+  ).toThrow("This service does not support saving reel work.");
+  expect((await older.client.runs(CONTEXT, A, 1)).runs).toEqual([
+    { availability: "unavailable", ordinal: 1, runId: RUN },
   ]);
 });

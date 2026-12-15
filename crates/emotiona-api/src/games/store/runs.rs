@@ -2,9 +2,10 @@ use super::{Result, StoreError, StoredJson, read};
 use crate::{
     ApiError,
     bundle::{self, Regenerated, WireSpec, kind_for},
-    games::protocol::{INITIAL_MODEL, MAX_RUNS, SYMBOL_MODEL},
+    games::protocol::{MAX_RUNS, RunModel},
     request, response,
     v2::bundle as symbols,
+    v3::bundle as reels,
 };
 use rusqlite::{OptionalExtension as _, Row, Transaction};
 use serde::Serialize;
@@ -70,9 +71,9 @@ fn summary(row: &Row<'_>) -> rusqlite::Result<RunSummary> {
         source_run_id: row.get(3)?,
         schema_version,
         engine_version,
-        model: (schema_version == i64::from(symbols::BUNDLE_VERSION)
-            && engine_version == i64::from(symbols::ENGINE_VERSION))
-        .then_some(SYMBOL_MODEL),
+        model: RunModel::stored(schema_version, engine_version)
+            .filter(|model| *model != RunModel::Fixed)
+            .map(RunModel::name),
         kind: row.get(6)?,
         fingerprint: row.get(7)?,
         summary: StoredJson(row.get(8)?),
@@ -199,11 +200,12 @@ impl RunDetail {
     }
 
     pub(super) fn verify(&self, traced: bool) -> Result<Verified> {
-        let symbols = self.run.model == Some(SYMBOL_MODEL);
-        let spec_limit = if symbols {
-            crate::MAX_REQUEST_BYTES
-        } else {
+        let model = RunModel::stored(self.run.schema_version, self.run.engine_version)
+            .ok_or(StoreError::RunUnavailable)?;
+        let spec_limit = if model == RunModel::Fixed {
             MAX_SPEC_BYTES
+        } else {
+            crate::MAX_REQUEST_BYTES
         };
         if self.spec.0.len() > spec_limit
             || self.swaps.0.len() > MAX_SWAPS_BYTES
@@ -212,7 +214,24 @@ impl RunDetail {
         {
             return Err(StoreError::RunUnavailable);
         }
-        if symbols {
+        if model == RunModel::Reels {
+            let calculation = || -> std::result::Result<reels::Regenerated, ApiError> {
+                let raw = request::json_body(self.spec.0.as_bytes())?;
+                let swaps =
+                    crate::v3::request::swaps(request::json_body(self.swaps.0.as_bytes())?)?;
+                reels::Regenerated::new(raw, swaps)
+            };
+            let verified = calculation().map_err(|_| StoreError::RunUnavailable)?;
+            if verified.kind() != self.run.kind
+                || verified.fingerprint != self.run.fingerprint
+                || !json_matches(&self.evidence, &verified.evidence())
+                || !json_matches(&self.run.summary, &verified.summary())
+            {
+                return Err(StoreError::RunUnavailable);
+            }
+            return Ok(Verified::Reels(Box::new(verified)));
+        }
+        if model == RunModel::Symbols {
             let calculation = || -> std::result::Result<symbols::Regenerated, ApiError> {
                 let raw = request::json_body(self.spec.0.as_bytes())?;
                 let swaps = crate::v2::request::swaps(
@@ -230,11 +249,6 @@ impl RunDetail {
                 return Err(StoreError::RunUnavailable);
             }
             return Ok(Verified::Symbols(Box::new(verified)));
-        }
-        if self.run.schema_version != i64::from(bundle::SCHEMA_VERSION)
-            || self.run.engine_version != i64::from(bundle::ENGINE_VERSION)
-        {
-            return Err(StoreError::RunUnavailable);
         }
         let calculation = || -> std::result::Result<Regenerated, ApiError> {
             let spec = request::run_spec(request::json_body(self.spec.0.as_bytes())?)?;
@@ -268,6 +282,12 @@ impl RunDetail {
                 record: self,
                 run: verified.wire_run()?,
             },
+            Ok(Verified::Reels(verified)) => HydratedRun::Reel {
+                record: self,
+                run: verified.wire_run()?,
+                edited_shuffled_seeds: verified.wire_order()?,
+                run_fingerprint: verified.run_fingerprint,
+            },
             Err(_) => HydratedRun::Unavailable {
                 game_id: self.game_id,
                 revision: self.revision,
@@ -281,17 +301,19 @@ impl RunDetail {
 pub(super) enum Verified {
     Fixed(Box<Regenerated>),
     Symbols(Box<symbols::Regenerated>),
+    Reels(Box<reels::Regenerated>),
 }
 
 impl Verified {
     pub(super) fn replace_swaps(
         &mut self,
-        symbols: bool,
+        model: RunModel,
         swaps: Vec<emotiona_core::swaps::Swap>,
     ) -> std::result::Result<(), ApiError> {
-        match self {
-            Self::Fixed(run) if !symbols => run.replace_swaps(swaps),
-            Self::Symbols(run) if symbols => run.replace_swaps(swaps),
+        match (self, model) {
+            (Self::Fixed(run), RunModel::Fixed) => run.replace_swaps(swaps),
+            (Self::Symbols(run), RunModel::Symbols) => run.replace_swaps(swaps),
+            (Self::Reels(run), RunModel::Reels) => run.replace_swaps(swaps),
             _ => Err(ApiError::invalid_spec("/model")),
         }
     }
@@ -315,6 +337,14 @@ pub(in crate::games) enum HydratedRun {
         #[serde(flatten)]
         record: RunDetail,
         run: Value,
+    },
+    #[serde(rename = "available")]
+    Reel {
+        #[serde(flatten)]
+        record: RunDetail,
+        run: Value,
+        edited_shuffled_seeds: Option<String>,
+        run_fingerprint: String,
     },
     Unavailable {
         game_id: String,
@@ -360,7 +390,7 @@ pub(super) struct Append {
     pub(super) source_run_id: Option<String>,
     pub(super) spec: StoredJson,
     pub(super) kind: &'static str,
-    pub(super) symbols: bool,
+    pub(super) model: RunModel,
 }
 
 pub(super) struct Record {
@@ -386,7 +416,27 @@ impl Record {
                             source_run_id,
                             kind: run.kind(),
                             spec: bounded_json(&run.raw_spec, crate::MAX_REQUEST_BYTES)?,
-                            symbols: true,
+                            model: RunModel::Symbols,
+                        })
+                    })
+                    .transpose()?;
+                Self::new(
+                    append,
+                    run.fingerprint.clone(),
+                    &run.wire_swaps(),
+                    &run.evidence(),
+                    &run.summary(),
+                )
+            }
+            Verified::Reels(run) => {
+                let append = append
+                    .map(|(origin, source_run_id)| -> Result<_> {
+                        Ok(Append {
+                            origin,
+                            source_run_id,
+                            kind: run.kind(),
+                            spec: bounded_json(&run.raw_spec, crate::MAX_REQUEST_BYTES)?,
+                            model: RunModel::Reels,
                         })
                     })
                     .transpose()?;
@@ -412,7 +462,7 @@ impl Record {
                     source_run_id,
                     kind: kind_for(verified.run.checks).as_str(),
                     spec: bounded_json(&WireSpec::from(verified.spec), MAX_SPEC_BYTES)?,
-                    symbols: false,
+                    model: RunModel::Fixed,
                 })
             })
             .transpose()?;
@@ -448,16 +498,12 @@ impl Record {
             }
             if let Some(source) = &append.source_run_id {
                 require_run(tx, game, source)?;
-                if append.symbols {
+                if append.model != RunModel::Fixed {
+                    let (schema, engine) = append.model.versions();
                     let supported: bool = tx.query_row(
                         "SELECT schema_version = ?3 AND engine_version = ?4
                          FROM workspace_runs WHERE game_id = ?1 AND id = ?2",
-                        (
-                            game,
-                            source,
-                            symbols::BUNDLE_VERSION,
-                            symbols::ENGINE_VERSION,
-                        ),
+                        (game, source, schema, engine),
                         |row| row.get(0),
                     )?;
                     if !supported {
@@ -473,19 +519,7 @@ impl Record {
             if ordinal > MAX_RUNS {
                 return Err(StoreError::Limit);
             }
-            let (schema, engine, model) = if append.symbols {
-                (
-                    symbols::BUNDLE_VERSION,
-                    symbols::ENGINE_VERSION,
-                    SYMBOL_MODEL,
-                )
-            } else {
-                (
-                    bundle::SCHEMA_VERSION,
-                    bundle::ENGINE_VERSION,
-                    INITIAL_MODEL,
-                )
-            };
+            let (schema, engine) = append.model.versions();
             tx.execute(
                 "INSERT INTO workspace_runs
                  (game_id, id, ordinal, origin, source_id, schema_version, engine_version, kind,
@@ -507,7 +541,7 @@ impl Record {
                     &self.summary.0,
                 ),
             )?;
-            super::set_selection(tx, game, model, super::View::Run, Some(run))?;
+            super::set_selection(tx, game, append.model.name(), super::View::Run, Some(run))?;
         } else {
             let changed = tx.execute(
                 "UPDATE workspace_runs SET fingerprint = ?3, swaps = ?4, evidence = ?5, summary = ?6

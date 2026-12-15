@@ -12,9 +12,9 @@ use serde_json::{json, value::RawValue};
 
 use crate::{ApiError, AppState, handle_with_limit, request::json_body, v2};
 
-mod bundle;
+pub(crate) mod bundle;
 mod compare;
-mod request;
+pub(crate) mod request;
 mod response;
 
 pub(super) use bundle::{export, replay};

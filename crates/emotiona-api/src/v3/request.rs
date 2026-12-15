@@ -244,7 +244,7 @@ fn fit_basis(raw: &RawValue, quotas: &Quotas) -> Result<FitBasis, ApiError> {
     Ok(basis)
 }
 
-pub(super) fn swaps(raw: &RawValue) -> Result<Vec<Swap>, ApiError> {
+pub(crate) fn swaps(raw: &RawValue) -> Result<Vec<Swap>, ApiError> {
     items(
         raw,
         "/swaps",
