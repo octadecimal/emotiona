@@ -130,7 +130,10 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 10: Welcome and session foundation
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Under decisions 1, 3, 4 and 6, register Studio in Nx, set up strict frontend checks and open on Welcome. Create a named personal game or enter the labeled example. Give each game a stable session ID independent of its display name. Show the reload warning before work begins. Provide the workspace frame, keyboard focus handling, navigation and isolated component test setup. Keep unavailable actions hidden until integrated. No API calls or chart package required.
 
@@ -147,8 +150,11 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 12: Search generator odds in Rust
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A separate core search module implements [Reproducing the search](../solar-ridge/product.md#reproducing-the-search) over immutable baseline inputs. Return ordered generation results, the limiting bucket, score, thresholds and proportional reference. No session, swap handling, service or export dependency.
 
@@ -156,8 +162,11 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 13: Compare completed calculations in Rust
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A separate core comparison module takes two actual run results and computes candidate and retained differences, supply surplus or deficit, estimated and observed fill, and retained seed intersection relative to the active run. Accept incomplete pools. Game authorization belongs to the caller in Slice 8.
 
