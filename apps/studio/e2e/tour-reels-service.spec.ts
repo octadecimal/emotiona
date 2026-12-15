@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createArrangementClient } from "../src/reels/search/client";
+import { applyReelEdit } from "../src/reels/editor/reel-edits";
 import { createReelWorkspaceClient } from "../src/reels/workspace/service";
 import type { ReelWorkspaceTransport } from "../src/reels/workspace/service";
 import type { HistoryRun } from "../src/reels/workspace/comparison";
@@ -7,6 +8,8 @@ import {
   exampleSeed,
   gameId,
   originalForecastInput,
+  originalStrips,
+  reorderedStrips,
   sourceSpec,
 } from "../src/tour/reels/study-inputs";
 import recorded from "../src/tour/reels/study-results.json" with { type: "json" };
@@ -40,6 +43,13 @@ test("reproduces the tour's reel reorder, seed, search and variant through the s
     [0, 0, 1, 1],
   ]);
   expect(after).toEqual([[0, 0, 1, 1], before[1], before[2]]);
+  const moved = applyReelEdit(originalStrips, sourceSpec.model.rows, {
+    type: "move",
+    reel: 0,
+    index: 2,
+    to: 1,
+  });
+  expect(moved).toEqual(reorderedStrips);
   const original = await client.draft.forecast(originalForecastInput, signal);
   expect(original).toEqual(recorded.before);
   expect(original.hitRate).toBe("275/4");
@@ -58,6 +68,7 @@ test("reproduces the tour's reel reorder, seed, search and variant through the s
   expect(detail).toEqual(recorded.detail);
   expect(detail.stops).toEqual([0, 3, 0]);
   expect(detail.key).toBe("1/1");
+  expect([detail.cells[1], detail.cells[4]]).toEqual(["L", "C"]);
 
   const result = await search({ spec: sourceSpec, swaps: [] }, signal);
   expect(result).toEqual(recorded.search);

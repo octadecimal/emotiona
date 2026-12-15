@@ -1,13 +1,23 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { ForecastCard } from "../../reels/draft/forecast-view";
+import { applyReelEdit } from "../../reels/editor/reel-edits";
+import type { ReelStrips } from "../../reels/editor/reel-edits";
 import { ReelEditor } from "../../reels/editor/reel-editor";
 import { ReelComparison } from "../../reels/workspace/compare-view";
 import { SeedDetail } from "../../reels/workspace/seed-detail";
 import { symbolArt } from "../../symbols/editor/authoring";
+import { sameSymbolValue } from "../../symbols/results";
 import { waitForTarget } from "../scene";
-import type { TourScene } from "../scene";
+import type { TourAttempt, TourScene } from "../scene";
+import { FixedAction } from "../fixed-practice";
 import { reelCards } from "./cards";
 import type { ReelCardId } from "./cards";
 import {
@@ -34,36 +44,109 @@ const symbols = sourceSpec.model.symbols.map(({ id, name, art }, index) => ({
 }));
 const ignoreEdit = () => undefined;
 
-function Reorder({ controlsHost }: { controlsHost: HTMLDivElement | null }) {
-  const [reordered, setReordered] = useState(false);
+export type ReelControlsHost = {
+  element: HTMLDivElement;
+  attempt: TourAttempt;
+};
+
+export function ReelExerciseHost({
+  attempt,
+  setHost,
+}: {
+  attempt: TourAttempt;
+  setHost: (host: ReelControlsHost | null) => void;
+}) {
+  const ref = useCallback(
+    (element: HTMLDivElement | null) => {
+      setHost(element ? { element, attempt } : null);
+    },
+    [attempt, setHost],
+  );
+  return <div ref={ref} />;
+}
+
+const reorderOutcome = "Reel 1 now reads Cherry, Cherry, Lemon, Lemon.";
+
+function moveThirdStop() {
+  const next = applyReelEdit(originalStrips, sourceSpec.model.rows, {
+    type: "move",
+    reel: 0,
+    index: 2,
+    to: 1,
+  });
+  if (!sameSymbolValue(next, reorderedStrips)) {
+    throw new Error("The move must group the cherries on Reel 1 only.");
+  }
+  return next;
+}
+
+function Reorder({
+  controlsHost,
+  restored,
+}: {
+  controlsHost: ReelControlsHost | null;
+  restored: boolean;
+}) {
+  const [strips, setStrips] = useState<ReelStrips>(() =>
+    restored ? reorderedStrips : originalStrips,
+  );
+  const [selected, setSelected] = useState(false);
+  const [moved, setMoved] = useState(false);
+  const move = useRef<HTMLButtonElement>(null);
+  const attempt = controlsHost?.attempt;
+  useLayoutEffect(() => {
+    if (selected) move.current?.focus({ preventScroll: true });
+  }, [selected]);
   return (
-    <section data-reel-tour-target="reorder">
+    <section
+      data-reel-tour-target="reorder"
+      data-stop-selected={selected && !moved}
+    >
       <h3>Reel strips editor</h3>
       <ReelEditor
         heading="Ordered strips"
         showToolbar={false}
         rows={sourceSpec.model.rows}
-        strips={reordered ? reorderedStrips : originalStrips}
+        strips={strips}
         symbols={symbols}
         onEdit={ignoreEdit}
       />
       {controlsHost &&
+        attempt &&
+        !restored &&
         createPortal(
-          <div className="tour-extra">
+          <div className="tour-extra reel-tour-actions">
             <button
               className="button button-secondary"
               type="button"
-              onClick={() => setReordered(!reordered)}
+              data-tour-focus=""
+              aria-pressed={selected}
+              onClick={() => {
+                if (!attempt.signal.aborted) setSelected(true);
+              }}
             >
-              {reordered ? "Undo reorder" : "Group the cherries"}
+              Stop 2, Cherry
             </button>
-            <p className="sr-only" role="status">
-              {reordered
-                ? "Reel 1 now reads Cherry, Cherry, Lemon, Lemon."
-                : "Reel 1 reads Cherry, Lemon, Cherry, Lemon."}
-            </p>
+            <button
+              ref={move}
+              className="button button-primary"
+              type="button"
+              disabled={!selected || moved}
+              onClick={() => {
+                if (!selected || moved || attempt.signal.aborted) return;
+                try {
+                  setStrips(moveThirdStop());
+                  setMoved(true);
+                  attempt.complete(reorderOutcome);
+                } catch (error) {
+                  attempt.fail(error);
+                }
+              }}
+            >
+              Move up
+            </button>
           </div>,
-          controlsHost,
+          controlsHost.element,
         )}
     </section>
   );
@@ -96,30 +179,103 @@ function Forecast() {
 
 type Entry = Awaited<ReturnType<typeof generateSource>>;
 type Search = Awaited<ReturnType<typeof searchSource>>;
+type Study = { source?: Entry; search?: Search; variant?: Entry };
 type View =
-  | { id: "reels-reorder" | "reels-forecast" }
+  | { id: "reels-reorder"; restored: boolean }
+  | { id: "reels-forecast" }
+  | { id: "reels-seed-open"; source: Entry }
   | { id: "reels-seed"; source: Entry }
-  | { id: "reels-optimize"; search: Search }
+  | { id: "reels-optimize"; search: Search | undefined }
+  | { id: "reels-prediction"; search: Search }
   | { id: "reels-compare"; source: Entry; variant: Entry };
 
-async function prepareView(id: ReelCardId, signal: AbortSignal): Promise<View> {
+async function getSource(study: Study, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (study.source) return study.source;
+  const source = await generateSource(signal);
+  signal.throwIfAborted();
+  study.source = source;
+  return source;
+}
+
+function prediction(study: Study) {
+  if (!study.search) throw new Error("Optimize the source arrangement first.");
+  return study.search;
+}
+
+async function perform(id: ReelCardId, study: Study, signal: AbortSignal) {
+  signal.throwIfAborted();
   switch (id) {
     case "reels-reorder":
+      moveThirdStop();
+      return reorderOutcome;
+    case "reels-seed-open": {
+      const source = await getSource(study, signal);
+      if (!source.submitted.shuffledSeedIds.includes(exampleSeed))
+        throw new Error("The source run is missing the sample seed.");
+      const detail = await studyClient.detail(
+        source.submitted,
+        exampleSeed,
+        signal,
+      );
+      if (
+        detail.key !== "1/1" ||
+        detail.stops[1] !== 3 ||
+        source.submitted.spec.model.strips[1]?.length !== 4 ||
+        source.submitted.spec.model.rows !== 2
+      ) {
+        throw new Error("The seed did not show the expected win and wrap.");
+      }
+      return "Seed 48,365 opened from the grouped source run.";
+    }
+    case "reels-optimize": {
+      if (!study.search) {
+        const result = await searchSource(signal);
+        signal.throwIfAborted();
+        study.search = result;
+      }
+      return "Found a swap with a faster estimated fill.";
+    }
+    case "reels-prediction": {
+      const source = await getSource(study, signal);
+      if (!study.variant) {
+        const result = await generateVariant(
+          source,
+          prediction(study).selected.spec,
+          signal,
+        );
+        signal.throwIfAborted();
+        study.variant = result;
+      }
+      return "Generated the variant from the grouped source run.";
+    }
+    default:
+      throw new Error("This reel step does not have an exercise.");
+  }
+}
+
+async function prepareView(
+  id: ReelCardId,
+  study: Study,
+  signal: AbortSignal,
+  restored: boolean,
+): Promise<View> {
+  switch (id) {
+    case "reels-reorder":
+      return { id, restored };
     case "reels-forecast":
       return { id };
+    case "reels-seed-open":
     case "reels-seed":
-      return { id, source: await generateSource(signal) };
+      return { id, source: await getSource(study, signal) };
     case "reels-optimize":
-      return { id, search: await searchSource(signal) };
-    case "reels-compare": {
-      const source = await generateSource(signal);
-      const search = await searchSource(signal);
-      return {
-        id,
-        source,
-        variant: await generateVariant(source, search.selected.spec, signal),
-      };
-    }
+      return { id, search: restored ? prediction(study) : undefined };
+    case "reels-prediction":
+      return { id, search: prediction(study) };
+    case "reels-compare":
+      if (!study.source || study.variant?.sourceRunId !== study.source.id)
+        throw new Error("Generate the variant from this source run first.");
+      return { id, source: study.source, variant: study.variant };
   }
 }
 
@@ -131,8 +287,7 @@ function SearchPrediction({ search }: { search: Search }) {
   if (!swap || !estimate)
     throw new Error("The sample needs an improved arrangement.");
   return (
-    <section className="reel-draft-card" data-reel-tour-target="optimize">
-      <h3>Optimize strip order</h3>
+    <>
       <p>
         Swap stops {swap.from} and {swap.to} on Reel {swap.reel + 1}
       </p>
@@ -146,22 +301,45 @@ function SearchPrediction({ search }: { search: Search }) {
           <dd>{estimate.estimatedDraws} draws</dd>
         </div>
       </dl>
-    </section>
+    </>
   );
 }
 
 function SceneView({
   view,
   controlsHost,
+  run,
 }: {
   view: View;
-  controlsHost: HTMLDivElement | null;
+  controlsHost: ReelControlsHost | null;
+  run: (id: ReelCardId, signal: AbortSignal) => Promise<string>;
 }) {
+  function action(label: string, pendingLabel: string) {
+    if (!controlsHost) return null;
+    return createPortal(
+      <FixedAction
+        attempt={controlsHost.attempt}
+        label={label}
+        pendingLabel={pendingLabel}
+        run={(signal) => run(view.id, signal)}
+      />,
+      controlsHost.element,
+    );
+  }
+
   switch (view.id) {
     case "reels-reorder":
-      return <Reorder controlsHost={controlsHost} />;
+      return <Reorder controlsHost={controlsHost} restored={view.restored} />;
     case "reels-forecast":
       return <Forecast />;
+    case "reels-seed-open":
+      return (
+        <section className="reel-draft-card" data-reel-tour-target="seed-open">
+          <h3>{view.source.label}</h3>
+          <p>Grouped strips · Retained seed 48,365</p>
+          {action("Open seed 48,365", "Opening seed…")}
+        </section>
+      );
     case "reels-seed":
       return (
         <div data-reel-tour-target="seed">
@@ -175,12 +353,32 @@ function SceneView({
         </div>
       );
     case "reels-optimize":
-      return <SearchPrediction search={view.search} />;
+      return (
+        <section className="reel-draft-card" data-reel-tour-target="optimize">
+          <h3>Grouped source arrangement</h3>
+          {view.search ? (
+            <SearchPrediction search={view.search} />
+          ) : (
+            <p>Planned wins: {sourceSpec.poolSize}</p>
+          )}
+          {action("Optimize strip order", "Searching swaps…")}
+        </section>
+      );
+    case "reels-prediction":
+      return (
+        <section className="reel-draft-card" data-reel-tour-target="prediction">
+          <h3>Optimize strip order</h3>
+          <SearchPrediction search={view.search} />
+          {action("Generate variant", "Generating variant…")}
+        </section>
+      );
     case "reels-compare":
       return (
         <section
           className="reel-workspace-card"
           data-reel-tour-target="compare"
+          data-source-run-id={view.source.id}
+          data-variant-source-run-id={view.variant.sourceRunId}
         >
           <h3>Optimized variant vs. source run</h3>
           <ReelComparison
@@ -199,11 +397,16 @@ export function ReelsScene({
   controlsHost,
 }: {
   ref: Ref<TourScene<ReelCardId>>;
-  controlsHost: HTMLDivElement | null;
+  controlsHost: ReelControlsHost | null;
 }) {
   const root = useRef<HTMLElement>(null);
   const pending = useRef<AbortController>(null);
   const revision = useRef(0);
+  const study = useRef<Study>({});
+  const run = useCallback(
+    (id: ReelCardId, signal: AbortSignal) => perform(id, study.current, signal),
+    [],
+  );
   const [entry, setEntry] = useState<{ revision: number; view: View } | null>(
     null,
   );
@@ -213,7 +416,7 @@ export function ReelsScene({
     ref,
     () => ({
       root: () => root.current,
-      async prepare(id, targetIndex, signal) {
+      async prepare(id, targetIndex, signal, _retrying, outcome) {
         signal.throwIfAborted();
         const target = reelCards.find((card) => card.id === id)?.targets[
           targetIndex
@@ -224,7 +427,12 @@ export function ReelsScene({
         pending.current = controller;
         const lifetime = AbortSignal.any([controller.signal, signal]);
         const key = ++revision.current;
-        const view = await prepareView(id, lifetime);
+        const view = await prepareView(
+          id,
+          study.current,
+          lifetime,
+          outcome !== undefined,
+        );
         lifetime.throwIfAborted();
         setEntry((current) =>
           lifetime.aborted ? current : { revision: key, view },
@@ -237,6 +445,9 @@ export function ReelsScene({
           lifetime,
         );
         lifetime.throwIfAborted();
+      },
+      skip(id, _targetIndex, signal) {
+        return perform(id, study.current, signal);
       },
       exit() {
         pending.current?.abort();
@@ -255,7 +466,7 @@ export function ReelsScene({
     >
       {entry && (
         <div key={entry.revision} data-reel-tour-view={entry.revision}>
-          <SceneView view={entry.view} controlsHost={controlsHost} />
+          <SceneView view={entry.view} controlsHost={controlsHost} run={run} />
         </div>
       )}
     </section>

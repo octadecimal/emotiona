@@ -31,7 +31,9 @@ import {
 import { PlannedMixExercise } from "./PlannedMixExercise";
 import { KeepingScene, useKeepingReplayControls } from "./keeping/KeepingScene";
 import type { KeepingCardId } from "./keeping/KeepingScene";
-import { ReelsScene } from "./reels/ReelsScene";
+import { ReelExerciseHost, ReelsScene } from "./reels/ReelsScene";
+import type { ReelControlsHost } from "./reels/ReelsScene";
+import { isReelExercise } from "./reels/cards";
 import type { ReelCardId } from "./reels/cards";
 import type { SceneCard, TourScene } from "./scene";
 import { SymbolsScene } from "./symbols/SymbolsScene";
@@ -195,7 +197,9 @@ export function Sample({
   const reels = useRef<TourScene<ReelCardId>>(null);
   const keeping = useRef<TourScene<KeepingCardId>>(null);
   const { host, extra } = useKeepingReplayControls();
-  const [reelControls, setReelControls] = useState<HTMLDivElement | null>(null);
+  const [reelControls, setReelControls] = useState<ReelControlsHost | null>(
+    null,
+  );
   const [exercise, setExercise] = useState<PayoutDraft | null>(null);
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
   const [playbackControls, setPlaybackControls] =
@@ -695,7 +699,17 @@ export function Sample({
             extra={(id, index, attempt, controls) => {
               const replay = extra(id, index);
               if (replay) return replay;
-              if (id === "reels-reorder") return <div ref={setReelControls} />;
+              if (
+                isReelCard(id) &&
+                isReelExercise(id) &&
+                attempt.outcome === undefined
+              )
+                return (
+                  <ReelExerciseHost
+                    attempt={attempt}
+                    setHost={setReelControls}
+                  />
+                );
               if (id === "swap")
                 return <div className="tour-extra" ref={setSwapControls} />;
               if (

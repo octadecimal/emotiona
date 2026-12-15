@@ -903,35 +903,36 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(symbolView("compare-symbols")).toBeVisible();
   await walk("symbols-compare", 1);
   await expect(symbolView("compare-fixed")).toBeVisible();
-  await walk("reels-reorder");
+  await activate(primary(page));
+  await show(page, "reels-reorder");
   await expect(card(page)).toHaveAccessibleName("Change the order of a reel");
   await expect(symbols).toBeHidden();
   const reels = page.locator(".reel-tour-scene");
   const reelView = (target: string) =>
     reels.locator(`[data-reel-tour-target='${target}']`);
-  const stop = reelView("reorder")
-    .locator('.reel-strip[data-active="true"] .reel-stop')
-    .nth(1);
-  const reorder = card(page).getByRole("button", {
-    name: "Group the cherries",
-  });
-  const undoReorder = card(page).getByRole("button", { name: "Undo reorder" });
-  await clearance(page, reelView("reorder"));
+  const strip = reelView("reorder").locator('.reel-strip[data-active="true"]');
+  const stop = strip.locator(".reel-stop").nth(1);
+  const selectStop = stepButton(page, "Stop 2, Cherry");
+  const moveUp = stepButton(page, "Move up");
+  await clearance(page, strip);
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
-  await page.keyboard.press("Tab");
-  await expect(reorder).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(undoReorder).toBeFocused();
-  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Cherry");
-  await page.keyboard.press("Enter");
+  await expect(selectStop).toBeFocused();
+  await expect(moveUp).toBeDisabled();
+  await activate(selectStop);
+  await expect(moveUp).toBeFocused();
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
-  await activate(reorder);
   await walk("symbols-compare", 1, "back");
   await expect(symbolView("compare-fixed")).toBeVisible();
-  await walk("reels-reorder");
+  await activate(primary(page));
+  await show(page, "reels-reorder");
+  await expect(moveUp).toBeDisabled();
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
-  await activate(reorder);
-  await walk("reels-forecast");
+  await activate(selectStop);
+  await activate(moveUp);
+  await show(page, "reels-forecast");
+  await expect(card(page)).toContainText(
+    "Reel 1 now reads Cherry, Cherry, Lemon, Lemon.",
+  );
   await expect(
     reelView("forecast").locator('[aria-label="Before reorder"]'),
   ).toContainText("68.75%");
@@ -939,7 +940,13 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     reelView("forecast").locator('[aria-label="After reorder"]'),
   ).toContainText("65.625%");
   await clearance(page, reelView("forecast"));
-  await walk("reels-seed");
+  await activate(primary(page));
+  await show(page, "reels-seed-open");
+  const openSeed = stepButton(page, "Open seed 48,365");
+  await expect(openSeed).toBeFocused();
+  await activate(openSeed);
+  await show(page, "reels-seed");
+  await expect(reelView("seed")).toContainText("1/1×");
   await expect(
     reelView("seed").locator('[aria-label="Submitted reel 2"]'),
   ).toContainText("Window 3 → 0");
@@ -948,38 +955,64 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     reelView("seed").locator('table[aria-label="Wrapped grid"]'),
   );
   await clearance(page, reelView("seed").locator(".reel-detail-strips"));
-  await walk("reels-optimize");
-  await expect(reelView("optimize")).toContainText("7 draws");
-  await expect(reelView("optimize")).toContainText("6 draws");
-  await clearance(page, reelView("optimize"));
-  await walk("reels-compare");
+  await activate(primary(page));
+  await show(page, "reels-optimize");
+  await activate(stepButton(page, "Optimize strip order"));
+  await show(page, "reels-prediction");
+  await expect(reelView("prediction")).toContainText("7 draws");
+  await expect(reelView("prediction")).toContainText("6 draws");
+  await clearance(page, reelView("prediction"));
+  await activate(stepButton(page, "Generate variant"));
+  await show(page, "reels-compare");
   const fill = reelView("compare")
     .locator("tr")
     .filter({ hasText: "Observed fill" });
   await expect(fill.locator("td")).toHaveText(["10", "6"]);
+  const sourceId = await reelView("compare").getAttribute("data-source-run-id");
+  expect(sourceId).toBeTruthy();
+  await expect(reelView("compare")).toHaveAttribute(
+    "data-variant-source-run-id",
+    sourceId!,
+  );
   await clearance(page, reelView("compare"));
   const beforeChecks = { ...requests };
   await walk("checks");
   await expect(reels).toBeHidden();
   for (const id of [
     "reels-compare",
+    "reels-prediction",
     "reels-optimize",
     "reels-seed",
+    "reels-seed-open",
     "reels-forecast",
     "reels-reorder",
   ]) {
     await walk(id, 0, "back");
   }
+  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Cherry");
+  await activate(stepButton(page, "Try again"));
+  await expect(moveUp).toBeDisabled();
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
-  for (const id of [
-    "reels-forecast",
-    "reels-seed",
-    "reels-optimize",
-    "reels-compare",
-    "checks",
-  ]) {
-    await walk(id);
+  await activate(stepButton(page, "Skip this exercise"));
+  await show(page, "reels-forecast");
+  await expect(card(page)).toContainText("Example.");
+  await activate(primary(page));
+  await show(page, "reels-seed-open");
+  for (const id of ["reels-seed", "reels-prediction", "reels-compare"]) {
+    await activate(stepButton(page, "Skip this exercise"));
+    await show(page, id);
+    await expect(card(page)).toContainText("Example.");
+    if (id === "reels-seed") {
+      await activate(primary(page));
+      await show(page, "reels-optimize");
+    }
   }
+  await expect(fill.locator("td")).toHaveText(["10", "6"]);
+  await expect(reelView("compare")).toHaveAttribute(
+    "data-variant-source-run-id",
+    sourceId!,
+  );
+  await walk("checks");
   await expect(
     sample.getByRole("heading", { name: "Pool checks failed" }),
   ).toBeVisible();

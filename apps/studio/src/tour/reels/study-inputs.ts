@@ -1,5 +1,4 @@
 import type { ReelRunSpec } from "../../reels/draft/wire";
-import { applyReelEdit } from "../../reels/editor/reel-edits";
 
 export const gameId = "ab0e0000-0000-4000-8000-000000000009";
 export const exampleSeed = 48_365;
@@ -8,12 +7,11 @@ export const originalStrips = [
   ["C", "C", "L", "L"],
   ["C", "C", "L", "L"],
 ];
-export const reorderedStrips = applyReelEdit(originalStrips, 2, {
-  type: "move",
-  reel: 0,
-  index: 2,
-  to: 1,
-});
+export const reorderedStrips = [
+  ["C", "C", "L", "L"],
+  originalStrips[1]!,
+  originalStrips[2]!,
+];
 const symbols = [
   { id: "C", name: "Cherry", art: "cherry", tiers: [{ count: 3, award: 100 }] },
   { id: "L", name: "Lemon", art: "lemon", tiers: [] },
