@@ -24,7 +24,7 @@ Keep one story across three experiments. Better odds fill the fixed pool. A bett
 
 ## Release order
 
-The first [unified math implementation](unified-math.md#slice-1-unified-game-contract-and-100) changes the version to 1.0.0, ahead of the Studio cutover. The build owners must coordinate before merging that change. Keep its merge on hold until all five tour slices land on main and verify the resulting version is still 0.x. Use ordinary nonbreaking subjects for these changes. This plan records the order only. It does not pause a running build, change an existing approval, tag or deploy a release.
+The first [unified math implementation](unified-math.md#slice-1-unified-game-contract-and-100) changes the version to 1.0.0, ahead of the Studio cutover. Decision 5 takes precedence over immediate merge on green. The [unified math build owner](unified-math.md#slices) must keep auto-merge off and hold that first merge while parallel work continues. Before releasing the hold, verify all five tour slices have merged on main and the version is still 0.x. Then the existing merge-on-green policy resumes. Use ordinary nonbreaking subjects for the tour. No tag or deployment is requested.
 
 Use the current Fixed Payouts, Symbols and Reel Strips workflows throughout. No unified math slice is a prerequisite. If main crosses 1.0.0 early, stop the 0.x rollout and report the conflict instead of silently retargeting it.
 
@@ -44,8 +44,8 @@ Use one ordered catalog for the menu, progress, scene selection and section boun
 | 6. Check, keep and share | Short run selected in Checks with the improved run available |
 
 - The workspace icon opens a menu with **Take the full tour**, a divider and the six numbered titles. Follow the adjacent account menu's keyboard conventions. Escape dismisses the menu and returns focus to the icon. Opening the menu alone leaves Studio active.
-- Start fresh on every launch. Display “Section 6 of 6 · Check, keep and share” and a separate local prompt count and progress bar, for example “3 of 6”. Count actual prompts, including individual details. A single-section visit keeps its original number. Wrap long titles at phone widths.
-- Prepare only what the selected section needs. On a direct visit to section 6, generate the short and improved samples from the existing tight and variant-g32 [example specifications](../../apps/studio/src/tour/keeping/files.ts) through the current service. Validate the results and link the variant's sourceRunId to the short run so the [workspace](../../apps/studio/src/workspace.tsx) can distinguish two 110,000-draw runs. Reuse completed runs when arriving from section 3. Never replay earlier UI steps or generate the 500,000-draw reference for this shortcut.
+- A launch from Welcome or the menu starts a fresh visit. Continue changes the section and Back boundary within that visit. Preserve its sample runs across section changes. Display “Section 6 of 6 · Check, keep and share” and a separate local prompt count and progress bar, for example “3 of 6”. Count actual prompts, including individual details. A single-section visit keeps its original number. Wrap long titles at phone widths.
+- On entering section 6, reuse the visit's short run and its improved variant, including their identities and source link, even after sections 4 and 5. For each missing run only, generate the corresponding tight or variant-g32 [example specification](../../apps/studio/src/tour/keeping/files.ts) through the current service, short first. Validate each result and link the variant's sourceRunId to the short run so the [workspace](../../apps/studio/src/workspace.tsx) can distinguish two 110,000-draw runs. Keep a successful short run on retry. Never replay earlier UI steps, start a search or generate the 500,000-draw reference for this shortcut.
 - Full mode crosses boundaries in both directions and ends on the improved sample's Checks with Return to studio, Help and Explore Solar Ridge guidance. Standalone Finish returns directly to the launcher. Continue starts the next section in standalone mode, with a new Back boundary. Section 6 offers Finish only. No exit from an early section should create a run just to show Checks.
 
 ### Exercises and history
@@ -68,7 +68,7 @@ Slice 1 owns the launch and exercise contract and supplies the first working exp
 
 **Outcome** Both launch paths, all six standalone starts and the shared exercise behavior work in Studio. A visitor completes the first experiment from Targets through Compare (Decisions 1–5).
 
-**Changes for members** Pick a lesson from the workspace, see progress within it and operate the same sample controls by keyboard or touch. The first experiment ends with two independently selectable runs.
+**Changes for members** Pick a lesson from the workspace, see progress within it and operate the sample by keyboard or touch. Two new guided playback buttons let visitors find the full bucket and advance one draw. The first experiment ends with two independently selectable runs.
 
 Implement the tour contract in the Studio shell, guide, sample and scene interfaces. Keep the original workspace mounted and inactive during the tour. Use the following prompts in order.
 
@@ -78,14 +78,18 @@ Implement the tour contract in the Studio shell, guide, sample and scene interfa
 | Change the 100×+ odds | Adjust the practice slider. Require a changed, valid value and its matching settled projection after pointer release or keyboard adjustment. Show the estimate and candidate RTP alongside fixed quotas and planned retained RTP. Skipping shows 0.030% → 0.031%, 196,667 → 190,323 estimated draws and 96% retained RTP. |
 | Generate | State that the practice change resets. Generate with the original settings. Wait for the completed short run. Playback begins paused. |
 | Control playback | Play, then pause. Require the learner's pause action. Focus, autoplay ending or a programmatic pause cannot qualify. Offer Replay if the run ends first. |
-| Find the full bucket | Jump directly to the 0× fill at draw 90,095. Confirm 70,000 zeros kept. |
-| Advance one draw | Use +1 draw or ArrowRight from that position. At 90,096 the extra zero is discarded. Zeros kept stay at 70,000 and total retained stays at 90,095. |
+| Find the full bucket | Press **Jump to 0× fill**. Find the 0× bucket-fill event in the full run history, even if playback has already passed it. Seek to that event and confirm paused at 90,095 with 70,000 zeros kept. |
+| Advance one draw | Press **+1 draw** or use ArrowRight on the Candidate draw slider from 90,095. At 90,096 the extra zero is discarded. Zeros kept stay at 70,000 and total retained stays at 90,095. |
 | Investigate | Show Overview with 94,558 kept and 5,442 missing. Select 2–5× from the deficits. Confirm the 3× bucket shows 4,154 of 4,200, leaving 46 missing. |
 | Start experiment | Start the search on the short run. Wait for the validated result and selected generation 32. Read the 100,348-draw prediction before testing. |
 | Generate variant | Generate a separate run under the same budget. Confirm actual fill at 101,960. Read Compare with the same planned counts and the baseline shortfall. Distinguish all-draw RTP from kept-result RTP. |
 | Revisit | Select Short run in Run. Confirm its 110,000-draw endpoint and 5,442 missing spots. Keep the improved run accessible. |
 
-**Verify** Exercise each menu choice, direct Welcome entry, full and standalone boundaries, cancellation during section 6 setup and focus restoration after the menu item unmounts. Test wrong selections, dragging, stale projections, duplicate activation, natural playback end, failed generation, search and comparison, then Retry. Back across the search and runs must issue no duplicate generation or search requests. Confirm the unchanged remainder still reaches Finish.
+Add both buttons only to the guided [playback controls](../../apps/studio/src/playback/Playback.tsx). Use the existing seek operation for both, with the event's draw or the paused cursor plus one. Leave Studio's general Next event behavior unchanged. If a visitor scrubs past the requested draw, keep the jump available to restore the starting position.
+
+**Verify** Exercise each menu choice, direct Welcome entry, full and standalone boundaries, cancellation during section 6 setup and focus restoration after the menu item unmounts. Test wrong selections, dragging, stale projections, duplicate activation, natural playback end, jumps from either side of 90,095, failed generation, search and comparison, then Retry. Back across the search and runs must issue no duplicate generation or search requests. Confirm the unchanged remainder still reaches Finish.
+
+Count generation requests during Checks setup only, before file actions. Expect zero on the full path, on standalone 3 → 4 → 5 → 6 and on Back into Checks. Expect two on a fresh 4 → 5 → 6, 5 → 6 or direct 6. Retry after only the variant failed sends one. Assert the short and improved run IDs stay distinct and stable and the source link survives every transition.
 
 ### Slice 2: Find, replay and swap a rare result
 
