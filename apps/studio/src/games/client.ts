@@ -12,6 +12,15 @@ import {
   validGameId,
 } from "../targets/service";
 import type { Bundle, Checks, RunSpec, Swap } from "../targets/service";
+import { symbolSwapOrder } from "../symbols/edits";
+import { parseSymbolRunSpec } from "../symbols/model";
+import { decodeSymbolRun } from "../symbols/results";
+import type { SubmittedSymbolRun } from "../symbols/client";
+import type { SymbolRunSpec } from "../symbols/types";
+import type { SwapResult } from "../targets/service";
+
+export const SYMBOL_MODEL = "symbols";
+export const SYMBOL_DRAFT_VERSION = 1;
 
 export type Visibility = "public" | "private";
 export interface Audience {
@@ -76,12 +85,20 @@ export type AppendRun = {
       readonly sourceRunId?: string;
       readonly bundle: Bundle;
     }
+  | ({
+      readonly model: typeof SYMBOL_MODEL;
+      readonly spec: SymbolRunSpec;
+    } & (
+      | { readonly origin: "generated" }
+      | { readonly origin: "variant"; readonly sourceRunId: string }
+    ))
 );
 
 export interface ReplaceSwaps {
   readonly type: "replaceSwaps";
   readonly runId: string;
   readonly swaps: readonly Swap[];
+  readonly model?: typeof SYMBOL_MODEL;
 }
 
 export type Change =
@@ -145,6 +162,7 @@ interface RunSummary extends RunIdentity {
   readonly sourceRunId: string | null;
   readonly kind: "pool" | "diagnostic";
   readonly fingerprint: string;
+  readonly model?: typeof SYMBOL_MODEL;
   readonly summary: {
     readonly poolSize: number;
     readonly retained: number;
@@ -158,6 +176,7 @@ type UnavailableRun = RunIdentity & { readonly availability: "unavailable" };
 export type RunEntry = RunSummary | UnavailableRun;
 export type HydratedRun = (
   | (RunSummary & {
+      readonly model?: undefined;
       readonly spec: RunSpec;
       readonly swaps: readonly Swap[];
       readonly evidence: {
@@ -165,6 +184,12 @@ export type HydratedRun = (
         readonly editedOrderDigest: string;
       };
       readonly run: ReturnType<typeof decodeRun>;
+    })
+  | (RunSummary & {
+      readonly model: typeof SYMBOL_MODEL;
+      readonly submitted: SubmittedSymbolRun;
+      readonly swaps: readonly Swap[];
+      readonly edit: SwapResult;
     })
   | UnavailableRun
 ) & { readonly gameId: string; readonly revision: number };
@@ -325,8 +350,7 @@ function decodeGame(value: unknown, gameId: string): Game {
   const models = Object.entries(readRecord(drafts));
   if (models.length > 8 || models.some(([model]) => !validKey(model)))
     return invalid();
-  // Values belonging to other versions are opaque. Only the bounded fixed
-  // draft decoder can promote a draft to editable state.
+  // Draft values remain opaque until a supported model decoder reads them.
   return {
     ...game,
     lastOpenedAt,
@@ -352,7 +376,16 @@ function decodeRunEntry(value: unknown): RunEntry {
   const raw = readRecord(value);
   const identity = runIdentity(raw);
   const { origin, kind } = raw;
-  if (raw.schemaVersion !== 1 || raw.engineVersion !== 1)
+  const symbols =
+    raw.model === SYMBOL_MODEL &&
+    raw.schemaVersion === 2 &&
+    raw.engineVersion === 2;
+  if (
+    !symbols &&
+    (raw.model !== undefined ||
+      raw.schemaVersion !== 1 ||
+      raw.engineVersion !== 1)
+  )
     return { ...identity, availability: "unavailable" };
   try {
     if (
@@ -387,6 +420,7 @@ function decodeRunEntry(value: unknown): RunEntry {
       kind,
       sourceRunId,
       fingerprint: readFingerprint(raw.fingerprint),
+      ...(symbols ? { model: SYMBOL_MODEL } : {}),
       summary: {
         poolSize,
         retained,
@@ -426,27 +460,54 @@ function decodeHydrated(
   const entry = decodeRunEntry(raw);
   if (entry.availability === "unavailable")
     return { ...entry, gameId, revision };
-  const spec = parseRunSpec(raw.spec);
   const swaps = decodeSwaps(raw.swaps);
-  const run = decodeRun(raw.run, spec);
   const evidence = readRecord(raw.evidence);
   const checks = decodeChecks(evidence.checks);
-  if (
-    entry.summary.poolSize !== spec.poolSize ||
-    entry.summary.drawBudget !== spec.budget ||
-    entry.summary.retained !== run.retained.count ||
-    entry.summary.swapCount !== swaps.length ||
-    Object.keys(checks).some(
-      (key) =>
-        checks[key as keyof Checks] !== run.checks[key as keyof Checks] ||
-        checks[key as keyof Checks] !==
-          entry.summary.checks[key as keyof Checks],
-    )
-  ) {
-    return invalid();
+  const compareSummary = (
+    spec: { poolSize: number; budget: number },
+    run: { retained: { count: number }; checks: Checks },
+  ) => {
+    if (
+      entry.summary.poolSize !== spec.poolSize ||
+      entry.summary.drawBudget !== spec.budget ||
+      entry.summary.retained !== run.retained.count ||
+      entry.summary.swapCount !== swaps.length ||
+      Object.keys(checks).some(
+        (key) =>
+          checks[key as keyof Checks] !== run.checks[key as keyof Checks] ||
+          checks[key as keyof Checks] !==
+            entry.summary.checks[key as keyof Checks],
+      )
+    ) {
+      return invalid();
+    }
+  };
+  readFingerprint(evidence.editedOrderDigest);
+  const { model, ...summary } = entry;
+  if (model === SYMBOL_MODEL) {
+    const spec = parseSymbolRunSpec(JSON.stringify(raw.spec));
+    const submitted = {
+      ...decodeSymbolRun(JSON.stringify(raw.run), spec),
+      spec,
+    };
+    readFingerprint(evidence.specDigest);
+    readFingerprint(evidence.planDigest);
+    compareSummary(spec, submitted.run);
+    return {
+      ...entry,
+      gameId,
+      revision,
+      model: SYMBOL_MODEL,
+      submitted,
+      swaps,
+      edit: symbolSwapOrder(submitted, swaps, entry.fingerprint),
+    };
   }
+  const spec = parseRunSpec(raw.spec);
+  const run = decodeRun(raw.run, spec);
+  compareSummary(spec, run);
   return {
-    ...entry,
+    ...summary,
     gameId,
     revision,
     spec,
@@ -583,7 +644,9 @@ export function createGamesClient(transport: FetchGames = fetch) {
     size?: number,
   ) => post(envelope(context, operation), signal, size);
 
+  const symbols = new Set<string>();
   return {
+    supportsSymbols: (context: string) => symbols.has(context),
     async connect(username: string, signal?: AbortSignal): Promise<string> {
       const context = readRecord(
         await request(GAME_PATH, { method: "GET" }, signal),
@@ -604,6 +667,9 @@ export function createGamesClient(transport: FetchGames = fetch) {
           409,
         );
       }
+      if (context.symbolDraftVersion === SYMBOL_DRAFT_VERSION)
+        symbols.add(context.context);
+      else symbols.delete(context.context);
       return context.context;
     },
     async detail(
@@ -770,6 +836,20 @@ export async function listRuns(
 
 export function validateAppend(input: AppendRun, gameId: string): AppendRun {
   id(input.runId);
+  if ("model" in input) {
+    if (input.model !== SYMBOL_MODEL) return invalid();
+    const spec = parseSymbolRunSpec(JSON.stringify(input.spec));
+    const append = {
+      type: "appendRun",
+      runId: input.runId,
+      model: SYMBOL_MODEL,
+      spec,
+    } as const;
+    if (input.origin === "generated") return { ...append, origin: "generated" };
+    const sourceRunId = id(input.sourceRunId);
+    if (sourceRunId === input.runId) return invalid();
+    return { ...append, origin: "variant", sourceRunId };
+  }
   switch (input.origin) {
     case "generated":
       return {

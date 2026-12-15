@@ -592,7 +592,6 @@ const welcomeRoute = createRoute({
             ? welcome.failure
             : undefined
         }
-        sessionOnly={Boolean(welcome)}
       />
     );
   },

@@ -222,7 +222,6 @@ export function Welcome({
   onReplayOpenChange,
   onOpen,
   notice,
-  sessionOnly = false,
 }: {
   onCreate: ButtonHandler;
   onExplore: () => void;
@@ -230,7 +229,6 @@ export function Welcome({
   onReplayOpenChange: (open: boolean) => void;
   onOpen?: ButtonHandler | undefined;
   notice?: string | undefined;
-  sessionOnly?: boolean;
 }) {
   return (
     <main className="studio-container">
@@ -280,11 +278,8 @@ export function Welcome({
           </div>
           {onOpen ? (
             <p className="session-note">
-              {
-                "Fixed-payout games save automatically. Only you can see unfinished drafts. "
-              }
-              {sessionOnly && "Symbol drafts and runs are session only. "}
-              {"Samples and replays live in this tab."}
+              Only you can see unfinished drafts. Samples and replays live in
+              this tab.
             </p>
           ) : (
             <SessionNote />

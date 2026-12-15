@@ -325,7 +325,7 @@ export function SaveStatus({
       <div className="saved-status-line">
         <span role="status">
           {sessionOnly
-            ? `Fixed-payout game ${state.saveStatus.toLowerCase()}`
+            ? `${state.symbolsSupported ? "Game" : "Fixed-payout game"} ${state.saveStatus.toLowerCase()}`
             : state.saveStatus}
         </span>
         {sessionOnly && <span role="status">Session-only symbol changes</span>}

@@ -535,7 +535,7 @@ export interface DecodedSymbolRun {
 export function decodeSymbolRun(
   raw: string | Uint8Array,
   submitted: SymbolRunSpec,
-  displayedPlan: SymbolPlan,
+  displayedPlan?: SymbolPlan,
 ): DecodedSymbolRun {
   const run = readSymbolShape(
     "Run",
@@ -551,12 +551,14 @@ export function decodeSymbolRun(
     submitted.budget,
     submitted.poolSize,
   );
-  matches(
-    run.plan,
-    displayedPlan,
-    "/plan",
-    "The run must match the displayed plan.",
-  );
+  if (displayedPlan) {
+    matches(
+      run.plan,
+      displayedPlan,
+      "/plan",
+      "The run must match the displayed plan.",
+    );
+  }
   validatePlan(run.plan, submitted, facts, "/plan");
   const awards = validateKeyOrder(run.keys, facts, "/keys");
   const planned = new Map(

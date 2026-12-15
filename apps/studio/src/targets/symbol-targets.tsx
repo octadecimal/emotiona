@@ -33,9 +33,16 @@ const count = new Intl.NumberFormat("en-US");
 interface SymbolTargetsProps {
   initialDraft: SymbolDraft;
   submittedDraft: SymbolDraft;
+  pendingEditor?: SymbolDraft | null;
+  durable?: boolean;
   starter: boolean;
   modelSelector: ReactNode;
-  onDraftChange: (draft: SymbolDraft) => void;
+  onDraftChange: (
+    draft: SymbolDraft,
+    editor: SymbolDraft | null,
+    flush?: boolean,
+  ) => void;
+  onDraftFlush?: (() => void) | undefined;
   onGenerated: (result: SubmittedSymbolRun, draft: SymbolDraft) => void;
   headingRef: Ref<HTMLHeadingElement>;
   focusField?: "budget" | "poolSize" | undefined;
@@ -45,9 +52,12 @@ interface SymbolTargetsProps {
 export function SymbolTargets({
   initialDraft,
   submittedDraft,
+  pendingEditor,
+  durable,
   starter,
   modelSelector,
   onDraftChange,
+  onDraftFlush,
   onGenerated,
   headingRef,
   focusField,
@@ -58,7 +68,7 @@ export function SymbolTargets({
   const [editor, setEditor] = useState<{
     id: number;
     draft: SymbolDraft;
-  } | null>(null);
+  } | null>(() => (pendingEditor ? { id: 0, draft: pendingEditor } : null));
   const editId = useRef(0);
   const [applied, setApplied] = useState<SymbolEditorApplied | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -163,11 +173,19 @@ export function SymbolTargets({
     setGenerating(false);
     setFailure(undefined);
     setDraft(next);
-    onDraftChange(next);
+    onDraftChange(next, null, forcePlan || editor !== null);
     if (forcePlan) {
       setApplied(null);
       setRevision((previous) => previous + 1);
     }
+  }
+
+  function openEditor(
+    next: { id: number; draft: SymbolDraft } | null,
+    flush?: boolean,
+  ) {
+    setEditor(next);
+    onDraftChange(draft, next?.draft ?? null, flush);
   }
 
   function generate() {
@@ -217,14 +235,17 @@ export function SymbolTargets({
           Targets
         </h2>
         <p className="targets-session" id={id + "-session"}>
-          Symbol drafts and runs live in this tab. Reloading or closing the tab
-          clears them.
+          {durable
+            ? "Symbol drafts and completed runs save to this game."
+            : "Symbol drafts and runs live in this tab. Reloading or closing the tab clears them."}
         </p>
       </div>
       {modelSelector}
       <form
         className="targets-form"
         noValidate
+        onBlur={onDraftFlush}
+        onPointerUp={onDraftFlush}
         onSubmit={(event) => {
           event.preventDefault();
           if (!failure) generate();
@@ -350,7 +371,9 @@ export function SymbolTargets({
                 className="button button-secondary"
                 aria-haspopup="dialog"
                 disabled={generating || frozen}
-                onClick={() => setEditor({ id: ++editId.current, draft })}
+                onClick={() =>
+                  openEditor({ id: ++editId.current, draft }, true)
+                }
               >
                 Configure symbols
               </button>
@@ -456,7 +479,7 @@ export function SymbolTargets({
         <Dialog.Root
           open
           onOpenChange={(open) => {
-            if (!open) setEditor(null);
+            if (!open) openEditor(null, true);
           }}
         >
           <Dialog.Portal>
@@ -464,6 +487,8 @@ export function SymbolTargets({
             <Dialog.Content
               className="targets-symbol-dialog"
               aria-describedby={undefined}
+              onBlur={onDraftFlush}
+              onPointerUp={onDraftFlush}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 configure.current?.focus({ preventScroll: true });
@@ -482,13 +507,13 @@ export function SymbolTargets({
                 draft={editor.draft}
                 separator="."
                 projection={projection}
-                onChange={(next) => setEditor({ ...editor, draft: next })}
+                onChange={(next) => openEditor({ ...editor, draft: next })}
                 onApply={(result) => {
                   update(result.draft);
                   setApplied(result);
                   setEditor(null);
                 }}
-                onCancel={() => setEditor(null)}
+                onCancel={() => openEditor(null, true)}
               />
             </Dialog.Content>
           </Dialog.Portal>

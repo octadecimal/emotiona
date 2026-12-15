@@ -4,6 +4,7 @@ import {
   GamesError,
   isSessionFailure,
   listRuns,
+  SYMBOL_MODEL,
   validateAppend,
 } from "./client";
 import type {
@@ -26,6 +27,8 @@ import {
   encodeFixedDraft,
 } from "./fixed-draft";
 import type { FixedDraft } from "./fixed-draft";
+import { decodeSavedSymbolDraft, encodeSavedSymbolDraft } from "./symbol-draft";
+import type { SavedSymbolDraft } from "./symbol-draft";
 
 const MAX_CHANGES = 256;
 const MAX_RUN_CHANGES = 16;
@@ -65,6 +68,9 @@ export type GameSaveSnapshot =
       readonly epoch: number;
       readonly game: OwnerGame;
       readonly draft: FixedDraft | null;
+      readonly symbolDraft: SavedSymbolDraft | null;
+      readonly symbolsSupported: boolean;
+      readonly symbolDraftStatus: DraftStatus;
       readonly selection: Pick<
         OwnerGame["working"],
         "activeModel" | "view" | "selectedRunId"
@@ -130,8 +136,11 @@ interface Workspace {
   readonly session: Session;
   readonly draft: FixedDraft | null;
   readonly draftStatus: DraftStatus;
+  readonly symbolDraft: SavedSymbolDraft | null;
+  readonly symbolDraftStatus: DraftStatus;
+  readonly symbolsSupported: boolean;
   readonly pending: Pending[];
-  readonly verifiedRuns: Set<string>;
+  readonly verifiedRuns: Map<string, typeof FIXED_MODEL | typeof SYMBOL_MODEL>;
   readonly contentIssue: SaveIssue | null;
   readonly visibilityIssue: SaveIssue | null;
   readonly recoveryFailure: string | null;
@@ -149,7 +158,12 @@ function isRunChange(change: Change): change is RunChange {
 }
 
 function freeze<T>(value: T): T {
-  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !ArrayBuffer.isView(value) &&
+    !Object.isFrozen(value)
+  ) {
     for (const nested of Object.values(value) as unknown[]) freeze(nested);
     Object.freeze(value);
   }
@@ -177,10 +191,10 @@ function equalAudience(left: Audience, right: Audience): boolean {
 }
 
 function isEditable(workspace: Workspace): boolean {
-  const { activeModel, view } = workspace.game.working;
+  const { activeModel, view } = optimisticSelection(workspace);
   return (
-    workspace.draftStatus === "ready" &&
-    activeModel === FIXED_MODEL &&
+    (activeModel === FIXED_MODEL ||
+      (activeModel === SYMBOL_MODEL && workspace.symbolsSupported)) &&
     (view === "targets" || view === "run")
   );
 }
@@ -299,9 +313,18 @@ export class SaveController {
         game: work.game,
         draft: work.draft,
         draftStatus: work.draftStatus,
+        symbolDraft: work.symbolDraft,
+        symbolDraftStatus: work.symbolDraftStatus,
+        symbolsSupported: work.symbolsSupported,
         selection,
         editable:
-          isEditable(work) && !work.recovering && work.recovery === null,
+          isEditable(work) &&
+          (selection.view === "run" ||
+            (selection.activeModel === SYMBOL_MODEL
+              ? work.symbolDraftStatus === "ready"
+              : work.draftStatus === "ready")) &&
+          !work.recovering &&
+          work.recovery === null,
         loadFailure: this.loadFailure,
         recoveryFailure: work.recoveryFailure,
         recovering: work.recovering,
@@ -348,14 +371,21 @@ export class SaveController {
       raw === undefined
         ? { status: "ready" as const, draft: this.options.initialDraft }
         : decodeFixedDraft(raw);
+    const symbols = game.working.drafts[SYMBOL_MODEL];
+    const symbolDraft =
+      symbols === undefined ? null : decodeSavedSymbolDraft(symbols);
     this.workspace = {
       session,
       game: freeze(game),
       epoch,
       draft: decoded.status === "ready" ? freeze(decoded.draft) : null,
       draftStatus: decoded.status,
+      symbolDraft:
+        symbolDraft?.status === "ready" ? freeze(symbolDraft.draft) : null,
+      symbolDraftStatus: symbolDraft?.status ?? "ready",
+      symbolsSupported: this.client.supportsSymbols(session.context),
       pending: [],
-      verifiedRuns: new Set(),
+      verifiedRuns: new Map(),
       contentIssue: null,
       visibilityIssue: null,
       recoveryFailure: null,
@@ -513,14 +543,29 @@ export class SaveController {
   }
 
   updateDraft(draft: FixedDraft): boolean {
-    if (!this.editable()) return false;
+    if (this.editable()?.draftStatus !== "ready") return false;
     try {
       const encoded = freeze(encodeFixedDraft(draft));
       const decoded = decodeFixedDraft(encoded);
       if (decoded.status !== "ready") return false;
       return this.enqueue(
         { type: "saveDraft", model: FIXED_MODEL, draft: encoded },
-        freeze(decoded.draft),
+        { draft: freeze(decoded.draft) },
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  updateSymbolDraft(draft: SavedSymbolDraft): boolean {
+    const work = this.editable();
+    if (!work?.symbolsSupported || work.symbolDraftStatus !== "ready")
+      return false;
+    try {
+      const encoded = freeze(encodeSavedSymbolDraft(draft));
+      return this.enqueue(
+        { type: "saveDraft", model: SYMBOL_MODEL, draft: encoded },
+        { symbolDraft: freeze(draft) },
       );
     } catch {
       return false;
@@ -529,7 +574,8 @@ export class SaveController {
 
   select(selection: Selection): boolean {
     if (
-      selection.activeModel !== FIXED_MODEL ||
+      (selection.activeModel !== FIXED_MODEL &&
+        selection.activeModel !== SYMBOL_MODEL) ||
       (selection.view !== "targets" && selection.view !== "run") ||
       (selection.selectedRunId === null
         ? selection.view === "run"
@@ -538,6 +584,8 @@ export class SaveController {
       return false;
     const work = this.editable();
     if (!work) return false;
+    if (selection.activeModel === SYMBOL_MODEL && !work.symbolsSupported)
+      return false;
     const selectedRunId =
       selection.selectedRunId ?? optimisticSelection(work).selectedRunId;
     return this.enqueue({
@@ -550,12 +598,14 @@ export class SaveController {
 
   appendRun(input: AppendRun): boolean {
     const work = this.editable();
+    const model = "model" in input ? input.model : FIXED_MODEL;
     if (
       !work ||
+      (model === SYMBOL_MODEL && !work.symbolsSupported) ||
       work.verifiedRuns.has(input.runId) ||
       ("sourceRunId" in input &&
         input.sourceRunId !== undefined &&
-        !work.verifiedRuns.has(input.sourceRunId))
+        work.verifiedRuns.get(input.sourceRunId) !== model)
     )
       return false;
     try {
@@ -567,12 +617,18 @@ export class SaveController {
 
   replaceSwaps(input: ReplaceSwaps): boolean {
     const work = this.editable();
-    if (!work?.verifiedRuns.has(input.runId)) return false;
+    const model = input.model ?? FIXED_MODEL;
+    if (
+      work?.verifiedRuns.get(input.runId) !== model ||
+      (model === SYMBOL_MODEL && !work.symbolsSupported)
+    )
+      return false;
     try {
       return this.enqueue({
         type: "replaceSwaps",
         runId: input.runId,
         swaps: decodeSwaps(input.swaps),
+        ...(input.model ? { model: input.model } : {}),
       });
     } catch {
       return false;
@@ -624,7 +680,8 @@ export class SaveController {
         current?.game.contentRevision !== run.revision
       )
         return null;
-      if (run.availability === "available") current.verifiedRuns.add(runId);
+      if (run.availability === "available")
+        current.verifiedRuns.set(runId, run.model ?? FIXED_MODEL);
       return freeze(run);
     } catch (error) {
       if (signal?.aborted || !this.isCurrent(work.epoch)) return null;
@@ -636,7 +693,10 @@ export class SaveController {
     }
   }
 
-  private enqueue(change: Change, draft?: FixedDraft): boolean {
+  private enqueue(
+    change: Change,
+    drafts?: Pick<Partial<Workspace>, "draft" | "symbolDraft">,
+  ): boolean {
     const work = this.editable();
     if (!work) return false;
     const last = work.pending.at(-1);
@@ -644,6 +704,7 @@ export class SaveController {
     const supersede =
       change.type === "saveDraft" &&
       last?.change.type === "saveDraft" &&
+      change.model === last.change.model &&
       last.attempt === null &&
       work.sharing?.after !== last;
     const pending = supersede ? work.pending.slice(0, -1) : [...work.pending];
@@ -666,10 +727,14 @@ export class SaveController {
       change.type === "saveDraft"
         ? (work.firstDraftAt ?? this.options.now())
         : null;
-    if (change.type === "appendRun") work.verifiedRuns.add(change.runId);
+    if (change.type === "appendRun")
+      work.verifiedRuns.set(
+        change.runId,
+        "model" in change ? change.model : FIXED_MODEL,
+      );
     this.update({
       pending,
-      draft: draft ?? work.draft,
+      ...drafts,
       firstDraftAt: draftSince,
       draftDueAt:
         draftSince === null
@@ -1295,6 +1360,7 @@ export class SaveController {
       this.update({
         epoch,
         game: this.applyAudience(work.game, latest),
+        symbolsSupported: this.client.supportsSymbols(context),
         recovering: false,
         contentIssue:
           latest.contentRevision === work.game.contentRevision
@@ -1358,7 +1424,7 @@ function applyChange(
     case "appendRun":
       return {
         ...working,
-        activeModel: FIXED_MODEL,
+        activeModel: "model" in change ? change.model : FIXED_MODEL,
         view: "run",
         selectedRunId: change.runId,
       };
@@ -1384,11 +1450,20 @@ function refreshedIssue(
 }
 
 function validateRecoveryDraft(game: OwnerGame) {
-  const raw = game.working.drafts[FIXED_MODEL];
-  if (raw !== undefined && decodeFixedDraft(raw).status !== "ready") {
+  const { activeModel, drafts } = game.working;
+  const raw = drafts[activeModel];
+  const decoded =
+    raw === undefined
+      ? undefined
+      : activeModel === FIXED_MODEL
+        ? decodeFixedDraft(raw)
+        : activeModel === SYMBOL_MODEL
+          ? decodeSavedSymbolDraft(raw)
+          : undefined;
+  if (decoded && decoded.status !== "ready") {
     throw new GamesError(
       "invalid_response",
-      "The server’s fixed-payout draft could not be restored safely.",
+      "The server’s active draft could not be restored safely.",
       0,
     );
   }
@@ -1402,7 +1477,7 @@ function optimisticSelection(
     if (change.type === "setSelection") {
       ({ activeModel, view, selectedRunId } = change);
     } else if (change.type === "appendRun") {
-      activeModel = FIXED_MODEL;
+      activeModel = "model" in change ? change.model : FIXED_MODEL;
       view = "run";
       selectedRunId = change.runId;
     }

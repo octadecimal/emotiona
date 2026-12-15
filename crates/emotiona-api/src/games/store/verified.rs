@@ -133,11 +133,12 @@ impl Access<'_> {
         let revision = record.revision();
         let _permit = self.state.acquire_run()?;
         let verified = record.verify(true);
+        let hydrated = record.hydrate(verified)?;
         self.transaction(false, |tx, member, _| {
             runs::accessible_revision(tx, member, game_id, Some(revision))?;
             Ok(())
         })?;
-        Ok(record.hydrate(verified))
+        Ok(hydrated)
     }
 
     fn change_run(
@@ -184,9 +185,9 @@ impl Access<'_> {
                 &generate(game_id, inputs)?,
                 Some((origin, source_run_id)),
             )?,
-            RunChange::Edit { swaps, .. } => {
+            RunChange::Edit { symbols, swaps, .. } => {
                 let mut verified = existing.ok_or(StoreError::Missing)?.verify(false)?;
-                verified.replace_swaps(swaps)?;
+                verified.replace_swaps(symbols, swaps)?;
                 runs::Record::from_verified(&verified, None)?
             }
         };
@@ -280,7 +281,11 @@ impl Access<'_> {
                     regenerated.insert(run_id, result);
                     staged.changes.push(Staged::Run(mapped_id, record));
                 }
-                Pending::Run(RunChange::Edit { run_id, swaps }) => {
+                Pending::Run(RunChange::Edit {
+                    run_id,
+                    symbols,
+                    swaps,
+                }) => {
                     let mapped_id = staged.mapped(&run_id)?.clone();
                     let result = match regenerated.entry(run_id) {
                         std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -292,7 +297,7 @@ impl Access<'_> {
                             entry.insert(original.verify(false)?)
                         }
                     };
-                    result.replace_swaps(swaps)?;
+                    result.replace_swaps(symbols, swaps)?;
                     let record = runs::Record::from_verified(result, None)?;
                     staged.changes.push(Staged::Run(mapped_id, record));
                 }
@@ -380,9 +385,16 @@ pub(super) fn check_write(
     Ok(game)
 }
 
-fn generate(game_id: &str, inputs: RunInputs<'_>) -> JobResult<Regenerated> {
+fn generate(game_id: &str, inputs: RunInputs<'_>) -> JobResult<runs::Verified> {
     Ok(match inputs {
-        RunInputs::Generated(spec) => Regenerated::new(spec, Vec::new(), false)?,
-        RunInputs::Replay(raw) => verify_same_game_file(raw, game_id)?,
+        RunInputs::Generated(spec) => {
+            runs::Verified::Fixed(Box::new(Regenerated::new(spec, Vec::new(), false)?))
+        }
+        RunInputs::Replay(raw) => {
+            runs::Verified::Fixed(Box::new(verify_same_game_file(raw, game_id)?))
+        }
+        RunInputs::Symbols(raw) => runs::Verified::Symbols(Box::new(
+            crate::v2::bundle::Regenerated::new(raw, Vec::new())?,
+        )),
     })
 }

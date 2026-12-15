@@ -51,15 +51,18 @@ pub(crate) async fn context(
         encode(&Context {
             version: VERSION,
             context,
+            symbol_draft_version: protocol::SYMBOL_DRAFT_VERSION,
         })
     })
     .await
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Context {
     version: u8,
     context: String,
+    symbol_draft_version: u8,
 }
 
 pub(super) async fn operation(

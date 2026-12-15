@@ -10,10 +10,10 @@ use serde::Serialize;
 
 use crate::{ApiError, AppState, MAX_REQUEST_BYTES, UnsupportedQuota, handle_with_limit};
 
-mod bundle;
+pub(crate) mod bundle;
 mod compare;
 mod edits;
-mod request;
+pub(crate) mod request;
 mod response;
 mod search;
 
