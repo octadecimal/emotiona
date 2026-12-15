@@ -1,4 +1,4 @@
-@media (801px <= width <= 1100px) {
+@media (801px <= width <= 1200px) {
   .header-content:has(.account-nav .release-version) {
     flex-wrap: wrap;
     gap: 10px;
@@ -14,7 +14,7 @@
   }
 }
 
-@media (421px <= width <= 600px) {
+@media (421px <= width <= 740px) {
   .account-nav:has(.release-version) :is(.sign-out-label, .account-nav-label) {
     position: absolute;
     width: 1px;
@@ -28,12 +28,31 @@
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .header-content:has(.account-nav .release-version) > .brand > span {
     position: absolute;
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
+  }
+}
+
+@media (max-width: 420px) {
+  .account-nav button.release-version {
+    min-width: 44px;
+    max-width: 80px;
+    padding-inline: 4px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 375px) {
+  .header-content:has(.account-nav .release-version) {
+    /* Leave room for the full account row beside a classic scrollbar. */
+    width: calc(100% - 12px);
+    column-gap: 4px;
   }
 }
 

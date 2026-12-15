@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Request } from "@playwright/test";
 
 test("opens the labeled Solar Ridge example and returns to Welcome directly", async ({
   page,
@@ -43,6 +44,17 @@ test("creates and replaces a same-name personal game in an in-memory session", a
   await expect(gameName).toBeFocused();
 
   await gameName.fill("  Solar Ridge  ");
+  const documentNavigations: string[] = [];
+  const recordDocumentNavigation = (request: Request) => {
+    if (
+      request.isNavigationRequest() &&
+      request.resourceType() === "document" &&
+      request.frame() === page.mainFrame()
+    ) {
+      documentNavigations.push(request.url());
+    }
+  };
+  page.on("request", recordDocumentNavigation);
   await gameName.press("Enter");
   const heading = page.getByRole("heading", { name: "Solar Ridge" });
   await expect(heading).toBeFocused();
@@ -83,6 +95,8 @@ test("creates and replaces a same-name personal game in an in-memory session", a
     })),
   ).toEqual({ local: 0, session: 0, databases: [] });
 
+  page.off("request", recordDocumentNavigation);
+  expect(documentNavigations).toEqual([]);
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),

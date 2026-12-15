@@ -35,12 +35,25 @@ const snapshot = {
   ],
 };
 
-async function expectNarrowAccountRow(page: Page) {
+async function expectCompactAccountRow(page: Page) {
   const header = page.locator(".header-content");
-  await expect(header.getByText("Emotiona", { exact: true })).toBeAttached();
+  expect(await header.ariaSnapshot()).toContain("Emotiona");
   const logo = await header.locator(".brand img").boundingBox();
   const bounds = await header.boundingBox();
   const account = header.getByRole("navigation", { name: "Account" });
+  const version = account.getByRole("button", { name: /changelog/ });
+  const help = account.getByRole("button", { name: "Help" });
+  await expect(help).toBeInViewport({ ratio: 1 });
+  const [versionBox, helpBox] = await Promise.all([
+    version.boundingBox(),
+    help.boundingBox(),
+  ]);
+  if (!versionBox || !helpBox) throw new Error("Expected the version and Help");
+  const gap = Number(
+    (helpBox.x - (versionBox.x + versionBox.width)).toFixed(2),
+  );
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(4);
   await expect(
     account.getByRole("button", { name: "Accounts", exact: true }),
   ).toBeVisible();
@@ -51,14 +64,18 @@ async function expectNarrowAccountRow(page: Page) {
     throw new Error(
       "Expected a visible logo and Sign out in the Studio header",
     );
-  expect(logo.width).toBe(27);
-  expect(signOut.width).toBeGreaterThanOrEqual(44);
-  expect(signOut.height).toBeGreaterThanOrEqual(44);
+  if ((page.viewportSize()?.width ?? Infinity) <= 320) {
+    expect(logo.width).toBeCloseTo(27, 2);
+  }
   expect(signOut.x + signOut.width).toBeCloseTo(bounds.x + bounds.width, 0);
 
   for (const control of await account.getByRole("button").all()) {
+    await expect(control).toBeInViewport({ ratio: 1 });
     const button = await control.boundingBox();
     if (!button) throw new Error("Expected a visible account control");
+    // Mobile emulation can introduce floating-point noise in the rectangle.
+    expect(Number(button.width.toFixed(2))).toBeGreaterThanOrEqual(44);
+    expect(Number(button.height.toFixed(2))).toBeGreaterThanOrEqual(44);
     expect(button.y + button.height / 2).toBeCloseTo(
       logo.y + logo.height / 2,
       0,
@@ -100,7 +117,7 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(
     page.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
   ).toBeVisible();
-  if (narrow) await expectNarrowAccountRow(page);
+  if (narrow) await expectCompactAccountRow(page);
 
   // Advance the response a new document would see while the current tab is open.
   servedKind = "release";
@@ -189,6 +206,16 @@ test("opens the running build's compact changelog from both signed-in views", as
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toBeFocused();
+    await page.keyboard.press("Tab");
+    const help = page.getByRole("button", { name: "Help" });
+    await expect(help).toBeFocused();
+    await page.keyboard.press("Enter");
+    const guide = page.getByRole("dialog", {
+      name: "How Emotiona builds slot math",
+    });
+    await expect(guide).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(help).toBeFocused();
     expect(newRequests).toEqual([]);
   } finally {
     page.off("request", recordRequest);
@@ -201,7 +228,13 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(trigger).toBeInViewport();
   await expect(page.getByRole("button", { name: "Welcome" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "New game" })).toBeInViewport();
-  if (narrow) await expectNarrowAccountRow(page);
+  if (narrow) {
+    for (const width of [305, 320, 421, 601, 1101]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expectCompactAccountRow(page);
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+  }
   await trigger.click();
   await expect(
     page.getByRole("dialog").getByText("New deployment"),
@@ -216,6 +249,7 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(
     page.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
   ).toHaveText("v0.19.0");
+  if (narrow) await expectCompactAccountRow(page);
 });
 
 test("defers a mandatory update until Welcome and verifies each explicit refresh", async ({

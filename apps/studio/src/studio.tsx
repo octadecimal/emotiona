@@ -23,6 +23,7 @@ import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
 import { Brand } from "./brand";
+import { StudioHelp } from "./help/studio-help";
 import { ReleaseVersion } from "./release-history/release-version";
 import { ReleaseUpdate } from "./release-history/release-update";
 import type { ReplaySource } from "./targets/service";
@@ -80,6 +81,7 @@ function StudioLayout() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [touring, setTouring] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
   const tourReturn = useRef<{
     trigger: HTMLButtonElement;
@@ -109,6 +111,7 @@ function StudioLayout() {
     !touring &&
     !modal &&
     !changelogOpen &&
+    !helpOpen &&
     !replayOpen &&
     !signingOut;
   const workspace = useRef<HTMLDivElement>(null);
@@ -223,6 +226,7 @@ function StudioLayout() {
           {(account || onSignOut) && (
             <nav aria-label="Account" className="account-nav">
               {account && <ReleaseVersion onOpenChange={setChangelogOpen} />}
+              {account && <StudioHelp onOpenChange={setHelpOpen} />}
               {account?.role === "root" && (
                 <AccountsButton
                   onClick={() => void navigate({ to: "/accounts" })}
