@@ -148,22 +148,20 @@ Picked for a build by the user on 2026-12-14. The user chose Cloudflare R2 throu
 
 ### Slice 8: Open emotiona.app
 
-- **Status:** in progress
+- **Status:** merged in #70
 - **Depends on:** Slice 4, Slice 6, solar-ridge/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14, who approved merging on green "including final deployment and go-live". That authorizes deploying and switching public traffic.
+emotiona.app serves the signed-in Studio through the Cloudflare Tunnel, and every green `main` release deploys by itself. The deploy job orders releases by recorded activations, so a stream of merges cannot starve deploys and an older release never replaces a newer live one. After activation, the job checks the public site. The root account `dylanh` exists. A broken release rolled back by itself on production after about 30 s of 502s. The largest allowed run took about 1 s through the tunnel.
 
-**Outcome** CI deploys `main` to the VPS, and emotiona.app serves the signed-in Studio.
+Rules:
 
-The slice covers:
-
-- **Deploy.** Set `EMOTIONA_DEPLOY_ENABLED` and confirm the first automatic deploy.
-- **Root account.** Create the root account by secure request.
-- **Tunnel.** Point the tunnel's emotiona.app rule at `http://localhost:8080`. Keep the tunnel configuration in `deploy/vps/` without its credentials.
-- **Public checks.** Add public health and `index.html` checks to the deploy job.
-
-**Verify** A merge to `main` deploys and passes the public checks. A visitor who is signed out sees only the sign-in page, and unauthenticated API requests return 401. Sign in as `dylanh` and create a member account. Run a Solar Ridge plan and the largest allowed run through the tunnel, checking against the timeout measured in Slice 1. Simulate a failing release and confirm that it rolls back while the site stays up.
+- A deploy skips only when a newer runtime commit already has a pending deploy job, or when a newer release is live. A newer commit that changes only documentation never causes a skip.
+- The live release is the run whose `Record the activation` step finished last. Do not rename that step. Activations done by hand on the VPS are not recorded there.
+- Re-run `deploy/vps/install.sh` from the PR head just before merging a PR that changes `deploy/vps/`. Until then, the deploy fails with exit 3 against the installed manifest.
+- The deploy job exits 3 for a stale server setup, 4 for a failed public check (the release stays live) and 5 for a GitHub API failure while ordering.
+- `deploy/vps/cloudflared.yml` is the tunnel config without credentials. Keep the catch-all 404 last, and never override the Host header.
+- A release that fails health causes up to ~30 s of 502s before automatic rollback.
 
 ## Considered and set aside
 
