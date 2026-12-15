@@ -6,7 +6,13 @@ import type { SessionGame } from "./session";
 
 type ButtonHandler = (event: MouseEvent<HTMLButtonElement>) => void;
 
-function Icon({ children, size = 18 }: { children: ReactNode; size?: number }) {
+export function Icon({
+  children,
+  size = 18,
+}: {
+  children: ReactNode;
+  size?: number;
+}) {
   return (
     <svg
       aria-hidden="true"
@@ -145,69 +151,41 @@ function ExampleBadge() {
 
 interface WorkspaceActionsProps {
   game: SessionGame;
-  onWelcome: ButtonHandler;
-  onCreate: ButtonHandler;
-  onTour: ButtonHandler;
-  returnLabel?: string;
-  showCreate?: boolean;
+  gameIdentity?: ReactNode;
+  onReturn?: ButtonHandler | undefined;
 }
 
 export function WorkspaceActions({
   game,
-  onWelcome,
-  onCreate,
-  onTour,
-  returnLabel = "Welcome",
-  showCreate = true,
+  gameIdentity,
+  onReturn,
 }: WorkspaceActionsProps) {
   return (
-    <div className="workspace-actions">
-      <nav aria-label="Studio">
+    <div className="studio-header-identity">
+      {onReturn ? (
         <button
-          className="button button-quiet"
+          className="button button-quiet workspace-return"
           type="button"
-          onClick={onWelcome}
+          onClick={onReturn}
         >
           <Icon>
             <path d="m10 6-6 6 6 6M4 12h16" />
-          </Icon>{" "}
-          {returnLabel}
+          </Icon>
+          <span>Return to game</span>
         </button>
-      </nav>
-      <p
-        className={`current-game${game.kind === "example" ? " current-example" : ""}`}
-      >
-        <span className="sr-only">Current game</span>
-        <span className="current-name">{game.name}</span>
-        {game.kind === "example" && <ExampleBadge />}
-      </p>
-      <button
-        className="button button-quiet tour-launch"
-        type="button"
-        aria-label="Guided tour"
-        title="Guided tour"
-        onClick={onTour}
-      >
-        <TourIcon />
-        <span>Guided tour</span>
-      </button>
-      {showCreate && (
-        <button
-          className="button button-primary new-game"
-          type="button"
-          onClick={onCreate}
-        >
-          <Icon>
-            <path d="M12 5v14M5 12h14" />
-          </Icon>{" "}
-          New game
-        </button>
+      ) : (
+        (gameIdentity ?? (
+          <p className="current-game" title={game.name}>
+            <span className="sr-only">Current game</span>
+            <span className="current-name">{game.name}</span>
+          </p>
+        ))
       )}
     </div>
   );
 }
 
-function TourIcon() {
+export function TourIcon() {
   return (
     <Icon>
       <path d="M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z" />

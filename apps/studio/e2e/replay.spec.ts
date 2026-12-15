@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openWorkspaceAction } from "./workspace-header-actions";
 import { readFile } from "node:fs/promises";
 
 test("exports a diagnostic, reopens it in the session, and inspects it after reload", async ({
@@ -203,14 +204,12 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
     .press("Enter");
   await expect(picker.getByRole("option").nth(1)).not.toContainText("Edited");
   await expect(picker.getByRole("option").first()).toContainText("Edited");
-  await page.getByRole("button", { name: "New game" }).press("Enter");
+  const newGame = await openWorkspaceAction(page, "New game");
   const create = page.getByRole("dialog", { name: "New game" });
   await expect(
     create.getByRole("textbox", { name: "Game name" }),
   ).toBeFocused();
   await create.getByRole("button", { name: "Cancel" }).press("Enter");
-  await expect(
-    page.getByRole("button", { name: "New game", exact: true }),
-  ).toBeFocused();
+  await expect(newGame).toBeFocused();
   await expect(picker.getByRole("option")).toHaveCount(2);
 });

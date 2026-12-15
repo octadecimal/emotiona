@@ -185,7 +185,8 @@ it("waits for the active game even when account pages hide the workspace", async
   await welcome();
   await user.click(screen.getByRole("button", { name: /Explore Solar Ridge/ }));
   await screen.findByRole("heading", { name: "Solar Ridge" });
-  await user.click(screen.getByRole("button", { name: "Your account" }));
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(screen.getByRole("menuitem", { name: "Your account" }));
   const back = await screen.findByRole("button", { name: /back/i });
   await finishPending(pending, incoming);
   expect(screen.getByRole("status")).toHaveTextContent(
@@ -193,7 +194,9 @@ it("waits for the active game even when account pages hide the workspace", async
   );
   expect(screen.queryByRole("alertdialog")).toBeNull();
   await user.click(back);
-  await user.click(await screen.findByRole("button", { name: "Welcome" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Emotiona Studio home" }),
+  );
   expect(
     await screen.findByRole("alertdialog", { name: "Update available" }),
   ).toBeVisible();
