@@ -147,15 +147,17 @@ Rules:
 
 ### Slice 8: Compare actual runs
 
-- **Status:** in progress
+- **Status:** merged in #48
 - **Depends on:** Slice 7, Slice 13
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Compare shows what changed between two runs in the same game. The Solar Ridge variant fills at draw 101,960 while its source falls 5,442 seeds short. They share 92,217 of the variant’s 100,000 retained seeds.
 
-**Outcome** Enforce game identity at the service boundary before invoking Slice 13. Compare defaults to the variant's same-game source, shows estimated and observed fill separately, and makes deficits or spare supply, changed inputs, both sets of metrics, and seed overlap readable.
+Rules:
 
-**Verify** Compare the variant against the tight run. Check the 34.71 percentage point increase in candidate RTP and the variant's 108.72% candidate RTP and 96.00% retained RTP at display precision. Verify the tight run's missing fill and shared IDs of 92,217 out of the active variant's 100,000 retained seeds (92.217%). Reject comparisons across game IDs even when names match.
+- Default to the variant’s same-game `sourceRunId` when available. Otherwise use the newest other run in the game.
+- Send each run’s game ID, original inputs and complete ordered swaps to [`POST /api/v1/compare`](../solar-ridge/service/README.md#compare). Check that the IDs match before evaluating either run.
+- Subtract the baseline from the active run before rounding. Keep estimates separate from observed fill and measure each bucket against its own quota. Divide shared IDs by the active run’s retained count after edits, leaving the percentage unavailable for an empty selection.
 
 ### Slice 9: Finish the isolated guided tour
 
