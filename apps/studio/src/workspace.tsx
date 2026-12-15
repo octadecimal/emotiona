@@ -4,6 +4,7 @@ import type { BucketView } from "./buckets/buckets";
 import { Compare } from "./compare/compare";
 import { Landscape } from "./landscape";
 import { Optimize } from "./optimize/optimize";
+import { OriginalRunDialog } from "./optimize/original-run-dialog";
 import { ORIGINAL_THRESHOLDS } from "./optimize/study";
 import { liveOverview } from "./overview/live-run";
 import { Overview } from "./overview/overview";
@@ -73,7 +74,7 @@ const service = createServiceClient(sendStudioRequest);
 const noSwaps: readonly Swap[] = [];
 
 function canExperiment(run: WorkspaceRun): boolean {
-  return run.spec.budget >= run.spec.poolSize && (run.swaps?.length ?? 0) === 0;
+  return run.spec.budget >= run.spec.poolSize;
 }
 
 function shortageFor({
@@ -104,6 +105,10 @@ export function Workspace({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
   const [experiment, setExperiment] = useState(false);
+  const [pendingExperiment, setPendingExperiment] = useState<{
+    source: WorkspaceRun;
+    trigger: HTMLButtonElement;
+  } | null>(null);
   const [selectedView, setView] =
     useState<(typeof runViews)[number]>("Playback");
   const [bucketViews, setBucketViews] = useState<
@@ -176,6 +181,7 @@ export function Workspace({
     focusField?: Editor["focusField"],
   ) {
     setExperiment(false);
+    setPendingExperiment(null);
     setEditor(
       shortage
         ? { spec: entry.spec, shortage, focusField }
@@ -188,6 +194,7 @@ export function Workspace({
       spec.budget === 500_000 && spec.poolSize === 100_000
         ? 110_000
         : spec.budget;
+    setPendingExperiment(null);
     setEditor({ spec: { ...spec, budget }, focusField: "budget" });
   }
 
@@ -227,6 +234,7 @@ export function Workspace({
     setActiveId(entry.id);
     setEditor(null);
     setExperiment(false);
+    setPendingExperiment(null);
   }
 
   function updateBucketView(
@@ -255,17 +263,21 @@ export function Workspace({
     setView("Buckets");
   }
 
-  function runExperiment(sourceRunId: string) {
-    const source = currentRun.current;
-    if (experiment || sourceRunId !== source?.id || !canExperiment(source))
-      return;
+  function startExperiment(source: WorkspaceRun) {
     if (actions?.startExperiment) actions.startExperiment(source.id);
     else setExperiment(true);
   }
 
+  function requestExperiment(sourceRunId: string, trigger: HTMLButtonElement) {
+    const source = currentRun.current;
+    if (sourceRunId !== source?.id || !canExperiment(source)) return;
+    if (source.swaps?.length) setPendingExperiment({ source, trigger });
+    else startExperiment(source);
+  }
+
   const experimentAction =
     visibleRun && !experiment && canExperiment(visibleRun)
-      ? runExperiment
+      ? requestExperiment
       : undefined;
   const overview = useMemo(
     () =>
@@ -329,7 +341,9 @@ export function Workspace({
                       <button
                         type="button"
                         className="button button-secondary"
-                        onClick={() => experimentAction(visibleRun.id)}
+                        onClick={(event) =>
+                          experimentAction(visibleRun.id, event.currentTarget)
+                        }
                       >
                         Start experiment
                       </button>
@@ -413,6 +427,20 @@ export function Workspace({
             setExperiment(false);
           }}
           onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
+        />
+      )}
+      {pendingExperiment && pendingExperiment.source === visibleRun && (
+        <OriginalRunDialog
+          onCancel={() => setPendingExperiment(null)}
+          onConfirm={() => {
+            if (pendingExperiment.source === currentRun.current)
+              startExperiment(pendingExperiment.source);
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (pendingExperiment.source === currentRun.current)
+              pendingExperiment.trigger.focus();
+          }}
         />
       )}
       {visibleRun && overview && (

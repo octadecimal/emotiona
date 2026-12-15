@@ -291,6 +291,36 @@ async fn search_rejects_inadequate_budgets_and_edits_or_run_metadata() {
 }
 
 #[tokio::test]
+async fn tight_swap_is_valid_only_for_the_original_odds() {
+    let reference: Value = serde_json::from_str(REFERENCE).unwrap();
+    let study = fixtures(STUDY);
+    let tight = study.iter().find(|case| case["name"] == "tight").unwrap();
+    let saved = reference["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|run| run["name"] == "variant-g32")
+        .unwrap();
+    let original = &tight["request"]["body"];
+    let swaps = json!([{"retainedSeed":48_293,"replacementSeed":138_402}]);
+    let (status, edited) = post("/api/v1/swaps", &json!({"spec":original,"swaps":swaps})).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+
+    let mut fixed = original.clone();
+    fixed["quotas"] = json!({ "mode": "fixed", "counts": reference["quotas"] });
+    let mut invalid_search = fixed.clone();
+    invalid_search["swaps"] = swaps.clone();
+    let (status, error) = post("/api/v1/search", &invalid_search).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&error, "invalid_run_spec", json!("/swaps"));
+
+    fixed["thresholds"] = saved["thresholds"].clone();
+    let (status, error) = post("/api/v1/swaps", &json!({"spec":fixed,"swaps":swaps})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&error, "invalid_swap", json!("/swaps/0"));
+}
+
+#[tokio::test]
 async fn swaps_replace_exact_slots_and_undo_to_previous_fingerprints() {
     let seed = u32::MAX - 3;
     let spec = zero_targets(2, 4, seed);
