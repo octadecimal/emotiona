@@ -5,6 +5,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | Plan | Read when |
 | --- | --- |
 | [Emotiona Studio](plans/solar-ridge.md) | Planning or implementing the synthetic math, Studio workflow, export and replay, or guided demo |
+| [Studio landscape](plans/studio-landscape.md) | Changing the decorative skyline, symbol dissolve or alternate artwork in Studio |
 | [Studio saved games](plans/saved-games.md) | Saving drafts and runs to an account, restoring recent games, or opening and copying public games |
 | [Visual configuration](plans/visual-configuration.md) | Editing payout odds and quotas in Studio, adding the guided slider exercise, or deciding how to author symbols and custom payouts |
 | [Symbol-driven generation](plans/symbol-model.md) | Authoring executable symbols, deriving payout probabilities, or fitting, generating and replaying symbol runs alongside v1 studies |
