@@ -58,6 +58,7 @@ export interface TargetsSheetProps {
   readonly onSessionDraftChange?:
     ((draft: FixedTargetsDraft) => void) | undefined;
   readonly savedDraft?: FixedDraft | undefined;
+  readonly symbolsSupported?: boolean | undefined;
   readonly onDraftChange?:
     ((draft: FixedDraft, flush?: boolean) => void) | undefined;
   readonly onDraftFlush?: (() => void) | undefined;
@@ -199,6 +200,7 @@ function TargetsEditor({
   sessionDraft,
   onSessionDraftChange,
   savedDraft,
+  symbolsSupported,
   onDraftChange,
   onDraftFlush,
   active = true,
@@ -515,7 +517,9 @@ function TargetsEditor({
         )}
         <p className="targets-session" id={`${id}-session`}>
           {onDraftChange
-            ? "Fixed-payout drafts save automatically. Only you can see unfinished work. Symbol drafts and runs are session only."
+            ? symbolsSupported
+              ? "Drafts save automatically. Only you can see unfinished work."
+              : "Fixed-payout drafts save automatically. Only you can see unfinished work. Symbol drafts and runs are session only."
             : "Your game and runs live in this session. Reloading or closing this page clears your work."}
         </p>
       </div>

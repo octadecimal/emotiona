@@ -91,7 +91,7 @@ An account is `{"username", "role", "disabled", "createdAt", "sessions"}`. `role
 
 ## Saved games
 
-The games API uses the same session, origin and JSON rules as [Sign-in](#sign-in). Studio does not call it yet. To try it, sign in, then use the same browser session for these requests. Use synthetic data when testing.
+Studio uses the games API for personal work. It follows the same session, origin and JSON rules as [Sign-in](#sign-in). To try it, sign in, then use the same browser session for these requests. Use synthetic data when testing.
 
 1. Send `GET /api/games`. Keep the returned `context` with the open workspace. It identifies the opening account. If another tab signs in as someone else, stop saving and verify the account before resuming.
 2. Send `POST /api/games` with the following body, replacing `<context>` with that value. Pick a fresh operation ID each time you start a new game.
@@ -173,6 +173,14 @@ When `availability` is `available`, use the returned `run` for Playback. Apply t
 
 A damaged summary can be `null` on a page. When a version is unsupported or the evidence fails verification, `run` returns `availability` of `unavailable` with just the game ID, revision, run ID and ordinal. Show the unavailable entry and let the member open other results. Edits and single-run copies of that entry fail with `game_run_unavailable`. Keep the stored record. On a stale page or result, refresh the snapshot before reading further. Regeneration shares the calculation service's run limit. For `service_busy`, wait for `Retry-After` and retry the same request.
 
+### Save and restore a symbol run
+
+Keep the games envelope at version 1. Check for `symbolDraftVersion: 1` in `GET /api/games` before saving symbol work. Without that capability, keep new symbol work in the tab and warn before leaving. Save each model's draft separately under `solar-ridge` or `symbols`. Use the same keys for `activeModel`. Drafts belong to the owner and can contain invalid field text. Plan again before generating.
+
+For a generated symbol run, add `"model": "symbols"` to the `appendRun` operation above and use the original [v2 run request](../../docs/symbol-model/v2/README.md) as `spec`. Include all algorithm versions, presentation fields, exact counts and any frozen `fitBasis`. A variant also needs its immediate same-game `sourceRunId`. Send `model` again on `replaceSwaps`, with the complete ordered list. Keep the existing v1 operation shapes for fixed payouts. Imported v2 files remain temporary.
+
+Symbol summaries and hydrated runs carry `model: "symbols"`, `schemaVersion: 2` and `engineVersion: 2`. The service verifies the v2 fingerprint, all five checks and digests of the submitted spec, regenerated plan and edited seed order. The order digest uses SHA-256 over big-endian unsigned 32-bit seed IDs. Use the original run for Playback and the edited order for membership. Treat unfamiliar versions as unavailable and preserve them during recovery.
+
 ### Copy a result or recover local work
 
 **Copy run** gives a visitor a new game with fresh game and run IDs, the chosen run's submitted settings and its swaps. Use the selected run's `spec` as the initial settings. No other history, source link or owner's draft travels with it. Offer the same visibility choice as New game with Public preselected. Making the original private stops new visitors from reading it. It cannot recall copies already made.
@@ -199,7 +207,7 @@ The outer request identifies the source game and base. Each entry in `changes` c
 
 Requests are limited to 64 KiB plus up to 8 MiB total for embedded replay bundles. Responses are limited to 256 KiB except for a hydrated run, which can use up to 8 MiB. A recovery request can include up to 256 changes, of which up to 16 can append runs or replace swaps. On `game_recovery_limit`, keep the local work available. Coalesce only changes that are fully superseded.
 
-A title or search term can contain up to 512 UTF-8 bytes. Operation IDs and model keys use 1 to 64 ASCII letters, digits, dots, hyphens or underscores. A page holds up to 20 items. Each member can keep 4,096 games. A game can hold 4,096 runs and eight model drafts of up to 16 KiB of encoded JSON each. A completed record allows 4 KiB for its summary, 16 KiB each for spec and evidence, and 64 KiB for up to 1,000 swaps. Reaching a limit never evicts earlier work.
+A title or search term can contain up to 512 UTF-8 bytes. Operation IDs and model keys use 1 to 64 ASCII letters, digits, dots, hyphens or underscores. A page holds up to 20 items. Each member can keep 4,096 games. A game can hold 4,096 runs and eight model drafts. A symbol draft can use up to 60 KiB of encoded JSON and other drafts up to 16 KiB each. A completed record allows 4 KiB for its summary, 16 KiB for evidence and 64 KiB for swaps. A fixed spec can use up to 16 KiB. A symbol spec must fit in the 64 KiB request with its operation and envelope. Reaching a limit never evicts earlier work.
 
 If a request times out, retry the identical operation with its original ID. Its receipt describes the original save, which may be older than the current state. For a 409, inspect the error code before doing anything else. `game_revision_conflict` means local content is stale. `game_audience_changed` includes the current audience. `operation_id_reused` means the request differs from the acknowledged one. `account_context_changed` means the current account does not match the workspace.
 

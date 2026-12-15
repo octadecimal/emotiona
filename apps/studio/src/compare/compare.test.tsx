@@ -105,7 +105,7 @@ describe("Compare baseline selection", () => {
       { id: "waiting", ordinal: 2, budget: 120, swapCount: 0 },
       { id: "choose", ordinal: 3, budget: spec.budget, swapCount: 0 },
       {
-        id: "phantom-symbol",
+        id: "saved-symbol",
         ordinal: 4,
         budget: 200,
         swapCount: 0,
@@ -145,9 +145,10 @@ describe("Compare baseline selection", () => {
     render(<WorkspaceCatalog />, { reactStrictMode: true });
     const picker = screen.getByRole("combobox", { name: "Baseline run" });
     expect(picker).toHaveValue("");
+    expect(within(picker).queryByRole("option", { name: /Run 1/ })).toBeNull();
     expect(
-      within(picker).queryByRole("option", { name: /Run [14]/ }),
-    ).toBeNull();
+      within(picker).getByRole("option", { name: /Run 4 · Symbols/ }),
+    ).toHaveValue("saved-symbol");
     await user.selectOptions(picker, "waiting");
     await waitFor(() => expect(restore).toHaveBeenCalledTimes(1));
     await user.selectOptions(picker, "choose");

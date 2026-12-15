@@ -111,6 +111,7 @@ impl Fixture {
                     source_run_id: source_run_id.map(str::to_owned),
                     spec: bounded_json(spec, MAX_SPEC_BYTES)?,
                     kind: "pool",
+                    symbols: false,
                 }),
                 result,
             ),

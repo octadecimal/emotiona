@@ -14,6 +14,8 @@ import type { BucketView } from "./buckets/buckets";
 import { Compare } from "./compare/compare";
 import { FIXED_MODEL, createFixedDraft } from "./games/fixed-draft";
 import type { FixedDraft } from "./games/fixed-draft";
+import { SYMBOL_MODEL } from "./games/client";
+import type { SavedSymbolDraft } from "./games/symbol-draft";
 import type {
   AppendRun,
   HydratedRun,
@@ -42,7 +44,8 @@ import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import type { FileExportSource } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
-import { createSymbolDraft } from "./symbols";
+import { createSymbolDraft, prepareSymbolPlan } from "./symbols";
+import { sameSymbolValue } from "./symbols/results";
 import { createSymbolClient } from "./symbols/client";
 import { SymbolCheckResults } from "./symbols/checks";
 import type { SymbolExportSource, VerifiedSymbolReplay } from "./symbols/files";
@@ -90,8 +93,9 @@ export interface WorkspaceRun {
   readonly edit?: SwapResult;
 }
 
-interface SymbolWorkspaceRun {
+export interface SymbolWorkspaceRun {
   readonly model: "Symbols";
+  readonly durable?: true;
   readonly id: string;
   readonly gameId: string;
   readonly sourceRunId?: string;
@@ -122,10 +126,27 @@ interface SymbolEditingState {
   readonly model: "Symbols";
   readonly draft: SymbolDraft;
   readonly submittedDraft: SymbolDraft;
+  readonly pendingEditor?: SymbolDraft | null;
+  readonly modified?: boolean;
+  readonly sessionOnly?: true;
   readonly starter: boolean;
   readonly shortage?: PlaybackShortage;
   readonly labels?: readonly string[] | undefined;
   readonly focusField?: OverviewEdit["field"] | undefined;
+}
+
+function symbolEditingState(
+  saved?: SavedSymbolDraft | null,
+): SymbolEditingState {
+  const starter = createSymbolStarter();
+  return {
+    model: "Symbols",
+    draft: saved?.draft ?? starter,
+    submittedDraft: saved && !saved.modified ? saved.draft : starter,
+    pendingEditor: saved?.editor ?? null,
+    modified: saved?.modified ?? false,
+    starter: !saved,
+  };
 }
 
 const runViews = [
@@ -179,6 +200,11 @@ export interface SavedWorkspace {
   readonly selectedRunId: string | null;
   readonly view: string;
   readonly draft: FixedDraft | null;
+  readonly activeModel?: string;
+  readonly symbolDraft?: SavedSymbolDraft | null;
+  readonly fixedDraftWritable?: boolean;
+  readonly symbolDraftWritable?: boolean;
+  readonly symbolsSupported?: boolean;
   readonly readRuns: (
     signal: AbortSignal,
   ) => Promise<readonly StoredRunEntry[] | null>;
@@ -188,6 +214,8 @@ export interface SavedWorkspace {
   ) => Promise<HydratedRun | null>;
   readonly select: (selection: Selection) => boolean;
   readonly updateDraft?: ((draft: FixedDraft) => boolean) | undefined;
+  readonly updateSymbolDraft?:
+    ((draft: SavedSymbolDraft) => boolean) | undefined;
   readonly appendRun?: ((input: AppendRun) => boolean) | undefined;
   readonly replaceSwaps?: ((input: ReplaceSwaps) => boolean) | undefined;
   readonly flush?: (() => void) | undefined;
@@ -254,15 +282,22 @@ function GameWorkspace({
   const [activeId, setActiveId] = useState<string | null>(
     saved?.selectedRunId ?? null,
   );
-  const fixedSelection = useRef(saved?.selectedRunId ?? null);
-  const fixedView = useRef<Selection["view"]>(
-    saved?.view === "run" ? "run" : "targets",
+  const fixedSelection = useRef(
+    saved?.activeModel === SYMBOL_MODEL ? null : (saved?.selectedRunId ?? null),
   );
+  const workingSelection = useRef<Selection>({
+    activeModel: saved?.activeModel ?? FIXED_MODEL,
+    view: saved?.view === "run" ? "run" : "targets",
+    selectedRunId: saved?.selectedRunId ?? null,
+  });
   const fixedDraftEdited = useRef<boolean | undefined>(undefined);
   const [editor, setEditor] = useState<Editor | SymbolEditingState | null>(
-    saved && (!saved.editable || saved.view === "run")
-      ? null
-      : { spec: initialSpec },
+    () =>
+      saved && (!saved.editable || saved.view === "run")
+        ? null
+        : saved?.activeModel === SYMBOL_MODEL
+          ? symbolEditingState(saved.symbolDraft)
+          : { spec: initialSpec },
   );
   const [draft, setDraft] = useState<FixedDraft | undefined>(
     saved?.draft ?? undefined,
@@ -276,9 +311,10 @@ function GameWorkspace({
   const fixedDraft = useRef<Editor>({ spec: initialSpec });
   const symbolsDraft = useRef<SymbolEditingState | null>(null);
   const [sessionOnly, setSessionOnly] = useState(false);
+  const [unwrittenSymbolDraft, setUnwrittenSymbolDraft] = useState(false);
   useLayoutEffect(() => {
-    onSessionOnlyChange?.(sessionOnly);
-  }, [onSessionOnlyChange, sessionOnly]);
+    onSessionOnlyChange?.(sessionOnly || unwrittenSymbolDraft);
+  }, [onSessionOnlyChange, sessionOnly, unwrittenSymbolDraft]);
   useLayoutEffect(
     () => () => onSessionOnlyChange?.(false),
     [onSessionOnlyChange],
@@ -320,10 +356,12 @@ function GameWorkspace({
   const fixedRuns = useMemo(() => runs.filter(isFixedRun), [runs]);
   const selectedEntry = catalog?.find((run) => run.runId === activeId);
   const authoring = !saved || saved.editable;
+  const canEditFixed = authoring && saved?.fixedDraftWritable !== false;
+  const canEditSymbols = authoring && saved?.symbolDraftWritable !== false;
   const reader = Boolean(saved?.onCopy);
   const hasSavedWorkspace = Boolean(saved);
   const hydrated = useRef(new Set<string>());
-  const loaded = new Map(fixedRuns.map((run) => [run.id, run]));
+  const loaded = new Map(runs.map((run) => [run.id, run]));
   const localRuns = runs.filter(
     (run) => run.gameId === game.id && !hydrated.current.has(run.id),
   );
@@ -346,8 +384,8 @@ function GameWorkspace({
   const choices = [...storedChoices, ...localChoices];
   const rememberViewed = useEffectEvent((id: string) => saved?.onViewed?.(id));
   useEffect(() => {
-    if (active && visibleRun) rememberViewed(visibleRun.id);
-  }, [active, visibleRun]);
+    if (active && visibleEntry) rememberViewed(visibleEntry.id);
+  }, [active, visibleEntry]);
   const canCompare =
     !reader &&
     visibleEntry &&
@@ -435,7 +473,7 @@ function GameWorkspace({
       !active ||
       !catalog ||
       !activeId ||
-      activeRun ||
+      activeEntry ||
       readError ||
       selectedEntry?.availability !== "available"
     )
@@ -454,7 +492,7 @@ function GameWorkspace({
   }, [
     active,
     activeId,
-    activeRun,
+    activeEntry,
     catalog,
     readAttempt,
     readError,
@@ -488,7 +526,7 @@ function GameWorkspace({
 
   function updateDraft(next: FixedDraft, flush?: boolean) {
     if (
-      fixedView.current === "run" &&
+      workingSelection.current.view === "run" &&
       !selectView("targets", fixedSelection.current)
     )
       return;
@@ -498,21 +536,25 @@ function GameWorkspace({
     if (flush) saved?.flush?.();
   }
 
-  function selectView(view: Selection["view"], selectedRunId: string | null) {
-    if (!saved) return true;
+  function selectView(
+    view: Selection["view"],
+    selectedRunId: string | null,
+    activeModel: Selection["activeModel"] = FIXED_MODEL,
+  ) {
+    if (!saved || reader) return true;
+    const current = workingSelection.current;
+    selectedRunId ??= current.selectedRunId;
     if (
-      selectedRunId !== null &&
-      runs.some((run) => run.id === selectedRunId && !isFixedRun(run))
+      current.activeModel === activeModel &&
+      current.view === view &&
+      current.selectedRunId === selectedRunId
     )
-      return false;
-    if (fixedView.current === view && fixedSelection.current === selectedRunId)
       return true;
-    if (
-      !accept(saved.select({ activeModel: FIXED_MODEL, view, selectedRunId }))
-    )
-      return false;
-    fixedView.current = view;
-    fixedSelection.current = selectedRunId;
+    const selection = { activeModel, view, selectedRunId };
+    if (!accept(saved.select(selection))) return false;
+    workingSelection.current = selection;
+    if (activeModel === FIXED_MODEL && view === "run")
+      fixedSelection.current = selectedRunId;
     return true;
   }
 
@@ -540,7 +582,7 @@ function GameWorkspace({
     shortage = shortageFor(entry),
     focusField?: Editor["focusField"],
   ) {
-    if (!authoring || !selectView("targets", entry.id)) return;
+    if (!canEditFixed || !selectView("targets", entry.id)) return;
     const fromSubmittedRun =
       fixedDraftEdited.current === false ||
       (fixedDraftEdited.current === undefined &&
@@ -617,7 +659,11 @@ function GameWorkspace({
       )
         return false;
       fixedSelection.current = entry.id;
-      fixedView.current = "run";
+      workingSelection.current = {
+        activeModel: FIXED_MODEL,
+        view: "run",
+        selectedRunId: entry.id,
+      };
     }
     const destination = replayed
       ? "Checks"
@@ -657,8 +703,22 @@ function GameWorkspace({
   }
 
   function selectRun(id: string) {
-    const local = runs.find((run) => run.id === id);
-    if ((!local || isFixedRun(local)) && !selectView("run", id)) return;
+    const local = loaded.get(id);
+    const choice = catalog?.find((entry) => entry.runId === id);
+    if (
+      local
+        ? isFixedRun(local) || local.durable
+        : choice?.availability === "available"
+    ) {
+      const model = (
+        local
+          ? !isFixedRun(local)
+          : choice?.availability === "available" && choice.model
+      )
+        ? SYMBOL_MODEL
+        : FIXED_MODEL;
+      if (!selectView("run", id, model)) return;
+    }
     setReplay(undefined);
     setReadError(null);
     setActiveId(id);
@@ -707,48 +767,92 @@ function GameWorkspace({
 
   function switchModel(next: string) {
     if (next === model) return;
-    restoreSelector.current = true;
     if (next === "Symbols") {
-      setSessionOnly(true);
-      if (!symbolsDraft.current) {
-        const draft = createSymbolStarter();
-        symbolsDraft.current = {
-          model: "Symbols",
-          draft,
-          submittedDraft: draft,
-          starter: true,
-        };
+      if (!canEditSymbols) return;
+      if (saved?.symbolsSupported) {
+        if (!selectView("targets", null, SYMBOL_MODEL)) return;
+      } else setSessionOnly(true);
+      symbolsDraft.current ??= symbolEditingState(saved?.symbolDraft);
+      if (symbolsDraft.current.sessionOnly) {
+        symbolsDraft.current = symbolEditingState(saved?.symbolDraft);
       }
       setEditor(symbolsDraft.current);
     } else {
+      if (!canEditFixed || !selectView("targets", null)) return;
       setEditor(fixedDraft.current);
     }
+    saved?.flush?.();
+    restoreSelector.current = true;
   }
 
   function openSymbolEditor(
     entry: SymbolWorkspaceRun,
     focusField?: OverviewEdit["field"],
   ) {
+    if (!canEditSymbols) return;
+    if (entry.durable && !selectView("targets", entry.id, SYMBOL_MODEL)) return;
     setExperiment(false);
     setPendingExperiment(null);
     const shortage = symbolShortage(entry.submitted);
+    const remembered =
+      symbolsDraft.current ??
+      (saved?.symbolDraft ? symbolEditingState(saved.symbolDraft) : null);
+    const rememberedSpec =
+      remembered && !remembered.modified
+        ? prepareSymbolPlan(remembered.draft)
+        : null;
+    const preserveDraft =
+      entry.durable &&
+      remembered &&
+      !remembered.sessionOnly &&
+      (remembered.modified ||
+        remembered.pendingEditor ||
+        (rememberedSpec?.valid &&
+          sameSymbolValue(rememberedSpec.value, entry.submitted.spec)));
     const opening: SymbolEditingState = {
       model: "Symbols",
-      draft: entry.draft,
+      draft: preserveDraft ? remembered.draft : entry.draft,
+      pendingEditor: preserveDraft ? (remembered.pendingEditor ?? null) : null,
+      modified: preserveDraft ? (remembered.modified ?? false) : false,
       submittedDraft: entry.draft,
       starter: false,
+      ...(!entry.durable && { sessionOnly: true as const }),
       ...(shortage ? { shortage, labels: entry.playback.bucketLabels } : {}),
       focusField: focusField ?? (shortage ? "budget" : undefined),
     };
-    symbolsDraft.current = opening;
+    if (entry.durable && !preserveDraft) saveSymbolDraft(opening, true);
+    else if (!opening.sessionOnly) symbolsDraft.current = opening;
     setEditor(opening);
+  }
+
+  function saveSymbolDraft(next: SymbolEditingState, flush?: boolean) {
+    if (!next.sessionOnly)
+      symbolsDraft.current = { ...next, focusField: undefined };
+    if (next.sessionOnly || !saved?.symbolsSupported) {
+      setSessionOnly(true);
+    } else {
+      const queued = accept(
+        saved.updateSymbolDraft?.({
+          draft: next.draft,
+          editor: next.pendingEditor ?? null,
+          modified: next.modified ?? false,
+        }),
+      );
+      setUnwrittenSymbolDraft(!queued);
+      if (queued && flush) saved.flush?.();
+    }
   }
 
   function generatedSymbol(
     submitted: SubmittedSymbolRun,
     draft: SymbolDraft,
-    sourceRunId?: string,
+    source?: SymbolWorkspaceRun,
   ) {
+    const durable = Boolean(
+      saved?.symbolsSupported &&
+      (source ? source.durable : !editor?.model || !editor.sessionOnly),
+    );
+    const sourceRunId = source?.id;
     const entry: SymbolWorkspaceRun = {
       model: "Symbols",
       id: crypto.randomUUID(),
@@ -757,13 +861,38 @@ function GameWorkspace({
       submitted,
       draft,
       playback: symbolPlayback(submitted),
+      ...(durable && { durable: true }),
     };
-    symbolsDraft.current = {
+    if (durable) {
+      const inputs = sourceRunId
+        ? { origin: "variant" as const, sourceRunId }
+        : { origin: "generated" as const };
+      if (
+        !accept(
+          saved?.appendRun?.({
+            type: "appendRun",
+            runId: entry.id,
+            model: SYMBOL_MODEL,
+            spec: submitted.spec,
+            ...inputs,
+          }),
+        )
+      )
+        return;
+      workingSelection.current = {
+        activeModel: SYMBOL_MODEL,
+        view: "run",
+        selectedRunId: entry.id,
+      };
+    } else setSessionOnly(true);
+    const completed: SymbolEditingState = {
       model: "Symbols",
       draft,
       submittedDraft: draft,
       starter: false,
     };
+    if (durable) saveSymbolDraft(completed, true);
+    else if (!saved?.symbolsSupported) symbolsDraft.current = completed;
     setRuns((previous) => [...previous, entry]);
     setView("Playback");
     showRun(entry);
@@ -786,7 +915,7 @@ function GameWorkspace({
         weight: weights.get(symbol.id) ?? symbol.weight,
       })),
     };
-    generatedSymbol(submitted, draft, source.id);
+    generatedSymbol(submitted, draft, source);
   }
 
   const canImportSymbols = authoring && game.kind === "personal" && !guide;
@@ -804,12 +933,6 @@ function GameWorkspace({
       playback: symbolPlayback(submitted),
       swaps,
       edit,
-    };
-    symbolsDraft.current = {
-      model: "Symbols",
-      draft,
-      submittedDraft: draft,
-      starter: false,
     };
     setSessionOnly(true);
     setRuns((previous) => [...previous, entry]);
@@ -872,10 +995,15 @@ function GameWorkspace({
     if (!authoring || entry !== currentRun.current || entry.gameId !== game.id)
       return;
     if (
-      isFixedRun(entry) &&
       saved &&
+      (isFixedRun(entry) || entry.durable) &&
       !accept(
-        saved.replaceSwaps?.({ type: "replaceSwaps", runId: entry.id, swaps }),
+        saved.replaceSwaps?.({
+          type: "replaceSwaps",
+          runId: entry.id,
+          swaps,
+          ...(!isFixedRun(entry) && { model: SYMBOL_MODEL }),
+        }),
       )
     ) {
       throw new Error(
@@ -942,13 +1070,14 @@ function GameWorkspace({
           value={model}
           onChange={(event) => switchModel(event.currentTarget.value)}
         >
-          <option>Fixed payouts</option>
-          <option>Symbols</option>
+          <option disabled={!canEditFixed}>Fixed payouts</option>
+          <option disabled={!canEditSymbols}>Symbols</option>
         </select>
       </label>
-      {model === "Symbols" && (
-        <span className="targets-session">Session only</span>
-      )}
+      {editor?.model === "Symbols" &&
+        (!saved?.symbolsSupported || editor.sessionOnly) && (
+          <span className="targets-session">Session only</span>
+        )}
     </div>
   );
   const sample = game.kind === "sample";
@@ -965,7 +1094,7 @@ function GameWorkspace({
       guidedMilestone={guide?.milestone}
       edited={(visibleRun.swaps?.length ?? 0) > 0}
       recoveryLabel="Review shortfall and edit targets"
-      {...(authoring && {
+      {...(canEditFixed && {
         onRecover: (shortage: PlaybackShortage) =>
           openEditor(visibleRun, shortage),
       })}
@@ -1016,7 +1145,7 @@ function GameWorkspace({
                     ))}
                   </select>
                 </label>
-                {symbolRun && authoring && (
+                {symbolRun && canEditSymbols && (
                   <button
                     type="button"
                     className="button button-secondary"
@@ -1027,7 +1156,7 @@ function GameWorkspace({
                 )}
                 {visibleRun && (
                   <>
-                    {authoring && (
+                    {canEditFixed && (
                       <button
                         type="button"
                         className="button button-secondary"
@@ -1036,16 +1165,16 @@ function GameWorkspace({
                         Edit targets
                       </button>
                     )}
-                    {saved?.onCopy && (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => saved.onCopy?.(visibleRun.id)}
-                      >
-                        Copy run
-                      </button>
-                    )}
                   </>
+                )}
+                {visibleEntry && saved?.onCopy && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => saved.onCopy?.(visibleEntry.id)}
+                  >
+                    Copy run
+                  </button>
                 )}
                 {visibleEntry && view === "Playback" && experimentAction && (
                   <button
@@ -1063,7 +1192,7 @@ function GameWorkspace({
           </div>
           <p>
             {symbolRun
-              ? `Seed ${count.format(symbolRun.submitted.spec.seed)} · Symbols · ${symbolRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"} · Session only`
+              ? `Seed ${count.format(symbolRun.submitted.spec.seed)} · Symbols · ${symbolRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"}${symbolRun.durable ? "" : " · Session only"}`
               : visibleRun
                 ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
                 : game.kind === "example"
@@ -1116,7 +1245,7 @@ function GameWorkspace({
             <p role="alert">
               This run is unavailable. Choose another saved run.
             </p>
-            {authoring && (
+            {canEditFixed && (
               <button
                 className="button button-secondary"
                 type="button"
@@ -1178,15 +1307,22 @@ function GameWorkspace({
             <SymbolTargets
               initialDraft={editor.draft}
               submittedDraft={editor.submittedDraft}
+              pendingEditor={editor.pendingEditor ?? null}
+              durable={Boolean(saved?.symbolsSupported && !editor.sessionOnly)}
               starter={editor.starter}
               modelSelector={modelSelector}
-              onDraftChange={(draft) => {
-                symbolsDraft.current = {
-                  ...editor,
-                  draft,
-                  focusField: undefined,
-                };
-              }}
+              onDraftChange={(draft, pendingEditor, flush) =>
+                saveSymbolDraft(
+                  {
+                    ...editor,
+                    draft,
+                    pendingEditor,
+                    modified: !sameSymbolValue(draft, editor.submittedDraft),
+                  },
+                  flush,
+                )
+              }
+              onDraftFlush={saved?.flush}
               onGenerated={generatedSymbol}
               headingRef={heading}
               focusField={editor.focusField}
@@ -1199,7 +1335,8 @@ function GameWorkspace({
               submittedSpec={
                 saved
                   ? (activeRun?.spec ??
-                    loaded.get(fixedSelection.current ?? "")?.spec ??
+                    fixedRuns.find(({ id }) => id === fixedSelection.current)
+                      ?.spec ??
                     editor.submittedSpec ??
                     editor.spec)
                   : (editor.submittedSpec ?? editor.spec)
@@ -1208,6 +1345,7 @@ function GameWorkspace({
                 saved ? fixedDraft.current.savedDraft : editor.savedDraft
               }
               savedDraft={editor.useDurableDraft === false ? undefined : draft}
+              symbolsSupported={saved?.symbolsSupported}
               onDraftChange={saved ? updateDraft : undefined}
               onDraftFlush={saved?.flush}
               active={active}
@@ -1300,7 +1438,10 @@ function GameWorkspace({
                 const index = symbolRun.submitted.run.keys.indexOf(bucketId);
                 if (index >= 0) openBucket(runId, index);
               }}
-              onRequestEdit={({ field }) => openSymbolEditor(symbolRun, field)}
+              {...(canEditSymbols && {
+                onRequestEdit: ({ field }: OverviewEdit) =>
+                  openSymbolEditor(symbolRun, field),
+              })}
               onStartExperiment={experimentAction}
             />
           )}
@@ -1309,11 +1450,14 @@ function GameWorkspace({
               key={`${symbolRun.id}:${replay?.revision ?? 0}`}
               run={symbolRun.playback}
               headingRef={heading}
-              initialDraw={replay?.draw}
+              initialDraw={
+                replay?.draw ??
+                (hydrated.current.has(symbolRun.id) ? 0 : undefined)
+              }
               visible={active && view === "Playback"}
               edited={(symbolRun.swaps?.length ?? 0) > 0}
               recoveryLabel="Review shortfall and edit targets"
-              {...(authoring && {
+              {...(canEditSymbols && {
                 onRecover: () => openSymbolEditor(symbolRun),
               })}
               onOpenBucket={(bucket) => openBucket(symbolRun.id, bucket)}
@@ -1343,7 +1487,7 @@ function GameWorkspace({
               submitted={symbolRun.submitted}
               headingRef={checksHeading}
               onRecover={
-                authoring
+                canEditSymbols
                   ? (field) => openSymbolEditor(symbolRun, field)
                   : undefined
               }
@@ -1380,13 +1524,13 @@ function GameWorkspace({
           onSelectBucket={({ runId, bucketId }) =>
             openBucket(runId, Number(bucketId))
           }
-          {...(authoring && {
+          {...(canEditFixed && {
             onRequestEdit: ({ field }: OverviewEdit) =>
               openEditor(visibleRun, undefined, field),
           })}
           onStartExperiment={experimentAction}
           onTightenBudget={
-            authoring && visibleRun.spec.budget > visibleRun.spec.poolSize
+            canEditFixed && visibleRun.spec.budget > visibleRun.spec.poolSize
               ? () => tightenBudget(visibleRun)
               : undefined
           }

@@ -1,5 +1,7 @@
 import type { HydratedRun, RunEntry } from "./client";
-import type { WorkspaceRun } from "../workspace";
+import type { SymbolWorkspaceRun, WorkspaceRun } from "../workspace";
+import { createSymbolDraft } from "../symbols";
+import { symbolPlayback } from "../symbols/live-run";
 import type { ComparisonRun } from "../symbols/compare/cross-model-service";
 import { PAYOUTS, swappedOrder } from "../targets/service";
 import { bucketLabels } from "../targets/payout-labels";
@@ -23,6 +25,7 @@ export function storedChoice(entry: RunEntry): RunChoice {
         budget: entry.summary.drawBudget,
         swapCount: entry.summary.swapCount,
         variant: entry.origin === "variant",
+        ...(entry.model ? { symbol: true } : {}),
         ...(entry.origin === "variant" && entry.sourceRunId
           ? { sourceRunId: entry.sourceRunId }
           : {}),
@@ -55,13 +58,32 @@ export function playbackRun(spec: RunSpec, run: Run) {
 
 export function hydrateWorkspaceRun(
   response: HydratedRun | null,
-): WorkspaceRun | null {
+): WorkspaceRun | SymbolWorkspaceRun | null {
   if (response?.availability !== "available") return null;
-  const { spec, run, swaps, sourceRunId } = response;
+  const source =
+    response.origin === "variant" && response.sourceRunId
+      ? { sourceRunId: response.sourceRunId }
+      : {};
+  if (response.model) {
+    const { submitted, swaps, edit } = response;
+    return {
+      id: response.runId,
+      gameId: response.gameId,
+      ...source,
+      model: "Symbols",
+      durable: true,
+      submitted,
+      draft: createSymbolDraft(submitted.spec),
+      playback: symbolPlayback(submitted),
+      swaps,
+      edit,
+    };
+  }
+  const { spec, run, swaps } = response;
   return {
     id: response.runId,
     gameId: response.gameId,
-    ...(response.origin === "variant" && sourceRunId ? { sourceRunId } : {}),
+    ...source,
     spec,
     result: run,
     swaps,

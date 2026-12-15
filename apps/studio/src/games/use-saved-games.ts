@@ -477,7 +477,12 @@ export function useSavedGames(
       editable: current.editable,
       view: initial.selection.view,
       selectedRunId: initial.selection.selectedRunId,
+      activeModel: initial.selection.activeModel,
       draft: initial.draft,
+      fixedDraftWritable: current.draftStatus === "ready",
+      symbolDraft: initial.symbolDraft,
+      symbolDraftWritable: current.symbolDraftStatus === "ready",
+      symbolsSupported: current.symbolsSupported,
       readRuns: (signal) => controller.readRuns(signal),
       readRun: async (id, signal) => {
         await controller.flush();
@@ -485,6 +490,7 @@ export function useSavedGames(
       },
       select: (selection) => !current.editable || controller.select(selection),
       updateDraft: (draft) => controller.updateDraft(draft),
+      updateSymbolDraft: (draft) => controller.updateSymbolDraft(draft),
       appendRun: (input) => controller.appendRun(input),
       replaceSwaps: (input) => controller.replaceSwaps(input),
       flush: () => {

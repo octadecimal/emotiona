@@ -43,7 +43,7 @@ interface CompareProps {
   readonly focusOnMount?: boolean;
   readonly catalog?: readonly RunChoice[] | undefined;
   readonly loadRun?:
-    | ((id: string, signal: AbortSignal) => Promise<WorkspaceRun | null>)
+    | ((id: string, signal: AbortSignal) => Promise<ComparisonRun | null>)
     | undefined;
   readonly crossModelRequest: CrossModelRequest;
   readonly request: (
@@ -88,10 +88,10 @@ export function Compare({
     runs.flatMap((run, index) =>
       run.gameId === active.gameId ? [loadedChoice(run, index + 1)] : [],
     );
-  const alternatives = choices.filter(({ id, budget, symbol }) => {
+  const alternatives = choices.filter(({ id, budget }) => {
     if (id === active.id || budget === null) return false;
     const run = loaded.get(id);
-    return run ? run.gameId === active.gameId : !symbol && Boolean(loadRun);
+    return run ? run.gameId === active.gameId : Boolean(loadRun);
   });
   const source = alternatives.find(({ id }) => id === active.sourceRunId);
   const baseline = alternatives.find(({ id }) => id === selected) ?? source;

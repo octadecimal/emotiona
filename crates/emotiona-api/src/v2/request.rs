@@ -136,7 +136,7 @@ pub(super) fn envelope(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
     Fields::new(raw, "")
 }
 
-pub(super) fn swaps(raw: &RawValue, path: &str) -> Result<Vec<Swap>, ApiError> {
+pub(crate) fn swaps(raw: &RawValue, path: &str) -> Result<Vec<Swap>, ApiError> {
     let swaps = items(raw, path, |raw, path| {
         let mut fields = Fields::new(raw, path)?;
         let retained_seed = property(&mut fields, "retainedSeed")?;

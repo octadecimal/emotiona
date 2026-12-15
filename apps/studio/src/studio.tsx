@@ -594,7 +594,6 @@ const welcomeRoute = createRoute({
         onReplayOpenChange={onReplayOpenChange}
         onOpen={welcome ? onBrowse : undefined}
         returning={Boolean(welcome?.recents.length)}
-        sessionOnly={Boolean(welcome)}
         recents={
           welcome && (
             <>

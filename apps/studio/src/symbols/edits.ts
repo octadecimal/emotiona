@@ -189,12 +189,27 @@ export function verifySymbolSwap(
   submitted: SubmittedSymbolRun,
   swaps: readonly Swap[],
 ): SwapResult {
-  const order = Array.from(submitted.shuffledSeedIds);
+  const edit = symbolSwapOrder(submitted, swaps, result.fingerprint);
+  const order = edit.shuffledSeeds;
   const data = decodePackedBytes(
     result.shuffledSeeds,
     order.length * 4,
     "/shuffledSeeds",
   );
+  requireContract(
+    order.every((seed, slot) => seed === data.getUint32(slot * 4)),
+    "/shuffledSeeds",
+    "Edited seed IDs must preserve the slots of the ordered swaps.",
+  );
+  return edit;
+}
+
+export function symbolSwapOrder(
+  submitted: SubmittedSymbolRun,
+  swaps: readonly Swap[],
+  fingerprint: string,
+): SwapResult {
+  const order = Array.from(submitted.shuffledSeedIds);
   if (swaps.length > 0) {
     const slots = new Map(order.map((seed, slot) => [seed, slot]));
     const key = (seed: number) =>
@@ -215,13 +230,8 @@ export function verifySymbolSwap(
       order[slot] = replacementSeed;
     });
   }
-  requireContract(
-    order.every((seed, slot) => seed === data.getUint32(slot * 4)),
-    "/shuffledSeeds",
-    "Edited seed IDs must preserve the slots of the ordered swaps.",
-  );
   return Object.freeze({
     shuffledSeeds: Object.freeze(order),
-    fingerprint: result.fingerprint,
+    fingerprint,
   });
 }

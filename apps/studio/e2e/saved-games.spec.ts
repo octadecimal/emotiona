@@ -710,6 +710,16 @@ test("keeps samples and tours temporary across return and reload without game wr
 test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
   page,
 }, testInfo) => {
+  await page.route("**/api/games", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const { version, context } = (await response.json()) as {
+      version: number;
+      context: string;
+    };
+    await route.fulfill({ response, json: { version, context } });
+  });
   await signInAtWelcome(page, user(testInfo, "saved"));
   const url = await createGame(page, "Fixed and Symbol drafts", "Private");
   await editSeed(page, "22941");
@@ -832,9 +842,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await expect(
     runPicker(page).getByRole("option", { name: /19 draws/iu }),
   ).toBeAttached();
-  await expect(
-    page.getByRole("status").filter({ hasText: /^Fixed-payout game saved$/iu }),
-  ).toBeVisible();
+  await expect(saved(page)).toBeVisible();
 
   catalogAvailable = true;
   await page
@@ -903,6 +911,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   ).toBeVisible();
 
   await compare.click();
+  await expect(saved(page)).toBeVisible();
   await expect(baseline).toHaveValue("");
   await expect(baseline.getByRole("option")).toHaveText([
     "Choose a baseline",
@@ -940,5 +949,5 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   ).toBeVisible();
   await expect(picker).toHaveValue(symbolId);
   await expect(baseline).toHaveValue(originalId);
-  expect(writes).toEqual([]);
+  expect(writes).toEqual(["setSelection", "replaceSwaps", "replaceSwaps"]);
 });

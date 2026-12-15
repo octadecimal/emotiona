@@ -1,10 +1,11 @@
 use super::{
     Failure, StoreError,
-    protocol::{Audience, MAX_DRAFT_BYTES, View, Visibility, valid_key, valid_title},
+    protocol::{Audience, SYMBOL_MODEL, View, Visibility, draft_limit, valid_key, valid_title},
 };
 use crate::{
     bundle,
     request::{self, Fields, valid_game_id},
+    v2,
 };
 use emotiona_core::{RunSpec, swaps::Swap};
 use serde::Deserialize;
@@ -69,6 +70,7 @@ pub(super) enum RunChange<'a> {
     },
     Edit {
         run_id: String,
+        symbols: bool,
         swaps: Vec<Swap>,
     },
 }
@@ -76,6 +78,7 @@ pub(super) enum RunChange<'a> {
 pub(super) enum RunInputs<'a> {
     Generated(RunSpec),
     Replay(&'a RawValue),
+    Symbols(&'a RawValue),
 }
 
 impl RunChange<'_> {
@@ -197,7 +200,7 @@ fn pending<'a>(fields: &mut Fields<'a, '_>) -> Result<Vec<Pending<'a>>, Failure>
                         .map_err(|_| Failure::invalid())?;
                     if draft
                         .as_ref()
-                        .is_some_and(|draft| draft.len() > MAX_DRAFT_BYTES)
+                        .is_some_and(|draft| draft.len() > draft_limit(&model))
                     {
                         return Err(StoreError::Limit.into());
                     }
@@ -241,10 +244,22 @@ fn stage_limit() -> Failure {
 
 fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'a>, Failure> {
     let run_id = id(fields, "runId")?;
+    let model: Option<String> = fields.take_optional("model").map(decode).transpose()?;
+    let symbols = match model.as_deref() {
+        None => false,
+        Some(SYMBOL_MODEL) => true,
+        _ => return Err(Failure::invalid()),
+    };
     if kind == "replaceSwaps" {
+        let raw = field(fields, "swaps")?;
         return Ok(RunChange::Edit {
             run_id,
-            swaps: request::swaps(field(fields, "swaps")?, bundle::MAX_SWAPS)?,
+            symbols,
+            swaps: if symbols {
+                v2::request::swaps(raw, "/swaps")?
+            } else {
+                request::swaps(raw, bundle::MAX_SWAPS)?
+            },
         });
     }
     let origin = take::<String>(fields, "origin")?;
@@ -253,9 +268,9 @@ fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'
         return Err(Failure::invalid());
     }
     let (origin, inputs) = match origin.as_str() {
-        "generated" if source_run_id.is_none() => ("generated", submitted_spec(fields)?),
-        "variant" if source_run_id.is_some() => ("variant", submitted_spec(fields)?),
-        "replay" => ("replay", RunInputs::Replay(field(fields, "bundle")?)),
+        "generated" if source_run_id.is_none() => ("generated", submitted_spec(fields, symbols)?),
+        "variant" if source_run_id.is_some() => ("variant", submitted_spec(fields, symbols)?),
+        "replay" if !symbols => ("replay", RunInputs::Replay(field(fields, "bundle")?)),
         _ => return Err(Failure::invalid()),
     };
     Ok(RunChange::Append {
@@ -266,8 +281,15 @@ fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'
     })
 }
 
-fn submitted_spec<'a>(fields: &mut Fields<'a, '_>) -> Result<RunInputs<'a>, Failure> {
-    let spec = request::run_spec(field(fields, "spec")?).map_err(crate::ApiError::under_spec)?;
+fn submitted_spec<'a>(
+    fields: &mut Fields<'a, '_>,
+    symbols: bool,
+) -> Result<RunInputs<'a>, Failure> {
+    let raw = field(fields, "spec")?;
+    if symbols {
+        return Ok(RunInputs::Symbols(raw));
+    }
+    let spec = request::run_spec(raw).map_err(crate::ApiError::under_spec)?;
     Ok(RunInputs::Generated(spec))
 }
 

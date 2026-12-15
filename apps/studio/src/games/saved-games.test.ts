@@ -16,6 +16,8 @@ import {
 } from "./fixed-draft";
 import { editPayoutOdds } from "../targets/payout-draft";
 import { parseRunSpec } from "../targets/service";
+import { createSymbolStarter } from "../symbols/starter";
+import { decodeSavedSymbolDraft } from "./symbol-draft";
 
 const A = "2feb45a0-513c-412f-8e22-2f7f30c5eff2";
 const B = "b6a6979d-9bdc-46aa-9f31-3f7f7a4c1745";
@@ -91,7 +93,7 @@ type Operation = {
 };
 type Responder = (action: Operation) => Response | Promise<Response>;
 
-function harness() {
+function harness(symbolDraftVersion?: number) {
   let stored = game();
   let accountContext = CONTEXT;
   let simulate: Responder | undefined;
@@ -109,7 +111,7 @@ function harness() {
       });
     expect(path).toBe("/api/games");
     if (init.method === "GET")
-      return json({ version: 1, context: accountContext });
+      return json({ version: 1, context: accountContext, symbolDraftVersion });
     if (typeof init.body !== "string") throw new Error("Missing body");
     const envelope = JSON.parse(init.body) as {
       version: number;
@@ -249,6 +251,176 @@ function edit(seed: string) {
   const draft = createFixedDraft(spec);
   return { ...draft, targets: { ...draft.targets, seed } };
 }
+
+it("persists the active symbol model only when the service advertises it", async () => {
+  const supported = harness(1);
+  await supported.controller.open(OPERATOR, A);
+  expect(
+    supported.controller.select({
+      activeModel: "symbols",
+      view: "targets",
+      selectedRunId: null,
+    }),
+  ).toBe(true);
+  expect(await supported.controller.flush()).toBe(true);
+  expect(supported.stored.working.activeModel).toBe("symbols");
+  const fallback = harness();
+  await fallback.controller.open(OPERATOR, A);
+  expect(
+    fallback.controller.select({
+      activeModel: "symbols",
+      view: "targets",
+      selectedRunId: null,
+    }),
+  ).toBe(false);
+});
+
+it("coalesces successive symbol edits without losing either model's draft", async () => {
+  const h = harness(1);
+  await h.controller.open(OPERATOR, A);
+  const draft = createSymbolStarter();
+  const pending = {
+    ...draft,
+    mode: "any-pays" as const,
+    symbols: draft.symbols.map((symbol, index) =>
+      index === 0
+        ? {
+            ...symbol,
+            tiers: {
+              ...symbol.tiers,
+              "any-pays": symbol.tiers["any-pays"].map((tier) => ({
+                ...tier,
+                award: "2.",
+              })),
+            },
+          }
+        : symbol,
+    ),
+  };
+  expect(h.controller.updateDraft(edit("first"))).toBe(true);
+  expect(
+    h.controller.updateSymbolDraft({ draft, editor: null, modified: false }),
+  ).toBe(true);
+  expect(
+    h.controller.updateSymbolDraft({ draft, editor: pending, modified: false }),
+  ).toBe(true);
+  expect(h.controller.updateDraft(edit("last"))).toBe(true);
+  expect(await h.controller.flush()).toBe(true);
+  const writes = h.requests.filter(
+    (operation) => operation.type === "saveDraft",
+  );
+  expect(writes.map((operation) => operation.model)).toEqual([
+    "solar-ridge",
+    "symbols",
+    "solar-ridge",
+  ]);
+  expect(writes[1]?.draft).toEqual({
+    version: 1,
+    draft,
+    editor: pending,
+    modified: false,
+  });
+  expect(await h.controller.open(OPERATOR, A)).toBe(true);
+  expect(h.controller.getSnapshot()).toMatchObject({
+    draft: { targets: { seed: "last" } },
+    symbolDraft: { draft, editor: pending, modified: false },
+  });
+});
+
+it("preserves a newer symbol draft while updating fixed settings", async () => {
+  const h = harness(1);
+  const opaque = { version: 8, unsupported: { rules: [1, 2] } };
+  h.stored = game(A, 2, { symbols: opaque });
+  await h.controller.open(OPERATOR, A);
+  expect(h.controller.getSnapshot()).toMatchObject({
+    editable: true,
+    symbolDraftStatus: "unsupported",
+  });
+  expect(
+    h.controller.updateSymbolDraft({
+      draft: createSymbolStarter(),
+      editor: null,
+      modified: false,
+    }),
+  ).toBe(false);
+  expect(h.controller.updateDraft(edit("390"))).toBe(true);
+  expect(await h.controller.flush()).toBe(true);
+  expect(h.stored.working.drafts).toMatchObject({ symbols: opaque });
+  expect(
+    h.requests
+      .filter((operation) => operation.type === "saveDraft")
+      .map((operation) => operation.model),
+  ).toEqual(["solar-ridge"]);
+});
+
+it("recovers a stale symbol draft while keeping an opaque fixed draft in the private copy", async () => {
+  const h = harness(1);
+  const opaque = { version: 23, unsupported: "future fixed settings" };
+  h.stored = game(A, 1, { "solar-ridge": opaque }, { activeModel: "symbols" });
+  await h.controller.open(OPERATOR, A);
+  const symbolDraft = {
+    draft: { ...createSymbolStarter(), seed: "17." },
+    editor: null,
+    modified: true,
+  };
+  expect(h.controller.updateSymbolDraft(symbolDraft)).toBe(true);
+  h.stored.contentRevision = 2;
+  expect(await h.controller.flush()).toBe(false);
+  expect(h.controller.getSnapshot()).toMatchObject({
+    issue: { kind: "content-conflict" },
+  });
+  const encoded = { version: 1, ...symbolDraft };
+  h.use((operation) =>
+    operation.type === "open" && operation.gameId === B
+      ? json(
+          game(
+            B,
+            2,
+            { "solar-ridge": opaque, symbols: encoded },
+            { activeModel: "symbols" },
+          ),
+        )
+      : h.server(operation),
+  );
+  expect(await h.controller.copyConflict()).toBe(true);
+  expect(
+    h.requests.find((operation) => operation.type === "copyConflict"),
+  ).toMatchObject({
+    baseContentRevision: 1,
+    changes: [{ type: "saveDraft", model: "symbols", draft: encoded }],
+  });
+  expect(h.controller.getSnapshot()).toMatchObject({
+    game: { gameId: B, visibility: "private" },
+    draftStatus: "unsupported",
+    symbolDraft,
+  });
+});
+
+it("rejects a structurally invalid symbol draft without accepting it as saved", async () => {
+  const h = harness(1);
+  await h.controller.open(OPERATOR, A);
+  const draft = createSymbolStarter();
+  const duplicate = {
+    ...draft,
+    symbols: [...draft.symbols, draft.symbols[0]!],
+  };
+  const variant = {
+    ...draft,
+    quotas: { mode: "explicit" as const, counts: [{ key: "2/2", count: "1" }] },
+  };
+  for (const invalid of [
+    duplicate,
+    variant,
+    { ...draft, seed: "x".repeat(64_000) },
+  ]) {
+    const malformed = { draft: invalid, editor: null, modified: true };
+    expect(decodeSavedSymbolDraft({ version: 1, ...malformed }).status).toBe(
+      "corrupt",
+    );
+    expect(h.controller.updateSymbolDraft(malformed)).toBe(false);
+  }
+  expect(h.requests.map((request) => request.type)).toEqual(["open"]);
+});
 
 describe("fixed draft", () => {
   it("round-trips temporarily invalid fields, dormant counts and untouched thresholds", () => {

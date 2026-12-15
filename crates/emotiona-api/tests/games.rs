@@ -160,6 +160,185 @@ async fn verified_append_commits_run_and_selection() {
     assert_eq!(detail["working"]["selectedRunId"], RUN);
 }
 
+#[tokio::test]
+async fn restores_symbol_inputs_and_edits_alongside_fixed_runs() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "create-mixed", "Mixed", "public")
+        .await;
+    owner
+        .ok(&router, append(&game, RUN, "fixed", 1, solar(90_000)))
+        .await;
+    let examples: Vec<Value> =
+        serde_json::from_str(include_str!("../../../docs/symbol-model/v2/examples.json")).unwrap();
+    let example = |name: &str| {
+        examples
+            .iter()
+            .find(|example| example["name"] == name)
+            .unwrap()
+    };
+    let vector = example("complete-with-later-discards");
+    let spec = &vector["request"]["body"];
+    let symbol_run = "22222222-2222-4222-8222-222222222222";
+    owner
+        .ok(
+            &router,
+            json!({
+                "type":"appendRun","model":"symbols","origin":"generated","spec":spec,
+                "runId":symbol_run,"gameId":game,"operationId":"symbol","expectedContentRevision":2,
+                "expectedAudience":{"visibility":"public","visibilityRevision":1}
+            }),
+        )
+        .await;
+    let detail = owner
+        .ok(&router, json!({"type":"detail","gameId":game}))
+        .await;
+    assert_eq!(detail["working"]["activeModel"], "symbols");
+    let saved = owner.ok(&router, load(&game, symbol_run, 3)).await;
+    assert_eq!(saved["availability"], "available");
+    assert_eq!(saved["model"], "symbols");
+    assert_eq!(saved["spec"], *spec);
+    assert_eq!(saved["run"], vector["response"]["body"]);
+    let fixed = owner.ok(&router, load(&game, RUN, 3)).await;
+    assert_eq!(fixed["schemaVersion"], 1);
+    assert_eq!(fixed["availability"], "available");
+
+    let swap = example("same-key-swap");
+    let swaps = &swap["request"]["body"]["swaps"];
+    let audience = json!({"visibility":"public","visibilityRevision":1});
+    owner.ok(&router, json!({
+        "type":"replaceSwaps","model":"symbols","swaps":swaps,"runId":symbol_run,
+        "gameId":game,"operationId":"symbol-swap","expectedContentRevision":3,"expectedAudience":audience
+    })).await;
+    let edited = owner.ok(&router, load(&game, symbol_run, 4)).await;
+    assert_eq!(edited["swaps"], *swaps);
+    assert_eq!(
+        edited["fingerprint"],
+        swap["response"]["body"]["fingerprint"]
+    );
+    assert_eq!(edited["run"], saved["run"]);
+
+    let variant = example("variant-run-with-frozen-basis");
+    let variant_spec = &variant["request"]["body"];
+    let variant_run = "33333333-3333-4333-8333-333333333333";
+    owner.ok(&router, json!({
+        "type":"appendRun","model":"symbols","origin":"variant","spec":variant_spec,
+        "runId":variant_run,"sourceRunId":symbol_run,"gameId":game,"operationId":"symbol-variant",
+        "expectedContentRevision":4,"expectedAudience":audience
+    })).await;
+    let unsupported_draft = json!({"version":23,"raw":"future symbol fields"});
+    owner
+        .ok(
+            &router,
+            draft(
+                "future-draft",
+                &game,
+                5,
+                "symbols",
+                unsupported_draft.clone(),
+            ),
+        )
+        .await;
+
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let reader = Client::new(&router, READER).await;
+    let public = reader
+        .ok(&router, json!({"type":"open","gameId":game}))
+        .await;
+    assert_eq!(public["publicRevision"], 4);
+    assert!(public.get("working").is_none());
+    let public_variant = reader.ok(&router, load(&game, variant_run, 4)).await;
+    assert_eq!(public_variant["sourceRunId"], symbol_run);
+    assert_eq!(public_variant["spec"], *variant_spec);
+    assert_eq!(public_variant["run"], variant["response"]["body"]);
+    let public_copy = reader.ok(&router, json!({
+        "type":"copyRun","gameId":game,"runId":symbol_run,"expectedRevision":4,"operationId":"copy-edited"
+    })).await;
+    let copy_id = public_copy["gameId"].as_str().unwrap();
+    let copy = reader
+        .ok(&router, json!({"type":"detail","gameId":copy_id}))
+        .await;
+    assert_eq!(copy["working"]["activeModel"], "symbols");
+    assert_eq!(copy["working"]["drafts"], json!({}));
+    let copy_run_id = copy["working"]["selectedRunId"].as_str().unwrap();
+    assert_ne!(copy_run_id, symbol_run);
+
+    owner
+        .ok(&router, visibility("private", &game, 1, 6, "private"))
+        .await;
+    let revoked = reader.send(&router, load(&game, variant_run, 4)).await;
+    assert_eq!(revoked.0, StatusCode::NOT_FOUND);
+    let copied = reader.ok(&router, load(copy_id, copy_run_id, 2)).await;
+    assert_eq!(copied["swaps"], *swaps);
+    assert_eq!(copied["spec"], *spec);
+    assert_eq!(copied["sourceRunId"], Value::Null);
+
+    owner
+        .ok(
+            &router,
+            json!({
+                "type":"replaceSwaps","model":"symbols","swaps":[],"runId":symbol_run,
+                "gameId":game,"operationId":"symbol-undo","expectedContentRevision":6,
+                "expectedAudience":{"visibility":"private","visibilityRevision":2}
+            }),
+        )
+        .await;
+    let undone = owner.ok(&router, load(&game, symbol_run, 7)).await;
+    assert_eq!(undone["swaps"], json!([]));
+    assert_eq!(undone["fingerprint"], saved["fingerprint"]);
+    let recovery = owner.ok(&router, json!({
+        "type":"copyConflict","gameId":game,"operationId":"recover-mixed","baseContentRevision":6,
+        "changes":[{"type":"saveDraft","model":"solar-ridge","draft":{"raw":"27."}}]
+    })).await;
+    let recovered_id = recovery["gameId"].as_str().unwrap();
+    let recovered = owner
+        .ok(&router, json!({"type":"detail","gameId":recovered_id}))
+        .await;
+    assert_eq!(recovered["visibility"], "private");
+    assert_eq!(recovered["working"]["drafts"]["symbols"], unsupported_draft);
+    let page = owner
+        .ok(&router, json!({"type":"runs","gameId":recovered_id}))
+        .await;
+    let entries = page["runs"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["schemaVersion"], 1);
+    assert_eq!(entries[1]["summary"]["swapCount"], 1);
+    assert_eq!(entries[2]["sourceRunId"], entries[1]["runId"]);
+
+    raw(&site)
+        .execute(
+            "UPDATE workspace_runs SET schema_version = 23 WHERE game_id = ?1 AND id = ?2",
+            (&game, variant_run),
+        )
+        .unwrap();
+    owner
+        .ok(
+            &router,
+            draft(
+                "update-fixed-draft",
+                &game,
+                7,
+                "solar-ridge",
+                json!({"raw":"12."}),
+            ),
+        )
+        .await;
+    let page = owner
+        .ok(&router, json!({"type":"runs","gameId":game}))
+        .await;
+    assert_eq!(page["runs"][2]["schemaVersion"], 23);
+    assert_eq!(
+        owner.ok(&router, load(&game, variant_run, 8)).await["availability"],
+        "unavailable"
+    );
+    assert_eq!(
+        owner.ok(&router, load(&game, symbol_run, 8)).await["spec"],
+        *spec
+    );
+}
+
 fn raw(site: &TestSite) -> Connection {
     let db = Connection::open(site.data_dir().join("accounts.sqlite3")).unwrap();
     db.execute_batch("PRAGMA foreign_keys = ON").unwrap();

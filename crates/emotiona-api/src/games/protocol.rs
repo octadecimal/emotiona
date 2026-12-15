@@ -13,6 +13,16 @@ pub(super) const MAX_RECENT: u8 = 3;
 pub(super) const MAX_GAMES: i64 = 4_096;
 pub(super) const MAX_RUNS: i64 = 4_096;
 pub(super) const INITIAL_MODEL: &str = "solar-ridge";
+pub(super) const SYMBOL_MODEL: &str = "symbols";
+pub(super) const SYMBOL_DRAFT_VERSION: u8 = 1;
+
+pub(super) fn draft_limit(model: &str) -> usize {
+    if model == SYMBOL_MODEL {
+        60 * 1024
+    } else {
+        MAX_DRAFT_BYTES
+    }
+}
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -162,9 +172,9 @@ impl Operation {
             return Ok(Prepared::Other(operation));
         }
         let draft = match &operation {
-            Self::SaveDraft { draft, .. } if !draft.is_null() => {
+            Self::SaveDraft { model, draft, .. } if !draft.is_null() => {
                 let serialized = serde_json::to_string(draft).map_err(|_| Failure::invalid())?;
-                if serialized.len() > MAX_DRAFT_BYTES {
+                if serialized.len() > draft_limit(model) {
                     return Err(StoreError::Limit.into());
                 }
                 Some(serialized)

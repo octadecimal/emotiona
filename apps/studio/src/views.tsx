@@ -223,7 +223,6 @@ export function Welcome({
   onOpen,
   returning = false,
   recents,
-  sessionOnly = false,
 }: {
   onCreate: ButtonHandler;
   onExplore: () => void;
@@ -232,7 +231,6 @@ export function Welcome({
   onOpen?: ButtonHandler | undefined;
   returning?: boolean;
   recents?: ReactNode;
-  sessionOnly?: boolean;
 }) {
   return (
     <main className="studio-container">
@@ -251,7 +249,7 @@ export function Welcome({
           </PageHeading>
           <p className="welcome-purpose">
             {returning
-              ? "Fixed-payout games save automatically. Only you can see unfinished drafts."
+              ? "Open a personal game to check its save status. Only you can see unfinished drafts."
               : "Explore how payout targets and generator odds shape a pool of slot outcomes."}
           </p>
           <div className="welcome-actions">
@@ -288,9 +286,7 @@ export function Welcome({
           </div>
           {onOpen ? (
             <p className="session-note">
-              {!returning &&
-                "Fixed-payout games save automatically. Only you can see unfinished drafts. "}
-              {sessionOnly && "Symbol drafts and runs are session only. "}
+              {!returning && "Only you can see unfinished drafts. "}
               {"Samples and replays live in this tab."}
             </p>
           ) : (

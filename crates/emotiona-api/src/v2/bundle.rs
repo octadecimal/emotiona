@@ -9,6 +9,7 @@ use emotiona_core::{
 };
 use serde::Serialize;
 use serde_json::{Value, value::RawValue};
+use sha2::{Digest as _, Sha256};
 
 use super::{
     calculate, calculate_with_limit, edits, generation, request, request_error, response, run_error,
@@ -18,7 +19,89 @@ use crate::{
     request::{Fields, valid_game_id, valid_title},
 };
 
-const BUNDLE_VERSION: u32 = 2;
+pub(crate) const BUNDLE_VERSION: u32 = 2;
+pub(crate) const ENGINE_VERSION: u32 = super::VERSIONS.engine as u32;
+
+pub(crate) struct Regenerated {
+    pub(crate) raw_spec: Box<RawValue>,
+    pub(crate) spec: RunSpec,
+    pub(crate) run: Run,
+    pub(crate) swaps: Vec<Swap>,
+    pub(crate) fingerprint: String,
+    edited: Option<Vec<u32>>,
+}
+
+impl Regenerated {
+    pub(crate) fn new(raw_spec: &RawValue, swaps: Vec<Swap>) -> Result<Self, ApiError> {
+        let (spec, run) = regenerate(raw_spec)?;
+        let mut result = Self {
+            raw_spec: raw_spec.to_owned(),
+            spec,
+            run,
+            swaps: Vec::new(),
+            fingerprint: String::new(),
+            edited: None,
+        };
+        result.replace_swaps(swaps)?;
+        Ok(result)
+    }
+
+    pub(crate) fn replace_swaps(&mut self, swaps: Vec<Swap>) -> Result<(), ApiError> {
+        let edited = (!swaps.is_empty())
+            .then(|| edited_order(&self.spec, &self.run, &swaps).map_err(edits::swap_error))
+            .transpose()?;
+        let fingerprint = edits::fingerprint(&self.raw_spec, &self.run.plan.quotas, &swaps)?;
+        self.edited = edited;
+        self.swaps = swaps;
+        self.fingerprint = fingerprint;
+        Ok(())
+    }
+
+    pub(crate) fn kind(&self) -> &'static str {
+        kind(&self.run)
+    }
+
+    pub(crate) fn wire_swaps(&self) -> Vec<Value> {
+        self.swaps
+            .iter()
+            .map(|swap| {
+                serde_json::json!({
+                    "retainedSeed": swap.retained_seed,
+                    "replacementSeed": swap.replacement_seed,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn summary(&self) -> Value {
+        serde_json::json!({
+            "poolSize": self.spec.pool_size,
+            "retained": self.run.retained.count,
+            "missingSeeds": self.spec.pool_size - self.run.retained.count,
+            "drawBudget": self.spec.budget,
+            "swapCount": self.swaps.len(),
+            "checks": response::checks(self.run.checks),
+        })
+    }
+
+    pub(crate) fn evidence(&self) -> Value {
+        let mut order = Sha256::new();
+        for seed in self.edited.as_deref().unwrap_or(&self.run.shuffled_seeds) {
+            order.update(seed.to_be_bytes());
+        }
+        let plan = response::plan(&self.run.plan).to_string();
+        serde_json::json!({
+            "checks": response::checks(self.run.checks),
+            "specDigest": format!("{:x}", Sha256::digest(self.raw_spec.get().as_bytes())),
+            "planDigest": format!("{:x}", Sha256::digest(plan.as_bytes())),
+            "editedOrderDigest": format!("{:x}", order.finalize()),
+        })
+    }
+
+    pub(crate) fn wire_run(&self) -> Result<Value, ApiError> {
+        response::run(&self.run)
+    }
+}
 
 pub(crate) async fn export(
     State(state): State<AppState>,
@@ -72,20 +155,6 @@ impl<'a> Inputs<'a> {
         })
     }
 
-    fn regenerate(&self) -> Result<(RunSpec, Run), ApiError> {
-        let (model, spec) =
-            generation(self.raw_spec.get().as_bytes()).map_err(ApiError::under_spec)?;
-        let admission = model
-            .admit(spec.seed, spec.budget, spec.pool_size)
-            .map_err(RunError::from)
-            .map_err(|error| run_error(error).under_spec())?;
-        response::preflight(admission, spec.budget, spec.pool_size)?;
-        let run = model
-            .run(&spec)
-            .map_err(|error| run_error(error).under_spec())?;
-        Ok((spec, run))
-    }
-
     fn wire(self) -> Result<WireInputs, ApiError> {
         Ok(WireInputs {
             game_id: self.game_id,
@@ -102,6 +171,19 @@ impl<'a> Inputs<'a> {
         let order = edited_order(spec, run, &self.swaps).map_err(edits::swap_error)?;
         response::pack(order.into_iter().map(u32::to_be_bytes))
     }
+}
+
+fn regenerate(raw_spec: &RawValue) -> Result<(RunSpec, Run), ApiError> {
+    let (model, spec) = generation(raw_spec.get().as_bytes()).map_err(ApiError::under_spec)?;
+    let admission = model
+        .admit(spec.seed, spec.budget, spec.pool_size)
+        .map_err(RunError::from)
+        .map_err(|error| run_error(error).under_spec())?;
+    response::preflight(admission, spec.budget, spec.pool_size)?;
+    let run = model
+        .run(&spec)
+        .map_err(|error| run_error(error).under_spec())?;
+    Ok((spec, run))
 }
 
 #[derive(Serialize)]
@@ -137,7 +219,7 @@ fn export_file(body: &[u8]) -> Result<Response, ApiError> {
     let mut fields = request::envelope(body).map_err(request_error)?;
     let inputs = Inputs::read(&mut fields).map_err(request_error)?;
     fields.finish().map_err(request_error)?;
-    let (spec, run) = inputs.regenerate()?;
+    let (spec, run) = regenerate(inputs.raw_spec)?;
     response::encode_file(&Bundle {
         kind: kind(&run),
         fingerprint: edits::fingerprint(inputs.raw_spec, &run.plan.quotas, &inputs.swaps)?,
@@ -174,7 +256,7 @@ fn replay_file(body: &[u8]) -> Result<Response, ApiError> {
         .map_err(|_| request_error(ApiError::invalid_spec("/plan")))?;
     fields.finish().map_err(request_error)?;
 
-    let (spec, run) = inputs.regenerate()?;
+    let (spec, run) = regenerate(inputs.raw_spec)?;
     let fingerprint = edits::fingerprint(inputs.raw_spec, &run.plan.quotas, &inputs.swaps)?;
     let order = inputs.order(&spec, &run)?;
     // The generated evidence has the closed schema and canonical number and
