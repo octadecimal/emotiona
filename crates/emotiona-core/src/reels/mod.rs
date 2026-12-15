@@ -7,6 +7,7 @@ mod marginal;
 mod model;
 mod planning;
 mod run;
+mod search;
 mod stream;
 mod wire;
 
@@ -25,6 +26,7 @@ pub use planning::{
     FitBasis, Plan, QuotaMode, Quotas, RunError, RunSpec, Supply, SupplyEntry, supply,
 };
 pub use run::{MAX_EDITS, Run, SwapError, edited_order};
+pub use search::{ArrangementSearch, ArrangementSwap, SearchStep, SearchTrial};
 pub use stream::{Domain, SAMPLE_SEED, STREAM_REVISION, sample_index};
 
 pub use wire::{ByteLimit, WireDocument};

@@ -24,6 +24,7 @@ import type {
   WeightedSymbol,
 } from "../../symbols/types";
 import { parseSymbolJson } from "../../symbols/wire";
+import type { ArrangementRequest, ArrangementResult } from "../search/types";
 
 export const REEL_VERSIONS = Object.freeze({
   api: 3,
@@ -125,6 +126,8 @@ interface ReelDefinitions {
   KeyedCounts: readonly SymbolQuota[];
   Swaps: readonly ReelSwap[];
   ErrorResponse: { error: ReelProblem };
+  SearchRequest: ArrangementRequest;
+  Search: ArrangementResult;
 }
 
 export function readReelShape<T extends keyof ReelDefinitions>(

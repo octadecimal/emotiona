@@ -267,6 +267,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v3/runs", post(v3::run))
         .route("/api/v3/detail", post(v3::detail))
         .route("/api/v3/swaps", post(v3::swaps))
+        .route("/api/v3/search", post(v3::search))
         .route("/api/v3/compare", post(v3::compare))
         .route("/api/v3/export", post(v3::export))
         .route("/api/v3/replay", post(v3::replay))
@@ -698,10 +699,9 @@ fn unknown_api(path: &str) -> ApiError {
         && !version.is_empty()
         && match operation {
             "forecast" | "detail" => !matches!(version, "v2" | "v3"),
-            "plan" | "runs" | "swaps" | "export" | "replay" | "compare" => {
+            "plan" | "runs" | "swaps" | "export" | "replay" | "compare" | "search" => {
                 !matches!(version, "v1" | "v2" | "v3")
             }
-            "search" => !matches!(version, "v1" | "v2"),
             _ => false,
         }
     {
