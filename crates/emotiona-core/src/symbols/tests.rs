@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use super::stream::{Domain, Tickets, digest};
 use super::*;
 
+#[path = "run_tests.rs"]
+mod run_tests;
+
 fn vectors() -> Value {
     serde_json::from_str(include_str!(
         "../../../../docs/symbol-model/v2/vectors.json"

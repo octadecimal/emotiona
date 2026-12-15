@@ -22,7 +22,7 @@ pub struct Fraction {
 }
 
 impl Fraction {
-    fn reduced(numerator: BigUint, denominator: BigUint) -> Self {
+    pub(super) fn reduced(numerator: BigUint, denominator: BigUint) -> Self {
         let (mut a, mut b) = (numerator.clone(), denominator.clone());
         while b.bits() != 0 {
             let remainder = a % &b;
