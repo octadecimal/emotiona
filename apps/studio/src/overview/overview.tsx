@@ -150,7 +150,7 @@ function Shortfall({
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => startExperiment(run.id)}
+              onClick={(event) => startExperiment(run.id, event.currentTarget)}
             >
               Start experiment
             </button>

@@ -153,7 +153,7 @@ test("inspects the live baseline, preserves draw replay, and verifies two swaps 
   );
 });
 
-test("offers search from short Overview only after undoing the final swap", async ({
+test("restores direct search after undoing the final swap on a short run", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -210,11 +210,12 @@ test("offers search from short Overview only after undoing the final swap", asyn
   await expect(picker.getByRole("option")).toHaveText(/Edited/);
 
   await overview.press("Enter");
-  await expect(shortfall).toBeVisible();
-  await expect(start).toHaveCount(0);
+  await expect(
+    shortfall.getByRole("button", { name: "Start experiment" }),
+  ).toBeVisible();
   await playback.press("Enter");
   await expect(page.getByText(/Pre-swap playback/)).toBeVisible();
-  await expect(start).toHaveCount(0);
+  await expect(start).toHaveCount(1);
 
   await buckets.press("Enter");
   await page.getByText("Swap history (1)", { exact: true }).press("Enter");

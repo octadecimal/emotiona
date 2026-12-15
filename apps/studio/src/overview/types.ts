@@ -62,7 +62,8 @@ interface OverviewContentProps {
   history?: OverviewHistory;
   onSelectBucket?: ((selection: BucketSelection) => void) | undefined;
   onRequestEdit?: (edit: OverviewEdit) => void;
-  onStartExperiment?: ((runId: string) => void) | undefined;
+  onStartExperiment?:
+    ((runId: string, trigger: HTMLButtonElement) => void) | undefined;
   onTightenBudget?: (() => void) | undefined;
 }
 

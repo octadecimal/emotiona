@@ -692,12 +692,28 @@ describe("Studio session", () => {
     ).toBeInTheDocument();
     expect(picker.value).toBe(firstId);
     await user.click(screen.getByRole("button", { name: "Playback" }));
+    const start = screen.getByRole("button", { name: "Start experiment" });
+    await user.click(start);
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Search from the original run?",
+    });
     expect(
-      screen.queryByRole("button", { name: "Start experiment" }),
-    ).toBeNull();
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toHaveFocus();
+    expect(startExperiment).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+    await waitFor(() => expect(start).toHaveFocus());
+    expect(startExperiment).not.toHaveBeenCalled();
     await user.selectOptions(picker, secondId);
     await user.click(screen.getByRole("button", { name: "Start experiment" }));
     expect(startExperiment).toHaveBeenCalledExactlyOnceWith(secondId);
+    await user.selectOptions(picker, firstId);
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
+    await user.click(
+      screen.getByRole("button", { name: "Use original run for search" }),
+    );
+    expect(startExperiment.mock.calls).toEqual([[secondId], [firstId]]);
   });
 
   it("opens live Overview with exact fill and sampling history and dispatches selected bucket IDs", async () => {
