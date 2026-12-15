@@ -249,15 +249,17 @@ Rules:
 
 ### Slice 16: Live Overview and recovery
 
-- **Status:** in progress
+- **Status:** merged in #33
 - **Depends on:** Slice 3, Slice 4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Generate opens Playback. Overview shows the selected run’s live results and offers an editable 110,000-draw budget after the successful 500,000-draw run with a 100,000-seed pool. Earlier runs remain available in the picker.
 
-**Outcome** Open Overview from a finished run, show live metrics and convergence in labeled sampling order, tighten the budget, and apply recovery actions through Targets. Preserve the failed run when generating another. This slice alone connects chart and row selection to the workspace bucket action and offers the workspace odds experiment from a feasible shortfall. Use the actions from Slice 3 when registered. For budgets below pool size explain that each draw supplies at most one seed, hide the odds experiment and lead with editing the budget or pool.
+Rules:
 
-**Verify** Generate the initial run, tighten to 110,000 draws and check 5,442 missing across seven buckets. Verify the live 100×+ values from Slice 4, both denominators and observed fill. At 110,000 draws verify the experiment receives the short run ID. At 90,000 verify the explanation, no Optimize offer, both edits and retained history. Exercise both actions with test handlers and absent handlers. Whichever of 5 and 16 lands second checks live chart and row navigation. Whichever of 7 and 16 lands second checks live recovery into search.
+- Use `drawBuckets` for candidate order and look up each `shuffledSeeds` entry at its offset from the starting seed for retained sampling order. Preserve the service’s check verdicts and actual fill position.
+- Send chart and row selections to `openBucket` with the selected run ID and zero-based bucket index. Offer `startExperiment` with the short run ID only when registered and the budget can cover the pool.
+- Reopen Targets with the short run’s settings and deficits. Focus the requested budget or pool field and keep the original run intact.
 
 ### Slice 17: Connect edited runs to search
 
