@@ -1,0 +1,689 @@
+#!/usr/bin/env bash
+# Tests for activate-release.sh, deploy-command.sh and the install.sh helpers.
+#
+# Needs bash, python3, curl, flock and GNU tar. Runs as a normal user with a
+# stub systemctl and a stub HTTP server, so it needs neither root nor systemd.
+set -uo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ACTIVATE=$HERE/activate-release.sh
+DEPLOY_COMMAND=$HERE/deploy-command.sh
+INSTALL=$HERE/install.sh
+
+TMP=$(mktemp -d)
+STUB_SYSTEMCTL=$TMP/systemctl
+FAILED_CASES=0
+CASE_FAILS=0
+
+stop_servers() {
+  local pid_file pid
+  for pid_file in "$TMP"/*/state/pid "$TMP"/*/lock-holder.pid; do
+    [ -f "$pid_file" ] || continue
+    pid=$(cat "$pid_file")
+    # KILL: activate-release ignores TERM after the swap and the stub inherits that.
+    kill -KILL "$pid" 2>/dev/null || true
+    rm -f "$pid_file"
+  done
+}
+
+cleanup() {
+  stop_servers
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# ---- stubs ------------------------------------------------------------------
+
+# Stub systemctl: restart/stop manage a stub server that runs current/bin/emotiona-api.
+cat >"$STUB_SYSTEMCTL" <<'EOF'
+#!/usr/bin/env bash
+state=$STUB_STATE
+echo "$1" >>"$state/calls"
+stop_server() {
+  if [ -f "$state/pid" ]; then
+    pid=$(cat "$state/pid")
+    # KILL: activate-release ignores TERM after the swap and the stub inherits that.
+    kill -KILL "$pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    rm -f "$state/pid"
+  fi
+}
+case "$1" in
+  reset-failed) ;;
+  stop) stop_server ;;
+  restart)
+    stop_server
+    [ -d "$EMOTIONA_ROOT/current" ] || exit 1
+    set -a
+    # shellcheck disable=SC1091
+    . "$EMOTIONA_ROOT/current/release.env"
+    set +a
+    EMOTIONA_STATIC_DIR=$EMOTIONA_ROOT/current/web \
+      EMOTIONA_ADDR=127.0.0.1:$STUB_PORT \
+      "$EMOTIONA_ROOT/current/bin/emotiona-api" >"$state/server.log" 2>&1 </dev/null &
+    echo $! >"$state/pid"
+    ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$STUB_SYSTEMCTL"
+
+# Archive builder for malformed archives.
+cat >"$TMP/bad_archive.py" <<'EOF'
+import io
+import sys
+import tarfile
+
+out, sha, flaw, binary_path = sys.argv[1:5]
+binary = open(binary_path, "rb").read()
+index = ("<html>%s %s</html>\n" % (sha, flaw)).encode()
+release = (sha + "\n").encode()
+if flaw == "badrelease":
+    release = ("1" * 40 + "\n").encode()
+elif flaw == "nonl":
+    release = sha.encode()
+elif flaw == "twonl":
+    release = (sha + "\n\n").encode()
+elif flaw == "extra":
+    release = (sha + "\nextra\n").encode()
+elif flaw == "nulnl":
+    release = (sha + "\x00\n").encode()
+prefix = "./" if flaw == "dotslash" else ""
+
+
+def add(tf, name, data=b"", kind=tarfile.REGTYPE, linkname="", mode=0o640):
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.mode = mode
+    info.linkname = linkname
+    if kind == tarfile.REGTYPE:
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    else:
+        tf.addfile(info)
+
+
+with tarfile.open(out, "w:gz") as tf:
+    add(tf, prefix + "bin", kind=tarfile.DIRTYPE, mode=0o750)
+    add(tf, prefix + "web", kind=tarfile.DIRTYPE, mode=0o750)
+    if flaw != "nobin":
+        add(tf, prefix + "bin/emotiona-api", binary, mode=0o750)
+    if flaw != "noindex":
+        add(tf, prefix + "web/index.html", index)
+    add(tf, prefix + "release.txt", release)
+    if flaw == "abs":
+        add(tf, "/tmp/emotiona-evil", b"evil")
+    elif flaw == "dotdot":
+        add(tf, "web/../evil", b"evil")
+    elif flaw == "symlink":
+        add(tf, "web/link", kind=tarfile.SYMTYPE, linkname="/etc/passwd")
+    elif flaw == "hardlink":
+        add(tf, "web/hard", kind=tarfile.LNKTYPE, linkname="bin/emotiona-api")
+    elif flaw == "toplevel":
+        add(tf, "etc/evil", b"evil")
+    elif flaw == "dup":
+        add(tf, "web/index.html", b"second")
+    elif flaw == "ctrl":
+        add(tf, "web/a\x01b", b"x")
+    elif flaw == "backslash":
+        add(tf, "web\\evil", b"x")
+    elif flaw == "fifo":
+        add(tf, "web/pipe", kind=tarfile.FIFOTYPE)
+    elif flaw == "belowfile":
+        add(tf, "web/index.html/child", b"x")
+EOF
+
+free_port() {
+  python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+}
+
+# build_release <out.tgz> <n> <mode>
+# mode: ok | bad-health | late-health | bad-index | crash. The unpacked tree stays in <out>.d.
+build_release() {
+  local out=$1 n=$2 mode=$3 dir sha
+  sha=$(sha_for "$n")
+  dir=$out.d
+  rm -rf "$dir"
+  mkdir -p "$dir/bin" "$dir/web/assets"
+  write_binary "$dir/bin/emotiona-api" "$mode"
+  printf '<html>release %s %s</html>\n' "$sha" "$mode" >"$dir/web/index.html"
+  printf 'asset %s\n' "$n" >"$dir/web/assets/app.js"
+  printf '%s\n' "$sha" >"$dir/release.txt"
+  chmod 0750 "$dir/bin/emotiona-api"
+  tar -czf "$out" -C "$dir" --sort=name --owner=0 --group=0 --numeric-owner bin web release.txt
+}
+
+# build_bad <out.tgz> <n> <flaw>
+build_bad() {
+  local out=$1 n=$2 flaw=$3
+  write_binary "$out.bin" ok
+  python3 -I "$TMP/bad_archive.py" "$out" "$(sha_for "$n")" "$flaw" "$out.bin"
+}
+
+sha_for() { printf '%040x' "$1"; }
+id_for() { printf '%s-%s' "$(sha_for "$1")" "$((1000 + $1))"; }
+
+write_binary() {
+  local path=$1 mode=$2
+  {
+    printf '#!/usr/bin/env bash\nMODE=%s\n' "$mode"
+    cat <<'EOF'
+if [ "$MODE" = crash ]; then exit 1; fi
+PY=$(cat <<'PYEOF'
+import http.server
+import time
+import os
+import sys
+
+mode = sys.argv[1]
+host, port = os.environ["EMOTIONA_ADDR"].rsplit(":", 1)
+release = os.environ["EMOTIONA_RELEASE"]
+if mode == "bad-health":
+    release = "0" * 40
+static_dir = os.environ["EMOTIONA_STATIC_DIR"]
+start = time.time()
+late = float(os.environ.get("STUB_LATE_SECONDS", "0"))
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/health":
+            shown = "0" * 40 if mode == "late-health" and time.time() - start < late else release
+            body = ('{"status":"ok","release":"%s"}' % shown).encode()
+        elif self.path == "/":
+            if mode == "bad-index":
+                body = b"<html>not the release index</html>\n"
+            else:
+                with open(os.path.join(static_dir, "index.html"), "rb") as f:
+                    body = f.read()
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+http.server.ThreadingHTTPServer((host, int(port)), Handler).serve_forever()
+PYEOF
+)
+exec python3 -I -c "$PY" "$MODE"
+EOF
+  } >"$path"
+  chmod 0750 "$path"
+}
+
+# ---- case plumbing ----------------------------------------------------------
+
+setup() {
+  stop_servers
+  CASE=$TMP/$1
+  rm -rf "$CASE"
+  mkdir -p "$CASE/state" "$CASE/root"
+  EMOTIONA_ROOT=$CASE/root
+  EMOTIONA_SERVICE_GROUP=$(id -gn)
+  EMOTIONA_SYSTEMCTL=$STUB_SYSTEMCTL
+  STUB_STATE=$CASE/state
+  STUB_PORT=$(free_port)
+  EMOTIONA_BASE_URL=http://127.0.0.1:$STUB_PORT
+  EMOTIONA_HEALTH_TIMEOUT=6
+  EMOTIONA_HEALTH_INTERVAL=0.2
+  EMOTIONA_LOCK_FILE=$CASE/lock
+  export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
+    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE
+  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES
+  : >"$STUB_STATE/calls"
+}
+
+# run_activate <id> <archive>: sets OUT, ERR, RC.
+run_activate() {
+  OUT=$(bash "$ACTIVATE" "$1" <"$2" 2>"$CASE/stderr")
+  RC=$?
+  ERR=$(cat "$CASE/stderr")
+}
+
+check() {
+  local description=$1
+  shift
+  if ! "$@"; then
+    echo "    FAIL: $description"
+    CASE_FAILS=$((CASE_FAILS + 1))
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+count_calls() { grep -c "^$1\$" "$STUB_STATE/calls" || true; }
+current_target() { readlink "$EMOTIONA_ROOT/current" 2>/dev/null || echo none; }
+release_dirs() { find "$EMOTIONA_ROOT/releases" -mindepth 1 -maxdepth 1 -printf "%f\n" 2>/dev/null | sort | tr "\n" " "; }
+served_release() {
+  curl -fsS --max-time 2 "$EMOTIONA_BASE_URL/api/health" 2>/dev/null |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["release"])'
+}
+index_sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+no_dot_dirs() { [ -z "$(find "$EMOTIONA_ROOT/releases" -mindepth 1 -maxdepth 1 -name '.*' 2>/dev/null)" ]; }
+snapshot() { printf '%s|%s|%s' "$(current_target)" "$(release_dirs)" "$(count_calls restart)"; }
+
+# ---- cases --------------------------------------------------------------------
+
+case_first_activation() {
+  setup first
+  local id sha
+  id=$(id_for 1)
+  sha=$(sha_for 1)
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$id" "$CASE/r1.tgz"
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "last line" eq "$(tail -n1 <<<"$OUT")" \
+    "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/index.html")"
+  check "health serves the release" eq "$(served_release)" "$sha"
+  check "current symlink" eq "$(current_target)" "releases/$id"
+  local rel=$EMOTIONA_ROOT/releases/$id
+  check "release dir 750" eq "$(stat -c %a "$rel")" 750
+  check "bin dir 750" eq "$(stat -c %a "$rel/bin")" 750
+  check "binary 750" eq "$(stat -c %a "$rel/bin/emotiona-api")" 750
+  check "index 640" eq "$(stat -c %a "$rel/web/index.html")" 640
+  check "release.txt 640" eq "$(stat -c %a "$rel/release.txt")" 640
+  check "release.env 640" eq "$(stat -c %a "$rel/release.env")" 640
+  check "release.env content" eq "$(cat "$rel/release.env")" "EMOTIONA_RELEASE=$sha"
+  check "group" eq "$(stat -c %G "$rel/web/index.html")" "$EMOTIONA_SERVICE_GROUP"
+  check "no temp dirs left" no_dot_dirs
+  check "lock is free after activation" flock -n "$EMOTIONA_LOCK_FILE" true
+}
+
+case_second_release_and_bad_health() {
+  setup second
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  build_release "$CASE/r3.tgz" 3 bad-health
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "release 1 activates" eq "$RC" 0
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "release 2 activates (got $RC: $ERR)" eq "$RC" 0
+  check "current is release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  EMOTIONA_HEALTH_TIMEOUT=2
+  run_activate "$(id_for 3)" "$CASE/r3.tgz"
+  check "bad health exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message names the rollback" grep -q "rolled back to $(id_for 2)" <<<"$ERR"
+  check "current is back on release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  check "stub serves release 2" eq "$(served_release)" "$(sha_for 2)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 3)"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_crashing_release_rolls_back() {
+  setup crash
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 crash
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_HEALTH_TIMEOUT=2
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "crash exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+}
+
+case_index_mismatch_rolls_back() {
+  setup index
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 bad-index
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "index mismatch exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message mentions index" grep -q "index.html" <<<"$ERR"
+  check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+}
+
+case_release_sha_mismatch() {
+  setup mismatch
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local before
+  before=$(snapshot)
+  # Archive built for release 2 offered under release 1's sha.
+  run_activate "$(sha_for 3)-1003" "$CASE/r2.tgz"
+  check "mismatch exits 65 (got $RC: $ERR)" eq "$RC" 65
+  check "message" grep -q "release.txt does not match $(sha_for 3)" <<<"$ERR"
+  check "nothing changed" eq "$(snapshot)" "$before"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_unsafe_archives() {
+  setup unsafe
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local before flaw n=10
+  before=$(snapshot)
+  for flaw in abs dotdot symlink hardlink toplevel nobin noindex dup ctrl backslash fifo belowfile badrelease nonl twonl extra nulnl dotslash; do
+    n=$((n + 1))
+    build_bad "$CASE/bad-$flaw.tgz" "$n" "$flaw"
+    run_activate "$(id_for "$n")" "$CASE/bad-$flaw.tgz"
+    if [ -n "${TEST_VERBOSE:-}" ]; then echo "    $flaw: $ERR"; fi
+    check "$flaw rejected with 65 (got $RC: $ERR)" eq "$RC" 65
+    check "$flaw changed nothing" eq "$(snapshot)" "$before"
+  done
+  check "no temp dirs left" no_dot_dirs
+  check "absolute path not written" test ! -e /tmp/emotiona-evil
+
+  printf 'not a gzip file' >"$CASE/garbage"
+  run_activate "$(id_for 30)" "$CASE/garbage"
+  check "garbage rejected with 65 (got $RC)" eq "$RC" 65
+  run_activate "$(id_for 30)" /dev/null
+  check "empty input rejected with 65 (got $RC)" eq "$RC" 65
+  EMOTIONA_MAX_ARCHIVE_BYTES=100 run_activate "$(id_for 30)" "$CASE/r1.tgz"
+  check "oversized rejected with 65 (got $RC)" eq "$RC" 65
+  check "garbage, empty and oversized changed nothing" eq "$(snapshot)" "$before"
+  check "no temp dirs left after rejects" no_dot_dirs
+}
+
+case_bad_arguments() {
+  setup args
+  local sha
+  sha=$(sha_for 255) # contains letters so the uppercase variant differs
+  local -a bad=(
+    ""
+    "${sha^^}-1"
+    "${sha:0:39}-1"
+    "$sha"
+    "$sha-"
+    "$sha-abc"
+    "$sha-123456789012345678901"
+  )
+  local arg
+  bash "$ACTIVATE" </dev/null 2>/dev/null
+  check "no argument exits 64" eq "$?" 64
+  for arg in "${bad[@]}"; do
+    bash "$ACTIVATE" "$arg" </dev/null 2>/dev/null
+    check "argument '$arg' exits 64" eq "$?" 64
+  done
+  bash "$ACTIVATE" "$sha-1" extra </dev/null 2>/dev/null
+  check "extra argument exits 64" eq "$?" 64
+  check "nothing created" test ! -e "$EMOTIONA_ROOT/releases"
+}
+
+case_pruning() {
+  setup prune
+  local n
+  for n in 1 2 3 4 5 6 7; do
+    build_release "$CASE/r$n.tgz" "$n" ok
+    run_activate "$(id_for "$n")" "$CASE/r$n.tgz"
+    check "release $n activates (got $RC: $ERR)" eq "$RC" 0
+    sleep 0.1
+  done
+  check "five release dirs" eq "$(release_dirs)" \
+    "$(for n in 3 4 5 6 7; do printf '%s ' "$(id_for "$n")"; done)"
+  check "current is the newest" eq "$(current_target)" "releases/$(id_for 7)"
+}
+
+case_lock_contention() {
+  setup lock
+  build_release "$CASE/r1.tgz" 1 ok
+  flock "$EMOTIONA_LOCK_FILE" sleep 30 &
+  echo $! >"$CASE/lock-holder.pid"
+  for _ in $(seq 1 50); do
+    flock -n "$EMOTIONA_LOCK_FILE" true 2>/dev/null || break
+    sleep 0.1
+  done
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "exit 75 (got $RC: $ERR)" eq "$RC" 75
+  check "message" grep -q "another activation is in progress" <<<"$ERR"
+  check "nothing changed" eq "$(snapshot)" "none||0"
+  kill "$(cat "$CASE/lock-holder.pid")" 2>/dev/null
+  rm -f "$CASE/lock-holder.pid"
+}
+
+case_reactivate_current() {
+  setup again
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local first=$OUT
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "same result line" eq "$OUT" "$first"
+  check "no second restart" eq "$(count_calls restart)" 1
+  check "current unchanged" eq "$(current_target)" "releases/$(id_for 1)"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_closed_output_still_rolls_back() {
+  setup closed
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 bad-health
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_HEALTH_TIMEOUT=2
+  # Stdout and stderr go to a pipe whose reader has already exited.
+  bash "$ACTIVATE" "$(id_for 2)" <"$CASE/r2.tgz" 2>&1 | true
+  RC=${PIPESTATUS[0]}
+  check "exit 1 despite closed output (got $RC)" eq "$RC" 1
+  check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_first_activation_fails() {
+  setup firstfail
+  build_release "$CASE/r1.tgz" 1 bad-health
+  EMOTIONA_HEALTH_TIMEOUT=2
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message" grep -q "no previous release" <<<"$ERR"
+  check "no current link" test ! -e "$EMOTIONA_ROOT/current" -a ! -L "$EMOTIONA_ROOT/current"
+  check "stop was called" eq "$(count_calls stop)" 1
+  check "failed dir removed" eq "$(release_dirs)" ""
+}
+
+case_deploy_command() {
+  setup deploy
+  local id stub_bin
+  id=$(id_for 255) # contains letters so the uppercase variant differs
+  stub_bin=$CASE/bin
+  mkdir -p "$stub_bin"
+  cat >"$stub_bin/sudo" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$@" >"$CASE/args"
+cat >"$CASE/stdin"
+EOF
+  chmod +x "$stub_bin/sudo"
+
+  rm -f "$CASE/args" "$CASE/stdin"
+  SSH_ORIGINAL_COMMAND="activate $id" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes" 2>/dev/null
+  check "accepted command exits 0 (got $?)" test -f "$CASE/args"
+  check "sudo receives exactly the fixed command and id" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id "
+  check "stdin passes through" eq "$(cat "$CASE/stdin")" "archive bytes"
+
+  local upper=${id^^}
+  local -a refused=(
+    ""
+    "activate"
+    "activate $upper"
+    "activate $id extra"
+    "activate $id; id"
+    "activate $id"$'\n'
+    "activate $id"$'\nid'
+    "activate  $id"
+    " activate $id"
+    "activate ${id:0:39}-1"
+    "activate $(sha_for 255)-123456789012345678901"
+    "activate ${id}x"
+    "sh"
+    "scp -t /tmp"
+    "rsync --server -logDtpre.iLsfxCIvu . /tmp"
+  )
+  local command_line rc
+  for command_line in "${refused[@]}"; do
+    rm -f "$CASE/args"
+    SSH_ORIGINAL_COMMAND=$command_line PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" </dev/null 2>"$CASE/stderr"
+    rc=$?
+    check "refused (126) for '${command_line//$'\n'/\\n}' (got $rc)" eq "$rc" 126
+    check "sudo not run for '${command_line//$'\n'/\\n}'" test ! -e "$CASE/args"
+    check "refusal message" grep -q 'refused: only "activate <sha>-<artifact id>" is allowed' "$CASE/stderr"
+  done
+  rm -f "$CASE/args"
+  (unset SSH_ORIGINAL_COMMAND; PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" </dev/null 2>/dev/null)
+  check "no command (interactive login) refused with 126 (got $?)" eq "$?" 126
+  check "sudo not run without a command" test ! -e "$CASE/args"
+}
+
+case_health_deadline_is_hard() {
+  setup late
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 late-health
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_HEALTH_TIMEOUT=2
+  # Reports a wrong release until HEALTH_TIMEOUT + 1 seconds after it starts.
+  STUB_LATE_SECONDS=3
+  export STUB_LATE_SECONDS
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  unset STUB_LATE_SECONDS
+  check "late health exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+}
+
+case_signals_after_swap_still_roll_back() {
+  setup signals
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 bad-health
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_HEALTH_TIMEOUT=3
+  bash "$ACTIVATE" "$(id_for 2)" <"$CASE/r2.tgz" >"$CASE/out2" 2>"$CASE/err2" &
+  local pid=$! _
+  for _ in $(seq 1 100); do
+    if [ "$(current_target)" = "releases/$(id_for 2)" ]; then break; fi
+    sleep 0.05
+  done
+  check "swap happened" eq "$(current_target)" "releases/$(id_for 2)"
+  kill -TERM "$pid" 2>/dev/null
+  sleep 0.3
+  kill -INT "$pid" 2>/dev/null
+  wait "$pid"
+  RC=$?
+  check "exit 1 after TERM and INT (got $RC: $(cat "$CASE/err2"))" eq "$RC" 1
+  check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_term_before_swap_changes_nothing() {
+  setup preswap
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local before pid
+  before=$(snapshot)
+  # The archive arrives slowly, so TERM lands while the script is still reading it.
+  (
+    sleep 1
+    cat "$CASE/r2.tgz"
+  ) | bash "$ACTIVATE" "$(id_for 2)" >"$CASE/out2" 2>"$CASE/err2" &
+  pid=$!
+  sleep 0.4
+  kill -TERM "$pid" 2>/dev/null
+  wait "$pid"
+  RC=$?
+  check "exit 143 (got $RC)" eq "$RC" 143
+  check "nothing changed" eq "$(snapshot)" "$before"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_install_helpers_refuse_symlinks() {
+  setup install
+  local owner out rc before real=$CASE/real
+  owner=$(id -un):$(id -gn)
+  mkdir "$real"
+  chmod 0711 "$real"
+  ln -s "$real" "$CASE/link"
+  before=$(stat -c '%a %U:%G' "$real")
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    ensure_dir "$CASE/link" 0750 "$owner"
+  ) 2>&1)
+  rc=$?
+  check "ensure_dir refuses a symlink" test "$rc" -ne 0
+  check "ensure_dir explains" grep -q "symlink" <<<"$out"
+  check "ensure_dir left the target alone" eq "$(stat -c '%a %U:%G' "$real")" "$before"
+
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    ensure_dir "$CASE/fresh" 0750 "$owner"
+    ensure_dir "$CASE/fresh" 0750 "$owner"
+  ) 2>&1)
+  check "ensure_dir creates then reports unchanged" eq "$out" "$CASE/fresh: updated
+$CASE/fresh: unchanged"
+
+  printf 'original\n' >"$CASE/target"
+  ln -s target "$CASE/dest-link"
+  printf 'replacement\n' >"$CASE/src"
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    install_file "$CASE/src" "$CASE/dest-link" 0644 "$owner"
+  ) 2>&1)
+  rc=$?
+  check "install_file refuses a symlinked destination" test "$rc" -ne 0
+  check "install_file explains" grep -q "symlink" <<<"$out"
+  check "link target unchanged" eq "$(cat "$CASE/target")" "original"
+  check "link still a symlink" test -L "$CASE/dest-link"
+
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    install_file "$CASE/src" "$CASE/plain" 0644 "$owner"
+    install_file "$CASE/src" "$CASE/plain" 0644 "$owner"
+  ) 2>&1)
+  check "install_file installs then reports unchanged" eq "$out" "$CASE/plain: updated
+$CASE/plain: unchanged"
+}
+
+CASES=(
+  case_first_activation
+  case_second_release_and_bad_health
+  case_crashing_release_rolls_back
+  case_index_mismatch_rolls_back
+  case_release_sha_mismatch
+  case_unsafe_archives
+  case_bad_arguments
+  case_pruning
+  case_lock_contention
+  case_reactivate_current
+  case_closed_output_still_rolls_back
+  case_first_activation_fails
+  case_deploy_command
+  case_health_deadline_is_hard
+  case_signals_after_swap_still_roll_back
+  case_term_before_swap_changes_nothing
+  case_install_helpers_refuse_symlinks
+)
+
+for name in "${CASES[@]}"; do
+  CASE_FAILS=0
+  "$name"
+  if [ "$CASE_FAILS" -eq 0 ]; then
+    echo "PASS $name"
+  else
+    echo "FAIL $name ($CASE_FAILS checks)"
+    FAILED_CASES=$((FAILED_CASES + 1))
+  fi
+done
+
+if [ "$FAILED_CASES" -ne 0 ]; then
+  echo "$FAILED_CASES of ${#CASES[@]} cases failed"
+  exit 1
+fi
+echo "all ${#CASES[@]} cases passed"
