@@ -319,8 +319,9 @@ export function Overview(props: OverviewProps) {
       <div className="overview-panels">
         <Distribution
           run={run}
-          onBucket={(bucket) =>
-            onSelectBucket?.({ runId: run.id, bucketId: bucket.id })
+          onBucket={
+            onSelectBucket &&
+            ((bucket) => onSelectBucket({ runId: run.id, bucketId: bucket.id }))
           }
         />
         <Contribution run={run} />

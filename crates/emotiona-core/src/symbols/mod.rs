@@ -1,5 +1,6 @@
 //! Validated v2 symbol forecasts, plans, and deterministic pool generation.
 
+mod edits;
 mod evaluate;
 mod fit;
 mod forecast;
@@ -9,6 +10,7 @@ mod planning;
 mod run;
 mod stream;
 
+pub use edits::edited_order;
 pub use evaluate::{Award, Detail, Edge, Win, WinningRule};
 pub use forecast::{
     ESTIMATOR_REVISION, FORECAST_SAMPLES, Forecast, ForecastEntry, ForecastMethod, Fraction,

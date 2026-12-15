@@ -254,6 +254,8 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v2/forecast", post(v2::forecast))
         .route("/api/v2/plan", post(v2::plan))
         .route("/api/v2/runs", post(v2::run))
+        .route("/api/v2/detail", post(v2::detail))
+        .route("/api/v2/swaps", post(v2::swaps))
         .route("/api/games", get(games::context).post(games::operation))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))

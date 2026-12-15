@@ -232,17 +232,17 @@ Rules:
 
 ### Slice 10: Explain a seed and edit the retained order
 
-- **Status:** in progress
+- **Status:** merged in #97
 - **Depends on:** Slice 9, solar-ridge/5
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+[Buckets](../../apps/studio/src/symbols/symbol-buckets.tsx) shows the grid, winning components and retention reason for a symbol draw. Members can swap seeds with the same exact return and undo edits without changing Playback or aggregate metrics.
 
-**Outcome** Extend inspection and ordered swaps to the new model. Recompute one requested seed from the immutable spec in Rust. Return cell IDs, matched coordinates, winning counts, direction, component awards, stake and exact result. Validate every pair sequentially against current membership and equal exact total return. Replace in place, atomically, maintaining the ordered edit history and fingerprint.
+Rules:
 
-**Changes for members** See why a seed won, lost or was discarded. Swap a retained seed for another paying the same amount and undo without changing the original Playback.
-
-**Verify** Trace overlapping lines, a losing grid, an unseen amount and two Any Pays winners. Swap different winning patterns with identical returns. Reject amounts that only match after rounding, wrong-game responses, out-of-budget seeds and an invalid second pair. Check order, stable run ID, Edited label, pre-swap history, unchanged metrics and full Undo.
+- Send the immutable spec and one in-budget seed to `/api/v2/detail`. Check the evidence against the run's exact key and ignore late responses after a game or run change.
+- Submit the entire ordered history to `/api/v2/swaps`. Apply [`edited_order`](../../crates/emotiona-core/src/symbols/edits.rs) to the original run. Each valid replacement takes the current retained seed's shuffled slot. An empty history restores the original order and fingerprint.
+- Keep the session run ID and original Playback. Use the edited order for membership and the [v2 fingerprint](../../crates/emotiona-api/src/v2/edits.rs) for the ordered edits. Show Edited and pre-swap Playback while the history is nonempty.
 
 ### Slice 11: Export and verify versioned symbol runs
 

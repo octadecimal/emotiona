@@ -27,6 +27,7 @@ export interface PlaybackProps {
   readonly recoveryLabel?: string;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly onOpenBucket?: ((bucket: number) => void) | undefined;
+  readonly onInspectSeed?: (bucket: number, seed: number) => void;
   readonly initialDraw?: number | undefined;
   readonly visible?: boolean;
   readonly edited?: boolean;
@@ -204,6 +205,7 @@ export function Playback({
   recoveryLabel = "Edit targets",
   headingRef,
   onOpenBucket,
+  onInspectSeed,
   initialDraw,
   visible = true,
   edited = false,
@@ -254,6 +256,10 @@ export function Playback({
   const rows = exact
     ? exact.groups.map(({ label, buckets }) => ({
         label,
+        bucket:
+          buckets.find((index) => snapshot.buckets[index]! > 0) ??
+          buckets.find((index) => run.quotas[index]! > 0) ??
+          buckets[0]!,
         quota: buckets.reduce((sum, bucket) => sum + run.quotas[bucket]!, 0),
         retained: buckets.reduce(
           (sum, bucket) => sum + snapshot.buckets[bucket]!,
@@ -262,6 +268,7 @@ export function Playback({
       }))
     : run.quotas.map((quota, bucket) => ({
         label: bucketLabel(run, bucket),
+        bucket,
         quota,
         retained: snapshot.buckets[bucket]!,
       }));
@@ -473,6 +480,17 @@ export function Playback({
                         ? `Discarded · ${bucketLabel(run, currentSeed.bucket)} has no quota`
                         : `Discarded · ${bucketLabel(run, currentSeed.bucket)} full`}
                   </p>
+                  {onInspectSeed && (
+                    <button
+                      className="button button-secondary"
+                      type="button"
+                      onClick={() =>
+                        onInspectSeed(currentSeed.bucket, currentSeed.seed)
+                      }
+                    >
+                      Inspect seed {count.format(currentSeed.seed)}
+                    </button>
+                  )}
                 </>
               ) : (
                 <p>No seeds drawn yet.</p>
@@ -545,7 +563,7 @@ export function Playback({
           </div>
           <p>Earliest seeds fill each quota</p>
           <ul>
-            {rows.map(({ quota, retained, label }, bucket) => {
+            {rows.map(({ quota, retained, label, bucket }) => {
               const done = quota > 0 && retained === quota;
               const fillStreak =
                 !exact &&
@@ -559,7 +577,7 @@ export function Playback({
               return (
                 <li key={bucket}>
                   <div className="playback-bucket-label">
-                    {onOpenBucket && !exact ? (
+                    {onOpenBucket ? (
                       <button
                         className="playback-link"
                         type="button"
@@ -628,6 +646,7 @@ export function Playback({
                     ? exact.fillAt[index]!
                     : null,
                 unseen: exact.unseen[index]!,
+                ...(onOpenBucket ? { onOpen: () => onOpenBucket(index) } : {}),
               }))}
             />
           )}

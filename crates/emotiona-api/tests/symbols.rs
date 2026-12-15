@@ -147,8 +147,14 @@ async fn serves_shared_symbol_exchanges_over_http() {
         let name = exchange["name"].as_str().unwrap();
         let request = &exchange["request"];
         let path = request["path"].as_str().unwrap();
-        if !matches!(path, "/api/v2/forecast" | "/api/v2/plan" | "/api/v2/runs")
-            && name != "unknown-route-version"
+        if !matches!(
+            path,
+            "/api/v2/forecast"
+                | "/api/v2/plan"
+                | "/api/v2/runs"
+                | "/api/v2/detail"
+                | "/api/v2/swaps"
+        ) && name != "unknown-route-version"
         {
             continue;
         }
@@ -207,6 +213,139 @@ async fn matches_both_starter_plans_and_embeds_the_same_plan_in_a_run() {
     let (status, run) = server.post("/api/v2/runs", &spec, JSON).await;
     assert_eq!(status, 200, "{run}");
     assert_eq!(plan, run["plan"]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn detail_validates_targets_and_quotas_without_fitting() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    for (field, value, code, pointer) in [
+        (
+            "hitMicros",
+            json!(100_000_001),
+            "invalid_run_spec",
+            "/spec/hitMicros",
+        ),
+        (
+            "rtpMicros",
+            json!(15_000_000_001u64),
+            "invalid_run_spec",
+            "/spec/rtpMicros",
+        ),
+        (
+            "quotas",
+            json!({"mode":"explicit","counts":[{"key":"0/1","count":2}]}),
+            "invalid_quota_total",
+            "/spec/quotas/counts",
+        ),
+        (
+            "quotas",
+            json!({"mode":"explicit","counts":[{"key":"1/1","count":0},{"key":"0/1","count":1}]}),
+            "invalid_quotas",
+            "/spec/quotas/counts",
+        ),
+    ] {
+        let mut request = example("detail-shared-winning-lines");
+        request["spec"][field] = value;
+        let (status, result) = server
+            .post("/api/v2/detail", &request.to_string(), JSON)
+            .await;
+        assert_eq!(status, 422, "{result}");
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["path"], pointer);
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn swaps_different_winners_by_exact_return_and_ignores_presentation_in_the_hash() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let mut spec = example("complete-with-later-discards");
+    let (status, losing) = server
+        .post(
+            "/api/v2/detail",
+            &json!({"spec":spec,"seed":0}).to_string(),
+            JSON,
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        losing,
+        json!({"seed":0,"cells":["a","b","b"],"awards":[],"stakes":1,"key":"0/1"})
+    );
+
+    spec["model"]["symbols"][0]["tiers"][0]["award"] = json!(100);
+    spec["rtpMicros"] = json!(50_000_000);
+    for (seed, id) in [(1, "a"), (29, "b")] {
+        let (status, winning) = server
+            .post(
+                "/api/v2/detail",
+                &json!({"spec":spec,"seed":seed}).to_string(),
+                JSON,
+            )
+            .await;
+        assert_eq!(status, 200, "{winning}");
+        assert_eq!(winning["key"], "1/1");
+        assert_eq!(winning["awards"][0]["symbolId"], id);
+    }
+    let swaps = json!([{"retainedSeed":1,"replacementSeed":29}]);
+    let (status, edited) = server
+        .post(
+            "/api/v2/swaps",
+            &json!({"spec":spec,"swaps":swaps}).to_string(),
+            JSON,
+        )
+        .await;
+    assert_eq!(status, 200, "{edited}");
+    // Independent fixture arithmetic puts seed 1 in slot 3 of [0, 8, 2, 1].
+    assert_eq!(edited["shuffledSeeds"], "AAAAAAAAAAgAAAACAAAAHQ==");
+    assert_eq!(
+        edited["fingerprint"],
+        "7242ecc7209264f268f111bc641dff66448f69dfee7fd4294c820bc4498223f4"
+    );
+    spec["model"]["symbols"][0]["art"] = json!("different");
+    spec["model"]["symbols"][0]["name"] = json!("Illustrated");
+    spec["model"]["symbols"].as_array_mut().unwrap().reverse();
+    let (status, renamed) = server
+        .post(
+            "/api/v2/swaps",
+            &json!({"spec":spec,"swaps":swaps}).to_string(),
+            JSON,
+        )
+        .await;
+    assert_eq!(status, 200, "{renamed}");
+    assert_eq!(edited, renamed);
+
+    spec["model"]["rows"] = json!(2);
+    spec["model"]["rules"]["paths"] = json!([[0, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]]);
+    spec["model"]["symbols"][0]["tiers"][0]["award"] = json!(101);
+    spec["rtpMicros"] = json!(12_500_000);
+    // The original order is [4, 13, 5, 2]. Seeds 2 and 0 return 1/4 and
+    // 101/400 respectively, which both display as 0.25 at two decimals.
+    for (seed, key) in [(2, "1/4"), (0, "101/400")] {
+        let (status, detail) = server
+            .post(
+                "/api/v2/detail",
+                &json!({"spec":spec,"seed":seed}).to_string(),
+                JSON,
+            )
+            .await;
+        assert_eq!(status, 200, "{detail}");
+        assert_eq!(detail["key"], key);
+    }
+    let swaps = json!([{"retainedSeed":2,"replacementSeed":0}]);
+    let (status, error) = server
+        .post(
+            "/api/v2/swaps",
+            &json!({"spec":spec,"swaps":swaps}).to_string(),
+            JSON,
+        )
+        .await;
+    assert_eq!(status, 422, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_swap");
+    assert_eq!(error["error"]["path"], "/swaps/0");
     server.stop().await;
 }
 
@@ -324,7 +463,13 @@ async fn bounds_utf8_requests_and_rejects_invalid_tokens_and_decoded_duplicates(
 async fn guards_symbol_requests_before_validating_the_body() {
     let site = common::site();
     let server = Server::start(&site).await;
-    for path in ["/api/v2/forecast", "/api/v2/plan", "/api/v2/runs"] {
+    for path in [
+        "/api/v2/forecast",
+        "/api/v2/plan",
+        "/api/v2/runs",
+        "/api/v2/detail",
+        "/api/v2/swaps",
+    ] {
         let reply = server.exchange(path, b"{", JSON, LOCAL_ORIGIN, "").await;
         assert_eq!(reply.status, 401);
         assert_eq!(reply.body["error"]["code"], "unauthenticated");

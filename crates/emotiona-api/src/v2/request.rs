@@ -3,7 +3,11 @@ use std::num::NonZeroU64;
 use axum::http::StatusCode;
 use emotiona_core::{
     Volatility,
-    symbols::{Direction, Model, PayoutKey, Quota, Quotas, Rules, RunSpec, Symbol, Tier},
+    swaps::Swap,
+    symbols::{
+        Direction, Model, PayoutKey, Quota, Quotas, Rules, RunError, RunSpec, Symbol, Tier,
+        ValidatedModel,
+    },
 };
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
@@ -14,6 +18,37 @@ use crate::{
 };
 
 use super::VERSIONS;
+
+pub(super) fn inspection_bounds(model: &ValidatedModel, spec: &RunSpec) -> Result<(), ApiError> {
+    // Detail needs structural validation, independent of the forecast or fit.
+    for (value, maximum, path) in [
+        (spec.rtp_micros, 15_000_000_000, "/rtpMicros"),
+        (u64::from(spec.hit_micros), 100_000_000, "/hitMicros"),
+    ] {
+        if value > maximum {
+            return Err(super::run_error(RunError::InvalidTarget { path, maximum }));
+        }
+    }
+    let counts = match &spec.quotas {
+        Quotas::Fitted => return Ok(()),
+        Quotas::Explicit(counts) | Quotas::Frozen { counts, .. } => counts,
+    };
+    if !counts.windows(2).all(|pair| pair[0].key < pair[1].key)
+        || counts
+            .iter()
+            .any(|quota| model.raw_award(quota.key).is_none())
+    {
+        return Err(super::run_error(RunError::InvalidQuotas));
+    }
+    let actual = counts.iter().map(|quota| u64::from(quota.count)).sum();
+    if actual != u64::from(spec.pool_size) {
+        return Err(super::run_error(RunError::InvalidQuotaTotal {
+            expected: spec.pool_size,
+            actual,
+        }));
+    }
+    Ok(())
+}
 
 pub(super) fn forecast(body: &[u8]) -> Result<Model, ApiError> {
     let mut fields = document(body)?;
@@ -65,11 +100,7 @@ fn invalid(path: &str) -> ApiError {
 }
 
 fn document(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
-    let raw = json_body(body).map_err(|mut error| {
-        error.body.path = Some(String::new());
-        error
-    })?;
-    let mut fields = Fields::new(raw, "")?;
+    let mut fields = envelope(body)?;
     let mut versions = Fields::new(fields.take("versions")?, "/versions")?;
     let mut supported = true;
     for (key, expected) in VERSIONS.fields() {
@@ -90,6 +121,31 @@ fn document(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
         ));
     }
     Ok(fields)
+}
+
+pub(super) fn envelope(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
+    let raw = json_body(body).map_err(|mut error| {
+        error.body.path = Some(String::new());
+        error
+    })?;
+    Fields::new(raw, "")
+}
+
+pub(super) fn swaps(raw: &RawValue, path: &str) -> Result<Vec<Swap>, ApiError> {
+    let swaps = items(raw, path, |raw, path| {
+        let mut fields = Fields::new(raw, path)?;
+        let retained_seed = property(&mut fields, "retainedSeed")?;
+        let replacement_seed = property(&mut fields, "replacementSeed")?;
+        fields.finish()?;
+        Ok(Swap {
+            retained_seed,
+            replacement_seed,
+        })
+    })?;
+    if swaps.len() > 1000 {
+        return Err(invalid(path));
+    }
+    Ok(swaps)
 }
 
 fn model(raw: &RawValue) -> Result<Model, ApiError> {
@@ -240,7 +296,10 @@ fn frozen_quotas(raw: &RawValue, model: &Model, quotas: Quotas) -> Result<Quotas
     })
 }
 
-fn property<T: DeserializeOwned>(fields: &mut Fields<'_, '_>, key: &str) -> Result<T, ApiError> {
+pub(super) fn property<T: DeserializeOwned>(
+    fields: &mut Fields<'_, '_>,
+    key: &str,
+) -> Result<T, ApiError> {
     decode(fields.take(key)?, &fields.pointer(key))
 }
 

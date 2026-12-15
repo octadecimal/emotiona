@@ -4,9 +4,13 @@ import type { Page } from "@playwright/test";
 async function createGame(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Create your game" }).click();
-  const name = page.getByRole("textbox", { name: "Game name" });
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByRole("textbox", { name: "Game name" });
   await name.fill("Symbol workshop");
-  await name.press("Enter");
+  await dialog.getByRole("button", { name: "Create game" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Symbol workshop" }),
+  ).toBeVisible();
 }
 
 function budget(page: Page) {
@@ -30,6 +34,37 @@ async function generate(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Selection playback" }),
   ).toBeVisible({ timeout: 15_000 });
+}
+
+function seedOrder(body: unknown) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("shuffledSeeds" in body) ||
+    typeof body.shuffledSeeds !== "string"
+  ) {
+    throw new Error("Expected a packed seed order from the service.");
+  }
+  const bytes = Buffer.from(body.shuffledSeeds, "base64");
+  expect(bytes.toString("base64")).toBe(body.shuffledSeeds);
+  expect(bytes.length % 4).toBe(0);
+  return Array.from({ length: bytes.length / 4 }, (_, index) =>
+    bytes.readUInt32BE(index * 4),
+  );
+}
+
+function payoutIndex(body: unknown, key: string) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("keys" in body) ||
+    !Array.isArray(body.keys)
+  ) {
+    throw new Error("Expected an exact key table from the service.");
+  }
+  const index = body.keys.findIndex((value: unknown) => value === key);
+  expect(index).toBeGreaterThanOrEqual(0);
+  return index;
 }
 
 test("runs both symbol modes and reopens the right snapshots in a mixed workspace", async ({
@@ -62,9 +97,12 @@ test("runs both symbol modes and reopens the right snapshots in a mixed workspac
   await expect(page.getByText(/Pool filled at draw 482,778/)).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: /Start experiment|Compare|Checks|Buckets/,
+      name: /Start experiment|Compare|Checks/,
     }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Buckets", exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Overview", exact: true }).click();
   await expect(
     page.getByText("Shuffled retained sampling order"),
@@ -180,4 +218,107 @@ test("Escape closes symbol deletion before leaving the editor", async ({
   await expect(deleteSymbol).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(configure).toBeFocused();
+});
+
+test("inspects matching Lines, swaps a different pattern, replays, and undoes", async ({
+  page,
+}) => {
+  test.slow();
+  await createGame(page);
+  await generationModel(page).selectOption("Symbols");
+  await budget(page).fill("200");
+  await page.getByRole("spinbutton", { name: "Retained pool size" }).fill("10");
+  const responseFor = (operation: "runs" | "swaps") =>
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/v2/${operation}` &&
+        response.request().method() === "POST",
+    );
+  const originalResponse = responseFor("runs");
+  await generate(page);
+  const original = await originalResponse;
+  expect(original.status()).toBe(200);
+  const originalBody: unknown = await original.json();
+  const originalOrder = seedOrder(originalBody);
+  const slot = originalOrder.indexOf(48_308);
+  expect(slot).toBeGreaterThanOrEqual(0);
+  expect(originalOrder.includes(48_345)).toBe(false);
+  const picker = page.getByRole("combobox", { name: "Run", exact: true });
+  const id = await picker.inputValue();
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  const distribution = page.getByRole("region", {
+    name: "Payout distribution",
+  });
+  await distribution
+    .locator("summary")
+    .filter({ hasText: /^Exact payout details$/ })
+    .click();
+  await distribution.getByRole("button", { name: "Open bucket 16/5×" }).click();
+  const selected = page.getByRole("group", { name: "Selected bucket" });
+  const metrics = await selected.innerText();
+  await expect(
+    page.getByRole("combobox", { name: "Exact payout" }),
+  ).toHaveValue(String(payoutIndex(originalBody, "16/5")));
+  await page.getByRole("button", { name: "Inspect seed 48,308" }).click();
+  const first = page.getByRole("region", { name: "Seed 48,308 · 16/5×" });
+  await expect(first.getByRole("table", { name: "Draw grid" })).toBeVisible();
+  await expect(first.getByRole("cell", { name: /winning cell/ })).toHaveCount(
+    6,
+  );
+  const pageFitsViewport = () =>
+    page.evaluate(() => {
+      const { scrollWidth, clientWidth } = document.documentElement;
+      return scrollWidth <= clientWidth;
+    });
+  expect(await pageFitsViewport()).toBe(true);
+  await expect(
+    first.getByRole("list", { name: "Winning components" }),
+  ).toContainText("Path 2 from the right");
+  await expect(
+    first.getByRole("list", { name: "Winning components" }),
+  ).toContainText("20 stakes");
+  await page
+    .getByRole("button", { name: "Select retained seed 48,308" })
+    .click();
+  await page.getByRole("button", { name: "Discarded", exact: true }).click();
+  await page.getByRole("button", { name: "Inspect seed 48,345" }).click();
+  const replacement = page.getByRole("region", { name: "Seed 48,345 · 16/5×" });
+  await expect(replacement).toContainText("already full");
+  await expect(
+    replacement.getByRole("list", { name: "Winning components" }),
+  ).toContainText("Path 5 from the right");
+  await page
+    .getByRole("button", { name: "Select discarded seed 48,345" })
+    .click();
+
+  async function edit(action: string, replacementSeed: number) {
+    const requested = responseFor("swaps");
+    await page.getByRole("button", { name: action, exact: true }).click();
+    const reply = await requested;
+    expect(reply.status()).toBe(200);
+    const body: unknown = await reply.json();
+    const expected = [...originalOrder];
+    expected[slot] = replacementSeed;
+    expect(seedOrder(body)).toEqual(expected);
+    await expect(picker).toHaveValue(id);
+    await expect(selected).toHaveText(metrics, { useInnerText: true });
+  }
+  await edit("Swap seeds", 48_345);
+  await expect(picker.getByRole("option", { name: /Edited/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Retained", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Replay draw for seed 48,345" })
+    .click();
+  await expect(
+    page.getByRole("slider", { name: "Candidate draw" }),
+  ).toHaveValue("55");
+  await expect(page.getByText(/Pre-swap playback/)).toBeVisible();
+  await expect(page.getByText("Discarded · 16/5× full")).toBeVisible();
+  await page.getByRole("button", { name: "Inspect seed 48,345" }).click();
+  await expect(replacement).toContainText("Retained in the current pool");
+  await edit("Undo last swap", 48_308);
+  await expect(picker.getByRole("option", { name: /Edited/ })).toHaveCount(0);
+  await expect(replacement).toContainText("already full");
+
+  expect(await pageFitsViewport()).toBe(true);
 });

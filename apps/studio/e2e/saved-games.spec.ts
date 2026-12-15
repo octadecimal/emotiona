@@ -273,6 +273,14 @@ test("restores run order, selection and swaps while exposing only completed publ
     await expect(
       reader.getByRole("button", { name: "Undo last swap" }),
     ).toHaveCount(0);
+    await expect(
+      reader.getByRole("button", {
+        name: /^(Select (retained|discarded) seed|Swap seeds$|Get original fingerprint$)/u,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      reader.getByRole("button", { name: /^Replay draw for seed/u }).first(),
+    ).toBeVisible();
     await reader.reload();
     await expect(runPicker(reader)).toHaveValue(firstId);
     const payload = received.join("\n");
@@ -792,11 +800,13 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   ).toBeVisible();
   const model = page.getByRole("combobox", { name: "Generation model" });
   await model.selectOption("Symbols");
-  await budget.fill("12");
+  await expect(seed(page)).toHaveValue("48291");
+  await budget.fill("200");
+  await page.getByRole("spinbutton", { name: "Retained pool size" }).fill("10");
   await expect(generateRun).toBeEnabled({ timeout: 15_000 });
   await generateRun.click();
   await expect(
-    runPicker(page).getByRole("option", { name: /Symbols.*12 draws/iu }),
+    runPicker(page).getByRole("option", { name: /Symbols.*200 draws/iu }),
   ).toBeAttached();
   await page.getByRole("button", { name: "Edit targets", exact: true }).click();
   await model.selectOption("Fixed payouts");
@@ -816,7 +826,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
     .click();
   await expect(runPicker(page).getByRole("option")).toHaveText([
     "Run 1 · 18 draws",
-    "Run 2 · Symbols · 12 draws",
+    "Run 2 · Symbols · 200 draws",
     "Run 3 · 19 draws",
   ]);
   await page.getByRole("button", { name: "Compare", exact: true }).click();
@@ -826,4 +836,52 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await expect(
     page.getByRole("combobox", { name: "Baseline run" }).getByRole("option"),
   ).toHaveText(["Choose a baseline", "Run 1 · 18 draws"]);
+
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const type = gameOperation(request);
+    if (!type) return;
+    const { operation } = request.postDataJSON() as {
+      operation: { operationId?: string };
+    };
+    if (operation.operationId) writes.push(type);
+  });
+  const picker = runPicker(page);
+  const symbolLabel = "Run 2 · Symbols · 200 draws";
+  await picker.selectOption({ label: symbolLabel });
+  const symbolId = await picker.inputValue();
+  await expect(
+    page.getByRole("button", { name: "Compare", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Buckets", exact: true }).click();
+  const lookup = page.getByRole("textbox", { name: "Find seed" });
+  await lookup.fill("48,308");
+  await lookup.press("Enter");
+  await page
+    .getByRole("button", { name: "Select retained seed 48,308" })
+    .click();
+  await page
+    .getByRole("button", { name: "Select discarded seed 48,345" })
+    .click();
+  await page.getByRole("button", { name: "Swap seeds", exact: true }).click();
+  await expect(picker.getByRole("option")).toHaveText([
+    "Run 1 · 18 draws",
+    "Run 2 · Symbols · Edited · 200 draws",
+    "Run 3 · 19 draws",
+  ]);
+  await expect(picker).toHaveValue(symbolId);
+  await expect(
+    page.getByRole("button", { name: "Select retained seed 48,345" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo last swap" }).click();
+  await expect(picker.getByRole("option")).toHaveText([
+    "Run 1 · 18 draws",
+    symbolLabel,
+    "Run 3 · 19 draws",
+  ]);
+  await expect(picker).toHaveValue(symbolId);
+  await expect(
+    page.getByRole("button", { name: "Select retained seed 48,308" }),
+  ).toBeVisible();
+  expect(writes).toEqual([]);
 });

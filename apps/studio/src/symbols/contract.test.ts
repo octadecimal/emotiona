@@ -102,6 +102,76 @@ function runFixture(name: string) {
 }
 
 describe("shared wire contract", () => {
+  it("validates overlapping detail and keeps an unseen key out of the plan", async () => {
+    const { spec, run } = runFixture("sampled-run-with-unseen-key");
+    const submitted = { spec, ...decodeSymbolRun(wire(run), spec, run.plan) };
+    const detail = fixture("detail-shared-winning-lines");
+    const signal = new AbortController().signal;
+    const expected = readSymbolShape("Detail", detail.response.body);
+    const client = createSymbolClient((path, body, receivedSignal) => {
+      expect(path).toBe("/api/v2/detail");
+      expect(receivedSignal).toBe(signal);
+      expect(JSON.parse(body)).toEqual(detail.request.body);
+      return Promise.resolve(response(expected));
+    });
+    const received = await client.detail(submitted, 513_576, signal);
+    expect(received).toEqual(expected);
+    expect(received.awards.map(({ cells }) => cells[0])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(run.plan.quotas.map(({ key }) => key)).not.toContain(received.key);
+    for (const invalid of [
+      { ...expected, seed: 513_575 },
+      { ...expected, key: "2/2" },
+      { ...expected, awards: [expected.awards[0]!, expected.awards[0]!] },
+    ]) {
+      const client = createSymbolClient(() =>
+        Promise.resolve(response(invalid)),
+      );
+      await expect(
+        client.detail(submitted, 513_576, signal),
+      ).rejects.toMatchObject({
+        code: "invalid_response",
+      });
+    }
+  });
+
+  it("verifies shuffled slots, sends full history, and restores the untouched run after Undo", async () => {
+    const { spec, run } = runFixture("complete-with-later-discards");
+    const submitted = { spec, ...decodeSymbolRun(wire(run), spec, run.plan) };
+    const swaps = [{ retainedSeed: 1, replacementSeed: 8 }];
+    const edit = fixture("same-key-swap");
+    const undo = fixture("undo-swaps");
+    const replies = [edit, undo];
+    const signal = new AbortController().signal;
+    const client = createSymbolClient((path, body) => {
+      const exchange = replies.shift()!;
+      expect(path).toBe("/api/v2/swaps");
+      expect(JSON.parse(body)).toEqual(exchange.request.body);
+      return Promise.resolve(response(exchange.response.body));
+    });
+    await expect(client.swap(submitted, swaps, signal)).resolves.toEqual({
+      shuffledSeeds: [0, 8, 2, 29],
+      fingerprint:
+        "f9a89a6096f72d51b6a8df447d3e633c2d3eb6f4b43a57662d15e8d36aea2d56",
+    });
+    await expect(client.swap(submitted, [], signal)).resolves.toEqual({
+      shuffledSeeds: [0, 1, 2, 29],
+      fingerprint:
+        "63cb6a2b80985a63bb57cef2d403d9ee1b58de5c2bdf9bfb3dcdc17e00ab9479",
+    });
+    expect(Array.from(submitted.shuffledSeedIds)).toEqual([0, 1, 2, 29]);
+    const wrongOrder = createSymbolClient(() =>
+      Promise.resolve(response(undo.response.body)),
+    );
+    await expect(
+      wrongOrder.swap(submitted, swaps, signal),
+    ).rejects.toMatchObject({
+      path: "/shuffledSeeds",
+    });
+  });
+
   it.each(exchanges)("$name", (exchange) => {
     const { request, response: recorded } = exchange;
     const operation = request.path.split("/").at(-1);
