@@ -50,3 +50,14 @@ Picked for a build by the user on 2026-12-15.
 Keep the original mountains, trees, sky and optional Welcome animation intact, including reduced-motion behavior. Use the existing frame boundaries. Adapt the compact reference to tall Welcome and narrow screens with proportional symbols and a fade behind copy and controls. Scope the existing overlay and phone crop to the mountain scene. Apply the skyline fade once. For 03C-1b extend all contours across the frame and fade only at the outer edges. In both layouts scale the steps to fit while preserving glyph proportions. Keep art outside the accessibility tree and pointer interactions. Do not carry the example labels, mockup controls or enlarged detail into Studio.
 
 **Verify** Test the host with the original scene and a fixture while the renderer is in flight. Merge only after Slice 1 has merged and the following checks pass. Use the integrated renderer on desktop and phone. Check Welcome, Solar Ridge with an active run, long game names, standalone Overview and the Playback preview. Confirm C2 stays still across run changes, text remains legible and the run picker and Edit targets remain usable without overflow. Cover the static default and all alternate selections. Exercise the original animation with normal and reduced motion explicitly, replacing the browser test's assumption that every default scene has a meteor. Record the setting location and preview checks in the handoff.
+
+### Slice 3: Profile the C2 skyline during run changes
+
+- **Status:** proposed
+- **Depends on:** Slice 2
+
+**Outcome** Determine whether the 174 symbols in the [C2 artwork](https://github.com/octadecimal/emotiona/pull/88) affect responsiveness in the integrated Studio. No slowdown has been confirmed. Keep the static SVG as the default while measuring.
+
+**Verify** On desktop and a physical phone, record the device, browser, viewport and build. Switch repeatedly between the same completed runs with C2 and with the uninterrupted 03C-1b skyline. Compare time from selection to the next paint, dropped frames and time spent rendering or painting the artwork. Record whether the unchanged skyline renders again and whether any difference is reproducible.
+
+If the traces show a repeatable cost that affects interaction, recommend whether to compare a transparent WebP generated at build time while retaining the editable SVG generator. A format change and a possible particle animation are separate decisions.
