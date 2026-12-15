@@ -21,6 +21,17 @@ CHANGED=0
 
 mode_of() { printf '%d' "$((8#$1))"; }
 
+# The files whose hashes the manifest holds, in this order. deploy.sh in CI
+# computes the same manifest from the checkout.
+MANIFEST_FILES=(activate-release.sh deploy-command.sh emotiona.service install.sh)
+
+# write_manifest <source dir> <output file>: the sha256sum lines of MANIFEST_FILES.
+write_manifest() {
+  local sums
+  sums=$(cd "$1" && sha256sum "${MANIFEST_FILES[@]}") || die "cannot hash the files in $1"
+  printf '%s\n' "$sums" >"$2" || die "cannot write $2"
+}
+
 # ensure_dir <path> <mode> <owner:group>
 # Refuses symlinks: the service user owns some parents and must not be able to
 # redirect a root chown or chmod.
@@ -35,21 +46,32 @@ ensure_dir() {
     printf '%s: unchanged\n' "$path"
     return 0
   fi
+  # Every mutating command is checked by hand: set -e is off when a caller runs
+  # this in an if, || or && context.
   if [ ! -d "$path" ]; then
-    mkdir "$path"
+    mkdir "$path" || die "cannot create $path"
   fi
-  chown -h "$owner" "$path"
-  chmod "$mode" "$path"
+  chown -h "$owner" "$path" || die "cannot chown $path to $owner"
+  chmod "$mode" "$path" || die "cannot chmod $path to $mode"
   printf '%s: updated\n' "$path"
+}
+
+# check_dest <path>: the path must be absent or a regular file. A symlink, a
+# directory, a fifo or a device is refused, so nothing reads from or replaces it.
+check_dest() {
+  if [ -L "$1" ]; then
+    die "$1 is a symlink; refusing to replace it"
+  fi
+  if [ -e "$1" ] && [ ! -f "$1" ]; then
+    die "$1 exists but is not a regular file; refusing to replace it"
+  fi
 }
 
 # install_file <source file> <dest> <mode> <owner:group>
 # Sets CHANGED=1 when it replaced the destination, 0 when it left it alone.
 install_file() {
   local src=$1 dest=$2 mode=$3 owner=$4 tmp
-  if [ -L "$dest" ]; then
-    die "$dest is a symlink; refusing to replace it"
-  fi
+  check_dest "$dest"
   if [ -f "$dest" ] && cmp -s "$src" "$dest" &&
     [ "$(mode_of "$(stat -c %a "$dest")")" -eq "$(mode_of "$mode")" ] &&
     [ "$(stat -c %U:%G "$dest")" = "$owner" ]; then
@@ -57,11 +79,13 @@ install_file() {
     printf '%s: unchanged\n' "$dest"
     return 0
   fi
-  tmp=$(mktemp "$dest.XXXXXX")
-  cat "$src" >"$tmp"
-  chown "$owner" "$tmp"
-  chmod "$mode" "$tmp"
-  mv -f "$tmp" "$dest"
+  # Every mutating command is checked by hand: set -e is off when a caller runs
+  # this in an if, || or && context. A failed step removes the temporary file.
+  tmp=$(mktemp "$dest.XXXXXX") || die "cannot create a temporary file for $dest"
+  cat "$src" >"$tmp" || { rm -f "$tmp"; die "cannot copy $src to $dest"; }
+  chown "$owner" "$tmp" || { rm -f "$tmp"; die "cannot chown $dest to $owner"; }
+  chmod "$mode" "$tmp" || { rm -f "$tmp"; die "cannot chmod $dest to $mode"; }
+  mv -fT "$tmp" "$dest" || { rm -f "$tmp"; die "cannot replace $dest"; }
   CHANGED=1
   printf '%s: updated\n' "$dest"
 }
@@ -83,7 +107,7 @@ main() {
   # ---- deploy key -----------------------------------------------------------
 
   [ -f "$key_file" ] || die "key file not found: $key_file"
-  mapfile -t key_lines <"$key_file"
+  mapfile -t key_lines <"$key_file" || die "cannot read $key_file"
   [ "${#key_lines[@]}" -eq 1 ] || die "key file must hold exactly one line"
   key_line=${key_lines[0]}
   key_re='^ssh-ed25519 [A-Za-z0-9+/]+={0,2}( [^[:cntrl:]]*)?$'
@@ -91,7 +115,7 @@ main() {
   ssh-keygen -lf "$key_file" >/dev/null || die "ssh-keygen rejects the key"
 
   # Global, not local: the EXIT trap runs after main returns.
-  tmp_dir=$(mktemp -d)
+  tmp_dir=$(mktemp -d) || die "cannot create a temporary directory"
   trap 'rm -rf "$tmp_dir"' EXIT
 
   # ---- users and directories ------------------------------------------------
@@ -99,7 +123,8 @@ main() {
   if getent passwd emotiona >/dev/null; then
     echo "user emotiona: unchanged"
   else
-    useradd --system --create-home --home-dir /var/lib/emotiona --shell /usr/sbin/nologin emotiona
+    useradd --system --create-home --home-dir /var/lib/emotiona --shell /usr/sbin/nologin emotiona ||
+      die "cannot create the emotiona user"
     echo "user emotiona: updated"
   fi
 
@@ -107,7 +132,8 @@ main() {
     echo "user emotiona-deploy: unchanged"
   else
     # No password, but a real shell: sshd runs the forced command through it.
-    useradd --system --home-dir /var/lib/emotiona-deploy --shell /bin/sh emotiona-deploy
+    useradd --system --home-dir /var/lib/emotiona-deploy --shell /bin/sh emotiona-deploy ||
+      die "cannot create the emotiona-deploy user"
     echo "user emotiona-deploy: updated"
   fi
 
@@ -122,7 +148,8 @@ main() {
 
   ensure_dir /var/lib/emotiona-deploy 0755 root:root
   ensure_dir /var/lib/emotiona-deploy/.ssh 0755 root:root
-  printf 'restrict,command="/usr/local/lib/emotiona/deploy-command" %s\n' "$key_line" >"$tmp_dir/authorized_keys"
+  printf 'restrict,command="/usr/local/lib/emotiona/deploy-command" %s\n' "$key_line" >"$tmp_dir/authorized_keys" ||
+    die "cannot write the authorized_keys file"
   install_file "$tmp_dir/authorized_keys" /var/lib/emotiona-deploy/.ssh/authorized_keys 0644 root:root
 
   # ---- scripts ----------------------------------------------------------------
@@ -133,7 +160,7 @@ main() {
 
   # ---- sshd drop-in -----------------------------------------------------------
 
-  cat >"$tmp_dir/sshd.conf" <<'EOF'
+  cat >"$tmp_dir/sshd.conf" <<'EOF' || die "cannot write the sshd drop-in"
 Match User emotiona-deploy
     AuthenticationMethods publickey
     PasswordAuthentication no
@@ -149,31 +176,33 @@ Match User emotiona-deploy
 EOF
 
   sshd_conf=/etc/ssh/sshd_config.d/20-emotiona-deploy.conf
-  mkdir -p /etc/ssh/sshd_config.d
+  mkdir -p /etc/ssh/sshd_config.d || die "cannot create /etc/ssh/sshd_config.d"
   sshd_backup=""
+  # Before the backup copy: cp must never read a fifo or follow a symlink.
+  check_dest "$sshd_conf"
   if [ -e "$sshd_conf" ]; then
     sshd_backup=$tmp_dir/sshd.conf.previous
-    cp -p "$sshd_conf" "$sshd_backup"
+    cp -p "$sshd_conf" "$sshd_backup" || die "cannot back up $sshd_conf"
   fi
   install_file "$tmp_dir/sshd.conf" "$sshd_conf" 0644 root:root
   if [ "$CHANGED" -eq 1 ]; then
     if ! sshd -t; then
       if [ -n "$sshd_backup" ]; then
-        cp -p "$sshd_backup" "$sshd_conf"
+        cp -p "$sshd_backup" "$sshd_conf" || die "sshd -t rejected the new configuration and the previous one could not be restored"
       else
-        rm -f "$sshd_conf"
+        rm -f "$sshd_conf" || die "sshd -t rejected the new configuration and it could not be removed"
       fi
       die "sshd -t rejected the new configuration; restored the previous one"
     fi
     if systemctl is-active --quiet ssh.service; then
-      systemctl reload ssh.service
+      systemctl reload ssh.service || die "cannot reload ssh.service"
       echo "ssh.service: reloaded"
     fi
   fi
 
   # ---- sudoers ----------------------------------------------------------------
 
-  cat >"$tmp_dir/sudoers" <<'EOF'
+  cat >"$tmp_dir/sudoers" <<'EOF' || die "cannot write the sudoers file"
 # Managed by deploy/vps/install.sh.
 # sudo-rs cannot match arguments by regex, so the script validates its own argument.
 emotiona-deploy ALL=(root) NOPASSWD: /usr/local/lib/emotiona/activate-release
@@ -186,7 +215,7 @@ EOF
   # ---- service configuration -------------------------------------------------
 
   ensure_dir /etc/emotiona 0755 root:root
-  cat >"$tmp_dir/env" <<'EOF'
+  cat >"$tmp_dir/env" <<'EOF' || die "cannot write the service environment"
 # Managed by deploy/vps/install.sh. EMOTIONA_RELEASE comes from the release's release.env.
 EMOTIONA_ADDR=127.0.0.1:8080
 EMOTIONA_STATIC_DIR=/opt/emotiona/current/web
@@ -197,7 +226,7 @@ EOF
 
   install_file "$here/emotiona.service" /etc/systemd/system/emotiona.service 0644 root:root
   if [ "$CHANGED" -eq 1 ]; then
-    systemctl daemon-reload
+    systemctl daemon-reload || die "systemctl daemon-reload failed"
     if systemctl is-active --quiet emotiona.service; then
       echo "note: emotiona.service is running; restart it to apply the new unit"
     fi
@@ -206,9 +235,13 @@ EOF
   if [ "$(systemctl is-enabled emotiona.service 2>/dev/null || true)" = "enabled" ]; then
     echo "emotiona.service enable: unchanged"
   else
-    systemctl enable emotiona.service >/dev/null 2>&1
+    systemctl enable emotiona.service >/dev/null 2>&1 || die "cannot enable emotiona.service"
     echo "emotiona.service enable: updated"
   fi
+
+  # Last, so the manifest only exists once everything above succeeded.
+  write_manifest "$here" "$tmp_dir/installed.sha256" || die "cannot write the manifest"
+  install_file "$tmp_dir/installed.sha256" /usr/local/lib/emotiona/installed.sha256 0644 root:root
 
   echo "done. Activation starts the service; this script never does."
 }

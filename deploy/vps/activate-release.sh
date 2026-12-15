@@ -25,11 +25,23 @@ HEALTH_INTERVAL=${EMOTIONA_HEALTH_INTERVAL:-1}
 LOCK_FILE=${EMOTIONA_LOCK_FILE:-/run/lock/emotiona-activate.lock}
 KEEP_RELEASES=${EMOTIONA_KEEP_RELEASES:-5}
 MAX_ARCHIVE_BYTES=${EMOTIONA_MAX_ARCHIVE_BYTES:-268435456}
+MANIFEST=${EMOTIONA_MANIFEST:-/usr/local/lib/emotiona/installed.sha256}
 
 ID_RE='^[0-9a-f]{40}-[0-9]{1,20}$'
 
 # Output may go to a dropped SSH connection; a failed write must never abort the run.
 log() { printf '%s\n' "$*" >&2 || true; }
+
+# The very first output: the hash of the manifest install.sh wrote for the files
+# in deploy/vps, so CI can tell whether the server setup matches Git. "missing"
+# when there is no manifest. A failed write must not abort the run.
+if [ -f "$MANIFEST" ]; then
+  manifest_sha=$(sha256sum -- "$MANIFEST" | cut -d' ' -f1)
+else
+  manifest_sha=missing
+fi
+# SIGPIPE is ignored in a subshell so a closed stdout cannot kill the script here.
+(trap '' PIPE; printf 'helper deploy-vps sha256=%s\n' "$manifest_sha") || true
 
 usage() {
   log "usage: activate-release <sha>-<artifact id>  (gzip tar archive on stdin)"

@@ -262,11 +262,13 @@ jobs:
       # The page activation serves at / for signed-out visitors and hashes into
       # index-sha256: the sign-in page.
       EMOTIONA_INDEX_PAGE: web/sign-in.html
+      # The public site the job checks after activation.
+      PUBLIC_URL: https://emotiona.app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check that main has not moved
+      - name: Check deploy order
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
@@ -287,7 +289,8 @@ jobs:
           version: 1.104.4
           use-cache: 'false'
           ping: ${{ vars.EMOTIONA_DEPLOY_HOST }}
-      - name: Activate and verify the release
+      - name: Activate the release
+        id: activate
         if: steps.current.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -296,3 +299,12 @@ jobs:
           DEPLOY_KNOWN_HOSTS: ${{ vars.EMOTIONA_DEPLOY_KNOWN_HOSTS }}
           DEPLOY_SSH_KEY: ${{ secrets.EMOTIONA_DEPLOY_SSH_KEY }}
         run: bash deploy/ci/deploy.sh activate "$RUNNER_TEMP/release/emotiona-release.tar.gz"
+      # deploy.sh finds the live release by this step's name: a successful step
+      # named "Record the activation" marks a run whose release was activated and
+      # verified on the server. Do not rename it or add steps that can mark it.
+      - name: Record the activation
+        if: ${{ !cancelled() && steps.activate.outputs.activated == 'true' }}
+        run: echo "Activated $GITHUB_SHA"
+      - name: Check emotiona.app
+        if: ${{ !cancelled() && steps.activate.outputs.activated == 'true' }}
+        run: bash deploy/ci/deploy.sh public "$RUNNER_TEMP/release/emotiona-release.tar.gz"

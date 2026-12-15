@@ -3,6 +3,9 @@
 #
 # Needs bash, python3, curl, flock and GNU tar. Runs as a normal user with a
 # stub systemctl and a stub HTTP server, so it needs neither root nor systemd.
+# The bash -c snippets take their values as positional arguments, so their
+# single-quoted "$1" is meant to expand in the child shell, not here.
+# shellcheck disable=SC2016
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -261,8 +264,9 @@ setup() {
   EMOTIONA_HEALTH_TIMEOUT=6
   EMOTIONA_HEALTH_INTERVAL=0.2
   EMOTIONA_LOCK_FILE=$CASE/lock
+  EMOTIONA_MANIFEST=$CASE/installed.sha256
   export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
-    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE
+    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST
   unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP
   : >"$STUB_STATE/calls"
 }
@@ -443,13 +447,13 @@ case_bad_arguments() {
     "$sha-123456789012345678901"
   )
   local arg
-  bash "$ACTIVATE" </dev/null 2>/dev/null
+  bash "$ACTIVATE" </dev/null >/dev/null 2>&1
   check "no argument exits 64" eq "$?" 64
   for arg in "${bad[@]}"; do
-    bash "$ACTIVATE" "$arg" </dev/null 2>/dev/null
+    bash "$ACTIVATE" "$arg" </dev/null >/dev/null 2>&1
     check "argument '$arg' exits 64" eq "$?" 64
   done
-  bash "$ACTIVATE" "$sha-1" extra </dev/null 2>/dev/null
+  bash "$ACTIVATE" "$sha-1" extra </dev/null >/dev/null 2>&1
   check "extra argument exits 64" eq "$?" 64
   check "nothing created" test ! -e "$EMOTIONA_ROOT/releases"
 }
@@ -748,7 +752,289 @@ $CASE/fresh: unchanged"
 $CASE/plain: unchanged"
 }
 
+case_helper_version_line() {
+  setup helper
+  local id sha want out_usage
+  id=$(id_for 1)
+  sha=$(sha_for 1)
+  printf 'aaaa  activate-release.sh\nbbbb  install.sh\n' >"$EMOTIONA_MANIFEST"
+  want="helper deploy-vps sha256=$(sha256sum "$EMOTIONA_MANIFEST" | cut -d' ' -f1)"
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$id" "$CASE/r1.tgz"
+  check "success exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "first stdout line is the helper line" eq "$(head -n1 <<<"$OUT")" "$want"
+  check "helper line has a 64 hex hash" grep -Eq '^helper deploy-vps sha256=[0-9a-f]{64}$' <<<"$(head -n1 <<<"$OUT")"
+  check "result line is still last" eq "$(tail -n1 <<<"$OUT")" \
+    "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/sign-in.html")"
+  check "helper line appears once" eq "$(grep -c '^helper ' <<<"$OUT")" 1
+
+  out_usage=$(bash "$ACTIVATE" not-an-id </dev/null 2>/dev/null)
+  check "usage failure exits 64" eq "$?" 64
+  check "usage failure prints the helper line first" eq "$(head -n1 <<<"$out_usage")" "$want"
+  out_usage=$(bash "$ACTIVATE" </dev/null 2>/dev/null)
+  check "no-argument failure prints only the helper line" eq "$out_usage" "$want"
+  EMOTIONA_MAX_ARCHIVE_BYTES=100 run_activate "$id" "$CASE/r1.tgz"
+  check "rejected archive exits 65" eq "$RC" 65
+  check "rejected archive prints the helper line" eq "$(head -n1 <<<"$OUT")" "$want"
+
+  rm -f "$EMOTIONA_MANIFEST"
+  out_usage=$(bash "$ACTIVATE" </dev/null 2>/dev/null)
+  check "a missing manifest prints sha256=missing" eq "$out_usage" "helper deploy-vps sha256=missing"
+  run_activate "$id" "$CASE/r1.tgz"
+  check "activation still works without a manifest" eq "$RC" 0
+  check "first line says missing on success" eq "$(head -n1 <<<"$OUT")" "helper deploy-vps sha256=missing"
+}
+
+case_install_manifest() {
+  setup manifest
+  local want
+  want=$(cd "$HERE" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh)
+  (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    write_manifest "$HERE" "$CASE/out.sha256"
+  )
+  check "manifest is sha256sum of the four files in order" eq "$(cat "$CASE/out.sha256")" "$want"
+  check "manifest has four lines" eq "$(wc -l <"$CASE/out.sha256")" 4
+  # shellcheck disable=SC2016
+  check "manifest names carry no path" bash -c '! grep -q / "$1"' _ "$CASE/out.sha256"
+  local owner
+  owner=$(id -un):$(id -gn)
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    install_file "$CASE/out.sha256" "$CASE/installed.sha256" 0644 "$owner"
+    install_file "$CASE/out.sha256" "$CASE/installed.sha256" 0644 "$owner"
+  ) 2>&1)
+  check "manifest installs then reports unchanged" eq "$out" "$CASE/installed.sha256: updated
+$CASE/installed.sha256: unchanged"
+  check "helper line hashes the installed manifest" eq \
+    "$(bash "$ACTIVATE" </dev/null 2>/dev/null)" "helper deploy-vps sha256=$(sha256sum "$CASE/installed.sha256" | cut -d' ' -f1)"
+}
+
+case_install_helpers_fail_loudly() {
+  setup failing
+  local owner out rc d=$CASE/dest
+  owner=$(id -un):$(id -gn)
+  mkdir "$d"
+  printf 'old\n' >"$d/file"
+  printf 'new\n' >"$CASE/new"
+
+  # mv fails; the call sits in an errexit-suppressing context (|| rc=$?).
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    mv() { return 1; }
+    rc=0
+    install_file "$CASE/new" "$d/file" 0644 "$owner" || rc=$?
+    echo "after: $rc"
+  ) 2>&1)
+  rc=$?
+  check "install_file with a failing mv ends non-zero" test "$rc" -ne 0
+  check "install_file with a failing mv never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "install_file with a failing mv does not continue" bash -c '! grep -q "^after:" <<<"$1"' _ "$out"
+  check "install_file explains the failure" grep -q "cannot replace" <<<"$out"
+  check "destination unchanged after a failing mv" eq "$(cat "$d/file")" "old"
+  check "no temporary file left after a failing mv" eq "$(ls -A "$d")" "file"
+
+  # chmod of the temporary file fails.
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    chmod() { return 1; }
+    install_file "$CASE/new" "$d/file" 0600 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "install_file with a failing chmod ends non-zero" test "$rc" -ne 0
+  check "install_file with a failing chmod never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "destination unchanged after a failing chmod" eq "$(cat "$d/file")" "old"
+  check "no temporary file left after a failing chmod" eq "$(ls -A "$d")" "file"
+
+  # ensure_dir: chmod fails after mkdir.
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    chmod() { return 1; }
+    ensure_dir "$CASE/newdir" 0750 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "ensure_dir with a failing chmod ends non-zero" test "$rc" -ne 0
+  check "ensure_dir with a failing chmod never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "ensure_dir explains the failure" grep -q "cannot chmod" <<<"$out"
+
+  # ensure_dir: chown fails.
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    chown() { return 1; }
+    ensure_dir "$CASE/otherdir" 0750 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "ensure_dir with a failing chown ends non-zero" test "$rc" -ne 0
+  check "ensure_dir with a failing chown never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+
+  # A destination that is a directory (or any non-regular file) is refused untouched.
+  mkdir "$CASE/dirdest"
+  printf 'keep\n' >"$CASE/dirdest/inside"
+  mkfifo "$CASE/fifodest"
+  for target in "$CASE/dirdest" "$CASE/fifodest"; do
+    out=$( (
+      # shellcheck source=deploy/vps/install.sh
+      source "$INSTALL"
+      install_file "$CASE/new" "$target" 0644 "$owner" || echo "after: $?"
+    ) 2>&1)
+    rc=$?
+    check "install_file refuses ${target##*/} (non-zero)" test "$rc" -ne 0
+    check "install_file explains for ${target##*/}" grep -q "not a regular file" <<<"$out"
+    check "install_file continued nowhere for ${target##*/}" bash -c '! grep -q "^after:" <<<"$1"' _ "$out"
+  done
+  check "directory destination untouched" eq "$(ls -A "$CASE/dirdest")" "inside"
+  check "no temp file beside the destinations" test -z "$(find "$CASE" -maxdepth 1 \( -name 'dirdest.*' -o -name 'fifodest.*' \) -print)"
+
+  # The manifest writer fails when a listed file is missing.
+  mkdir "$CASE/empty"
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    write_manifest "$CASE/empty" "$CASE/manifest-out" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "write_manifest with missing files ends non-zero" test "$rc" -ne 0
+  check "write_manifest leaves no output file" test ! -e "$CASE/manifest-out"
+}
+
+# Runs a copy of install.sh against a fake root: every absolute path under /var,
+# /opt, /usr and /etc points into $CASE/fake, and the system commands are stubs.
+# Variables: INSTALL_FAIL=<systemctl subcommand> makes that subcommand fail.
+prepare_fake_installer() {
+  local fake=$CASE/fake bin=$CASE/bin f
+  rm -rf "$fake" "$bin" "$CASE/pkg"
+  mkdir -p "$bin" "$CASE/pkg" "$fake/var/lib" "$fake/opt" "$fake/usr/local/lib" \
+    "$fake/etc/ssh/sshd_config.d" "$fake/etc/sudoers.d" "$fake/etc/systemd/system"
+  for f in activate-release.sh deploy-command.sh emotiona.service; do cp "$HERE/$f" "$CASE/pkg/$f"; done
+  sed -E "s#(^|[ \"=])/(var|opt|usr|etc)/#\\1$fake/\\2/#g" "$INSTALL" >"$CASE/pkg/install.sh"
+  cat >"$bin/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = -u ]; then echo 0; else exec /usr/bin/id "$@"; fi
+EOF
+  cat >"$bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >>"$FAKE_LOG"
+[ "$1" = "${INSTALL_FAIL:-}" ] && exit 1
+case $1 in is-active | is-enabled) exit 1 ;; esac
+exit 0
+EOF
+  for f in useradd sshd visudo ssh-keygen chown; do printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/$f"; done
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/getent"
+  chmod +x "$bin"/*
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests test\n' >"$CASE/key.pub"
+  : >"$CASE/fake.log"
+}
+run_fake_installer() { # <env assignments...>
+  env PATH="$CASE/bin:$PATH" FAKE_LOG="$CASE/fake.log" "$@" timeout 20 bash "$CASE/pkg/install.sh" "$CASE/key.pub" >"$CASE/install.out" 2>&1
+}
+
+case_installer_manifest_is_last() {
+  setup installer
+  local manifest rc
+  manifest=$CASE/fake/usr/local/lib/emotiona/installed.sha256
+  prepare_fake_installer
+
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "the installer runs to the end on a fake root" test "$rc" -eq 0
+  check "the manifest is written" test -f "$manifest"
+  check "the manifest matches the copied files" eq "$(cat "$manifest")" \
+    "$(cd "$CASE/pkg" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh)"
+  check "the sshd drop-in was installed" test -f "$CASE/fake/etc/ssh/sshd_config.d/20-emotiona-deploy.conf"
+
+  # A failure in the service step leaves no manifest.
+  for step in daemon-reload enable; do
+    prepare_fake_installer
+    run_fake_installer INSTALL_FAIL=$step
+    rc=$?
+    check "a failing systemctl $step ends the installer non-zero" test "$rc" -ne 0
+    check "a failing systemctl $step leaves no manifest" test ! -e "$manifest"
+    check "a failing systemctl $step says why" grep -q "install.sh:" "$CASE/install.out"
+  done
+
+  # An old manifest stays untouched when a later step fails.
+  prepare_fake_installer
+  mkdir -p "$CASE/fake/usr/local/lib/emotiona"
+  printf 'old manifest\n' >"$manifest"
+  run_fake_installer INSTALL_FAIL=enable
+  check "a failing install leaves the old manifest untouched" eq "$(cat "$manifest")" "old manifest"
+
+  # The manifest install is the very last install_file in main.
+  check "the manifest is the last install_file call" bash -c \
+    'grep -n "^  install_file" "$1" | tail -n 1 | grep -q installed.sha256' _ "$INSTALL"
+  check "the manifest is written after every systemctl call" bash -c \
+    '[ "$(grep -n "^  install_file\|^    systemctl\|^  write_manifest" "$1" | tail -n 2 | cut -d: -f2- | grep -c "write_manifest\|installed.sha256")" -eq 2 ]' _ "$INSTALL"
+}
+
+case_installer_refuses_odd_destinations() {
+  setup installer-dest
+  local conf rc
+  conf=$CASE/fake/etc/ssh/sshd_config.d/20-emotiona-deploy.conf
+  prepare_fake_installer
+
+  # A fifo where the sshd drop-in goes: refused before any backup copy reads it.
+  mkfifo "$conf"
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "a fifo as the sshd drop-in ends the installer non-zero" test "$rc" -ne 0
+  check "a fifo as the sshd drop-in is named as not a regular file" grep -q "not a regular file" "$CASE/install.out"
+  check "the backup copy never ran on the fifo" bash -c '! grep -q "cannot back up" "$1"' _ "$CASE/install.out"
+  rm -f "$conf"
+
+  # A symlink too.
+  prepare_fake_installer
+  ln -s /etc/passwd "$conf"
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "a symlink as the sshd drop-in ends the installer non-zero" test "$rc" -ne 0
+  check "a symlink as the sshd drop-in is refused" grep -q "is a symlink" "$CASE/install.out"
+  check "the symlink target was not touched" test -s /etc/passwd
+
+  # A directory in place of an installed file.
+  prepare_fake_installer
+  mkdir -p "$CASE/fake/etc/sudoers.d/emotiona-deploy"
+  run_fake_installer INSTALL_FAIL=none
+  rc=$?
+  check "a directory as the sudoers file ends the installer non-zero" test "$rc" -ne 0
+  check "a directory as the sudoers file is refused" grep -q "not a regular file" "$CASE/install.out"
+}
+
+# install_file must replace a file with mv -fT: when something puts a directory
+# at the destination between the checks and the move, plain mv would move the
+# new file INTO that directory and report success.
+case_install_file_uses_no_target_directory() {
+  setup mvt
+  local owner out rc d=$CASE/dest
+  owner=$(id -un):$(id -gn)
+  mkdir "$d"
+  printf 'new\n' >"$CASE/new"
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    # chown runs after the destination checks and before the move.
+    chown() { mkdir "$d/file"; }
+    install_file "$CASE/new" "$d/file" 0644 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "a directory that appears at the destination ends non-zero" test "$rc" -ne 0
+  check "it never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "the directory stays empty" eq "$(ls -A "$d/file")" ""
+  check "no temporary file is left" eq "$(ls -A "$d")" "file"
+}
+
 CASES=(
+  case_installer_manifest_is_last
+  case_installer_refuses_odd_destinations
+  case_install_file_uses_no_target_directory
+  case_install_helpers_fail_loudly
+  case_install_manifest
+  case_helper_version_line
   case_first_activation
   case_second_release_and_bad_health
   case_crashing_release_rolls_back
