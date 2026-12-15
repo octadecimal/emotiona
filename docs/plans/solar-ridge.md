@@ -60,8 +60,11 @@ Rules:
 
 ### Slice 2: Serve plans and runs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, Slice 11
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Under decisions 7 and 8, the Rust service validates planning and generation requests and exposes complete results and compact pre-swap playback data. The core owns math. Protocol conversion stays at the service boundary. A draw budget below the requested pool size yields a valid shortage result with actionable recovery guidance.
 
@@ -69,8 +72,11 @@ Rules:
 
 ### Slice 3: Welcome through Playback
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, Slice 14, Slice 15
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Connect the validated client, workspace and Playback to the live service. Provide optional workspace actions for opening a bucket by run and bucket ID and starting an experiment by source run ID. Test absent and registered actions. Keep unavailable controls hidden. A viewer can create a blank personal game or open labeled Solar Ridge. The targets sheet explains session lifetime before the first run and previews the keep fraction, planned counts, RTP contribution, limiting bucket, and estimated draws. Viewers can use fitted quotas or enter explicit quotas that total the pool size. Generate opens Playback with pause, seek, speed, next event, and Skip to end. New game gives a confirmation before discarding personal work. Slice 6 adds the export action to that confirmation, and Slice 9 adds the guided tour entry.
 
@@ -150,7 +156,10 @@ Rules:
 
 ### Slice 11: Define service examples and validation rules
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A versioned service specification and machine-readable examples under `docs/solar-ridge/service/` implement decision 8 so client and server can work independently. Cover planning, generation, compact pre-swap playback, incomplete supply and recoverable errors. Map exact integer totals and cumulative thresholds to the study. Keep game identity separate from math inputs. Leave swap, bundle and search extensions to their own decisions.
 
@@ -186,8 +195,11 @@ Rules:
 
 ### Slice 14: Playback controls and draw history
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 10
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Render the approved Playback layout in isolation against ordered draw events supplied by the host using decision 9. Own the cursor, controls, timing and accessible data equivalent. Slice 3 adapts the live response to these inputs.
 
@@ -195,8 +207,11 @@ Rules:
 
 ### Slice 15: Targets and validated service client
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 10, Slice 11
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Build the targets sheet and a typed client using the agreed service examples and a test transport. Show keep fraction, planned counts, RTP contributions, limiting bucket and estimated draws, fitted and explicit quota modes, and actionable validation. Keep calculations in Rust. This slice owns client decoding and request lifecycle. Slice 3 supplies live transport and navigation.
 
