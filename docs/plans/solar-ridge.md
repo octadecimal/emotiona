@@ -76,8 +76,11 @@ Rules:
 
 ### Slice 4: Explain results and shortfalls
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 10
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** In an isolated component preview, Overview shows the four summary cards, distribution, contribution, and convergence using the approved layout. Candidate shares and retained shares each use their own denominator. Show per-bucket deficits and emit chart and row selections and budget and pool edit requests to the host. Use the same accessible HTML and SVG renderer in preview and production without adding a chart dependency. Slice 16 connects the actions and verifies live convergence.
 
