@@ -25,8 +25,11 @@ The proposed entry point is **Configure payouts** in Targets. It opens a wide ed
 
 ### Slice 1: Editable odds and retained quota draft
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** solar-ridge/15
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Extend the existing typed Targets draft and validation to represent editable bucket odds, using the v1 service contract. This slice is independently verifiable through draft transitions and service request fixtures.
 
@@ -42,8 +45,11 @@ The slice covers:
 
 ### Slice 2: Visual payout editor
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A responsive, fixture-backed component preview of the payout editor demonstrates the agreed slider interaction before it joins the live workspace. It displays fixed payout values and edits odds and quotas.
 
@@ -57,8 +63,11 @@ The slice covers:
 
 ### Slice 3: Integrate payout configuration with Targets
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, solar-ridge/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Open the editor from the live Targets flow, return a reviewed configuration to the game draft, and generate a new run using the validated spec. Integrate with the live session, generation and Playback entry points delivered by `solar-ridge/3`.
 
@@ -75,8 +84,11 @@ The slice covers:
 
 ### Slice 4: Add the planned-mix slider exercise to Joyride
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, solar-ridge/9
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Extend the planned-mix stop delivered by `solar-ridge/9` in the thirteen-stop Midnight Valley tour. The exercise depends on both the live editor and the tour lifecycle.
 
