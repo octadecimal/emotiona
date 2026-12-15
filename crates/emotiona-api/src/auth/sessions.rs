@@ -65,6 +65,10 @@ pub(crate) enum ChangePasswordError {
     Limited(u64),
     IncorrectPassword,
     InvalidPassword,
+    /// The account changed after the current password was checked: another
+    /// password change, a reset, a disable or a revoke won, or this session
+    /// ended. Nothing was written.
+    CredentialsChanged,
     Storage(AuthError),
 }
 
@@ -114,6 +118,16 @@ struct Account {
     password_hash: String,
     role: Role,
     disabled: bool,
+    credential_version: i64,
+}
+
+/// A sign-in whose password was right. It is not a session yet: `commit_sign_in`
+/// starts one only if the account has not changed since.
+pub(super) struct Verified {
+    account_id: i64,
+    username: String,
+    role: Role,
+    credential_version: i64,
 }
 
 pub(super) fn parse_role(role: &str) -> Role {
@@ -200,6 +214,18 @@ impl Auth {
         password: &str,
         client: &str,
     ) -> Result<NewSession, SignInError> {
+        let verified = self.verify_sign_in(username, password, client)?;
+        self.commit_sign_in(verified)
+    }
+
+    /// The slow half of a sign-in: the attempt limit and the password check,
+    /// with no session started. Blocking: it runs argon2.
+    pub(super) fn verify_sign_in(
+        &self,
+        username: &str,
+        password: &str,
+        client: &str,
+    ) -> Result<Verified, SignInError> {
         let now = self.now_unsigned();
         let keys = [
             Key::Username(limiter_name(username)),
@@ -243,10 +269,25 @@ impl Auth {
             limiter.clear(&keys[0]);
             limiter.forgive(&keys[1], now);
         }
-        let token = self.start_session(account.id)?;
-        Ok(NewSession {
+        Ok(Verified {
+            account_id: account.id,
             username: account.username,
             role: account.role,
+            credential_version: account.credential_version,
+        })
+    }
+
+    /// The fast half: starts the session, but only if the account is still
+    /// enabled and its credentials are the ones that were verified. A password
+    /// reset, a disable or a revoke that landed in between makes this
+    /// `InvalidCredentials`, the same answer as a wrong password.
+    pub(super) fn commit_sign_in(&self, verified: Verified) -> Result<NewSession, SignInError> {
+        let token = self
+            .start_session(verified.account_id, verified.credential_version)?
+            .ok_or(SignInError::InvalidCredentials)?;
+        Ok(NewSession {
+            username: verified.username,
+            role: verified.role,
             token,
         })
     }
@@ -264,6 +305,21 @@ impl Auth {
         new_password: &str,
         client: &str,
     ) -> Result<(), ChangePasswordError> {
+        let version =
+            self.verify_current_password(current, current_password, new_password, client)?;
+        self.commit_password_change(current, new_password, version)
+    }
+
+    /// The slow half of a password change: validates the new password, applies
+    /// the attempt limit and checks the current password. Returns the
+    /// credential version it checked against.
+    pub(super) fn verify_current_password(
+        &self,
+        current: &CurrentAccount,
+        current_password: &str,
+        new_password: &str,
+        client: &str,
+    ) -> Result<i64, ChangePasswordError> {
         if !valid_password(new_password) {
             return Err(ChangePasswordError::InvalidPassword);
         }
@@ -285,36 +341,60 @@ impl Auth {
             limiter.fail(&keys, now);
         }
 
-        let stored: Option<String> = self
+        let stored: Option<(String, i64)> = self
             .db()
             .query_row(
-                "SELECT password_hash FROM accounts WHERE id = ?1",
+                "SELECT password_hash, credential_version FROM accounts WHERE id = ?1",
                 [current.account_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let hash = stored.as_deref().unwrap_or_else(|| dummy_hash());
-        if stored.is_none() || !verify_password(current_password, hash) {
+        let matches = match &stored {
+            Some((hash, _)) => verify_password(current_password, hash),
+            None => verify_password(current_password, dummy_hash()),
+        };
+        let Some((_, version)) = stored.filter(|_| matches) else {
             return Err(ChangePasswordError::IncorrectPassword);
-        }
+        };
 
-        {
-            let mut limiter = self
-                .shared
-                .limiter
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            limiter.clear(&keys[0]);
-            limiter.forgive(&keys[1], now);
-        }
+        let mut limiter = self
+            .shared
+            .limiter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        limiter.clear(&keys[0]);
+        limiter.forgive(&keys[1], now);
+        Ok(version)
+    }
+
+    /// The fast half: stores the new password and deletes the other sessions,
+    /// but only if the acting session still exists and the credentials are still
+    /// at `version`. Otherwise another change won, nothing is written and the
+    /// answer is `CredentialsChanged`. Blocking: it runs argon2.
+    pub(super) fn commit_password_change(
+        &self,
+        current: &CurrentAccount,
+        new_password: &str,
+        version: i64,
+    ) -> Result<(), ChangePasswordError> {
         // Hash before taking the database lock: hashing is slow on purpose.
         let new_hash = hash_password(new_password)?;
         let mut db = self.db();
         let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
-        transaction.execute(
-            "UPDATE accounts SET password_hash = ?1 WHERE id = ?2",
-            params![new_hash, current.account_id],
+        let session_exists: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?1 AND account_id = ?2)",
+            params![&current.token_hash[..], current.account_id],
+            |row| row.get(0),
         )?;
+        let changed = transaction.execute(
+            "UPDATE accounts SET password_hash = ?1, credential_version = credential_version + 1 \
+             WHERE id = ?2 AND credential_version = ?3",
+            params![new_hash, current.account_id, version],
+        )?;
+        if !session_exists || changed == 0 {
+            // Dropping the transaction rolls it back.
+            return Err(ChangePasswordError::CredentialsChanged);
+        }
         transaction.execute(
             "DELETE FROM sessions WHERE account_id = ?1 AND token_hash <> ?2",
             params![current.account_id, &current.token_hash[..]],
@@ -327,8 +407,8 @@ impl Auth {
         Ok(self
             .db()
             .query_row(
-                "SELECT id, username, password_hash, role, disabled FROM accounts \
-                 WHERE username = ?1",
+                "SELECT id, username, password_hash, role, disabled, credential_version \
+                 FROM accounts WHERE username = ?1",
                 [username],
                 |row| {
                     Ok(Account {
@@ -337,6 +417,7 @@ impl Auth {
                         password_hash: row.get(2)?,
                         role: parse_role(&row.get::<_, String>(3)?),
                         disabled: row.get::<_, i64>(4)? != 0,
+                        credential_version: row.get(5)?,
                     })
                 },
             )
@@ -344,7 +425,13 @@ impl Auth {
     }
 
     /// Deletes ended sessions, then stores a new one and returns its token.
-    fn start_session(&self, account_id: i64) -> Result<String, AuthError> {
+    /// `None` when the account is disabled or its credentials are no longer at
+    /// `credential_version`: the check and the insert are one statement.
+    fn start_session(
+        &self,
+        account_id: i64,
+        credential_version: i64,
+    ) -> Result<Option<String>, AuthError> {
         let mut bytes = [0_u8; TOKEN_BYTES];
         getrandom::fill(&mut bytes).map_err(|error| AuthError::Storage(error.to_string()))?;
         let token = URL_SAFE_NO_PAD.encode(bytes);
@@ -358,11 +445,12 @@ impl Auth {
                 now.saturating_sub(ABSOLUTE_SECONDS)
             ],
         )?;
-        db.execute(
+        let inserted = db.execute(
             "INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at) \
-             VALUES (?1, ?2, ?3, ?3)",
-            params![&hash[..], account_id, now],
+             SELECT ?1, id, ?3, ?3 FROM accounts \
+             WHERE id = ?2 AND disabled = 0 AND credential_version = ?4",
+            params![&hash[..], account_id, now, credential_version],
         )?;
-        Ok(token)
+        Ok((inserted > 0).then_some(token))
     }
 }

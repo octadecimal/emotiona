@@ -187,28 +187,31 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/auth/login", post(auth::http::login))
         .route("/api/auth/logout", post(auth::http::logout))
         .route("/api/auth/me", get(auth::http::me).fallback(get_only))
-        .route("/api/auth/password", post(auth::admin::change_password))
+        .route(
+            "/api/auth/password",
+            post(auth::admin::change_password).fallback(auth::admin::post_only),
+        )
         .route(
             "/api/admin/accounts",
             get(auth::admin::list)
                 .post(auth::admin::create)
-                .fallback(get_or_post_only),
+                .fallback(auth::admin::get_or_post_only),
         )
         .route(
             "/api/admin/accounts/{username}/disable",
-            post(auth::admin::disable),
+            post(auth::admin::disable).fallback(auth::admin::post_only),
         )
         .route(
             "/api/admin/accounts/{username}/enable",
-            post(auth::admin::enable),
+            post(auth::admin::enable).fallback(auth::admin::post_only),
         )
         .route(
             "/api/admin/accounts/{username}/password",
-            post(auth::admin::reset_password),
+            post(auth::admin::reset_password).fallback(auth::admin::post_only),
         )
         .route(
             "/api/admin/accounts/{username}/sessions/revoke",
-            post(auth::admin::revoke_sessions),
+            post(auth::admin::revoke_sessions).fallback(auth::admin::post_only),
         )
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
@@ -258,21 +261,6 @@ async fn get_only() -> Response {
     response
         .headers_mut()
         .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
-    response
-}
-
-/// The answer to any other method on an endpoint that reads and creates.
-async fn get_or_post_only() -> Response {
-    let mut response = ApiError::new(
-        StatusCode::METHOD_NOT_ALLOWED,
-        "method_not_allowed",
-        "Send a GET or POST request to this endpoint.",
-        None,
-    )
-    .into_response();
-    response
-        .headers_mut()
-        .insert(ALLOW, HeaderValue::from_static("GET, HEAD, POST"));
     response
 }
 
@@ -793,6 +781,15 @@ impl ApiError {
             StatusCode::FORBIDDEN,
             "incorrect_password",
             "The current password is incorrect.",
+            None,
+        )
+    }
+
+    fn credentials_changed() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "credentials_changed",
+            "The password or account changed during this request. Sign in again.",
             None,
         )
     }

@@ -17,7 +17,7 @@ use std::{
 };
 
 const DATABASE_FILE: &str = "accounts.sqlite3";
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PASSWORD_BYTES: usize = 1024;
 const SALT_BYTES: usize = 16;
@@ -39,6 +39,13 @@ CREATE TABLE sessions (
     last_seen_at INTEGER NOT NULL
 );
 CREATE INDEX sessions_account ON sessions(account_id);
+";
+
+/// Migration 2. `credential_version` counts the changes that must stop a sign-in
+/// already in progress: disabling, enabling, a password change or reset, and
+/// revoking sessions.
+const SCHEMA_2: &str = "
+ALTER TABLE accounts ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 0;
 ";
 
 impl Auth {
@@ -100,7 +107,8 @@ impl Auth {
         let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
         let id = member_id(&transaction, &username)?;
         transaction.execute(
-            "UPDATE accounts SET disabled = ?1 WHERE id = ?2",
+            "UPDATE accounts SET disabled = ?1, credential_version = credential_version + 1 \
+             WHERE id = ?2",
             (i64::from(disabled), id),
         )?;
         if disabled {
@@ -129,7 +137,8 @@ impl Auth {
         let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
         let id = member_id(&transaction, &username)?;
         transaction.execute(
-            "UPDATE accounts SET password_hash = ?1 WHERE id = ?2",
+            "UPDATE accounts SET password_hash = ?1, credential_version = credential_version + 1 \
+             WHERE id = ?2",
             (hash, id),
         )?;
         delete_sessions(&transaction, id)?;
@@ -146,6 +155,10 @@ impl Auth {
         let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
         let id = member_id(&transaction, &username)?;
         delete_sessions(&transaction, id)?;
+        transaction.execute(
+            "UPDATE accounts SET credential_version = credential_version + 1 WHERE id = ?1",
+            [id],
+        )?;
         let result = summary(&transaction, &username, now)?;
         transaction.commit()?;
         Ok(result)
@@ -303,7 +316,12 @@ fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
     }
     if version < 1 {
         transaction.execute_batch(SCHEMA_1)?;
-        transaction.pragma_update(None, "user_version", 1)?;
+    }
+    if version < 2 {
+        transaction.execute_batch(SCHEMA_2)?;
+    }
+    if version < SCHEMA_VERSION {
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     transaction.commit()?;
     Ok(())
@@ -312,7 +330,7 @@ fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        sessions::{ChangePasswordError, CurrentAccount},
+        sessions::{ChangePasswordError, CurrentAccount, SignInError},
         *,
     };
     use rusqlite::Connection;
@@ -345,7 +363,7 @@ mod tests {
     #[test]
     fn creates_schema_and_reopens() {
         let (dir, auth) = auth();
-        assert_eq!(user_version(dir.path()), 1);
+        assert_eq!(user_version(dir.path()), 2);
         let tables: Vec<String> = {
             let connection = raw(dir.path());
             let mut statement = connection
@@ -363,7 +381,7 @@ mod tests {
         auth.create_member("alice", "secret").unwrap();
         drop(auth);
         let reopened = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 1);
+        assert_eq!(user_version(dir.path()), 2);
         assert_eq!(
             reopened.create_member("alice", "secret"),
             Err(AuthError::UsernameTaken)
@@ -374,12 +392,12 @@ mod tests {
     fn refuses_newer_database_version() {
         let dir = tempfile::tempdir().unwrap();
         raw(dir.path())
-            .execute_batch("PRAGMA user_version = 2")
+            .execute_batch("PRAGMA user_version = 3")
             .unwrap();
         assert_eq!(
             Auth::open(dir.path()).err(),
             Some(AuthError::Storage(
-                "database version 2 is newer than this release".into()
+                "database version 3 is newer than this release".into()
             ))
         );
     }
@@ -740,6 +758,180 @@ mod tests {
         assert!(auth.authenticate(&other).unwrap().is_none());
         assert!(!can_sign_in(&auth, "alice", "old"));
         assert!(can_sign_in(&auth, "alice", "new"));
+    }
+
+    #[test]
+    fn migrates_a_version_1_database_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let connection = raw(dir.path());
+            connection.execute_batch(super::SCHEMA_1).unwrap();
+            connection
+                .execute_batch(
+                    "INSERT INTO accounts (username, password_hash, role, created_at) \
+                     VALUES ('old', 'x', 'member', 5); PRAGMA user_version = 1;",
+                )
+                .unwrap();
+        }
+        let auth = Auth::open(dir.path()).unwrap();
+        assert_eq!(user_version(dir.path()), 2);
+        let version: i64 = raw(dir.path())
+            .query_row(
+                "SELECT credential_version FROM accounts WHERE username = 'old'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(version, 0);
+        assert_eq!(auth.account("old").unwrap().created_at, 5);
+    }
+
+    fn credential_version(dir: &Path, username: &str) -> i64 {
+        raw(dir)
+            .query_row(
+                "SELECT credential_version FROM accounts WHERE username = ?1",
+                [username],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn every_credential_change_bumps_the_version() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        let mut seen = vec![credential_version(dir.path(), "alice")];
+        auth.set_disabled("alice", true).unwrap();
+        seen.push(credential_version(dir.path(), "alice"));
+        auth.set_disabled("alice", false).unwrap();
+        seen.push(credential_version(dir.path(), "alice"));
+        auth.reset_password("alice", "pw2").unwrap();
+        seen.push(credential_version(dir.path(), "alice"));
+        auth.revoke_sessions("alice").unwrap();
+        seen.push(credential_version(dir.path(), "alice"));
+        let session = token(&auth, "alice", "pw2");
+        let current = current(&auth, &session);
+        auth.change_password(&current, "pw2", "pw3", "client")
+            .unwrap();
+        seen.push(credential_version(dir.path(), "alice"));
+        assert_eq!(seen, [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn stale_sign_in_after_reset_creates_no_session() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let verified = auth.verify_sign_in("alice", "old", "client").unwrap();
+        auth.reset_password("alice", "new").unwrap();
+        let result = auth.commit_sign_in(verified);
+        assert!(matches!(result, Err(SignInError::InvalidCredentials)));
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+    }
+
+    #[test]
+    fn stale_sign_in_after_disable_creates_no_session() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        let verified = auth.verify_sign_in("alice", "pw", "client").unwrap();
+        auth.set_disabled("alice", true).unwrap();
+        let result = auth.commit_sign_in(verified);
+        assert!(matches!(result, Err(SignInError::InvalidCredentials)));
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+    }
+
+    #[test]
+    fn stale_sign_in_after_disable_and_enable_creates_no_session() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        let verified = auth.verify_sign_in("alice", "pw", "client").unwrap();
+        auth.set_disabled("alice", true).unwrap();
+        auth.set_disabled("alice", false).unwrap();
+        let result = auth.commit_sign_in(verified);
+        assert!(matches!(result, Err(SignInError::InvalidCredentials)));
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+        // A fresh sign-in after the changes works.
+        assert!(can_sign_in(&auth, "alice", "pw"));
+        assert_eq!(session_rows(dir.path(), "alice"), 1);
+    }
+
+    #[test]
+    fn stale_sign_in_after_revoke_creates_no_session() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        let verified = auth.verify_sign_in("alice", "pw", "client").unwrap();
+        auth.revoke_sessions("alice").unwrap();
+        let result = auth.commit_sign_in(verified);
+        assert!(matches!(result, Err(SignInError::InvalidCredentials)));
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+    }
+
+    #[test]
+    fn concurrent_password_changes_let_exactly_one_win() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let first = token(&auth, "alice", "old");
+        let second = token(&auth, "alice", "old");
+        let (a, b) = (current(&auth, &first), current(&auth, &second));
+        let version_a = auth
+            .verify_current_password(&a, "old", "new-a", "client")
+            .unwrap();
+        let version_b = auth
+            .verify_current_password(&b, "old", "new-b", "client")
+            .unwrap();
+
+        auth.commit_password_change(&a, "new-a", version_a).unwrap();
+        let result = auth.commit_password_change(&b, "new-b", version_b);
+        assert!(matches!(
+            result,
+            Err(ChangePasswordError::CredentialsChanged)
+        ));
+        // The winner's session row survives and the loser's is gone.
+        assert_eq!(session_rows(dir.path(), "alice"), 1);
+        assert!(can_sign_in(&auth, "alice", "new-a"));
+        assert!(!can_sign_in(&auth, "alice", "new-b"));
+        assert!(auth.authenticate(&first).unwrap().is_some());
+        assert!(auth.authenticate(&second).unwrap().is_none());
+    }
+
+    #[test]
+    fn password_change_with_a_stale_version_is_refused_for_a_live_session() {
+        let (_dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let session = token(&auth, "alice", "old");
+        let current = current(&auth, &session);
+        let stale = auth
+            .verify_current_password(&current, "old", "new-a", "client")
+            .unwrap();
+        let fresh = auth
+            .verify_current_password(&current, "old", "new-b", "client")
+            .unwrap();
+        auth.commit_password_change(&current, "new-b", fresh)
+            .unwrap();
+        let result = auth.commit_password_change(&current, "new-a", stale);
+        assert!(matches!(
+            result,
+            Err(ChangePasswordError::CredentialsChanged)
+        ));
+        assert!(can_sign_in(&auth, "alice", "new-b"));
+    }
+
+    #[test]
+    fn password_change_loses_to_an_admin_reset_committed_first() {
+        let (_dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let session = token(&auth, "alice", "old");
+        let current = current(&auth, &session);
+        let version = auth
+            .verify_current_password(&current, "old", "mine", "client")
+            .unwrap();
+        auth.reset_password("alice", "admin-set").unwrap();
+        let result = auth.commit_password_change(&current, "mine", version);
+        assert!(matches!(
+            result,
+            Err(ChangePasswordError::CredentialsChanged)
+        ));
+        assert!(can_sign_in(&auth, "alice", "admin-set"));
+        assert!(!can_sign_in(&auth, "alice", "mine"));
     }
 
     #[test]

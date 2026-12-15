@@ -99,11 +99,24 @@ const ACTIONS: [&str; 4] = ["disable", "enable", "password", "sessions/revoke"];
 
 // ---- Access ----
 
+/// The documented body of an admin action.
+fn action_body(action: &str) -> &'static str {
+    if action == "password" {
+        r#"{"password":"new-pass"}"#
+    } else {
+        "{}"
+    }
+}
+
 #[tokio::test]
 async fn members_get_403_on_every_admin_path() {
     let site = site_with_root();
+    site.auth.create_member("other", "otherpw").unwrap();
     let router = site.router();
     let cookie = site.sign_in().await;
+    let other = common::sign_in(site.router(), "other", "otherpw").await;
+    let root = root_cookie(&site).await;
+
     let mut requests: Vec<(String, Request<Body>)> = vec![
         (
             "GET /api/admin/accounts".into(),
@@ -114,7 +127,7 @@ async fn members_get_403_on_every_admin_path() {
             post(
                 "/api/admin/accounts",
                 &cookie,
-                r#"{"username":"x","password":"y"}"#,
+                r#"{"username":"intruder","password":"new-pass"}"#,
             ),
         ),
         ("GET /api/admin".into(), get("/api/admin", &cookie)),
@@ -134,15 +147,19 @@ async fn members_get_403_on_every_admin_path() {
         ),
         (
             "POST /%61pi/admin/accounts".into(),
-            post("/%61pi/admin/accounts", &cookie, "{}"),
+            post(
+                "/%61pi/admin/accounts",
+                &cookie,
+                r#"{"username":"intruder","password":"new-pass"}"#,
+            ),
         ),
     ];
     for action in ACTIONS {
-        for name in [ROOT, MEMBER, "ghost"] {
+        for name in [ROOT, "other", MEMBER, "ghost"] {
             let path = format!("/api/admin/accounts/{name}/{action}");
             requests.push((
                 format!("POST {path}"),
-                post(&path, &cookie, r#"{"password":"x"}"#),
+                post(&path, &cookie, action_body(action)),
             ));
         }
     }
@@ -157,8 +174,36 @@ async fn members_get_403_on_every_admin_path() {
         );
         assert!(reply.no_store(), "{label}");
     }
-    // Nothing changed: the root account still signs in and the member too.
-    assert_eq!(login(&router, ROOT, ROOT_PASSWORD).await.status, 200);
+
+    // Nothing changed: the accounts, their state and their sessions are as before.
+    let accounts = list(&router, &root).await;
+    let names: Vec<_> = accounts
+        .iter()
+        .map(|a| a["username"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, [ROOT, "other", MEMBER], "no member was created");
+    for (name, sessions) in [(ROOT, 1), ("other", 1), (MEMBER, 1)] {
+        let account = account(&accounts, name);
+        assert_eq!(account["disabled"], false, "{name}");
+        assert_eq!(account["sessions"], sessions, "{name}");
+    }
+    for session in [&cookie, &other, &root] {
+        assert_eq!(
+            send(&router, get("/api/auth/me", session)).await.status,
+            200
+        );
+    }
+    for (name, password) in [
+        (ROOT, ROOT_PASSWORD),
+        ("other", "otherpw"),
+        (MEMBER, PASSWORD),
+    ] {
+        assert_eq!(login(&router, name, password).await.status, 200, "{name}");
+    }
+    for name in [ROOT, "other", MEMBER] {
+        let reply = login(&router, name, "new-pass").await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{name}");
+    }
 }
 
 #[tokio::test]
@@ -821,4 +866,75 @@ async fn admin_responses_are_not_cached() {
         assert_eq!(reply.status.as_u16(), status, "{label}");
         assert!(reply.no_store(), "{label}");
     }
+}
+
+// ---- Error contract ----
+
+/// The reply is a JSON error that no cache may keep.
+fn assert_json_error(reply: &Reply, status: StatusCode, code: &str, label: &str) {
+    assert_eq!(reply.status, status, "{label}");
+    assert_eq!(
+        reply.headers.get(CONTENT_TYPE).map(|v| v.as_bytes()),
+        Some(&b"application/json"[..]),
+        "{label}"
+    );
+    assert!(reply.no_store(), "{label}");
+    assert_eq!(reply.code(), code, "{label}");
+}
+
+#[tokio::test]
+async fn wrong_methods_get_a_json_405_that_is_not_cached() {
+    let site = site_with_root();
+    let router = site.router();
+    let root = root_cookie(&site).await;
+    let wrong = |method: &str, path: &str| {
+        authed(Request::builder().method(method).uri(path), &root)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap()
+    };
+    let mut cases = vec![
+        ("PUT", "/api/admin/accounts".to_owned()),
+        ("DELETE", "/api/admin/accounts".to_owned()),
+        ("PATCH", "/api/admin/accounts".to_owned()),
+        ("GET", "/api/auth/password".to_owned()),
+        ("PUT", "/api/auth/password".to_owned()),
+        ("DELETE", "/api/auth/password".to_owned()),
+    ];
+    for action in ACTIONS {
+        for method in ["GET", "PUT", "DELETE"] {
+            cases.push((method, format!("/api/admin/accounts/tester/{action}")));
+        }
+    }
+    for (method, path) in cases {
+        let label = format!("{method} {path}");
+        let reply = send(&router, wrong(method, &path)).await;
+        assert_json_error(
+            &reply,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+            &label,
+        );
+        assert!(reply.headers.contains_key("allow"), "{label}");
+    }
+    // The allowed methods still work after those refusals.
+    assert_eq!(list(&router, &root).await.len(), 2);
+}
+
+#[tokio::test]
+async fn undecodable_or_invalid_username_segments_get_a_json_404() {
+    let site = site_with_root();
+    let router = site.router();
+    let root = root_cookie(&site).await;
+    for segment in [
+        "%FF", "%C3", "a%FFb", "%80%80", "%2F", "%00", "-bad", "a%20b",
+    ] {
+        for action in ACTIONS {
+            let path = format!("/api/admin/accounts/{segment}/{action}");
+            let reply = send(&router, post(&path, &root, action_body(action))).await;
+            assert_json_error(&reply, StatusCode::NOT_FOUND, "account_not_found", &path);
+        }
+    }
+    // The state is unchanged.
+    assert_eq!(login(&router, ROOT, ROOT_PASSWORD).await.status, 200);
 }
