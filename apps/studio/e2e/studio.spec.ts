@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Request } from "@playwright/test";
+import { expectStaticLandscape } from "./landscape-assertions";
 
 test.use({
   baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
@@ -26,6 +27,11 @@ test("opens the labeled Solar Ridge example and returns to Welcome directly", as
   await expect(
     page.getByText(/Samples and replays live in this tab/i),
   ).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expectStaticLandscape(page.locator(".welcome-frame"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => window.innerWidth),
+  );
 
   await page.getByRole("button", { name: /explore solar ridge/i }).click();
   await expect(
@@ -130,24 +136,10 @@ test("keeps a long game name and header controls within the viewport", async ({
   await gameName.fill(longName);
   await gameName.press("Enter");
   await expect(page.getByRole("heading", { name: longName })).toBeVisible();
+  await expectStaticLandscape(page.locator(".workspace-frame"));
   await expect(page.getByRole("button", { name: "New game" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Welcome" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => window.innerWidth),
-  );
-});
-
-test("disables the landscape animation with reduced motion", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await expect(page.locator(".ridge-meteor")).toHaveCSS(
-    "animation-name",
-    "none",
-  );
-  await expect(page.locator(".ridge-stars circle").first()).toHaveCSS(
-    "animation-name",
-    "none",
   );
 });

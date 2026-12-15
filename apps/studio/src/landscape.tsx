@@ -1,3 +1,9 @@
+import { SkylineArt } from "./skyline-art";
+
+type LandscapeVariant = "c2" | "skyline" | "particles" | "mountains";
+
+const DEFAULT_LANDSCAPE: LandscapeVariant = "c2";
+
 const pines = [
   {
     fill: "#26414b",
@@ -78,10 +84,11 @@ function Forest() {
   });
 }
 
-export function Landscape({ animated = false }: { animated?: boolean }) {
+function MountainLandscape({ animated }: { animated: boolean }) {
   return (
     <div
       className={`landscape-art${animated ? " animated" : ""}`}
+      data-landscape="mountains"
       aria-hidden="true"
     >
       <svg
@@ -167,6 +174,21 @@ export function Landscape({ animated = false }: { animated?: boolean }) {
           d="m0 495 148-12 110 26 149-17 152 12 129 35 151 17 109-9 92-37 164-22 155 28 105-26 136 5v65H0Z"
         />
       </svg>
+    </div>
+  );
+}
+export function Landscape({
+  animated = false,
+  variant = DEFAULT_LANDSCAPE,
+}: {
+  animated?: boolean;
+  variant?: LandscapeVariant;
+}) {
+  if (variant === "mountains") return <MountainLandscape animated={animated} />;
+
+  return (
+    <div className="landscape-art" data-landscape={variant} aria-hidden="true">
+      <SkylineArt variant={variant} layout={animated ? "tall" : "compact"} />
     </div>
   );
 }
