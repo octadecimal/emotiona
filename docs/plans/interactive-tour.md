@@ -78,22 +78,17 @@ Rules:
 
 ### Slice 2: Find, replay and swap a rare result
 
-- **Status:** in progress
+- **Status:** merged in #157
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Visitors choose the 500,000-draw reference, filter the 100×+ bucket and replay retained seed 50,430 at draw 2,140. They replace it with seed 256,902 on a practice copy and undo the swap with 59 results still kept.
 
-**Outcome** Extend section 3 using the exercise history and run selection introduced in slice 1 (Decisions 1 and 3).
+Rules:
 
-**Changes for members** Trace a retained result back to its original draw, replace it on a practice copy and undo the replacement.
-
-1. Choose the separate 500,000-draw reference in Run. Prepare it on demand. Show the 100×+ bucket with 140 results paying 150× and 59 kept.
-2. Select Discarded and then Retained. Confirm each filtered list. Find seed 50430 and require its matching retained row. A lookup that resets the filter to All cannot satisfy this prompt.
-3. Replay that row. Confirm seed 50,430, draw 2,140, 150× and the original retained disposition.
-4. Use the preselected eligible pair on a temporary copy. Swap and confirm history shows 50,430 → 256,902 with 59 still kept. Keep the result visible until Undo restores the original selection and empty history.
-
-**Verify** Test an invalid seed, filter mismatch, replay from the wrong run, failed swap, Skip during a pending swap, Back after Undo and re-entry. Check that the reference and both 110,000-draw runs remain unchanged.
+- Prepare the reference on demand and keep it separate from both 110,000-draw runs.
+- Require the matching row in Retained for lookup and replay. A lookup that switches to All earns no credit.
+- Keep Swap and Undo in one attempt. Discard the practice copy on navigation and keep the original runs unchanged.
 
 ### Slice 3: Compare symbol rules and weights
 
