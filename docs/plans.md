@@ -9,3 +9,4 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Symbol-driven generation](plans/symbol-model.md) | Authoring executable symbols, deriving payout probabilities, or fitting, generating and replaying symbol runs alongside v1 studies |
 | [CI performance](plans/ci-performance.md) | Designing or implementing remote Nx caching or browser test sharding |
 | [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, or opening emotiona.app |
+| [Release versions and Studio changelog](plans/release-history.md) | Deriving versions in CI, packaging release history, or showing changes and required updates in Studio |
