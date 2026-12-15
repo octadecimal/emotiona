@@ -147,15 +147,17 @@ Rules:
 
 ### Slice 4: Validate the symbol draft and service client
 
-- **Status:** in progress
+- **Status:** merged in #66
 - **Depends on:** Slice 2, solar-ridge/15
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [symbol library](../../apps/studio/src/symbols/index.ts) keeps editable drafts separate from submitted snapshots. It validates v2 forecasts, plans and runs against the [shared contract](../symbol-model/v2/README.md), including exact marginal RTP, fills and shuffled seed order.
 
-**Outcome** Introduce a discriminated symbol client and draft alongside the nine-entry v1 types. Preserve invalid intermediate edits locally. Validate external JSON at runtime, including versions, numeric bounds, key uniqueness and ordering, method provenance, counts, trace indices, IDs, fills and consistency with the submitted plan. Reject caller-supplied thresholds or derived probabilities. Keep pending inputs separate from submitted snapshots.
+Rules:
 
-**Verify** Consume the shared examples in strict TypeScript. Corrupt one field at a time, including an unseen run-only key, a fabricated count, a duplicate ID and a mismatched spec. Round-trip exact decimals and rational keys. Reject cross-version payloads. Exercise superseded responses and edits with no network.
+- Keep the whole `SymbolDraft` in Undo, including raw text, paths and dormant tiers. Use `prepareSymbolForecast` for the active model and `prepareSymbolPlan` for the full request.
+- Supply a transport that posts the serialized body with its abort signal. Invalidate pending work on edits and game changes. Generate only from the displayed plan returned by the same client.
+- Read draw indices against the run’s key table. Join quotas by exact return and give unseen run-only keys zero quota.
 
 ### Slice 5: Draw paylines and resize the game grid
 
