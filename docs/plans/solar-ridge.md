@@ -20,6 +20,9 @@ The Solar Ridge study retains 94,558 of the requested 100,000 seeds at a 110,000
 4. Frontend code and tests use strict TypeScript, type-aware linting, and validation at trust boundaries. Feature worktrees start isolated demos with separate ports and synthetic data. Confirmed 2026-12-14.
 5. Plan independent work in parallel while preserving the running Rust baseline. Confirmed 2026-12-14.
 6. Studio uses Vite, Vitest and Playwright. Sessions live in memory and reset on reload. Defer the chart rendering choice to Playback. Confirmed 2026-12-14.
+7. Run a stateless Rust service with Axum and Tokio. Keep game sessions in the browser and use the same origin for Studio and its API. Confirmed 2026-12-14.
+8. Use JSON over `POST /api/v1/plan` and `POST /api/v1/runs`. Accept targets, quota mode and counts when fixed, seed, pool size, draw budget and cumulative thresholds. Return planning values and, for runs, exact counts and half-stake totals, metrics, checks, ordered retained IDs, one bucket index per draw and fill positions. Preserve full floating-point precision and encode draw estimates as decimal strings. Reject unsupported versions. Limit pool size and budget to 500,000 each, request bodies to 64 KiB and responses to 8 MiB. A shortage is a valid result, including when the budget is smaller than the pool. Confirmed 2026-12-14.
+9. Use accessible HTML controls and SVG Playback charts. Bound the number of plotted points while preserving every draw for exact seeking on desktop and phone. Canvas may be explored later for dense traces. Confirmed 2026-12-14.
 
 The [original design proposal](../solar-ridge/implementation-plan.md) records possible module and interface shapes. The slice gates below identify the choices that still need confirmation.
 
@@ -59,9 +62,8 @@ Rules:
 
 - **Status:** proposed
 - **Depends on:** Slice 1, Slice 11
-- **Gates:** Confirm the Rust service framework.
 
-**Outcome** A Rust service validates planning and generation requests and exposes complete results and compact pre-swap playback data. The core owns math. Protocol conversion stays at the service boundary. A draw budget below the requested pool size yields a valid shortage result with actionable recovery guidance.
+**Outcome** Under decisions 7 and 8, the Rust service validates planning and generation requests and exposes complete results and compact pre-swap playback data. The core owns math. Protocol conversion stays at the service boundary. A draw budget below the requested pool size yields a valid shortage result with actionable recovery guidance.
 
 **Verify** Run the Slice 11 contract examples against the real handler. Exercise the reference requests, malformed thresholds, unsupported versions, range overflow, recoverable failures, and a 90,000-draw budget for a 100,000-seed pool. Measure the size and latency of the 500,000-draw response and verify early and final playback events against the core output. Run the API tests and workspace checks.
 
@@ -149,9 +151,8 @@ Rules:
 ### Slice 11: Define service examples and validation rules
 
 - **Status:** proposed
-- **Gates:** Confirm the request and response contract, numeric precision, versioning, and input and payload limits.
 
-**Outcome** A versioned service specification and machine-readable examples under `docs/solar-ridge/service/` let client and server implement the same boundary independently. Cover planning, generation, compact pre-swap playback, incomplete supply and recoverable errors. Map exact integer totals and cumulative thresholds to the study. Keep game identity separate from math inputs. Leave swap, bundle and search extensions to their own decisions.
+**Outcome** A versioned service specification and machine-readable examples under `docs/solar-ridge/service/` implement decision 8 so client and server can work independently. Cover planning, generation, compact pre-swap playback, incomplete supply and recoverable errors. Map exact integer totals and cumulative thresholds to the study. Keep game identity separate from math inputs. Leave swap, bundle and search extensions to their own decisions.
 
 **Verify** Validate examples against the agreed schema, including a small complete trace, a short run, an invalid request and an unsupported version. Cross-check summary fields against the reference data. The service and client must each consume these examples in their own tests.
 
@@ -187,9 +188,8 @@ Rules:
 
 - **Status:** proposed
 - **Depends on:** Slice 10
-- **Gates:** Confirm Playback chart rendering.
 
-**Outcome** Render the approved Playback layout in isolation against ordered draw events supplied by the host. Own the cursor, controls, timing and accessible data equivalent. Slice 3 adapts the live response to these inputs.
+**Outcome** Render the approved Playback layout in isolation against ordered draw events supplied by the host using decision 9. Own the cursor, controls, timing and accessible data equivalent. Slice 3 adapts the live response to these inputs.
 
 **Verify** Use small explicit histories for early coincidence, first fill, divergence, completion with trailing discards and a shortage. Pause, reverse seek, step to the next milestone and skip without mutating results. Check keyboard, phone and reduced-motion behavior.
 
