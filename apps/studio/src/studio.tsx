@@ -27,7 +27,7 @@ import { Brand } from "./brand";
 import { StudioHelp } from "./help/studio-help";
 import { ReleaseVersion } from "./release-history/release-version";
 import { ReleaseUpdate } from "./release-history/release-update";
-import type { ReplaySource } from "./targets/service";
+import type { FileExportSource } from "./replay/replay";
 import {
   AccountButton,
   AccountsButton,
@@ -60,7 +60,7 @@ interface StudioSession {
   create: (event: MouseEvent<HTMLButtonElement>) => void;
   explore: () => void;
   tour: (event: MouseEvent<HTMLButtonElement>) => void;
-  registerExport: (source: ReplaySource | null) => void;
+  registerExport: (source: FileExportSource | null) => void;
   onReplayOpenChange: (open: boolean) => void;
   welcome: ReturnType<typeof useSavedGames> | null;
   onBrowse: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -124,9 +124,11 @@ function StudioLayout() {
   const trigger = useRef<HTMLButtonElement | null>(null);
   const transitioning = useRef(false);
   const returningFromExample = useRef(false);
-  const activeExport = useRef<ReplaySource | null>(null);
-  const [discardExport, setDiscardExport] = useState<ReplaySource | null>(null);
-  const registerExport = useCallback((source: ReplaySource | null) => {
+  const activeExport = useRef<FileExportSource | null>(null);
+  const [discardExport, setDiscardExport] = useState<FileExportSource | null>(
+    null,
+  );
+  const registerExport = useCallback((source: FileExportSource | null) => {
     activeExport.current = source;
   }, []);
   const navigate = rootRoute.useNavigate();

@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 pub(super) const SCHEMA_VERSION: u32 = 1;
 pub(super) const ENGINE_VERSION: u32 = 1;
 pub(super) const MAX_SWAPS: usize = 1_000;
-const MAX_TITLE_UNITS: usize = 512;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,13 +155,7 @@ fn read_inputs(fields: &mut Fields<'_, '_>) -> Result<Inputs, ApiError> {
     }
     let title: String = serde_json::from_str(fields.take("title")?.get())
         .map_err(|_| ApiError::invalid_spec("/title"))?;
-    // Match the browser's String.trim whitespace and UTF-16 length rules.
-    let blank = title
-        .trim_matches(|value: char| {
-            value == '\u{feff}' || (value.is_whitespace() && value != '\u{85}')
-        })
-        .is_empty();
-    if blank || title.encode_utf16().count() > MAX_TITLE_UNITS {
+    if !request::valid_title(&title) {
         return Err(ApiError::invalid_spec("/title"));
     }
     let spec = request::run_spec(fields.take("spec")?).map_err(ApiError::under_spec)?;

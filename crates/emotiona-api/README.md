@@ -258,19 +258,23 @@ A request for a page or a Studio file looks up its session only when it carries 
 
 ## Symbol calculations
 
-These stateless routes use the same [session and origin checks](#sign-in) as v1. Send a JSON body of at most 64 KiB. The response limit is 8 MiB. The [v2 contract](../../docs/symbol-model/v2/README.md) defines the version tuple, field limits, packed arrays and errors.
+These stateless routes use the same [session and origin checks](#sign-in) as v1. Ordinary requests allow 64 KiB and responses allow 8 MiB. A [symbol file](../../docs/symbol-model/v2/README.md#files-and-math-identity) can use up to 16 MiB as the export response or replay request.
 
 | POST route | Request | Result |
 | --- | --- | --- |
 | `/api/v2/forecast` | Just `versions` and `model` | Exact or sampled odds and exact expected RTP, even while the draft targets or quotas need repair |
 | `/api/v2/plan` | A complete `RunSpec` | Forecast, resolved quotas, supply estimate and projected checks |
 | `/api/v2/runs` | The same `RunSpec` | The same plan, full draw history, shuffled retained seeds and observed checks |
+| `/api/v2/export` | `gameId`, `title`, the submitted `spec` and ordered `swaps` | A version 2 pool if all five checks pass, otherwise a diagnostic |
+| `/api/v2/replay` | The complete version 2 file as the request body | The verified inputs, fingerprint and regenerated run before swaps |
 | `/api/v2/detail` | The original `spec` and one in-budget `seed` | Row-major symbol IDs, winning cells and tiers, component awards, stake count and exact return |
 | `/api/v2/swaps` | The original `spec` and the complete ordered `swaps` list | Edited shuffled seed IDs and the v2 fingerprint |
 | `/api/v2/search` | An unedited `RunSpec` with at least as many draws as pool places | Trial weights, the source and rechecked finalists, and a selected spec for separate generation |
 | `/api/v2/compare` | `active` and `baseline`, each with an `apiVersion` (1 or 2), `gameId`, original `spec` and ordered `swaps` | Exact return keys, aligned counts, quotas and deficits, estimated and observed fill, RTP changes and shared seed IDs as a count and percentage |
 
 Each swap replaces a currently retained seed with a discarded seed of the same exact return in the same slot. An invalid pair rejects the entire request and points to the first bad pair. Omit the last pair to undo it or send an empty list to recover the original order and fingerprint. Playback still uses the original draw history.
+
+To replay an edited run, send the `export-edited` example to `export` and send its response unchanged to `replay`. The service regenerates the plan and run, applies the edits in order and verifies the file’s checks, classification, fingerprint and ordered IDs. In this example, seed 8 takes seed 1’s place in the file. Use the file’s verified order for membership and the regenerated run for Playback. Keep fixed-payout files on `/api/v1/replay`.
 
 To check a signed-in session, send the [example bodies](../../docs/symbol-model/v2/examples.json) for `fair-line-forecast`, `fair-line-plan` and `complete-with-later-discards` to their listed routes. Expect a 25% candidate hit rate, then a four-seed plan and a run that fills at draw 30 and records all 36 draws. A shortage also returns HTTP 200, with `lastFillAt` set to null.
 

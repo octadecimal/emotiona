@@ -16,6 +16,16 @@ pub(super) fn valid_game_id(value: &str) -> bool {
         })
 }
 
+pub(super) fn valid_title(title: &str) -> bool {
+    // Match the browser's String.trim whitespace and UTF-16 length rules.
+    !title
+        .trim_matches(|value: char| {
+            value == '\u{feff}' || (value.is_whitespace() && value != '\u{85}')
+        })
+        .is_empty()
+        && title.encode_utf16().count() <= 512
+}
+
 pub(crate) struct EditedSpec {
     pub(crate) spec: RunSpec,
     pub(crate) swaps: Vec<Swap>,

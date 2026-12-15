@@ -177,7 +177,18 @@ export function decodeSymbolSwap(
   submitted: SubmittedSymbolRun,
   swaps: readonly Swap[],
 ): SwapResult {
-  const result = readSymbolShape("SwapResult", responseJson(raw));
+  return verifySymbolSwap(
+    readSymbolShape("SwapResult", responseJson(raw)),
+    submitted,
+    swaps,
+  );
+}
+
+export function verifySymbolSwap(
+  result: { readonly shuffledSeeds: string; readonly fingerprint: string },
+  submitted: SubmittedSymbolRun,
+  swaps: readonly Swap[],
+): SwapResult {
   const order = Array.from(submitted.shuffledSeedIds);
   const data = decodePackedBytes(
     result.shuffledSeeds,

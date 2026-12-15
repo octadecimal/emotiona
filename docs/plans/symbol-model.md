@@ -246,19 +246,17 @@ Rules:
 
 ### Slice 11: Export and verify versioned symbol runs
 
-- **Status:** in progress
+- **Status:** merged in #107
 - **Depends on:** Slice 10, solar-ridge/6
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Members can review all five checks and export a symbol pool or diagnostic. [Replay](../../crates/emotiona-api/src/v2/bundle.rs) regenerates the run from the file and verifies its evidence before [Studio](../../apps/studio/src/symbols/files.ts) opens it.
 
-**Outcome** Extend Checks and replay under explicit version dispatch. Canonicalize typed generation inputs, expanded paths, ID-to-weight and award mapping, resolved quotas, fit basis, sample method and parameters, algorithm revisions and ordered edits. Hash with a distinct SHA-256 domain. Keep presentation, title, game ID and session ID outside math identity. Validate and carry symbol labels and art separately. Order equivalent fields canonically, preserving order where it affects evaluation.
+Rules:
 
-Regenerate in Rust from the bundle alone without rerunning search or consulting mutable templates. Verify fingerprint, plan, checks, classification, ordered IDs and any supplied derived evidence before changing session state. Reject unsupported version combinations and oversized or malformed input. Preserve foreign game isolation and exact restoration.
-
-**Changes for members** Review observed values against targets, export a pool or diagnostic and reopen it with the original rules and results. Earlier v1 files still open through their existing reader.
-
-**Verify** Round-trip exact, sampled, edited, optimized when available, empty and short runs. Tamper with a path, weight, estimator version, award, swap, ID order and verdict independently. Test whitespace and key rearrangement, same-title foreign imports and cancellation. Verify unchanged v1 fingerprints and results.
+- Dispatch by the file version. Send the original JSON to the matching reader. Only v2 replay accepts a 16 MiB request. Keep the v2 export request within 64 KiB and the replay response within 8 MiB.
+- Preserve the submitted spec, including explicit counts and the original fit basis. Hash it with the current plan’s resolved quotas and ordered swaps using the [v2 fingerprint](../symbol-model/v2/README.md#files-and-math-identity). Keep presentation and session identifiers outside the hash.
+- Use the regenerated run for Playback and the verified edited order for membership. Match games by UUID. Give a same-game import a fresh session-only run ID without inferring a source. Keep foreign replays read-only.
 
 ### Slice 12: Search symbol frequencies without moving the goal
 

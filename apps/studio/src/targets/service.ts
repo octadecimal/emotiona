@@ -1164,6 +1164,39 @@ export function createServiceClient(transport: ServiceTransport) {
     return decode(body);
   }
 
+  function replayJson(
+    raw: string,
+    signal: AbortSignal,
+  ): Promise<VerifiedReplay> {
+    if (encoder.encode(raw).byteLength > MAX_REPLAY_BYTES)
+      throw new RunSpecError(
+        "Open an Emotiona JSON file of at most 8 MiB.",
+        "",
+      );
+    return request("/api/v1/replay", raw, signal, (body) => {
+      const response = record(body, invalid);
+      exactKeys(response, [
+        "gameId",
+        "title",
+        "spec",
+        "swaps",
+        "fingerprint",
+        "run",
+      ]);
+      const inputs = readReplayInputs(response);
+      const run = decodeRun(response.run, inputs.spec);
+      const shuffledSeeds = swappedOrder(inputs.spec, run, inputs.swaps);
+      const edit = {
+        shuffledSeeds,
+        fingerprint: readFingerprint(response.fingerprint),
+      };
+      const replayed = { ...inputs, run, edit };
+      const bundle = decodeBundle(JSON.parse(raw) as unknown);
+      checkBundle(bundle, replayed, shuffledSeeds);
+      return { ...replayed, bundle };
+    });
+  }
+
   async function readRun<T>(
     path: "/api/v1/plan" | "/api/v1/runs" | "/api/v1/search",
     spec: RunSpec,
@@ -1281,29 +1314,9 @@ export function createServiceClient(transport: ServiceTransport) {
           "",
         );
       }
-      return request("/api/v1/replay", raw, signal, (body) => {
-        const response = record(body, invalid);
-        exactKeys(response, [
-          "gameId",
-          "title",
-          "spec",
-          "swaps",
-          "fingerprint",
-          "run",
-        ]);
-        const inputs = readReplayInputs(response);
-        const run = decodeRun(response.run, inputs.spec);
-        const shuffledSeeds = swappedOrder(inputs.spec, run, inputs.swaps);
-        const edit = {
-          shuffledSeeds,
-          fingerprint: readFingerprint(response.fingerprint),
-        };
-        const replayed = { ...inputs, run, edit };
-        const bundle = decodeBundle(JSON.parse(raw) as unknown);
-        checkBundle(bundle, replayed, shuffledSeeds);
-        return { ...replayed, bundle };
-      });
+      return replayJson(raw, signal);
     },
+    replayJson,
     async swap(
       spec: RunSpec,
       original: Run,

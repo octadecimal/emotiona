@@ -3,6 +3,7 @@ mod common;
 use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{net::SocketAddr, sync::Mutex, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -194,6 +195,284 @@ async fn serves_shared_symbol_exchanges_over_http() {
             assert_eq!(received, expected, "{name}");
         }
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn serves_shared_symbol_file_exchanges_over_http() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let examples: Vec<Value> = serde_json::from_str(EXAMPLES).unwrap();
+    for exchange in examples {
+        let request = &exchange["request"];
+        let path = request["path"].as_str().unwrap();
+        if !matches!(path, "/api/v2/export" | "/api/v2/replay") {
+            continue;
+        }
+        let (status, result) = server.post(path, &request["body"].to_string(), JSON).await;
+        assert_eq!(
+            u64::from(status),
+            exchange["response"]["status"],
+            "{}: {result}",
+            exchange["name"]
+        );
+        let expected = &exchange["response"]["body"];
+        if status == 200 {
+            assert_eq!(&result, expected, "{}", exchange["name"]);
+        } else {
+            assert_eq!(result["error"]["code"], expected["error"]["code"]);
+            assert_eq!(result["error"]["path"], expected["error"]["path"]);
+        }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn rejects_symbol_files_with_tampered_inputs_or_evidence() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let file = example("replay-edited");
+    let path = "/api/v2/replay";
+    for (pointer, replacement, code, error_path) in [
+        (
+            "/spec/model/rules/paths/0/1",
+            json!(1),
+            "invalid_model",
+            "/spec/model/rules/paths/0/1",
+        ),
+        (
+            "/spec/model/symbols/0/weight",
+            json!(2),
+            "bundle_mismatch",
+            "/fingerprint",
+        ),
+        (
+            "/spec/model/symbols/0/tiers/0/award",
+            json!(301),
+            "bundle_mismatch",
+            "/fingerprint",
+        ),
+        (
+            "/spec/versions/estimator",
+            json!(2),
+            "unsupported_api_version",
+            "/spec/versions",
+        ),
+        (
+            "/swaps/0/replacementSeed",
+            json!(1),
+            "invalid_swap",
+            "/swaps/0",
+        ),
+        ("/kind", json!("diagnostic"), "bundle_mismatch", "/kind"),
+        ("/checks/rtp", json!(false), "bundle_mismatch", "/checks"),
+        (
+            "/plan/forecast/versions/estimator",
+            json!(2),
+            "unsupported_api_version",
+            "/plan/forecast/versions",
+        ),
+        (
+            "/plan/forecast/sampleSize",
+            json!(100_000),
+            "bundle_mismatch",
+            "/plan",
+        ),
+    ] {
+        let mut tampered = file.clone();
+        *tampered.pointer_mut(pointer).unwrap() = replacement;
+        let (status, error) = server.post(path, &tampered.to_string(), JSON).await;
+        assert_eq!(status, 422, "{pointer}: {error}");
+        assert_eq!(error["error"]["code"], code, "{pointer}");
+        assert_eq!(error["error"]["path"], error_path, "{pointer}");
+    }
+
+    let mut tampered = file.clone();
+    let mut bytes = STANDARD
+        .decode(file["shuffledSeeds"].as_str().unwrap())
+        .unwrap();
+    let first_seed = <[u8; 4]>::try_from(&bytes[..4]).unwrap();
+    bytes.copy_within(4..8, 0);
+    bytes[4..8].copy_from_slice(&first_seed);
+    tampered["shuffledSeeds"] = json!(STANDARD.encode(&bytes));
+    let (status, error) = server.post(path, &tampered.to_string(), JSON).await;
+    assert_eq!(status, 422, "{error}");
+    assert_eq!(error["error"]["path"], "/shuffledSeeds");
+
+    let mut changed_path = example("replay-sampled");
+    changed_path["spec"]["model"]["rules"]["paths"][1][2] = json!(2);
+    let (status, error) = server.post(path, &changed_path.to_string(), JSON).await;
+    assert_eq!(status, 422, "{error}");
+    assert_eq!(error["error"]["path"], "/fingerprint");
+
+    tampered = file.clone();
+    tampered["sourceRunId"] = json!("00000000-0000-4000-8000-000000000001");
+    let (status, error) = server.post(path, &tampered.to_string(), JSON).await;
+    assert_eq!(status, 422, "{error}");
+    assert_eq!(error["error"]["path"], "/sourceRunId");
+
+    let raw = serde_json::to_string_pretty(&file).unwrap();
+    for malformed in [
+        raw.replacen("\"plan\":", r#""\u0070lan":null,"plan":"#, 1),
+        raw.replacen("\"title\":", r#""bad":"\uD800","title":"#, 1),
+        format!("{raw} true"),
+    ] {
+        let (status, error) = server.post(path, &malformed, JSON).await;
+        assert_eq!(status, 400, "{error}");
+        assert_eq!(error["error"]["code"], "malformed_json");
+    }
+
+    // A reversed object member order and changed display metadata preserve the
+    // fingerprint. Array order still matters where it affects the math.
+    let mut equivalent = file.clone();
+    equivalent["spec"]["model"]["symbols"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    equivalent["spec"]["model"]["symbols"][0]["name"] = json!("New name");
+    equivalent["spec"]["model"]["symbols"][0]["art"] = json!("new_art");
+    equivalent["title"] = json!("New title 🟠");
+    let raw = equivalent
+        .as_object()
+        .unwrap()
+        .iter()
+        .rev()
+        .map(|(key, value)| format!("\"{key}\": {value}"))
+        .collect::<Vec<_>>()
+        .join(",\n");
+    let (status, replayed) = server.post(path, &format!(" {{\n{raw}\n}} "), JSON).await;
+    assert_eq!(status, 200, "{replayed}");
+    assert_eq!(replayed["spec"], equivalent["spec"]);
+    assert_eq!(replayed["title"], equivalent["title"]);
+    assert_eq!(replayed["fingerprint"], file["fingerprint"]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn symbol_file_limits_count_bytes_and_replay_compacts_whitespace() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let export_path = "/api/v2/export";
+    let replay_path = "/api/v2/replay";
+    let mut request = example("export-edited");
+    request["title"] = json!("Art 🟠");
+    let mut raw = request.to_string();
+    raw.push_str(&" ".repeat(65_536 - raw.len()));
+    assert_eq!(server.post(export_path, &raw, JSON).await.0, 200);
+    raw.push(' ');
+    assert_eq!(server.post(export_path, &raw, JSON).await.0, 413);
+
+    let file = example("replay-edited").to_string();
+    let padding = " ".repeat(16_777_216 - file.len());
+    let mut raw = file.replacen("\"swaps\":[", &format!("\"swaps\":[{padding}"), 1);
+    assert_eq!(raw.len(), 16_777_216);
+    let (status, replayed) = server.post(replay_path, &raw, JSON).await;
+    assert_eq!(status, 200, "{replayed}");
+    assert_eq!(replayed["swaps"], example("replay-edited")["swaps"]);
+    raw.push(' ');
+    assert_eq!(server.post(replay_path, &raw, JSON).await.0, 413);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn symbol_files_preserve_the_first_fit_even_when_fresh_fitting_differs() {
+    let site = common::site().without_static();
+    let server = Server::start(&site).await;
+    let mut request = example("export-edited");
+    request["swaps"] = json!([]);
+    let counts = json!([
+        {"key":"0/1","count":60}, {"key":"1/1","count":12},
+        {"key":"2/1","count":6}, {"key":"3/1","count":22}
+    ]);
+    let mut source = example("ten-seed-fit-high");
+    source["model"]["symbols"][1]["weight"] = json!(2);
+    source["model"]["symbols"].as_array_mut().unwrap().reverse();
+    source["budget"] = json!(500);
+    source["poolSize"] = json!(100);
+    source["rtpMicros"] = json!(90_000_000);
+    let (status, search) = server
+        .post("/api/v2/search", &source.to_string(), JSON)
+        .await;
+    assert_eq!(status, 200, "{search}");
+    assert_eq!(search["selected"]["index"], 1);
+    let spec = &search["selected"]["spec"];
+    assert_eq!(spec["quotas"], json!({"mode":"explicit","counts":counts}));
+    assert_eq!(
+        spec["fitBasis"],
+        json!({
+            "weights":[{"id":"a","weight":1},{"id":"b","weight":2}],
+            "quotas":counts
+        })
+    );
+    let mut refit = spec.clone();
+    refit.as_object_mut().unwrap().remove("fitBasis");
+    let (status, fresh) = server.post("/api/v2/plan", &refit.to_string(), JSON).await;
+    assert_eq!(status, 200, "{fresh}");
+    assert_eq!(fresh["targetVariance"], "151/100");
+
+    let (status, run) = server.post("/api/v2/runs", &spec.to_string(), JSON).await;
+    assert_eq!(status, 200, "{run}");
+    request["spec"] = spec.clone();
+    let (status, file) = server
+        .post("/api/v2/export", &request.to_string(), JSON)
+        .await;
+    assert_eq!(status, 200, "{file}");
+    assert_eq!(file["spec"], *spec);
+    assert_eq!(file["plan"]["targetVariance"], "153/100");
+    assert_eq!(file["plan"]["quotas"], counts);
+    assert_eq!(
+        file["fingerprint"],
+        "d96481b8e58c834fabcb7ddcb2b29ac8267ee9a5358674ea94def341cd3e969f"
+    );
+    let bytes = STANDARD
+        .decode(file["shuffledSeeds"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(
+        format!("{:x}", Sha256::digest(bytes)),
+        "dfd9396923d109334ef0d1a264627c7ad6389f257831396aa8227f81c2a9c165"
+    );
+    let (status, replayed) = server.post("/api/v2/replay", &file.to_string(), JSON).await;
+    assert_eq!(status, 200, "{replayed}");
+    assert_eq!(replayed["spec"], *spec);
+    assert_eq!(replayed["run"], run);
+    assert_eq!(replayed["run"]["plan"], file["plan"]);
+    assert_eq!(replayed["run"]["lastFillAt"], 211);
+    assert_eq!(
+        replayed["run"]["retained"]["counts"],
+        json!([60, 12, 6, 22])
+    );
+    let (status, second_search) = server
+        .post("/api/v2/search", &replayed["spec"].to_string(), JSON)
+        .await;
+    assert_eq!(status, 200, "{second_search}");
+    assert_eq!(second_search["selected"]["index"], 0);
+    assert_eq!(second_search["selected"]["spec"], *spec);
+
+    let mut spec = example("sampled-run-with-unseen-key");
+    let counts = json!([
+        {"key":"0/1","count":1}, {"key":"1/2","count":0}, {"key":"1/1","count":0}
+    ]);
+    spec["quotas"] = json!({"mode":"explicit","counts":counts});
+    spec["fitBasis"] = json!({
+        "weights":[{"id":"a","weight":2},{"id":"b","weight":13},{"id":"c","weight":1}],
+        "quotas":counts
+    });
+    request["spec"] = spec.clone();
+    let (status, file) = server
+        .post("/api/v2/export", &request.to_string(), JSON)
+        .await;
+    assert_eq!(status, 200, "{file}");
+    assert_eq!(file["spec"]["fitBasis"]["quotas"], counts);
+    assert_eq!(
+        file["plan"]["quotas"],
+        json!([
+            {"key":"0/1","count":1}, {"key":"1/2","count":0}
+        ])
+    );
+    let (status, replayed) = server.post("/api/v2/replay", &file.to_string(), JSON).await;
+    assert_eq!(status, 200, "{replayed}");
+    assert_eq!(replayed["spec"], spec);
+    assert_eq!(replayed["run"]["plan"], file["plan"]);
     server.stop().await;
 }
 
@@ -543,6 +822,8 @@ async fn guards_symbol_requests_before_validating_the_body() {
         "/api/v2/runs",
         "/api/v2/detail",
         "/api/v2/swaps",
+        "/api/v2/export",
+        "/api/v2/replay",
     ] {
         let reply = server.exchange(path, b"{", JSON, LOCAL_ORIGIN, "").await;
         assert_eq!(reply.status, 401);

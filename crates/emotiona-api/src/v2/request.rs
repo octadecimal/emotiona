@@ -101,7 +101,12 @@ fn invalid(path: &str) -> ApiError {
 
 fn document(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
     let mut fields = envelope(body)?;
-    let mut versions = Fields::new(fields.take("versions")?, "/versions")?;
+    versions(fields.take("versions")?, "/versions")?;
+    Ok(fields)
+}
+
+pub(super) fn versions(raw: &RawValue, path: &str) -> Result<(), ApiError> {
+    let mut versions = Fields::new(raw, path)?;
     let mut supported = true;
     for (key, expected) in VERSIONS.fields() {
         let token = versions.take(key)?.get();
@@ -117,10 +122,10 @@ fn document(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {
             StatusCode::UNPROCESSABLE_ENTITY,
             "unsupported_api_version",
             "Submit versions api 2, engine 2, estimator 1 and fitter 1.",
-            Some("/versions"),
+            Some(path),
         ));
     }
-    Ok(fields)
+    Ok(())
 }
 
 pub(super) fn envelope(body: &[u8]) -> Result<Fields<'_, 'static>, ApiError> {

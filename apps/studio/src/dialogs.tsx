@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { ExportButton } from "./replay/replay";
 import { MAX_GAME_TITLE_UNITS, validGameTitle } from "./targets/service";
-import type { ReplaySource } from "./targets/service";
+import type { FileExportSource } from "./replay/replay";
 import { AudienceFields } from "./games/game-views";
 import type { Visibility } from "./games/client";
 
@@ -128,7 +128,7 @@ interface DiscardDialogProps extends DismissibleDialog {
   action: "new" | "welcome" | "sign-out";
   gameName?: string | undefined;
   onConfirm: () => void;
-  exportSource: ReplaySource | null;
+  exportSource: FileExportSource | null;
   temporaryChanges?: boolean;
 }
 

@@ -204,4 +204,8 @@
   .checks-quota-details table {
     font-size: 12px;
   }
+
+  .replay-dialog-wide .check-row dd {
+    font-size: 13px;
+  }
 }

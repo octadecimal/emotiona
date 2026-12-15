@@ -100,9 +100,12 @@ test("runs both symbol modes and reopens the right snapshots in a mixed workspac
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: /Compare|Checks/,
+      name: /Compare/,
     }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Checks", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Buckets", exact: true }),
   ).toBeVisible();

@@ -5,6 +5,7 @@ import {
 } from "./errors";
 import { parseFraction } from "./exact";
 import { decodeSymbolDetail, decodeSymbolSwap } from "./edits";
+import { symbolFiles } from "./files";
 import type { Swap } from "../targets/service";
 import { parseSymbolForecastRequest, parseSymbolRunSpec } from "./model";
 import {
@@ -23,6 +24,8 @@ import type {
 import {
   MAX_SYMBOL_REQUEST_BYTES,
   MAX_SYMBOL_RESPONSE_BYTES,
+  MAX_SYMBOL_BUNDLE_BYTES,
+  frozenJson,
   parseSymbolJson,
   readSymbolShape,
 } from "./wire";
@@ -34,7 +37,9 @@ export type SymbolServicePath =
   | "/api/v2/detail"
   | "/api/v2/swaps"
   | "/api/v2/search"
-  | "/api/v2/compare";
+  | "/api/v2/compare"
+  | "/api/v2/export"
+  | "/api/v2/replay";
 
 export type SymbolTransport = (
   path: SymbolServicePath,
@@ -56,17 +61,10 @@ export interface SubmittedSymbolRun extends DecodedSymbolRun {
   readonly spec: SymbolRunSpec;
 }
 
-function frozenJson<T>(value: T): T {
-  if (value && typeof value === "object") {
-    for (const child of Object.values(value)) frozenJson(child);
-    Object.freeze(value);
-  }
-  return value;
-}
-
 export async function readSymbolResponseBody(
   response: Response,
   signal: AbortSignal,
+  maximum = MAX_SYMBOL_RESPONSE_BYTES,
 ): Promise<Uint8Array> {
   const contentType = response.headers
     .get("Content-Type")
@@ -93,9 +91,9 @@ export async function readSymbolResponseBody(
       if (done) break;
       bytes += value.byteLength;
       requireContract(
-        bytes <= MAX_SYMBOL_RESPONSE_BYTES,
+        bytes <= maximum,
         "",
-        "The service response exceeds 8 MiB.",
+        `The service response exceeds ${maximum / 1_048_576} MiB.`,
         "response_too_large",
       );
       chunks.push(value);
@@ -162,7 +160,13 @@ export function createSymbolClient(transport: SymbolTransport) {
       );
     }
     signal.throwIfAborted();
-    const body = await readSymbolResponseBody(response, signal);
+    const body = await readSymbolResponseBody(
+      response,
+      signal,
+      path === "/api/v2/export" && response.status === 200
+        ? MAX_SYMBOL_BUNDLE_BYTES
+        : MAX_SYMBOL_RESPONSE_BYTES,
+    );
     signal.throwIfAborted();
     if (response.status !== 200)
       throw decodeSymbolServiceError(
@@ -174,6 +178,7 @@ export function createSymbolClient(transport: SymbolTransport) {
   }
 
   return {
+    ...symbolFiles(request),
     async forecast(
       input: SymbolForecastRequest,
       signal: AbortSignal,

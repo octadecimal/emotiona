@@ -56,12 +56,12 @@ export function SymbolBuckets({
       renderInspection={(seed, retained) => {
         const index = drawKeyIndices[seed - spec.seed]!;
         return (
-          <SeedInspection
+          <SymbolSeedInspection
             key={seed}
             seed={seed}
             submitted={submitted}
             client={client}
-            disposition={disposition(
+            disposition={symbolSeedDisposition(
               seed,
               retained,
               props.swaps,
@@ -79,7 +79,7 @@ export function SymbolBuckets({
   );
 }
 
-function disposition(
+export function symbolSeedDisposition(
   seed: number,
   retained: boolean,
   swaps: readonly Swap[],
@@ -98,7 +98,7 @@ function disposition(
     : "Discarded because the quota for this exact return was already full.";
 }
 
-function SeedInspection({
+export function SymbolSeedInspection({
   seed,
   submitted,
   client,
