@@ -75,23 +75,19 @@ Rules:
 
 ### Slice 3: Autosave drafts and recover interrupted work
 
-- **Status:** in progress
+- **Status:** merged in #84
 - **Depends on:** Slice 2, visual-configuration/3
-- **Merge:** after testing
+- **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [saved-games client](../../apps/studio/src/games/client.ts) and [save controller](../../apps/studio/src/games/save-controller.ts) restore owned games and keep interrupted edits in the open tab. Slice 4 connects these APIs to Studio.
 
-**Outcome** Studio has a tested client and save controller for owned games, ready to connect to Welcome. The controller can recover from stale, expired and interrupted requests without assigning work to another account (decisions 1, 2 and 5).
+Rules:
 
-- Decode every response before use. Bind the controller to an authenticated account, game and unique open attempt. Never save a default state while loading. Only a successful create or validated restore enables writes. Keep the previous view on a failed switch. Offer Retry and a way back to Welcome. Distinguish failure from an empty library, and block destructive fallback on corrupt or newer drafts.
-- Preserve bounded raw Targets fields, including empty or temporarily invalid numbers, quota mode and counts, precise payout edits and untouched thresholds. Store unfinished editor changes separately with the opening values for Cancel. Apply updates the pending Targets settings. Discard restores the submitted or initial baseline. Recompute validation and previews on restore. Saving a draft never makes it eligible to generate.
-- Send only changes to supported records. Preserve unfamiliar models, run links, selection and drafts on the server. A client that cannot safely edit a record leaves it read-only. For a recovery copy, carry untouched records forward on the server or refuse the copy without changing either version. Never replace a whole game from a partial client view.
-- Coalesce typing with a short debounce and a maximum wait during continued input. Flush on blur, slider release, Apply, Discard and navigation. Queue completed runs, variant links, swaps, undo and selection immediately in order. Use one in-flight mutation per game. Coalesce only superseded draft values. Acknowledge only the submitted changes and keep newer ones dirty. Ignore completions from an earlier open, including A → B → A.
-- Announce **Saving**, **Saved** and **Not saved** with Retry. Only confirmed writes survive a closed tab reliably. Attempt a bounded flush on hide, warn on exit while dirty where supported and never rely on unload for correctness. Before a deliberate switch, Welcome or sign-out, finish saving or offer staying and retrying or explicit discard. A failed save must leave the work available in the open tab.
-- On a content conflict (409), stop the edit queue. Offer **Save as private copy** or **Reload latest** with explicit confirmation of lost local edits. Keep the local version until the choice succeeds. Never rebase a queued save onto an unseen revision. On transient failures honor retry guidance and reuse the operation ID. Handle stale visibility separately. Refresh the audience, keep local edits and ask the owner to review the new state before retrying a sharing action. A visibility change alone never forces the owner to copy or discard work.
-- On session expiry stop requests and hide personal state. For dirty work, hold it only in the locked tab during reauthentication. Resume only after verifying the same account and revision. A different account, completed sign-out or abandoned recovery clears state and pending work. Keep the current sign-in redirect for clean sessions. Never persist raw drafts or credentials on a shared device.
-
-**Verify** Use strict TypeScript and Vitest with controlled clocks and delayed responses. Cover invalid draft round-trips, Apply and Cancel, dirty edits during a save, out-of-order replies, duplicate delivery, session change in a second tab, offline retry, a failed load with zero writes and both conflict choices. Check that slider movement cannot flood the service and selecting a run never replaces an unfinished draft. Simulate a v1-only client saving beside an unknown draft and run. Race a draft save with Make private and a pending run with Make public. Verify the draft survives and an unexpected audience never receives the run.
+- Bind writes to the authenticated account context, game and open attempt. Enable editing only after a successful create or validated restore. Keep unfamiliar records read-only and send only changes to supported records.
+- Preserve raw Targets fields, thresholds and unfinished payout edits with their opening values. Recompute validation and previews. A restored draft still needs a fresh plan before generation.
+- Coalesce only superseded drafts. Flush on blur, slider release, Apply, Discard and navigation. Queue runs, swaps, undo and selection in order. Keep each operation until its receipt and retry with the same ID and payload.
+- On content conflict, copy the acknowledged base and all pending changes into a private game, or confirm discarding local edits before reloading. Review audience changes separately before sending results.
+- Lock dirty work in memory on session expiry. Verify the same account and revision before resuming. Clear it on account change, completed sign-out or abandoned recovery. Warn before leaving while dirty. Only acknowledged writes reliably survive closing the tab.
 
 ### Slice 4: Open, resume and share games from Welcome
 

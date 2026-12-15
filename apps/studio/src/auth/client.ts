@@ -13,7 +13,7 @@ export type SignInResult =
 const DEFAULT_RETRY_SECONDS = 60;
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-function decodeAccount(value: unknown): Account {
+export function decodeAccount(value: unknown): Account {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Expected an account object.");
   }
