@@ -141,15 +141,17 @@ Rules:
 
 ### Slice 6: Serve v3 generation, seed detail and verified replay
 
-- **Status:** in progress
+- **Status:** merged in #139
 - **Merge:** on green
 - **Depends on:** Slice 4, symbol-model/11
 
-Picked for a build by the user on 2026-12-15.
+The [authenticated v3 service](../../crates/emotiona-api/src/v3/mod.rs) forecasts, plans and generates reel runs, inspects a seed, applies ordered swaps and compares runs across models. [Replay](../../crates/emotiona-api/src/v3/bundle.rs) regenerates the run from the exported bundle and verifies its plan, checks, kind, fingerprint and edited order.
 
-**Outcome** Bind authenticated v3 forecast, planning, run, seed detail, swap and replay operations to the verified Rust model. Consume the existing edit and replay boundaries once they are stable. Validate origins, ownership or temporary request scope, resource limits and immutable run identity using the established service contracts. Regenerate and verify independent bundles including ordered equal-return edits. Keep service errors typed and avoid partial mutation.
+Rules:
 
-**Verify** Exercise authenticated and rejected requests, origin, size, retries, shuffled order, exact equal-return swaps, early and late malformed edits, all version mismatches, replay tampering, and cross-game or stale run identity. Confirm old service payloads and bundles still pass and v3 preview fixtures can run without a data migration.
+- Send the submitted spec and the original `runFingerprint` even after a swap. Keep Playback on the regenerated run and apply verified edits in order to derive the current pool.
+- Submit the complete bundle to replay. Enforce [wire limits](../reel-strips/v3/README.md#byte-limits) on the entire uncompressed document and verify all evidence before changing state.
+- Authorize stored game access separately. Compare only matching game IDs, dispatch each side by version and admit two reel legs together.
 
 ### Slice 7: Save reel drafts and mixed run histories
 
