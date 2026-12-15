@@ -48,16 +48,20 @@ Generate starts playback. Keep **Skip to end** visible. Explain why the lines co
 
 ![Midnight Valley’s guided search step with the highlighted area and Joyride controls](reference/tour.png)
 
-Use React Joyride with one point per stop, progress out of 13, Back, Skip and a contextual next action. Follow the demo in this order.
+Use React Joyride with one idea per card, the view name, progress out of 13, **Back**, **Skip tour** and a contextual next action. Let someone new follow the first eight stops using only the cards and tour controls. Introduce the designer’s problem before explaining the charts.
 
 | Stops | Viewer experience |
 |---|---|
-| 1–3 | Name Midnight Valley, review the planned mix and watch the two lines separate. |
-| 4–6 | Observe the final fill, inspect the distribution and replay seed 50,430. |
-| 7–10 | Tighten the budget, read the shortfall, start the search and examine the odds. |
-| 11–13 | Run the variant, compare with the tight run and inspect checks and export. |
+| 1–3 | Meet Midnight Valley, plan a pool of 100,000 spin results and see why filling it took 208,421 draws. |
+| 4 | Try 110,000 draws. Connect the 46 missing triple payouts to the 5,442 empty spots. |
+| 5–6 | Show how the genetic algorithm mixes and varies promising odds. After 32 rounds, the best estimate is 100,348 draws. |
+| 7–8 | Test the new odds. The pool filled at draw 101,960. Compare both 110,000-draw runs and explain why the percentage for all draws rose even though the planned payouts stayed the same. |
+| 9–11 | Return to the original plan for an optional odds adjustment. Rewind to draw 149,259 to explain Raw and Kept, then compare their distributions. |
+| 12–13 | Follow seed 50,430 back to draw 2,140 within stop 12. Switch to the new pool for Checks. Export only on request. |
 
-Use a 16 px corner, `#405766` outline, `#1B2C3A` to `#15202D` fill and a 68% dark scrim. Limit the tooltip to 364 px or viewport width minus 32 px. Leave an 18 px offset from the spotlight. Prefer side placement on wide screens and bottom placement on phones. Keep the target and controls visible. Start chart motion once the tooltip is ready. Escape and Skip restore the previous workspace, scroll and focus. Finish keeps the sample open with **Return to studio** and a reminder to export before leaving.
+Use a 16 px corner, `#405766` outline, `#1B2C3A` to `#15202D` fill and a 68% dark scrim. Limit the tooltip to 364 px or viewport width minus 32 px. Leave 18 px between the card and a compact spotlight. Prefer side placement on wide screens and bottom placement on phones. For tall charts, keep the highlighted evidence and actions in reach. Start chart motion once the tooltip is ready.
+
+During guidance the sample header scrolls away and the run picker and view rail stay hidden. **Finish** keeps Checks in view below the sample’s own sticky navigation, focuses **Return to studio** and leaves the export reminder visible. On phones, scroll the views horizontally while the picker stays in place. **Skip tour**, Escape and **Return to studio** restore the entry surface, scroll and focus. With the odds slider open, the first Escape closes it.
 
 ### Motion defaults
 

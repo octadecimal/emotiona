@@ -438,6 +438,7 @@ test("authors, edits, compares and revisits a custom Lines study", async ({
     const resume = button(page, "Resume");
     const tour = button(page, "Guided tour");
     const openReplay = button(page, "Open replay");
+    const entryUrl = page.url();
 
     async function expectRestored() {
       await expect(
@@ -445,6 +446,12 @@ test("authors, edits, compares and revisits a custom Lines study", async ({
       ).toBeVisible();
       await expect(picker).toHaveValue(sourceId);
       await expect(picker.getByRole("option")).toHaveCount(2);
+      await expect(picker.locator("option:checked")).toContainText("Edited");
+      await expect(runView(page, "Playback")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(page).toHaveURL(entryUrl);
       await expect(slider).toHaveValue(String(study.pausedDraw));
       await expect(resume).toBeVisible();
       await expect(page.getByText(/Pre-swap playback/)).toBeVisible();
@@ -456,6 +463,10 @@ test("authors, edits, compares and revisits a custom Lines study", async ({
     await expect(
       page.getByRole("heading", { name: "Midnight Valley", exact: true }),
     ).toBeVisible();
+    const card = page.locator(".tour-card");
+    await expect(card.getByText("1 of 13")).toBeVisible();
+    await button(card, "See the plan").press("Enter");
+    await expect(card.getByText("2 of 13")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(tour).toBeFocused();
     await expectRestored();

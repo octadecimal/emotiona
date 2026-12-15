@@ -1089,6 +1089,20 @@ test("keeps samples and tours temporary across return and reload without game wr
   await expect(page).toHaveURL(gameUrl);
   await exploreFromHelp(page);
   await expect(sample).toBeVisible();
+  const exampleTour = page.getByRole("button", {
+    name: "Guided tour",
+    exact: true,
+  });
+  await exampleTour.click();
+  const card = page.locator(".tour-card");
+  await expect(card.getByText("1 of 13")).toBeVisible();
+  await card.getByRole("button", { name: "See the plan" }).press("Enter");
+  await expect(card.getByText("2 of 13")).toBeVisible();
+  await expect(page).toHaveURL(gameUrl);
+  await card.getByRole("button", { name: "Skip tour" }).press("Enter");
+  await expect(exampleTour).toBeFocused();
+  await expect(sample).toBeVisible();
+  await expect(settingsTrigger(page)).toHaveCount(0);
   await page
     .getByRole("button", { name: "Return to game", exact: true })
     .click();

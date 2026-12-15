@@ -11,6 +11,7 @@ import {
 import { ACTIONS, EVENTS, Joyride, STATUS } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
 import type { RefObject } from "react";
+import type { PlaybackMilestone } from "../playback/Playback";
 import { useStudioNavigation } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
 import { PlannedMixExercise } from "./PlannedMixExercise";
@@ -22,110 +23,154 @@ import {
   targetGap,
 } from "./position";
 
+interface StopCard {
+  readonly view: string;
+  readonly title: string;
+  readonly text: string;
+  readonly next: string;
+  readonly target: string;
+  readonly placement?: Step["placement"];
+}
+
+interface StopDefinition extends StopCard {
+  readonly id: string;
+  readonly exercise?: boolean;
+  readonly replay?: StopCard;
+  readonly milestone?: PlaybackMilestone;
+  readonly search?: "hold" | "best";
+}
+
 const stops = [
   {
+    id: "welcome",
     view: "Midnight Valley",
     title: "Meet Midnight Valley",
-    text: "This guided sample has its own runs. Your Studio workspace stays as you left it.",
-    next: "Review the mix",
+    text: "How often should a slot machine pay, and how much? Emotiona helps game designers build a set of spin results to match. Let’s explore a sample. Your work stays safe.",
+    next: "See the plan",
     target: ".workspace-frame",
   },
   {
+    id: "plan",
     view: "Targets",
-    title: "Review the planned mix",
-    text: "Raise the odds to 0.031% to see how many draws you save. The sample resets the odds when you leave this step.",
-    next: "Generate the pool",
+    title: "Plan the payouts",
+    text: "Our sample needs a pool of 100,000 spin results with set counts for each payout. Imagine we need two that pay triple. An extra 7× payout can’t replace a missing 3×.",
+    next: "Build the pool",
     target: "[data-tour='planned-mix']",
+    placement: "left",
   },
   {
+    id: "first-fill",
     view: "Playback",
-    title: "Watch the curves separate",
-    text: "Once the zero-payout quota fills, later zeroes still count toward candidate RTP. Keeping fewer of them lifts retained RTP.",
-    next: "See the last fill",
-    target: ".playback-chart",
-  },
-  {
-    view: "Playback",
-    title: "All quotas fill",
-    text: "The final quota fills at draw 208,421. The generator still evaluates all 500,000 draws, discarding the rest.",
-    next: "View distribution",
+    title: "Can we waste fewer spins?",
+    text: "Each draw gives us one possible spin. We keep it if we still need that payout. By draw 208,421 the pool was full and we’d thrown away more spins than we’d kept. The run continued to all 500,000 draws.",
+    next: "Try 110,000 draws",
     target: "[data-tour='playback-milestone']",
+    milestone: "fill",
   },
   {
+    id: "shortfall",
+    view: "Overview",
+    title: "See what’s missing",
+    text: "We’re missing 5,442 results. In this sample the 2–5× range pays 3×. We kept 4,154 of the 4,200 we planned, so 46 are missing. What if we keep the plan and change the odds, the chance of drawing each payout?",
+    next: "Find better odds",
+    target: ".overview-shortfall",
+  },
+  {
+    id: "search",
+    view: "Optimize",
+    title: "Find better odds",
+    text: "Without drawing any spins, Emotiona estimates which odds could fill the pool in fewer draws. Each round it mixes promising sets of odds and makes a few random changes. That’s a genetic algorithm.",
+    next: "See what it found",
+    target: ".optimize-chart",
+    search: "hold",
+  },
+  {
+    id: "estimate",
+    view: "Optimize",
+    title: "The best estimate",
+    text: "A new set might inherit the 3× odds from one set and the 7× odds from another. The best estimate after 32 rounds is 100,348 draws. We still need to test it.",
+    next: "Test the new odds",
+    target: ".optimize-metrics > :first-child",
+    search: "best",
+  },
+  {
+    id: "new-fill",
+    view: "Playback",
+    title: "The new odds fill the pool",
+    text: "The new odds gave us more of the missing payouts. This time the pool filled at draw 101,960. We kept drawing until the same 110,000-draw limit.",
+    next: "Compare the runs",
+    target: "[data-tour='playback-milestone']",
+    milestone: "fill",
+  },
+  {
+    id: "compare",
+    view: "Compare",
+    title: "Draws to fill the pool fell from 208,421 to 101,960",
+    text: "In the same 110,000 draws, we went from 5,442 empty spots to a full pool. The designer can replay the exact mix they planned. We drew more big payouts, so the average paid back rose from 74.01% to 108.72% across all draws, even discarded spins. The planned payouts stayed the same.",
+    next: "Explore the details",
+    target: ".compare-summary > :first-child",
+    placement: "bottom",
+  },
+  {
+    id: "exercise",
+    view: "Targets",
+    title: "Back to the original plan",
+    text: "Return to player (RTP) is the average share of credits paid back. Try 0.031% if you like. It resets when you leave.",
+    next: "Rewind the first run",
+    target: "[data-tour='planned-mix']",
+    placement: "left",
+    exercise: true,
+  },
+  {
+    id: "divergence",
+    view: "Playback",
+    title: "See what we kept",
+    text: "At draw 149,259, Raw (candidate RTP) counts all draws and Kept (retained RTP) counts the results we kept. Once there are enough zero payouts, further zeroes count only toward Raw.",
+    next: "View distribution",
+    target: ".playback-chart",
+    milestone: "divergence",
+  },
+  {
+    id: "distribution",
     view: "Overview",
     title: "Compare the distributions",
-    text: "Violet shows all candidates and mint shows retained seeds. Both use their own total. The log scale keeps rare payouts readable.",
+    text: "Violet shows all draws and mint shows the results we kept. Each uses its own total. The scale gives rare payouts enough room to be seen.",
     next: "Inspect the 100×+ bucket",
     target: ".overview-distribution",
   },
   {
+    id: "bucket",
     view: "Buckets",
     title: "Follow seed 50,430",
-    text: "This seed paid 150× and was kept. Replay it to return to its original position at draw 2,140.",
+    text: "A seed is a number that recreates a result with the same settings. We kept seed 50,430, which paid 150×. Replay it at draw 2,140.",
     next: "Replay draw",
     target: "tr:has([data-tour-replay='50430'])",
+    replay: {
+      view: "Playback",
+      title: "Replay draw 2,140",
+      text: "Playback returns to seed 50,430 in draw order. Its payout and kept status come from the original run.",
+      next: "Check the new pool",
+      target: "[data-tour='replayed-seed']",
+    },
   },
   {
-    view: "Targets",
-    title: "Try a tighter budget",
-    text: "Keep the same starting seed, targets and quotas. Try retaining 100,000 seeds with only 110,000 draws.",
-    next: "Generate with 110,000 draws",
-    target: "[data-tour='budget']",
-  },
-  {
-    view: "Overview",
-    title: "See where the pool falls short",
-    text: "The run kept 94,558 seeds, leaving 5,442 missing across seven buckets. Try changing the odds to supply those payouts.",
-    next: "Start experiment",
-    target: "[data-tour-action='experiment']",
-  },
-  {
-    view: "Optimize",
-    title: "Watch the search evolve",
-    text: "Over 32 generations, the strongest models pass their odds to new variants. The mint line tracks the best estimated supply efficiency.",
-    next: "Inspect best",
-    target: ".optimize-chart",
-  },
-  {
-    view: "Optimize",
-    title: "Examine generation 32",
-    text: "The best model estimates 100,348 draws. It supplies more positive payouts while keeping the quotas, seed and budget fixed.",
-    next: "Generate variant",
-    target: ".optimize-odds",
-  },
-  {
-    view: "Playback",
-    title: "Measure the new fill point",
-    text: "The changed odds filled all quotas at draw 101,960. The run still samples all 110,000 draws.",
-    next: "Compare with the tight run",
-    target: "[data-tour='playback-milestone']",
-  },
-  {
-    view: "Compare",
-    title: "Compare the two tight runs",
-    text: "Candidate RTP rose from 74.01% to 108.72%. The same quotas brought retained RTP to 96.00% with a full pool.",
-    next: "Review checks",
-    target: ".compare-summary > :first-child",
-  },
-  {
+    id: "checks",
     view: "Checks",
-    title: "Check the pool and export",
-    text: "This pool passed all five checks. Export pool JSON to save the inputs and retained seeds, or open that file to verify the run by replaying it.",
+    title: "Check the new pool",
+    text: "All five checks passed. After Finish, use Run to revisit a result or export this pool and reopen it to check it again.",
     next: "Finish",
     target: ".checks-header",
   },
-] as const;
+] as const satisfies readonly StopDefinition[];
 
-const replayStop = {
-  view: "Playback",
-  title: "Replay draw 2,140",
-  text: "Playback returns to seed 50,430 in draw order. Its payout and retained status come from the original run.",
-  next: "Tighten budget",
-  target: "[data-tour='replayed-seed']",
+export type TourStop = StopDefinition & {
+  readonly id: (typeof stops)[number]["id"];
 };
 
 const TooltipContext = createContext<{
   shown: boolean;
+  detail: StopCard | undefined;
+  stop: TourStop | undefined;
   exercise: PayoutDraft | null;
   controls: RefObject<ExerciseControls | null>;
   card: RefObject<HTMLDivElement | null>;
@@ -143,20 +188,19 @@ function GuidedTooltip({
 }: TooltipRenderProps) {
   const context = useContext(TooltipContext);
   const shown = context?.shown ?? false;
-  const exercise = index === 1 ? context?.exercise : null;
+  const exercise = context?.stop?.exercise ? context.exercise : null;
   const title = useId();
   const text = useId();
   const primary = useRef<HTMLButtonElement>(null);
-  const view =
-    step.title === replayStop.title ? replayStop.view : stops[index]?.view;
   useLayoutEffect(() => {
     if (shown) primary.current?.focus({ preventScroll: true });
-  }, [index, step.title, shown]);
+  }, [index, context?.detail, shown]);
   return (
     <div
       {...tooltipProps}
       ref={context?.card}
       className="tour-card"
+      data-tour-stop={context?.stop?.id}
       aria-labelledby={title}
       aria-describedby={text}
       style={{
@@ -167,15 +211,15 @@ function GuidedTooltip({
       <div className="tour-card-header">
         <span>
           <span aria-hidden="true">✧ </span>
-          {view}
+          {context?.detail?.view}
         </span>
         <span>
           {index + 1} of {size}
         </span>
       </div>
       <div className="tour-progress" aria-hidden="true">
-        {stops.map(({ title }, item) => (
-          <span key={title} data-reached={item <= index} />
+        {stops.map(({ id }, item) => (
+          <span key={id} data-reached={item <= index} />
         ))}
       </div>
       <h2 id={title}>{step.title}</h2>
@@ -213,12 +257,13 @@ function GuidedTooltip({
 interface GuideProps {
   readonly exercise: PayoutDraft | null;
   readonly prepare: (
-    index: number,
+    stop: TourStop,
     replaying: boolean,
     signal: AbortSignal,
     selector: string,
+    retrying: boolean,
   ) => Promise<void>;
-  readonly ready: (index: number) => void;
+  readonly ready: (stop: TourStop) => void;
   readonly target: (selector: string) => HTMLElement | null;
   readonly onSkip: () => void;
   readonly onFinish: () => void;
@@ -245,11 +290,13 @@ export function Guide({
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const pending = useRef<AbortController | null>(null);
+  const retrying = useRef(false);
   const readyFrame = useRef(0);
   const retryButton = useRef<HTMLButtonElement>(null);
   const controls = useRef<ExerciseControls>(null);
   const card = useRef<HTMLDivElement>(null);
-  const currentStop = replaying && index === 5 ? replayStop : stops[index];
+  const currentStop: TourStop | undefined = stops[index];
+  const currentCard = (replaying && currentStop?.replay) || currentStop;
 
   useEffect(
     () => () => {
@@ -274,8 +321,8 @@ export function Guide({
   }, [error, onSkip, shown]);
 
   useLayoutEffect(() => {
-    if (!shown || !currentStop) return;
-    const selector = currentStop.target;
+    if (!shown || !currentCard) return;
+    const selector = currentCard.target;
     let frame = 0;
     function place() {
       const item = target(selector);
@@ -298,18 +345,19 @@ export function Guide({
       window.removeEventListener("resize", resize);
       cancelAnimationFrame(frame);
     };
-  }, [currentStop, reduce, shown, stickyHeight, target]);
+  }, [currentCard, reduce, shown, stickyHeight, target]);
 
   const shiftOptions = {
     padding: { top: stickyHeight + 16, right: 16, bottom: 16, left: 16 },
     crossAxis: true,
   };
 
-  const steps: Step[] = stops.map((stop, stepIndex) => {
-    const detail = replaying && stepIndex === 5 ? replayStop : stop;
+  const steps: Step[] = stops.map((stop: TourStop) => {
+    const replay = replaying ? stop.replay : undefined;
+    const detail = replay ?? stop;
     return {
       target: () => target(detail.target),
-      placement: phone ? "bottom" : stepIndex === 1 ? "left" : "right",
+      placement: phone ? "bottom" : (detail.placement ?? "right"),
       title: detail.title,
       content: detail.text,
       locale: { next: detail.next, last: detail.next, skip: "Skip tour" },
@@ -318,11 +366,14 @@ export function Guide({
         cancelAnimationFrame(readyFrame.current);
         const controller = new AbortController();
         pending.current = controller;
+        const retry = retrying.current;
+        retrying.current = false;
         await prepare(
-          stepIndex,
-          replaying && stepIndex === 5,
+          stop,
+          Boolean(replay),
           controller.signal,
           detail.target,
+          retry,
         );
       },
     };
@@ -361,6 +412,7 @@ export function Guide({
                     ref={retryButton}
                     type="button"
                     onClick={() => {
+                      retrying.current = true;
                       setError(null);
                       setAttempt((current) => current + 1);
                     }}
@@ -378,7 +430,15 @@ export function Guide({
 
   return (
     <TooltipContext.Provider
-      value={{ shown, exercise, controls, card, stickyHeight }}
+      value={{
+        shown,
+        detail: currentCard,
+        stop: currentStop,
+        exercise,
+        controls,
+        card,
+        stickyHeight,
+      }}
     >
       <Joyride
         key={`${replaying}:${attempt}`}
@@ -413,13 +473,19 @@ export function Guide({
           if (event.status === STATUS.SKIPPED) onSkip();
           else if (event.type === EVENTS.STEP_AFTER) {
             setShown(false);
-            if (event.action === ACTIONS.NEXT && event.index === 12) onFinish();
+            if (
+              event.action === ACTIONS.NEXT &&
+              event.index === stops.length - 1
+            )
+              onFinish();
             else if (
               event.action === ACTIONS.NEXT &&
-              event.index === 5 &&
+              currentStop?.replay &&
               !replaying
             )
               setReplaying(true);
+            else if (event.action === ACTIONS.PREV && replaying)
+              setReplaying(false);
             else if (
               event.action === ACTIONS.NEXT ||
               event.action === ACTIONS.PREV
@@ -429,9 +495,10 @@ export function Guide({
             }
           } else if (event.type === EVENTS.TOOLTIP) {
             setShown(true);
-            readyFrame.current = requestAnimationFrame(() =>
-              ready(event.index),
-            );
+            if (currentStop)
+              readyFrame.current = requestAnimationFrame(() =>
+                ready(currentStop),
+              );
           } else if (
             event.type === EVENTS.ERROR ||
             event.type === EVENTS.TARGET_NOT_FOUND
