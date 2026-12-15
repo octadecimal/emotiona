@@ -166,15 +166,17 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 13: Compare completed calculations in Rust
 
-- **Status:** in progress
+- **Status:** merged in #10
 - **Depends on:** Slice 1
-- **Merge:** after testing
+- **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+`emotiona_core::comparison::compare` compares two evaluated runs, including incomplete pools. The saved variant and tight run share 92,217 retained seeds, and the variant’s candidate RTP is 34.71 percentage points higher.
 
-**Outcome** A separate core comparison module takes two actual run results and computes candidate and retained differences, supply surplus or deficit, estimated and observed fill, and retained seed intersection relative to the active run. Accept incomplete pools. Game authorization belongs to the caller in Slice 8.
+Rules:
 
-**Verify** Generate tight and variant results using the saved thresholds without running search. Check 92,217 shared IDs, the 34.71 percentage point candidate RTP change at display precision, missing fill and reversed denominators. Cover identical inputs and an empty active pool.
+- Check game identity in the caller. Pass the active run first and subtract the baseline before rounding.
+- Measure each bucket’s surplus or deficit against its own run’s quota. Keep the estimate separate from the observed fill, which is absent for a short run.
+- Divide shared retained IDs by the active run’s retained count. Leave the percentage unavailable when that count is zero.
 
 ### Slice 14: Playback controls and draw history
 
