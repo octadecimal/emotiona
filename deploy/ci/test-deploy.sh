@@ -41,30 +41,52 @@ KNOWN_HOSTS="$HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTestsOnly0
 cat >"$STUB_BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stub of `gh api <endpoint> --jq <filter>`. There is no jq here, so each endpoint
-# prints what its filter would print, taken from fixture variables:
-#   .../actions/runs/<GITHUB_RUN_ID>          STUB_WORKFLOW_ID
-#   .../actions/runs?branch=main...           STUB_RUNS ("id sha status updated_at" lines)
-#   .../compare/<ours>...<head>               STUB_COMPARE_<head> (a status, or 404)
-#   .../compare/<ours>...<head>?per_page=100  STUB_FILES_<head> (count line, then paths; FAIL fails)
-#   .../actions/runs/<id>/jobs?per_page=...   STUB_JOBS_<id> (deploy job statuses)
-#   .../actions/runs/<id>/jobs?filter=all...  STUB_MARKERS_<id> (marker completed_at times)
+# prints what its filter would print, taken from fixture variables. Paged
+# endpoints print the page's item count first, then the lines:
+#   .../actions/runs/<GITHUB_RUN_ID>                 STUB_WORKFLOW_ID
+#   .../actions/workflows/<id>/runs?...&page=N       STUB_RUNS (page 1) or STUB_RUNS_P<N>
+#                                                    ("id sha status updated_at" lines, this run left out);
+#                                                    count: STUB_RUNCOUNT_<N>, default the line count
+#   .../compare/<ours>...<head>                      STUB_COMPARE_<head> (a status, or 404)
+#   .../compare/<ours>...<head>?per_page=300         STUB_FILES_<head> (count line, then paths; FAIL fails)
+#   .../actions/runs/<id>/jobs?per_page=100&page=N   STUB_JOBS_<id> or STUB_JOBS_<id>_P<N> (deploy job statuses);
+#                                                    count: STUB_JOBCOUNT_<id>_<N>
+#   .../actions/runs/<id>/jobs?filter=all&...&page=N STUB_MARKERS_<id> or STUB_MARKERS_<id>_P<N>
+#                                                    ("<conclusion> <completed_at>" lines; a bare time means success)
 # STUB_GH_FAIL=1 fails every call; STUB_FAIL_OWN, _RUNS, _COMPARE and _JOBS fail one kind.
 echo "gh" "$@" >>"$STUB_LOG/gh-calls"
 [ "$1" = api ] || { echo "stub gh: unexpected arguments: $*" >&2; exit 2; }
 endpoint=$2
 r=repos/$GITHUB_REPOSITORY
 bad() { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
+# paged <fixture var> <count var> <convert markers: 0|1>
+paged() {
+  local value=${!1-} count=${!2-} line n=0
+  if [ -n "$value" ]; then n=$(printf '%s\n' "$value" | grep -c .); fi
+  printf '%s\n' "${count:-$n}"
+  [ -z "$value" ] && return 0
+  while IFS= read -r line; do
+    if [ "$3" = 1 ]; then
+      case $line in *" "*) printf '%s\n' "$line" ;; *) printf 'success %s\n' "$line" ;; esac
+    else
+      printf '%s\n' "$line"
+    fi
+  done <<<"$value"
+}
 [ "${STUB_GH_FAIL:-0}" = 1 ] && bad
 case $endpoint in
   "$r/actions/runs/$GITHUB_RUN_ID")
     [ "${STUB_FAIL_OWN:-0}" = 1 ] && bad
     printf '%s\n' "${STUB_WORKFLOW_ID-777}"
     ;;
-  "$r/actions/runs?branch=main&event=push&per_page=100")
+  "$r/actions/workflows/"*"/runs?branch=main&event=push&per_page=100&page="*)
     [ "${STUB_FAIL_RUNS:-0}" = 1 ] && bad
-    [ -z "${STUB_RUNS:-}" ] || printf '%s\n' "$STUB_RUNS"
+    page=${endpoint##*page=}
+    if [ "$page" = 1 ]; then var=STUB_RUNS; else var=STUB_RUNS_P$page; fi
+    cvar=STUB_RUNCOUNT_$page
+    paged "$var" "$cvar" 0
     ;;
-  "$r/compare/"*"?per_page=100")
+  "$r/compare/"*"?per_page=300")
     head=${endpoint##*...}
     head=${head%%\?*}
     var=STUB_FILES_$head
@@ -87,19 +109,21 @@ case $endpoint in
     fi
     printf '%s\n' "$value"
     ;;
-  "$r/actions/runs/"*/jobs\?filter=all\&per_page=100)
+  "$r/actions/runs/"*/jobs\?filter=all\&per_page=100\&page=*)
     [ "${STUB_FAIL_JOBS:-0}" = 1 ] && bad
     id=${endpoint#"$r/actions/runs/"}
     id=${id%%/*}
-    var=STUB_MARKERS_$id
-    [ -z "${!var-}" ] || printf '%s\n' "${!var}"
+    page=${endpoint##*page=}
+    if [ "$page" = 1 ]; then var=STUB_MARKERS_$id; else var=STUB_MARKERS_${id}_P$page; fi
+    paged "$var" "STUB_JOBCOUNT_${id}_$page" 1
     ;;
-  "$r/actions/runs/"*/jobs\?per_page=100)
+  "$r/actions/runs/"*/jobs\?per_page=100\&page=*)
     [ "${STUB_FAIL_JOBS:-0}" = 1 ] && bad
     id=${endpoint#"$r/actions/runs/"}
     id=${id%%/*}
-    var=STUB_JOBS_$id
-    [ -z "${!var-}" ] || printf '%s\n' "${!var}"
+    page=${endpoint##*page=}
+    if [ "$page" = 1 ]; then var=STUB_JOBS_$id; else var=STUB_JOBS_${id}_P$page; fi
+    paged "$var" "STUB_JOBCOUNT_${id}_$page" 0
     ;;
   *)
     echo "stub gh: unexpected endpoint: $endpoint" >&2
@@ -175,6 +199,7 @@ case $url in
     printf '%s' "$body" >"${out:-/dev/stdout}"
     ;;
   *)
+    [ -z "${STUB_PAGE_SLEEP:-}" ] || sleep "$STUB_PAGE_SLEEP"
     if [ -n "${STUB_PAGE_BODY:-}" ]; then
       printf '%s' "$STUB_PAGE_BODY" >"${out:-/dev/stdout}"
     else
@@ -183,6 +208,13 @@ case $url in
     ;;
 esac
 EOF
+real_sort=$(command -v sort)
+cat >"$STUB_BIN/sort" <<EOF2
+#!/usr/bin/env bash
+[ "\${STUB_SORT_FAIL:-0}" = 1 ] && exit 1
+exec "$real_sort" "\$@"
+EOF2
+chmod +x "$STUB_BIN/sort"
 chmod +x "$STUB_BIN/gh" "$STUB_BIN/ssh" "$STUB_BIN/curl"
 
 
@@ -327,6 +359,7 @@ run_deploy() {
     DEPLOY_SSH_KEY="$KEY_TEXT" \
     EMOTIONA_INDEX_PAGE=web/sign-in.html \
     GITHUB_RUN_ID=9000 \
+    GITHUB_RUN_ATTEMPT=2 \
     STUB_COMPARE_$OTHER_SHA=behind \
     STUB_SSH_STDOUT="$GOOD_LINE" \
     STUB_HELPER_LINE="$GOOD_HELPER_LINE" \
@@ -537,45 +570,50 @@ expect "no error" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
 start_case "helper: line missing on success"
 run_deploy STUB_HELPER_LINE= -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 expect_out "::error::"
 expect_out "differs from the files in deploy/vps/"
 expect_out "deploy/vps/install.sh"
 expect_out "deploy/vps/README.md"
 expect_out "from the PR head just before merging a PR that changes deploy/vps/"
 expect_out "stays active"
-expect_not_activated
 
 start_case "helper: wrong hash on success"
 run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 expect_out "differs from the files in deploy/vps/"
 expect_out "from the PR head just before merging a PR that changes deploy/vps/"
-expect_not_activated
 
 start_case "helper: manifest missing on the server"
 run_deploy STUB_HELPER_LINE="helper deploy-vps sha256=missing" -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 expect_out "no installed manifest"
 
 start_case "helper: old-style or malformed line on success"
 run_deploy STUB_HELPER_LINE="helper deploy-vps sha256=abc" -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 start_case "helper: line of the old format"
 run_deploy STUB_HELPER_LINE="helper activate-release sha256=$HELPER_HASH" -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 
 start_case "helper: malformed first line followed by a valid line"
 run_deploy STUB_HELPER_LINE="garbage first line"$'\n'"$GOOD_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 3
-expect_not_activated
+expect_activated
 
 start_case "helper: valid line preceded by a blank line"
 run_deploy STUB_HELPER_LINE=$'\n'"$GOOD_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 
 start_case "helper: two helper lines with conflicting hashes"
 run_deploy STUB_HELPER_LINE="$GOOD_HELPER_LINE"$'\n'"$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 3
+expect_activated
 expect_out "more than one helper line"
 
 start_case "helper: wrong hash with remote status 1"
@@ -594,6 +632,7 @@ expect_out "The server rejected the release archive."
 start_case "helper: no helper message when ssh itself failed"
 run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=255 -- activate "$ARCHIVE"
 expect_status 255
+expect_not_activated
 expect "no stale-helper claim" bash -c '! grep -q "activation helper" "$1"' _ "$OUT"
 
 # ---- rule A: a newer pending deploy -------------------------------------------
@@ -1100,6 +1139,150 @@ done
 start_case "valid numbers: 0 and 10 are accepted"
 run_public PUBLIC_CHECK_TIMEOUT=10 PUBLIC_CHECK_INTERVAL=0
 expect_status 0
+
+# ---- activation is recorded before the later checks ------------------------------
+
+start_case "activated: then index-hash mismatch still records the activation"
+run_deploy STUB_SSH_STDOUT="$(result_line "$SHA-$ARTIFACT" "$SHA" "$INDEX_HASH")" -- activate "$ARCHIVE"
+expect_nonzero
+expect_activated
+expect_out "differs from the archive's"
+
+start_case "activated: then setup mismatch (exit 3) records it, and the public check is independent"
+run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
+expect_status 3
+expect_activated
+run_public
+expect_status 0
+
+start_case "activated: the marker survives a failing public check"
+run_deploy -- activate "$ARCHIVE"
+expect_status 0
+expect_activated
+run_public STUB_CURL_FAIL=1
+expect_status 4
+expect_activated
+
+start_case "activated: an ssh drop before the result line leaves no marker"
+run_deploy STUB_SSH_STATUS=255 STUB_SSH_STDOUT="" -- activate "$ARCHIVE"
+expect_status 255
+expect_not_activated
+
+start_case "activated: no marker for a result line of another release"
+run_deploy STUB_SSH_STDOUT="$(result_line "$SHA-$ARTIFACT" "$OTHER_SHA" "$SIGNIN_HASH")" -- activate "$ARCHIVE"
+expect_nonzero
+expect_not_activated
+
+start_case "activated: no marker for a result line of another artifact"
+run_deploy STUB_SSH_STDOUT="$(result_line "$SHA-43" "$SHA" "$SIGNIN_HASH")" -- activate "$ARCHIVE"
+expect_nonzero
+expect_not_activated
+
+start_case "activated: no marker when ssh did not return 0, even with a result line"
+run_deploy STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
+expect_status 1
+expect_not_activated
+
+# ---- helper lines: every later helper line is refused --------------------------------
+
+start_case "helper: tab-separated duplicate"
+run_deploy STUB_HELPER_LINE="$GOOD_HELPER_LINE"$'\n'"helper"$'\t'"deploy-vps sha256=$HELPER_HASH" -- activate "$ARCHIVE"
+expect_status 3
+expect_out "more than one helper line"
+expect_activated
+
+start_case "helper: bare helper line after the first"
+run_deploy STUB_HELPER_LINE="$GOOD_HELPER_LINE"$'\n'"helper" -- activate "$ARCHIVE"
+expect_status 3
+expect_out "more than one helper line"
+
+start_case "helper: a line that only starts with the letters is fine"
+run_deploy STUB_SSH_STDOUT="helpers are welcome"$'\n'"$GOOD_LINE" -- activate "$ARCHIVE"
+expect_status 0
+
+# ---- rule B: history pagination and attempts ---------------------------------------------
+
+start_case "history: a marker on the second page of runs is found"
+run_deploy STUB_RUNCOUNT_1=100 STUB_RUNS="801 $OTHER_SHA completed $T9" \
+  STUB_RUNS_P2="802 $NEW1 completed $T5" STUB_MARKERS_802="$T4" STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+expect "both pages were read" bash -c 'grep -q "page=1" "$1" && grep -q "page=2" "$1"' _ "$STUB_LOG/gh-calls"
+expect "the workflow's own run list is used" gh_asked "actions/workflows/777/runs?branch=main&event=push&per_page=100"
+
+start_case "history: paging stops when the pages run out"
+run_deploy STUB_RUNS="801 $OTHER_SHA completed $T9" -- current
+expect_status 0
+expect "no second page" bash -c '! grep -q "page=2" "$1"' _ "$STUB_LOG/gh-calls"
+
+start_case "history: a marker in the 101st job of a run is found"
+run_deploy STUB_RUNS="701 $NEW1 completed $T9" STUB_JOBCOUNT_701_1=100 \
+  STUB_MARKERS_701_P2="$T4" STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+expect "the jobs of page 2 were read" gh_asked "runs/701/jobs?filter=all&per_page=100&page=2"
+
+start_case "history: a marker in an earlier attempt of the current run counts"
+run_deploy STUB_RUNS="201 $NEW1 completed $T9" STUB_MARKERS_201="$T4" STUB_MARKERS_9000="$T6" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_ok_written
+expect "own run's jobs were read with all attempts" gh_asked "runs/9000/jobs?filter=all&per_page=100&page=1"
+expect "the current attempt is left out of the own run" gh_asked 'run_attempt != 2'
+expect "other runs leave no attempt out" gh_asked 'run_attempt != 0'
+
+# ---- docs-only: the 300-file limit -------------------------------------------------------
+
+files_n() { # <n>: n documentation paths, with the count line
+  local n=$1 i paths=()
+  for ((i = 1; i <= n; i++)); do paths+=("docs/f$i.md"); done
+  files_out "${paths[@]}"
+}
+docs_case "99 documentation files" deploy "$(files_n 99)"
+docs_case "100 documentation files" deploy "$(files_n 100)"
+docs_case "299 documentation files" deploy "$(files_n 299)"
+docs_case "300 documentation files may be cut short" skip "$(files_n 300)"
+
+# ---- every substitution in the ordering path is checked -------------------------------------
+
+start_case "check: a failing sort is an API-level failure (current)"
+run_deploy STUB_SORT_FAIL=1 STUB_RUNS="201 $OTHER_SHA completed $T4" -- current
+expect_status 5
+expect_no_ok
+start_case "check: a failing sort is an API-level failure (activate)"
+run_deploy STUB_SORT_FAIL=1 STUB_RUNS="201 $OTHER_SHA completed $T4" -- activate "$ARCHIVE"
+expect_status 5
+expect_no_ssh
+expect_not_activated
+
+# ---- status allowlists --------------------------------------------------------------------------
+
+api_fail "run status null" STUB_RUNS="102 $NEW1 null $T5"
+api_fail "run status unknown" STUB_RUNS="102 $NEW1 weird $T5"
+api_fail "run updated_at null" STUB_RUNS="102 $NEW1 in_progress null"
+api_fail "job status null" STUB_JOBS_102=null
+api_fail "marker conclusion unknown" STUB_MARKERS_201="weird $T3"
+api_fail "marker success without a time" STUB_MARKERS_201="success null"
+api_fail "marker time without a conclusion" STUB_MARKERS_201="null $T3"
+
+start_case "status: an unfinished marker step (null null) is ignored"
+run_deploy STUB_RUNS="201 $OTHER_SHA completed $T4" STUB_MARKERS_201="null null" -- current
+expect_status 0
+expect_ok_written
+expect_out "No earlier activation found"
+
+start_case "status: a failed or skipped marker step is ignored"
+run_deploy STUB_RUNS="201 $NEW1 completed $T4" STUB_MARKERS_201=$'failure '"$T3"$'\nskipped '"$T3" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_ok_written
+
+# ---- the public deadline -------------------------------------------------------------------------
+
+start_case "public: a good answer that arrives after the deadline is a failure"
+run_public PUBLIC_CHECK_TIMEOUT=1 PUBLIC_CHECK_INTERVAL=0 STUB_PAGE_SLEEP=1.5
+expect_status 4
+expect_out "the deadline passed during the requests"
 
 CASE="key secrecy"
 expect "the key never appeared in any output" test "$SENTINEL_LEAKED" = 0

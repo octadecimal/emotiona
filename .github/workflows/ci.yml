@@ -303,8 +303,8 @@ jobs:
       # named "Record the activation" marks a run whose release was activated and
       # verified on the server. Do not rename it or add steps that can mark it.
       - name: Record the activation
-        if: steps.activate.outputs.activated == 'true'
+        if: ${{ !cancelled() && steps.activate.outputs.activated == 'true' }}
         run: echo "Activated $GITHUB_SHA"
       - name: Check emotiona.app
-        if: steps.activate.outputs.activated == 'true'
+        if: ${{ !cancelled() && steps.activate.outputs.activated == 'true' }}
         run: bash deploy/ci/deploy.sh public "$RUNNER_TEMP/release/emotiona-release.tar.gz"

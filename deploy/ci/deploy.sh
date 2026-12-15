@@ -13,9 +13,11 @@
 #             B. the release that is live is newer than GITHUB_SHA.
 #           A newer run still in check or release does not cause a skip, so a
 #           stream of merges cannot starve deploys. The live release is the
-#           head_sha of the newest-created run whose deploy job has a successful
-#           step named "Record the activation" (a marker step that only runs
-#           after an activation verified). The Deployments API cannot say this:
+#           head_sha of the run whose marker step finished last, by that step's
+#           completed_at and not by when the run was created: a successful step
+#           named "Record the activation" in a job named deploy, over all
+#           attempts (a marker step that only runs once activation reported the
+#           release). The Deployments API cannot say this:
 #           every deploy job, skipped ones too, ends as a successful deployment.
 #           Activations only move forward because of this rule, so the newest
 #           marker is the live release. As a cross-check, /api/health at
@@ -77,9 +79,19 @@ validate_ordering_inputs() {
   require_sha
   [[ -n ${GITHUB_REPOSITORY:-} ]] || die "GITHUB_REPOSITORY is not set."
   [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ ]] || die "GITHUB_RUN_ID must be a number."
+  GITHUB_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT:-1}
+  [[ $GITHUB_RUN_ATTEMPT =~ ^[1-9][0-9]*$ ]] || die "GITHUB_RUN_ATTEMPT must be a number."
   [[ -n ${GITHUB_OUTPUT:-} ]] || die "GITHUB_OUTPUT is not set."
   require_public_url
 }
+
+RUN_STATUSES=' queued in_progress completed waiting requested pending '
+STEP_CONCLUSIONS=' success failure cancelled skipped neutral timed_out action_required '
+TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+MAX_PAGES=10
+
+# in_set <value> <set>: the set is a space-padded word list.
+in_set() { [[ $2 == *" $1 "* ]]; }
 
 # gh_value <description> <endpoint> <jq filter>: prints the filtered output.
 gh_value() {
@@ -94,7 +106,7 @@ gh_value() {
 # not-found (the API answered 404, the commit is not in this repository).
 compare_status() {
   local out err_file
-  err_file=$(mktemp)
+  err_file=$(mktemp) || api_die "could not create a temporary file."
   if ! out=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq .status 2>"$err_file"); then
     if grep -q 'HTTP 404' "$err_file"; then
       rm -f "$err_file"
@@ -111,24 +123,53 @@ compare_status() {
   esac
 }
 
+# paged <description> <endpoint without page> <jq filter>: prints the filtered
+# output of every page. The filter must print the number of items on the page
+# as its first line; paging goes on while a page is full (100 items), up to
+# MAX_PAGES pages. Every line after a page's first is printed.
+paged() {
+  local page=1 out count rest all=""
+  while :; do
+    out=$(gh_value "$1 (page $page)" "$2&page=$page" "$3") || exit $?
+    count=${out%%$'\n'*}
+    [[ $count =~ ^[0-9]+$ && $count -le 100 ]] || api_die "unexpected item count for $1."
+    if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else rest=""; fi
+    if [[ -n $rest ]]; then all+=$rest$'\n'; fi
+    if [[ $count -lt 100 || $page -ge $MAX_PAGES ]]; then break; fi
+    page=$((page + 1))
+  done
+  printf '%s' "$all"
+}
+
 # Runs of this workflow on main, this run excluded, sorted by updated_at, newest
-# first: one "<id> <head sha> <status> <updated_at>" line each. Sets RUNS. One
-# page of 100 runs is the search window.
+# first: one "<id> <head sha> <status> <updated_at>" line each. Sets RUNS. The
+# workflow's own run list is read page by page (100 runs a page) until at least
+# 100 other runs were seen or the pages run out.
 RUNS=""
-TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 load_runs() {
-  local workflow raw id head status updated
+  local workflow page=1 out count rest line id head status updated eligible=0 all=""
   workflow=$(gh_value "this run's workflow" "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" .workflow_id) || exit $?
   [[ $workflow =~ ^[0-9]+$ ]] || api_die "unexpected workflow id."
-  raw=$(gh_value "the workflow runs" \
-    "repos/$GITHUB_REPOSITORY/actions/runs?branch=main&event=push&per_page=100" \
-    ".workflow_runs[] | select(.workflow_id == $workflow and .id != $GITHUB_RUN_ID) | \"\\(.id) \\(.head_sha) \\(.status) \\(.updated_at)\"") || exit $?
-  while IFS=' ' read -r id head status updated; do
-    [[ -z $id ]] && continue
-    [[ $id =~ ^[0-9]+$ && $head =~ $SHA_PATTERN && $status =~ ^[a-z_]+$ && $updated =~ $TIMESTAMP_PATTERN ]] ||
-      api_die "unexpected workflow run."
-  done <<<"$raw"
-  RUNS=$(LC_ALL=C sort -k4,4r <<<"$raw")
+  while :; do
+    out=$(gh_value "the workflow runs (page $page)" \
+      "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100&page=$page" \
+      "(.workflow_runs | length | tostring), (.workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\\(.id) \\(.head_sha) \\(.status // \"null\") \\(.updated_at // \"null\")\")") || exit $?
+    count=${out%%$'\n'*}
+    [[ $count =~ ^[0-9]+$ && $count -le 100 ]] || api_die "unexpected run count."
+    if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else rest=""; fi
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      read -r id head status updated <<<"$line"
+      if ! { [[ $id =~ ^[0-9]+$ && $head =~ $SHA_PATTERN && $updated =~ $TIMESTAMP_PATTERN ]] && in_set "$status" "$RUN_STATUSES"; }; then
+        api_die "unexpected workflow run."
+      fi
+      all+=$line$'\n'
+      eligible=$((eligible + 1))
+    done <<<"$rest"
+    if [[ $count -lt 100 || $eligible -ge 100 || $page -ge $MAX_PAGES ]]; then break; fi
+    page=$((page + 1))
+  done
+  RUNS=$(LC_ALL=C sort -k4,4r <<<"$all") || api_die "could not sort the workflow runs."
 }
 
 # Paths that never change the running release. This is the same list as the
@@ -145,6 +186,8 @@ DOCS_ONLY_GLOBS=(
   'docs/**/*.avif'
   'docs/**/*.svg'
 )
+# The compare API lists at most 300 files; a list that long may be cut short.
+COMPARE_FILE_LIMIT=300
 
 # glob_regex <glob>: an anchored regex for a pathspec glob. `**/` matches zero or
 # more directories, `*` matches within one path segment.
@@ -176,42 +219,41 @@ is_docs_path() {
 
 # changes_only_docs <head>: returns 0 only when every path changed between this
 # commit and <head> (renames count both names) is a non-runtime path. It fails
-# closed: a failed API call, a missing file list, an empty list or a list that
-# may be cut short (the API pages and caps its file list) all mean "runtime".
+# closed, to "runtime": a failed API call, a missing or empty file list, or a
+# list that may be cut short (COMPARE_FILE_LIMIT files or more).
 changes_only_docs() {
-  local out first path count
-  out=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$1?per_page=100" --jq \
+  local out first rest path count=0
+  out=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$1?per_page=$COMPARE_FILE_LIMIT" --jq \
     'if .files == null then "MISSING" else (.files | length | tostring), (.files[] | .filename, (.previous_filename // empty)) end' 2>/dev/null) || return 1
   first=${out%%$'\n'*}
   [[ $first =~ ^[0-9]+$ ]] || return 1
-  [[ $first -ge 1 && $first -lt 100 ]] || return 1
-  count=0
+  [[ $first -ge 1 && $first -lt $COMPARE_FILE_LIMIT ]] || return 1
+  if [[ $out == *$'\n'* ]]; then rest=${out#*$'\n'}; else return 1; fi
   while IFS= read -r path; do
     [[ -n $path ]] || return 1
     is_docs_path "$path" || return 1
     count=$((count + 1))
-  done < <(tail -n +2 <<<"$out")
+  done <<<"$rest"
   [[ $count -ge $first ]]
 }
 
 # Rule A. Returns 0 (and says why) only when a NEWER main commit has a run whose
 # deploy job exists and has not completed. A newer run still in check or release
 # does not count: its deploy job would queue behind ours, so deploys make
-# progress under a stream of merges.
+# progress under a stream of merges. A newer commit that only changes
+# documentation never counts either; it deploys later as its own release.
 newer_deploy_is_pending() {
-  local id head status updated state job_status jobs_out
+  local id head status updated state job_status statuses
   while IFS=' ' read -r id head status updated; do
     [[ -n $id && $status != completed && $head != "$GITHUB_SHA" ]] || continue
     state=$(compare_status "$GITHUB_SHA" "$head") || exit $?
     [[ $state == ahead ]] || continue
-    jobs_out=$(gh_value "the jobs of run $id" "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-      '.jobs[] | select(.name == "deploy") | .status') || exit $?
+    statuses=$(paged "the jobs of run $id" "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+      '(.jobs | length | tostring), (.jobs[] | select(.name == "deploy") | (.status // "null"))') || exit $?
     while IFS= read -r job_status; do
       [[ -n $job_status ]] || continue
-      [[ $job_status =~ ^[a-z_]+$ ]] || api_die "unexpected job status."
+      in_set "$job_status" "$RUN_STATUSES" || api_die "unexpected job status."
       if [[ $job_status != completed ]]; then
-        # A newer commit that only touches documentation never causes a skip;
-        # it deploys later as its own release.
         if changes_only_docs "$head"; then
           printf 'Run %s for newer main commit %s has a pending deploy job but only changes documentation; not waiting for it.\n' "$id" "$head"
           break
@@ -219,40 +261,64 @@ newer_deploy_is_pending() {
         printf 'Skipping %s: run %s for newer main commit %s has a pending deploy job.\n' "$GITHUB_SHA" "$id" "$head"
         return 0
       fi
-    done <<<"$jobs_out"
+    done <<<"$statuses"
   done <<<"$RUNS"
   return 1
 }
 
-# Sets ACTIVE to the head_sha of the run whose marker step finished last, or to
-# "" when no run in the window has one. The marker is a successful step named
-# "Record the activation" in a job named "deploy"; it runs only after `activate`
-# verified a release, so it is the one signal of what is live. The Deployments
-# API cannot give it: every deploy job, a skipped one too, ends as a successful
-# deployment for production. All attempts count (filter=all), each with its own
-# completed_at, so a rerun that activated wins by time, not by run creation.
-# Runs are visited by updated_at, newest first, and the search stops when the
-# next run was last updated before the best marker finished: a run cannot hold a
-# marker that completed after its own updated_at.
+# run_marker_time <run id> <attempt to leave out, or 0>: sets MARKER_TIME to the
+# latest completed_at of a successful marker step in a job named "deploy", over
+# all attempts of the run (filter=all) except the one left out; "" when none.
+MARKER_TIME=""
+run_marker_time() {
+  local lines line conclusion completed
+  MARKER_TIME=""
+  lines=$(paged "the jobs of run $1" "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?filter=all&per_page=100" \
+    "(.jobs | length | tostring), (.jobs[] | select(.name == \"deploy\" and .run_attempt != $2) | .steps[]? | select(.name == \"$MARKER_STEP\") | \"\\(.conclusion // \"null\") \\(.completed_at // \"null\")\")") || exit $?
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    read -r conclusion completed <<<"$line"
+    if [[ $conclusion == null ]]; then
+      # A step that has not finished has neither a conclusion nor a time.
+      [[ $completed == null ]] || api_die "a marker step has a time but no conclusion."
+      continue
+    fi
+    in_set "$conclusion" "$STEP_CONCLUSIONS" || api_die "unexpected step conclusion."
+    [[ $conclusion == success ]] || continue
+    [[ $completed =~ $TIMESTAMP_PATTERN ]] || api_die "unexpected step timestamp."
+    if [[ -z $MARKER_TIME || $completed > $MARKER_TIME ]]; then MARKER_TIME=$completed; fi
+  done <<<"$lines"
+}
+
+# Sets ACTIVE to the head_sha of the run whose marker step completed last (by
+# completed_at, not by when the run was created), or to "" when none was found.
+# The marker is a successful step named "Record the activation" in a job named
+# "deploy"; it runs once `activate` has seen the server report this release, so
+# it is the one signal of what is live. The Deployments API cannot give it: every
+# deploy job, a skipped one too, ends as a successful deployment for production.
+# All attempts count (filter=all), each with its own completed_at, so a rerun
+# that activated wins by time. Earlier attempts of THIS run count too. Other runs
+# are visited by updated_at, newest first, and the search stops when the next run
+# was last updated before the best marker completed: a run cannot hold a marker
+# that completed after its own updated_at.
 ACTIVE=""
 find_active_release() {
-  local id head status updated times t best_time="" best_sha="" run_best seen_shas="" sha state
+  local id head status updated best_time="" best_sha="" seen_shas="" sha state
   ACTIVE=""
+  run_marker_time "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+  if [[ -n $MARKER_TIME ]]; then
+    best_time=$MARKER_TIME
+    best_sha=$GITHUB_SHA
+    seen_shas=" $GITHUB_SHA"
+  fi
   while IFS=' ' read -r id head status updated; do
     [[ -n $id ]] || continue
     if [[ -n $best_time && $updated < $best_time ]]; then break; fi
-    times=$(gh_value "the jobs of run $id" "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=all&per_page=100" \
-      ".jobs[] | select(.name == \"deploy\") | .steps[]? | select(.name == \"$MARKER_STEP\" and .conclusion == \"success\") | .completed_at") || exit $?
-    run_best=""
-    while IFS= read -r t; do
-      [[ -n $t ]] || continue
-      [[ $t =~ $TIMESTAMP_PATTERN ]] || api_die "unexpected step timestamp."
-      if [[ -z $run_best || $t > $run_best ]]; then run_best=$t; fi
-    done <<<"$times"
-    [[ -n $run_best ]] || continue
+    run_marker_time "$id" 0
+    [[ -n $MARKER_TIME ]] || continue
     case " $seen_shas " in *" $head "*) ;; *) seen_shas="$seen_shas $head" ;; esac
-    if [[ -z $best_time || $run_best > $best_time ]]; then
-      best_time=$run_best
+    if [[ -z $best_time || $MARKER_TIME > $best_time ]]; then
+      best_time=$MARKER_TIME
       best_sha=$head
     fi
   done <<<"$RUNS"
@@ -513,13 +579,25 @@ cmd_activate() {
     <"$archive" >"$dir/out" || status=$?
   cat "$dir/out"
 
+  # The release is live once ssh returned 0 and the last line is the result line
+  # for this commit and artifact. Record that at once, before the setup check and
+  # before the index hash comparison, so the Record the activation step runs even
+  # when this step goes on to fail. A drop of the SSH connection after the
+  # activation but before the result line leaves no marker (a known limit).
+  local last result_pattern
+  last=$(grep -v '^[[:space:]]*$' "$dir/out" | tail -n 1 || true)
+  result_pattern='^activated ([0-9a-f]{40}-[0-9]{1,20}) release=([0-9a-f]{40}) index-sha256=([0-9a-f]{64})$'
+  if [[ $status -eq 0 && $last =~ $result_pattern && ${BASH_REMATCH[1]} == "$sha-$artifact" && ${BASH_REMATCH[2]} == "$sha" ]]; then
+    printf 'activated=true\n' >>"$GITHUB_OUTPUT" || die "cannot write to GITHUB_OUTPUT"
+  fi
+
   # The first stdout line is the helper line: the hash of the manifest install.sh
   # wrote for the files in deploy/vps. This runs after activation, so a mismatch
   # fails the job while the release stays active. Exactly one helper line is
   # accepted, and it must be the first line.
   local first helper_seen="" helper_extra helper_problem="" detail
   first=$(head -n 1 "$dir/out" || true)
-  helper_extra=$(tail -n +2 "$dir/out" | grep -c '^helper ' || true)
+  helper_extra=$(tail -n +2 "$dir/out" | grep -Ec '^helper([[:space:]]|$)' || true)
   if [[ $first =~ ^helper\ deploy-vps\ sha256=([0-9a-f]{64}|missing)$ ]]; then
     helper_seen=${BASH_REMATCH[1]}
   fi
@@ -557,9 +635,6 @@ cmd_activate() {
     *) die "Unexpected deploy status $status." "$status" ;;
   esac
 
-  local last result_pattern
-  last=$(grep -v '^[[:space:]]*$' "$dir/out" | tail -n 1 || true)
-  result_pattern='^activated ([0-9a-f]{40}-[0-9]{1,20}) release=([0-9a-f]{40}) index-sha256=([0-9a-f]{64})$'
   [[ $last =~ $result_pattern ]] || die "The last line of the server output is not an activated result line."
   [[ ${BASH_REMATCH[1]} == "$sha-$artifact" ]] ||
     die "The server activated ${BASH_REMATCH[1]}, not $sha-$artifact."
@@ -568,7 +643,6 @@ cmd_activate() {
   [[ ${BASH_REMATCH[3]} == "$expected_index" ]] ||
     die "The served $index_page hash ${BASH_REMATCH[3]} differs from the archive's $expected_index."
 
-  printf 'activated=true\n' >>"$GITHUB_OUTPUT"
   printf 'Activated %s (artifact %s, index-sha256 %s).\n' "$sha" "$artifact" "$expected_index"
   if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     printf 'Activated %s (artifact %s, index-sha256 %s).\n' "$sha" "$artifact" "$expected_index" >>"$GITHUB_STEP_SUMMARY"

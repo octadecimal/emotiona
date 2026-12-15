@@ -22,8 +22,11 @@ Copy this folder to the server and run the installer as root with the deploy pub
 The key file must hold one `ssh-ed25519 <base64> [comment]` line.
 
 ```sh
-ssh emotiona 'rm -rf /tmp/emotiona-vps' && scp -r deploy/vps emotiona:/tmp/emotiona-vps
-ssh emotiona 'cd /tmp/emotiona-vps && sudo ./install.sh /path/to/deploy-key.pub'
+# Run from a checkout of the commit to install (the PR head).
+# The remote work directory is created with mktemp and is the only path removed.
+d=$(ssh emotiona 'mktemp -d') && git archive HEAD deploy/vps | ssh emotiona "tar -x -C '$d'" &&
+  scp /path/to/deploy-key.pub "emotiona:$d/deploy.pub" &&
+  ssh emotiona "cd '$d/deploy/vps' && sudo ./install.sh '$d/deploy.pub'; rc=\$?; rm -rf '$d'; exit \$rc"
 ```
 
 Each item prints `unchanged` or `updated`, so the installer can run again safely.
@@ -66,6 +69,9 @@ It is printed before the arguments are checked and before the lock, so CI can te
 7. On failure, including a failure to publish the marker, it points `current` back at the previous release, restarts, and checks that release before restoring its readiness.
    With no previous release it stops the service and removes `current`.
 8. On success it keeps the five newest releases, never removing the current or previous one.
+
+A release that fails health causes up to ~30 s of 502s before automatic rollback.
+Activation restarts the single service in place; on production (2026-12-15) a failing release gave about 31 s of Cloudflare 502s, then recovered on its own.
 
 Re-activating the current ID clears readiness and repeats the checks without a restart.
 If verification or publication fails, the feed stays unavailable until a successful activation.
@@ -131,10 +137,13 @@ Installing a newer setup early is safe: the helper's first line is backward comp
 ### Install again
 
 Reuse the deploy key already on the server, so nobody needs the public key file.
-Copy into a fresh directory: `scp -r` into an existing directory would nest `vps` inside it and run a stale installer.
+Everything goes into a fresh directory that `mktemp -d` creates on the server, so no fixed path can hold a stale installer, and only that directory is removed.
+`git archive` streams the files, so there is no `scp` and no line-ending conversion from a Windows checkout.
+Run it from a checkout of the PR head.
 
 ```sh
-ssh emotiona 'rm -rf /tmp/emotiona-vps /tmp/emotiona-deploy.pub' && scp -r deploy/vps emotiona:/tmp/emotiona-vps && ssh emotiona 'sudo sed -n "s/^restrict,command=\"[^\"]*\" //p" /var/lib/emotiona-deploy/.ssh/authorized_keys > /tmp/emotiona-deploy.pub && cd /tmp/emotiona-vps && sudo ./install.sh /tmp/emotiona-deploy.pub && rm -rf /tmp/emotiona-vps /tmp/emotiona-deploy.pub'
+d=$(ssh emotiona 'mktemp -d') && git archive HEAD deploy/vps | ssh emotiona "tar -x -C '$d'" &&
+  ssh emotiona "sudo sed -n 's/^restrict,command=\"[^\"]*\" //p' /var/lib/emotiona-deploy/.ssh/authorized_keys > '$d/deploy.pub' && cd '$d/deploy/vps' && sudo ./install.sh '$d/deploy.pub'; rc=\$?; rm -rf '$d'; exit \$rc"
 ```
 
 Then check the result.
@@ -155,9 +164,10 @@ To go back faster, activate the previous release yourself through the forced com
 Download the `release` artifact of the previous successful run, unpack nothing, then stream the archive:
 
 ```sh
-gh run download <previous run id> --name <release artifact name> --dir /tmp/previous-release
+dir=$(mktemp -d)
+gh run download <previous run id> --name <release artifact name> --dir "$dir"
 ssh -i ~/.ssh/emotiona_deploy_ed25519 -o IdentitiesOnly=yes emotiona-deploy@<server address> \
-  "activate <previous commit sha>-<artifact id>" < /tmp/previous-release/emotiona-release.tar.gz
+  "activate <previous commit sha>-<artifact id>" < "$dir/emotiona-release.tar.gz"
 ```
 
 The artifact id is the number of the previous run's artifact (`gh api repos/<owner>/<repo>/actions/runs/<run id>/artifacts`).
@@ -174,8 +184,8 @@ The service unit runs `cloudflared --no-autoupdate --config /etc/cloudflared/con
 Apply a change by copying the file, validating it, installing it, and restarting the service:
 
 ```sh
-scp deploy/vps/cloudflared.yml emotiona:/tmp/
-ssh emotiona 'sudo cloudflared tunnel --config /tmp/cloudflared.yml ingress validate && sudo install -m 0644 -o root -g root /tmp/cloudflared.yml /etc/cloudflared/config.yml && sudo systemctl restart cloudflared && rm /tmp/cloudflared.yml'
+d=$(ssh emotiona 'mktemp -d') && scp deploy/vps/cloudflared.yml "emotiona:$d/config.yml" &&
+  ssh emotiona "sudo cloudflared tunnel --config '$d/config.yml' ingress validate && sudo install -m 0644 -o root -g root '$d/config.yml' /etc/cloudflared/config.yml && sudo systemctl restart cloudflared; rc=\$?; rm -rf '$d'; exit \$rc"
 ```
 
 Keep the catch-all `http_status:404` rule last, so any other host name gets a 404.

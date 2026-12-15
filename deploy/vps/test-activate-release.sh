@@ -873,6 +873,24 @@ case_install_helpers_fail_loudly() {
   check "ensure_dir with a failing chown ends non-zero" test "$rc" -ne 0
   check "ensure_dir with a failing chown never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
 
+  # A destination that is a directory (or any non-regular file) is refused untouched.
+  mkdir "$CASE/dirdest"
+  printf 'keep\n' >"$CASE/dirdest/inside"
+  mkfifo "$CASE/fifodest"
+  for target in "$CASE/dirdest" "$CASE/fifodest"; do
+    out=$( (
+      # shellcheck source=deploy/vps/install.sh
+      source "$INSTALL"
+      install_file "$CASE/new" "$target" 0644 "$owner" || echo "after: $?"
+    ) 2>&1)
+    rc=$?
+    check "install_file refuses ${target##*/} (non-zero)" test "$rc" -ne 0
+    check "install_file explains for ${target##*/}" grep -q "not a regular file" <<<"$out"
+    check "install_file continued nowhere for ${target##*/}" bash -c '! grep -q "^after:" <<<"$1"' _ "$out"
+  done
+  check "directory destination untouched" eq "$(ls -A "$CASE/dirdest")" "inside"
+  check "no temp file beside the destinations" test -z "$(find "$CASE" -maxdepth 1 \( -name 'dirdest.*' -o -name 'fifodest.*' \) -print)"
+
   # The manifest writer fails when a listed file is missing.
   mkdir "$CASE/empty"
   out=$( (

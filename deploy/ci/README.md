@@ -147,10 +147,13 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
    rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires the
    last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
-   hash of the archive's `web/sign-in.html`. Only then does it write
-   `activated=true` to the step outputs.
-5. **Record the activation** runs only when `activated` is `true`. It does
-   nothing but succeed; its name is a contract (see rule B).
+   hash of the archive's `web/sign-in.html`. It writes `activated=true` to the
+   step outputs as soon as ssh returned 0 and the last line is that result line
+   for this commit and artifact, before the setup check and before the index
+   hash comparison. Those checks then run and may still fail the step.
+5. **Record the activation** runs when `activated` is `true`, even if the
+   activate step failed afterwards (`if: !cancelled() && ...`). It does nothing
+   but succeed; its name is a contract (see rule B).
 6. **Check emotiona.app** (`deploy.sh public`) polls `$PUBLIC_URL`
    (`https://emotiona.app`) from the runner until the site serves this release,
    for up to 90 seconds with a 5-second pause (`PUBLIC_CHECK_TIMEOUT` and
@@ -184,25 +187,29 @@ concurrency group. The skip message is
 
 **Documentation-only newer commits never cause a skip.** For each newer candidate
 whose deploy job is pending, the job reads the files changed between our commit
-and the candidate (the compare API, `per_page=100`). If every changed path
+and the candidate (the compare API, `per_page=300`). If every changed path
 (renames count both names) is non-runtime, the candidate is ignored and the job
 goes on to the next one. Non-runtime is exactly what the `docs_only` check in
 `.github/workflows/ci.yml` excludes: `**/*.md`, `docs/plans/mockups/*/*.html`
 and images under `docs/` (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `svg`).
 `deploy.sh` keeps the same list in `DOCS_ONLY_GLOBS`, and a test compares the
 two lists so they cannot drift. The check fails closed: a failed compare call, a
-missing or empty file list, or a list that may be cut short (100 or more
-files) counts as a runtime change, so the normal rule applies. The ignored
+missing or empty file list, or a list that may be cut short (300 or more
+files, the most the API lists) counts as a runtime change, so the normal rule applies. The ignored
 commit still deploys afterwards as its own release; nothing folds commits
 together. Rule B does not look at paths: an active release that is ahead of
 ours skips whatever it changed.
 
 **Rule B: never replace a newer active release.** The active release is the
-`head_sha` of the run whose marker step finished last. The marker is a
-successful step named `Record the activation` in the job `deploy`, in any
-attempt of any run (`jobs?filter=all`). It only runs after `activate`
-verified the release on the server. The search looks at the last 100 runs,
-orders them by `updated_at`, keeps the latest `completed_at` it finds, and stops
+`head_sha` of the run whose marker step finished last (by the step's
+`completed_at`, not by when the run was created). The marker is a successful
+step named `Record the activation` in the job `deploy`, in any attempt of any
+run (`jobs?filter=all`, paged 100 jobs at a time), including earlier attempts of
+the current run. It only runs once `activate` saw the server report the
+release. The runs of this workflow on `main` (`actions/workflows/<id>/runs`)
+are paged, 100 at a time, until at least 100 other runs were seen or the pages
+run out. The search orders them by `updated_at`, keeps the latest
+`completed_at` it finds, and stops
 as soon as the next run was last updated before that time, because a run cannot
 hold a marker that completed after its own last update. A rerun that activated
 later wins by time, even when its run is older. If the latest-activated commit
@@ -227,6 +234,19 @@ second limit, same user agent and no-cache header). If it returns exactly
 skips with the same message. If it cannot be read the job only warns and goes by
 GitHub. If it disagrees with the recorded activation the job warns about the
 mismatch. A compare failure here is an API failure.
+
+**Known limit: an ssh drop after activation.** The marker needs the result
+line. If the SSH connection drops after the server activated but before the
+result line arrives (for example exit 255 with no result line), the release is
+live but no marker is written. The health cross-check then still sees the live
+commit when it is ahead of ours. A server-side ordering guard is a follow-up.
+
+**Unexpected values.** Run, job and step values are checked against allowlists
+(run and job status: `queued`, `in_progress`, `completed`, `waiting`,
+`requested`, `pending`; step conclusion: `success`, `failure`, `cancelled`,
+`skipped`, `neutral`, `timed_out`, `action_required`, or no conclusion and no
+time for a step that has not finished). A missing, `null` or unknown value is
+exit 5, as is a failing command in this path such as `sort`.
 
 **Manual changes are not seen.** An activation or rollback done by hand on the
 VPS (see `deploy/vps/README.md`, "Rolling back by hand") is not recorded in
