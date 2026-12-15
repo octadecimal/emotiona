@@ -1,0 +1,841 @@
+{
+  "before": {
+    "algorithm": "counts",
+    "denominator": "64",
+    "entries": [
+      {
+        "key": "0/1",
+        "mass": "20",
+        "sparse": false
+      },
+      {
+        "key": "1/1",
+        "mass": "44",
+        "sparse": false
+      }
+    ],
+    "everyGridPays": false,
+    "expectedRtp": "275/4",
+    "hitRate": "275/4",
+    "method": "exact",
+    "multiLineHitRate": null,
+    "sampleSize": null,
+    "unreachableTiers": [],
+    "versions": {
+      "api": 3,
+      "engine": 3,
+      "estimator": 1,
+      "fitter": 1
+    }
+  },
+  "source": {
+    "candidates": {
+      "count": 30,
+      "counts": [7, 23],
+      "hitPercent": "230/3",
+      "payout": "23/1",
+      "rtpPercent": "230/3",
+      "variance": "161/900"
+    },
+    "checks": {
+      "hitRate": true,
+      "poolSize": true,
+      "quotas": true,
+      "rtp": true,
+      "volatility": true
+    },
+    "drawKeys": "AAAAAQABAAEAAAABAAAAAAABAAEAAQABAAAAAQABAAEAAQABAAEAAQAAAAEAAAABAAEAAQABAAEAAQAB",
+    "keyFillAt": [null, 6],
+    "keys": ["0/1", "1/1"],
+    "lastFillAt": 6,
+    "plan": {
+      "coincident": true,
+      "estimatedDraws": "7",
+      "fitExhausted": false,
+      "fitResidual": "0/1",
+      "forecast": {
+        "algorithm": "counts",
+        "denominator": "64",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "22",
+            "sparse": false
+          },
+          {
+            "key": "1/1",
+            "mass": "42",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "525/8",
+        "hitRate": "525/8",
+        "method": "exact",
+        "multiLineHitRate": null,
+        "sampleSize": null,
+        "unreachableTiers": [],
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "keepPercent": "40/3",
+      "limitingKey": "1/1",
+      "projected": {
+        "count": 4,
+        "counts": [0, 4],
+        "hitPercent": "100/1",
+        "payout": "4/1",
+        "rtpPercent": "100/1",
+        "variance": "0/1"
+      },
+      "projectedChecks": {
+        "hitRate": true,
+        "poolSize": true,
+        "quotas": true,
+        "rtp": true,
+        "volatility": true
+      },
+      "projectedResidual": "0/1",
+      "quotas": [
+        {
+          "count": 0,
+          "key": "0/1"
+        },
+        {
+          "count": 4,
+          "key": "1/1"
+        }
+      ],
+      "targetVariance": "0/1"
+    },
+    "retained": {
+      "count": 4,
+      "counts": [0, 4],
+      "hitPercent": "100/1",
+      "payout": "4/1",
+      "rtpPercent": "100/1",
+      "variance": "0/1"
+    },
+    "shuffledSeeds": "AAC87QAAvO8AALzrAAC87A=="
+  },
+  "detail": {
+    "awards": [
+      {
+        "award": 100,
+        "cells": [
+          [0, 0],
+          [0, 2],
+          [1, 0],
+          [1, 1],
+          [1, 2]
+        ],
+        "count": 5,
+        "symbolId": "C",
+        "tierCount": 3
+      }
+    ],
+    "cells": ["C", "L", "C", "C", "C", "C"],
+    "key": "1/1",
+    "seed": 48365,
+    "stakes": 1,
+    "stops": [0, 3, 0]
+  },
+  "search": {
+    "finalists": [
+      {
+        "estimate": {
+          "denominator": "64",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "64/11",
+          "method": "exact",
+          "sampleSize": null,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "44",
+              "support": "exact"
+            }
+          ]
+        },
+        "forecast": {
+          "algorithm": "counts",
+          "denominator": "64",
+          "entries": [
+            {
+              "key": "0/1",
+              "mass": "20",
+              "sparse": false
+            },
+            {
+              "key": "1/1",
+              "mass": "44",
+              "sparse": false
+            }
+          ],
+          "everyGridPays": false,
+          "expectedRtp": "275/4",
+          "hitRate": "275/4",
+          "method": "exact",
+          "multiLineHitRate": null,
+          "sampleSize": null,
+          "unreachableTiers": [],
+          "versions": {
+            "api": 3,
+            "engine": 3,
+            "estimator": 1,
+            "fitter": 1
+          }
+        },
+        "index": 6
+      }
+    ],
+    "selected": {
+      "index": 6,
+      "spec": {
+        "budget": 30,
+        "fitBasis": {
+          "quotaMode": "fitted",
+          "quotas": [
+            {
+              "count": 0,
+              "key": "0/1"
+            },
+            {
+              "count": 4,
+              "key": "1/1"
+            }
+          ],
+          "strips": [
+            [0, 0, 1, 1],
+            [0, 0, 1, 1],
+            [0, 0, 1, 1]
+          ]
+        },
+        "hitMicros": 100000000,
+        "model": {
+          "columns": 3,
+          "rows": 2,
+          "rules": {
+            "mode": "any"
+          },
+          "strips": [
+            [0, 0, 1, 1],
+            [1, 0, 1, 0],
+            [0, 0, 1, 1]
+          ],
+          "symbols": [
+            {
+              "art": "cherry",
+              "id": "C",
+              "name": "Cherry",
+              "tiers": [
+                {
+                  "award": 100,
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "art": "lemon",
+              "id": "L",
+              "name": "Lemon",
+              "tiers": []
+            }
+          ]
+        },
+        "poolSize": 4,
+        "quotas": {
+          "counts": [
+            {
+              "count": 0,
+              "key": "0/1"
+            },
+            {
+              "count": 4,
+              "key": "1/1"
+            }
+          ],
+          "mode": "explicit"
+        },
+        "rtpMicros": 100000000,
+        "seed": 48362,
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        },
+        "volatility": "medium"
+      }
+    },
+    "source": {
+      "estimate": {
+        "denominator": "64",
+        "estimatedDraws": "7",
+        "estimatedFill": 4,
+        "limitingKey": "1/1",
+        "limitingRatio": "128/21",
+        "method": "exact",
+        "sampleSize": null,
+        "supply": [
+          {
+            "key": "1/1",
+            "mass": "42",
+            "support": "exact"
+          }
+        ]
+      },
+      "forecast": {
+        "algorithm": "counts",
+        "denominator": "64",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "22",
+            "sparse": false
+          },
+          {
+            "key": "1/1",
+            "mass": "42",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "525/8",
+        "hitRate": "525/8",
+        "method": "exact",
+        "multiLineHitRate": null,
+        "sampleSize": null,
+        "unreachableTiers": [],
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "index": 0
+    },
+    "trials": [
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "16384/2679",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2679",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 0,
+        "swap": null
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1331",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2662",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 1,
+        "swap": {
+          "from": 0,
+          "reel": 0,
+          "to": 2
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1409",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2818",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 2,
+        "swap": {
+          "from": 0,
+          "reel": 0,
+          "to": 3
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1409",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2818",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 3,
+        "swap": {
+          "from": 1,
+          "reel": 0,
+          "to": 2
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "16384/2691",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2691",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 4,
+        "swap": {
+          "from": 1,
+          "reel": 0,
+          "to": 3
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1337",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2674",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 5,
+        "swap": {
+          "from": 0,
+          "reel": 1,
+          "to": 2
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1417",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2834",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 6,
+        "swap": {
+          "from": 0,
+          "reel": 1,
+          "to": 3
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1417",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2834",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 7,
+        "swap": {
+          "from": 1,
+          "reel": 1,
+          "to": 2
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "16384/2705",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2705",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 8,
+        "swap": {
+          "from": 1,
+          "reel": 1,
+          "to": 3
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "8192/1331",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2662",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 9,
+        "swap": {
+          "from": 0,
+          "reel": 2,
+          "to": 2
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "16384/2805",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2805",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 10,
+        "swap": {
+          "from": 0,
+          "reel": 2,
+          "to": 3
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "6",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "16384/2805",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2805",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 11,
+        "swap": {
+          "from": 1,
+          "reel": 2,
+          "to": 2
+        }
+      },
+      {
+        "estimate": {
+          "denominator": "4096",
+          "estimatedDraws": "7",
+          "estimatedFill": 4,
+          "limitingKey": "1/1",
+          "limitingRatio": "16384/2665",
+          "method": "estimated",
+          "sampleSize": 4096,
+          "supply": [
+            {
+              "key": "1/1",
+              "mass": "2665",
+              "support": "observed"
+            }
+          ]
+        },
+        "index": 12,
+        "swap": {
+          "from": 1,
+          "reel": 2,
+          "to": 3
+        }
+      }
+    ]
+  },
+  "variant": {
+    "candidates": {
+      "count": 30,
+      "counts": [11, 19],
+      "hitPercent": "190/3",
+      "payout": "19/1",
+      "rtpPercent": "190/3",
+      "variance": "209/900"
+    },
+    "checks": {
+      "hitRate": true,
+      "poolSize": true,
+      "quotas": true,
+      "rtp": true,
+      "volatility": true
+    },
+    "drawKeys": "AAAAAQABAAEAAAAAAAAAAAAAAAEAAAABAAAAAQAAAAEAAQABAAEAAQAAAAEAAAABAAEAAQABAAEAAQAB",
+    "keyFillAt": [null, 10],
+    "keys": ["0/1", "1/1"],
+    "lastFillAt": 10,
+    "plan": {
+      "coincident": true,
+      "estimatedDraws": "6",
+      "fitExhausted": false,
+      "fitResidual": "0/1",
+      "forecast": {
+        "algorithm": "counts",
+        "denominator": "64",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "20",
+            "sparse": false
+          },
+          {
+            "key": "1/1",
+            "mass": "44",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "275/4",
+        "hitRate": "275/4",
+        "method": "exact",
+        "multiLineHitRate": null,
+        "sampleSize": null,
+        "unreachableTiers": [],
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "keepPercent": "40/3",
+      "limitingKey": "1/1",
+      "projected": {
+        "count": 4,
+        "counts": [0, 4],
+        "hitPercent": "100/1",
+        "payout": "4/1",
+        "rtpPercent": "100/1",
+        "variance": "0/1"
+      },
+      "projectedChecks": {
+        "hitRate": true,
+        "poolSize": true,
+        "quotas": true,
+        "rtp": true,
+        "volatility": true
+      },
+      "projectedResidual": "0/1",
+      "quotas": [
+        {
+          "count": 0,
+          "key": "0/1"
+        },
+        {
+          "count": 4,
+          "key": "1/1"
+        }
+      ],
+      "targetVariance": "0/1"
+    },
+    "retained": {
+      "count": 4,
+      "counts": [0, 4],
+      "hitPercent": "100/1",
+      "payout": "4/1",
+      "rtpPercent": "100/1",
+      "variance": "0/1"
+    },
+    "shuffledSeeds": "AAC87QAAvPMAALzrAAC87A=="
+  },
+  "comparison": {
+    "active": {
+      "candidates": {
+        "count": 30,
+        "counts": [11, 19],
+        "hitPercent": "190/3",
+        "payout": "19/1",
+        "rtpPercent": "190/3",
+        "variance": "209/900"
+      },
+      "deficits": [0, 0],
+      "estimatedDraws": "6",
+      "forecast": {
+        "algorithm": "counts",
+        "denominator": "64",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "20",
+            "sparse": false
+          },
+          {
+            "key": "1/1",
+            "mass": "44",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "275/4",
+        "hitRate": "275/4",
+        "method": "exact",
+        "multiLineHitRate": null,
+        "sampleSize": null,
+        "unreachableTiers": [],
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "lastFillAt": 10,
+      "method": "exact",
+      "quotas": [0, 4],
+      "retained": {
+        "count": 4,
+        "counts": [0, 4],
+        "hitPercent": "100/1",
+        "payout": "4/1",
+        "rtpPercent": "100/1",
+        "variance": "0/1"
+      }
+    },
+    "baseline": {
+      "candidates": {
+        "count": 30,
+        "counts": [7, 23],
+        "hitPercent": "230/3",
+        "payout": "23/1",
+        "rtpPercent": "230/3",
+        "variance": "161/900"
+      },
+      "deficits": [0, 0],
+      "estimatedDraws": "7",
+      "forecast": {
+        "algorithm": "counts",
+        "denominator": "64",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "22",
+            "sparse": false
+          },
+          {
+            "key": "1/1",
+            "mass": "42",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "525/8",
+        "hitRate": "525/8",
+        "method": "exact",
+        "multiLineHitRate": null,
+        "sampleSize": null,
+        "unreachableTiers": [],
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "lastFillAt": 6,
+      "method": "exact",
+      "quotas": [0, 4],
+      "retained": {
+        "count": 4,
+        "counts": [0, 4],
+        "hitPercent": "100/1",
+        "payout": "4/1",
+        "rtpPercent": "100/1",
+        "variance": "0/1"
+      }
+    },
+    "candidateRtpDelta": "-40/3",
+    "keys": ["0/1", "1/1"],
+    "retainedRtpDelta": "0/1",
+    "sharedPercent": "75/1",
+    "sharedSeeds": 3
+  }
+}

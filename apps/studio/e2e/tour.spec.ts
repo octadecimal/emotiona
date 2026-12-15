@@ -545,6 +545,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   const runSpecs: unknown[] = [];
   const swapRequests: unknown[] = [];
   const accountWrites: string[] = [];
+  const reelRequests: string[] = [];
   let downloads = 0;
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -556,6 +557,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     if (path === "/api/v1/export") requests.export++;
     if (path === "/api/v1/replay") requests.replay++;
     if (path === "/api/v1/swaps") swapRequests.push(request.postDataJSON());
+    if (path.startsWith("/api/v3/")) reelRequests.push(path);
     if (path.startsWith("/api/games") && request.method() !== "GET")
       accountWrites.push(`${request.method()} ${path}`);
   });
@@ -827,11 +829,82 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(symbolView("compare-symbols")).toBeVisible();
   await walk("symbols-compare", 1);
   await expect(symbolView("compare-fixed")).toBeVisible();
-  await walk("checks");
+  await walk("reels-reorder");
+  await expect(card(page)).toHaveAccessibleName("Change the order of a reel");
   await expect(symbols).toBeHidden();
+  const reels = page.locator(".reel-tour-scene");
+  const reelView = (target: string) =>
+    reels.locator(`[data-reel-tour-target='${target}']`);
+  const stop = reelView("reorder")
+    .locator('.reel-strip[data-active="true"] .reel-stop')
+    .nth(1);
+  const reorder = card(page).getByRole("button", {
+    name: "Group the cherries",
+  });
+  const undoReorder = card(page).getByRole("button", { name: "Undo reorder" });
+  await clearance(page, reelView("reorder"));
+  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
+  await page.keyboard.press("Tab");
+  await expect(reorder).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(undoReorder).toBeFocused();
+  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Cherry");
+  await page.keyboard.press("Enter");
+  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
+  await activate(reorder);
   await walk("symbols-compare", 1, "back");
   await expect(symbolView("compare-fixed")).toBeVisible();
+  await walk("reels-reorder");
+  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
+  await activate(reorder);
+  await walk("reels-forecast");
+  await expect(
+    reelView("forecast").locator('[aria-label="Before reorder"]'),
+  ).toContainText("68.75%");
+  await expect(
+    reelView("forecast").locator('[aria-label="After reorder"]'),
+  ).toContainText("65.625%");
+  await clearance(page, reelView("forecast"));
+  await walk("reels-seed");
+  await expect(
+    reelView("seed").locator('[aria-label="Submitted reel 2"]'),
+  ).toContainText("Window 3 → 0");
+  await clearance(
+    page,
+    reelView("seed").locator('table[aria-label="Wrapped grid"]'),
+  );
+  await clearance(page, reelView("seed").locator(".reel-detail-strips"));
+  await walk("reels-optimize");
+  await expect(reelView("optimize")).toContainText("7 draws");
+  await expect(reelView("optimize")).toContainText("6 draws");
+  await clearance(page, reelView("optimize"));
+  await walk("reels-compare");
+  const fill = reelView("compare")
+    .locator("tr")
+    .filter({ hasText: "Observed fill" });
+  await expect(fill.locator("td")).toHaveText(["10", "6"]);
+  await clearance(page, reelView("compare"));
   await walk("checks");
+  await expect(reels).toBeHidden();
+  for (const id of [
+    "reels-compare",
+    "reels-optimize",
+    "reels-seed",
+    "reels-forecast",
+    "reels-reorder",
+  ]) {
+    await walk(id, 0, "back");
+  }
+  await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
+  for (const id of [
+    "reels-forecast",
+    "reels-seed",
+    "reels-optimize",
+    "reels-compare",
+    "checks",
+  ]) {
+    await walk(id);
+  }
   await expect(
     sample.getByRole("heading", { name: "Pool checks failed" }),
   ).toBeVisible();
@@ -987,6 +1060,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
 
   expect(requests).toEqual({ runs: 6, search: 1, export: 3, replay: 3 });
   expect(accountWrites).toEqual([]);
+  expect(reelRequests).toEqual([]);
   expect(swapRequests).toHaveLength(5);
   expect(runSpecs.slice(0, 3)).toEqual(
     ["tight", "variant-g32", "initial"].map((name) => {

@@ -64,10 +64,12 @@ export function ReelComparison({
   active,
   baseline,
   client,
+  summary = false,
 }: {
   active: HistoryRun;
   baseline: HistoryRun;
   client: ReelWorkspaceClient;
+  summary?: boolean;
 }) {
   const version = (run: HistoryRun) =>
     run.apiVersion === 3
@@ -102,6 +104,12 @@ export function ReelComparison({
       : [spec.rtpPercent + "%", spec.hitPercent + "%"];
   const activeMass = massByKey(compared?.active.forecast ?? null);
   const baselineMass = massByKey(compared?.baseline.forecast ?? null);
+  const summaryMetrics = [
+    "Observed fill",
+    "Candidate RTP",
+    "Retained count",
+    "Retained RTP",
+  ];
   return (
     <div className="reel-workspace-card">
       {result.status === "pending" && (
@@ -110,7 +118,7 @@ export function ReelComparison({
       {result.status === "error" && <p role="alert">{result.message}</p>}
       {compared && (
         <>
-          {changes && (
+          {changes && !summary && (
             <section aria-label="Reel changes">
               <h3>Reel changes</h3>
               {changes.length ? (
@@ -185,72 +193,84 @@ export function ReelComparison({
                 rate(compared.active.retained.hitPercent),
                 rate(compared.baseline.retained.hitPercent),
               ],
-            ].map(([label, active, baseline]) => (
-              <tr key={label}>
-                <th scope="row">{label}</th>
-                <td>{active}</td>
-                <td>{baseline}</td>
-              </tr>
-            ))}
+            ]
+              .filter(
+                ([label]) =>
+                  !summary || summaryMetrics.some((metric) => metric === label),
+              )
+              .map(([label, active, baseline]) => (
+                <tr key={label}>
+                  <th scope="row">{label}</th>
+                  <td>{active}</td>
+                  <td>{baseline}</td>
+                </tr>
+              ))}
           </Table>
-          <p>
-            Candidate RTP change{" "}
-            {compared.candidateRtpDelta === null
-              ? missing
-              : rate(compared.candidateRtpDelta).replace("%", " pp")}{" "}
-            · Retained RTP change{" "}
-            {compared.retainedRtpDelta === null
-              ? missing
-              : rate(compared.retainedRtpDelta).replace("%", " pp")}
-          </p>
-          <p>
-            {compared.sharedSeeds} shared seed IDs ·{" "}
-            {rate(compared.sharedPercent)} of active retained seeds. Shared IDs
-            can have different grids and returns.
-          </p>
-          <Table
-            label="Exact return alignment"
-            headers={[
-              "Exact return",
-              "Active quota",
-              "Baseline quota",
-              "Active draws",
-              "Baseline draws",
-              "Active retained",
-              "Baseline retained",
-              "Active deficit",
-              "Baseline deficit",
-              "Active forecast",
-              "Baseline forecast",
-            ]}
-          >
-            {compared.keys.map((key, index) => (
-              <tr key={key}>
-                <th scope="row">{key}</th>
-                <td>{compared.active.quotas[index] ?? missing}</td>
-                <td>{compared.baseline.quotas[index] ?? missing}</td>
-                <td>{compared.active.candidates.counts[index]}</td>
-                <td>{compared.baseline.candidates.counts[index]}</td>
-                <td>{compared.active.retained.counts[index]}</td>
-                <td>{compared.baseline.retained.counts[index]}</td>
-                <td>{compared.active.deficits[index]}</td>
-                <td>{compared.baseline.deficits[index]}</td>
-                <td>
-                  {forecastCount(compared.active.forecast, activeMass.get(key))}
-                </td>
-                <td>
-                  {forecastCount(
-                    compared.baseline.forecast,
-                    baselineMass.get(key),
-                  )}
-                </td>
-              </tr>
-            ))}
-          </Table>
-          <p>
-            {missing} indicates an absent quota or a forecast unavailable for
-            this model.
-          </p>
+          {!summary && (
+            <>
+              <p>
+                Candidate RTP change{" "}
+                {compared.candidateRtpDelta === null
+                  ? missing
+                  : rate(compared.candidateRtpDelta).replace("%", " pp")}{" "}
+                · Retained RTP change{" "}
+                {compared.retainedRtpDelta === null
+                  ? missing
+                  : rate(compared.retainedRtpDelta).replace("%", " pp")}
+              </p>
+              <p>
+                {compared.sharedSeeds} shared seed IDs ·{" "}
+                {rate(compared.sharedPercent)} of active retained seeds. Shared
+                IDs can have different grids and returns.
+              </p>
+              <Table
+                label="Exact return alignment"
+                headers={[
+                  "Exact return",
+                  "Active quota",
+                  "Baseline quota",
+                  "Active draws",
+                  "Baseline draws",
+                  "Active retained",
+                  "Baseline retained",
+                  "Active deficit",
+                  "Baseline deficit",
+                  "Active forecast",
+                  "Baseline forecast",
+                ]}
+              >
+                {compared.keys.map((key, index) => (
+                  <tr key={key}>
+                    <th scope="row">{key}</th>
+                    <td>{compared.active.quotas[index] ?? missing}</td>
+                    <td>{compared.baseline.quotas[index] ?? missing}</td>
+                    <td>{compared.active.candidates.counts[index]}</td>
+                    <td>{compared.baseline.candidates.counts[index]}</td>
+                    <td>{compared.active.retained.counts[index]}</td>
+                    <td>{compared.baseline.retained.counts[index]}</td>
+                    <td>{compared.active.deficits[index]}</td>
+                    <td>{compared.baseline.deficits[index]}</td>
+                    <td>
+                      {forecastCount(
+                        compared.active.forecast,
+                        activeMass.get(key),
+                      )}
+                    </td>
+                    <td>
+                      {forecastCount(
+                        compared.baseline.forecast,
+                        baselineMass.get(key),
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+              <p>
+                {missing} indicates an absent quota or a forecast unavailable
+                for this model.
+              </p>
+            </>
+          )}
         </>
       )}
     </div>

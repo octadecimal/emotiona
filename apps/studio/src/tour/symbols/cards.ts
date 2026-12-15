@@ -77,7 +77,7 @@ export const symbolCards = [
         view: "Compare fixed payouts",
         title: "Compare actual payouts",
         text: "Compare the Symbols variant with fixed payouts in the same study. Both draw 100 times. Fixed payouts filled all 20 spots. The Symbols variant paid back more per credit on the draws it kept.",
-        next: "Continue",
+        next: "Try reel strips",
       },
     ],
   },
