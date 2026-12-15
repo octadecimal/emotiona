@@ -44,14 +44,16 @@ Use [reference runs](../solar-ridge/reference/runs.json) for summary values. The
 
 ### Slice 1: Deterministic Rust baseline
 
-- **Status:** in progress
+- **Status:** merged in #8
 - **Merge:** after testing
 
-Picked for a build by the user on 2026-12-14.
+`emotiona-core` now plans quotas, estimates supply and evaluates seeded draws. Its tests reproduce all three [reference runs](../solar-ridge/reference/runs.json), including the 5,442-seed shortfall and the changed generator’s fill at draw 101,960.
 
-**Outcome** The existing `emotiona-core` crate fits or validates quotas, forecasts supply, and evaluates a full draw budget. It selects the earliest qualifying seeds, shuffles the retained pool deterministically, and computes candidate and retained metrics and all five export checks. Fixed quotas use the fitted profile for the volatility target.
+Rules:
 
-**Verify** Use all three [reference runs](../solar-ridge/reference/runs.json) with their supplied thresholds. Check exact quotas, counts, half-stake totals, last fill, estimates, and shuffled prefixes, plus repeatability of the full order and consistency of intermediate fills. The fitted Medium target and both complete runs have σ ≈ 5.1970557 and all five checks pass. The tight run has σ ≈ 4.6205269 and fails all five checks. Cover invalid totals, positive quotas with zero probability, seed range overflow, empty denominators, rounding boundaries, and tolerances before display rounding. Run `cargo test --locked -p emotiona-core` and `corepack pnpm check`.
+- Use the fitted profile for the volatility target even when quotas are fixed.
+- Keep the earliest qualifying seeds, shuffle them deterministically and count every draw in the budget. A short run has no last fill.
+- Compute candidate and retained metrics with their own counts. Leave rates unavailable for empty denominators and evaluate all five checks before display rounding.
 
 ### Slice 2: Serve plans and runs
 
