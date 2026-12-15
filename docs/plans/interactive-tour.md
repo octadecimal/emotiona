@@ -64,7 +64,10 @@ Slice 1 owns the launch and exercise contract and supplies the first working exp
 
 ### Slice 1: Choose a section and improve the first pool
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Both launch paths, all six standalone starts and the shared exercise behavior work in Studio. A visitor completes the first experiment from Targets through Compare (Decisions 1–5).
 
@@ -93,8 +96,11 @@ Count generation requests during Checks setup only, before file actions. Expect 
 
 ### Slice 2: Find, replay and swap a rare result
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Extend section 3 using the exercise history and run selection introduced in slice 1 (Decisions 1 and 3).
 
@@ -109,8 +115,11 @@ Count generation requests during Checks setup only, before file actions. Expect 
 
 ### Slice 3: Compare symbol rules and weights
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Use slice 1's standalone start and guide controls to run section 4 without a personal game or earlier runs (Decisions 1–3).
 
@@ -125,8 +134,11 @@ Count generation requests during Checks setup only, before file actions. Expect 
 
 ### Slice 4: Move a reel stop and test the prediction
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Use slice 1's standalone start and guide controls to test the recorded section 5 arrangements (Decisions 1–3).
 
@@ -140,8 +152,11 @@ Count generation requests during Checks setup only, before file actions. Expect 
 
 ### Slice 5: Practise the concepts and verify a finished pool
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Use slice 1's concept hosts, independent Checks setup and completion behavior to finish sections 1, 2 and 6 (Decisions 1–3).
 
