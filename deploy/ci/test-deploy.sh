@@ -1462,8 +1462,22 @@ start_case "rerun-main: reruns failed main push runs once"
 expect "the workflow file exists" test -n "$rerun_yml"
 expect "it follows the CI workflow, completed, on main" \
   bash -c 'printf "%s\n" "$1" | grep -q "^    workflows: \[CI\]$" && printf "%s\n" "$1" | grep -q "^    types: \[completed\]$" && printf "%s\n" "$1" | grep -q "^    branches: \[main\]$"' _ "$rerun_yml"
-expect "the name it follows is the name in ci.yml" \
-  bash -c 'grep -q "^name: CI$" "$1"' _ "$HERE/../../.github/workflows/ci.yml"
+# names_match <rerun-main.yml text> <ci.yml path>: succeeds when the workflow that
+# rerun-main follows (`workflows: [<name>]`) is the top-level `name:` of ci.yml.
+# CRs are dropped, so a Windows checkout with CRLF endings compares the same.
+names_match() {
+  local followed name
+  followed=$(printf '%s\n' "$1" | sed -n 's/^    workflows: \[\(.*\)\]$/\1/p')
+  name=$(tr -d '\r' <"$2" | sed -n 's/^name: //p' | head -n 1)
+  [ -n "$followed" ] && [ "$followed" = "$name" ]
+}
+CI_YML="$HERE/../../.github/workflows/ci.yml"
+expect "the name it follows is the name in ci.yml" names_match "$rerun_yml" "$CI_YML"
+renamed_ci=$(mktemp)
+tr -d '\r' <"$CI_YML" | sed 's/^name: .*/name: Renamed/' >"$renamed_ci"
+if names_match "$rerun_yml" "$renamed_ci"; then fail "a ci.yml with another name is not caught"; else ok; fi
+rm -f "$renamed_ci"
+if names_match "" "$CI_YML"; then fail "a missing workflows: line is not caught"; else ok; fi
 expect "it needs a push, a failure and the first attempt" \
   bash -c 'for c in "workflow_run.event == .push." "workflow_run.conclusion == .failure." "workflow_run.run_attempt == 1"; do printf "%s\n" "$1" | grep -q "$c" || exit 1; done' _ "$rerun_yml"
 expect "it re-runs only the failed jobs" \
@@ -1475,7 +1489,7 @@ expect "actions: write is the only write permission" \
 expect "no secrets and no environment" \
   bash -c '! printf "%s\n" "$1" | grep -Eq "secrets\.|^ *environment:"' _ "$rerun_yml"
 expect "event values reach the script only through env" \
-  bash -c '! printf "%s\n" "$1" | grep -E "^ *run:" | grep -q "\$\{\{"' _ "$rerun_yml"
+  bash -c '! printf "%s\n" "$1" | grep -E "^ *run:" | grep -qF "\${{"' _ "$rerun_yml"
 
 # ---- the public deadline -------------------------------------------------------------------------
 

@@ -63,15 +63,31 @@ It is printed before the arguments are checked and before the lock, so CI can te
 4. It runs a pre-flight, so a release that cannot start never takes traffic.
    The new binary starts as the transient unit `emotiona-preflight` on `127.0.0.1:8081`, bound to loopback only.
    The unit has the same user, group, sandboxing, environment files, and data directory as `emotiona.service`, apart from the address, the static directory, and the release SHA.
-   Within 30 seconds `/api/health` on that port must report the new SHA, and a signed-out `/` must match the release's `web/sign-in.html` byte for byte.
+   One deadline of 30 seconds starts before `systemd-run`.
+   Every pre-flight `systemctl`, `systemd-run`, and `curl` call is capped at what is left of it, and the health wait and the signed-out page fetch share it.
+   Within that deadline `/api/health` on the side port must report the new SHA, and a signed-out `/` must match the release's `web/sign-in.html` byte for byte.
+   A health poll counts only when `curl` exits 0 and the body is exactly the expected JSON, so a reply that is cut short never passes.
+   Both SHA-256 digests must be computed and be 64 hex digits, or the check fails; this holds for the check after the switch too.
    A release that exits during the pre-flight fails at once instead of waiting for the deadline.
-   A leftover `emotiona-preflight` unit that is failed or inactive is cleared first; one that is still running makes the pre-flight fail, and it is not stopped.
-   The unit is always stopped before the next step, on success, on failure, and on SIGINT or SIGTERM, so the side process no longer holds the database when the switch happens.
-   As a safety net for a script that is killed too hard to stop the unit, systemd ends the unit itself after the pre-flight timeout plus 60 seconds.
-   That bound exceeds the deadline plus the 20 second stop timeout, and stays well within the 300 second SSH limit of `deploy.sh`.
-   If the pre-flight fails after the unit was started, it prints the last 20 journal lines of the unit since the start, between `--- pre-flight log (last 20 lines) ---` and `--- end of pre-flight log ---`.
+   The side port is checked with `ss`; a listener on it, or an `ss` that cannot answer, fails the pre-flight.
+   A leftover `emotiona-preflight` unit is acted on only when `systemctl is-active` prints exactly `inactive` or `failed`, and then it is stopped and reset.
+   Any other answer (`active`, `activating`, `reloading`, `deactivating`, nothing, or anything unknown) fails the pre-flight and stops nothing.
+   A failed `systemd-run`, for example because the unit name is taken, never stops that unit.
+   Only a unit that `systemd-run` started is stopped by the script.
+   The stop is confirmed: `is-active` must print `inactive` or `failed` (an unloaded unit prints `inactive`).
+   If it does not, the script escalates on its own unit, `stop`, then `systemctl kill --signal=SIGKILL`, then `stop` again, checking after each.
+   If the unit still cannot be confirmed stopped, it logs `pre-flight cleanup failed: emotiona-preflight.service is still running` and exits 1 without switching.
+   The unit is stopped and confirmed before the next step on success and on failure, and on SIGINT or SIGTERM, so the side process no longer holds the database when the switch happens.
+   The cleanup has its own fixed budget of 55 seconds: stop 25, kill 5, final stop 5, three checks of 5 each, and 5 for the journal.
+   As a safety net for a script that is killed too hard to stop the unit, systemd ends the unit itself after `RuntimeMaxSec`.
+   The script computes it as the pre-flight timeout plus the 55 second cleanup budget plus 60 seconds of margin, so 145 seconds by default.
+   That exceeds everything the pre-flight can legitimately run, and stays well within the 300 second SSH limit of `deploy.sh`.
+   If the pre-flight fails after the unit was started, it prints the last 20 journal lines of that unit invocation (`journalctl _SYSTEMD_INVOCATION_ID=<id> -n 20 --no-pager`), between `--- pre-flight log (last 20 lines) ---` and `--- end of pre-flight log ---`.
+   The invocation id is read from systemd right after the start, so lines from an earlier run never show; without one the script says the log is unavailable.
+   The API does not log its configuration or secrets, which is why the journal tail is printed unfiltered.
    Then it logs `pre-flight of <id> failed: <reason>; nothing changed` as the last line, removes the staged release, and exits 1.
-   The running service, `current`, and the readiness marker are not touched.
+   Here "nothing changed" means `current`, `ready-release`, and the live service are as they were.
+   Startup migrations may already have committed to the live database, so the N-1 rule below applies even to a failed pre-flight.
 5. It moves the release to `/opt/emotiona/releases/<id>`, clears the previous readiness marker before switching releases and swaps `/opt/emotiona/current` atomically.
 6. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new SHA.
    Then it requires a signed-out `/` to match the release's `web/sign-in.html` byte for byte.
@@ -87,26 +103,26 @@ Only a release that passes the pre-flight and then fails after the switch can st
 That step restarts the single service in place; on production (2026-12-15) a failing release gave about 31 s of Cloudflare 502s, then recovered on its own.
 
 Port 8081 on `127.0.0.1` must stay free on the VPS.
-If something else listens there, the pre-flight fails with `side port 127.0.0.1:8081 is already in use` and changes nothing.
+If something else listens there, the pre-flight fails with `side port 127.0.0.1:8081 is already in use` and leaves `current`, `ready-release`, and the live service alone.
 The activation never stops or touches whatever holds the port.
 
 Startup migrations run against the live database during the pre-flight, while the previous release keeps serving.
 Schema changes must therefore stay compatible with release N-1: the running release must keep working on a migrated database, and so must the rollback target.
-A release that fails the pre-flight after its migrations ran leaves the migrated database behind.
+A release that fails the pre-flight after its migrations ran leaves the migrated database behind, and the previous release keeps serving it.
 
 Re-activating the current ID clears readiness and repeats the checks without a pre-flight or a restart.
 If verification or publication fails, the feed stays unavailable until a successful activation.
 An older archive can still pass the health and page checks. Without the private snapshot and a supporting API it offers no update.
 
-| Exit code | Meaning                                                                                                  |
-| --------- | -------------------------------------------------------------------------------------------------------- |
-| 0         | Activated, or the current release re-checked fine.                                                       |
-| 1         | Failed pre-flight (nothing changed), or failed after the switch and rolled back, or no previous release. |
-| 2         | Activation failed and the rollback failed too.                                                           |
-| 64        | Bad usage or argument.                                                                                   |
-| 65        | Archive rejected; nothing changed.                                                                       |
-| 75        | Another activation holds the lock.                                                                       |
-| 126       | Forced command refused the SSH command.                                                                  |
+| Exit code | Meaning                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | Activated, or the current release re-checked fine.                                                                                                  |
+| 1         | Failed pre-flight (`current`, `ready-release`, and the live service unchanged), or failed after the switch and rolled back, or no previous release. |
+| 2         | Activation failed and the rollback failed too.                                                                                                      |
+| 64        | Bad usage or argument.                                                                                                                              |
+| 65        | Archive rejected; nothing changed.                                                                                                                  |
+| 75        | Another activation holds the lock.                                                                                                                  |
+| 126       | Forced command refused the SSH command.                                                                                                             |
 
 ## Forced command
 
@@ -220,7 +236,7 @@ The API compares `Origin` with the original `Host`, and cloudflared forwards tha
 deploy/vps/test-activate-release.sh
 ```
 
-The tests need bash, python3, curl, flock, and GNU tar.
+The tests need bash, python3, curl, flock, ss, and GNU tar.
 They run without root or systemd, using a stub `systemctl`, a stub `systemd-run`, and a stub HTTP server.
 CI also runs `shellcheck deploy/vps/*.sh`.
 
