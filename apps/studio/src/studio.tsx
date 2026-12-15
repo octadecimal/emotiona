@@ -40,12 +40,7 @@ import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 import { Sample } from "./tour/Sample";
-import {
-  CopyRunDialog,
-  GameBrowser,
-  RecentGames,
-  SaveStatus,
-} from "./games/game-views";
+import { CopyRunDialog, GameBrowser, SaveStatus } from "./games/game-views";
 import type { Visibility } from "./games/client";
 import { linkedGame, useSavedGames } from "./games/use-saved-games";
 import type { RecoveryAccess } from "./games/use-saved-games";
@@ -143,7 +138,6 @@ function StudioLayout() {
   const saved = useSavedGames(
     account?.username,
     savedGames,
-    onWelcome && linked === null,
     (id) => {
       window.history.replaceState(null, "", `/games/${id}`);
       trigger.current = null;
@@ -593,34 +587,12 @@ const welcomeRoute = createRoute({
         onTour={tour}
         onReplayOpenChange={onReplayOpenChange}
         onOpen={welcome ? onBrowse : undefined}
-        returning={Boolean(welcome?.recents.length)}
-        sessionOnly={Boolean(welcome)}
-        recents={
-          welcome && (
-            <>
-              {welcome.failure && !welcome.pending && (
-                <p role="alert">{welcome.failure}</p>
-              )}
-              {welcome.recentError && (
-                <p role="status">
-                  Recent games could not be loaded.{" "}
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={welcome.retryRecents}
-                  >
-                    Retry
-                  </button>
-                </p>
-              )}
-              <RecentGames
-                games={welcome.recents}
-                busy={welcome.pending}
-                onOpen={(id) => void welcome.open(id)}
-              />
-            </>
-          )
+        notice={
+          welcome && welcome.failure && !welcome.pending
+            ? welcome.failure
+            : undefined
         }
+        sessionOnly={Boolean(welcome)}
       />
     );
   },

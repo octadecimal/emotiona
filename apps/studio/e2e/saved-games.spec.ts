@@ -8,14 +8,14 @@ test.use({
 });
 
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u });
+  page.getByRole("heading", { name: "Welcome to Emotiona Studio" });
 const seed = (page: Page) =>
   page.getByRole("spinbutton", { name: "Starting seed" });
 const runPicker = (page: Page) =>
   page.getByRole("combobox", { name: "Run", exact: true });
 const dialog = (page: Page) => page.getByRole("dialog");
-const recents = (page: Page) =>
-  page.getByRole("region", { name: "Recent games" });
+const expectNoRecentGames = (page: Page) =>
+  expect(page.getByRole("region", { name: "Recent games" })).toHaveCount(0);
 const saved = (page: Page) =>
   page.getByRole("status", { name: "" }).filter({ hasText: /^Saved$/u });
 const gamePath = /\/games\/[a-f0-9-]{36}$/u;
@@ -83,7 +83,7 @@ function gameOperation(request: Request): string | undefined {
   return payload.operation.type;
 }
 
-test("restores a private draft through its game URL, recent entry and second sign-in", async ({
+test("restores a private draft through Open game and a second sign-in", async ({
   page,
   browser,
 }, testInfo) => {
@@ -148,12 +148,12 @@ test("restores a private draft through its game URL, recent entry and second sig
   await expect(saved(page)).toBeVisible();
 
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  const recent = recents(page).getByRole("button", {
-    name: /Draft-only ridge/iu,
-  });
-  await expect(recent).toContainText("Private");
-  await expect(recent).toContainText("Draft only");
-  await recent.click();
+  await expectNoRecentGames(page);
+  await page.getByRole("button", { name: "Open game", exact: true }).click();
+  await dialog(page).getByRole("searchbox").fill("Draft-only ridge");
+  await dialog(page)
+    .getByRole("button", { name: /Draft-only ridge/iu })
+    .click();
   await expect(page).toHaveURL(gameUrl);
   await expect(seed(page)).toHaveValue("19317");
   await page.close();
@@ -164,7 +164,10 @@ test("restores a private draft through its game URL, recent entry and second sig
   try {
     const other = await second.newPage();
     await signInAtWelcome(other, owner);
-    await recents(other)
+    await expectNoRecentGames(other);
+    await other.getByRole("button", { name: "Open game", exact: true }).click();
+    await dialog(other).getByRole("searchbox").fill("Draft-only ridge");
+    await dialog(other)
       .getByRole("button", { name: /Draft-only ridge/iu })
       .click();
     await expect(other).toHaveURL(gameUrl);
@@ -350,9 +353,7 @@ test("restores run order, selection and swaps while exposing only completed publ
       /no longer available/iu,
     );
     await expect(runPicker(reader)).toHaveCount(0);
-    await expect(
-      recents(reader).getByRole("button", { name: /View only/iu }),
-    ).toHaveCount(0);
+    await expectNoRecentGames(reader);
     await reader
       .getByRole("button", { name: "Open game", exact: true })
       .click();
@@ -380,7 +381,7 @@ test("restores run order, selection and swaps while exposing only completed publ
   }
 });
 
-test("limits recents to three and finds the oldest duplicate name in My games", async ({
+test("finds the oldest duplicate name in My games without a recent-games section", async ({
   page,
 }, testInfo) => {
   await signInAtWelcome(page, user(testInfo, "saved"));
@@ -391,11 +392,8 @@ test("limits recents to three and finds the oldest duplicate name in My games", 
     await createGame(page, title, "Private");
   }
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(recents(page).getByRole("button")).toHaveCount(3);
+  await expectNoRecentGames(page);
   const shortId = new URL(first).pathname.slice(7, 15);
-  await expect(
-    recents(page).getByRole("button", { name: new RegExp(shortId, "u") }),
-  ).toHaveCount(0);
   await page.getByRole("button", { name: "Open game", exact: true }).click();
   await dialog(page).getByRole("searchbox").fill("duplicate meadows");
   await expect(
@@ -407,9 +405,7 @@ test("limits recents to three and finds the oldest duplicate name in My games", 
   await expect(page).toHaveURL(first);
   await expect(seed(page)).toHaveValue("17003");
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(recents(page).getByRole("button").first()).toContainText(
-    shortId,
-  );
+  await expectNoRecentGames(page);
 });
 
 test("restores a variant with its saved source as the comparison default", async ({
@@ -627,7 +623,6 @@ test("keeps samples and tours temporary across return and reload without game wr
     "open",
     "detail",
     "list",
-    "recent",
     "runs",
     "run",
     "position",
@@ -698,9 +693,7 @@ test("keeps samples and tours temporary across return and reload without game wr
   expect(writes).toEqual([]);
 
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Welcome back" }),
-  ).toBeVisible();
+  await expect(welcome(page)).toBeVisible();
   await takeTour.click();
   await expect(tour).toBeVisible();
   await page.keyboard.press("Escape");
