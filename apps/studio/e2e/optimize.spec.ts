@@ -68,7 +68,10 @@ test("tests live odds, generates the chosen generation, and preserves the source
   await expect(
     page.getByRole("heading", { name: "Test changed odds" }),
   ).toBeFocused();
-  await expect(views).toHaveCount(0);
+  await expect(views.locator('[aria-current="page"]')).toHaveText("Optimize");
+  await expect(
+    views.getByRole("button", { name: "Back to source run" }),
+  ).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("5,442 seeds missing.")).toBeVisible();
   const search = await searchResponse;
   expect(search.status()).toBe(200);

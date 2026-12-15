@@ -80,6 +80,13 @@
   margin-block-end: 12px;
 }
 
+.overview-summary h2 {
+  margin-inline-end: auto;
+  color: var(--color-foreground);
+  font-size: 24px;
+  font-weight: 650;
+}
+
 .overview-embedded .overview-metrics {
   margin-block-end: var(--overview-gap);
 }

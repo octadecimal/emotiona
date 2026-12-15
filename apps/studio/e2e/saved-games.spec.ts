@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request, TestInfo } from "@playwright/test";
 import type { CrossModelResult } from "../src/symbols/compare/cross-model-service";
+import { openWorkspaceAction } from "./workspace-header-actions";
 
 test.use({
   baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
@@ -36,9 +37,9 @@ async function signInAtWelcome(page: Page, username: string) {
 }
 
 async function createGame(page: Page, title: string, visibility = "Public") {
-  await page
-    .getByRole("button", { name: /Create your game|^New game$/i })
-    .click();
+  const create = page.getByRole("button", { name: "Create your game" });
+  if (await create.isVisible()) await create.click();
+  else await openWorkspaceAction(page, "New game");
   await dialog(page).getByRole("textbox", { name: "Game name" }).fill(title);
   await expect(
     dialog(page).getByRole("radio", { name: "Public" }),
@@ -90,21 +91,39 @@ async function expectWarningInTrigger(page: Page, warning: string) {
   const trigger = settingsTrigger(page);
   await expect(trigger).toHaveAccessibleName(new RegExp(warning, "u"));
   const label = trigger.getByText(warning, { exact: true });
-  await expect(label).toBeInViewport({ ratio: 1 });
-  expect(
-    await label.evaluate((element) => {
-      const button = element.closest("button");
-      if (!button) return false;
-      const labelBounds = element.getBoundingClientRect();
-      const buttonBounds = button.getBoundingClientRect();
-      return (
-        element.scrollWidth <= element.clientWidth &&
-        button.scrollWidth <= button.clientWidth &&
-        labelBounds.right <= buttonBounds.right &&
-        labelBounds.bottom <= buttonBounds.bottom
-      );
-    }),
-  ).toBe(true);
+  async function checkBounds() {
+    await expect(label).toBeInViewport({ ratio: 1 });
+    expect(
+      await label.evaluate((element) => {
+        const button = element.closest("button");
+        const tools = button
+          ?.closest("header")
+          ?.querySelector(".workspace-header-tools");
+        if (!button || !tools) return false;
+        const labelBounds = element.getBoundingClientRect();
+        const buttonBounds = button.getBoundingClientRect();
+        const toolsBounds = tools.getBoundingClientRect();
+        return (
+          element.scrollWidth <= element.clientWidth &&
+          button.scrollWidth <= button.clientWidth &&
+          labelBounds.right <= buttonBounds.right &&
+          labelBounds.bottom <= buttonBounds.bottom &&
+          buttonBounds.right <= toolsBounds.left
+        );
+      }),
+    ).toBe(true);
+  }
+  await checkBounds();
+  const viewport = page.viewportSize();
+  if (viewport?.width === 320) {
+    await page.setViewportSize({ ...viewport, width: 305 });
+    try {
+      await checkBounds();
+      expect((await trigger.boundingBox())?.height).toBe(44);
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  }
 }
 
 async function requireSaved(page: Page, text = "Saved") {
@@ -117,6 +136,7 @@ async function exploreFromHelp(page: Page) {
   const explore = page.getByRole("button", { name: /Explore Solar Ridge/u });
   await expect(explore).toHaveCount(0);
   await page.getByRole("button", { name: "Help", exact: true }).click();
+  await expect(explore).toBeVisible();
   await explore.click();
   const example = page.getByRole("heading", {
     name: "Solar Ridge",
@@ -141,7 +161,9 @@ test("keeps a dropped save recoverable after closing settings and returns focus"
   const name = "A very long ridge name for the narrowest Studio header";
   await createGame(page, name, "Private");
   const trigger = settingsTrigger(page);
+  const tools = page.locator(".workspace-header-tools");
   await expect(trigger).toHaveAccessibleName(new RegExp(name, "u"));
+  const healthyTools = await tools.boundingBox();
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
   await expect(
     page.getByRole("complementary", { name: "Game saving and sharing" }),
@@ -183,6 +205,7 @@ test("keeps a dropped save recoverable after closing settings and returns focus"
   }
 
   await expectWarningInTrigger(page, "Not saved");
+  expect((await tools.boundingBox())?.x).toBe(healthyTools?.x);
   await trigger.click();
   await expect(settings(page).getByRole("alert")).toBeFocused();
   await settings(page).getByRole("button", { name: "Retry save" }).click();
@@ -202,7 +225,10 @@ test("keeps a dropped save recoverable after closing settings and returns focus"
     contentRevision: acknowledgedRevision,
   });
 
-  await trigger.click();
+  if (testInfo.project.name === "narrow-phone") {
+    await page.setViewportSize({ width: 305, height: 640 });
+  }
+  await trigger.press("Enter");
   const makePublic = settings(page).getByRole("button", {
     name: "Make public",
   });
@@ -219,6 +245,25 @@ test("keeps a dropped save recoverable after closing settings and returns focus"
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
+  if (testInfo.project.name === "narrow-phone") {
+    const header = page.getByRole("banner");
+    await expect(
+      header.getByRole("navigation", { name: "Run views" }),
+    ).toBeVisible();
+    const hint = trigger.locator(".game-settings-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    const headerBounds = await header.boundingBox();
+    const hintBounds = await hint.boundingBox();
+    const triggerBounds = await trigger.boundingBox();
+    if (!headerBounds || !hintBounds || !triggerBounds) {
+      throw new Error("Expected a visible header, settings trigger and hint");
+    }
+    expect(hintBounds.y).toBeGreaterThanOrEqual(
+      headerBounds.y + headerBounds.height,
+    );
+    expect(hintBounds.x).toBeGreaterThanOrEqual(triggerBounds.x);
+  }
 });
 
 test("keeps failed draft and audience writes separately recoverable", async ({
@@ -327,14 +372,12 @@ test("returns from blocked sign-out on account and example pages to recover chan
     await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
     if (surface !== "account") await exploreFromHelp(page);
     if (surface !== "example") {
-      await page
-        .getByRole("button", { name: "Your account", exact: true })
-        .click();
+      await openWorkspaceAction(page, "Your account");
       await expect(account).toBeVisible();
     }
     await expect(settingsTrigger(page)).toHaveCount(0);
     await expect(alert).toHaveCount(0);
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await openWorkspaceAction(page, "Sign out");
     await expect(alert).toBeFocused();
     await expect(settingsTrigger(page)).toHaveCount(0);
     if (surface === "account above example") {
@@ -426,7 +469,7 @@ test("restores a private draft through Open game and a second sign-in", async ({
   await editSeed(page, "19317");
   await requireSaved(page);
 
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expectNoRecentGames(page);
   await page.getByRole("button", { name: "Open game", exact: true }).click();
   await dialog(page).getByRole("searchbox").fill("Draft-only ridge");
@@ -548,6 +591,27 @@ test("restores run order, selection and swaps while exposing only completed publ
     await publicRow.click();
     await expect(reader).toHaveURL(gameUrl);
     await expect(reader.getByText(/View only/u)).toBeVisible();
+    const readerViewport = reader.viewportSize();
+    if (testInfo.project.name === "narrow-phone") {
+      await reader.setViewportSize({ width: 320, height: 640 });
+    }
+    await expect(reader.getByRole("button", { name: "New game" })).toHaveCount(
+      0,
+    );
+    const readerMenu = reader.getByRole("button", { name: "Account menu" });
+    await readerMenu.press("Enter");
+    await expect(
+      reader.getByRole("menuitem", { name: "Your account" }),
+    ).toBeVisible();
+    await expect(
+      reader.getByRole("menuitem", { name: "New game" }),
+    ).toHaveCount(0);
+    await expect(
+      reader.getByRole("menuitem", { name: "Accounts" }),
+    ).toHaveCount(0);
+    await reader.keyboard.press("Escape");
+    await expect(readerMenu).toBeFocused();
+    if (readerViewport) await reader.setViewportSize(readerViewport);
     await expect(runPicker(reader)).toHaveValue(secondId);
     await expect(settingsTrigger(reader)).toHaveCount(0);
     const sampleWrites: string[] = [];
@@ -699,7 +763,7 @@ test("finds the oldest duplicate name in My games without a recent-games section
   for (const title of ["East Meadows", "West Meadows", "Duplicate Meadows"]) {
     await createGame(page, title, "Private");
   }
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expectNoRecentGames(page);
   const shortId = new URL(first).pathname.slice(7, 15);
   await page.getByRole("button", { name: "Open game", exact: true }).click();
@@ -712,7 +776,7 @@ test("finds the oldest duplicate name in My games without a recent-games section
     .click();
   await expect(page).toHaveURL(first);
   await expect(seed(page)).toHaveValue("17003");
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expectNoRecentGames(page);
 });
 
@@ -777,6 +841,11 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
   });
   await editSeed(page, "109");
   await expect(settingsTrigger(page)).toHaveAccessibleName(/Not saved/u);
+  const home = page.getByRole("button", { name: "Emotiona Studio home" });
+  await home.press("Enter");
+  await expect(page).toHaveURL(original);
+  await expect(home).toBeFocused();
+  await expect(seed(page)).toHaveValue("109");
   await settingsTrigger(page).click();
   await page.getByRole("button", { name: "Retry save", exact: true }).click();
   await expect(
@@ -886,7 +955,13 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
     await dialog(page)
       .getByRole("button", { name: "Cancel", exact: true })
       .click();
-    await expect(settings(page)).toBeVisible();
+    await expect(
+      settings(page).getByRole("button", { name: "Reload latest" }),
+    ).toBeFocused();
+    await settings(page).getByRole("button", { name: "Close" }).click();
+    await expect(settingsTrigger(page)).toBeFocused();
+    await expect(seed(page)).toHaveValue("314");
+    await settingsTrigger(page).click();
     await page
       .getByRole("button", { name: "Reload latest", exact: true })
       .click();
@@ -1009,6 +1084,11 @@ test("keeps samples and tours temporary across return and reload without game wr
   await exploreFromHelp(page);
   await expect(sample).toBeVisible();
   await editSeed(page, "675");
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
+  await expect(seed(page)).toHaveValue("21522");
+  await expect(page).toHaveURL(gameUrl);
+  await exploreFromHelp(page);
+  await expect(sample).toBeVisible();
   await page
     .getByRole("button", { name: "Return to game", exact: true })
     .click();
@@ -1084,12 +1164,19 @@ test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
   await expect(
     page.getByRole("heading", { name: "Solar Ridge", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "New game", exact: true }).click();
+  const newGame = await openWorkspaceAction(page, "New game");
   const warning = page.getByRole("alertdialog", {
     name: "Leave session-only changes?",
   });
   await expect(warning).toBeVisible();
   await warning.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(newGame).toBeFocused();
+  const signOut = await openWorkspaceAction(page, "Sign out");
+  await expect(
+    warning.getByRole("button", { name: "Discard and sign out" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(signOut).toBeFocused();
   await page
     .getByRole("button", { name: "Return to game", exact: true })
     .click();

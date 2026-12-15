@@ -3,20 +3,52 @@
   white-space: nowrap;
 }
 
-.sample-header {
-  justify-content: space-between;
+.workspace-tour-action {
+  position: relative;
 }
 
-.sample-return {
+.workspace-tour-action > span {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 3px);
+  inset-inline-end: 0;
+  visibility: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.workspace-tour-action .tour-launch:is(:hover, :focus-visible) + span {
+  visibility: visible;
+}
+
+.guided-sample > .studio-header .sample-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px 16px;
+  min-height: 52px;
+  padding-block: 4px;
+}
+
+.sample-run-nav-host {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
+  min-width: 0;
 }
 
-.sample-return p {
-  flex: 1 1 240px;
+.sample-name {
+  min-width: 0;
+  font-weight: 650;
+}
+
+.sample-reminder {
   color: var(--color-secondary);
+  font-size: 12px;
+  padding-block: 4px;
 }
 
 .guided-sample:not(.guiding) > .studio-header {
@@ -255,19 +287,17 @@ html.tour-panning::view-transition-new(sample-workspace) {
 }
 
 @media (max-width: 640px) {
+  .sample-header .brand span {
+    display: none;
+  }
+
+  .sample-header .button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+
   .tour-card {
     padding: 14px;
-  }
-
-  .workspace-actions .tour-launch span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  .workspace-actions .button.tour-launch svg {
-    display: block;
   }
 }
 

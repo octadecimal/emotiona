@@ -4,6 +4,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   border-radius: 8px;
   padding: 3px 6px;
@@ -48,7 +49,18 @@
 }
 
 .game-settings-hint {
+  position: fixed;
+  z-index: 2;
+  inset-block-start: calc(var(--studio-sticky-height, 0px) + 4px);
   display: none;
+  padding: 4px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-card);
+  color: var(--color-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .studio-header[data-compact="true"]
@@ -58,20 +70,17 @@
 }
 
 .studio-header[data-compact="true"]
-  .game-settings-trigger:is(:hover, :focus-visible)
+  .game-settings-trigger:focus-visible
   .game-settings-hint {
-  position: absolute;
-  z-index: 2;
-  inset: calc(100% + 4px) auto auto 0;
   display: block;
-  padding: 4px 8px;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  background: var(--color-card);
-  color: var(--color-secondary);
-  font-size: 0.75rem;
-  white-space: nowrap;
-  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .studio-header[data-compact="true"]
+    .game-settings-trigger:hover
+    .game-settings-hint {
+    display: block;
+  }
 }
 
 .dialog-overlay.game-settings-overlay {
@@ -149,10 +158,6 @@
 
 .game-settings-problem p + p {
   margin-block-start: 8px;
-}
-
-.game-settings-exit-alert {
-  scroll-margin-top: 110px;
 }
 
 @media (max-width: 640px) {

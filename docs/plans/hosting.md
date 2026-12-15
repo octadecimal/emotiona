@@ -177,13 +177,20 @@ Rules:
 
 ### Slice 9: Health-check a release before it takes traffic
 
-- **Status:** in progress
+- **Status:** merged in #110
 - **Depends on:** Slice 8
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15, to merge on green. A simple form is enough: check the new release on a side port, stop it, then activate as before, so a broken release never takes traffic.
+Before it switches `current`, `activate-release` runs the new release as the transient unit `emotiona-preflight.service` on `127.0.0.1:8081`. The unit runs as `emotiona` with `emotiona.service`'s sandboxing, the production env file, and the release's own static dir and SHA. `/api/health` must report the release, and a signed-out `/` must equal its `web/sign-in.html`. The unit is always stopped before anything else happens. A release that fails exits 1 and never takes traffic. In the production rehearsal on 2026-12-15, a release whose binary exits 1 failed in about 2 s with only 200s from emotiona.app, and `current`, `ready-release` and the API process stayed unchanged. #70's rehearsal of the same failure caused about 31 s of 502s. The [deploy README](../../deploy/vps/README.md#activation) describes the steps.
 
-A release that cannot start takes emotiona.app down until its health check gives up. In #70's rollback rehearsal on production, a deliberately broken release caused about 31 s of Cloudflare 502s (07:42:02–07:42:33Z on 2026-12-15) before activation rolled back to the previous release. That's because activation restarts the single instance in place. This slice starts the new release on a side port, checks its health and its served sign-in page there, and switches `current` and port 8080 to it only after it passes. A release that fails never takes traffic.
+Rules:
+
+- A pre-flight failure leaves `current`, `ready-release` and the live service unchanged. It exits 1, and its last stderr line is `pre-flight of <id> failed: <reason>; nothing changed`, after the run's journal tail. Only a release that passes the pre-flight and then fails after the switch can still cause up to ~30 s of 502s before rollback.
+- Startup migrations run against the live database during the pre-flight and may commit even when it fails. Schema changes must stay compatible with release N-1, both for the release still serving and for the rollback target.
+- The pre-flight's sandboxing mirrors `emotiona.service` line for line, in order, and a test enforces it. Change both together.
+- Keep port 8081 free on the VPS. A listener there, a running `emotiona-preflight` unit or an unknown unit state fails the pre-flight without touching them. Only an `inactive` or `failed` leftover is cleared.
+- One deadline (30 s) covers the pre-flight. Cleanup has its own bounded budget and escalates from stop to SIGKILL on its own unit. `RuntimeMaxSec` stays above both, and the whole activation stays within `deploy.sh`'s SSH timeout. A cleanup that cannot confirm the unit stopped fails the activation and never switches.
+- The journal tail is selected by a per-run `EMOTIONA_PREFLIGHT_RUN` field. It is printed unfiltered because the API never logs its configuration or secrets, so keep it that way.
 
 ### Slice 10: Guard release ordering on the server
 

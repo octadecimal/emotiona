@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { openWorkspaceAction } from "./workspace-header-actions";
 
 async function expectTouchTarget(control: Locator) {
   await expect(control).toBeInViewport({ ratio: 1 });
@@ -44,6 +45,28 @@ async function expectDevelopmentHeader(page: Page) {
   }
 }
 
+async function expectWorkspaceHeader(page: Page) {
+  const header = page.getByRole("banner");
+  const logo = await expectTouchTarget(
+    header.getByRole("button", { name: "Emotiona Studio home" }),
+  );
+  const help = await expectTouchTarget(
+    header.getByRole("button", { name: "Help", exact: true }),
+  );
+  const tour = await expectTouchTarget(
+    header.getByRole("button", { name: "Guided tour" }),
+  );
+  const menu = await expectTouchTarget(
+    header.getByRole("button", { name: "Account menu" }),
+  );
+  expect(logo.y + logo.height / 2).toBeCloseTo(help.y + help.height / 2, 0);
+  expect(help.x + help.width).toBeCloseTo(tour.x, 0);
+  expect(tour.x + tour.width).toBeCloseTo(menu.x, 0);
+  await expect(
+    header.getByRole("button", { name: "Welcome", exact: true }),
+  ).toHaveCount(0);
+}
+
 test("opens Help from Welcome, the workspace and both account pages", async ({
   page,
 }, testInfo) => {
@@ -54,8 +77,7 @@ test("opens Help from Welcome, the workspace and both account pages", async ({
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  const account = page.getByRole("navigation", { name: "Account" });
-  const help = account.getByRole("button", { name: "Help", exact: true });
+  const help = page.getByRole("button", { name: "Help", exact: true });
   const dialog = page.getByRole("dialog", {
     name: "How Emotiona builds slot math",
   });
@@ -97,10 +119,11 @@ test("opens Help from Welcome, the workspace and both account pages", async ({
   await page.getByRole("button", { name: "Create game", exact: true }).click();
   const workspace = page.getByRole("heading", { name: "Help test" });
   await expect(workspace).toBeVisible();
+  await expectWorkspaceHeader(page);
   if (testInfo.project.name === "narrow-phone") {
     // A classic scrollbar can leave 305px of content in a 320px viewport.
     await page.setViewportSize({ width: 305, height: 640 });
-    await expectDevelopmentHeader(page);
+    await expectWorkspaceHeader(page);
     await page.setViewportSize({ width: 320, height: 640 });
   }
   const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
@@ -127,7 +150,7 @@ test("opens Help from Welcome, the workspace and both account pages", async ({
   await expect(budget).toHaveValue("130000");
 
   for (const name of ["Your account", "Accounts"]) {
-    await page.getByRole("button", { name, exact: true }).click();
+    await openWorkspaceAction(page, name);
     const heading = page.getByRole("heading", { name, exact: true });
     await expect(heading).toBeVisible();
     await expect(workspace).toBeHidden();

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
+import { openWorkspaceAction } from "./workspace-header-actions";
 
 const sha = "1".repeat(40);
 const longSubject = `Preserve the complete release subject ${"on small screens ".repeat(8)}during zoom`;
@@ -232,17 +233,42 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(
     page.getByRole("heading", { name: "Solar Ridge" }),
   ).toBeVisible();
-  await expect(trigger).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Welcome" })).toBeInViewport();
-  await expect(page.getByRole("button", { name: "New game" })).toBeInViewport();
+  const versionName = "Preview v0.18.1 changelog";
+  await expect(
+    page.getByRole("button", { name: "Emotiona Studio home" }),
+  ).toBeInViewport();
+  const menu = page.getByRole("button", { name: "Account menu" });
+  await expect(menu).toBeInViewport();
   if (narrow) {
-    for (const width of [305, 320, 421, 601, 1101]) {
+    for (const width of [305, 320, 421, 601]) {
       await page.setViewportSize({ width, height: 640 });
-      await expectCompactAccountRow(page);
+      await menu.press("Enter");
+      await expect(
+        page.getByRole("menuitem", { name: versionName }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("menuitem", { name: "New game" }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("menuitem", { name: "Accounts" }),
+      ).toBeInViewport();
+      await expect(
+        page.getByRole("menuitem", { name: "Sign out" }),
+      ).toBeInViewport();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
     }
     await page.setViewportSize({ width: 320, height: 640 });
+  } else {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await expect(
+      page.getByRole("button", { name: versionName }),
+    ).toBeInViewport();
+    await expect(
+      page.getByRole("button", { name: "New game" }),
+    ).toBeInViewport();
   }
-  await trigger.click();
+  await openWorkspaceAction(page, versionName);
   const changelog = page.getByRole("dialog", {
     name: "Changelog",
     exact: true,
@@ -251,8 +277,11 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(
     changelog.getByRole("button", { name: /v0\.18\.0 .* 2 commits/i }),
   ).toHaveAttribute("aria-expanded", "false");
+  if (!narrow) {
+    await page.setViewportSize({ width: 400, height: 450 });
+  }
   await changelog.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(trigger).toBeFocused();
+  await expect(menu).toBeFocused();
 
   await page.reload();
   await expect(
@@ -310,7 +339,7 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   await expect(page.getByText(/after returning to Welcome/)).toBeVisible();
   const update = page.getByRole("alertdialog", { name: "Update available" });
   await expect(update).toHaveCount(0);
-  await page.getByRole("button", { name: "Welcome" }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   const versions = update.locator(".release-row-version");
   await expect(versions).toHaveText(["v0.18.1", "v0.18.0", "v0.17.1"]);
 

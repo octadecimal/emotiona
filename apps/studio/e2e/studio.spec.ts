@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Request } from "@playwright/test";
 import { expectStaticLandscape } from "./landscape-assertions";
+import { openWorkspaceAction } from "./workspace-header-actions";
 
 test.use({
   baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
@@ -37,7 +38,9 @@ test("opens the labeled Solar Ridge example and returns to Welcome directly", as
   await expect(
     page.getByRole("heading", { name: "Solar Ridge" }),
   ).toBeFocused();
-  await expect(page.getByText("Example", { exact: true })).toHaveCount(2);
+  await expect(
+    page.locator(".workspace-game-title").getByText("Example", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("spinbutton", { name: "Starting seed" }),
   ).toHaveValue("48291");
@@ -46,7 +49,7 @@ test("opens the labeled Solar Ridge example and returns to Welcome directly", as
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Guided tour" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Welcome" }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expect(
     page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
   ).toBeFocused();
@@ -87,17 +90,16 @@ test("creates distinct same-name games and restores the URL after keyboard dismi
   ).toHaveCount(0);
 
   const firstUrl = page.url();
-  const newGame = page.getByRole("button", { name: "New game", exact: true });
   for (let attempt = 0; attempt < 2; attempt++) {
-    await newGame.press("Enter");
+    const trigger = await openWorkspaceAction(page, "New game");
     await expect(gameName).toHaveValue("");
     await expect(gameName).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(newGame).toBeFocused();
+    await expect(trigger).toBeFocused();
     await expect(heading).toBeVisible();
     await expect(page).toHaveURL(firstUrl);
   }
-  await newGame.press("Enter");
+  await openWorkspaceAction(page, "New game");
   await expect(gameName).toBeFocused();
   await gameName.fill("Solar Ridge");
   await gameName.press("Enter");
@@ -137,8 +139,19 @@ test("keeps a long game name and header controls within the viewport", async ({
   await gameName.press("Enter");
   await expect(page.getByRole("heading", { name: longName })).toBeVisible();
   await expectStaticLandscape(page.locator(".workspace-frame"));
-  await expect(page.getByRole("button", { name: "New game" })).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Welcome" })).toBeInViewport();
+  const identity = page
+    .getByRole("banner")
+    .getByText(longName, { exact: true });
+  await expect(identity).toHaveCSS("text-overflow", "ellipsis");
+  expect(
+    await identity.evaluate((name) => name.scrollWidth > name.clientWidth),
+  ).toBe(true);
+  await expect(
+    page.getByRole("button", { name: "Account menu" }),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Emotiona Studio home" }),
+  ).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => window.innerWidth),
   );

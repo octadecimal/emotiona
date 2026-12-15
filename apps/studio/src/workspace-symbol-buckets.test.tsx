@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import examples from "../../../docs/symbol-model/v2/examples.json";
+import { StudioNavigationContext } from "./studio-navigation";
 import { parseSymbolRunSpec } from "./symbols/model";
 import { decodeSymbolRun } from "./symbols/results";
 import { readSymbolShape } from "./symbols/wire";
@@ -64,6 +65,54 @@ async function find(user: ReturnType<typeof userEvent.setup>, seed: string) {
 }
 
 const buckets = () => screen.getByRole("button", { name: "Buckets" });
+
+it("docks only the active workspace in its supplied shell", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    const user = userEvent.setup();
+    function workspaces(active: boolean) {
+      return (
+        <StudioNavigationContext.Provider
+          value={{ runNavHost: host, stickyHeight: 0 }}
+        >
+          <Workspace
+            game={{ id: "active", kind: "personal", name: "Active" }}
+            actions={undefined}
+            active={active}
+          />
+          <div hidden>
+            <Workspace
+              game={{ id: "hidden", kind: "personal", name: "Hidden" }}
+              actions={undefined}
+              active={false}
+            />
+          </div>
+        </StudioNavigationContext.Provider>
+      );
+    }
+    const { rerender } = render(workspaces(true));
+    const dock = within(host).getByRole("navigation", { name: "Run views" });
+    expect(within(dock).getByText("Targets")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(host).queryByRole("combobox", { name: "Run" })).toBeNull();
+
+    await generate(user);
+    expect(within(host).getByRole("combobox", { name: "Run" })).toBeVisible();
+    const checks = within(dock).getByRole("button", { name: "Checks" });
+    await user.click(checks);
+    expect(checks).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "Targets met" })).toHaveFocus();
+    expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+
+    rerender(workspaces(false));
+    expect(host).toBeEmptyDOMElement();
+  } finally {
+    host.remove();
+  }
+});
 
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openWorkspaceAction } from "./workspace-header-actions";
 import type { Page } from "@playwright/test";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -146,11 +147,14 @@ test("generated runs survive a visit to Accounts", async ({ page }) => {
   const run = await picker.inputValue();
   expect(run).not.toBe("");
 
-  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await openWorkspaceAction(page, "Accounts");
   await expect(
     page.getByRole("heading", { name: "Accounts", exact: true }),
   ).toBeVisible();
   await expect(picker).toBeHidden();
+  await expect(page.getByRole("button", { name: "Account menu" })).toHaveCount(
+    0,
+  );
   await expectNoOverflow(page);
   await page.getByRole("button", { name: "Back to Studio" }).click();
 
