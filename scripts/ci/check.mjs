@@ -1,0 +1,123 @@
+import { readFileSync } from 'node:fs';
+
+export function checkJobs(docsOnly, hygiene, workspace, browser) {
+  const expected = docsOnly === 'true' ? 'skipped' : 'success';
+  if (
+    !['true', 'false'].includes(docsOnly) ||
+    hygiene !== 'success' ||
+    workspace !== expected ||
+    browser !== expected
+  ) {
+    throw new Error(
+      `Required CI jobs did not complete as expected (docs_only=${docsOnly}, hygiene=${hygiene}, workspace=${workspace}, browser=${browser}).`,
+    );
+  }
+}
+
+export function checkShardJobs(jobs) {
+  for (const shard of [1, 2]) {
+    const name = `browser (${shard}/2)`;
+    // A partial rerun can retain a successful sibling from a previous attempt.
+    const latest = jobs.filter((job) => job.name === name)
+      .sort((a, b) => b.run_attempt - a.run_attempt)[0];
+    if (latest?.status !== 'completed' || latest.conclusion !== 'success') {
+      throw new Error(`Required job ${name} must complete with success (got ${latest?.conclusion ?? latest?.status ?? 'missing'}).`);
+    }
+  }
+}
+
+// Each exception records the in-test skip reason for one journey and project.
+const headerReason = 'Uses explicit layout viewport sizes and motion settings.';
+const skipExceptions = new Map([
+  ['desktop:payout-editor.spec.ts:fits the 320px phone and the visual viewport at 200% zoom', 'The phone project supplies the 320px touch viewport.'],
+  ['desktop:reel-draft.spec.ts:keeps touched and keyboard-selected stops below the sticky grid on a phone', 'The phone project exercises touch and the sticky grid.'],
+  ['desktop:reel-editor.spec.ts:reorders by touch with the whole preview in view and no motion', 'The desktop project exercises the mouse drag.'],
+  ['desktop:reel-editor.spec.ts:keeps the focused stop clear of the pinned grid on a short phone', 'The short viewport uses touch to select a grid cell.'],
+  ['narrow-phone:reel-editor.spec.ts:reorders the middle reel by mouse drag', 'The phone project exercises the touch action.'],
+  ['narrow-phone:workspace-header.spec.ts:reserves the expanded space while the opaque header sticks and condenses', headerReason],
+  ['narrow-phone:workspace-header.spec.ts:reflows the same focused run controls and keyboard menu through resize and zoom', headerReason],
+  ['narrow-phone:workspace-header.spec.ts:fits the warning identity independently at 305 and 320 pixels', headerReason],
+  ['narrow-phone:workspace-header.spec.ts:fits the example identity independently at 305 and 320 pixels', headerReason],
+]);
+
+function indexTests(tests, label) {
+  if (!Array.isArray(tests)) throw new Error(`Missing ${label} test manifest`);
+  const indexed = new Map();
+  for (const entry of tests) {
+    if (
+      !entry || !['setup', 'desktop', 'narrow-phone'].includes(entry.project) ||
+      !['id', 'file', 'title', 'status'].every((field) => typeof entry[field] === 'string' && entry[field])
+    ) {
+      throw new Error(`Invalid browser test entry in ${label}`);
+    }
+    const key = `${entry.project}:${entry.id}`;
+    if (indexed.has(key)) throw new Error(`Duplicate browser test ${key} in ${label}`);
+    indexed.set(key, entry);
+  }
+  return indexed;
+}
+
+export function checkBrowser(inventory, firstShard, secondShard) {
+  const expected = indexTests(inventory, 'unsharded');
+  if (!['setup', 'desktop', 'narrow-phone'].every(
+    (project) => inventory.some((entry) => entry.project === project),
+  )) {
+    throw new Error('Unsharded inventory must include setup and both browser projects');
+  }
+  const seen = new Set();
+  const counts = [];
+  const setupIds = [...expected.keys()].filter((key) => key.startsWith('setup:'));
+  for (const [offset, tests] of [firstShard, secondShard].entries()) {
+    const label = `browser shard ${offset + 1}`;
+    const shard = indexTests(tests, label);
+    if (!setupIds.every((key) => shard.has(key))) {
+      throw new Error(`Missing setup test IDs in ${label}`);
+    }
+    let passed = 0;
+    let skipped = 0;
+    for (const [key, entry] of shard) {
+      const original = expected.get(key);
+      if (!original || original.file !== entry.file || original.title !== entry.title) {
+        throw new Error(`Unexpected browser test ${key} in ${label}`);
+      }
+      if (entry.project !== 'setup') {
+        if (seen.has(key)) throw new Error(`Duplicate browser test ${key} in ${label}`);
+        seen.add(key);
+      }
+      if (entry.status === 'skipped') {
+        const exception = skipExceptions.get(`${entry.project}:${entry.file}:${entry.title}`);
+        if (!exception || entry.skipReason !== exception) {
+          throw new Error(`Unexpected skip in ${label}: ${entry.project} ${entry.file} ${entry.title}`);
+        }
+        skipped++;
+      } else if (entry.status !== 'passed') {
+        throw new Error(`Browser test did not pass in ${label}: ${key} ${entry.title} (${entry.status})`);
+      } else if (entry.project !== 'setup') {
+        passed++;
+      }
+    }
+    if (passed === 0) throw new Error(`${label}: no browser journeys passed`);
+    counts.push({ label, passed, skipped });
+  }
+  for (const key of expected.keys()) {
+    if (!key.startsWith('setup:') && !seen.has(key)) throw new Error(`Missing browser test ${key}`);
+  }
+  return counts;
+}
+
+if (import.meta.main) {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === 'jobs') {
+    checkJobs(...args);
+  } else if (command === 'shard-jobs') {
+    checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
+  } else if (command === 'browser' && args.length === 3) {
+    const counts = checkBrowser(...args.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
+    for (const { label, passed, skipped } of counts) {
+      console.log(`${label}: ${passed} passed, ${skipped} documented skips`);
+    }
+    console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
+  } else {
+    throw new Error('Use check.mjs jobs DOCS_ONLY HYGIENE WORKSPACE BROWSER, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2');
+  }
+}

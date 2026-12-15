@@ -1,6 +1,8 @@
 import { expect, test as setup } from "@playwright/test";
 
 setup("signs in as the Studio member", async ({ page }) => {
+  const authFile = process.env.EMOTIONA_E2E_AUTH_FILE;
+  if (!authFile) throw new Error("Missing Studio E2E auth state path");
   await page.goto("/");
   await expect(page).toHaveURL(/\/sign-in$/u);
   await page.getByLabel("Username").fill("studio-member");
@@ -9,5 +11,5 @@ setup("signs in as the Studio member", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();
-  await page.context().storageState({ path: "e2e/.auth/member.json" });
+  await page.context().storageState({ path: authFile });
 });
