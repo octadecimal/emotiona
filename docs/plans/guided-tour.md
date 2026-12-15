@@ -158,19 +158,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 7: Teach replay files, saving and sharing in a temporary sample
 
-- **Status:** in progress
+- **Status:** merged in #135
 - **Merge:** on green
 - **Depends on:** saved-games/5, studio-navigation/3
 
-Picked for a build by the user on 2026-12-15.
+The [standalone scene](../../apps/studio/src/tour/keeping/KeepingScene.tsx) teaches replay files, autosave and sharing in three Midnight Valley cards. Its [test preview](../../apps/studio/tour-keeping.html) stays outside release builds. Slice 8 connects the scene to the guide.
 
-**Outcome** Build the replay file and saved-game cards as standalone tour-local scenes. Prepare a completed sample pool and a short-run diagnostic from verified reference data. Use the existing file verification path for a deliberately chosen sample bundle. Illustrate Open game, autosave, Game Settings, and the reader’s Copy run flow with labeled synthetic examples. Leave tour orchestration to slice 8.
+Rules:
 
-**Changes for members** Learn when to use a pool export or a diagnostic file, how to reopen a verified replay, how a personal game saves, and how a reader can copy a shared run.
-
-**Rules** A download requires an explicit member action. Reopening a sample replay keeps it inside the tour session. In personal games, drafts remain private and signed-in readers can view and copy completed runs made public by the owner. The illustrated account actions stay read-only or local and show that Midnight Valley itself clears on return. A guided action must never create, save, copy, publish, or change the visibility of a real game.
-
-**Verify** Add a CI regression check for both artifact types against the current replay verifier and validate saved-game examples against the current response schemas. Use the test-only preview to exercise signed-out, owner and reader presentations with synthetic data. Assert that opening cards issues no persistence calls, changes no browser route and starts no download.
+- Follow `export-replay` with `open-game` and then `share-result`. Prepare each target inside the scene root before moving guide focus. Abort pending work and clear the examples on exit.
+- Use the optimized pool and the short-run diagnostic. Download only on request and verify the selected file through Studio’s replay service. Keep the reopened result inside the tour.
+- Use synthetic account examples only. Drafts stay private. Signed-in readers can copy completed public runs into independent games. Tour actions never create, save, copy or change the visibility of a real game.
 
 ### Slice 8: Join the full Midnight Valley walkthrough
 
