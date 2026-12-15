@@ -114,7 +114,8 @@ export function SignIn() {
       <main className="sign-in">
         <section className="sign-in-card">
           <h1 ref={heading} tabIndex={-1}>
-            Sign in to Emotiona Studio
+            Sign in to{" "}
+            <span className="inline-block max-w-full">Emotiona Studio</span>
           </h1>
           <p className="sign-in-lead">
             Emotiona Studio is private. Use the account you were given.
