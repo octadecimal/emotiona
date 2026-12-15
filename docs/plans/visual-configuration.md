@@ -25,23 +25,17 @@ The proposed entry point is **Configure payouts** in Targets. It opens a wide ed
 
 ### Slice 1: Editable odds and retained quota draft
 
-- **Status:** in progress
+- **Status:** merged in #37
 - **Depends on:** solar-ridge/15
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [Targets payout draft](../../apps/studio/src/targets/payout-draft.ts) supports edits to odds and retained quotas, scoped undo and provisional projections. The [fixture tests](../../apps/studio/src/targets/payout-draft.test.ts) cover the saved study inputs and the v1 planning and generation requests.
 
-**Outcome** Extend the existing typed Targets draft and validation to represent editable bucket odds, using the v1 service contract. This slice is independently verifiable through draft transitions and service request fixtures.
+Rules:
 
-The slice covers:
-
-- Keep the nine v1 payout values in their existing order. Keep the original binary64 threshold array for a draft with no net odds change, including after undo or restore. Display percentages separately. Accept deliberate manual edits with up to six decimal places in percentage points. Preserve off-grid odds from the source spec in fields the operator leaves alone. Auto-balance may also change 0×, and draft review identifies that adjustment.
-- Build edited cutpoints with exact decimal arithmetic over the source cutpoints' round-trip representations and the entered odds. Convert each prefix to binary64 once, reuse source cutpoints where the exact decimal prefix is unchanged, and set the final cutpoint to exactly `1`. Validate the resulting numeric cutpoints as finite and nondecreasing in `[0, 1]`. If conversion collapses an intended positive probability to zero, show that bucket's validation issue. Avoid snapping all buckets to an input or display grid. Use the versioned study thresholds when opening Solar Ridge.
-- Keep fitted quotas when odds change. Start an explicit quota edit only from the validated plan for the current fitted spec. While that plan is loading or unavailable, keep the quota controls unavailable and explain how to retry a failure. Preserve starting seed, budget, pool size, RTP target, hit rate and volatility profile through both edits.
-- In auto-balance mode, offset changes to odds or explicit quotas in the 0× bucket. With manual balance, report the signed difference at the relevant precision. Reject invalid totals and zero odds for a bucket with a positive planned quota. Reuse `parseRunSpec` and the v1 planning endpoint for validation.
-- Provide testable draft transitions and math shared by the component preview and live editor. Derive provisional candidate RTP and bucket supply from odds and provisional planned retained metrics from applicable counts. Label these values and any pending fitted counts. Surface projected misses against the RTP, hit rate and volatility tolerances when their targets are known. Valid exploratory specs can still generate, and the existing post-run checks govern export.
-
-**Verify** Round-trip every saved study input, including full-precision `variant-g32`. Change one bucket in that variant and preserve the other entered odds values except any disclosed balancing adjustment. Undo and compare the serialized spec with the opening snapshot. Set 100×+ odds and its quota to zero and verify that the preceding cutpoint and final cutpoint can both equal `1`; repeat with a positive quota and verify rejection. Exercise pending and failed fitted-to-explicit transitions, a +0.001 percentage-point imbalance, and very small odds. Moving one quota entry from 0× to 150× in the original fixed mix gives 96.1505% planned retained RTP, outside the 0.10 percentage-point tolerance. Verify the projected warning and that a valid exploratory draft can still generate.
+- Keep the opening draft for undo. Pass deliberate odds edits as percentage text with up to six decimal places. Preserve untouched odds and show any derived 0× adjustment.
+- Render provisional values from `inspectPayoutDraft` and label fitted counts by their status. Projected misses warn about the planned mix and leave export decisions to the post-run checks.
+- Pass the same request object from `beginPayoutPlan` to `finishPayoutPlan` with the latest draft. The host owns game and client identity and cancellation. Require a current validated plan to start explicit quotas or generate.
 
 ### Slice 2: Visual payout editor
 
