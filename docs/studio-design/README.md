@@ -24,7 +24,7 @@ These are self-contained, local HTML studies. Open them in a browser. Use **Rese
 | Study | What to try | Decision carried forward |
 | --- | --- | --- |
 | [01 · Shell](mockups/studio.html) | Compare From template with Quick start. Open and close the inspector. | Overall layout liked. Contextual landing is a working assumption. |
-| [02 · Generate](mockups/generate.html) | Select a filling bucket, seek, pause and play. | Keep animated charts, visible progress and optional completion chimes. Revisit deeper generation controls later. |
+| [02 · Generate](mockups/generate.html) | Select a filling bucket, seek, pause and play. | Keep animated charts and visible progress. The chime control in early studies is superseded. |
 | [03 · Editors](mockups/editors.html) | Follow Diamond from Symbols to Reels and Paytable. | Shared selection and inspector. Symbols table stays read-only. |
 | [04 · Reel scrolling](mockups/reels-live.html) | Drag the slider through a cyclic boundary. | Live input while dragging. Coalesce frame updates if needed. |
 | [05 · Mixed lengths](mockups/variable-reels.html) | Move the 6-stop strip beside 72, 100, 48 and 120-stop neighbors. | Independent lengths and positions. One-reel and linked movement. Add per-reel bounds and locks. |
@@ -34,6 +34,8 @@ These are self-contained, local HTML studies. Open them in a browser. Use **Rese
 | [09 · Targets](mockups/targets.html) | Edit 2× from 7% to 8%, inspect the amber changes and undo. | Valid edits apply immediately. One undo restores the entire gesture and rebalance. |
 | [10 · Optimize](mockups/optimize.html) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
 | [11 · Priorities](mockups/optimize-priorities.html) | Switch from Basic to Advanced, raise Fewer edits and return to Basic. | Presets and sliders share settings. Live ranking leaves the game untouched. |
+
+Current [Generate inspector study](mockups/bucket-inspector.html) for review. Select 10× to explore pattern weights. Playback has no sound control.
 
 ## Resume here
 

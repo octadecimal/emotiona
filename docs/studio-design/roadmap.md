@@ -51,4 +51,6 @@ Build around useful vertical slices when planning. For example, one tiny determi
 
 ## Deferred deliberately
 
+Consider a Sounds section or global sound toggle in user preferences for Studio feedback such as bucket completion chimes. Keep this separate from game configuration and playback controls.
+
 Full Flow canvas and visual programming, customizable IDE layouts, inline spreadsheet editing, full reusable design profiles, scheduled studies and advanced multi-parameter experiment management, shared community libraries and dependency management, alternate wager modes and feature purchases, portable or browser execution, distributed compute, and full presentation authoring including animation, sound and playable game exports. Preserve extension points without making these prerequisites.

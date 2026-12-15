@@ -51,7 +51,7 @@ Choose analytical methods or exact enumeration where practical, simulation for l
 
 Run persistent server-side workers against immutable snapshots. Support browser disconnect, job progress, cancel and retain partial evidence, pause, restart, extend budgets, retry missing buckets and reject stale updates. Consider preview, standard, thorough and custom budgets covering time, seeds, iterations, convergence, diversity, uncertainty and resources. Reuse compatible indexed outcomes by definition and evaluator identity. Track distinct seeds, grids, patterns, award composition, event sequences and full experiences separately.
 
-Preserve filling buckets, live history, rates, missing counts, provisional return, variety, pause, seek, speed, optional chimes and reduced-motion behavior. Distinguish watching recorded discovery from controlling an actual job. A budget expiry yields partial evidence and suggested next actions. Never relabel a shortfall as success.
+Preserve filling buckets, live history, rates, missing counts, provisional return, variety, pause, seek, speed and reduced-motion behavior. Omit sound controls from Generate. Distinguish watching recorded discovery from controlling an actual job. A budget expiry yields partial evidence and suggested next actions. Never relabel a shortfall as success.
 
 ## Analyze, experiment and deliver
 
