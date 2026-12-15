@@ -102,7 +102,7 @@ A request for a page or a Studio file looks up its session only when it carries 
 
 ## Run limit
 
-Run generation, odds search and swap validation share the `EMOTIONA_MAX_RUNS` limit. When every slot is busy, the service answers 503 with `Retry-After: 1` and the `service_busy` error. The client can wait and resend the same request. Plans bypass this limit.
+Run generation, odds search, swap validation, export and replay share the `EMOTIONA_MAX_RUNS` limit. When every slot is busy, the service answers 503 with `Retry-After: 1` and the `service_busy` error. The client can wait and resend the same request. Plans bypass this limit.
 
 Each calculation keeps its slot until it finishes, even if the client has gone.
 
