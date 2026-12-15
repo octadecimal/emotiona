@@ -94,12 +94,15 @@ jobs:
           node-version-file: .nvmrc
       - name: Check Upshot plans
         run: npx --yes "github:octadecimal/upshot#5383d5f366173161a96e79b7e3668b90ad536bc8" plans check
-      - name: Lint VPS deploy scripts
+      - name: Lint deploy scripts
         if: steps.changes.outputs.docs_only != 'true'
-        run: shellcheck deploy/vps/*.sh
+        run: shellcheck deploy/vps/*.sh deploy/ci/*.sh
       - name: Test VPS release activation
         if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/vps/test-activate-release.sh
+      - name: Test the CI deploy script
+        if: steps.changes.outputs.docs_only != 'true'
+        run: bash deploy/ci/test-deploy.sh
       - name: Install Corepack
         if: steps.changes.outputs.docs_only != 'true'
         run: npm install --global corepack@0.35.0
@@ -174,3 +177,64 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  # Activates each green main release on the VPS over the tailnet, through the
+  # emotiona-deploy forced command (deploy/vps/README.md). It is skipped until
+  # the repository variable EMOTIONA_DEPLOY_ENABLED is 'true'; deploy/ci/README.md
+  # lists the owner setup. Secrets live only in the production environment,
+  # which accepts main alone, so pull request runs never see them.
+  deploy:
+    name: deploy
+    needs: release
+    if: >-
+      ${{ !cancelled() && needs.release.result == 'success' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          vars.EMOTIONA_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: emotiona-production
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+    env:
+      # The page activation serves at / and hashes into index-sha256. When
+      # signed-out visitors get the sign-in page (hosting/5), change this line
+      # to web/sign-in.html.
+      EMOTIONA_INDEX_PAGE: web/index.html
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that main has not moved
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/ci/deploy.sh current
+      - name: Download the release
+        if: steps.current.outputs.ok == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.release.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release
+      - name: Join the tailnet
+        if: steps.current.outputs.ok == 'true'
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          version: 1.104.4
+          use-cache: 'false'
+          ping: ${{ vars.EMOTIONA_DEPLOY_HOST }}
+      - name: Activate and verify the release
+        if: steps.current.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.release.outputs.artifact-id }}
+          DEPLOY_HOST: ${{ vars.EMOTIONA_DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.EMOTIONA_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.EMOTIONA_DEPLOY_SSH_KEY }}
+        run: bash deploy/ci/deploy.sh activate "$RUNNER_TEMP/release/emotiona-release.tar.gz"
