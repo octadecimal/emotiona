@@ -271,15 +271,17 @@ Rules:
 
 ### Slice 17: Connect edited runs to search
 
-- **Status:** in progress
+- **Status:** merged in #45
 - **Depends on:** Slice 5, Slice 7
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+From Playback or a short run’s Overview, viewers can start an experiment without undoing their seed swaps. Cancel or Escape returns focus to the action and leaves the edited run selected.
 
-**Outcome** Apply decision 13 in the workspace experiment action. Send only the original generation inputs to search. Reject swaps at the search service boundary and keep the new variant separate from its edited source.
+Rules:
 
-**Verify** Swap 48,293 ↔ 138,402 on the tight run and exercise the approved entry and cancellation. Confirm the edited IDs remain intact, the variant has no swaps, and Rust rejects that pair under the variant odds. Check the same rejection on replay once Slice 6 and this slice have both landed, with the later PR owning that check.
+- Hide experiments below the pool size. For an edited run, wait for **Use original run for search** before starting search or calling `startExperiment`.
+- Send only the original generation inputs with the source plan’s fixed quotas to `POST /api/v1/search`. Rust rejects swaps in search requests.
+- Preserve the edited selection and link the separate variant to its source with `sourceRunId`. Start the variant with no swaps. The tight run’s 48,293 ↔ 138,402 pair is invalid under generation 32 odds.
 
 ### Slice 18: Align the original probability table with the study
 
