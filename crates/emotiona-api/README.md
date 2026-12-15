@@ -5,22 +5,41 @@ One binary serves the built Studio, a health check and the v1 API on one origin.
 ## Run it
 
 ```sh
-cargo run --locked --release -p emotiona-api
+EMOTIONA_DATA_DIR=/var/lib/emotiona cargo run --locked --release -p emotiona-api
 ```
 
-The service logs one line to stderr when it is ready. It names the address, release, static directory and run limit.
+The service logs one line to stderr when it is ready. It names the address, release, static directory, data directory and run limit.
 
 ## Environment
 
-Every variable is optional. An invalid value stops the service at start with an `invalid EMOTIONA_...` error.
+Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the service at start with an `invalid EMOTIONA_...` error.
 
 | Variable | Default | Rules |
 | --- | --- | --- |
+| `EMOTIONA_DATA_DIR` | none, required | An existing directory. The service keeps its SQLite database, `accounts.sqlite3`, there and creates the file on first use (mode 0600 on Unix). The account commands need it too. |
 | `EMOTIONA_ADDR` | `127.0.0.1:8080` | A socket address such as `0.0.0.0:8080` or `[::1]:8081`. |
 | `EMOTIONA_STATIC_DIR` | unset | A directory that holds `index.html`. Unset serves the API only. |
 | `EMOTIONA_RELEASE` | `dev` | Any non-empty UTF-8 text. It is reported by the health endpoint. |
 | `EMOTIONA_MAX_RUNS` | one less than the CPU count, at least 1 | A positive integer. |
 | `EMOTIONA_DRAIN_SECONDS` | `10` | A positive integer. |
+
+## Accounts
+
+Accounts live in `accounts.sqlite3` inside `EMOTIONA_DATA_DIR`. Passwords are stored only as argon2id hashes. A database written by a newer release is refused at start.
+
+Two commands create accounts. Each reads the password from stdin to the end, drops one trailing newline and then one trailing carriage return, and needs `EMOTIONA_DATA_DIR`.
+
+```sh
+printf '%s\n' "$PASSWORD" | emotiona-api create-root studio-root
+printf '%s\n' "$PASSWORD" | emotiona-api create-member studio-member
+```
+
+- A username is lowercased, then must be 1 to 32 characters of `a-z`, `0-9`, `.`, `_` or `-`, starting with a letter or digit. Names are unique.
+- A password is 1 to 1024 bytes of UTF-8.
+- `create-root` refuses to run once any root account exists, whatever its name.
+- A success prints `created root account <name>` or `created member account <name>` to stderr and exits 0. A failure prints `error: <message>` and exits 1. Any other arguments print the usage and exit 2.
+
+Do not put a password on the command line. Pipe it, so it stays out of shell history and the process list.
 
 ## Health
 

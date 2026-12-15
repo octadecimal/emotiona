@@ -6,7 +6,7 @@ use axum::{
         header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
     },
 };
-use emotiona_api::{Config, RunGate, app};
+use emotiona_api::{Auth, Config, RunGate, app};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -44,12 +44,19 @@ impl Site {
         }
     }
 
+    fn auth(&self) -> Auth {
+        let data = self.root.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        Auth::open(&data).unwrap()
+    }
+
     fn router(&self) -> Router {
         app(Config {
             static_dir: Some(self.root.path().join("site")),
             release: "test-1".into(),
             run_limit: self.run_limit.clone(),
             run_gate: self.gate.clone(),
+            ..Config::new(self.auth())
         })
     }
 }
@@ -269,18 +276,14 @@ async fn health_reports_the_release_without_caching() {
 
 #[tokio::test]
 async fn health_is_served_without_a_static_dir_and_defaults_to_dev() {
-    let response = send(
-        emotiona_api::router(),
-        Method::GET,
-        "/api/health",
-        Body::empty(),
-    )
-    .await;
+    let site = Site::new(1);
+    let bare = || app(Config::new(site.auth()));
+    let response = send(bare(), Method::GET, "/api/health", Body::empty()).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
     assert_eq!(body, r#"{"status":"ok","release":"dev"}"#);
 
-    let response = send(emotiona_api::router(), Method::GET, "/", Body::empty()).await;
+    let response = send(bare(), Method::GET, "/", Body::empty()).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 

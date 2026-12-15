@@ -15,6 +15,7 @@ const STEP: Duration = Duration::from_millis(25);
 
 /// A running service. The process is killed if a test fails before it exits.
 struct Server {
+    _data: tempfile::TempDir,
     child: Child,
     address: SocketAddr,
     stderr: Arc<Mutex<String>>,
@@ -22,8 +23,10 @@ struct Server {
 
 impl Server {
     fn start(drain_seconds: u32) -> Self {
+        let data = tempfile::tempdir().unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_emotiona-api"))
             .env("EMOTIONA_ADDR", "127.0.0.1:0")
+            .env("EMOTIONA_DATA_DIR", data.path())
             .env("EMOTIONA_DRAIN_SECONDS", drain_seconds.to_string())
             .env_remove("EMOTIONA_STATIC_DIR")
             .env_remove("EMOTIONA_MAX_RUNS")
@@ -46,6 +49,7 @@ impl Server {
             }
         });
         let mut server = Self {
+            _data: data,
             child,
             address: "127.0.0.1:0".parse().unwrap(),
             stderr,

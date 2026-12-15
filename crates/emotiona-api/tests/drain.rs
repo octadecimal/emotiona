@@ -1,4 +1,4 @@
-use emotiona_api::{Config, RunGate, serve};
+use emotiona_api::{Auth, Config, RunGate, serve};
 use serde_json::json;
 use std::{
     io,
@@ -21,6 +21,7 @@ struct Stuck {
     release: Option<mpsc::Sender<()>>,
     shutdown: oneshot::Sender<()>,
     server: JoinHandle<io::Result<bool>>,
+    _data: tempfile::TempDir,
 }
 
 async fn stuck_run(drain: Duration) -> Stuck {
@@ -38,6 +39,7 @@ async fn stuck_run(drain: Duration) -> Stuck {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address: SocketAddr = listener.local_addr().unwrap();
     let (shutdown, stop) = oneshot::channel::<()>();
+    let data = tempfile::tempdir().unwrap();
     let server = tokio::spawn(serve(
         listener,
         Config {
@@ -45,6 +47,7 @@ async fn stuck_run(drain: Duration) -> Stuck {
             release: "test".into(),
             run_limit: Arc::new(Semaphore::new(1)),
             run_gate: Some(gate),
+            ..Config::new(Auth::open(data.path()).unwrap())
         },
         async move {
             let _ = stop.await;
@@ -78,6 +81,7 @@ async fn stuck_run(drain: Duration) -> Stuck {
         release: Some(release),
         shutdown,
         server,
+        _data: data,
     }
 }
 

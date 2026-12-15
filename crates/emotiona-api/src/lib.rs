@@ -27,8 +27,11 @@ use tokio::{net::TcpListener, sync::Semaphore};
 use tower::ServiceExt as _;
 use tower_http::services::{ServeDir, ServeFile};
 
+mod auth;
 mod request;
 mod response;
+
+pub use auth::{Auth, AuthError, Clock, Role};
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
@@ -44,6 +47,8 @@ pub struct Config {
     pub release: String,
     /// One permit per run that may compute at the same time.
     pub run_limit: Arc<Semaphore>,
+    /// The account store.
+    pub auth: Auth,
     /// Test hook, called on the blocking thread once a run holds its permit and
     /// before it computes. Production never sets it.
     #[doc(hidden)]
@@ -66,12 +71,14 @@ impl fmt::Debug for RunGate {
     }
 }
 
-impl Default for Config {
-    fn default() -> Self {
+impl Config {
+    /// The API alone, with the default release and run limit.
+    pub fn new(auth: Auth) -> Self {
         Self {
             static_dir: None,
             release: "dev".into(),
             run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
+            auth,
             run_gate: None,
         }
     }
@@ -131,11 +138,6 @@ pub async fn serve(
         result = drained => result.map(|()| true),
         () = deadline => Ok(false),
     }
-}
-
-/// The API alone, with the default release and run limit.
-pub fn router() -> Router {
-    app(Config::default())
 }
 
 pub fn app(config: Config) -> Router {
