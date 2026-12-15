@@ -131,6 +131,12 @@ jobs:
       - name: Test VPS release activation
         if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/vps/test-activate-release.sh
+      - name: Test the backup installer
+        if: steps.changes.outputs.docs_only != 'true'
+        run: bash deploy/vps/test-install-backup.sh
+      - name: Test the backup restore script
+        if: steps.changes.outputs.docs_only != 'true'
+        run: bash deploy/vps/test-restore-backup.sh
       - name: Test the CI deploy script
         if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/ci/test-deploy.sh
