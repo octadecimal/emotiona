@@ -1,7 +1,7 @@
-use super::{Auth, AuthError, Clock, Role, Shared, normalize_username};
+use super::{Auth, AuthError, Clock, Role, Shared, limits::AttemptLimiter, normalize_username};
 use argon2::{
-    Argon2,
-    password_hash::{PasswordHasher, SaltString},
+    Argon2, PasswordHash,
+    password_hash::{PasswordHasher, PasswordVerifier, SaltString},
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 use std::{
@@ -49,6 +49,7 @@ impl Auth {
         Ok(Auth {
             shared: Arc::new(Shared {
                 db: Mutex::new(connection),
+                limiter: Mutex::new(AttemptLimiter::default()),
             }),
             clock: Clock::system(),
         })
@@ -117,7 +118,7 @@ fn root_exists(transaction: &Transaction<'_>) -> rusqlite::Result<bool> {
     )
 }
 
-fn hash_password(password: &str) -> Result<String, AuthError> {
+pub(super) fn hash_password(password: &str) -> Result<String, AuthError> {
     let mut salt = [0_u8; SALT_BYTES];
     getrandom::fill(&mut salt).map_err(|error| AuthError::Storage(error.to_string()))?;
     let salt =
@@ -126,6 +127,15 @@ fn hash_password(password: &str) -> Result<String, AuthError> {
         .hash_password(password.as_bytes(), &salt)
         .map(|hash| hash.to_string())
         .map_err(|error| AuthError::Storage(error.to_string()))
+}
+
+/// Whether `password` matches the argon2 PHC string `hash`.
+pub(super) fn verify_password(password: &str, hash: &str) -> bool {
+    PasswordHash::new(hash).is_ok_and(|parsed| {
+        Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok()
+    })
 }
 
 /// Creates the database file when it is missing, readable only by its owner.

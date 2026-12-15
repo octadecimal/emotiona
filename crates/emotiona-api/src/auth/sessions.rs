@@ -1,0 +1,276 @@
+//! Sessions: sign-in, lookup with expiry, and sign-out.
+
+use super::{
+    Auth, AuthError, Role,
+    limits::Key,
+    normalize_username,
+    store::{hash_password, verify_password},
+};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use rusqlite::{OptionalExtension as _, params};
+use sha2::{Digest as _, Sha256};
+use std::sync::OnceLock;
+
+/// A session with no request for this long has ended.
+pub(crate) const IDLE_SECONDS: i64 = 43_200;
+/// A session ends this long after sign-in, whatever its activity.
+pub(crate) const ABSOLUTE_SECONDS: i64 = 604_800;
+/// `last_seen_at` is written at most this often.
+const TOUCH_SECONDS: i64 = 60;
+const TOKEN_BYTES: usize = 32;
+const TOKEN_CHARS: usize = 43;
+/// Longest username that is kept as a limiter key. Longer ones share a prefix key.
+const KEY_CHARS: usize = 64;
+
+/// The account behind a valid session.
+#[derive(Clone, Debug)]
+pub(crate) struct CurrentAccount {
+    #[allow(dead_code)]
+    pub(crate) account_id: i64,
+    pub(crate) username: String,
+    pub(crate) role: Role,
+    pub(crate) token_hash: [u8; 32],
+}
+
+/// A session that was just created. `token` goes to the browser once.
+pub(crate) struct NewSession {
+    pub(crate) username: String,
+    pub(crate) role: Role,
+    pub(crate) token: String,
+}
+
+#[derive(Debug)]
+pub(crate) enum SignInError {
+    /// Too many failures; try again in this many seconds.
+    Limited(u64),
+    /// Unknown user, wrong password or disabled account, deliberately alike.
+    InvalidCredentials,
+    Storage(AuthError),
+}
+
+impl From<AuthError> for SignInError {
+    fn from(error: AuthError) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl From<rusqlite::Error> for SignInError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error.into())
+    }
+}
+
+fn token_hash(token: &str) -> Option<[u8; 32]> {
+    if token.len() != TOKEN_CHARS {
+        return None;
+    }
+    let bytes = URL_SAFE_NO_PAD.decode(token).ok()?;
+    // Reject encodings with stray trailing bits: one token, one spelling.
+    if bytes.len() != TOKEN_BYTES || URL_SAFE_NO_PAD.encode(&bytes) != token {
+        return None;
+    }
+    Some(Sha256::digest(&bytes).into())
+}
+
+/// A password hash that no password matches, so that an unknown username still
+/// costs one argon2 verification.
+fn dummy_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| hash_password("no account has this password").unwrap_or_default())
+}
+
+fn limiter_name(raw: &str) -> String {
+    normalize_username(raw).unwrap_or_else(|| {
+        raw.chars()
+            .take(KEY_CHARS)
+            .collect::<String>()
+            .to_lowercase()
+    })
+}
+
+struct Account {
+    id: i64,
+    username: String,
+    password_hash: String,
+    role: Role,
+    disabled: bool,
+}
+
+fn parse_role(role: &str) -> Role {
+    if role == "root" {
+        Role::Root
+    } else {
+        Role::Member
+    }
+}
+
+impl Auth {
+    fn now_unsigned(&self) -> u64 {
+        u64::try_from(self.clock.now_secs()).unwrap_or(0)
+    }
+
+    /// The account behind `token`, or `None` when the token is malformed,
+    /// unknown, expired or belongs to a disabled account. Expired and disabled
+    /// sessions are deleted. Blocking: call from `spawn_blocking`.
+    pub(crate) fn authenticate(&self, token: &str) -> Result<Option<CurrentAccount>, AuthError> {
+        let Some(hash) = token_hash(token) else {
+            return Ok(None);
+        };
+        let now = self.clock.now_secs();
+        let db = self.db();
+        let row = db
+            .query_row(
+                "SELECT s.account_id, s.created_at, s.last_seen_at, a.username, a.role, a.disabled \
+                 FROM sessions s JOIN accounts a ON a.id = s.account_id \
+                 WHERE s.token_hash = ?1",
+                params![&hash[..]],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, i64>(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((account_id, created_at, last_seen_at, username, role, disabled)) = row else {
+            return Ok(None);
+        };
+        let ended = disabled != 0
+            || now.saturating_sub(last_seen_at) >= IDLE_SECONDS
+            || now.saturating_sub(created_at) >= ABSOLUTE_SECONDS;
+        if ended {
+            db.execute(
+                "DELETE FROM sessions WHERE token_hash = ?1",
+                params![&hash[..]],
+            )?;
+            return Ok(None);
+        }
+        if now.saturating_sub(last_seen_at) >= TOUCH_SECONDS {
+            db.execute(
+                "UPDATE sessions SET last_seen_at = ?1 WHERE token_hash = ?2",
+                params![now, &hash[..]],
+            )?;
+        }
+        Ok(Some(CurrentAccount {
+            account_id,
+            username,
+            role: parse_role(&role),
+            token_hash: hash,
+        }))
+    }
+
+    /// Ends one session. Blocking.
+    pub(crate) fn sign_out(&self, token_hash: &[u8; 32]) -> Result<(), AuthError> {
+        self.db().execute(
+            "DELETE FROM sessions WHERE token_hash = ?1",
+            params![&token_hash[..]],
+        )?;
+        Ok(())
+    }
+
+    /// Checks a password and starts a session. `client` names where the attempt
+    /// came from. Blocking: it runs argon2.
+    pub(crate) fn sign_in(
+        &self,
+        username: &str,
+        password: &str,
+        client: &str,
+    ) -> Result<NewSession, SignInError> {
+        let now = self.now_unsigned();
+        let keys = [
+            Key::Username(limiter_name(username)),
+            Key::Address(client.to_owned()),
+        ];
+        {
+            // Count the attempt as a failure before the slow check, so that
+            // concurrent guesses cannot all pass the limit together. A success
+            // takes it back below.
+            let mut limiter = self
+                .shared
+                .limiter
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            limiter.check(&keys, now).map_err(SignInError::Limited)?;
+            limiter.fail(&keys, now);
+        }
+
+        let account = match normalize_username(username) {
+            Some(name) => self.find_account(&name)?,
+            None => None,
+        };
+        // Unknown and invalid names verify against a dummy hash, so every
+        // failure costs the same.
+        let hash = match &account {
+            Some(account) => account.password_hash.as_str(),
+            None => dummy_hash(),
+        };
+        let matches = verify_password(password, hash);
+        let account = match account {
+            Some(account) if matches && !account.disabled => account,
+            _ => return Err(SignInError::InvalidCredentials),
+        };
+
+        {
+            let mut limiter = self
+                .shared
+                .limiter
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            limiter.clear(&keys[0]);
+            limiter.forgive(&keys[1], now);
+        }
+        let token = self.start_session(account.id)?;
+        Ok(NewSession {
+            username: account.username,
+            role: account.role,
+            token,
+        })
+    }
+
+    fn find_account(&self, username: &str) -> Result<Option<Account>, AuthError> {
+        Ok(self
+            .db()
+            .query_row(
+                "SELECT id, username, password_hash, role, disabled FROM accounts \
+                 WHERE username = ?1",
+                [username],
+                |row| {
+                    Ok(Account {
+                        id: row.get(0)?,
+                        username: row.get(1)?,
+                        password_hash: row.get(2)?,
+                        role: parse_role(&row.get::<_, String>(3)?),
+                        disabled: row.get::<_, i64>(4)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Deletes ended sessions, then stores a new one and returns its token.
+    fn start_session(&self, account_id: i64) -> Result<String, AuthError> {
+        let mut bytes = [0_u8; TOKEN_BYTES];
+        getrandom::fill(&mut bytes).map_err(|error| AuthError::Storage(error.to_string()))?;
+        let token = URL_SAFE_NO_PAD.encode(bytes);
+        let hash: [u8; 32] = Sha256::digest(bytes).into();
+        let now = self.clock.now_secs();
+        let db = self.db();
+        db.execute(
+            "DELETE FROM sessions WHERE last_seen_at <= ?1 OR created_at <= ?2",
+            params![
+                now.saturating_sub(IDLE_SECONDS),
+                now.saturating_sub(ABSOLUTE_SECONDS)
+            ],
+        )?;
+        db.execute(
+            "INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at) \
+             VALUES (?1, ?2, ?3, ?3)",
+            params![&hash[..], account_id, now],
+        )?;
+        Ok(token)
+    }
+}

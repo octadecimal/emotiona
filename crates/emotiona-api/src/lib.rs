@@ -1,11 +1,12 @@
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{Request, State},
+    extract::{FromRef, Request, State},
     http::{
-        HeaderValue, StatusCode,
+        HeaderMap, HeaderValue, StatusCode,
         header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
     },
+    middleware,
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
@@ -19,6 +20,7 @@ use serde::Serialize;
 use std::{
     error::Error as _,
     fmt, io,
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -94,9 +96,16 @@ pub fn default_run_limit() -> u32 {
 
 #[derive(Clone)]
 struct AppState {
+    auth: Auth,
     release: Arc<str>,
     run_limit: Arc<Semaphore>,
     run_gate: Option<RunGate>,
+}
+
+impl FromRef<AppState> for Auth {
+    fn from_ref(state: &AppState) -> Self {
+        state.auth.clone()
+    }
 }
 
 /// Serves `config` on `listener` until `shutdown` resolves, then drains.
@@ -115,7 +124,11 @@ pub async fn serve(
     let run_limit = config.run_limit.clone();
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
-    let server = axum::serve(listener, app(config)).with_graceful_shutdown(async move {
+    let server = axum::serve(
+        listener,
+        app(config).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
         shutdown.await;
         eprintln!("draining");
         let _ = stop_sent.send(());
@@ -141,28 +154,18 @@ pub async fn serve(
 }
 
 pub fn app(config: Config) -> Router {
+    let guard = middleware::from_fn_with_state(config.auth.clone(), auth::http::guard);
     let state = AppState {
+        auth: config.auth,
         release: config.release.into(),
         run_limit: config.run_limit,
         run_gate: config.run_gate,
     };
     let router = Router::new()
-        .route(
-            "/api/health",
-            get(health).fallback(|| async {
-                let mut response = ApiError::new(
-                    StatusCode::METHOD_NOT_ALLOWED,
-                    "method_not_allowed",
-                    "Send a GET request to this endpoint.",
-                    None,
-                )
-                .into_response();
-                response
-                    .headers_mut()
-                    .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
-                response
-            }),
-        )
+        .route("/api/health", get(health).fallback(get_only))
+        .route("/api/auth/login", post(auth::http::login))
+        .route("/api/auth/logout", post(auth::http::logout))
+        .route("/api/auth/me", get(auth::http::me).fallback(get_only))
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
@@ -186,6 +189,56 @@ pub fn app(config: Config) -> Router {
         None => router,
     }
     .with_state(state)
+    .layer(guard)
+}
+
+/// The answer to any other method on an endpoint that only reads.
+async fn get_only() -> Response {
+    let mut response = ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Send a GET request to this endpoint.",
+        None,
+    )
+    .into_response();
+    response
+        .headers_mut()
+        .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
+    response
+}
+
+/// `path` with percent-escapes decoded and empty and `.` segments dropped, as
+/// `/api/...`, when its first segment is `api`. `ServeDir` decodes and
+/// normalizes the same way, so an API prefix written as `/%61pi`, `//api` or
+/// `/./api` must be caught here and kept off the disk and out of the guard's
+/// reach alike.
+fn api_path(path: &str) -> Option<String> {
+    let decoded = percent_decode_str(path).decode_utf8_lossy();
+    let segments: Vec<&str> = decoded
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
+    (segments.first() == Some(&"api")).then(|| format!("/{}", segments.join("/")))
+}
+
+/// Requires exactly one `Content-Type` header naming `application/json`.
+fn require_json(headers: &HeaderMap) -> Result<(), ApiError> {
+    let mut content_types = headers.get_all(CONTENT_TYPE).iter();
+    let content_type = content_types
+        .next()
+        .and_then(|header| header.to_str().ok())
+        .and_then(|value| value.parse::<mime::Mime>().ok());
+    if content_types.next().is_some()
+        || !content_type.is_some_and(|value| value.essence_str() == "application/json")
+    {
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+            "Send application/json with a UTF-8 body.",
+            None,
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -221,15 +274,8 @@ impl StaticFiles {
     }
 
     async fn serve(&self, request: Request) -> Response {
-        // `ServeDir` decodes and normalizes the path, so an API prefix written as
-        // `/%61pi`, `//api` or `/./api` must be caught here and kept off the disk.
-        let decoded = percent_decode_str(request.uri().path()).decode_utf8_lossy();
-        let segments: Vec<&str> = decoded
-            .split('/')
-            .filter(|segment| !segment.is_empty() && *segment != ".")
-            .collect();
-        if segments.first() == Some(&"api") {
-            return unknown_api(&format!("/{}", segments.join("/"))).into_response();
+        if let Some(path) = api_path(request.uri().path()) {
+            return unknown_api(&path).into_response();
         }
         let is_asset = request.uri().path().starts_with("/assets/");
         let served = if is_asset {
@@ -332,21 +378,7 @@ async fn handle(
     run_gate: Option<RunGate>,
     calculate: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
-    let mut content_types = request.headers().get_all(CONTENT_TYPE).iter();
-    let content_type = content_types
-        .next()
-        .and_then(|header| header.to_str().ok())
-        .and_then(|value| value.parse::<mime::Mime>().ok());
-    if content_types.next().is_some()
-        || !content_type.is_some_and(|value| value.essence_str() == "application/json")
-    {
-        return Err(ApiError::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "unsupported_media_type",
-            "Send application/json with a UTF-8 body.",
-            None,
-        ));
-    }
+    require_json(request.headers())?;
     let body = to_bytes(request.into_body(), MAX_REQUEST_BYTES)
         .await
         .map_err(|error| {
@@ -486,6 +518,53 @@ impl ApiError {
             None,
         );
         error.retry_after = Some(RETRY_AFTER_SECONDS);
+        error
+    }
+
+    fn unauthenticated() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "Sign in to use Emotiona.",
+            None,
+        )
+    }
+
+    fn forbidden_origin() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden_origin",
+            "Send this request from Emotiona itself.",
+            None,
+        )
+    }
+
+    fn invalid_login() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_login",
+            "Send a JSON object with a username and a password.",
+            None,
+        )
+    }
+
+    fn invalid_credentials() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "The username or password is incorrect.",
+            None,
+        )
+    }
+
+    fn too_many_attempts(retry_after_seconds: u64) -> Self {
+        let mut error = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            "Too many sign-in attempts. Try again later.",
+            None,
+        );
+        error.retry_after = Some(u32::try_from(retry_after_seconds).unwrap_or(u32::MAX));
         error
     }
 

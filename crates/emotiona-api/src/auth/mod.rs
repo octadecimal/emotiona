@@ -1,5 +1,5 @@
-//! Accounts and sign-in. This module holds the account store; sessions and the
-//! HTTP routes build on `Auth`.
+//! Accounts and sign-in: the account store, sessions, the attempt limit and the
+//! HTTP routes and middleware that enforce them.
 
 use std::{
     error::Error,
@@ -8,6 +8,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod http;
+mod limits;
+mod sessions;
 mod store;
 
 const MAX_USERNAME_CHARS: usize = 32;
@@ -65,6 +68,7 @@ pub struct Auth {
 /// State shared by every clone of `Auth`.
 struct Shared {
     db: Mutex<rusqlite::Connection>,
+    limiter: Mutex<limits::AttemptLimiter>,
 }
 
 impl Auth {

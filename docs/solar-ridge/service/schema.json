@@ -221,7 +221,7 @@
                 "invalid_quota_total", "invalid_thresholds", "unsupplied_quota",
                 "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
                 "request_too_large", "unsupported_media_type", "response_too_large", "internal_error",
-                "service_busy", "budget_below_pool"
+                "service_busy", "budget_below_pool", "unauthenticated", "forbidden_origin"
               ]
             },
             "message": { "type": "string", "minLength": 1 },

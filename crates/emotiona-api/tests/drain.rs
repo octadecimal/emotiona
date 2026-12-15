@@ -1,4 +1,6 @@
-use emotiona_api::{Auth, Config, RunGate, serve};
+mod common;
+
+use emotiona_api::{Config, RunGate, app, serve};
 use serde_json::json;
 use std::{
     io,
@@ -40,6 +42,14 @@ async fn stuck_run(drain: Duration) -> Stuck {
     let address: SocketAddr = listener.local_addr().unwrap();
     let (shutdown, stop) = oneshot::channel::<()>();
     let data = tempfile::tempdir().unwrap();
+    let auth = common::member_auth(data.path());
+    // Sessions live in the database, so the cookie works on the real server.
+    let cookie = common::sign_in(
+        app(Config::new(auth.clone())),
+        common::MEMBER,
+        common::PASSWORD,
+    )
+    .await;
     let server = tokio::spawn(serve(
         listener,
         Config {
@@ -47,7 +57,7 @@ async fn stuck_run(drain: Duration) -> Stuck {
             release: "test".into(),
             run_limit: Arc::new(Semaphore::new(1)),
             run_gate: Some(gate),
-            ..Config::new(Auth::open(data.path()).unwrap())
+            ..Config::new(auth)
         },
         async move {
             let _ = stop.await;
@@ -64,7 +74,8 @@ async fn stuck_run(drain: Duration) -> Stuck {
     client
         .write_all(
             format!(
-                "POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
+                "POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\
+                 Cookie: {cookie}\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\n\r\n{body}",
                 body.len()
             )

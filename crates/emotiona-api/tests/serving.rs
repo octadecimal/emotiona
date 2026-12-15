@@ -1,3 +1,5 @@
+mod common;
+
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -6,58 +8,47 @@ use axum::{
         header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
     },
 };
-use emotiona_api::{Auth, Config, RunGate, app};
+use common::{ASSET, INDEX, SECRET, TestSite};
+use emotiona_api::{Config, RunGate, app};
 use serde_json::{Value, json};
 use std::{
-    fs,
+    ops::{Deref, DerefMut},
     path::Path,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Mutex, mpsc},
     time::{Duration, Instant},
 };
-use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use tower::ServiceExt;
 
-const INDEX: &str = "<!doctype html><title>Studio</title>";
-const ASSET: &str = "console.log('studio');";
-const SECRET: &str = "outside-the-static-dir";
-
+/// The shared test service, with the cookie of a signed-in member added to
+/// every request that goes through `router`.
 struct Site {
-    root: TempDir,
-    run_limit: Arc<Semaphore>,
-    gate: Option<RunGate>,
+    inner: TestSite,
+    cookie: String,
 }
 
 impl Site {
-    fn new(runs: usize) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let site = root.path().join("site");
-        fs::create_dir_all(site.join("assets")).unwrap();
-        fs::write(site.join("index.html"), INDEX).unwrap();
-        fs::write(site.join("assets/index-abc123.js"), ASSET).unwrap();
-        fs::write(site.join("favicon.svg"), "<svg/>").unwrap();
-        fs::write(root.path().join("secret.txt"), SECRET).unwrap();
-        Self {
-            root,
-            run_limit: Arc::new(Semaphore::new(runs)),
-            gate: None,
-        }
-    }
-
-    fn auth(&self) -> Auth {
-        let data = self.root.path().join("data");
-        fs::create_dir_all(&data).unwrap();
-        Auth::open(&data).unwrap()
+    async fn new(runs: usize) -> Self {
+        let inner = common::site().runs(runs);
+        let cookie = inner.sign_in().await;
+        Self { inner, cookie }
     }
 
     fn router(&self) -> Router {
-        app(Config {
-            static_dir: Some(self.root.path().join("site")),
-            release: "test-1".into(),
-            run_limit: self.run_limit.clone(),
-            run_gate: self.gate.clone(),
-            ..Config::new(self.auth())
-        })
+        common::signed_in(self.inner.router(), &self.cookie)
+    }
+}
+
+impl Deref for Site {
+    type Target = TestSite;
+
+    fn deref(&self) -> &TestSite {
+        &self.inner
+    }
+}
+
+impl DerefMut for Site {
+    fn deref_mut(&mut self) -> &mut TestSite {
+        &mut self.inner
     }
 }
 
@@ -104,7 +95,7 @@ async fn post(site: &Site, path: &str) -> (Response<Body>, Value) {
 
 #[tokio::test]
 async fn serves_index_at_the_root_without_caching() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     let (response, body) = get(&site, "/").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(header(&response, CONTENT_TYPE).starts_with("text/html"));
@@ -114,7 +105,7 @@ async fn serves_index_at_the_root_without_caching() {
 
 #[tokio::test]
 async fn serves_other_existing_files_without_caching() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     let (response, body) = get(&site, "/favicon.svg").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(header(&response, CACHE_CONTROL), "no-cache");
@@ -123,7 +114,7 @@ async fn serves_other_existing_files_without_caching() {
 
 #[tokio::test]
 async fn falls_back_to_index_for_client_routes() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     let (response, body) = get(&site, "/targets/abc").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(header(&response, CONTENT_TYPE).starts_with("text/html"));
@@ -144,7 +135,7 @@ async fn falls_back_to_index_for_client_routes() {
 
 #[tokio::test]
 async fn serves_hashed_assets_as_immutable() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     let (response, body) = get(&site, "/assets/index-abc123.js").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
@@ -156,7 +147,7 @@ async fn serves_hashed_assets_as_immutable() {
 
 #[tokio::test]
 async fn missing_assets_are_not_found_and_never_fall_back_to_index() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     for path in [
         "/assets/missing.js",
         "/assets/",
@@ -171,7 +162,7 @@ async fn missing_assets_are_not_found_and_never_fall_back_to_index() {
 
 #[tokio::test]
 async fn unknown_api_paths_stay_json_errors_with_a_static_dir() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     for (path, code) in [
         ("/api", "invalid_run_spec"),
         ("/api/", "invalid_run_spec"),
@@ -193,7 +184,7 @@ async fn unknown_api_paths_stay_json_errors_with_a_static_dir() {
 
 #[tokio::test]
 async fn encoded_or_unnormalized_api_prefixes_stay_json_errors() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     for (path, code) in [
         ("/%61pi/nope", "invalid_run_spec"),
         ("/%61pi", "invalid_run_spec"),
@@ -218,7 +209,7 @@ async fn encoded_or_unnormalized_api_prefixes_stay_json_errors() {
 
 #[tokio::test]
 async fn only_an_exact_api_first_segment_is_reserved() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     for path in ["/apiary", "/apis/x", "/x/api/y"] {
         let (response, body) = get(&site, path).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
@@ -228,7 +219,7 @@ async fn only_an_exact_api_first_segment_is_reserved() {
 
 #[tokio::test]
 async fn static_paths_reject_other_methods() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     for path in ["/", "/targets/abc", "/assets/index-abc123.js"] {
         for method in [Method::POST, Method::PUT, Method::DELETE] {
             let response = send(site.router(), method.clone(), path, Body::empty()).await;
@@ -243,7 +234,7 @@ async fn static_paths_reject_other_methods() {
 
 #[tokio::test]
 async fn path_traversal_cannot_leave_the_static_dir() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     assert!(Path::new(&site.root.path().join("secret.txt")).exists());
     for path in [
         "/../secret.txt",
@@ -261,7 +252,7 @@ async fn path_traversal_cannot_leave_the_static_dir() {
 
 #[tokio::test]
 async fn health_reports_the_release_without_caching() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     let (response, body) = get(&site, "/api/health").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(header(&response, CONTENT_TYPE), "application/json");
@@ -276,8 +267,8 @@ async fn health_reports_the_release_without_caching() {
 
 #[tokio::test]
 async fn health_is_served_without_a_static_dir_and_defaults_to_dev() {
-    let site = Site::new(1);
-    let bare = || app(Config::new(site.auth()));
+    let site = Site::new(1).await;
+    let bare = || common::signed_in(app(Config::new(site.auth.clone())), &site.cookie);
     let response = send(bare(), Method::GET, "/api/health", Body::empty()).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -289,7 +280,7 @@ async fn health_is_served_without_a_static_dir_and_defaults_to_dev() {
 
 #[tokio::test]
 async fn health_rejects_other_methods_with_a_json_error() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     for method in [Method::POST, Method::PUT, Method::DELETE] {
         let response = send(site.router(), method.clone(), "/api/health", Body::empty()).await;
         assert_eq!(
@@ -314,7 +305,7 @@ async fn health_rejects_other_methods_with_a_json_error() {
 
 #[tokio::test]
 async fn v1_routes_keep_their_method_not_allowed_error() {
-    let site = Site::new(1);
+    let site = Site::new(1).await;
     let response = send(site.router(), Method::GET, "/api/v1/runs", Body::empty()).await;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -328,7 +319,7 @@ async fn v1_routes_keep_their_method_not_allowed_error() {
 
 #[tokio::test]
 async fn saturated_run_limit_returns_service_busy() {
-    let site = Site::new(2);
+    let site = Site::new(2).await;
     let held = site.run_limit.clone().try_acquire_many_owned(2).unwrap();
 
     for path in ["/api/v1/runs", "/api/v1/search", "/api/v1/swaps"] {
@@ -368,7 +359,7 @@ async fn saturated_run_limit_returns_service_busy() {
 
 #[tokio::test]
 async fn a_partly_used_run_limit_still_admits_a_run() {
-    let site = Site::new(2);
+    let site = Site::new(2).await;
     let _held = site.run_limit.clone().try_acquire_owned().unwrap();
     let (response, _) = post(&site, "/api/v1/runs").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -388,7 +379,7 @@ async fn a_disconnected_run_keeps_its_slot_until_it_finishes() {
     let (entered, entry) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
     let released = Mutex::new(released);
-    let mut site = Site::new(1);
+    let mut site = Site::new(1).await;
     // Every run signals entry; the first blocks until `release` is dropped.
     site.gate = Some(RunGate::new(move || {
         let _ = entered.send(());
