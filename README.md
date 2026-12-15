@@ -1,6 +1,5 @@
 <h1 align="center">
-  <img src="apps/studio/src/emotiona.svg" alt="" width="32" height="32" align="middle">
-  Emotiona
+  <img src="docs/brand/wordmark.svg" alt="Emotiona" width="280">
 </h1>
 
 <p align="center">A studio for exploring slot math.</p>
