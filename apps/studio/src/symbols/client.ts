@@ -1,0 +1,218 @@
+import {
+  requireContract,
+  SymbolContractError,
+  SymbolServiceError,
+} from "./errors";
+import { parseFraction } from "./exact";
+import { parseSymbolForecastRequest, parseSymbolRunSpec } from "./model";
+import {
+  decodeSymbolForecast,
+  decodeSymbolPlan,
+  decodeSymbolRun,
+} from "./results";
+import type { DecodedSymbolRun } from "./results";
+import type {
+  SymbolForecast,
+  SymbolForecastRequest,
+  SymbolPlan,
+  SymbolRunSpec,
+} from "./types";
+import {
+  MAX_SYMBOL_RESPONSE_BYTES,
+  parseSymbolJson,
+  readSymbolShape,
+} from "./wire";
+
+export type SymbolServicePath =
+  "/api/v2/forecast" | "/api/v2/plan" | "/api/v2/runs";
+
+export type SymbolTransport = (
+  path: SymbolServicePath,
+  body: string,
+  signal: AbortSignal,
+) => Promise<Response>;
+
+export interface SubmittedSymbolForecast {
+  readonly spec: SymbolForecastRequest;
+  readonly forecast: SymbolForecast;
+}
+
+export interface SubmittedSymbolPlan {
+  readonly spec: SymbolRunSpec;
+  readonly plan: SymbolPlan;
+}
+
+export interface SubmittedSymbolRun extends DecodedSymbolRun {
+  readonly spec: SymbolRunSpec;
+}
+
+function frozenJson<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) frozenJson(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+async function responseBody(
+  response: Response,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  const contentType = response.headers
+    .get("Content-Type")
+    ?.split(";")[0]
+    ?.trim()
+    .toLowerCase();
+  requireContract(
+    contentType === "application/json",
+    "",
+    "Expected an application/json service response.",
+  );
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      bytes += value.byteLength;
+      requireContract(
+        bytes <= MAX_SYMBOL_RESPONSE_BYTES,
+        "",
+        "The service response exceeds 8 MiB.",
+        "response_too_large",
+      );
+      chunks.push(value);
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+export function decodeSymbolServiceError(
+  status: number,
+  raw: string | Uint8Array,
+  retryAfter: string | null = null,
+): SymbolServiceError {
+  const { error } = readSymbolShape(
+    "ErrorResponse",
+    parseSymbolJson(
+      raw,
+      MAX_SYMBOL_RESPONSE_BYTES,
+      false,
+      "response_too_large",
+    ),
+  );
+  if (error.code === "unsupplied_quota") parseFraction(error.key, "/error/key");
+  const seconds =
+    retryAfter && /^[0-9]+$/u.test(retryAfter) ? Number(retryAfter) : NaN;
+  return new SymbolServiceError(
+    status,
+    error,
+    Number.isSafeInteger(seconds) ? seconds : null,
+  );
+}
+
+export function createSymbolClient(transport: SymbolTransport) {
+  // Only plans validated by this client can authorize its generation.
+  const submissions = new WeakSet<SubmittedSymbolPlan>();
+
+  async function request(
+    path: SymbolServicePath,
+    serialized: string,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    signal.throwIfAborted();
+    let response: Response;
+    try {
+      response = await transport(path, serialized, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new SymbolContractError(
+        "network_error",
+        null,
+        error instanceof Error
+          ? error.message
+          : "Could not reach the symbol service.",
+      );
+    }
+    signal.throwIfAborted();
+    const body = await responseBody(response, signal);
+    signal.throwIfAborted();
+    if (response.status !== 200)
+      throw decodeSymbolServiceError(
+        response.status,
+        body,
+        response.headers.get("Retry-After"),
+      );
+    return body;
+  }
+
+  return {
+    async forecast(
+      input: SymbolForecastRequest,
+      signal: AbortSignal,
+    ): Promise<SubmittedSymbolForecast> {
+      signal.throwIfAborted();
+      const serialized = JSON.stringify(input);
+      const spec = frozenJson(parseSymbolForecastRequest(serialized));
+      const body = await request("/api/v2/forecast", serialized, signal);
+      return frozenJson({ spec, forecast: decodeSymbolForecast(body, spec) });
+    },
+    async plan(
+      input: SymbolRunSpec,
+      signal: AbortSignal,
+    ): Promise<SubmittedSymbolPlan> {
+      signal.throwIfAborted();
+      const serialized = JSON.stringify(input);
+      const spec = frozenJson(parseSymbolRunSpec(serialized));
+      const body = await request("/api/v2/plan", serialized, signal);
+      const submitted = frozenJson({
+        spec,
+        plan: decodeSymbolPlan(body, spec),
+      });
+      submissions.add(submitted);
+      return submitted;
+    },
+    async generate(
+      displayed: SubmittedSymbolPlan,
+      signal: AbortSignal,
+    ): Promise<SubmittedSymbolRun> {
+      signal.throwIfAborted();
+      requireContract(
+        submissions.has(displayed),
+        "/plan",
+        "Request and display a validated plan before generating.",
+        "invalid_plan",
+      );
+      const body = await request(
+        "/api/v2/runs",
+        JSON.stringify(displayed.spec),
+        signal,
+      );
+      const decoded = decodeSymbolRun(body, displayed.spec, displayed.plan);
+      return Object.freeze({
+        ...decoded,
+        run: frozenJson(decoded.run),
+        spec: displayed.spec,
+      });
+    },
+  };
+}
+
+export type SymbolClient = ReturnType<typeof createSymbolClient>;
