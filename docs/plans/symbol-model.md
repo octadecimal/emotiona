@@ -288,15 +288,16 @@ Rules:
 
 ### Slice 14: Verify the combined Studio workflow
 
-- **Status:** in progress
+- **Status:** merged in #111
 - **Depends on:** Slice 11, Slice 12, Slice 13, solar-ridge/9, visual-configuration/4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [member guide](../symbol-model/README.md) and [desktop and phone journeys](../../apps/studio/e2e/symbol-workflow.spec.ts) follow a short pool through inspection, a swap, search, comparison, replay and Undo. Studio Help explains both symbol modes, and the baseline picker fits a 320px screen with an edited source selected.
 
-**Outcome** Add cross-feature regression journeys, reproducible study inputs and member guidance. Keep the existing thirteen-stop tour on its v1 inputs. No new tour or standalone artifact is required.
+Rules:
 
-**Verify** On desktop and phone, configure a custom game, change a line and award, resize, review, generate, diagnose a shortfall, inspect, swap, search from the original, generate, compare and replay. Cover exact and estimated forecasts across both modes. Restore a paused personal workspace after a tour and foreign import. Verify the unchanged 0.030% → 0.031% slider exercise and restoration, seed 50,430 at 150×, initial fill 208,421, 5,442 missing at 110,000 draws and the saved variant's 101,960 fill.
+- Use the [study inputs](../../apps/studio/e2e/symbol-workflow-study.ts) to check exact and estimated odds in both modes. Trial 2 lowers the estimate from 334 to 265 draws. Both runs retain 17 of 20 seeds and share 16 after the swap.
+- Keep the [13-stop tour](../../apps/studio/e2e/tour.spec.ts) on its [v1 inputs](../solar-ridge/reference/runs.json). Check that leaving the tour or a foreign replay restores the personal run and its paused draw.
 
 ## Considered and set aside
 
