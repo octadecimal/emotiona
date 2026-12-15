@@ -260,69 +260,19 @@ impl ValidatedModel {
     }
 
     pub(super) fn ordinary_plan(&self, spec: &RunSpec) -> Result<Plan, RunError> {
-        for (value, maximum, path) in [
-            (spec.rtp_micros, MAX_RTP_MICROS, "/rtpMicros"),
-            (
-                u64::from(spec.hit_micros),
-                u64::from(MAX_HIT_MICROS),
-                "/hitMicros",
-            ),
-        ] {
-            if value > maximum {
-                return Err(RunError::InvalidTarget { path, maximum });
-            }
-        }
+        validate_targets(spec.rtp_micros, spec.hit_micros)?;
         let explicit = match &spec.quotas {
             Quotas::Fitted => None,
             Quotas::Explicit(quotas) => Some(quotas),
             Quotas::Frozen { weights, counts } => return self.frozen_plan(spec, weights, counts),
         };
         let forecast = self.forecast()?;
-        let raw = forecast
-            .entries
-            .iter()
-            .map(|entry| self.raw_award(entry.key).ok_or(Error::Arithmetic))
-            .collect::<Result<Vec<_>, _>>()?;
-        let explicit = explicit
-            .map(|quotas| validate_quotas(quotas, spec.pool_size, &forecast))
-            .transpose()?;
-
-        let stakes = self.stakes() as u64;
-        let fit_input = FitInput::new(spec, stakes);
-        let fitted = fit::fit(&forecast, &raw, spec.volatility, fit_input)?;
-        let fitted_moments = Moments::from_counts(&raw, &fitted.counts);
-        let target_variance = fitted_moments
-            .variance(100 * stakes)
-            .ok_or(Error::Arithmetic)?;
-        let counts = explicit.unwrap_or(fitted.counts);
-        let quotas = forecast
-            .entries
-            .iter()
-            .zip(&counts)
-            .map(|(entry, &count)| Quota {
-                key: entry.key,
-                count,
-            })
-            .collect::<Vec<_>>();
-        let (estimated_draws, limiting_key) = estimate_supply(&quotas, &forecast)?;
-        let projected_moments = Moments::from_counts(&raw, &counts);
-        let projected_checks = projected_moments.checks(stakes, spec, &target_variance, true);
-
-        Ok(Plan {
+        resolve_plan(
             forecast,
-            quotas,
-            target_variance,
-            keep_percent: (spec.budget > 0)
-                .then(|| Fraction::reduced((100 * spec.pool_size).into(), spec.budget.into())),
-            estimated_draws,
-            limiting_key,
-            projected: projected_moments.metrics(counts, stakes),
-            fit_residual: fit_input.residual_in_stakes(fitted_moments.total),
-            projected_residual: fit_input.residual_in_stakes(projected_moments.total),
-            coincident: fitted.coincident,
-            fit_exhausted: fitted.exhausted,
-            projected_checks,
-        })
+            spec,
+            explicit.map(Vec::as_slice),
+            self.stakes() as u64,
+        )
     }
 
     fn frozen_plan(
@@ -362,7 +312,84 @@ impl ValidatedModel {
     }
 }
 
-fn validate_quotas(
+pub(crate) fn validate_targets(rtp_micros: u64, hit_micros: u32) -> Result<(), RunError> {
+    for (value, maximum, path) in [
+        (rtp_micros, MAX_RTP_MICROS, "/rtpMicros"),
+        (
+            u64::from(hit_micros),
+            u64::from(MAX_HIT_MICROS),
+            "/hitMicros",
+        ),
+    ] {
+        if value > maximum {
+            return Err(RunError::InvalidTarget { path, maximum });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn raw_for_key(key: PayoutKey, stakes: u64) -> Option<u64> {
+    let numerator = u128::from(key.numerator()) * (100 * u128::from(stakes));
+    let denominator = u128::from(key.denominator());
+    if !numerator.is_multiple_of(denominator) {
+        return None;
+    }
+    (numerator / denominator).try_into().ok()
+}
+
+pub(crate) fn resolve_plan(
+    forecast: Forecast,
+    spec: &RunSpec,
+    explicit: Option<&[Quota]>,
+    stakes: u64,
+) -> Result<Plan, RunError> {
+    let raw = forecast
+        .entries
+        .iter()
+        .map(|entry| raw_for_key(entry.key, stakes).ok_or(Error::Arithmetic))
+        .collect::<Result<Vec<_>, _>>()?;
+    let explicit = explicit
+        .map(|quotas| validate_quotas(quotas, spec.pool_size, &forecast))
+        .transpose()?;
+
+    let fit_input = FitInput::new(spec, stakes);
+    let fitted = fit::fit(&forecast, &raw, spec.volatility, fit_input)?;
+    let fitted_moments = Moments::from_counts(&raw, &fitted.counts);
+    let target_variance = fitted_moments
+        .variance(100 * stakes)
+        .ok_or(Error::Arithmetic)?;
+    let counts = explicit.unwrap_or(fitted.counts);
+    let quotas = forecast
+        .entries
+        .iter()
+        .zip(&counts)
+        .map(|(entry, &count)| Quota {
+            key: entry.key,
+            count,
+        })
+        .collect::<Vec<_>>();
+    let (estimated_draws, limiting_key) = estimate_supply(&quotas, &forecast)?;
+    let projected_moments = Moments::from_counts(&raw, &counts);
+    let projected_checks = projected_moments.checks(stakes, spec, &target_variance, true);
+
+    Ok(Plan {
+        forecast,
+        quotas,
+        target_variance,
+        keep_percent: (spec.budget > 0)
+            .then(|| Fraction::reduced((100 * spec.pool_size).into(), spec.budget.into())),
+        estimated_draws,
+        limiting_key,
+        projected: projected_moments.metrics(counts, stakes),
+        fit_residual: fit_input.residual_in_stakes(fitted_moments.total),
+        projected_residual: fit_input.residual_in_stakes(projected_moments.total),
+        coincident: fitted.coincident,
+        fit_exhausted: fitted.exhausted,
+        projected_checks,
+    })
+}
+
+pub(crate) fn validate_quotas(
     quotas: &[Quota],
     pool_size: u32,
     forecast: &Forecast,
@@ -412,11 +439,11 @@ fn estimate_supply(
     Ok((ceil_ratio(&ratio), key))
 }
 
-pub(super) fn ceil_ratio(ratio: &Fraction) -> BigUint {
+pub(crate) fn ceil_ratio(ratio: &Fraction) -> BigUint {
     (ratio.numerator() + ratio.denominator() - 1u32) / ratio.denominator()
 }
 
-pub(super) fn supply_ratio(
+pub(crate) fn supply_ratio(
     quotas: &[Quota],
     forecast: &Forecast,
 ) -> Result<(Fraction, PayoutKey), RunError> {

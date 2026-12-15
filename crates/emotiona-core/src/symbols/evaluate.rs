@@ -23,7 +23,7 @@ pub struct Award {
 }
 
 impl Award {
-    pub(super) fn from_total(hundredths: u64, stakes: usize) -> Self {
+    pub(crate) fn from_total(hundredths: u64, stakes: usize) -> Self {
         Self { hundredths, stakes }
     }
 
@@ -104,9 +104,70 @@ impl ValidatedModel {
         let mut grid = [0; MAX_CELLS];
         let grid = &mut grid[..self.cells()];
         self.sample(Domain::Actual, seed.into(), grid)?;
-        let columns = self.model().columns;
+        Ok(self
+            .scorer()
+            .detail(grid, seed, |index| self.model().symbols[index].id.as_str()))
+    }
+
+    pub(super) fn stream_awards(
+        &self,
+        domain: Domain,
+        seed: u32,
+        budget: u32,
+        mut visit: impl FnMut(u32, u64),
+    ) -> Result<(), Error> {
+        let mut scratch = [0; MAX_CELLS];
+        let grid = &mut scratch[..self.cells()];
+        for offset in 0..budget {
+            let draw_seed = seed + offset;
+            self.sample(domain, draw_seed.into(), grid)?;
+            visit(draw_seed, self.total_award(grid));
+        }
+        Ok(())
+    }
+
+    pub(super) fn total_award(&self, grid: &[u8]) -> u64 {
+        self.scorer().total(grid)
+    }
+
+    pub(super) fn tier_award(&self, symbol: usize, count: usize) -> u64 {
+        self.tiers[symbol][count].map_or(0, |tier| u64::from(tier.award))
+    }
+
+    fn scorer(&self) -> GridScorer<'_> {
+        GridScorer {
+            columns: self.model().columns,
+            symbol_count: self.model().symbols.len(),
+            rules: &self.model().rules,
+            paths: &self.paths,
+            tiers: &self.tiers,
+        }
+    }
+}
+
+/// Scores a complete grid independently of how its symbols were drawn.
+pub(crate) struct GridScorer<'a> {
+    pub columns: usize,
+    pub symbol_count: usize,
+    pub rules: &'a Rules,
+    pub paths: &'a [Vec<usize>],
+    pub tiers: &'a [[Option<Tier>; MAX_CELLS + 1]; MAX_SYMBOLS],
+}
+
+impl GridScorer<'_> {
+    fn stakes(&self) -> usize {
+        self.paths.len().max(1)
+    }
+
+    pub(crate) fn detail<'id>(
+        &self,
+        grid: &[u8],
+        seed: u32,
+        id: impl Fn(usize) -> &'id str,
+    ) -> Detail<'id> {
+        let columns = self.columns;
         let coordinate = |index| [index / columns, index % columns];
-        let id = |index: usize| self.model().symbols[index].id.as_str();
+
         let mut wins = Vec::new();
         let total = self.evaluate(grid, |matched, rule| {
             let cells = match rule {
@@ -142,50 +203,44 @@ impl ValidatedModel {
                 cells,
             });
         });
-        Ok(Detail {
+        Detail {
             seed,
             cells: grid.iter().map(|&symbol| id(usize::from(symbol))).collect(),
             wins,
             award: Award::from_total(total, self.stakes()),
-        })
-    }
-
-    pub(super) fn stream_awards(
-        &self,
-        domain: Domain,
-        seed: u32,
-        budget: u32,
-        mut visit: impl FnMut(u32, u64),
-    ) -> Result<(), Error> {
-        let mut scratch = [0; MAX_CELLS];
-        let grid = &mut scratch[..self.cells()];
-        for offset in 0..budget {
-            let draw_seed = seed + offset;
-            self.sample(domain, draw_seed.into(), grid)?;
-            visit(draw_seed, self.total_award(grid));
         }
-        Ok(())
     }
 
-    pub(super) fn total_award(&self, grid: &[u8]) -> u64 {
+    pub(crate) fn total(&self, grid: &[u8]) -> u64 {
         self.evaluate(grid, |_, _| {})
     }
 
-    pub(super) fn tier_award(&self, symbol: usize, count: usize) -> u64 {
-        self.tiers[symbol][count].map_or(0, |tier| u64::from(tier.award))
+    pub(crate) fn joint_score(&self, grid: &[u8]) -> (u64, usize) {
+        let mut wins = 0;
+        let total = self.evaluate(grid, |_, _| wins += 1);
+        (total, wins)
+    }
+
+    pub(crate) fn count_award(&self, counts: &[u8; MAX_SYMBOLS]) -> u64 {
+        counts
+            .iter()
+            .zip(self.tiers)
+            .filter_map(|(&count, tiers)| tiers[usize::from(count)])
+            .map(|tier| u64::from(tier.award))
+            .sum()
     }
 
     // Only a compact winner is produced per component. The hot path's visitor
     // is a no-op, so it never builds winning coordinate arrays or retains grids.
     fn evaluate(&self, grid: &[u8], mut visit: impl FnMut(Match, WinningRule)) -> u64 {
         let mut total = 0;
-        match self.model().rules {
+        match *self.rules {
             Rules::Any => {
                 let mut counts = [0; MAX_SYMBOLS];
                 for &symbol in grid {
                     counts[usize::from(symbol)] += 1;
                 }
-                for (symbol, &count) in counts.iter().take(self.model().symbols.len()).enumerate() {
+                for (symbol, &count) in counts.iter().take(self.symbol_count).enumerate() {
                     if let Some(tier) = self.tiers[symbol][count] {
                         total += u64::from(tier.award);
                         visit(
@@ -258,6 +313,6 @@ impl ValidatedModel {
 }
 
 /// Payable ends compete on actual run length, then award, then left.
-pub(super) fn prefer_right(left: (usize, u64), right: (usize, u64)) -> bool {
+pub(crate) fn prefer_right(left: (usize, u64), right: (usize, u64)) -> bool {
     right.1 > 0 && (left.1 == 0 || right > left)
 }

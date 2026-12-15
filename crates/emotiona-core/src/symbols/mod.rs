@@ -1,16 +1,16 @@
 //! Validated v2 symbol forecasts, plans, and deterministic pool generation.
 
 mod comparison;
-mod edits;
-mod evaluate;
+pub(crate) mod edits;
+pub(crate) mod evaluate;
 mod fit;
-mod forecast;
+pub(crate) mod forecast;
 mod metrics;
-mod model;
-mod planning;
-mod run;
+pub(crate) mod model;
+pub(crate) mod planning;
+pub(crate) mod run;
 mod search;
-mod stream;
+pub(crate) mod stream;
 
 pub use comparison::{ComparisonPopulation, ComparisonRun, RunComparison, compare};
 pub use edits::edited_order;
