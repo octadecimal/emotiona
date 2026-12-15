@@ -258,6 +258,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v2/detail", post(v2::detail))
         .route("/api/v2/swaps", post(v2::swaps))
         .route("/api/v2/search", post(v2::search))
+        .route("/api/v2/compare", post(v2::compare))
         .route("/api/v2/export", post(v2::export))
         .route("/api/v2/replay", post(v2::replay))
         .route("/api/games", get(games::context).post(games::operation))

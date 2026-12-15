@@ -1,0 +1,88 @@
+.compare-exact .compare-scroll table {
+  table-layout: fixed;
+}
+
+.compare-exact .compare-scroll tbody tr {
+  border: 0;
+}
+
+.compare-exact .compare-scroll tbody + tbody .compare-return-heading {
+  border-top: 1px solid var(--color-line);
+}
+
+.compare-exact .compare-scroll th,
+.compare-exact .compare-scroll td {
+  padding-block: 3px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.compare-exact .compare-scroll th:first-child {
+  position: static;
+  width: 36%;
+}
+
+.compare-exact .compare-scroll .compare-return-heading th {
+  padding-top: 10px;
+  padding-bottom: 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.compare-exact .compare-scroll .compare-return-heading th[scope="rowgroup"] {
+  color: var(--color-foreground);
+  font-size: 15px;
+  font-weight: 660;
+}
+
+.compare-exact .compare-scroll th[scope="row"] {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.compare-exact .compare-scroll tbody tr:last-child > * {
+  padding-bottom: 10px;
+}
+
+.compare-metrics .compare-scroll table {
+  min-width: 18.5rem;
+}
+
+.compare-metrics .compare-scroll th[scope="row"] {
+  max-width: 6.5rem;
+  white-space: normal;
+}
+
+.compare-return-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.compare-return-pages button {
+  min-height: 44px;
+}
+
+.compare-change-panel > summary {
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 660;
+}
+
+.compare-change-panel th[scope="row"] {
+  max-width: clamp(5rem, 24vw, 14rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.compare-change-panel td {
+  min-width: 5rem;
+  max-width: 18rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

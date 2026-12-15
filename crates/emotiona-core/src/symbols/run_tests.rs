@@ -40,6 +40,57 @@ fn fixture_spec(value: &Value) -> RunSpec {
     }
 }
 
+fn comparison_fixture_run(name: &str) -> Run {
+    let fixtures = examples();
+    let value = &example(&fixtures, name)["request"]["body"];
+    ValidatedModel::new(fixture_model(&value["model"]))
+        .unwrap()
+        .run(&fixture_spec(value))
+        .unwrap()
+}
+
+#[test]
+fn comparison_aligns_permuted_keys_and_their_counts() {
+    let normal = comparison_fixture_run("complete-with-later-discards");
+    let mut permuted = normal.clone();
+    permuted.keys.swap(0, 2);
+    permuted.candidates.counts.swap(0, 2);
+    permuted.retained.counts.swap(0, 2);
+    permuted.key_fill_at.swap(0, 2);
+    permuted.plan.quotas.reverse();
+    for index in &mut permuted.draw_keys {
+        *index = 2 - *index;
+    }
+
+    let result = super::super::compare(normal.into(), permuted.into());
+    let keys: Vec<_> = result.keys.iter().map(ToString::to_string).collect();
+    assert_eq!(keys, ["0/1", "1/1", "3/1"]);
+    assert_eq!(result.active.candidates.counts, [30, 1, 5]);
+    assert_eq!(result.baseline.candidates, result.active.candidates);
+    assert_eq!(result.baseline.retained, result.active.retained);
+    assert_eq!(result.baseline.quotas, [Some(2), Some(1), Some(1)]);
+    assert_eq!(result.baseline.last_fill_at, Some(30));
+    assert_eq!(result.candidate_rtp_delta.unwrap().to_string(), "0/1");
+    assert_eq!(result.shared_seeds, 4);
+}
+
+#[test]
+fn comparison_preserves_an_observed_unseen_return_and_an_explicit_zero_quota() {
+    let sampled = comparison_fixture_run("sampled-run-with-unseen-key");
+    let empty = comparison_fixture_run("empty-run");
+    let result = super::super::compare(sampled.into(), empty.into());
+
+    let keys: Vec<_> = result.keys.iter().map(ToString::to_string).collect();
+    assert_eq!(keys, ["0/1", "1/2", "1/1", "3/1"]);
+    assert_eq!(result.active.method, ForecastMethod::Estimated);
+    assert_eq!(result.active.quotas, [Some(1), Some(0), None, None]);
+    assert_eq!(result.active.candidates.counts, [2, 0, 1, 0]);
+    assert_eq!(result.active.deficits, [0, 0, 0, 0]);
+    assert_eq!(result.baseline.quotas, [Some(2), None, Some(1), Some(1)]);
+    assert_eq!(result.baseline.candidates.counts, [0, 0, 0, 0]);
+    assert_eq!(result.baseline.deficits, [2, 0, 1, 1]);
+}
+
 fn maybe_fraction(value: Option<&Fraction>) -> Value {
     value.map_or(Value::Null, |rate| json!(rate.to_string()))
 }

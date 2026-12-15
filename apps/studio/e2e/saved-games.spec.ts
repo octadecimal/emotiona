@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request, TestInfo } from "@playwright/test";
+import type { CrossModelResult } from "../src/symbols/compare/cross-model-service";
 
 test.use({
   baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
@@ -242,6 +243,14 @@ test("restores run order, selection and swaps while exposing only completed publ
   });
   try {
     const reader = await visitor.newPage();
+    const owner = user(testInfo, "saved");
+    const shortId = gameUrl.split("/").at(-1)!.slice(0, 8);
+    const publicRow = dialog(reader)
+      .getByRole("button")
+      .filter({ has: reader.getByText(title, { exact: true }) })
+      .filter({
+        has: reader.getByText(`${owner} · ${shortId}`, { exact: true }),
+      });
     const received: string[] = [];
     await reader.route("**/api/games", async (route) => {
       const response = await route.fetch();
@@ -254,9 +263,7 @@ test("restores run order, selection and swaps while exposing only completed publ
       .click();
     await dialog(reader).getByRole("button", { name: "Public games" }).click();
     await dialog(reader).getByRole("searchbox").fill(title);
-    await dialog(reader)
-      .getByRole("button", { name: /Public run history/iu })
-      .click();
+    await publicRow.click();
     await expect(reader).toHaveURL(gameUrl);
     await expect(reader.getByText(/View only/u)).toBeVisible();
     await expect(runPicker(reader)).toHaveValue(secondId);
@@ -350,10 +357,19 @@ test("restores run order, selection and swaps while exposing only completed publ
       .getByRole("button", { name: "Open game", exact: true })
       .click();
     await dialog(reader).getByRole("button", { name: "Public games" }).click();
+    const searched = reader.waitForResponse((response) => {
+      const request = response.request();
+      if (gameOperation(request) !== "list") return false;
+      const { operation } = request.postDataJSON() as {
+        operation: { scope: string; search?: string };
+      };
+      return operation.scope === "public" && operation.search === title;
+    });
     await dialog(reader).getByRole("searchbox").fill(title);
-    await expect(
-      dialog(reader).getByText("No games match your search."),
-    ).toBeVisible();
+    expect((await searched).ok()).toBe(true);
+    await expect(dialog(reader).getByText("Finding games…")).toHaveCount(0);
+    await expect(dialog(reader).getByRole("alert")).toHaveCount(0);
+    await expect(publicRow).toHaveCount(0);
     await reader.goto(gameUrl);
     await expect(reader.getByRole("alert")).toBeVisible();
     await expect(runPicker(reader)).toHaveCount(0);
@@ -772,7 +788,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
     exact: true,
   });
   await budget.fill("18");
-  await generate(page, 1);
+  const originalId = await generate(page, 1);
   await page.getByRole("button", { name: "Edit targets", exact: true }).click();
   await editSeed(page, "2341");
   await expect(saved(page)).toBeVisible();
@@ -832,10 +848,14 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await page.getByRole("button", { name: "Compare", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Compare runs" }),
-  ).toContainText("Active run Run 3 · 19 draws");
-  await expect(
-    page.getByRole("combobox", { name: "Baseline run" }).getByRole("option"),
-  ).toHaveText(["Choose a baseline", "Run 1 · 18 draws"]);
+  ).toContainText("Active run Run 3 · Fixed payouts · 19 draws");
+  const compare = page.getByRole("button", { name: "Compare", exact: true });
+  const baseline = page.getByRole("combobox", { name: "Baseline run" });
+  await expect(baseline.getByRole("option")).toHaveText([
+    "Choose a baseline",
+    "Run 1 · Fixed payouts · 18 draws",
+    "Run 2 · Symbols · 200 draws",
+  ]);
 
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -850,9 +870,7 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   const symbolLabel = "Run 2 · Symbols · 200 draws";
   await picker.selectOption({ label: symbolLabel });
   const symbolId = await picker.inputValue();
-  await expect(
-    page.getByRole("button", { name: "Compare", exact: true }),
-  ).toHaveCount(0);
+  await expect(compare).toBeVisible();
   await page.getByRole("button", { name: "Buckets", exact: true }).click();
   const lookup = page.getByRole("textbox", { name: "Find seed" });
   await lookup.fill("48,308");
@@ -883,5 +901,44 @@ test("preserves mixed run order when a failed saved catalog is restored", async 
   await expect(
     page.getByRole("button", { name: "Select retained seed 48,308" }),
   ).toBeVisible();
+
+  await compare.click();
+  await expect(baseline).toHaveValue("");
+  await expect(baseline.getByRole("option")).toHaveText([
+    "Choose a baseline",
+    "Run 1 · Fixed payouts · 18 draws",
+    "Run 3 · Fixed payouts · 19 draws",
+  ]);
+  const restored = page.waitForResponse(
+    (response) => gameOperation(response.request()) === "run",
+  );
+  const compared = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v2/compare" &&
+      response.request().method() === "POST",
+  );
+  await baseline.selectOption(originalId);
+  const read = await restored;
+  expect(read.status()).toBe(200);
+  expect(read.request().postDataJSON() as unknown).toMatchObject({
+    operation: { type: "run", runId: originalId },
+  });
+  const comparison = await compared;
+  expect(comparison.status()).toBe(200);
+  expect(comparison.request().postDataJSON() as unknown).toMatchObject({
+    active: { apiVersion: 2, spec: { budget: 200 }, swaps: [] },
+    baseline: { apiVersion: 1, spec: { budget: 18 }, swaps: [] },
+  });
+  const result = (await comparison.json()) as CrossModelResult;
+  expect(result.keys).toEqual(expect.arrayContaining(["1/2", "16/5"]));
+  expect(result.active.candidates.count).toBe(200);
+  expect(result.baseline.candidates.count).toBe(18);
+  await expect(
+    page.getByRole("table", { name: "Candidates" }).getByRole("row", {
+      name: "Count 200 18 +182",
+    }),
+  ).toBeVisible();
+  await expect(picker).toHaveValue(symbolId);
+  await expect(baseline).toHaveValue(originalId);
   expect(writes).toEqual([]);
 });

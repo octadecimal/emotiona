@@ -11,12 +11,14 @@ use serde::Serialize;
 use crate::{ApiError, AppState, MAX_REQUEST_BYTES, UnsupportedQuota, handle_with_limit};
 
 mod bundle;
+mod compare;
 mod edits;
 mod request;
 mod response;
 mod search;
 
 pub(super) use bundle::{export, replay};
+pub(super) use compare::compare;
 pub(super) use edits::{detail, swaps};
 pub(super) use search::search;
 

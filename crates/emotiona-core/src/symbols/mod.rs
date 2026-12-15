@@ -1,5 +1,6 @@
 //! Validated v2 symbol forecasts, plans, and deterministic pool generation.
 
+mod comparison;
 mod edits;
 mod evaluate;
 mod fit;
@@ -11,6 +12,7 @@ mod run;
 mod search;
 mod stream;
 
+pub use comparison::{ComparisonPopulation, ComparisonRun, RunComparison, compare};
 pub use edits::edited_order;
 pub use evaluate::{Award, Detail, Edge, Win, WinningRule};
 pub use forecast::{

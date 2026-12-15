@@ -54,7 +54,7 @@ pub(crate) fn decode_compare(body: &[u8]) -> Result<(EditedSpec, EditedSpec), Ap
     Ok((compare_run(active)?, compare_run(baseline)?))
 }
 
-fn game_id(fields: &mut Fields<'_, '_>) -> Result<String, ApiError> {
+pub(super) fn game_id(fields: &mut Fields<'_, '_>) -> Result<String, ApiError> {
     let id = serde_json::from_str::<String>(fields.take("gameId")?.get())
         .map_err(|_| ApiError::invalid_spec(fields.pointer("gameId")))?;
     if !valid_game_id(&id) {

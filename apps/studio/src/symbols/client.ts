@@ -37,6 +37,7 @@ export type SymbolServicePath =
   | "/api/v2/detail"
   | "/api/v2/swaps"
   | "/api/v2/search"
+  | "/api/v2/compare"
   | "/api/v2/export"
   | "/api/v2/replay";
 
@@ -60,10 +61,10 @@ export interface SubmittedSymbolRun extends DecodedSymbolRun {
   readonly spec: SymbolRunSpec;
 }
 
-async function responseBody(
+export async function readSymbolResponseBody(
   response: Response,
   signal: AbortSignal,
-  maximum: number,
+  maximum = MAX_SYMBOL_RESPONSE_BYTES,
 ): Promise<Uint8Array> {
   const contentType = response.headers
     .get("Content-Type")
@@ -159,7 +160,7 @@ export function createSymbolClient(transport: SymbolTransport) {
       );
     }
     signal.throwIfAborted();
-    const body = await responseBody(
+    const body = await readSymbolResponseBody(
       response,
       signal,
       path === "/api/v2/export" && response.status === 200
