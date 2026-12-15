@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "studio",
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "options": { "cwd": "apps/studio" }
+    },
+    "lint": { "command": "eslint .", "options": { "cwd": "apps/studio" } },
+    "typecheck": {
+      "command": "tsc --noEmit",
+      "options": { "cwd": "apps/studio" }
+    },
+    "test": { "command": "vitest run", "options": { "cwd": "apps/studio" } },
+    "build": { "command": "vite build", "options": { "cwd": "apps/studio" } },
+    "dev": {
+      "command": "vite --strictPort",
+      "options": { "cwd": "apps/studio" }
+    },
+    "e2e": { "command": "playwright test", "options": { "cwd": "apps/studio" } }
+  }
+}

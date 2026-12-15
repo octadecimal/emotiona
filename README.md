@@ -1,8 +1,7 @@
 # Emotiona
 
-This repository contains an Nx workspace and a starter Rust library in
-`crates/emotiona-core`. The planned frontend stack is React, Tailwind CSS,
-shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
+The Nx workspace contains the Studio frontend in `apps/studio` and the Rust
+library in `crates/emotiona-core`.
 
 ## Setup
 
@@ -20,12 +19,33 @@ corepack pnpm check
 Corepack selects the pinned pnpm version from `package.json`. Commit both
 lockfiles when dependencies change.
 
+## Run Studio
+
+From the repository root, choose an unused port for this worktree.
+
+```sh
+corepack pnpm exec nx run studio:dev --host 127.0.0.1 --port 5173
+```
+
+Open the local URL printed by Vite. Create a personal game or explore the
+Solar Ridge example. Studio keeps one game in memory and clears it on reload.
+These entry flows use synthetic data and run without a backend.
+
 ## Checks
 
-`corepack pnpm check` runs Cargo formatting, Clippy, type checking, tests, and
+`corepack pnpm check` runs formatting, linting, type checking, unit tests and
 builds serially through Nx. To run a single check, use
-`corepack pnpm exec nx run rust-workspace:lint` or substitute another target from
-`project.json`. Use `cargo fmt --all` to apply Rust formatting.
+`corepack pnpm exec nx run rust-workspace:lint` for Clippy or
+`corepack pnpm exec nx run studio:test` for Vitest. Use `cargo fmt --all` to
+apply Rust formatting.
+
+Run the Studio browser journeys separately at desktop and phone widths.
+Install Chromium once and again when Playwright changes versions.
+
+```sh
+corepack pnpm --dir apps/studio exec playwright install --only-shell chromium
+corepack pnpm exec nx run studio:e2e
+```
 
 GitHub Actions runs the same checks on pull requests and pushes to `main`.
 Use [Conventional Commits](https://www.conventionalcommits.org/) for commit

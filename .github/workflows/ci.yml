@@ -103,3 +103,8 @@ jobs:
       - name: Run workspace checks
         if: steps.changes.outputs.docs_only != 'true'
         run: corepack pnpm check
+      - name: Run Studio browser tests
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          corepack pnpm --filter @emotiona/studio exec playwright install --with-deps --only-shell chromium
+          corepack pnpm nx run studio:e2e
