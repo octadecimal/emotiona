@@ -136,15 +136,19 @@ Rules:
 
 ### Slice 7: Back up the accounts database
 
-- **Status:** in progress
+- **Status:** merged in #68
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14. The user chose Cloudflare R2 through Litestream, with 30 days of snapshots, on 2026-12-14.
+`litestream.service` replicates `accounts.sqlite3` continuously to the private Cloudflare R2 bucket `emotiona-backups`, with a daily snapshot kept for 30 days. `deploy/vps/install-backup.sh` installs a pinned Litestream and its credentials. A scratch restore on the VPS matched its source row for row, a point-in-time restore returned the earlier state, and the R2 token reached only its own bucket. The [backup runbook](../../deploy/vps/BACKUP.md) covers installation, checks, rebuilding on a fresh server and point-in-time restores.
 
-**Outcome** The SQLite database is backed up continuously or on a schedule to storage off the VPS. A documented restore rebuilds it on a fresh server.
+Rules:
 
-**Verify** Restore into a scratch directory and compare the accounts with the source. Confirm the backup credentials can only reach their own bucket and stay out of Git and logs.
+- The R2 credentials live only in `/etc/emotiona/litestream.env` (0600, root). The token is Object Read & Write on `emotiona-backups` alone. Keep it out of Git, GitHub, pull requests and logs, and rotate it by rerunning the installer with `--credentials` and `--endpoint`.
+- `install-backup.sh` owns `/usr/local/bin/litestream`, `/etc/emotiona/litestream.yml`, `/etc/emotiona/litestream.env` and `litestream.service`, and leaves `install.sh`'s files alone. Upgrade Litestream by changing its pinned version and both SHA-256 values together.
+- Litestream runs as `emotiona` and may write only `/var/lib/emotiona/data`. The service must keep the database in WAL mode there, and new tables in `accounts.sqlite3` are backed up without changes.
+- Retention is `snapshot.interval: 24h` and `snapshot.retention: 720h`, with default compaction levels. Revisit them if the database approaches a few hundred megabytes, to stay inside R2's free tier.
+- Restore into `/var/lib/emotiona/restore` and inspect the copy first. Make a copy live only with both services stopped, and move the old database and `.accounts.sqlite3-litestream` aside, as the runbook says.
 
 ### Slice 8: Open emotiona.app
 
