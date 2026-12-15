@@ -1131,3 +1131,42 @@ describe("Studio account entries", () => {
     expect(await screen.findByRole("heading", { name: "Cedar" })).toBeVisible();
   });
 });
+
+describe("Studio account pages keep the workspace", () => {
+  async function keepsRunsThrough(entry: "Your account" | "Accounts") {
+    const user = userEvent.setup();
+    stubCompleteRun();
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await generateSmallExample(user);
+    const picker = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const runId = picker.value;
+    await user.click(screen.getByRole("button", { name: "Buckets" }));
+    expect(screen.getByRole("heading", { name: "Buckets" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: entry }));
+    await screen.findByRole("heading", { name: entry });
+    expect(screen.queryByRole("combobox", { name: "Run" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+
+    const back = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    expect(back.value).toBe(runId);
+    expect(screen.getAllByRole("option", { name: /Run 1/ })).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Buckets" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Solar Ridge" })).toHaveFocus();
+  }
+
+  it("keeps generated runs and the selected view through Your account", () =>
+    keepsRunsThrough("Your account"));
+
+  it("keeps generated runs and the selected view through Accounts", () =>
+    keepsRunsThrough("Accounts"));
+});

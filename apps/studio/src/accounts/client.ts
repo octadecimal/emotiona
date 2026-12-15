@@ -26,6 +26,7 @@ export type ChangePasswordResult =
   | { readonly kind: "changed" }
   | { readonly kind: "incorrect" }
   | { readonly kind: "invalid" }
+  | { readonly kind: "conflict" }
   | { readonly kind: "limited"; readonly retryAfterSeconds: number }
   | { readonly kind: "failed" };
 
@@ -202,6 +203,10 @@ export async function changePassword(
       case 403:
         return (await rawCode(response)) === "incorrect_password"
           ? { kind: "incorrect" }
+          : { kind: "failed" };
+      case 409:
+        return (await rawCode(response)) === "credentials_changed"
+          ? { kind: "conflict" }
           : { kind: "failed" };
       case 422:
         return { kind: "invalid" };

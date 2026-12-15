@@ -59,6 +59,10 @@ export function AccountPage({
         return;
       case "invalid":
         return fail("Use a password of 1-1024 bytes.");
+      case "conflict":
+        return fail(
+          "Your password or account changed elsewhere. Sign in again to continue.",
+        );
       case "limited":
         return fail(
           `Too many attempts. Try again in ${minutes(result.retryAfterSeconds)}.`,

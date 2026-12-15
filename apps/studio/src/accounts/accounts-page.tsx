@@ -82,10 +82,22 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
-  const reload = useCallback((signal?: AbortSignal) => {
+  const inflight = useRef<AbortController | null>(null);
+  const loaded = useRef(false);
+
+  useEffect(() => {
+    loaded.current = load.kind === "ready";
+  }, [load]);
+
+  // Starting a newer load, or applying a mutation result, supersedes any
+  // list request still in flight so a stale response cannot overwrite it.
+  const reload = useCallback(() => {
+    inflight.current?.abort();
+    const controller = new AbortController();
+    inflight.current = controller;
     setLoad({ kind: "loading" });
-    void listAccounts(signal).then((result) => {
-      if (signal?.aborted) return;
+    void listAccounts(controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
       if (result.ok) setLoad({ kind: "ready", accounts: result.value });
       else if (result.error === "forbidden") setForbidden(true);
       else setLoad({ kind: "failed" });
@@ -93,32 +105,36 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    reload(controller.signal);
-    return () => controller.abort();
+    reload();
+    return () => inflight.current?.abort();
   }, [reload]);
 
-  function update(updated: ManagedAccount) {
+  // Merges a mutation result into the list, or refetches if it is not loaded.
+  function merge(
+    change: (accounts: readonly ManagedAccount[]) => readonly ManagedAccount[],
+  ) {
+    if (!loaded.current) {
+      reload();
+      return;
+    }
+    inflight.current?.abort();
     setLoad((state) =>
       state.kind === "ready"
-        ? { kind: "ready", accounts: replaceAccount(state.accounts, updated) }
+        ? { kind: "ready", accounts: change(state.accounts) }
         : state,
     );
   }
 
+  function update(updated: ManagedAccount) {
+    merge((accounts) => replaceAccount(accounts, updated));
+  }
+
   function add(added: ManagedAccount) {
-    setLoad((state) =>
-      state.kind === "ready"
-        ? {
-            kind: "ready",
-            accounts: sortAccounts([
-              ...state.accounts.filter(
-                ({ username }) => username !== added.username,
-              ),
-              added,
-            ]),
-          }
-        : state,
+    merge((accounts) =>
+      sortAccounts([
+        ...accounts.filter(({ username }) => username !== added.username),
+        added,
+      ]),
     );
   }
 

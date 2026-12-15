@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -14,6 +15,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import { CreateGameDialog, DiscardDialog } from "./dialogs";
 import { createSessionGame } from "./session";
@@ -76,6 +78,21 @@ function StudioLayout() {
     activeExport.current = source;
   }, []);
   const navigate = rootRoute.useNavigate();
+  const runActions = useContext(RunActionsContext);
+  const onWorkspace = useRouterState({
+    select: ({ location }) => location.pathname === "/workspace",
+  });
+  const workspace = useRef<HTMLDivElement>(null);
+  const wasOnWorkspace = useRef(onWorkspace);
+
+  // The workspace stays mounted behind the account pages so its runs and
+  // views survive; coming back refocuses its heading like a fresh visit.
+  useEffect(() => {
+    if (onWorkspace && !wasOnWorkspace.current) {
+      workspace.current?.querySelector("h1")?.focus();
+    }
+    wasOnWorkspace.current = onWorkspace;
+  }, [onWorkspace]);
 
   function openGame(kind: SessionGame["kind"], name: string) {
     trigger.current = null;
@@ -180,6 +197,16 @@ function StudioLayout() {
         </div>
       </header>
       <Outlet />
+      {game && (
+        <div ref={workspace} hidden={!onWorkspace}>
+          <Workspace
+            key={game.id}
+            game={game}
+            actions={runActions}
+            registerExport={registerExport}
+          />
+        </div>
+      )}
       {modal === "create" && (
         <CreateGameDialog
           onCancel={() => setModal(null)}
@@ -226,18 +253,7 @@ const welcomeRoute = createRoute({
 const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workspace",
-  component: function WorkspaceRoute() {
-    const { game, registerExport } = useStudio();
-    const runActions = useContext(RunActionsContext);
-    return game ? (
-      <Workspace
-        key={game.id}
-        game={game}
-        actions={runActions}
-        registerExport={registerExport}
-      />
-    ) : null;
-  },
+  component: () => null,
 });
 
 function useBackToStudio() {

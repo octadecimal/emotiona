@@ -217,6 +217,17 @@ describe("changePassword", () => {
     });
   });
 
+  it("maps 409 credentials_changed to a conflict", async () => {
+    stubFetch(apiError("credentials_changed", 409));
+    await expect(changePassword("a", "b")).resolves.toEqual({
+      kind: "conflict",
+    });
+    stubFetch(apiError("other", 409));
+    await expect(changePassword("a", "b")).resolves.toEqual({
+      kind: "failed",
+    });
+  });
+
   it("reports 401", async () => {
     const listener = vi.fn();
     const off = onUnauthenticated(listener);

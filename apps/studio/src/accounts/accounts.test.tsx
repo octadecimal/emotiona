@@ -131,6 +131,37 @@ describe("AccountsPage", () => {
     expect(screen.getByText("Not signed in")).toBeVisible();
   });
 
+  it("keeps a member created while the first list is still loading", async () => {
+    const carol: ManagedAccount = { ...bob, username: "carol", sessions: 0 };
+    let releaseList: (response: Response) => void = () => {};
+    let listCalls = 0;
+    const fetch = vi.fn((path: string, init: RequestInit = {}) => {
+      if (path === "/api/admin/accounts" && init.method === "GET") {
+        listCalls += 1;
+        if (listCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            releaseList = resolve;
+          });
+        }
+        return Promise.resolve(Response.json({ accounts: [root, bob, carol] }));
+      }
+      if (path === "/api/admin/accounts" && init.method === "POST") {
+        return Promise.resolve(Response.json(carol, { status: 201 }));
+      }
+      return Promise.resolve(new Response("", { status: 500 }));
+    });
+    vi.stubGlobal("fetch", fetch);
+    renderAccounts();
+    await userEvent.type(screen.getByLabelText("Username"), "carol");
+    await userEvent.type(screen.getByLabelText("Initial password"), "secret");
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    expect(await screen.findByText("Added carol.")).toBeVisible();
+    releaseList(Response.json({ accounts: [root, bob] }));
+    const list = await screen.findByRole("list", { name: "Accounts" });
+    await waitFor(() => expect(within(list).getByText("carol")).toBeVisible());
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+  });
+
   it("shows a duplicate username error", async () => {
     stubApi((path, init) =>
       path === "/api/admin/accounts" && init.method === "POST"
@@ -352,6 +383,19 @@ describe("AccountPage", () => {
     await fill("bad", "new", "new");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Too many attempts. Try again in 15 minutes.",
+    );
+  });
+
+  it("tells the user to sign in again after a conflict", async () => {
+    stubApi((path) =>
+      path === "/api/auth/password"
+        ? apiError("credentials_changed", 409)
+        : undefined,
+    );
+    renderPage();
+    await fill("old", "new", "new");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your password or account changed elsewhere. Sign in again to continue.",
     );
   });
 
