@@ -116,21 +116,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 4: Move a reel stop and test the prediction
 
-- **Status:** in progress
+- **Status:** merged in #155
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+In section 5, visitors move a Cherry, inspect a wrapping window and test a faster forecast. The variant takes ten draws to fill the same four wins that the source filled in six.
 
-**Outcome** Use slice 1's standalone start and guide controls to test the recorded section 5 arrangements (Decisions 1–3).
+Rules:
 
-**Changes for members** Move a real stop, inspect a wrapping window and see a better forecast lose on an actual run.
-
-1. Select the third stop on Reel 1 (index 2) and use Move up. Apply the editor move. Require Cherry, Cherry, Lemon, Lemon with the other reels unchanged. Read the forecast decline from 68.75% to 65.625% despite identical symbol counts.
-2. Open seed 48,365 from the grouped source run. Confirm a 1× win and Reel 2 wrapping from stop 3 to stop 0.
-3. Optimize strip order. Show the recorded estimate improving from seven draws to six for four planned wins. Generate the recorded variant. Compare its actual fill at draw ten with the source at six. Read why the forecast needed a test.
-
-**Verify** Limit the guided move to the supported arrangement, with no drag requirement. Test reset, skipped reorder, Back from Compare and correct source identity. Reproduce the forecasts, detail, search and comparison in the [Reel Strips service journey](../../apps/studio/e2e/tour-reels-service.spec.ts).
+- Accept only the editor move from stop 2 to stop 1 on Reel 1. Check the entire arrangement against the recorded grouped strips.
+- Open seed 48,365 from the grouped source run and keep that run as the variant’s comparison baseline.
+- Reset the practice selection on retry. Reuse the recorded runs and search within the visit, keeping skipped examples distinct from completed actions.
 
 ### Slice 5: Practise the concepts and verify a finished pool
 
