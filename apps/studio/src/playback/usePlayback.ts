@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { PlaybackHistory } from "./history";
+
+const motionPreference = "(prefers-reduced-motion: reduce)";
+
+function subscribeMotion(update: () => void) {
+  const query = window.matchMedia?.(motionPreference);
+  query?.addEventListener("change", update);
+  return () => query?.removeEventListener("change", update);
+}
+
+function reducedMotion() {
+  return window.matchMedia?.(motionPreference).matches ?? false;
+}
+
+export function usePlayback(history: PlaybackHistory) {
+  const reduce = useSyncExternalStore(
+    subscribeMotion,
+    reducedMotion,
+    () => true,
+  );
+  const [cursor, setCursor] = useState(0);
+  const [playing, setPlaying] = useState(() => !reduce && history.budget > 0);
+  const [speed, setSpeed] = useState(1);
+  const cursorRef = useRef(0);
+
+  useEffect(() => {
+    if (reduce) setPlaying(false);
+  }, [reduce]);
+
+  useEffect(() => {
+    if (!playing) return;
+
+    let frame = 0;
+    let previousTime: number | undefined;
+    let holdUntil = 0;
+    let position = cursorRef.current;
+    const drawsPerMs = Math.max(1 / 260, history.budget / 24_000);
+    const events = Array.from(
+      new Set(history.events.map((event) => event.draw)),
+    );
+    let event = events.findIndex((draw) => draw > position);
+
+    function advance(time: number) {
+      const elapsed = Math.min(80, time - (previousTime ?? time));
+      previousTime = time;
+      if (time >= holdUntil) {
+        const trailing = history.lastFill && position >= history.lastFill.draw;
+        position = Math.min(
+          history.budget,
+          position + elapsed * speed * drawsPerMs * (trailing ? 7 : 1),
+        );
+        const next = events[event];
+        if (next !== undefined && position >= next) {
+          position = next;
+          holdUntil = time + 520 / speed;
+          event++;
+        }
+        const draw = Math.floor(position);
+        if (draw !== cursorRef.current) {
+          cursorRef.current = draw;
+          setCursor(draw);
+        }
+        if (draw === history.budget) {
+          setPlaying(false);
+          return;
+        }
+      }
+      frame = requestAnimationFrame(advance);
+    }
+
+    frame = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, history, speed]);
+
+  function seek(draw: number) {
+    setPlaying(false);
+    cursorRef.current = draw;
+    setCursor(draw);
+  }
+
+  function togglePlayback() {
+    if (cursor === history.budget) seek(0);
+    setPlaying(!playing);
+  }
+
+  return {
+    cursor,
+    active: playing,
+    reduce,
+    speed,
+    setSpeed,
+    seek,
+    pause: () => setPlaying(false),
+    togglePlayback,
+  };
+}
