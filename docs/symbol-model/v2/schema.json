@@ -1,0 +1,1568 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:emotiona:symbol-model:service:v2",
+  "title": "Emotiona Studio API v2",
+  "$ref": "#/$defs/RunSpec",
+  "$defs": {
+    "Versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "api",
+        "engine",
+        "estimator",
+        "fitter"
+      ],
+      "properties": {
+        "api": {
+          "type": "integer",
+          "const": 2
+        },
+        "engine": {
+          "type": "integer",
+          "const": 2
+        },
+        "estimator": {
+          "type": "integer",
+          "const": 1
+        },
+        "fitter": {
+          "type": "integer",
+          "const": 1
+        }
+      }
+    },
+    "Key": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)/[1-9][0-9]*(?![\\s\\S])",
+      "maxLength": 1235
+    },
+    "Rational": {
+      "type": "string",
+      "pattern": "^(?:0|-?[1-9][0-9]*)/[1-9][0-9]*(?![\\s\\S])",
+      "maxLength": 1236
+    },
+    "Decimal": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)(?![\\s\\S])",
+      "maxLength": 617
+    },
+    "DrawEstimate": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*(?![\\s\\S])",
+      "maxLength": 617
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}(?![\\s\\S])",
+      "maxLength": 32
+    },
+    "Seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "Count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500000
+    },
+    "Row": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 7
+    },
+    "Path": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/Row"
+      }
+    },
+    "Tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "award"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 40
+        },
+        "award": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        }
+      }
+    },
+    "Symbol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "art",
+        "weight",
+        "tiers"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "art": {
+          "$ref": "#/$defs/Id"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "tiers": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 38,
+          "items": {
+            "$ref": "#/$defs/Tier"
+          }
+        }
+      }
+    },
+    "Model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "columns",
+        "rows",
+        "symbols",
+        "rules"
+      ],
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "symbols": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Symbol"
+          }
+        },
+        "rules": {
+          "$ref": "#/$defs/Rules"
+        }
+      }
+    },
+    "Rules": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "direction",
+            "paths"
+          ],
+          "properties": {
+            "mode": {
+              "const": "lines"
+            },
+            "direction": {
+              "enum": [
+                "left",
+                "right",
+                "both"
+              ]
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "$ref": "#/$defs/Path"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "any"
+            }
+          }
+        }
+      ]
+    },
+    "Weight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "weight"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "FitBasis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weights",
+        "quotas"
+      ],
+      "properties": {
+        "weights": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Weight"
+          }
+        },
+        "quotas": {
+          "$ref": "#/$defs/KeyedCounts"
+        }
+      }
+    },
+    "KeyedCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "count"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/Key"
+        },
+        "count": {
+          "$ref": "#/$defs/Count"
+        }
+      }
+    },
+    "KeyedCounts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "$ref": "#/$defs/KeyedCount"
+      }
+    },
+    "Quotas": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "fitted"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "counts"
+          ],
+          "properties": {
+            "mode": {
+              "const": "explicit"
+            },
+            "counts": {
+              "$ref": "#/$defs/KeyedCounts"
+            }
+          }
+        }
+      ]
+    },
+    "RunSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "versions",
+        "model",
+        "seed",
+        "budget",
+        "poolSize",
+        "rtpMicros",
+        "hitMicros",
+        "volatility",
+        "quotas"
+      ],
+      "properties": {
+        "versions": {
+          "$ref": "#/$defs/Versions"
+        },
+        "model": {
+          "$ref": "#/$defs/Model"
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        },
+        "budget": {
+          "$ref": "#/$defs/Count"
+        },
+        "poolSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500000
+        },
+        "rtpMicros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15000000000
+        },
+        "hitMicros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000000
+        },
+        "volatility": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "quotas": {
+          "$ref": "#/$defs/Quotas"
+        },
+        "fitBasis": {
+          "$ref": "#/$defs/FitBasis"
+        }
+      }
+    },
+    "ForecastRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "versions",
+        "model"
+      ],
+      "properties": {
+        "versions": {
+          "$ref": "#/$defs/Versions"
+        },
+        "model": {
+          "$ref": "#/$defs/Model"
+        }
+      }
+    },
+    "Entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "mass",
+        "sparse"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/Key"
+        },
+        "mass": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "sparse": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Method": {
+      "enum": [
+        "exact",
+        "estimated"
+      ]
+    },
+    "Forecast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "versions",
+        "method",
+        "sampleSize",
+        "denominator",
+        "entries",
+        "expectedRtp",
+        "hitRate",
+        "everyGridPays"
+      ],
+      "properties": {
+        "versions": {
+          "$ref": "#/$defs/Versions"
+        },
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "sampleSize": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "const": 100000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "denominator": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/Entry"
+          }
+        },
+        "expectedRtp": {
+          "$ref": "#/$defs/Key"
+        },
+        "hitRate": {
+          "$ref": "#/$defs/Key"
+        },
+        "everyGridPays": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "exact"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sampleSize": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "sampleSize": {
+                "type": "integer",
+                "const": 100000
+              },
+              "denominator": {
+                "const": "100000"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "counts",
+        "count",
+        "payout",
+        "rtpPercent",
+        "hitPercent",
+        "variance"
+      ],
+      "properties": {
+        "counts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/Count"
+          }
+        },
+        "count": {
+          "$ref": "#/$defs/Count"
+        },
+        "payout": {
+          "$ref": "#/$defs/Key"
+        },
+        "rtpPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hitPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "variance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rtp",
+        "hitRate",
+        "volatility",
+        "poolSize",
+        "quotas"
+      ],
+      "properties": {
+        "rtp": {
+          "type": "boolean"
+        },
+        "hitRate": {
+          "type": "boolean"
+        },
+        "volatility": {
+          "type": "boolean"
+        },
+        "poolSize": {
+          "type": "boolean"
+        },
+        "quotas": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "forecast",
+        "quotas",
+        "targetVariance",
+        "keepPercent",
+        "estimatedDraws",
+        "limitingKey",
+        "projected",
+        "fitResidual",
+        "projectedResidual",
+        "coincident",
+        "fitExhausted",
+        "projectedChecks"
+      ],
+      "properties": {
+        "forecast": {
+          "$ref": "#/$defs/Forecast"
+        },
+        "quotas": {
+          "$ref": "#/$defs/KeyedCounts"
+        },
+        "targetVariance": {
+          "$ref": "#/$defs/Key"
+        },
+        "keepPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimatedDraws": {
+          "$ref": "#/$defs/DrawEstimate"
+        },
+        "limitingKey": {
+          "$ref": "#/$defs/Key"
+        },
+        "projected": {
+          "$ref": "#/$defs/Metrics"
+        },
+        "fitResidual": {
+          "$ref": "#/$defs/Rational"
+        },
+        "projectedResidual": {
+          "$ref": "#/$defs/Rational"
+        },
+        "coincident": {
+          "type": "boolean"
+        },
+        "fitExhausted": {
+          "type": "boolean"
+        },
+        "projectedChecks": {
+          "$ref": "#/$defs/Checks"
+        }
+      }
+    },
+    "PackedTrace": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]*={0,2}(?![\\s\\S])",
+      "maxLength": 1333336,
+      "contentEncoding": "base64",
+      "description": "Canonical padded standard base64 of consecutive big-endian u16 indices."
+    },
+    "PackedSeeds": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]*={0,2}(?![\\s\\S])",
+      "maxLength": 2666668,
+      "contentEncoding": "base64",
+      "description": "Canonical padded standard base64 of consecutive big-endian u32 seed IDs."
+    },
+    "Fill": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "Run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan",
+        "keys",
+        "drawKeys",
+        "shuffledSeeds",
+        "keyFillAt",
+        "lastFillAt",
+        "candidates",
+        "retained",
+        "checks"
+      ],
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/Plan"
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        },
+        "drawKeys": {
+          "$ref": "#/$defs/PackedTrace"
+        },
+        "shuffledSeeds": {
+          "$ref": "#/$defs/PackedSeeds"
+        },
+        "keyFillAt": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/Fill"
+          }
+        },
+        "lastFillAt": {
+          "$ref": "#/$defs/Fill"
+        },
+        "candidates": {
+          "$ref": "#/$defs/Metrics"
+        },
+        "retained": {
+          "$ref": "#/$defs/Metrics"
+        },
+        "checks": {
+          "$ref": "#/$defs/Checks"
+        }
+      }
+    },
+    "DetailRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spec",
+        "seed"
+      ],
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/RunSpec"
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        }
+      }
+    },
+    "Coordinate": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 7
+      },
+      "description": "Zero-based [row, column]."
+    },
+    "DetailAward": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "symbolId",
+            "count",
+            "award",
+            "tierCount",
+            "cells"
+          ],
+          "properties": {
+            "symbolId": {
+              "$ref": "#/$defs/Id"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 40
+            },
+            "award": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000000
+            },
+            "tierCount": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 40
+            },
+            "cells": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 40,
+              "items": {
+                "$ref": "#/$defs/Coordinate"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "symbolId",
+            "count",
+            "award",
+            "tierCount",
+            "cells",
+            "path",
+            "edge"
+          ],
+          "properties": {
+            "symbolId": {
+              "$ref": "#/$defs/Id"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 40
+            },
+            "award": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000000
+            },
+            "tierCount": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 40
+            },
+            "cells": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 40,
+              "items": {
+                "$ref": "#/$defs/Coordinate"
+              }
+            },
+            "path": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 63
+            },
+            "edge": {
+              "enum": [
+                "left",
+                "right"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seed",
+        "cells",
+        "awards",
+        "stakes",
+        "key"
+      ],
+      "properties": {
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        },
+        "cells": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "awards": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/DetailAward"
+          }
+        },
+        "stakes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "key": {
+          "$ref": "#/$defs/Key"
+        }
+      }
+    },
+    "Swap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "retainedSeed",
+        "replacementSeed"
+      ],
+      "properties": {
+        "retainedSeed": {
+          "$ref": "#/$defs/Seed"
+        },
+        "replacementSeed": {
+          "$ref": "#/$defs/Seed"
+        }
+      }
+    },
+    "Swaps": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/$defs/Swap"
+      }
+    },
+    "SwapRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spec",
+        "swaps"
+      ],
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/RunSpec"
+        },
+        "swaps": {
+          "$ref": "#/$defs/Swaps"
+        }
+      }
+    },
+    "Fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "maxLength": 64
+    },
+    "SwapResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shuffledSeeds",
+        "fingerprint"
+      ],
+      "properties": {
+        "shuffledSeeds": {
+          "$ref": "#/$defs/PackedSeeds"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        }
+      }
+    },
+    "SearchEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weights",
+        "method",
+        "estimatedDraws",
+        "limitingKey",
+        "score"
+      ],
+      "properties": {
+        "weights": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Weight"
+          }
+        },
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "estimatedDraws": {
+          "$ref": "#/$defs/DrawEstimate"
+        },
+        "limitingKey": {
+          "$ref": "#/$defs/Key"
+        },
+        "score": {
+          "$ref": "#/$defs/Key"
+        }
+      }
+    },
+    "Trial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "estimate",
+        "weights"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SearchEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weights": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Weight"
+          }
+        }
+      }
+    },
+    "SearchStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "estimate"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SearchEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trials",
+        "source",
+        "finalists",
+        "selected"
+      ],
+      "properties": {
+        "trials": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 33,
+          "items": {
+            "$ref": "#/$defs/Trial"
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/SearchEstimate"
+        },
+        "finalists": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/SearchStep"
+          }
+        },
+        "selected": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "index",
+            "estimate",
+            "spec"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            },
+            "estimate": {
+              "$ref": "#/$defs/SearchEstimate"
+            },
+            "spec": {
+              "$ref": "#/$defs/RunSpec"
+            }
+          }
+        }
+      }
+    },
+    "GameId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+      "maxLength": 36
+    },
+    "Title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "CompareSide": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "apiVersion",
+            "gameId",
+            "spec",
+            "swaps"
+          ],
+          "properties": {
+            "apiVersion": {
+              "type": "integer",
+              "const": 1
+            },
+            "gameId": {
+              "$ref": "#/$defs/GameId"
+            },
+            "spec": {
+              "$ref": "urn:emotiona:solar-ridge:service:v1#/$defs/RunSpec"
+            },
+            "swaps": {
+              "$ref": "#/$defs/Swaps"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "apiVersion",
+            "gameId",
+            "spec",
+            "swaps"
+          ],
+          "properties": {
+            "apiVersion": {
+              "type": "integer",
+              "const": 2
+            },
+            "gameId": {
+              "$ref": "#/$defs/GameId"
+            },
+            "spec": {
+              "$ref": "#/$defs/RunSpec"
+            },
+            "swaps": {
+              "$ref": "#/$defs/Swaps"
+            }
+          }
+        }
+      ]
+    },
+    "CompareRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "baseline"
+      ],
+      "properties": {
+        "active": {
+          "$ref": "#/$defs/CompareSide"
+        },
+        "baseline": {
+          "$ref": "#/$defs/CompareSide"
+        }
+      }
+    },
+    "ComparePopulation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quotas",
+        "candidates",
+        "retained",
+        "deficits",
+        "estimatedDraws",
+        "lastFillAt",
+        "method"
+      ],
+      "properties": {
+        "quotas": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2047,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "candidates": {
+          "$ref": "#/$defs/CompareMetrics"
+        },
+        "retained": {
+          "$ref": "#/$defs/CompareMetrics"
+        },
+        "deficits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2047,
+          "items": {
+            "$ref": "#/$defs/Count"
+          }
+        },
+        "estimatedDraws": {
+          "$ref": "#/$defs/DrawEstimate"
+        },
+        "lastFillAt": {
+          "$ref": "#/$defs/Fill"
+        },
+        "method": {
+          "$ref": "#/$defs/Method"
+        }
+      }
+    },
+    "CompareMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "counts",
+        "count",
+        "payout",
+        "rtpPercent",
+        "hitPercent",
+        "variance"
+      ],
+      "properties": {
+        "counts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2047,
+          "items": {
+            "$ref": "#/$defs/Count"
+          }
+        },
+        "count": {
+          "$ref": "#/$defs/Count"
+        },
+        "payout": {
+          "$ref": "#/$defs/Key"
+        },
+        "rtpPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hitPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "variance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Compare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keys",
+        "active",
+        "baseline",
+        "sharedSeeds",
+        "sharedPercent",
+        "candidateRtpDelta",
+        "retainedRtpDelta"
+      ],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2047,
+          "items": {
+            "$ref": "#/$defs/Key"
+          }
+        },
+        "active": {
+          "$ref": "#/$defs/ComparePopulation"
+        },
+        "baseline": {
+          "$ref": "#/$defs/ComparePopulation"
+        },
+        "sharedSeeds": {
+          "$ref": "#/$defs/Count"
+        },
+        "sharedPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidateRtpDelta": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rational"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retainedRtpDelta": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rational"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ExportRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gameId",
+        "title",
+        "spec",
+        "swaps"
+      ],
+      "properties": {
+        "gameId": {
+          "$ref": "#/$defs/GameId"
+        },
+        "title": {
+          "$ref": "#/$defs/Title"
+        },
+        "spec": {
+          "$ref": "#/$defs/RunSpec"
+        },
+        "swaps": {
+          "$ref": "#/$defs/Swaps"
+        }
+      }
+    },
+    "Bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gameId",
+        "title",
+        "spec",
+        "swaps",
+        "bundleVersion",
+        "kind",
+        "checks",
+        "plan",
+        "fingerprint",
+        "shuffledSeeds"
+      ],
+      "properties": {
+        "gameId": {
+          "$ref": "#/$defs/GameId"
+        },
+        "title": {
+          "$ref": "#/$defs/Title"
+        },
+        "spec": {
+          "$ref": "#/$defs/RunSpec"
+        },
+        "swaps": {
+          "$ref": "#/$defs/Swaps"
+        },
+        "bundleVersion": {
+          "type": "integer",
+          "const": 2
+        },
+        "kind": {
+          "enum": [
+            "pool",
+            "diagnostic"
+          ]
+        },
+        "checks": {
+          "$ref": "#/$defs/Checks"
+        },
+        "plan": {
+          "$ref": "#/$defs/Plan"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "shuffledSeeds": {
+          "$ref": "#/$defs/PackedSeeds"
+        }
+      }
+    },
+    "ReplayResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gameId",
+        "title",
+        "spec",
+        "swaps",
+        "fingerprint",
+        "run"
+      ],
+      "properties": {
+        "gameId": {
+          "$ref": "#/$defs/GameId"
+        },
+        "title": {
+          "$ref": "#/$defs/Title"
+        },
+        "spec": {
+          "$ref": "#/$defs/RunSpec"
+        },
+        "swaps": {
+          "$ref": "#/$defs/Swaps"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "run": {
+          "$ref": "#/$defs/Run"
+        }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "path"
+              ],
+              "properties": {
+                "code": {
+                  "enum": [
+                    "malformed_json",
+                    "unauthenticated",
+                    "forbidden_origin",
+                    "unsupported_api_version",
+                    "request_too_large",
+                    "unsupported_media_type",
+                    "invalid_run_spec",
+                    "invalid_model",
+                    "model_limit",
+                    "seed_range_overflow",
+                    "invalid_quotas",
+                    "invalid_quota_total",
+                    "invalid_fit_basis",
+                    "infeasible_targets",
+                    "insufficient_sample_support",
+                    "estimate_overflow",
+                    "empty_pool",
+                    "budget_below_pool",
+                    "seed_out_of_range",
+                    "invalid_swap",
+                    "unsupported_bundle_version",
+                    "bundle_mismatch",
+                    "different_games",
+                    "retry_exhausted",
+                    "response_too_large",
+                    "internal_error",
+                    "service_busy"
+                  ]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~/]|~[01])*)*(?![\\s\\S])",
+                      "maxLength": 1024
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "path",
+                "key",
+                "support"
+              ],
+              "properties": {
+                "code": {
+                  "const": "unsupplied_quota"
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~/]|~[01])*)*(?![\\s\\S])",
+                      "maxLength": 1024
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "key": {
+                  "$ref": "#/$defs/Key"
+                },
+                "support": {
+                  "enum": [
+                    "impossible",
+                    "unseen"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
