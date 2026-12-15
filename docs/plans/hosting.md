@@ -71,27 +71,19 @@ The slice covers:
 
 ### Slice 3: Activate releases on the VPS with rollback
 
-- **Status:** in progress
+- **Status:** merged in #36
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+`deploy/vps/` installs a sandboxed `emotiona.service` and a deploy user whose only SSH command is `activate <sha>-<artifact id>`. That command validates the archive, swaps `current` atomically, checks health and the served `index.html`, and rolls back on failure. It was verified on the VPS, where it left a release on `localhost:8080` while emotiona.app still returned 503. The [deploy README](../../deploy/vps/README.md) covers installation, exit codes and tests.
 
-**Outcome** Under `deploy/vps/`, the repository installs the service on the VPS, activates releases and rolls them back. The installed service runs a release on `localhost:8080` while the tunnel keeps returning 503.
+Rules:
 
-The slice covers:
-
-- **Service unit.** `emotiona.service` runs `/opt/emotiona/current/bin/<service>` as `emotiona`, with its environment in `/etc/emotiona/env`. It sets `NoNewPrivileges`, a strict read-only system, a private `/tmp`, write access only to `/var/lib/emotiona`, a memory ceiling, and restart on failure.
-- **Activation.** `activate-release.sh` takes `<sha>-<artifact id>` and an archive on stdin, and holds a lock while it works.
-  - It rejects archives with absolute paths, `..` entries or links, and archives whose `release.txt` does not match the SHA.
-  - It extracts into `/opt/emotiona/releases/<id>`, swaps the `current` link atomically and restarts the service.
-  - It waits up to 30 seconds for `/api/health` to report the SHA. On failure it restores the previous link, restarts, reports the failure and exits nonzero.
-  - It keeps the five newest releases.
-- **Deploy user.** `emotiona-deploy` logs in by key only, through a forced command. The command accepts only `activate <40 hex>-<digits>` and runs the activation script through a sudo rule that permits nothing else. The deploy key is separate from the owner's administrative key.
-- **Installation.** `install.sh` is idempotent and sets up the user, sudo rule, unit, directories and environment file. The one-time host hardening script stays outside Git.
-- **Tests.** `test-activate-release.sh` runs in CI with a stub `systemctl` and a stub server. It covers success, rollback after failed health, a SHA mismatch, unsafe archives, pruning and lock contention.
-
-**Verify** The activation tests pass in CI. On the VPS, install the service and activate an archive built by Slice 2 over the tailnet. Then activate one whose health fails and confirm that the previous release returns. Confirm that the deploy user can run no other command and that `https://emotiona.app/` still returns 503.
+- The deploy key's only command is `activate <40 lowercase hex>-<digits>` with a gzip tar archive on stdin. Its sudo rule allows only `/usr/local/lib/emotiona/activate-release`, which validates its own argument because sudo-rs cannot match arguments.
+- Archives hold only `bin/`, `web/` and `release.txt`, with no links. The first line of `release.txt` must equal the SHA in the ID.
+- Activation exits 0 on success, 1 when it rolled back, 2 when the rollback failed too, 64 on bad usage, 65 on a rejected archive and 75 when the lock is held. On success, its last stdout line is `activated <id> release=<sha> index-sha256=<hex>`. A deploy job checks that line against the commit and the archive's `web/index.html`, because the forced command allows no separate checks.
+- `install.sh` is idempotent and owns `/etc/emotiona/env`. Add new service variables there, as it already does for `EMOTIONA_DATA_DIR`. `EMOTIONA_RELEASE` comes from each release's `release.env`.
+- The unit's `TimeoutStopSec` (20) stays above `EMOTIONA_DRAIN_SECONDS` (10). The service may write only under `/var/lib/emotiona`.
 
 ### Slice 4: Deploy from CI after merges to main
 
