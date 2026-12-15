@@ -2,6 +2,8 @@
 
 This contract reserves the reel operations for Rust and Studio. It adds no live routes. The [schema](schema.json) fixes the shapes, [engine rules](math.md) fix the calculations and [calculation study](../calculation-limits.md) supplies the admission bounds. Validate the relationships below as well as the schema. Keep the [fixed-payout](../../solar-ridge/service/README.md) and [independent-symbol](../../symbol-model/v2/README.md) readers, streams, files and fingerprints unchanged.
 
+Start with the [5×3 starter](#starter-proof) and [fixture walkthrough](#fixture-walkthrough). The [exchanges](examples.json) give full request and response bodies. The [vectors](vectors.json) isolate the byte encodings, grids, distributions and search decisions.
+
 ## Transport and dispatch
 
 Use authenticated same-origin POST with UTF-8 `application/json` under `/api/v3/`. Apply the [session and origin checks](../../solar-ridge/service/README.md#sign-in) before decoding requests. Use bounded calculation slots and the existing drain policy. Enforce ownership or the authorized temporary request scope before accessing a stored run. A fingerprint identifies math, never access rights.
@@ -117,3 +119,40 @@ Return one `ErrorResponse` with a stable `error.code`, actionable `message` and 
 | 422 | `infeasible_targets`, `insufficient_sample_support`, `unsupplied_quota`. Distinguish a proven failure from an unsupported estimate. Revise the target, remove the unsupported count or refit. |
 | 422 | `invalid_swap`, `different_games`, `bundle_mismatch`. Point to the first invalid pair, mismatched game or failed verification. Keep existing state. |
 | 500, 503 | `retry_exhausted`, `response_too_large`, `internal_error` fail the calculation. For `service_busy` retry after the supplied `Retry-After` seconds. |
+
+## Starter proof
+
+Use the exact 5×3 `starter-plan` request in [examples.json](examples.json). Each of the five reels reads `AABBAB` from stop zero. The three straight paths evaluate both ends. For counts 3, 4 and 5, A pays 300, 600 and 1,200 hundredths. B pays 150, 300 and 600. Choose Medium fitted, four places, eight draws, 100% retained RTP and 50% hits.
+
+Of 6⁵ = 7,776 tuples, 1,734 lose and 1,032 return exactly two stakes. The raw population returns 13,122 stakes in total, so its mean RTP is 168.75%. Two losses and two 2× returns give the target four stakes on four places, two hits and variance 1. Both quotas have support. The 2× quota limits supply at 2 × 7,776 / 1,032 draws before rounding. The estimate is 16 draws. An individual eight-draw run can still fill.
+
+| Example | What to verify |
+| --- | --- |
+| `starter-shortfall` | Start at seed 0. Keep [3, 0, 4] after shuffling. Only one of two 2× returns arrives. Overall fill is null and the file is diagnostic. |
+| `starter-recovery` | Change just the start seed to 17. Fill at draw 4, retain [17, 19, 18, 20] and pass all five checks. All eight draws remain in the trace. |
+| `starter-winning-detail` | Seed 18 selects [2, 5, 0, 3, 5]. The rows are BBABB, BAAAA and AABBA. Path 1 pays 600 from the right for four As. Across three stakes the key is `2/1`. |
+| `starter-verified-swap` | Replace 18 with discarded 21. Its three awards total the same 600. The edited order is [17, 19, 21, 20]. Playback keeps 18. |
+| `replay-starter-recovery` | Verify the unedited pool from its bundle alone. The fingerprint is `ae94cd2eba3b86d903f222e367c2fabcea2c48660e6ae571ae44976b1f739cc5`. |
+
+## Fixture walkthrough
+
+Look up exchanges by unique `name`. Encode `request.body` as compact UTF-8 JSON or send `rawBody` verbatim with the given content type. Compare the complete successful response. For errors compare the status, code, pointer and any support fields, allowing the wording of the recovery hint to vary.
+
+1. Compare `lines-aabb` and `lines-abab`. Of 64 tuples, losses, single wins and double wins change from 49/14/1 to 48/16/0. RTP stays at 100%. In `any-aabb` and `any-abab`, wins change from 42 to 44. See the [hand calculation](../calculation-limits.md#check-the-effect-of-order-by-hand).
+2. Contrast `quota-exact-impossible` with `quota-sampled-unseen`. The latter sees no wins in 65,536 samples yet has exact expected RTP of 25/4,194,304 percentage points. In `sampled-run-new-key` seed 4,294,967,295 pays 1× and enters the trace with no allocation. In `wide-exact-2-to-64` one grouped tuple carries the entire 65-bit mass.
+3. In `sampled-any-exact-marginal` only the first three reels contain A. Each has one A among 16 stops and three visible rows. A win requires A on all three, giving 100 × (3/16)³ = 675/1,024 percentage points of exact RTP. The sampled hit rate comes from 458 wins.
+4. Follow `arrangement-first` and `arrangement-chain`. Trials 6 then 2 improve the ordinary limiting ratio from 128/21 to 64/11 to 16/3. Both latter ceilings are six. Compare the identical first basis through `replay-chained-variant`. In `arrangement-no-improvement` an ordinary tie keeps the source.
+5. In `frozen-variance-original-fit` the original fit retains [0, 0, 4, 8] with variance 11. Explicit counts project [0, 0, 4, 4] with variance 4. The reordered reels can no longer pay 8, which had a zero quota. Recomputing the original target on the new strips would fail.
+6. In `ordered-swaps` the longer run replaces 17 with 23, then 23 with 33. Reversing the edits fails. Validate the original order and edited fingerprint in `replay-ordered-edits`. Check the canonical JSON bytes in `vectors.json` before adding each domain and zero byte. Rotation changes the hash. Relabeling preserves it.
+
+Run from the repository root with Python 3.11 or later, assertions enabled and the existing [pinned dependency](../../symbol-model/v2/requirements.txt) installed in a virtual environment.
+
+```sh
+python -B docs/reel-strips/v3/test_contract.py
+python -B docs/reel-strips/v3/validate.py
+python -B docs/symbol-model/v2/test_contract.py
+python -B docs/symbol-model/v2/validate.py
+node docs/solar-ridge/service/validate.mjs
+```
+
+The [validator](validate.py) recomputes the checked-in expectations using the [reel oracle](reel_oracle.py) and [run oracle](run_oracle.py). They import no Rust or Studio code. They reuse the v2 reference's shared award, fitter, metric and edit rules. The v1 side of the comparison oracle covers the binary-exact fixed-quota fixture. Use the v1 validator for the complete fixed studies. These focused checks run separately from the workspace gate.

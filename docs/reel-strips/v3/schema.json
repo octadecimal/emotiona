@@ -676,6 +676,7 @@
         "sampleSize": {
           "anyOf": [
             {
+              "type": "integer",
               "enum": [
                 4096,
                 65536
@@ -730,7 +731,64 @@
         "estimatedFill": {
           "$ref": "#/$defs/Count"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "exact"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "sampleSize": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "sampleSize": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "sampleSize": {
+                "const": 4096
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "denominator": {
+                "const": "4096"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "sampleSize": {
+                "const": 65536
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "denominator": {
+                "const": "65536"
+              }
+            }
+          }
+        }
+      ]
     },
     "Trial": {
       "type": "object",
@@ -770,7 +828,32 @@
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "index": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "swap": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "swap": {
+                "$ref": "#/$defs/ArrangementSwap"
+              }
+            }
+          }
+        }
+      ]
     },
     "SearchStep": {
       "type": "object",
