@@ -98,12 +98,17 @@ The activation has already checked `/api/health` and the signed-out `/` on the s
 
 ## Updating the server setup
 
-Re-run `install.sh` whenever anything in `deploy/vps/` changes: `activate-release.sh`, `deploy-command.sh`, `emotiona.service`, or `install.sh` itself.
-Do it before the merge whose release needs the change deploys.
-Install from the commit that will deploy, then merge.
+**Re-run install.sh from the PR head just before merging a PR that changes deploy/vps/.**
 
-The deploy job compares the helper's reported `sha256` with `deploy/vps/activate-release.sh` at the deploying commit.
-If they differ, or the helper prints no line, the job fails with exit 3 and says the helper is stale.
+The deploy job compares the helper's hash with `deploy/vps/activate-release.sh` at the deploying commit and fails with exit 3 until the server runs that helper.
+This covers `activate-release.sh`, `deploy-command.sh`, `emotiona.service`, and `install.sh` itself.
+Install from the PR head, then merge, so the helper is already current when the release deploys.
+This agrees with "Before enabling release updates" above: that section names the first install, and this rule applies to every later change.
+
+The helper's first line is backward compatible.
+An older `deploy.sh` reads only the last line, so installing a newer helper early does not break deploys driven by an older `deploy.sh`.
+
+If the hash differs, or the helper prints no line, the job fails with exit 3 and says the helper is stale.
 The helper still activates and verifies on its own, so the release is either live and healthy or rolled back.
 If a deploy already failed with the stale-helper error, install and then re-run the failed deploy job.
 

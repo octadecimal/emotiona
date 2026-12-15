@@ -201,9 +201,9 @@ cmd_activate() {
   local helper_seen helper_problem=""
   helper_seen=$(sed -n -E 's/^helper activate-release sha256=([0-9a-f]{64})$/\1/p' "$dir/out" | head -n 1)
   if [[ -z $helper_seen ]]; then
-    helper_problem="The VPS activation helper reported no version line, so it differs from deploy/vps/activate-release.sh at this commit. Re-run deploy/vps/install.sh as deploy/vps/README.md describes (Updating the server setup), then re-run this job."
+    helper_problem="The VPS activation helper reported no version line, so it differs from deploy/vps/activate-release.sh at this commit. Re-run deploy/vps/install.sh from the PR head just before merging a PR that changes deploy/vps/ (see deploy/vps/README.md, Updating the server setup), then re-run this deploy job."
   elif [[ $helper_seen != "$helper_expected" ]]; then
-    helper_problem="The VPS activation helper (sha256 $helper_seen) differs from deploy/vps/activate-release.sh at this commit (sha256 $helper_expected). Re-run deploy/vps/install.sh as deploy/vps/README.md describes (Updating the server setup), then re-run this job."
+    helper_problem="The VPS activation helper (sha256 $helper_seen) differs from deploy/vps/activate-release.sh at this commit (sha256 $helper_expected). Re-run deploy/vps/install.sh from the PR head just before merging a PR that changes deploy/vps/ (see deploy/vps/README.md, Updating the server setup), then re-run this deploy job."
   fi
   if [[ -n $helper_problem ]]; then
     case $status in

@@ -484,6 +484,7 @@ expect_status 3
 expect_out "::error::"
 expect_out "differs from deploy/vps/activate-release.sh"
 expect_out "deploy/vps/install.sh"
+expect_out "from the PR head just before merging a PR that changes deploy/vps/"
 expect_out "deploy/vps/README.md"
 expect_no_curl
 
@@ -491,6 +492,7 @@ start_case "helper: wrong hash on success"
 run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 3
 expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "from the PR head just before merging a PR that changes deploy/vps/"
 expect_no_curl
 
 start_case "helper: malformed line on success"
