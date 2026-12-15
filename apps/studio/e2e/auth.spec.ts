@@ -26,6 +26,48 @@ async function expectSignedInLayout(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+test("keeps the Emotiona Studio brand together in the sign-in heading", async ({
+  page,
+}) => {
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/sign-in");
+
+    const heading = page.getByRole("heading", {
+      name: "Sign in to Emotiona Studio",
+    });
+    await expect(heading).toBeVisible();
+    const wordTops = await heading.evaluate((element) => {
+      return ["Emotiona", "Studio"].map((word) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let textNode: Node | null = null;
+        let start = -1;
+        while (walker.nextNode()) {
+          const candidate = walker.currentNode;
+          const index = candidate.textContent?.indexOf(word) ?? -1;
+          if (index >= 0) {
+            textNode = candidate;
+            start = index;
+            break;
+          }
+        }
+        if (!textNode) throw new Error(`Could not find ${word} in the heading`);
+        const range = document.createRange();
+        range.setStart(textNode, start);
+        range.setEnd(textNode, start + word.length);
+        return range.getBoundingClientRect().top;
+      });
+    });
+    expect(wordTops[0]).toBe(wordTops[1]);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+});
+
 test("redirects a deep link to sign-in and returns after signing in", async ({
   page,
 }) => {

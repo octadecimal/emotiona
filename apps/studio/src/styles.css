@@ -625,6 +625,16 @@ h2[tabindex="-1"]:focus {
   overflow-wrap: anywhere;
 }
 
+.sign-in-heading-lead {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-secondary);
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: normal;
+  line-height: 1.25;
+}
+
 .sign-in-lead {
   margin-top: 8px;
   color: var(--color-secondary);
