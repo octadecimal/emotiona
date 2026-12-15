@@ -36,6 +36,10 @@ Maximum-win policy is configurable. Default to hard cap and end immediately. Als
 
 ## Two optimization stages
 
+**Optimize review.** Basic defaults to a single preset for closest RTP, closest hit rate, fewest edits or most diversity. Advanced exposes relative weights for the same four goals. Retain custom values across mode changes. Zero ignores a goal. Require at least one nonzero weight. Scope and hard constraints filter eligible candidates before soft ranking. Rerank live with a visible score breakdown. Distinguish reranking existing solutions from running a new search. The sample scores and convergence curves are illustrative. Define normalization and tie handling during planning.
+
+Compare the current game, candidate and target, with animated convergence, parameter diffs and warnings for rebuilt strips. Offer explicit Apply and Undo for a whole fit, preserving the prior strips. Keep the planned mix unchanged. Immediate application in Targets does not authorize a candidate change.
+
 1. Game fitting adjusts permitted unlocked awards, frequencies, clustering, strip order and eligible distributions toward the requested natural math. Preserve game structure unless explicitly adjustable. Support automatic, hard locks, bounded settings and prioritized soft preferences. Give live diagnostics, explicit candidate acceptance by default and opt-in continuous adjustment for selected groups. Compare alternatives by distance to target, original game changes, variety, simplicity and dependence on weighting. Suggest ways to enable unreachable awards and preview consequences.
 2. Pool fitting selects and weights replayable seeds to deliver the plan. By default preserve natural characteristics where possible. Allow tolerances, priorities and explicit targets for observed frequencies by reel, stack and winning-pattern distributions, multi-line wins, symbol contributions, feature composition, repetition and losing-grid variety. Show differences against the natural baseline. Do not alter later probabilities in response to session history.
 

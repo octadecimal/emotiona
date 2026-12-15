@@ -43,7 +43,7 @@ Build around useful vertical slices when planning. For example, one tiny determi
 ## Remaining reviews
 
 1. **Targets** — Reviewed. Apply valid changes immediately with grouped undo. Carry exact locks, unallocated mass and overlapping requirements into feasibility design.
-2. **Optimize** — Show candidate diffs, tradeoffs, solver budgets and scope of automatic tuning. Define what remains pinned when settings conflict.
+2. **Optimize** — Reviewed. Preserve Basic presets, Advanced weights, live comparison and explicit acceptance. Define score normalization, solver budgets and automatic tuning boundaries in planning.
 3. **Generate** — Retain approved animation. Explore budget exhaustion, control versus playback, exact bucket drill-down, discovery reuse and pool refinement.
 4. **Analyze** — Explore attribution, uncertainty, comparisons, session replay and sweeps. Distinguish theoretical, sampled and final results.
 5. **Export** — Inspect a consumer-ready round, manifest and eligibility checks. Confirm development package semantics for missing probability mass.
