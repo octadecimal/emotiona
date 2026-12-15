@@ -97,15 +97,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 3: Build the isolated strip editor controls
 
-- **Status:** in progress
+- **Status:** merged in #129
 - **Merge:** on green
 - **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
 
-Picked for a build by the user on 2026-12-15.
+The isolated editor links three editable strips to a two-row grid. Authors can move stops by drag, keyboard or touch, edit symbols, inspect the wrap seam and undo or redo edits. On phones, the grid stays visible while the author works on one reel at a time.
 
-**Outcome** Fixture-backed React controls for track and window rendering, the wrap seam, grid linkage, selection, reorder, insert, replace, delete and undo/redo. Keep visual editor state local and make edits typed, atomic commands. Use the reference fixture and fixture data at desktop and phone widths. The controls can be tested before the service contract exists.
+Rules:
 
-**Verify** Drag, keyboard and touch produce identical ordered stops and reveal the same wrap behavior. Verify focus, announcements, viewport overflow, reduced motion, undo/redo, duplicate stops, and narrow navigation with the grid in view.
+- Pass ordered symbol IDs and the visible row count to `ReelEditor`. Address each stop by its zero-based reel and stop indices, including repeated symbols.
+- Apply each `ReelEdit` through `applyReelEdit` in the parent draft. Insert after the selected index and move to the final index on the same reel. Add a history entry only when the returned strips change.
+- Keep selection, palette and window positions local to the controls. Moving a window leaves the draft and its history untouched.
 
 ### Slice 4: Implement reel math, forecasts and runs in Rust
 
