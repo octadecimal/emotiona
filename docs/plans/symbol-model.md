@@ -217,17 +217,18 @@ Rules:
 
 ### Slice 9: Generate and understand a symbol run in Studio
 
-- **Status:** in progress
+- **Status:** merged in #91
 - **Depends on:** Slice 7, Slice 8, visual-configuration/3, solar-ridge/16
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Personal games can switch between Fixed payouts and Symbols in [Targets](../../apps/studio/src/targets/symbol-targets.tsx). The [workspace](../../apps/studio/src/workspace.tsx) keeps separate drafts and immutable run snapshots. Playback and Overview show grouped results, exact payouts and shortfall recovery for both symbol modes.
 
-**Outcome** Wire the editor into Targets and connect the live run to Playback, Overview and recovery. Use version-aware adapters for dynamic exact returns, display groups and run-local key indices. Keep sampling order separate from draw order. Preserve the tour and hide actions until their version supports them.
+Rules:
 
-**Changes for members** Choose a model, review a forecast and generate a separate result. Scrub draws, inspect shortfalls and adjust the budget, pool or draft without losing the failed run.
-
-**Verify** Key each request to game, client, spec and request identity. Ignore stale completions after A → B → A, discard, game change or unmount. Disable Generate through pending edits, require an exact plan match and retry failures manually. Exercise both modes, an estimated plan, a successful pool, a shortage and a zero budget. Compare chart totals and first divergence against exact amounts. Reopen v1 and v2 snapshots after switching drafts on desktop and phone.
+- Scope each editing session to its game and client. Abort superseded requests, honor `Retry-After` and generate from the displayed plan’s original submission only.
+- Use the [symbol adapters](../../apps/studio/src/symbols/live-run.ts) to join quotas by exact return. Give run-only keys zero quota. Use integer award totals for chart calculations and keep grouped ranges for display.
+- Read draw indices against the run’s keys. Follow draw order in Playback and shuffled retained IDs in Overview convergence.
+- Preserve run numbering across models. Keep symbol work in memory and signal it with `onSessionOnlyChange`. Enable actions only for versions they support.
 
 ### Slice 10: Explain a seed and edit the retained order
 
