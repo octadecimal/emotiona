@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
+import type { BucketView } from "./buckets/buckets";
 import { Landscape } from "./landscape";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
 import type { SessionGame } from "./session";
-import { parseRunSpec, PAYOUTS } from "./targets/service";
-import type { Run, RunSpec, ServiceTransport } from "./targets/service";
+import { createServiceClient, parseRunSpec, PAYOUTS } from "./targets/service";
+import type {
+  Run,
+  RunSpec,
+  ServiceTransport,
+  Swap,
+  SwapResult,
+} from "./targets/service";
 import { bucketLabels, TargetsSheet } from "./targets/targets-sheet";
 import { PageHeading } from "./views";
 
@@ -13,11 +21,13 @@ export interface WorkspaceRunActions {
   readonly startExperiment?: (sourceRunId: string) => void;
 }
 
-interface WorkspaceRun {
+export interface WorkspaceRun {
   readonly id: string;
   readonly spec: RunSpec;
   readonly result: Run;
   readonly playback: PlaybackRun;
+  readonly swaps?: readonly Swap[];
+  readonly edit?: SwapResult;
 }
 
 interface Editor {
@@ -45,6 +55,9 @@ const send: ServiceTransport = (path, body, signal) =>
   });
 
 const count = new Intl.NumberFormat("en-US");
+const service = createServiceClient(send);
+const runViews = ["Playback", "Buckets"] as const;
+const noSwaps: readonly Swap[] = [];
 
 function shortageFor({
   spec,
@@ -69,14 +82,36 @@ export function Workspace({
   actions: WorkspaceRunActions | undefined;
 }) {
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
-  const [activeRun, setActiveRun] = useState<WorkspaceRun | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
+  const [view, setView] = useState<(typeof runViews)[number]>("Playback");
+  const [bucketViews, setBucketViews] = useState<
+    Readonly<Record<string, BucketView>>
+  >({});
+  const [replay, setReplay] = useState<{ draw: number; revision: number }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const bucketHeading = useRef<HTMLHeadingElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
+  const activeRun = runs.find(({ id }) => id === activeId);
+  const visibleRun = editor ? null : activeRun;
+  const currentRun = useRef<WorkspaceRun | null | undefined>(null);
+
+  useLayoutEffect(() => {
+    currentRun.current = visibleRun;
+    return () => {
+      currentRun.current = null;
+    };
+  }, [visibleRun]);
 
   useEffect(() => {
-    if (activeRun) (recoveryHeading.current ?? heading.current)?.focus();
-  }, [activeRun, editor]);
+    if (activeId) {
+      const target =
+        !editor && view === "Buckets"
+          ? bucketHeading.current
+          : (recoveryHeading.current ?? heading.current);
+      target?.focus();
+    }
+  }, [activeId, editor, view]);
 
   function openEditor(entry: WorkspaceRun, shortage = shortageFor(entry)) {
     setEditor(shortage ? { spec: entry.spec, shortage } : { spec: entry.spec });
@@ -97,16 +132,52 @@ export function Workspace({
       },
     };
     setRuns((previous) => [...previous, entry]);
+    setView("Playback");
     showRun(entry);
   }
 
   function showRun(entry: WorkspaceRun) {
-    setActiveRun(entry);
+    if (entry.id !== activeId || editor) setReplay(undefined);
+    setActiveId(entry.id);
     setEditor(null);
   }
 
-  const playback = editor ? null : activeRun;
-  const { openBucket, startExperiment } = actions ?? {};
+  function updateBucketView(
+    runId: string,
+    change: (view: BucketView) => BucketView,
+  ) {
+    setBucketViews((previous) => ({
+      ...previous,
+      [runId]: change(previous[runId] ?? initialBucketView),
+    }));
+  }
+
+  function openBucket(runId: string, index: number) {
+    if (
+      runId !== currentRun.current?.id ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= bucketLabels.length
+    )
+      return;
+    if (actions?.openBucket) {
+      actions.openBucket(runId, index);
+      return;
+    }
+    updateBucketView(runId, (previous) => selectBucket(previous, index));
+    setView("Buckets");
+  }
+
+  function runExperiment(sourceRunId: string) {
+    const source = currentRun.current;
+    if (
+      sourceRunId !== source?.id ||
+      (source.swaps?.length ?? 0) > 0 ||
+      source.spec.budget < source.spec.poolSize
+    )
+      return;
+    actions?.startExperiment?.(source.id);
+  }
 
   return (
     <main className="studio-container workspace">
@@ -125,7 +196,7 @@ export function Workspace({
                 <label className="workspace-run-picker">
                   <span className="sr-only">Run</span>
                   <select
-                    value={playback?.id ?? ""}
+                    value={visibleRun?.id ?? ""}
                     onChange={(event) => {
                       const run = runs.find(
                         ({ id }) => id === event.currentTarget.value,
@@ -138,29 +209,33 @@ export function Workspace({
                         Select a run
                       </option>
                     )}
-                    {runs.map(({ id, spec }, index) => (
+                    {runs.map(({ id, spec, swaps }, index) => (
                       <option value={id} key={id}>
                         {game.kind === "example" ? "Example · " : ""}
-                        Run {index + 1} · {count.format(spec.budget)} draws
+                        Run {index + 1}
+                        {(swaps?.length ?? 0) > 0 ? " · Edited" : ""}
+                        {" · "}
+                        {count.format(spec.budget)} draws
                       </option>
                     ))}
                   </select>
                 </label>
-                {playback && (
+                {visibleRun && (
                   <>
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() => openEditor(playback)}
+                      onClick={() => openEditor(visibleRun)}
                     >
                       Edit targets
                     </button>
-                    {startExperiment &&
-                      playback.spec.budget >= playback.spec.poolSize && (
+                    {actions?.startExperiment &&
+                      (visibleRun.swaps?.length ?? 0) === 0 &&
+                      visibleRun.spec.budget >= visibleRun.spec.poolSize && (
                         <button
                           type="button"
                           className="button button-secondary"
-                          onClick={() => startExperiment(playback.id)}
+                          onClick={() => runExperiment(visibleRun.id)}
                         >
                           Start experiment
                         </button>
@@ -171,8 +246,8 @@ export function Workspace({
             )}
           </div>
           <p>
-            {playback
-              ? `Seed ${count.format(playback.spec.seed)} · ${playback.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
+            {visibleRun
+              ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
               : game.kind === "example"
                 ? "Payout quota case study"
                 : "Personal game"}
@@ -180,6 +255,21 @@ export function Workspace({
         </div>
       </section>
 
+      {visibleRun && (
+        <nav className="workspace-run-nav" aria-label="Run views">
+          {runViews.map((label) => (
+            <button
+              key={label}
+              type="button"
+              className="button button-quiet"
+              aria-current={view === label ? "page" : undefined}
+              onClick={() => setView(label)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
       {editor && (
         <>
           {editor.shortage && (
@@ -215,17 +305,52 @@ export function Workspace({
           />
         </>
       )}
-      {playback && (
-        <Playback
-          key={playback.id}
-          run={playback.playback}
-          headingRef={heading}
-          recoveryLabel="Review shortfall and edit targets"
-          onRecover={(shortage) => openEditor(playback, shortage)}
-          onOpenBucket={
-            openBucket && ((bucket) => openBucket(playback.id, bucket))
-          }
-        />
+      {visibleRun && (
+        <>
+          <div hidden={view !== "Playback"}>
+            <Playback
+              key={`${visibleRun.id}:${replay?.revision ?? 0}`}
+              run={visibleRun.playback}
+              headingRef={heading}
+              initialDraw={replay?.draw}
+              visible={view === "Playback"}
+              edited={(visibleRun.swaps?.length ?? 0) > 0}
+              recoveryLabel="Review shortfall and edit targets"
+              onRecover={(shortage) => openEditor(visibleRun, shortage)}
+              onOpenBucket={(bucket) => openBucket(visibleRun.id, bucket)}
+            />
+          </div>
+          {view === "Buckets" && (
+            <Buckets
+              key={visibleRun.id}
+              spec={visibleRun.spec}
+              original={visibleRun.result}
+              swaps={visibleRun.swaps ?? noSwaps}
+              edit={visibleRun.edit}
+              headingRef={bucketHeading}
+              view={bucketViews[visibleRun.id] ?? initialBucketView}
+              onChange={(change) => updateBucketView(visibleRun.id, change)}
+              onReplay={(draw) => {
+                setReplay((previous) => ({
+                  draw,
+                  revision: (previous?.revision ?? 0) + 1,
+                }));
+                setView("Playback");
+              }}
+              requestSwaps={(swaps, signal) =>
+                service.swap(visibleRun.spec, visibleRun.result, swaps, signal)
+              }
+              onSwaps={(swaps, edit) => {
+                if (visibleRun !== currentRun.current) return;
+                setRuns((previous) =>
+                  previous.map((entry) =>
+                    entry === visibleRun ? { ...entry, swaps, edit } : entry,
+                  ),
+                );
+              }}
+            />
+          )}
+        </>
       )}
     </main>
   );
