@@ -12,6 +12,10 @@ export interface ReleaseSnapshot {
   readonly entries: readonly ReleaseEntry[];
 }
 
+type StampedRelease =
+  | { kind: "development"; snapshot: null }
+  | { kind: "preview" | "release"; snapshot: ReleaseSnapshot };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -83,18 +87,26 @@ export function parseReleaseSnapshot(value: unknown): ReleaseSnapshot | null {
   return { runtimeDigest, entries: releases };
 }
 
-export function readReleaseSnapshot(
-  document: Document,
-): ReleaseSnapshot | null {
+export function readStampedRelease(document: Document): StampedRelease {
+  const development = { kind: "development", snapshot: null } as const;
   const stamp = document.getElementById("emotiona-release-history");
   if (
     stamp?.tagName !== "SCRIPT" ||
     stamp.getAttribute("type") !== "application/json"
   )
-    return null;
+    return development;
+  const kind = stamp.getAttribute("data-build-kind");
+  if (kind !== "release" && kind !== "preview") return development;
   try {
-    return parseReleaseSnapshot(JSON.parse(stamp.textContent));
+    const snapshot = parseReleaseSnapshot(JSON.parse(stamp.textContent));
+    return snapshot ? { kind, snapshot } : development;
   } catch {
-    return null;
+    return development;
   }
+}
+
+export function readReleaseSnapshot(
+  document: Document,
+): ReleaseSnapshot | null {
+  return readStampedRelease(document).snapshot;
 }

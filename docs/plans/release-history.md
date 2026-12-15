@@ -91,7 +91,8 @@ Members open Changelog from the version beside the account controls on Welcome o
 
 Rules:
 
-- Read `runningRelease` once from the signed-in document’s inert `emotiona-release-history` JSON script. Opening history must work without a network request after a server update. Unstamped development builds show Development.
+- Read `runningRelease` and `runningBuildKind` once from the signed-in document’s inert `emotiona-release-history` JSON script. Opening history must work without a network request after a server update.
+- Mark the script with `data-build-kind="preview"` for a provisional version or `data-build-kind="release"` for a released version. Show Preview beside provisional versions and Development on unstamped builds.
 - Pass newest-first entries to `ReleaseList` in `apps/studio/src/release-history/`. Group adjacent dates without reordering integrations. Keep GitHub links separate from the disclosures and derive them only from validated PR numbers or full commit SHAs.
 - Keep the history dialog dismissible with Close or Escape and return focus to the version. The shared list leaves dismissal and refresh actions to its parent.
 

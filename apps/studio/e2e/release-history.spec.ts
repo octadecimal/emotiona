@@ -40,22 +40,27 @@ test("opens the running build's compact changelog from both signed-in views", as
   baseURL,
 }, testInfo) => {
   let served = snapshot;
+  let servedKind = "preview";
   await page.route(`${baseURL}/`, async (route) => {
     const response = await route.fetch();
-    const stamp = `<script id="emotiona-release-history" type="application/json">${JSON.stringify(served).replaceAll("<", "\\u003c")}</script>`;
+    const stamp = `<script id="emotiona-release-history" type="application/json" data-build-kind="${servedKind}">${JSON.stringify(served).replaceAll("<", "\\u003c")}</script>`;
     const body = (await response.text()).replace("</head>", `${stamp}</head>`);
     await route.fulfill({ response, body });
   });
 
   await page.goto("/");
-  const trigger = page.getByRole("button", { name: "v0.18.1 changelog" });
-  await expect(trigger).toBeVisible();
+  const trigger = page.getByRole("button", {
+    name: "Preview v0.18.1 changelog",
+  });
+  await expect(trigger).toHaveText("Preview v0.18.1");
+  await expect(trigger).toBeInViewport();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport();
   await expect(
     page.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
   ).toBeVisible();
 
   // Advance the response a new document would see while the current tab is open.
+  servedKind = "release";
   served = {
     ...snapshot,
     entries: [
@@ -165,6 +170,6 @@ test("opens the running build's compact changelog from both signed-in views", as
 
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "v0.19.0 changelog" }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
+  ).toHaveText("v0.19.0");
 });

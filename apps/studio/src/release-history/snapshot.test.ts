@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readReleaseSnapshot } from "./snapshot";
+import { readReleaseSnapshot, readStampedRelease } from "./snapshot";
 
 const latest = {
   sha: "a".repeat(40),
@@ -18,17 +18,44 @@ const root = {
 };
 const snapshot = { runtimeDigest: "1".repeat(64), entries: [latest, root] };
 
-function stampedDocument(body: string, type = "application/json") {
+function stampedDocument(
+  body: string,
+  type = "application/json",
+  kind: string | null = "release",
+) {
   const doc = document.implementation.createHTMLDocument();
   const stamp = doc.createElement("script");
   stamp.id = "emotiona-release-history";
   stamp.type = type;
+  if (kind !== null) stamp.dataset.buildKind = kind;
   stamp.textContent = body;
   doc.head.append(stamp);
   return doc;
 }
 
 describe("the running build stamp", () => {
+  it.each(["release", "preview"])(
+    "accepts an explicitly stamped %s",
+    (kind) => {
+      expect(
+        readStampedRelease(
+          stampedDocument(JSON.stringify(snapshot), "application/json", kind),
+        ),
+      ).toEqual({ kind, snapshot });
+    },
+  );
+
+  it.each([null, "Release", "production"])(
+    "uses Development for build kind %s",
+    (kind) => {
+      expect(
+        readStampedRelease(
+          stampedDocument(JSON.stringify(snapshot), "application/json", kind),
+        ),
+      ).toEqual({ kind: "development", snapshot: null });
+    },
+  );
+
   it("preserves integration order, plain text and optional PR numbers", () => {
     expect(
       readReleaseSnapshot(stampedDocument(JSON.stringify(snapshot))),
@@ -43,6 +70,10 @@ describe("the running build stamp", () => {
       ),
     ).toBeNull();
     expect(readReleaseSnapshot(stampedDocument("{"))).toBeNull();
+    expect(readStampedRelease(stampedDocument("{"))).toEqual({
+      kind: "development",
+      snapshot: null,
+    });
   });
 
   it.each([

@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { ReleaseList } from "./release-list";
-import { runningRelease } from "./running-release";
+import { runningBuildKind, runningRelease } from "./running-release";
 
 export function ReleaseVersion() {
   const current = runningRelease?.entries[0];
@@ -8,7 +8,7 @@ export function ReleaseVersion() {
     return <span className="release-version">Development</span>;
   }
 
-  const version = `v${current.version}`;
+  const version = `${runningBuildKind === "preview" ? "Preview " : ""}v${current.version}`;
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>

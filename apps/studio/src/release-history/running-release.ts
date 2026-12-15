@@ -1,3 +1,4 @@
-import { readReleaseSnapshot } from "./snapshot";
+import { readStampedRelease } from "./snapshot";
 
-export const runningRelease = readReleaseSnapshot(document);
+export const { kind: runningBuildKind, snapshot: runningRelease } =
+  readStampedRelease(document);
