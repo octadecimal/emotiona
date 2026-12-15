@@ -8,7 +8,7 @@ const fingerprints = [
   "3b0bc20c96c5e0f56bbecd5dc01d87a85a8ddf1ee020267eb407e0c58b559d6f",
 ] as const;
 
-function responseFor(page: Page, endpoint: "runs" | "swaps") {
+function responseFor(page: Page, endpoint: "runs" | "search" | "swaps") {
   return page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/api/v1/${endpoint}` &&
@@ -151,4 +151,94 @@ test("inspects the live baseline, preserves draw replay, and verifies two swaps 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => innerWidth),
   );
+});
+
+test("offers search from short Overview only after undoing the final swap", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Explore Solar Ridge/ })
+    .press("Enter");
+  await page
+    .getByRole("spinbutton", { name: "Candidate budget" })
+    .fill("110000");
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+
+  const views = page.getByRole("navigation", { name: "Run views" });
+  const overview = views.getByRole("button", { name: "Overview" });
+  const playback = views.getByRole("button", { name: "Playback" });
+  const buckets = views.getByRole("button", { name: "Buckets" });
+  const start = page.getByRole("button", { name: "Start experiment" });
+  const shortfall = page.getByRole("region", {
+    name: "5,442 seeds short across 7 buckets",
+  });
+  const picker = page.getByRole("combobox", { name: "Run", exact: true });
+  await expect(
+    page.getByRole("heading", { name: "Selection playback" }),
+  ).toBeFocused();
+  const sourceId = await picker.inputValue();
+  await expect(start).toHaveCount(1);
+  await overview.press("Enter");
+  await expect(
+    shortfall.getByRole("button", { name: "Start experiment" }),
+  ).toBeVisible();
+
+  await buckets.press("Enter");
+  await page
+    .getByRole("button", { name: "Retained", exact: true })
+    .press("Enter");
+  await findSeed(page, "48293");
+  await page
+    .getByRole("button", { name: "Select retained seed 48,293" })
+    .press("Enter");
+  await page
+    .getByRole("button", { name: "Discarded", exact: true })
+    .press("Enter");
+  await findSeed(page, "138402");
+  await page
+    .getByRole("button", { name: "Select discarded seed 138,402" })
+    .press("Enter");
+  const edited = responseFor(page, "swaps");
+  await page
+    .getByRole("button", { name: "Swap seeds", exact: true })
+    .press("Enter");
+  expect((await edited).status()).toBe(200);
+  await expect(picker.getByRole("option")).toHaveText(/Edited/);
+
+  await overview.press("Enter");
+  await expect(shortfall).toBeVisible();
+  await expect(start).toHaveCount(0);
+  await playback.press("Enter");
+  await expect(page.getByText(/Pre-swap playback/)).toBeVisible();
+  await expect(start).toHaveCount(0);
+
+  await buckets.press("Enter");
+  await page.getByText("Swap history (1)", { exact: true }).press("Enter");
+  const undo = responseFor(page, "swaps");
+  await page.getByRole("button", { name: "Undo last swap" }).press("Enter");
+  expect((await undo).status()).toBe(200);
+  await expect(picker.getByRole("option")).toHaveText(
+    "Example · Run 1 · 110,000 draws",
+  );
+  await expect(picker).toHaveValue(sourceId);
+  await playback.press("Enter");
+  await expect(start).toHaveCount(1);
+  await overview.press("Enter");
+  await expect(start).toHaveCount(1);
+  const search = responseFor(page, "search");
+  await shortfall
+    .getByRole("button", { name: "Start experiment" })
+    .press("Enter");
+  expect((await search).status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { name: "Test changed odds" }),
+  ).toBeFocused();
+  await expect(page.getByText("100,348", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to source run" }).press("Enter");
+  await expect(overview).toBeFocused();
+  await expect(picker).toHaveValue(sourceId);
 });

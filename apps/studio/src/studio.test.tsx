@@ -30,7 +30,7 @@ function stubCompleteRun(supportShortRuns = false) {
   };
   const fetch = vi.fn((path: string, request: RequestInit) => {
     if (typeof request.body !== "string") throw new Error("Missing JSON body");
-    if (!request.body.includes('"poolSize":4')) {
+    if (path === "/api/v1/search" || !request.body.includes('"poolSize":4')) {
       return new Promise<Response>(() => {});
     }
     const { budget, seed } = parseRunSpec(JSON.parse(request.body));
@@ -352,6 +352,63 @@ describe("Studio session", () => {
     expect(startExperiment).toHaveBeenLastCalledWith(firstId);
   });
 
+  it("opens the selected run's experiment and returns to its Playback", async () => {
+    const user = userEvent.setup();
+    const runTransport = stubCompleteRun();
+    const requests: RequestInit[] = [];
+    let finish!: (response: Response) => void;
+    const stale = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path !== "/api/v1/search") return runTransport(path, request);
+      requests.push(request);
+      if (requests.length > 1) return stale;
+      return Promise.resolve(
+        Response.json(
+          {
+            error: {
+              code: "service_busy",
+              message: "Retry after a short wait.",
+              path: null,
+            },
+          },
+          { status: 503 },
+        ),
+      );
+    });
+    render(<Studio />);
+    await generateSmallExample(user);
+    const picker = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const sourceId = picker.value;
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
+    expect(
+      screen.getByRole("heading", { name: "Test changed odds" }),
+    ).toHaveFocus();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Retry after a short wait.",
+    );
+    expect(requests).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Retry experiment" }));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.body).toBe(requests[0]?.body);
+    await user.click(
+      screen.getByRole("button", { name: "Back to source run" }),
+    );
+    expect(requests[1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      finish(Response.json({}));
+      await stale;
+    });
+    expect(picker).toHaveValue(sourceId);
+    expect(
+      screen.getByRole("heading", { name: "Selection playback" }),
+    ).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("retries swaps manually and keeps each run's edits and pending requests separate", async () => {
     const user = userEvent.setup();
     const startExperiment = vi.fn<(sourceRunId: string) => void>();
@@ -624,18 +681,38 @@ describe("Studio session", () => {
     ).toHaveLength(3);
   });
 
-  it("keeps missing rates and empty history unavailable without workspace handlers", async () => {
+  it("returns from the default experiment to the source Overview and keeps unavailable history explicit", async () => {
     const user = userEvent.setup();
-    stubCompleteRun(true);
+    const fetch = stubCompleteRun(true);
     render(<Studio actions={{}} />);
     await generateSmallExample(user);
     await screen.findByRole("heading", { name: "Selection playback" });
     await user.click(screen.getByRole("button", { name: "Edit targets" }));
     await generateBudget(user, "4");
+    const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const sourceId = picker.value;
     await user.click(screen.getByRole("button", { name: "Overview" }));
+    const start = screen.getAllByRole("button", { name: "Start experiment" });
+    expect(start).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
     expect(
-      screen.queryByRole("button", { name: "Start experiment" }),
-    ).toBeNull();
+      screen.getByRole("heading", { name: "Test changed odds" }),
+    ).toHaveFocus();
+    expect(screen.queryByRole("navigation", { name: "Run views" })).toBeNull();
+    const searches = fetch.mock.calls.filter(
+      ([path]) => path === "/api/v1/search",
+    );
+    expect(searches).toHaveLength(1);
+    await user.click(
+      screen.getByRole("button", { name: "Back to source run" }),
+    );
+    expect(picker).toHaveValue(sourceId);
+    expect(searches[0]?.[1].signal?.aborted).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Overview", current: "page" }),
+    ).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Increase budget" }));
     await generateBudget(user, "0");
     await user.click(screen.getByRole("button", { name: "Overview" }));
