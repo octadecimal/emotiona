@@ -1,8 +1,8 @@
 # Reel-strip authoring
 
-**Status:** proposed
+**Status:** complete
 
-This plan adds an executable reel model to Emotiona Studio. The existing batch finishes its current slices before starting any of this work.
+All ten slices have merged, including reel-strip authoring in personal games.
 
 [Planning index](../plans.md) · [Independent-symbol model](symbol-model.md) · [Saved games](saved-games.md)
 
@@ -17,6 +17,11 @@ The current symbol model draws each cell independently from one set of weights. 
 1. On 2026-12-15, the owner chose full reel-strip authoring as a core Studio feature and requested a complete plan, beyond the proposed test board.
 2. On 2026-12-15, the owner authorized the plan to merge on green after adversarial review. The existing Emotiona batch owns implementation after completing its current slices. Every slice in this plan may merge on green.
 3. On 2026-12-15, the owner placed the [rebuilt guided tour](guided-tour.md#build-order) before all reel-strip authoring. Both starting slices wait for the new journey and exercise to ship.
+
+- Keep candidate RTP exact in both modes. When a joint forecast uses sampling, preserve its method and sample count. An unobserved payout is unseen unless a separate proof excludes it. Reject unsupported positive quotas and preserve newly observed run keys at zero quota. [#128](https://github.com/octadecimal/emotiona/pull/128)
+- Preserve the submitted strip order and origin. Encode each stop as an index into the ASCII-ID-sorted symbol table and keep presentation out of math identity. Use the shared v3 schemas and vectors for Rust and Studio. Keep exact marginal RTP separate from joint support and verify the actual uncompressed UTF-8 size at every wire boundary. Preserve the first fit basis and its resolved quotas through chained arrangements. Replay from the bundle without rerunning search. [#130](https://github.com/octadecimal/emotiona/pull/130)
+- Bind detail and edits to the original generated run. Preserve Playback and stage every ordered swap against the preceding edited order. Use one bank of 4,096 trial stop vectors per search and compare unrounded supply ratios. Recheck finalists with ordinary forecasts before selecting a variant. [#134](https://github.com/octadecimal/emotiona/pull/134)
+- Keep a run’s original fingerprint and Playback separate from edited membership. Send the original fingerprint as `runFingerprint` even after a swap. Replay the complete bundle and retain the verified edits separately from the regenerated run. [#139](https://github.com/octadecimal/emotiona/pull/139)
 
 ## Proposed product
 

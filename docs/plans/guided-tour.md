@@ -1,6 +1,6 @@
 # Guided tour introduction
 
-**Status:** active
+**Status:** complete
 
 Expanded Dec 15, 2026 after the owner approved a three-section outline and asked the Emotiona batch to prioritize it. Slices 1–4 record the earlier tour work. Slices 5–9 deliver the expanded tour.
 
@@ -22,6 +22,8 @@ Studio also supports Symbols, mixed run histories, portable replays, and shared 
 4. Ship the rebuilt tour in slices 3 and 4 before starting reel-strip authoring. Confirmed Dec 15, 2026. Both slices shipped before the reel build started.
 5. Teach three sections in order: What is Emotiona, a bit more about how it works, and the Midnight Valley example. Define seeds, buckets, odds and genetic search before the example uses them. Let the example take more cards to cover the full Studio workflow. Approved Dec 15, 2026.
 6. Prioritize the expanded tour in the Emotiona batch and merge its slices on green. Approved Dec 15, 2026.
+
+- The optional odds exercise moved from stop 2 to stop 9 in [#126](https://github.com/octadecimal/emotiona/pull/126). The expanded outline in [#131](https://github.com/octadecimal/emotiona/pull/131) supersedes those stop numbers. Keep the exercise with the planned payout counts in Midnight Valley, after the introductory concepts.
 
 ## Build order
 

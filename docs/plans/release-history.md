@@ -1,8 +1,8 @@
 # Release versions and Studio changelog
 
-**Status:** proposed
+**Status:** complete
 
-Proposed on 2026-12-14. The owner approved the compact expandable design. No slice is authorized.
+All five slices have merged, covering release identity, history and Studio updates.
 
 [Planning index](../plans.md) · [Hosting and deployment](hosting.md) · [Emotiona Studio](solar-ridge.md)
 
@@ -22,6 +22,10 @@ Emotiona's [CI](../../.github/workflows/ci.yml) checks full history, skips expen
 2. Show changes in a non-dismissible update dialog with a refresh button. During play, show a notice until safe exit or confirmed autosave recovery. Confirmed 2026-12-14.
 3. Use the compact expandable rows in R2 for both dialogs. Keep one version per PR and retrieve the original commit subjects for multi-commit details, including squash merges. Confirmed 2026-12-14.
 4. Keep a unique version for every merged PR. Require a refresh only when the running client or server changes. Documentation, CI and test changes that leave the shipped app unchanged must never interrupt a session. Confirmed 2026-12-14.
+
+- Match merged PRs by integration SHA on the first-parent chain of `main`. Prefer squash merges. Require reviewed mappings for direct commits and rebased ranges, and fail closed on ambiguity. Read history newest first, with original non-merge subjects in PR order for display only. The first SHA identifies the build and packaging supplies the runtime digest. [#59](https://github.com/octadecimal/emotiona/pull/59)
+- Bind generation and archive verification to the same event SHA and the check job's exact history artifact. Only main pushes publish production archives. Compute `runtimeDigest` from the shipped API and unstamped browser files, excluding private Vite metadata. Embed identical inert JSON in the signed-in index and private snapshot. Only a release build can poll for updates. [#73](https://github.com/octadecimal/emotiona/pull/73)
+- Keep active and hidden work protected from a required refresh until safe exit or confirmed restoration of the exact revision, drafts, runs and selection. A replay export alone cannot establish recovery. Background update checks must stop on session expiry without redirecting the tab or extending the session. [#77](https://github.com/octadecimal/emotiona/pull/77)
 
 ## Slices
 

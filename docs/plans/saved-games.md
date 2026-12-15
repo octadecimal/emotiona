@@ -1,8 +1,8 @@
 # Studio saved games
 
-**Status:** proposed
+**Status:** complete
 
-The owner asked to pick up work after closing Studio and to open other members' public games. No slice is authorized.
+All five slices have merged. Members can resume their games and open other members’ public games.
 
 [Planning index](../plans.md) · [Studio](solar-ridge.md) · [Accounts](hosting.md) · [Payout editing](visual-configuration.md) · [Symbols](symbol-model.md)
 
@@ -23,6 +23,9 @@ For personal games this plan revises the lifetime in Studio decisions 6 and 7 an
 5. When saves conflict, pause and offer a private copy of the local version or a confirmed discard and reload of the latest. Never overwrite the newer game. Confirmed 2026-12-14.
 6. Use Welcome R2. Reloading a game's direct URL reopens that game. A fresh visit or sign-in starts on Welcome with Open game and no Recent games section. Updated 2026-12-15.
 7. Disabling an account prevents owner sign-in. Other signed-in members can still view and copy its public completed runs. Private games and drafts stay private. Confirmed 2026-12-14.
+
+- Keep workspace schema versions independent of SQLite’s account `user_version`. Preserve account and workspace records together when backing up or restoring `accounts.sqlite3`. [#69](https://github.com/octadecimal/emotiona/pull/69)
+- Keep account, workspace and additive history versions independent in one WAL database. Apply migrations transactionally before serving traffic, including when releases are skipped. Preserve the database file, its permissions and intervening writes across a binary rollback. Test old writes followed by a new startup and a failed migration followed by retry. Write changed workspace records before advancing the content revision once in the same transaction. Recover only a recorded base with continuous history. A missing snapshot must never fall back to newer records. [#79](https://github.com/octadecimal/emotiona/pull/79)
 
 ## Proposed design
 
