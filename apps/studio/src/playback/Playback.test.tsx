@@ -4,6 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Playback } from "./Playback";
 import type { PlaybackShortage } from "./Playback";
 
+const { playSuccessChime } = vi.hoisted(() => ({
+  playSuccessChime: vi.fn(),
+}));
+vi.mock("./success-chime", () => ({
+  activateSuccessChime: vi.fn(),
+  playSuccessChime,
+}));
+
 const run = {
   startingSeed: 100,
   targetRtp: 200 / 3,
@@ -141,6 +149,65 @@ describe("Selection playback", () => {
       fireEvent.click(screen.getByRole("button", { name: "Pause" }));
       await act(() => vi.advanceTimersByTimeAsync(1000));
       expect(slider).toHaveValue(String(trailingDraw));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("plays a success chime at automatic bucket fills only", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.clearAllMocks();
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+    });
+    try {
+      render(<Playback run={run} />);
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+      fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(playSuccessChime).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(playSuccessChime).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not play a chime for manual event steps or seeking", async () => {
+    vi.clearAllMocks();
+    const user = userEvent.setup();
+    render(<Playback run={run} />);
+    await user.click(screen.getByRole("button", { name: "Next event" }));
+    expect(playSuccessChime).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("slider", { name: "Candidate draw" }), {
+      target: { value: "3" },
+    });
+    expect(playSuccessChime).not.toHaveBeenCalled();
+  });
+
+  it("keeps guided milestone rendering silent", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.clearAllMocks();
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    try {
+      render(<Playback run={run} initialDraw={0} guidedMilestone="fill" />);
+      await act(() => vi.advanceTimersByTimeAsync(1200));
+      expect(
+        screen.getByRole("slider", { name: "Candidate draw" }),
+      ).toHaveValue("4");
+      expect(playSuccessChime).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
