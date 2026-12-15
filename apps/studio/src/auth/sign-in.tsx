@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Brand } from "../views";
-import { signIn } from "./client";
-import type { Account } from "./client";
+import { Brand } from "../brand";
+import { fetchAccount, safeNext, signIn } from "./client";
 
-export type Notice = "expired" | "signed-out";
-type Problem = "invalid" | "limited" | "failed" | "unreachable";
+type Notice = "expired" | "signed-out";
+type Problem = "invalid" | "limited" | "failed" | "unreachable" | "cookies";
+
+const SIGN_IN_PATH = "/sign-in";
 
 const notices: Record<Notice, string> = {
   expired: "Your session ended. Sign in again to continue.",
@@ -17,30 +18,50 @@ function minutes(seconds: number): string {
   return `${count} ${count === 1 ? "minute" : "minutes"}`;
 }
 
-interface SignInProps {
-  notice?: Notice | undefined;
-  unreachable?: boolean;
-  onSignedIn: (account: Account) => void;
+// A page the service served in place of Studio keeps its own address as the
+// destination; the sign-in address itself carries it in ?next.
+function destination(): string {
+  const { pathname, search } = window.location;
+  return pathname === SIGN_IN_PATH
+    ? safeNext(new URLSearchParams(search).get("next"))
+    : pathname + search;
 }
 
-export function SignIn({
-  notice,
-  unreachable = false,
-  onSignedIn,
-}: SignInProps) {
+function noticeFromLocation(): Notice | undefined {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("expired") === "1") return "expired";
+  if (params.get("signed-out") === "1") return "signed-out";
+  return undefined;
+}
+
+export function SignIn() {
   const heading = useRef<HTMLHeadingElement>(null);
   const username = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  const [notice] = useState(noticeFromLocation);
   const [submitting, setSubmitting] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(
-    unreachable ? "unreachable" : null,
-  );
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [retryAfter, setRetryAfter] = useState(60);
 
   useEffect(() => {
     (notice ? username.current : heading.current)?.focus();
   }, [notice]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAccount(controller.signal).then(
+      (account) => {
+        if (!controller.signal.aborted && account) {
+          window.location.replace(destination());
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) setProblem("unreachable");
+      },
+    );
+    return () => controller.abort();
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,7 +72,14 @@ export function SignIn({
     setProblem(null);
     const result = await signIn(name, secret);
     if (result.kind === "signed-in") {
-      onSignedIn(result.account);
+      // Navigate only when the browser really keeps the session cookie.
+      const confirmed = await fetchAccount().catch(() => null);
+      if (confirmed) {
+        window.location.replace(destination());
+        return;
+      }
+      setSubmitting(false);
+      setProblem("cookies");
       return;
     }
     setSubmitting(false);
@@ -72,7 +100,9 @@ export function SignIn({
           ? "Sign-in failed. Check the connection and try again."
           : problem === "unreachable"
             ? "Emotiona could not be reached. Check the connection and reload."
-            : null;
+            : problem === "cookies"
+              ? "This browser did not keep the sign-in. Allow cookies for this site and try again."
+              : null;
 
   return (
     <>

@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { reportUnauthenticated } from "./client";
 import { AuthGate } from "./gate";
+import { stubLocation } from "./location-stub";
 
 const me = { username: "tester", role: "member" };
 const unauthenticated = () =>
@@ -24,186 +25,71 @@ function stubApi(handler: Handler) {
   return fetch;
 }
 
-function visit(url: string) {
-  window.history.replaceState(null, "", url);
-}
-
-const realLocation = window.location;
-const assign = vi.fn();
-
-beforeEach(() => {
-  assign.mockReset();
-  vi.stubGlobal("location", {
-    get pathname() {
-      return realLocation.pathname;
-    },
-    get search() {
-      return realLocation.search;
-    },
-    assign,
-  });
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  visit("/");
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("AuthGate", () => {
-  it("shows only the sign-in screen and rewrites a deep link", async () => {
-    visit("/workspace?a=1");
+  it("renders no Studio and redirects a signed-out deep link to sign-in", async () => {
+    const { replace } = stubLocation("/workspace?a=1");
     stubApi(() => unauthenticated());
     render(<AuthGate />);
-    expect(
-      await screen.findByRole("heading", {
-        name: "Sign in to Emotiona Studio",
-      }),
-    ).toBeVisible();
-    expect(window.location.pathname + window.location.search).toBe(
-      "/sign-in?next=%2Fworkspace%3Fa%3D1",
-    );
-    expect(
-      screen.queryByRole("heading", { name: /Welcome to Emotiona Studio/ }),
-    ).toBeNull();
-    expect(
-      screen.getByText(
-        "Emotiona Studio is private. Use the account you were given.",
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(
+        "/sign-in?next=%2Fworkspace%3Fa%3D1",
       ),
-    ).toBeVisible();
+    );
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Welcome to/ })).toBeNull();
   });
 
   it("omits next for the root path", async () => {
-    visit("/");
+    const { replace } = stubLocation("/");
     stubApi(() => unauthenticated());
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: "Sign in to Emotiona Studio" });
-    expect(window.location.pathname + window.location.search).toBe("/sign-in");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/sign-in"));
   });
 
-  it("signs in and returns to the requested path", async () => {
-    visit("/workspace?a=1");
-    const user = userEvent.setup();
-    stubApi((path) =>
-      path === "/api/auth/login" ? Response.json(me) : unauthenticated(),
-    );
+  it("renders Studio once the session is confirmed", async () => {
+    const { replace } = stubLocation("/");
+    stubApi(() => Response.json(me));
     render(<AuthGate />);
-    await user.type(await screen.findByLabelText("Username"), "tester");
-    await user.type(screen.getByLabelText("Password"), "test{Enter}");
     expect(
       await screen.findByRole("heading", { name: /Welcome to/ }),
     ).toBeVisible();
-    expect(window.location.pathname + window.location.search).toBe(
-      "/workspace?a=1",
-    );
-  });
-
-  it("shows an alert and focuses Password after a wrong password", async () => {
-    visit("/");
-    const user = userEvent.setup();
-    stubApi((path) =>
-      path === "/api/auth/login"
-        ? Response.json(
-            {
-              error: { code: "invalid_credentials", message: "x", path: null },
-            },
-            { status: 401 },
-          )
-        : unauthenticated(),
-    );
-    render(<AuthGate />);
-    await user.type(await screen.findByLabelText("Username"), "tester");
-    await user.type(screen.getByLabelText("Password"), "nope{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The username or password is incorrect.",
-    );
-    expect(screen.getByLabelText("Password")).toHaveFocus();
-    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
-      "The username or password is incorrect.",
-    );
-  });
-
-  it("reports the wait in minutes when limited", async () => {
-    visit("/");
-    const user = userEvent.setup();
-    stubApi((path) =>
-      path === "/api/auth/login"
-        ? new Response("{}", { status: 429, headers: { "Retry-After": "900" } })
-        : unauthenticated(),
-    );
-    render(<AuthGate />);
-    await user.type(await screen.findByLabelText("Username"), "tester");
-    await user.type(screen.getByLabelText("Password"), "x{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Too many sign-in attempts. Try again in 15 minutes.",
-    );
-  });
-
-  it("uses the singular for one minute", async () => {
-    visit("/");
-    const user = userEvent.setup();
-    stubApi((path) =>
-      path === "/api/auth/login"
-        ? new Response("{}", { status: 429, headers: { "Retry-After": "30" } })
-        : unauthenticated(),
-    );
-    render(<AuthGate />);
-    await user.type(await screen.findByLabelText("Username"), "tester");
-    await user.type(screen.getByLabelText("Password"), "x{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Try again in 1 minute.",
-    );
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("shows a connection error when the check cannot reach the service", async () => {
-    visit("/");
+    const { replace } = stubLocation("/");
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
     render(<AuthGate />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Emotiona could not be reached. Check the connection and reload.",
     );
+    expect(replace).not.toHaveBeenCalled();
   });
 
-  it("leaves the sign-in page when already signed in", async () => {
-    visit("/sign-in?next=%2Fx");
-    stubApi(() => Response.json(me));
-    render(<AuthGate />);
-    expect(
-      await screen.findByRole("heading", { name: /Welcome to/ }),
-    ).toBeVisible();
-    expect(window.location.pathname + window.location.search).toBe("/x");
-  });
-
-  it("returns to sign-in with a notice when a request reports 401", async () => {
-    visit("/workspace");
+  it("returns to sign-in with expired=1 when a request reports 401", async () => {
+    const { replace } = stubLocation("/workspace");
     stubApi(() => Response.json(me));
     render(<AuthGate />);
     await screen.findByRole("heading", { name: /Welcome to/ });
     act(() => reportUnauthenticated());
-    expect(
-      await screen.findByRole("heading", {
-        name: "Sign in to Emotiona Studio",
-      }),
-    ).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Your session ended. Sign in again to continue.",
+    expect(replace).toHaveBeenCalledWith(
+      "/sign-in?expired=1&next=%2Fworkspace",
     );
-    expect(window.location.pathname + window.location.search).toBe(
-      "/sign-in?next=%2Fworkspace",
-    );
-    expect(screen.getByLabelText("Username")).toHaveFocus();
   });
 
-  it("shows the signed-out notice", async () => {
-    visit("/sign-in?signed-out=1");
-    stubApi(() => unauthenticated());
+  it("omits next from the expiry redirect at the root", async () => {
+    const { replace } = stubLocation("/");
+    stubApi(() => Response.json(me));
     render(<AuthGate />);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "You signed out.",
-    );
+    await screen.findByRole("heading", { name: /Welcome to/ });
+    act(() => reportUnauthenticated());
+    expect(replace).toHaveBeenCalledWith("/sign-in?expired=1");
   });
 
   it("signs out through the server then navigates", async () => {
-    visit("/");
+    const { assign } = stubLocation("/");
     const user = userEvent.setup();
     const fetch = stubApi((path) =>
       path === "/api/auth/logout"
@@ -222,7 +108,7 @@ describe("AuthGate", () => {
   });
 
   it("stays signed in and reports a failed sign-out", async () => {
-    visit("/");
+    const { assign } = stubLocation("/");
     const user = userEvent.setup();
     stubApi((path) =>
       path === "/api/auth/logout"

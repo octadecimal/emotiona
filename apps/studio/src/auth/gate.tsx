@@ -1,37 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { Studio } from "../studio";
-import { fetchAccount, onUnauthenticated, safeNext, signOut } from "./client";
+import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
-import { SignIn } from "./sign-in";
-import type { Notice } from "./sign-in";
 
 type State =
   | { readonly kind: "checking" }
-  | {
-      readonly kind: "signed-out";
-      readonly notice?: Notice | undefined;
-      readonly unreachable?: boolean;
-    }
+  | { readonly kind: "unreachable" }
   | { readonly kind: "signed-in"; readonly account: Account };
 
-const SIGN_IN_PATH = "/sign-in";
-
-function onSignInPage(): boolean {
-  return window.location.pathname === SIGN_IN_PATH;
-}
-
-function currentNext(): string | null {
-  return new URLSearchParams(window.location.search).get("next");
-}
-
-function goToSignIn() {
-  if (onSignInPage()) return;
-  const path = window.location.pathname + window.location.search;
-  const url =
-    path === "/"
-      ? SIGN_IN_PATH
-      : `${SIGN_IN_PATH}?next=${encodeURIComponent(path)}`;
-  window.history.replaceState(null, "", url);
+function leaveForSignIn(expired: boolean) {
+  const { pathname, search } = window.location;
+  const params: string[] = [];
+  if (expired) params.push("expired=1");
+  if (pathname + search !== "/") {
+    params.push(`next=${encodeURIComponent(pathname + search)}`);
+  }
+  window.location.replace(
+    params.length > 0 ? `/sign-in?${params.join("&")}` : "/sign-in",
+  );
 }
 
 export function AuthGate() {
@@ -43,26 +29,11 @@ export function AuthGate() {
     fetchAccount(controller.signal).then(
       (account) => {
         if (controller.signal.aborted) return;
-        if (account) {
-          if (onSignInPage()) {
-            window.history.replaceState(null, "", safeNext(currentNext()));
-          }
-          setState({ kind: "signed-in", account });
-          return;
-        }
-        const signedOut =
-          onSignInPage() &&
-          new URLSearchParams(window.location.search).has("signed-out");
-        goToSignIn();
-        setState({
-          kind: "signed-out",
-          notice: signedOut ? "signed-out" : undefined,
-        });
+        if (account) setState({ kind: "signed-in", account });
+        else leaveForSignIn(false);
       },
       () => {
-        if (controller.signal.aborted) return;
-        goToSignIn();
-        setState({ kind: "signed-out", unreachable: true });
+        if (!controller.signal.aborted) setState({ kind: "unreachable" });
       },
     );
     return () => controller.abort();
@@ -71,19 +42,11 @@ export function AuthGate() {
   useEffect(
     () =>
       onUnauthenticated(() => {
-        setState((previous) => {
-          if (previous.kind !== "signed-in") return previous;
-          goToSignIn();
-          return { kind: "signed-out", notice: "expired" };
-        });
+        setState({ kind: "checking" });
+        leaveForSignIn(true);
       }),
     [],
   );
-
-  const signedIn = useCallback((account: Account) => {
-    window.history.replaceState(null, "", safeNext(currentNext()));
-    setState({ kind: "signed-in", account });
-  }, []);
 
   const handleSignOut = useCallback(() => {
     setSignOutFailed(false);
@@ -93,17 +56,17 @@ export function AuthGate() {
     );
   }, []);
 
+  if (state.kind === "unreachable") {
+    return (
+      <main className="sign-in">
+        <p className="sign-in-error" role="alert">
+          Emotiona could not be reached. Check the connection and reload.
+        </p>
+      </main>
+    );
+  }
   if (state.kind === "checking") {
     return <main aria-busy="true" aria-label="Checking your session" />;
-  }
-  if (state.kind === "signed-out") {
-    return (
-      <SignIn
-        notice={state.notice}
-        unreachable={state.unreachable === true}
-        onSignedIn={signedIn}
-      />
-    );
   }
   return (
     <>

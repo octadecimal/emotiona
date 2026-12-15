@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import emotionaMark from "./emotiona.svg";
 import { Landscape } from "./landscape";
 import type { SessionGame } from "./session";
 
@@ -57,15 +56,6 @@ export function PageHeading({ children }: { children: ReactNode }) {
     <h1 ref={heading} tabIndex={-1}>
       {children}
     </h1>
-  );
-}
-
-export function Brand() {
-  return (
-    <div className="brand">
-      <img src={emotionaMark} alt="" width="32" height="32" />
-      <span>Emotiona</span>
-    </div>
   );
 }
 

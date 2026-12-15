@@ -13,7 +13,8 @@ import { CreateGameDialog, DiscardDialog } from "./dialogs";
 import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
-import { Brand, SignOutButton, Welcome, WorkspaceActions } from "./views";
+import { Brand } from "./brand";
+import { SignOutButton, Welcome, WorkspaceActions } from "./views";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 
