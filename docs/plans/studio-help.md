@@ -23,7 +23,10 @@ Emotiona shows targets, draws, kept results and optimization scores across diffe
 
 ### Slice 1: In-app help for slot math
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Emotiona Help](mockups/studio-help/1.html)
 
