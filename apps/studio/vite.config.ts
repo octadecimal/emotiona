@@ -34,6 +34,8 @@ function signInPage(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), signInPage()],
+  // Prebundle the symbol editor's validator so its first visit cannot reload Studio.
+  optimizeDeps: { include: ["ajv/dist/2020"] },
   server: { proxy },
   preview: { proxy },
   build: {
