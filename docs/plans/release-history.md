@@ -44,24 +44,17 @@ Rules:
 
 ### Slice 2: Generate previews and stamp release archives
 
-- **Status:** in progress
+- **Status:** merged in #73
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+CI predicts each PR's version, including docs-only changes, and regenerates history for every push to main. The [release scripts](../../scripts/release/README.md) compare independent builds and verify the stamped archive after extraction.
 
-**Outcome** Every PR receives a provisional history and every merged revision derives its final version using Slice 1's generator.
+Rules:
 
-- Run generation in `check` with full history and read-only contents and pull-request access, including docs-only PRs. For a test merge, identify the provisional entry using the event PR number and pinned head. Show its predicted version and changes in the job summary. Treat external text as data and escape summary markup. Retain existing docs-only skips.
-- On every main push regenerate through the exact event SHA. Backfill all history on first use. During cutover, replay a newer tip, check that the earlier SHA-to-version prefix is unchanged, and reconcile every intervening PR. A superseded or failed run leaves no state that later builds need. No reservation, shared version file, bot push, tag or freeze is required.
-- Pass the exact run's generated history to the separate release job as a SHA-bound artifact. Verify the target SHA before the uncached build. Keep release.txt, public health and activation output SHA-based. Leave engine, replay and package versions alone.
-- Before stamping, compute `runtimeDigest` as SHA-256 over a sorted manifest of relative paths and content hashes of the shipped API executable and browser files. Exclude private Vite bookkeeping, release history, stamps, archive timestamps and deployment IDs. Keep revision, time and runner paths out of compiled outputs. Pin build inputs and check reproducibility across clean builds. A title or path filter can miss a CI change that alters the shipped app (decision 4).
-- Embed the snapshot after hashing in the signed-in HTML as safely escaped inert JSON. Read the version and digest from that snapshot in Studio. Package the same data under `web/.vite/`, which the static server already blocks. Do not inject history into hashed JS or CSS. Verify the packaged digest by removing only the designated stamp before recomputing it.
-- Label PR builds as previews and local builds as development. Disable update polling for both. Preserve main-only production archive publication and both existing supersession checks.
-
-**Verify** Race two previews on one base, merge in reverse order and finish builds out of order. Prove distinct final versions, a stable prefix and no omissions after a skipped deploy or a merge during backfill. Verify docs-only summaries, an uncached rebuild and extracted archive agreement. Reject missing, stale or mismatched release metadata.
-
-Compare independent builds with different SHAs and only documentation, workflow or test changes. Versions must differ while runtime digests match. A real change to a served asset, Studio code or API binary must change the digest even under a docs or CI title. Test HTML-sensitive commit text as inert data.
+- Generate from the full event SHA and pin the PR head for previews. Pass the check job's exact history artifact ID to the release job and verify its head before building. Only main pushes publish production archives.
+- Hash a sorted manifest of relative paths and SHA-256 content hashes for the API executable and unstamped browser files. Exclude private Vite files and release metadata. Keep build paths, timestamps and revision IDs out of runtime bytes.
+- Embed the same newest-first snapshot with `runtimeDigest` in the signed-in index's inert `emotiona-release-history` script and `web/.vite/release-history.json`. Leave the public sign-in page untouched. Only `data-build-kind="release"` enables update checks. Previews and unstamped development builds never poll.
 
 ### Slice 3: Serve only verified updates
 
