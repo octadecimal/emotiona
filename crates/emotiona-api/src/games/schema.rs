@@ -2,6 +2,7 @@ use crate::AuthError;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
 const VERSION: i64 = 1;
+const HISTORY_VERSION: i64 = 1;
 
 // The account user_version belongs to account migrations. Older account binaries
 // can continue to manage accounts and sessions without touching workspace rows.
@@ -88,6 +89,123 @@ CREATE TABLE workspace_operations (
 CREATE INDEX workspace_operations_game ON workspace_operations(game_id);
 ";
 
+// A recovery base is the content revision the owner last acknowledged. Keep a
+// baseline at migration and record only the rows changed at each later revision.
+const HISTORY: &str = "
+CREATE TABLE workspace_history_schema (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    version INTEGER NOT NULL
+);
+INSERT INTO workspace_history_schema VALUES (1, 1);
+CREATE TABLE workspace_history_floor (
+    game_id TEXT PRIMARY KEY REFERENCES workspace_games(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL
+);
+INSERT INTO workspace_history_floor SELECT id, content_revision FROM workspace_games;
+CREATE TABLE workspace_history_revisions (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY (game_id, revision)
+);
+INSERT INTO workspace_history_revisions SELECT id, content_revision FROM workspace_games;
+CREATE TRIGGER workspace_game_baseline AFTER INSERT ON workspace_games BEGIN
+    INSERT INTO workspace_history_floor VALUES (NEW.id, NEW.content_revision);
+    INSERT INTO workspace_history_revisions VALUES (NEW.id, NEW.content_revision);
+END;
+CREATE TRIGGER workspace_game_revision AFTER UPDATE OF content_revision ON workspace_games
+WHEN NEW.content_revision = OLD.content_revision + 1 BEGIN
+    INSERT INTO workspace_history_revisions VALUES (NEW.id, NEW.content_revision);
+END;
+
+CREATE TABLE workspace_working_history (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    active_model TEXT NOT NULL,
+    view TEXT NOT NULL,
+    selected_run_id TEXT,
+    PRIMARY KEY (game_id, revision)
+);
+INSERT INTO workspace_working_history
+    SELECT w.game_id, g.content_revision, w.active_model, w.view, w.selected_run_id
+    FROM workspace_working w JOIN workspace_games g ON g.id = w.game_id;
+CREATE TRIGGER workspace_working_created AFTER INSERT ON workspace_working BEGIN
+    INSERT INTO workspace_working_history
+        SELECT NEW.game_id, content_revision, NEW.active_model, NEW.view, NEW.selected_run_id
+        FROM workspace_games WHERE id = NEW.game_id;
+END;
+CREATE TRIGGER workspace_working_changed AFTER UPDATE ON workspace_working BEGIN
+    INSERT INTO workspace_working_history
+        SELECT NEW.game_id, content_revision + 1, NEW.active_model, NEW.view, NEW.selected_run_id
+        FROM workspace_games WHERE id = NEW.game_id
+        ON CONFLICT (game_id, revision) DO UPDATE SET
+            active_model = excluded.active_model, view = excluded.view, selected_run_id = excluded.selected_run_id;
+END;
+
+CREATE TABLE workspace_draft_history (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    draft TEXT,
+    PRIMARY KEY (game_id, model, revision)
+);
+INSERT INTO workspace_draft_history
+    SELECT d.game_id, d.model, g.content_revision, d.draft
+    FROM workspace_drafts d JOIN workspace_games g ON g.id = d.game_id;
+CREATE TRIGGER workspace_draft_created AFTER INSERT ON workspace_drafts BEGIN
+    INSERT INTO workspace_draft_history
+        SELECT NEW.game_id, NEW.model, content_revision + 1, NEW.draft
+        FROM workspace_games WHERE id = NEW.game_id
+        ON CONFLICT (game_id, model, revision) DO UPDATE SET draft = excluded.draft;
+END;
+CREATE TRIGGER workspace_draft_changed AFTER UPDATE ON workspace_drafts BEGIN
+    INSERT INTO workspace_draft_history
+        SELECT NEW.game_id, NEW.model, content_revision + 1, NEW.draft
+        FROM workspace_games WHERE id = NEW.game_id
+        ON CONFLICT (game_id, model, revision) DO UPDATE SET draft = excluded.draft;
+END;
+CREATE TRIGGER workspace_draft_removed AFTER DELETE ON workspace_drafts BEGIN
+    INSERT INTO workspace_draft_history
+        SELECT OLD.game_id, OLD.model, content_revision + 1, NULL
+        FROM workspace_games WHERE id = OLD.game_id
+        ON CONFLICT (game_id, model, revision) DO UPDATE SET draft = NULL;
+END;
+
+CREATE TABLE workspace_run_history (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL,
+    origin TEXT NOT NULL,
+    source_id TEXT,
+    schema_version INTEGER NOT NULL,
+    engine_version INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    swaps TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    PRIMARY KEY (game_id, id, revision)
+);
+INSERT INTO workspace_run_history
+    SELECT r.game_id, r.id, g.content_revision, r.ordinal, r.origin, r.source_id,
+        r.schema_version, r.engine_version, r.kind, r.fingerprint, r.spec, r.swaps,
+        r.evidence, r.summary
+    FROM workspace_runs r JOIN workspace_games g ON g.id = r.game_id;
+CREATE TRIGGER workspace_run_created AFTER INSERT ON workspace_runs BEGIN
+    INSERT INTO workspace_run_history
+        SELECT NEW.game_id, NEW.id, content_revision + 1, NEW.ordinal, NEW.origin, NEW.source_id,
+            NEW.schema_version, NEW.engine_version, NEW.kind, NEW.fingerprint, NEW.spec,
+            NEW.swaps, NEW.evidence, NEW.summary FROM workspace_games WHERE id = NEW.game_id;
+END;
+CREATE TRIGGER workspace_run_changed AFTER UPDATE ON workspace_runs BEGIN
+    INSERT OR REPLACE INTO workspace_run_history
+        SELECT NEW.game_id, NEW.id, content_revision + 1, NEW.ordinal, NEW.origin, NEW.source_id,
+            NEW.schema_version, NEW.engine_version, NEW.kind, NEW.fingerprint, NEW.spec,
+            NEW.swaps, NEW.evidence, NEW.summary FROM workspace_games WHERE id = NEW.game_id;
+END;
+";
+
 pub(crate) fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
     let tx = Transaction::new(connection, TransactionBehavior::Immediate)?;
     let has_workspace: bool = tx.query_row(
@@ -111,6 +229,146 @@ pub(crate) fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
             )));
         }
     }
+    let has_history: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'workspace_history_schema')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_history {
+        let version: Option<i64> = tx
+            .query_row(
+                "SELECT version FROM workspace_history_schema WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if version != Some(HISTORY_VERSION) {
+            return Err(AuthError::Storage(format!(
+                "unsupported workspace history version {version:?}"
+            )));
+        }
+    } else {
+        tx.execute_batch(HISTORY)?;
+    }
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn legacy_connection() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            r#"
+            PRAGMA foreign_keys = ON;
+            PRAGMA user_version = 17;
+            CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+            INSERT INTO accounts VALUES (1);
+        "#,
+        )
+        .unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        db.execute_batch(r#"
+            INSERT INTO workspace_games (id, owner_id, title, visibility, created_at, saved_at, content_revision)
+                VALUES ('old', 1, 'Legacy game', 'private', 1, 1, 5);
+            INSERT INTO workspace_working VALUES ('old', 'solar-ridge', 'targets', NULL);
+            INSERT INTO workspace_drafts VALUES ('old', 'solar-ridge', '{"raw":"base"}');
+        "#).unwrap();
+        db
+    }
+
+    #[test]
+    fn legacy_write_order_preserves_the_migration_baseline() {
+        let mut db = legacy_connection();
+        migrate(&mut db).unwrap();
+
+        // The previous release writes records first and increments the
+        // revision afterward, all in the same transaction.
+        db.execute_batch(
+            r#"
+            BEGIN IMMEDIATE;
+            UPDATE workspace_working SET active_model = 'alternate' WHERE game_id = 'old';
+            INSERT INTO workspace_drafts VALUES ('old', 'solar-ridge', '{"raw":"updated"}')
+                ON CONFLICT (game_id, model) DO UPDATE SET draft = excluded.draft;
+            UPDATE workspace_games SET content_revision = content_revision + 1 WHERE id = 'old';
+            COMMIT;
+        "#,
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+
+        let mut history = db
+            .prepare(
+                "
+            SELECT d.revision, d.draft, w.active_model FROM workspace_draft_history d
+            JOIN workspace_working_history w USING (game_id, revision)
+            WHERE d.game_id = 'old' ORDER BY d.revision
+        ",
+            )
+            .unwrap();
+        let values = history
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            values,
+            [
+                (5, r#"{"raw":"base"}"#.to_owned(), "solar-ridge".to_owned()),
+                (6, r#"{"raw":"updated"}"#.to_owned(), "alternate".to_owned()),
+            ]
+        );
+        let version: i64 = db
+            .query_row("SELECT version FROM workspace_schema", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 1, "the old binary must still open the database");
+    }
+
+    #[test]
+    fn failed_history_migration_rolls_back_and_can_be_retried() {
+        let mut db = legacy_connection();
+        db.execute_batch("CREATE TABLE workspace_working_history (collision TEXT)")
+            .unwrap();
+        assert!(migrate(&mut db).is_err());
+        let created: i64 = db
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name IN
+             ('workspace_history_schema', 'workspace_history_floor', 'workspace_game_revision')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(created, 0);
+        db.execute_batch("DROP TABLE workspace_working_history")
+            .unwrap();
+        migrate(&mut db).unwrap();
+        migrate(&mut db).unwrap();
+        let (floor, baseline): (i64, i64) = db
+            .query_row(
+                "SELECT f.revision, r.revision FROM workspace_history_floor f
+             JOIN workspace_history_revisions r USING (game_id) WHERE f.game_id = 'old'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((floor, baseline), (5, 5));
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            17
+        );
+        db.execute_batch("UPDATE workspace_history_schema SET version = 999")
+            .unwrap();
+        assert!(
+            matches!(migrate(&mut db), Err(AuthError::Storage(message)) if message.contains("unsupported workspace history version"))
+        );
+    }
 }

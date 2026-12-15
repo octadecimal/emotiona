@@ -3,10 +3,11 @@
 mod protocol;
 mod schema;
 mod store;
+mod work;
 
 pub(crate) use schema::migrate;
 
-use crate::{ApiError, Auth, auth::CurrentAccount, request};
+use crate::{ApiError, AppState, Auth, auth::CurrentAccount, request};
 use axum::{
     Extension, Json,
     body::to_bytes,
@@ -61,30 +62,35 @@ struct Context {
     context: String,
 }
 
-pub(crate) async fn operation(
-    State(auth): State<Auth>,
+pub(super) async fn operation(
+    State(state): State<AppState>,
     Extension(account): Extension<CurrentAccount>,
     request: Request,
 ) -> Result<Response, Failure> {
     no_query(&request)?;
-    let bytes = to_bytes(request.into_body(), MAX_REQUEST_BYTES)
-        .await
-        .map_err(|error| {
-            if error
-                .source()
-                .is_some_and(|cause| cause.is::<http_body_util::LengthLimitError>())
-            {
-                Failure::api(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "request_too_large",
-                    "Send a saved-game request of at most 64 KiB.",
-                )
+    let bytes = to_bytes(
+        request.into_body(),
+        MAX_REQUEST_BYTES + crate::MAX_RESPONSE_BYTES,
+    )
+    .await
+    .map_err(|error| {
+        if error
+            .source()
+            .is_some_and(|cause| cause.is::<http_body_util::LengthLimitError>())
+        {
+            request_too_large()
+        } else {
+            Failure::Api(ApiError::internal())
+        }
+    })?;
+    blocking(move || {
+        let raw = request::json_body(&bytes).map_err(|error| {
+            if bytes.len() > MAX_REQUEST_BYTES {
+                request_too_large()
             } else {
-                Failure::Api(ApiError::internal())
+                error.into()
             }
         })?;
-    blocking(move || {
-        let raw = request::json_body(&bytes)?;
         let Envelope {
             version,
             context,
@@ -100,8 +106,13 @@ pub(crate) async fn operation(
         if !protocol::valid_context(&context) {
             return Err(Failure::invalid());
         }
+        if let Some(work) = work::Work::decode(operation, bytes.len())? {
+            let output = store::execute_work(&state, &account, &context, work)?;
+            return encode_with_limit(&output, output.response_limit());
+        }
+        let operation = serde_json::from_str(operation.get()).map_err(|_| Failure::invalid())?;
         let input = Operation::prepare(operation)?;
-        let output = store::execute(&auth, &account, &context, input)?;
+        let output = store::execute(&state.auth, &account, &context, input)?;
         encode(&output)
     })
     .await
@@ -114,6 +125,14 @@ fn no_query(request: &Request) -> Result<(), Failure> {
     Ok(())
 }
 
+fn request_too_large() -> Failure {
+    Failure::api(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "request_too_large",
+        "Send saved-game metadata and changes of at most 64 KiB and replay files totaling at most 8 MiB.",
+    )
+}
+
 async fn blocking(
     job: impl FnOnce() -> Result<Response, Failure> + Send + 'static,
 ) -> Result<Response, Failure> {
@@ -123,11 +142,15 @@ async fn blocking(
 }
 
 fn encode(data: &impl Serialize) -> Result<Response, Failure> {
+    encode_with_limit(data, MAX_RESPONSE_BYTES)
+}
+
+fn encode_with_limit(data: &impl Serialize, limit: usize) -> Result<Response, Failure> {
     let bytes = serde_json::to_vec(data).map_err(|error| {
         eprintln!("cannot serialize saved-game response: {error}");
         Failure::Api(ApiError::internal())
     })?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
+    if bytes.len() > limit {
         return Err(Failure::api(
             StatusCode::INTERNAL_SERVER_ERROR,
             "response_too_large",
@@ -199,10 +222,10 @@ impl From<StoreError> for Failure {
                 "The change exceeds a saved-game storage limit.",
             ),
             StoreError::Invalid => Self::invalid(),
-            StoreError::CopyUnavailable => Self::api(
-                StatusCode::NOT_IMPLEMENTED,
-                "game_copy_unavailable",
-                "Copying a saved run is unavailable.",
+            StoreError::RunUnavailable => Self::api(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "game_run_unavailable",
+                "This saved run cannot be verified by the current service.",
             ),
             StoreError::Storage(message) => {
                 eprintln!("saved-game storage failed: {message}");

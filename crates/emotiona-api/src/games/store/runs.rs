@@ -1,15 +1,13 @@
-use super::{
-    Receipt, Result, StoreError, StoredJson, authorized, read, update_content, with_receipt,
-};
+use super::{Result, StoreError, StoredJson, read};
 use crate::{
-    Auth,
-    auth::CurrentAccount,
-    games::protocol::{Audience, MAX_RUNS, valid_key},
-    request::valid_game_id,
+    ApiError,
+    bundle::{self, Regenerated, WireSpec, kind_for},
+    games::protocol::MAX_RUNS,
+    request, response,
 };
 use rusqlite::{OptionalExtension as _, Row, Transaction};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 const MAX_SUMMARY_BYTES: usize = 4 * 1024;
@@ -83,7 +81,10 @@ pub(super) fn page(
 ) -> Result<RunPage> {
     let revision = accessible_revision(tx, member, game_id, expected)?;
     let mut query = tx.prepare(&format!(
-        "SELECT {SUMMARY} FROM workspace_runs WHERE game_id = ?1 AND ordinal > ?2 ORDER BY ordinal LIMIT ?3"
+        "SELECT id, ordinal, origin, source_id, schema_version, engine_version, kind, fingerprint,
+         CASE WHEN length(CAST(summary AS BLOB)) <= {MAX_SUMMARY_BYTES} AND json_valid(summary)
+              THEN summary ELSE 'null' END
+         FROM workspace_runs WHERE game_id = ?1 AND ordinal > ?2 ORDER BY ordinal LIMIT ?3"
     ))?;
     let mut runs = query
         .query_map((game_id, after.unwrap_or(0), i64::from(limit) + 1), summary)?
@@ -115,14 +116,40 @@ pub(super) fn detail(
             "SELECT {SUMMARY}, spec, swaps, evidence FROM workspace_runs WHERE game_id = ?1 AND id = ?2"
         ),
         (game_id, run_id),
-        |row| Ok(RunDetail {
-            game_id: game_id.to_owned(), revision, run: summary(row)?,
-            spec: StoredJson(row.get(9)?), swaps: StoredJson(row.get(10)?), evidence: StoredJson(row.get(11)?),
-        }),
+        |row| run_detail(row, game_id, revision),
     ).optional()?.ok_or(StoreError::Missing)
 }
 
-fn accessible_revision(
+pub(super) fn historical_run(
+    tx: &Transaction<'_>,
+    game_id: &str,
+    run_id: &str,
+    revision: i64,
+) -> Result<RunDetail> {
+    tx.query_row(
+        &format!(
+            "SELECT {SUMMARY}, spec, swaps, evidence FROM workspace_run_history
+             WHERE game_id = ?1 AND id = ?2 AND revision <= ?3 ORDER BY revision DESC LIMIT 1"
+        ),
+        (game_id, run_id, revision),
+        |row| run_detail(row, game_id, revision),
+    )
+    .optional()?
+    .ok_or(StoreError::Missing)
+}
+
+fn run_detail(row: &Row<'_>, game_id: &str, revision: i64) -> rusqlite::Result<RunDetail> {
+    Ok(RunDetail {
+        game_id: game_id.to_owned(),
+        revision,
+        run: summary(row)?,
+        spec: StoredJson(row.get(9)?),
+        swaps: StoredJson(row.get(10)?),
+        evidence: StoredJson(row.get(11)?),
+    })
+}
+
+pub(super) fn accessible_revision(
     tx: &Transaction<'_>,
     member: i64,
     game_id: &str,
@@ -135,16 +162,6 @@ fn accessible_revision(
     Ok(revision)
 }
 
-pub(super) fn copy_source(
-    tx: &Transaction<'_>,
-    member: i64,
-    game_id: &str,
-    run_id: &str,
-) -> Result<()> {
-    read::accessible_game(tx, member, game_id)?;
-    require_run(tx, game_id, run_id)
-}
-
 pub(super) fn require_run(tx: &Transaction<'_>, game_id: &str, run_id: &str) -> Result<()> {
     if !run_exists(tx, game_id, run_id)? {
         return Err(StoreError::Missing);
@@ -152,7 +169,7 @@ pub(super) fn require_run(tx: &Transaction<'_>, game_id: &str, run_id: &str) -> 
     Ok(())
 }
 
-fn run_exists(tx: &Transaction<'_>, game_id: &str, run_id: &str) -> Result<bool> {
+pub(super) fn run_exists(tx: &Transaction<'_>, game_id: &str, run_id: &str) -> Result<bool> {
     Ok(tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM workspace_runs WHERE game_id = ?1 AND id = ?2)",
         (game_id, run_id),
@@ -168,212 +185,219 @@ pub(super) fn has_runs(tx: &Transaction<'_>, game_id: &str) -> Result<bool> {
     )?)
 }
 
-// The verification pipeline in saved-games/2 will call this store boundary.
-// It is deliberately separate from the deserializable HTTP operations.
-#[allow(dead_code)]
-mod commit {
-    use super::*;
-
-    #[derive(Serialize)]
-    pub(in crate::games) struct RunWrite<'a> {
-        pub(in crate::games) operation_id: &'a str,
-        pub(in crate::games) game_id: &'a str,
-        pub(in crate::games) run_id: &'a str,
-        pub(in crate::games) expected_content_revision: i64,
-        pub(in crate::games) expected_audience: Audience,
-        pub(in crate::games) change: VerifiedChange<'a>,
+impl RunDetail {
+    pub(super) fn revision(&self) -> i64 {
+        self.revision
     }
 
-    #[derive(Serialize)]
-    pub(in crate::games) enum VerifiedChange<'a> {
-        Append {
-            origin: &'a str,
-            source_run_id: Option<&'a str>,
-            schema_version: i64,
-            engine_version: i64,
-            kind: &'a str,
-            spec: &'a Value,
-            result: VerifiedResult<'a>,
-        },
-        Edit(VerifiedResult<'a>),
-    }
-
-    #[derive(Serialize)]
-    pub(in crate::games) struct VerifiedResult<'a> {
-        pub(in crate::games) fingerprint: &'a str,
-        pub(in crate::games) swaps: &'a Value,
-        pub(in crate::games) evidence: &'a Value,
-        pub(in crate::games) summary: &'a Value,
-    }
-
-    impl VerifiedChange<'_> {
-        fn result(&self) -> &VerifiedResult<'_> {
-            match self {
-                Self::Append { result, .. } | Self::Edit(result) => result,
-            }
-        }
-
-        fn encoded_spec(&self) -> Result<Option<String>> {
-            let Self::Append {
-                origin,
-                source_run_id,
-                schema_version,
-                engine_version,
-                kind,
-                spec,
-                ..
-            } = self
-            else {
-                return Ok(None);
-            };
-            if !valid_key(origin)
-                || !valid_key(kind)
-                || *schema_version < 1
-                || *engine_version < 1
-                || !source_run_id.is_none_or(valid_game_id)
-                || !spec.is_object()
-            {
-                return Err(StoreError::Invalid);
-            }
-            bounded_json(spec, MAX_SPEC_BYTES).map(Some)
-        }
-    }
-
-    /// The caller completes replay verification outside the connection lock.
-    /// Authorization and both revisions are checked again before any row changes.
-    pub(in crate::games) fn save(
-        auth: &Auth,
-        account: &CurrentAccount,
-        context: &str,
-        write: &RunWrite<'_>,
-    ) -> Result<Receipt> {
-        if !valid_key(write.operation_id)
-            || !valid_game_id(write.game_id)
-            || !valid_game_id(write.run_id)
-            || write.expected_content_revision <= 0
-            || write.expected_audience.visibility_revision <= 0
+    pub(super) fn verify(&self, traced: bool) -> std::result::Result<Regenerated, StoreError> {
+        if self.run.schema_version != i64::from(bundle::SCHEMA_VERSION)
+            || self.run.engine_version != i64::from(bundle::ENGINE_VERSION)
+            || self.spec.0.len() > MAX_SPEC_BYTES
+            || self.swaps.0.len() > MAX_SWAPS_BYTES
+            || self.evidence.0.len() > MAX_EVIDENCE_BYTES
+            || self.run.summary.0.len() > MAX_SUMMARY_BYTES
         {
-            return Err(StoreError::Invalid);
+            return Err(StoreError::RunUnavailable);
         }
-        let spec = write.change.encoded_spec()?;
-        let result = write.change.result();
-        let encoded = EncodedResult::new(result)?;
-        let digest =
-            Sha256::digest(serde_json::to_vec(write).map_err(|_| StoreError::Invalid)?).into();
-        let member = account.account_id;
-        authorized(auth, account, Some(context), true, |tx, now| {
-            with_receipt(tx, member, write.operation_id, &digest, || {
-                let mut game = read::owned_game(tx, member, write.game_id)?;
-                if game.audience != write.expected_audience {
-                    return Err(StoreError::Audience(game.audience));
-                }
-                game.check_content(write.expected_content_revision)?;
-                store_run(tx, write, spec.as_deref(), &encoded)?;
-                update_content(tx, &mut game, now, true)?;
-                Ok(Receipt::new(&game))
+        let calculation = || -> std::result::Result<Regenerated, ApiError> {
+            let spec = request::run_spec(request::json_body(self.spec.0.as_bytes())?)?;
+            let swaps = request::swaps(
+                request::json_body(self.swaps.0.as_bytes())?,
+                bundle::MAX_SWAPS,
+            )?;
+            Regenerated::new(spec, swaps, traced)
+        };
+        let verified = calculation().map_err(|_| StoreError::RunUnavailable)?;
+        if kind_for(verified.run.checks).as_str() != self.run.kind
+            || verified.fingerprint != self.run.fingerprint
+            || !json_matches(&self.evidence, &evidence(&verified))
+            || !json_matches(&self.run.summary, &summary_values(&verified))
+        {
+            return Err(StoreError::RunUnavailable);
+        }
+        Ok(verified)
+    }
+
+    pub(super) fn hydrate(self, regenerated: Result<Regenerated>) -> HydratedRun {
+        match regenerated {
+            Ok(verified) => HydratedRun::Available {
+                record: self,
+                run: response::Run::new(verified.run, verified.trace),
+            },
+            Err(_) => HydratedRun::Unavailable {
+                game_id: self.game_id,
+                revision: self.revision,
+                run_id: self.run.run_id,
+                ordinal: self.run.ordinal,
+            },
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "availability",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+#[allow(clippy::large_enum_variant)]
+pub(in crate::games) enum HydratedRun {
+    Available {
+        #[serde(flatten)]
+        record: RunDetail,
+        run: response::Run,
+    },
+    Unavailable {
+        game_id: String,
+        revision: i64,
+        run_id: String,
+        ordinal: i64,
+    },
+}
+
+fn json_matches(stored: &StoredJson, regenerated: &Value) -> bool {
+    request::json_body(stored.0.as_bytes())
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok())
+        .is_some_and(|value| &value == regenerated)
+}
+
+fn summary_values(verified: &Regenerated) -> Value {
+    json!({
+        "poolSize": verified.spec.pool_size,
+        "retained": verified.run.retained.count,
+        "missingSeeds": verified.spec.pool_size - verified.run.retained.count,
+        "drawBudget": verified.spec.budget,
+        "swapCount": verified.swaps.len(),
+        "checks": response::Checks::from(verified.run.checks),
+    })
+}
+
+fn evidence(verified: &Regenerated) -> Value {
+    // The fingerprint identifies the specification and ordered swap inputs.
+    // Independently commit to every seed and its slot in the sampled result.
+    let mut digest = Sha256::new();
+    for seed in verified.sampling_order() {
+        digest.update(seed.to_le_bytes());
+    }
+    json!({
+        "checks": response::Checks::from(verified.run.checks),
+        "editedOrderDigest": format!("{:x}", digest.finalize()),
+    })
+}
+
+pub(super) struct Append {
+    pub(super) origin: &'static str,
+    pub(super) source_run_id: Option<String>,
+    pub(super) spec: StoredJson,
+    pub(super) kind: &'static str,
+}
+
+pub(super) struct Record {
+    pub(super) append: Option<Append>,
+    fingerprint: String,
+    swaps: StoredJson,
+    evidence: StoredJson,
+    summary: StoredJson,
+}
+
+impl Record {
+    pub(super) fn from_verified(
+        verified: &Regenerated,
+        append: Option<(&'static str, Option<String>)>,
+    ) -> Result<Self> {
+        let append = append
+            .map(|(origin, source_run_id)| -> Result<_> {
+                Ok(Append {
+                    origin,
+                    source_run_id,
+                    kind: kind_for(verified.run.checks).as_str(),
+                    spec: bounded_json(&WireSpec::from(verified.spec), MAX_SPEC_BYTES)?,
+                })
             })
+            .transpose()?;
+        Self::new(
+            append,
+            verified.fingerprint.clone(),
+            &verified.wire_swaps(),
+            &evidence(verified),
+            &summary_values(verified),
+        )
+    }
+
+    fn new(
+        append: Option<Append>,
+        fingerprint: String,
+        swaps: &impl Serialize,
+        evidence: &impl Serialize,
+        summary: &impl Serialize,
+    ) -> Result<Self> {
+        Ok(Self {
+            append,
+            fingerprint,
+            swaps: bounded_json(swaps, MAX_SWAPS_BYTES)?,
+            evidence: bounded_json(evidence, MAX_EVIDENCE_BYTES)?,
+            summary: bounded_json(summary, MAX_SUMMARY_BYTES)?,
         })
     }
 
-    struct EncodedResult<'a> {
-        fingerprint: &'a str,
-        swaps: String,
-        evidence: String,
-        summary: String,
-    }
-
-    impl<'a> EncodedResult<'a> {
-        fn new(result: &VerifiedResult<'a>) -> Result<Self> {
-            if !valid_key(result.fingerprint)
-                || !result.swaps.is_array()
-                || !result.evidence.is_object()
-                || !result.summary.is_object()
-            {
+    pub(super) fn store(&self, tx: &Transaction<'_>, game: &str, run: &str) -> Result<()> {
+        if let Some(append) = &self.append {
+            if run_exists(tx, game, run)? {
                 return Err(StoreError::Invalid);
             }
-            Ok(Self {
-                fingerprint: result.fingerprint,
-                swaps: bounded_json(result.swaps, MAX_SWAPS_BYTES)?,
-                evidence: bounded_json(result.evidence, MAX_EVIDENCE_BYTES)?,
-                summary: bounded_json(result.summary, MAX_SUMMARY_BYTES)?,
-            })
-        }
-    }
-
-    fn bounded_json(value: &Value, limit: usize) -> Result<String> {
-        let serialized = serde_json::to_string(value).map_err(|_| StoreError::Invalid)?;
-        if serialized.len() > limit {
-            return Err(StoreError::Limit);
-        }
-        Ok(serialized)
-    }
-
-    fn store_run(
-        tx: &Transaction<'_>,
-        write: &RunWrite<'_>,
-        spec: Option<&str>,
-        result: &EncodedResult<'_>,
-    ) -> Result<()> {
-        let game = write.game_id;
-        let run = write.run_id;
-        match write.change {
-            VerifiedChange::Append {
-                origin,
-                source_run_id,
-                schema_version,
-                engine_version,
-                kind,
-                ..
-            } => {
-                if run_exists(tx, game, run)? {
-                    return Err(StoreError::Invalid);
-                }
-                if let Some(source) = source_run_id {
-                    require_run(tx, game, source)?;
-                }
-                let ordinal: i64 = tx.query_row(
-                    "SELECT coalesce(max(ordinal), 0) + 1 FROM workspace_runs WHERE game_id = ?1",
-                    [game],
-                    |row| row.get(0),
-                )?;
-                if ordinal > MAX_RUNS {
-                    return Err(StoreError::Limit);
-                }
-                tx.execute(
-                    "INSERT INTO workspace_runs
-                     (game_id, id, ordinal, origin, source_id, schema_version, engine_version, kind,
-                      fingerprint, spec, swaps, evidence, summary)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                    (
-                        game,
-                        run,
-                        ordinal,
-                        origin,
-                        source_run_id,
-                        schema_version,
-                        engine_version,
-                        kind,
-                        result.fingerprint,
-                        spec,
-                        &result.swaps,
-                        &result.evidence,
-                        &result.summary,
-                    ),
-                )?;
-                tx.execute(
-                    "UPDATE workspace_working SET view = 'run', selected_run_id = ?2 WHERE game_id = ?1",
-                    (game, run),
-                )?;
+            if let Some(source) = &append.source_run_id {
+                require_run(tx, game, source)?;
             }
-            VerifiedChange::Edit(_) => {
-                require_run(tx, game, run)?;
-                tx.execute(
-                    "UPDATE workspace_runs SET fingerprint = ?3, swaps = ?4, evidence = ?5, summary = ?6
-                     WHERE game_id = ?1 AND id = ?2",
-                    (game, run, result.fingerprint, &result.swaps, &result.evidence, &result.summary),
-                )?;
+            let ordinal: i64 = tx.query_row(
+                "SELECT coalesce(max(ordinal), 0) + 1 FROM workspace_runs WHERE game_id = ?1",
+                [game],
+                |row| row.get(0),
+            )?;
+            if ordinal > MAX_RUNS {
+                return Err(StoreError::Limit);
+            }
+            tx.execute(
+                "INSERT INTO workspace_runs
+                 (game_id, id, ordinal, origin, source_id, schema_version, engine_version, kind,
+                  fingerprint, spec, swaps, evidence, summary)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                (
+                    game,
+                    run,
+                    ordinal,
+                    append.origin,
+                    &append.source_run_id,
+                    bundle::SCHEMA_VERSION,
+                    bundle::ENGINE_VERSION,
+                    append.kind,
+                    &self.fingerprint,
+                    &append.spec.0,
+                    &self.swaps.0,
+                    &self.evidence.0,
+                    &self.summary.0,
+                ),
+            )?;
+            super::set_selection(tx, game, super::INITIAL_MODEL, super::View::Run, Some(run))?;
+        } else {
+            let changed = tx.execute(
+                "UPDATE workspace_runs SET fingerprint = ?3, swaps = ?4, evidence = ?5, summary = ?6
+                 WHERE game_id = ?1 AND id = ?2",
+                (game, run, &self.fingerprint, &self.swaps.0, &self.evidence.0, &self.summary.0),
+            )?;
+            if changed == 0 {
+                return Err(StoreError::Missing);
             }
         }
         Ok(())
     }
+}
+
+fn bounded_json(value: &impl Serialize, limit: usize) -> Result<StoredJson> {
+    let serialized = serde_json::to_string(value).map_err(|_| StoreError::Invalid)?;
+    if serialized.len() > limit {
+        return Err(StoreError::Limit);
+    }
+    Ok(StoredJson(serialized))
 }

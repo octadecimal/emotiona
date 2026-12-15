@@ -72,6 +72,14 @@ pub(super) fn accessible_game(tx: &Transaction<'_>, member: i64, id: &str) -> Re
     Ok(game)
 }
 
+pub(super) fn title(tx: &Transaction<'_>, game_id: &str) -> Result<String> {
+    Ok(tx.query_row(
+        "SELECT title FROM workspace_games WHERE id = ?1",
+        [game_id],
+        |row| row.get(0),
+    )?)
+}
+
 pub(super) fn visibility(row: &Row<'_>, column: usize) -> rusqlite::Result<Visibility> {
     match row.get_ref(column)?.as_str()? {
         "public" => Ok(Visibility::Public),

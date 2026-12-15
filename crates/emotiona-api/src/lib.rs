@@ -116,6 +116,24 @@ impl FromRef<AppState> for Auth {
     }
 }
 
+impl AppState {
+    fn acquire_run(&self) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+        let permit = acquire_run(self.run_limit.clone())?;
+        enter_run(self.run_gate.as_ref());
+        Ok(permit)
+    }
+}
+
+fn acquire_run(limit: Arc<Semaphore>) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+    limit.try_acquire_owned().map_err(|_| ApiError::busy())
+}
+
+fn enter_run(gate: Option<&RunGate>) {
+    if let Some(RunGate(gate)) = gate {
+        gate();
+    }
+}
+
 /// Serves `config` on `listener` until `shutdown` resolves, then drains.
 ///
 /// Draining stops accepting connections, lets in-flight requests finish and
@@ -609,14 +627,10 @@ async fn handle_with_limit(
 
     // The permit moves into the blocking task, so a run keeps its slot until it
     // finishes even if the client disconnects and this future is dropped.
-    let permit = run_limit
-        .map(|limit| limit.try_acquire_owned().map_err(|_| ApiError::busy()))
-        .transpose()?;
+    let permit = run_limit.map(acquire_run).transpose()?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        if let Some(RunGate(gate)) = run_gate {
-            gate();
-        }
+        enter_run(run_gate.as_ref());
         calculate(&body)
     })
     .await

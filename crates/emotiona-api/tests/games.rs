@@ -5,14 +5,22 @@ use axum::{
     body::Body,
     http::{
         Method, Request, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_TYPE},
+        header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
     },
 };
 use common::{MEMBER, PASSWORD, START, TestSite, authed, body_bytes, sign_in, site};
-use emotiona_api::{Auth, Clock, Config, app};
+use emotiona_api::{Auth, Clock, Config, RunGate, app};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::time::{Duration, UNIX_EPOCH};
+use sha2::{Digest as _, Sha256};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    time::{Duration, UNIX_EPOCH},
+};
 use tower::ServiceExt;
 
 const UNKNOWN: &str = "00000000-0000-4000-8000-000000000001";
@@ -74,6 +82,17 @@ impl Client {
         payload
     }
 
+    async fn v1(&self, router: &Router, path: &str, request: Value) -> Value {
+        let request = authed(Request::post(path), &self.cookie)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(request.to_string()))
+            .unwrap();
+        let (parts, body) = router.clone().oneshot(request).await.unwrap().into_parts();
+        let payload: Value = serde_json::from_slice(&body_bytes(body).await).unwrap();
+        assert_eq!(parts.status, StatusCode::OK, "{payload}");
+        payload
+    }
+
     async fn create(&self, router: &Router, id: &str, title: &str, visibility: &str) -> String {
         self.ok(router, create(id, title, visibility)).await["gameId"]
             .as_str()
@@ -98,6 +117,47 @@ fn visibility(id: &str, game: &str, revision: u32, content: u32, visibility: &st
         "type":"setVisibility", "operationId":id, "gameId":game,
         "expectedVisibilityRevision":revision, "expectedContentRevision":content, "visibility":visibility
     })
+}
+
+fn solar(budget: u32) -> Value {
+    json!({
+        "seed":48291,"poolSize":100000,"budget":budget,"rtpPercent":96,"hitPercent":30,
+        "volatility":"medium","quotas":{"mode":"fitted"},
+        "thresholds":[0.776,0.87,0.931,0.969,0.986,0.995,0.9986,0.9997,1]
+    })
+}
+
+fn append(game: &str, run: &str, operation: &str, revision: i64, spec: Value) -> Value {
+    json!({
+        "type":"appendRun", "operationId":operation, "gameId":game, "runId":run,
+        "expectedContentRevision":revision, "expectedAudience":{"visibility":"public","visibilityRevision":1},
+        "origin":"generated", "spec":spec
+    })
+}
+
+#[tokio::test]
+async fn verified_append_commits_run_and_selection() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner.create(&router, "create", "Practice", "public").await;
+    let operation = append(&game, RUN, "append", 1, solar(90_000));
+    let receipt = owner.ok(&router, operation.clone()).await;
+    assert_eq!(receipt["contentRevision"], 2);
+    assert_eq!(owner.ok(&router, operation).await, receipt);
+    let saved = owner
+        .ok(
+            &router,
+            json!({"type":"run","gameId":game,"runId":RUN,"expectedRevision":2}),
+        )
+        .await;
+    assert_eq!(saved["kind"], "diagnostic");
+    assert_eq!(saved["availability"], "available");
+    assert_eq!(saved["run"]["checks"]["poolSize"], false);
+    let detail = owner
+        .ok(&router, json!({"type":"detail","gameId":game}))
+        .await;
+    assert_eq!(detail["working"]["selectedRunId"], RUN);
 }
 
 fn raw(site: &TestSite) -> Connection {
@@ -316,7 +376,7 @@ async fn credentials_origin_and_untrusted_identifiers_cannot_redirect_a_write() 
     assert_eq!(known, new_owner.send(&router, client_id).await);
     for input in [
         json!({"type":"create","operationId":"bad","title":"Bad"}),
-        json!({"type":"copyRun","operationId":"bad","gameId":game,"runId":RUN}),
+        json!({"type":"copyRun","operationId":"bad","gameId":game,"runId":RUN,"expectedRevision":1}),
     ] {
         for field in ["destinationGameId", "id"] {
             let mut known = input.clone();
@@ -431,13 +491,14 @@ async fn public_pages_ignore_drafts_and_recheck_visibility_and_reader_status() {
     let run = reader
         .ok(&router, json!({"type":"run","gameId":public,"runId":RUN}))
         .await;
-    assert_eq!(run["spec"], json!({"seed":7}));
-    assert_eq!(run["summary"], json!({"retained":10}));
+    assert_eq!(run["availability"], "unavailable");
+    assert!(run.get("spec").is_none());
     assert_eq!(run["revision"], 1);
     let page = reader
         .ok(&router, json!({"type":"runs","gameId":public}))
         .await;
     assert_eq!(page["runs"][0]["runId"], RUN);
+    assert_eq!(page["runs"][0]["summary"], json!({"retained":10}));
     assert!(page["runs"][0].get("spec").is_none());
 
     site.auth.set_disabled(MEMBER, true).unwrap();
@@ -446,10 +507,10 @@ async fn public_pages_ignore_drafts_and_recheck_visibility_and_reader_status() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(reader.ok(&router, details.clone()).await, viewed);
-    let copy = json!({"type":"copyRun","gameId":public,"runId":RUN,"operationId":"copy"});
+    let mut copy = json!({"type":"copyRun","gameId":public,"runId":RUN,"operationId":"copy","expectedRevision":1});
     assert_eq!(
         code(&reader.send(&router, copy.clone()).await),
-        "game_copy_unavailable"
+        "game_run_unavailable"
     );
     assert_eq!(
         reader
@@ -523,9 +584,10 @@ async fn public_pages_ignore_drafts_and_recheck_visibility_and_reader_status() {
     );
     let reader = Client::new(&router, READER).await;
     assert_eq!(reader.ok(&router, details).await["readerRunId"], RUN);
+    copy["expectedRevision"] = json!(2);
     assert_eq!(
         code(&reader.send(&router, copy).await),
-        "game_copy_unavailable"
+        "game_run_unavailable"
     );
 }
 
@@ -796,5 +858,788 @@ async fn the_game_limit_rejects_a_new_game_without_replacing_any_existing_game()
             .ok(&router, json!({"type":"detail","gameId":last}))
             .await["title"],
         "Last allowed"
+    );
+}
+
+const TIGHT: &str = "22222222-2222-4222-8222-222222222222";
+const VARIANT: &str = "33333333-3333-4333-8333-333333333333";
+const REPLAY: &str = "44444444-4444-4444-8444-444444444444";
+
+fn replacement() -> Value {
+    json!([{"retainedSeed":48293,"replacementSeed":138402}])
+}
+
+fn edit(game: &str, run: &str, operation: &str, revision: i64, swaps: Value) -> Value {
+    json!({
+        "type":"replaceSwaps","gameId":game,"runId":run,"operationId":operation,
+        "expectedContentRevision":revision,"expectedAudience":{"visibility":"public","visibilityRevision":1},
+        "swaps":swaps
+    })
+}
+
+fn load(game: &str, run: &str, revision: i64) -> Value {
+    json!({"type":"run","gameId":game,"runId":run,"expectedRevision":revision})
+}
+
+fn variant() -> Value {
+    let study: Vec<Value> =
+        serde_json::from_str(include_str!("../../../docs/solar-ridge/service/study.json")).unwrap();
+    study
+        .iter()
+        .find(|case| case["name"] == "variant-g32")
+        .unwrap()["request"]["body"]
+        .clone()
+}
+
+fn order_digest(order: &Value) -> String {
+    let mut digest = Sha256::new();
+    for seed in order.as_array().unwrap() {
+        digest.update(u32::try_from(seed.as_u64().unwrap()).unwrap().to_le_bytes());
+    }
+    format!("{:x}", digest.finalize())
+}
+
+#[tokio::test]
+async fn round_trips_pool_diagnostic_variant_and_strict_same_game_replay() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner.create(&router, "game", "Solar Ridge", "public").await;
+    let tight = solar(110_000);
+    owner
+        .ok(&router, append(&game, RUN, "pool", 1, solar(500_000)))
+        .await;
+    owner
+        .ok(&router, append(&game, TIGHT, "tight", 2, tight.clone()))
+        .await;
+    let original = owner.ok(&router, load(&game, TIGHT, 3)).await;
+    assert_eq!(original["summary"]["missingSeeds"], 5_442);
+    assert_eq!(original["run"]["retained"]["count"], 94_558);
+
+    let mut submitted_variant = append(&game, VARIANT, "variant", 3, variant());
+    submitted_variant["origin"] = json!("variant");
+    submitted_variant["sourceRunId"] = json!(UNKNOWN);
+    assert_eq!(
+        code(&owner.send(&router, submitted_variant.clone()).await),
+        "game_not_found"
+    );
+    submitted_variant["sourceRunId"] = json!(TIGHT);
+    owner.ok(&router, submitted_variant).await;
+    assert_eq!(
+        code(
+            &owner
+                .send(&router, append(&game, TIGHT, "duplicate", 4, tight.clone()))
+                .await
+        ),
+        "invalid_game_request",
+    );
+
+    let first_page = owner
+        .ok(&router, json!({"type":"runs","gameId":game,"limit":1}))
+        .await;
+    assert_eq!(first_page["revision"], 4);
+    assert_eq!(first_page["nextOrdinal"], 1);
+    let invalid = edit(
+        &game,
+        TIGHT,
+        "edit",
+        4,
+        json!([{"retainedSeed":48293,"replacementSeed":48293}]),
+    );
+    assert_eq!(code(&owner.send(&router, invalid).await), "invalid_swap");
+    owner
+        .ok(&router, edit(&game, TIGHT, "edit", 4, replacement()))
+        .await;
+    assert_eq!(
+        code(
+            &owner
+                .send(
+                    &router,
+                    json!({
+                        "type":"runs","gameId":game,"afterOrdinal":1,"expectedRevision":4
+                    })
+                )
+                .await
+        ),
+        "game_revision_conflict"
+    );
+
+    let edited = owner.ok(&router, load(&game, TIGHT, 5)).await;
+    let bundle = owner
+        .v1(
+            &router,
+            "/api/v1/export",
+            json!({
+                "gameId":game,"title":"Solar Ridge","spec":edited["spec"],"swaps":edited["swaps"]
+            }),
+        )
+        .await;
+    let mut expected_order = original["run"]["shuffledSeeds"].clone();
+    let slot = expected_order
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|seed| seed == 48_293)
+        .unwrap();
+    expected_order[slot] = json!(138_402);
+    assert!(bundle["shuffledSeeds"] == expected_order);
+    assert_eq!(
+        edited["evidence"]["editedOrderDigest"],
+        order_digest(&expected_order)
+    );
+    assert_eq!(edited["fingerprint"], bundle["fingerprint"]);
+    assert_ne!(edited["fingerprint"], original["fingerprint"]);
+    assert!(
+        edited["run"] == original["run"],
+        "playback changed after a swap"
+    );
+
+    let mut replay = json!({
+        "type":"appendRun","operationId":"replay","gameId":game,"runId":REPLAY,
+        "expectedContentRevision":5,"expectedAudience":{"visibility":"public","visibilityRevision":1},
+        "origin":"replay","bundle":bundle
+    });
+    replay["bundle"]["shuffledSeeds"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    assert_eq!(
+        code(&owner.send(&router, replay.clone()).await),
+        "bundle_mismatch"
+    );
+    replay["bundle"]["shuffledSeeds"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    replay["bundle"]["gameId"] = json!(UNKNOWN);
+    assert_eq!(
+        code(&owner.send(&router, replay.clone()).await),
+        "mismatched_game_ids"
+    );
+    replay["bundle"]["gameId"] = json!(game);
+    owner.ok(&router, replay).await;
+    drop(router);
+    let restarted = app(Config {
+        auth: Auth::open(&site.data_dir())
+            .unwrap()
+            .with_clock(Clock::new(|| UNIX_EPOCH + Duration::from_secs(START))),
+        ..site.config()
+    });
+    let page = owner
+        .ok(&restarted, json!({"type":"runs","gameId":game}))
+        .await;
+    assert_eq!(page["revision"], 6);
+    let rows = page["runs"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|run| run["origin"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["generated", "generated", "variant", "replay"]
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|run| run["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["pool", "diagnostic", "pool", "diagnostic"]
+    );
+    assert_eq!(rows[2]["sourceRunId"], TIGHT);
+    let saved_pool = owner.ok(&restarted, load(&game, RUN, 6)).await;
+    let saved_variant = owner.ok(&restarted, load(&game, VARIANT, 6)).await;
+    let saved_replay = owner.ok(&restarted, load(&game, REPLAY, 6)).await;
+    assert_eq!(saved_pool["run"]["checks"]["poolSize"], true);
+    assert_eq!(saved_variant["run"]["lastFillAt"], 101_960);
+    assert_eq!(saved_replay["swaps"], replacement());
+    assert_eq!(saved_replay["fingerprint"], edited["fingerprint"]);
+    assert!(saved_replay["run"] == edited["run"]);
+
+    owner
+        .ok(&restarted, edit(&game, TIGHT, "undo", 6, json!([])))
+        .await;
+    let undone = owner.ok(&restarted, load(&game, TIGHT, 7)).await;
+    let exported = owner
+        .v1(
+            &restarted,
+            "/api/v1/export",
+            json!({
+                "gameId":game,"title":"Solar Ridge","spec":undone["spec"],"swaps":undone["swaps"]
+            }),
+        )
+        .await;
+    assert_eq!(undone["fingerprint"], original["fingerprint"]);
+    assert_eq!(exported["fingerprint"], original["fingerprint"]);
+    assert!(exported["shuffledSeeds"] == original["run"]["shuffledSeeds"]);
+}
+
+#[tokio::test]
+async fn recovers_an_unfetched_edited_run_and_applies_pending_changes_atomically() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let other_device = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let source = owner
+        .create(&router, "create", "Local working state", "public")
+        .await;
+    owner
+        .ok(&router, append(&source, RUN, "older", 1, solar(110_000)))
+        .await;
+    let mut linked = append(&source, TIGHT, "linked", 2, variant());
+    linked["origin"] = json!("variant");
+    linked["sourceRunId"] = json!(RUN);
+    owner.ok(&router, linked).await;
+    owner
+        .ok(
+            &router,
+            draft(
+                "dormant",
+                &source,
+                3,
+                "future-model",
+                json!({"version":42,"raw":"Untouched"}),
+            ),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            draft(
+                "initial",
+                &source,
+                4,
+                "solar-ridge",
+                json!({"version":1,"raw":"3."}),
+            ),
+        )
+        .await;
+    owner.ok(&router, json!({
+        "type":"setSelection","operationId":"selection","gameId":source,"expectedContentRevision":5,
+        "activeModel":"future-model","view":"targets","selectedRunId":RUN
+    })).await;
+    let before_conflict = owner
+        .ok(&router, json!({"type":"detail","gameId":source}))
+        .await;
+    assert_eq!(before_conflict["contentRevision"], 6);
+
+    // This tab has only metadata, while the other device removes a draft,
+    // replaces selection and edits the older run's sampling order.
+    other_device
+        .ok(
+            &router,
+            draft("newer-draft", &source, 6, "future-model", Value::Null),
+        )
+        .await;
+    other_device
+        .ok(&router, edit(&source, RUN, "newer-edits", 7, replacement()))
+        .await;
+    other_device.ok(&router, json!({
+        "type":"setSelection","operationId":"newer-selection","gameId":source,"expectedContentRevision":8,
+        "activeModel":"solar-ridge","view":"run","selectedRunId":TIGHT
+    })).await;
+    let source_edit = owner.ok(&router, load(&source, RUN, 9)).await;
+    assert_eq!(source_edit["swaps"], replacement());
+
+    let base = owner.ok(&router, json!({
+        "type":"copyConflict","operationId":"copy-base","gameId":source,"baseContentRevision":6,"changes":[]
+    })).await;
+    let base_id = base["gameId"].as_str().unwrap();
+    let base_working = owner
+        .ok(&router, json!({"type":"detail","gameId":base_id}))
+        .await;
+    assert_eq!(base_working["working"]["activeModel"], "future-model");
+    assert_eq!(base_working["working"]["view"], "targets");
+    let base_page = owner
+        .ok(&router, json!({"type":"runs","gameId":base_id}))
+        .await;
+    assert_eq!(
+        base_working["working"]["selectedRunId"],
+        base_page["runs"][0]["runId"]
+    );
+
+    let mut pending = vec![
+        json!({"type":"saveDraft","model":"solar-ridge","draft":{"version":1,"raw":"-."}}),
+        json!({"type":"appendRun","runId":VARIANT,"origin":"variant","sourceRunId":TIGHT,"spec":solar(110_000)}),
+        json!({"type":"replaceSwaps","runId":VARIANT,"swaps":replacement()}),
+        json!({"type":"setSelection","activeModel":"solar-ridge","view":"run","selectedRunId":VARIANT}),
+    ];
+    let mut copy = json!({
+        "type":"copyConflict","operationId":"recovery","gameId":source,"baseContentRevision":6,"changes":pending
+    });
+    for index in 0..7 {
+        copy["changes"].as_array_mut().unwrap().push(
+            json!({"type":"saveDraft","model":format!("too-many-{index}"),"draft":{"raw":index}}),
+        );
+    }
+    // The limit is hit during the transaction after rows and the new game
+    // have already been staged. Even a retry publishes none of them.
+    for _ in 0..2 {
+        assert_eq!(
+            code(&owner.send(&router, copy.clone()).await),
+            "game_storage_limit"
+        );
+    }
+    let owned = owner
+        .ok(&router, json!({"type":"list","scope":"owned"}))
+        .await;
+    assert_eq!(owned["games"].as_array().unwrap().len(), 2);
+    pending[0]["draft"]["raw"] = json!("8.");
+    copy["changes"] = json!(pending);
+    let receipt = owner.ok(&router, copy.clone()).await;
+    assert_eq!(owner.ok(&router, copy).await, receipt);
+    let target = receipt["gameId"].as_str().unwrap();
+    assert_ne!(source, target);
+    assert_eq!(receipt["visibility"], "private");
+    assert_eq!(receipt["contentRevision"], 2);
+    assert_eq!(
+        reader
+            .send(&router, json!({"type":"detail","gameId":target}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let detail = owner
+        .ok(&router, json!({"type":"detail","gameId":target}))
+        .await;
+    let page = owner
+        .ok(&router, json!({"type":"runs","gameId":target}))
+        .await;
+    let runs = page["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 3);
+    for (index, old) in [RUN, TIGHT, VARIANT].into_iter().enumerate() {
+        assert_ne!(runs[index]["runId"], old);
+    }
+    assert_eq!(runs[1]["sourceRunId"], runs[0]["runId"]);
+    assert_eq!(runs[2]["sourceRunId"], runs[1]["runId"]);
+    assert_eq!(detail["working"]["selectedRunId"], runs[2]["runId"]);
+    assert_eq!(detail["working"]["drafts"]["solar-ridge"]["raw"], "8.");
+    assert_eq!(
+        detail["working"]["drafts"]["future-model"],
+        json!({"version":42,"raw":"Untouched"})
+    );
+    let first = owner
+        .ok(&router, load(target, runs[0]["runId"].as_str().unwrap(), 2))
+        .await;
+    assert_eq!(first["swaps"], json!([]));
+    assert_ne!(first["fingerprint"], source_edit["fingerprint"]);
+    let last = owner
+        .ok(&router, load(target, runs[2]["runId"].as_str().unwrap(), 2))
+        .await;
+    assert_eq!(last["swaps"], replacement());
+    assert_eq!(last["fingerprint"], source_edit["fingerprint"]);
+    assert_eq!(
+        owner.ok(&router, load(&source, RUN, 9)).await["fingerprint"],
+        source_edit["fingerprint"]
+    );
+
+    let copied_again = owner.ok(&router, json!({
+        "type":"copyConflict","gameId":target,"operationId":"copy-again","baseContentRevision":2,"changes":[]
+    })).await;
+    let checkpoint = owner
+        .ok(
+            &router,
+            json!({"type":"detail","gameId":copied_again["gameId"]}),
+        )
+        .await;
+    assert_eq!(checkpoint["working"]["drafts"], detail["working"]["drafts"]);
+    let empty_floor = owner.send(&router, json!({
+        "type":"copyConflict","gameId":target,"operationId":"pre-floor","baseContentRevision":1,"changes":[]
+    })).await;
+    assert_eq!(code(&empty_floor), "game_revision_conflict");
+}
+
+#[tokio::test]
+async fn public_copy_rechecks_access_after_work_and_retries_a_committed_receipt() {
+    let site = site().without_static().runs(1);
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let game = owner
+        .create(&router, "create", "Shared result", "public")
+        .await;
+    owner
+        .ok(&router, append(&game, RUN, "append", 1, solar(110_000)))
+        .await;
+    let mut variant = append(&game, TIGHT, "variant", 2, solar(110_000));
+    variant["origin"] = json!("variant");
+    variant["sourceRunId"] = json!(RUN);
+    owner.ok(&router, variant).await;
+    owner
+        .ok(&router, edit(&game, TIGHT, "edit", 3, replacement()))
+        .await;
+    owner
+        .ok(
+            &router,
+            draft(
+                "draft",
+                &game,
+                4,
+                "solar-ridge",
+                json!({"raw":"Local only"}),
+            ),
+        )
+        .await;
+
+    let (entered, entry) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let count = Arc::new(AtomicUsize::new(0));
+    let calculations = count.clone();
+    let gated = app(Config {
+        run_gate: Some(RunGate::new(move || {
+            if calculations.fetch_add(1, Ordering::SeqCst) == 0 {
+                entered.send(()).unwrap();
+                let _ = released
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10));
+            }
+        })),
+        ..site.config()
+    });
+
+    let mut copy = json!({"type":"copyRun","operationId":"copy","gameId":game,"runId":TIGHT,"expectedRevision":3});
+    let request = {
+        let cookie = reader.cookie.clone();
+        let context = reader.context.clone();
+        let copy = copy.clone();
+        let gated = gated.clone();
+        tokio::spawn(async move {
+            send(
+                &gated,
+                &cookie,
+                Method::POST,
+                Some(json!({"version":1,"context":context,"operation":copy})),
+            )
+            .await
+        })
+    };
+    tokio::task::spawn_blocking(move || entry.recv_timeout(Duration::from_secs(5)))
+        .await
+        .unwrap()
+        .unwrap();
+
+    let busy = authed(Request::post("/api/games"), &reader.cookie)
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"version":1,"context":reader.context,"operation":copy}).to_string(),
+        ))
+        .unwrap();
+    let (parts, body) = gated.clone().oneshot(busy).await.unwrap().into_parts();
+    assert_eq!(parts.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(parts.headers[RETRY_AFTER], "1");
+    let failure: Value = serde_json::from_slice(&body_bytes(body).await).unwrap();
+    assert_eq!(failure["error"]["code"], "service_busy");
+
+    // This shares the connection with verification. Privacy can change while
+    // the run permit is held, so the copy must check access again at commit.
+    owner
+        .ok(&gated, visibility("hide", &game, 1, 5, "private"))
+        .await;
+    release.send(()).unwrap();
+    let lost = request.await.unwrap();
+    assert_eq!(lost.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        reader
+            .ok(&gated, json!({"type":"list","scope":"owned"}))
+            .await["games"],
+        json!([])
+    );
+    owner
+        .ok(&gated, visibility("unhide", &game, 2, 5, "public"))
+        .await;
+    assert_eq!(
+        code(&reader.send(&gated, copy.clone()).await),
+        "game_revision_conflict"
+    );
+    copy["expectedRevision"] = json!(4);
+    let original = reader.ok(&gated, load(&game, TIGHT, 4)).await;
+    site.auth.set_disabled(MEMBER, true).unwrap();
+
+    let created = reader.ok(&gated, copy.clone()).await;
+    assert_eq!(created["visibility"], "public");
+    let target = created["gameId"].as_str().unwrap();
+    assert_ne!(target, game);
+    let owner_view = reader
+        .ok(&gated, json!({"type":"detail","gameId":target}))
+        .await;
+    assert_eq!(owner_view["access"], "owner");
+    assert_eq!(owner_view["owner"], READER);
+    assert_eq!(owner_view["working"]["drafts"], json!({}));
+    let page = reader
+        .ok(&gated, json!({"type":"runs","gameId":target}))
+        .await;
+    let runs = page["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_ne!(runs[0]["runId"], TIGHT);
+    assert!(runs[0]["sourceRunId"].is_null());
+    let copied = reader
+        .ok(&gated, load(target, runs[0]["runId"].as_str().unwrap(), 2))
+        .await;
+    assert_eq!(copied["origin"], "copied");
+    assert_eq!(copied["spec"], original["spec"]);
+    assert_eq!(copied["swaps"], original["swaps"]);
+    assert_eq!(copied["evidence"], original["evidence"]);
+
+    site.auth.set_disabled(MEMBER, false).unwrap();
+    let owner = Client::new(&gated, MEMBER).await;
+    owner
+        .ok(&gated, visibility("hide-final", &game, 3, 5, "private"))
+        .await;
+    let before_retry = count.load(Ordering::SeqCst);
+    assert_eq!(reader.ok(&gated, copy.clone()).await, created);
+    assert_eq!(count.load(Ordering::SeqCst), before_retry);
+    copy["visibility"] = json!("private");
+    assert_eq!(
+        code(&reader.send(&gated, copy).await),
+        "operation_id_reused"
+    );
+    assert_eq!(
+        reader
+            .ok(&gated, json!({"type":"detail","gameId":target}))
+            .await,
+        owner_view
+    );
+}
+
+#[tokio::test]
+async fn tampered_or_unsupported_runs_stay_in_history_but_cannot_be_hydrated_or_copied() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner.create(&router, "create", "Evidence", "public").await;
+    owner
+        .ok(&router, append(&game, RUN, "one", 1, solar(110_000)))
+        .await;
+    owner
+        .ok(&router, append(&game, TIGHT, "two", 2, solar(110_000)))
+        .await;
+    owner
+        .ok(&router, append(&game, VARIANT, "three", 3, solar(110_000)))
+        .await;
+    let db = raw(&site);
+    db.execute(
+        "UPDATE workspace_runs SET evidence = json_set(evidence, '$.editedOrderDigest', 'wrong')
+         WHERE game_id = ?1 AND id = ?2",
+        (&game, RUN),
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_runs SET engine_version = 2, summary = '{broken'
+         WHERE game_id = ?1 AND id = ?2",
+        (&game, TIGHT),
+    )
+    .unwrap();
+    for run_id in [RUN, TIGHT] {
+        let response = owner.ok(&router, load(&game, run_id, 4)).await;
+        assert_eq!(
+            response,
+            json!({
+                "availability":"unavailable","gameId":game,"runId":run_id,"revision":4,
+                "ordinal":if run_id == RUN {1} else {2}
+            })
+        );
+        assert_eq!(
+            code(
+                &owner
+                    .send(&router, edit(&game, run_id, "bad-edit", 4, json!([])))
+                    .await
+            ),
+            "game_run_unavailable"
+        );
+        assert_eq!(code(&owner.send(&router, json!({
+            "type":"copyRun","operationId":"bad-copy","gameId":game,"runId":run_id,"expectedRevision":4
+        })).await), "game_run_unavailable");
+    }
+    let page = owner
+        .ok(&router, json!({"type":"runs","gameId":game}))
+        .await;
+    assert_eq!(page["runs"].as_array().unwrap().len(), 3);
+    assert_eq!(page["runs"][1]["engineVersion"], 2);
+    assert!(page["runs"][1]["summary"].is_null());
+    assert_eq!(
+        owner.ok(&router, load(&game, VARIANT, 4)).await["availability"],
+        "available"
+    );
+}
+
+#[tokio::test]
+async fn large_history_pages_without_calculations_and_hydrates_only_one_maximum_run() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "create", "Large history", "public")
+        .await;
+    let maximum = json!({
+        "seed":4294467294u32,"budget":500000,"poolSize":500000,"rtpPercent":0,"hitPercent":0,
+        "volatility":"low","quotas":{"mode":"fitted"},"thresholds":[1,1,1,1,1,1,1,1,1]
+    });
+    owner
+        .ok(&router, append(&game, RUN, "max", 1, maximum))
+        .await;
+    let mut db = raw(&site);
+    let tx = db.transaction().unwrap();
+    // The history is deliberately unsupported. Only the selected row can be
+    // evaluated successfully, and no sibling rows should screen it out.
+    for ordinal in 2..=4_096 {
+        tx.execute(
+            r#"INSERT INTO workspace_runs VALUES
+             (?1, ?2, ?3, 'generated', NULL, 2, 2, 'pool', 'future-fingerprint',
+             '{}', '[]', '{}', '{"retained":10}')"#,
+            (
+                &game,
+                format!("12345678-abcd-4321-8abc-{ordinal:012x}"),
+                ordinal,
+            ),
+        )
+        .unwrap();
+    }
+    tx.execute(
+        "UPDATE workspace_games SET content_revision = content_revision + 1 WHERE id = ?1",
+        [&game],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let calculations = count.clone();
+    let gated = app(Config {
+        run_gate: Some(RunGate::new(move || {
+            calculations.fetch_add(1, Ordering::SeqCst);
+        })),
+        ..site.config()
+    });
+    let page = owner.ok(&gated, json!({"type":"runs","gameId":game})).await;
+    assert_eq!(page["runs"].as_array().unwrap().len(), 20);
+    assert_eq!(page["nextOrdinal"], 20);
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    let saved = owner.ok(&gated, load(&game, RUN, 3)).await;
+    assert_eq!(saved["availability"], "available");
+    assert!(saved.get("shuffledSeeds").is_none());
+    assert_eq!(
+        saved["run"]["drawBuckets"].as_array().unwrap().len(),
+        500_000
+    );
+    assert_eq!(
+        saved["run"]["shuffledSeeds"].as_array().unwrap().len(),
+        500_000
+    );
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    let copied = owner.ok(&gated, json!({
+        "type":"copyConflict","gameId":game,"operationId":"copy-large","baseContentRevision":3,"changes":[]
+    })).await;
+    let page = owner
+        .ok(
+            &gated,
+            json!({
+                "type":"runs","gameId":copied["gameId"],"expectedRevision":2,"afterOrdinal":4095
+            }),
+        )
+        .await;
+    assert_eq!(page["runs"][0]["ordinal"], 4096);
+    assert_eq!(page["runs"][0]["engineVersion"], 2);
+    assert_eq!(page["runs"][0]["fingerprint"], "future-fingerprint");
+    assert_ne!(
+        page["runs"][0]["runId"],
+        "12345678-abcd-4321-8abc-000000001000"
+    );
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn recovery_refuses_missing_base_revisions_without_inventing_a_snapshot() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "create", "Revision coverage", "private")
+        .await;
+    owner
+        .ok(
+            &router,
+            draft("base", &game, 1, "solar-ridge", json!({"raw":"base"})),
+        )
+        .await;
+    let db = raw(&site);
+    db.execute(
+        "UPDATE workspace_games SET content_revision = 5 WHERE id = ?1",
+        [&game],
+    )
+    .unwrap();
+    owner
+        .ok(
+            &router,
+            draft("fresh", &game, 5, "solar-ridge", json!({"raw":"current"})),
+        )
+        .await;
+    let request = |base| {
+        json!({
+            "type":"copyConflict","gameId":game,"operationId":format!("recover-{base}"),
+            "baseContentRevision":base,"changes":[]
+        })
+    };
+    for missing in [3, 5, 6, 7] {
+        assert_eq!(
+            code(&owner.send(&router, request(missing)).await),
+            "game_revision_conflict"
+        );
+    }
+    assert_eq!(
+        owner
+            .ok(&router, json!({"type":"list","scope":"owned"}))
+            .await["games"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let receipt = owner.ok(&router, request(2)).await;
+    let old = owner
+        .ok(&router, json!({"type":"detail","gameId":receipt["gameId"]}))
+        .await;
+    assert_eq!(old["working"]["drafts"]["solar-ridge"]["raw"], "base");
+}
+
+#[tokio::test]
+async fn saved_run_inputs_keep_integer_tokens_and_reject_client_evidence() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "create", "Exact inputs", "public")
+        .await;
+    let operation = append(&game, RUN, "append", 1, solar(110_000));
+    let send_raw = |operation: String| {
+        authed(Request::post("/api/games"), &owner.cookie)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(format!(
+                r#"{{"version":1,"context":{},"operation":{operation}}}"#,
+                owner.context
+            )))
+            .unwrap()
+    };
+    let inexact = operation
+        .to_string()
+        .replace("48291", "48291.0000000000000001");
+    let invalid = reply(&router, send_raw(inexact)).await;
+    assert_eq!(code(&invalid), "invalid_run_spec");
+    assert_eq!(invalid.1["error"]["path"], "/spec/seed");
+    let mut injected = operation.clone();
+    injected["evidence"] = json!({"editedOrderDigest":"client-supplied"});
+    assert_eq!(
+        code(&owner.send(&router, injected).await),
+        "invalid_game_request"
+    );
+    owner.ok(&router, operation).await;
+    let inexact = edit(&game, RUN, "edit", 2, replacement())
+        .to_string()
+        .replace("48293", "48293.0000000000000001");
+    let invalid = reply(&router, send_raw(inexact)).await;
+    assert_eq!(code(&invalid), "invalid_run_spec");
+    assert_eq!(invalid.1["error"]["path"], "/swaps/0/retainedSeed");
+    assert_eq!(
+        owner.ok(&router, load(&game, RUN, 2)).await["swaps"],
+        json!([])
     );
 }
