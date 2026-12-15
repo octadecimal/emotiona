@@ -215,15 +215,17 @@ Rules:
 
 ### Slice 15: Targets and validated service client
 
-- **Status:** in progress
+- **Status:** merged in #23
 - **Depends on:** Slice 10, Slice 11
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The Targets sheet previews the planned payout mix, keep fraction, limiting bucket and estimated draws for fitted or explicit quotas. The typed client validates [v1 service](../solar-ridge/service/README.md) responses and passes the submitted inputs and validated run to the host.
 
-**Outcome** Build the targets sheet and a typed client using the agreed service examples and a test transport. Show keep fraction, planned counts, RTP contributions, limiting bucket and estimated draws, fitted and explicit quota modes, and actionable validation. Keep calculations in Rust. This slice owns client decoding and request lifecycle. Slice 3 supplies live transport and navigation.
+Rules:
 
-**Verify** Exercise example responses, malformed payloads, infeasible inputs, invalid quota totals, network failures and stale responses after a game switch. Verify seed and threshold round trips at the agreed precision.
+- Supply the session game, initial inputs and a transport that posts the serialized JSON with the supplied abort signal. Keep recorded examples in tests and the isolated preview.
+- Invalidate pending plans and runs on edits or game changes. Accept a generated run only when its plan matches the displayed plan.
+- Require explicit counts to total the pool size. Allow a smaller draw budget and explain why each draw can supply at most one seed.
 
 ### Slice 16: Live Overview and recovery
 
