@@ -27,6 +27,14 @@ struct Stuck {
 }
 
 async fn stuck_run(drain: Duration) -> Stuck {
+    let body = json!({
+        "seed": 1, "budget": 10, "poolSize": 5, "rtpPercent": 0, "hitPercent": 0,
+        "volatility": "low", "quotas": {"mode": "fitted"}, "thresholds": [1,1,1,1,1,1,1,1,1]
+    });
+    stuck_request(drain, "/api/v1/runs", body.to_string()).await
+}
+
+async fn stuck_request(drain: Duration, path: &str, body: String) -> Stuck {
     let (entered, entry) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
     let released = Mutex::new(released);
@@ -65,16 +73,11 @@ async fn stuck_run(drain: Duration) -> Stuck {
         drain,
     ));
 
-    let body = json!({
-        "seed": 1, "budget": 10, "poolSize": 5, "rtpPercent": 0, "hitPercent": 0,
-        "volatility": "low", "quotas": {"mode": "fitted"}, "thresholds": [1,1,1,1,1,1,1,1,1]
-    })
-    .to_string();
     let mut client = TcpStream::connect(address).await.unwrap();
     client
         .write_all(
             format!(
-                "POST /api/v1/runs HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\
+                "POST {path} HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\
                  Cookie: {cookie}\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\n\r\n{body}",
                 body.len()
@@ -133,4 +136,32 @@ async fn drain_gives_up_on_a_run_that_outlasts_the_bound() {
     assert!(start.elapsed() >= Duration::from_millis(450));
     // Let the blocked thread end so the test runtime can shut down.
     drop(stuck.release.take());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn drain_includes_a_forecast_whose_client_disconnected() {
+    let exchanges: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../docs/symbol-model/v2/examples.json")).unwrap();
+    let example = exchanges
+        .iter()
+        .find(|exchange| exchange["name"] == "sampled-sparse-forecast")
+        .unwrap();
+    let request = &example["request"];
+    let mut stuck = stuck_request(
+        Duration::from_millis(500),
+        request["path"].as_str().unwrap(),
+        request["body"].to_string(),
+    )
+    .await;
+    stuck.shutdown.send(()).unwrap();
+    let drained = tokio::time::timeout(WAIT, stuck.server)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    drop(stuck.release.take());
+    assert!(
+        !drained,
+        "shutdown drained before the detached forecast returned its slot"
+    );
 }

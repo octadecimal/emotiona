@@ -1,6 +1,6 @@
 # Emotiona service
 
-One binary serves the built Studio, a health check and the v1 API on one origin. The v1 contract is in [the service README](../../docs/solar-ridge/service/README.md).
+One binary serves the built Studio, a health check, the [v1 API](../../docs/solar-ridge/service/README.md) and [v2 symbol calculations](#symbol-calculations) on one origin.
 
 ## Run it
 
@@ -256,9 +256,21 @@ These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
 A request for a page or a Studio file looks up its session only when it carries the session cookie. Requests for the public set never touch the database. If the store fails during that lookup, the answer is a 500 `internal_error`, never a page.
 
+## Symbol calculations
+
+These stateless routes use the same [session and origin checks](#sign-in) as v1. Send a JSON body of at most 64 KiB. The response limit is 8 MiB. The [v2 contract](../../docs/symbol-model/v2/README.md) defines the version tuple, field limits, packed arrays and errors.
+
+| POST route | Request | Result |
+| --- | --- | --- |
+| `/api/v2/forecast` | Just `versions` and `model` | Exact or sampled odds and exact expected RTP, even while the draft targets or quotas need repair |
+| `/api/v2/plan` | A complete `RunSpec` | Forecast, resolved quotas, supply estimate and projected checks |
+| `/api/v2/runs` | The same `RunSpec` | The same plan, full draw history, shuffled retained seeds and observed checks |
+
+To check a signed-in session, send the [example bodies](../../docs/symbol-model/v2/examples.json) for `fair-line-forecast`, `fair-line-plan` and `complete-with-later-discards` to their listed routes. Expect a 25% candidate hit rate, then a four-seed plan and a run that fills at draw 30 and records all 36 draws. A shortage also returns HTTP 200, with `lastFillAt` set to null.
+
 ## Run limit
 
-Run generation, odds search, swap validation, comparison, export and replay share the `EMOTIONA_MAX_RUNS` limit. When every slot is busy, the service answers 503 with `Retry-After: 1` and the `service_busy` error. The client can wait and resend the same request. Plans bypass this limit.
+All three v2 symbol routes share the `EMOTIONA_MAX_RUNS` limit with run generation, odds search, swap validation, comparison, export and replay. When every slot is busy, the service answers 503 with `Retry-After: 1` and the `service_busy` error. The client can wait and resend the same request. Only v1 plans bypass this limit.
 
 Each calculation keeps its slot until it finishes, even if the client has gone.
 
