@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Smoke-test an extracted release by running its binary with production-like
-# settings and checking health, the index page, a plan request and shutdown.
+# settings and checking health, the signed-out sign-in page, sign-in, the
+# signed-in index page, a plan request and shutdown.
 # Usage: smoke.sh <extracted-dir> <sha>
 set -euo pipefail
 
@@ -70,14 +71,25 @@ check "layout"
 printf '%s\n' "$sha" | cmp -s - "$dir/release.txt" || fail "release.txt does not equal the sha plus one newline"
 [[ -f "$dir/bin/emotiona-api" && -x "$dir/bin/emotiona-api" ]] || fail "bin/emotiona-api is not an executable file"
 [[ -f "$dir/web/index.html" ]] || fail "web/index.html is missing"
+[[ -f "$dir/web/sign-in.html" ]] || fail "web/sign-in.html is missing"
+[[ -f "$dir/web/.vite/manifest.json" ]] || fail "web/.vite/manifest.json is missing"
 if [[ -n "$(find "$dir" -type l -print -quit)" ]]; then
   fail "release contains a symlink: $(find "$dir" -type l -print -quit)"
 fi
-ok "release.txt, binary, web/index.html, no symlinks"
+ok "release.txt, binary, web/index.html, web/sign-in.html, web/.vite/manifest.json, no symlinks"
+
+check "create root account"
+mkdir "$tmp/data"
+printf 'test\n' | env -i PATH="$PATH" \
+  EMOTIONA_DATA_DIR="$tmp/data" \
+  "$dir/bin/emotiona-api" create-root smoke-root 2>"$tmp/create-root.log" ||
+  fail "create-root failed: $(cat "$tmp/create-root.log")"
+ok "created smoke-root"
 
 check "start service"
 env -i PATH="$PATH" \
   EMOTIONA_ADDR=127.0.0.1:0 \
+  EMOTIONA_DATA_DIR="$tmp/data" \
   EMOTIONA_STATIC_DIR="$dir/web" \
   EMOTIONA_RELEASE="$sha" \
   EMOTIONA_MAX_RUNS=1 \
@@ -105,16 +117,20 @@ printf '{"status":"ok","release":"%s"}' "$sha" >"$tmp/health.want"
 cmp -s "$tmp/health.body" "$tmp/health.want" || fail "health body is not exactly $(cat "$tmp/health.want"), got: $(cat "$tmp/health.body")"
 ok "200 and body names release $sha"
 
-check "index page"
-status="$(get / "$tmp/index.body" "$tmp/index.headers")"
+# Signed-out visitors get only the sign-in page.
+check "signed-out page"
+status="$(get / "$tmp/signin.body" "$tmp/signin.headers")"
 [[ "$status" == 200 ]] || fail "GET / returned $status"
-cmp -s "$tmp/index.body" "$dir/web/index.html" || fail "GET / is not byte-identical to web/index.html"
-cache="$(header_value "$tmp/index.headers" cache-control)"
-[[ "$cache" == no-cache ]] || fail "Cache-Control on / is '$cache', expected 'no-cache'"
-ok "200, same bytes as web/index.html, Cache-Control: no-cache"
+cmp -s "$tmp/signin.body" "$dir/web/sign-in.html" || fail "signed-out GET / is not byte-identical to web/sign-in.html"
+cache="$(header_value "$tmp/signin.headers" cache-control)"
+[[ "$cache" == no-store ]] || fail "Cache-Control on signed-out / is '$cache', expected 'no-store'"
+ok "200, same bytes as web/sign-in.html, Cache-Control: no-store"
 
-# hosting/5 (accounts and sign-in) will change this function: the plan request
-# will have to sign in first and send the session with the request.
+# The plan request needs a session: the unauthenticated request must get 401,
+# then the smoke signs in as smoke-root and repeats it with the session cookie
+# and a same-origin Origin header. The cookie is Secure and the smoke speaks
+# plain http, so the value is taken from the Set-Cookie header and sent
+# explicitly instead of through a cookie jar.
 smoke_plan_request() {
   check "plan request"
   python3 -I - "$examples" "$tmp" <<'PYEOF'
@@ -134,8 +150,36 @@ PYEOF
   local path want_status
   path="$(cat "$tmp/plan.path")"
   want_status="$(cat "$tmp/plan.status")"
+  status="$(curl --max-time 10 --silent --show-error -o "$tmp/plan.anon.body" -D "$tmp/plan.anon.headers" \
+    -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    -H "Origin: http://$addr" \
+    --data-binary "@$tmp/plan.request" "http://$addr$path")"
+  [[ "$status" == 401 ]] || fail "POST $path without a session returned $status, expected 401"
+  ok "401 without a session"
+
+  printf '{"username":"smoke-root","password":"test"}' >"$tmp/login.request"
+  status="$(curl --max-time 10 --silent --show-error -o "$tmp/login.body" -D "$tmp/login.headers" \
+    -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    -H "Origin: http://$addr" \
+    --data-binary "@$tmp/login.request" "http://$addr/api/auth/login")"
+  [[ "$status" == 200 ]] || fail "POST /api/auth/login returned $status, expected 200"
+  local cookie
+  cookie="$(header_value "$tmp/login.headers" set-cookie)"
+  [[ "$cookie" =~ ^(__Host-emotiona_session=[^\;[:space:]]+) ]] || fail "login did not set the __Host-emotiona_session cookie"
+  cookie="${BASH_REMATCH[1]}"
+  ok "signed in as smoke-root"
+
+  status="$(curl --max-time 10 --silent --show-error -o "$tmp/index.body" -D "$tmp/index.headers" \
+    -w '%{http_code}' -H "Cookie: $cookie" "http://$addr/")"
+  [[ "$status" == 200 ]] || fail "signed-in GET / returned $status"
+  cmp -s "$tmp/index.body" "$dir/web/index.html" || fail "signed-in GET / is not byte-identical to web/index.html"
+  cache="$(header_value "$tmp/index.headers" cache-control)"
+  [[ "$cache" == no-cache ]] || fail "Cache-Control on signed-in / is '$cache', expected 'no-cache'"
+  ok "signed-in / is web/index.html with Cache-Control: no-cache"
+
   status="$(curl --max-time 10 --silent --show-error -o "$tmp/plan.body" -D "$tmp/plan.headers" \
     -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    -H "Origin: http://$addr" -H "Cookie: $cookie" \
     --data-binary "@$tmp/plan.request" "http://$addr$path")"
   [[ "$status" == "$want_status" ]] || fail "POST $path returned $status, expected $want_status"
   python3 -I - "$tmp/plan.body" "$tmp/plan.want" <<'PYEOF' || fail "plan response differs from the fixed-plan example"

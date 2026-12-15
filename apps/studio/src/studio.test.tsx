@@ -778,3 +778,82 @@ describe("Studio session", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("Studio sign-out", () => {
+  it("signs out directly from the example", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={onSignOut}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /explore solar ridge/i }),
+    );
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before discarding a personal game", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={onSignOut}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Create your game" }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Game name" }),
+      "Cedar{Enter}",
+    );
+    await screen.findByRole("heading", { name: "Cedar" });
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    await user.click(signOut);
+    expect(
+      screen.getByRole("alertdialog", { name: "Discard Cedar and sign out?" }),
+    ).toBeVisible();
+    expect(onSignOut).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(signOut).toHaveFocus();
+    await user.click(signOut);
+    await user.click(
+      screen.getByRole("button", { name: "Discard and sign out" }),
+    );
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no sign-out control without an account", async () => {
+    render(<Studio />);
+    await screen.findByRole("heading", { name: /Welcome to/ });
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  });
+
+  it("reports 401 from a run request", async () => {
+    const user = userEvent.setup();
+    const { onUnauthenticated } = await import("./auth/client");
+    const listener = vi.fn();
+    const off = onUnauthenticated(listener);
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        Response.json(
+          { error: { code: "unauthenticated", message: "x", path: null } },
+          { status: 401 },
+        ),
+      ),
+    );
+    render(<Studio />);
+    await user.click(
+      await screen.findByRole("button", { name: /explore solar ridge/i }),
+    );
+    await waitFor(() => expect(listener).toHaveBeenCalled());
+    off();
+  });
+});

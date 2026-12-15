@@ -91,7 +91,7 @@ archive, dest, sha = sys.argv[1:4]
 MAX_TOTAL = 1 << 30
 MAX_MEMBERS = 20000
 TOP_LEVEL = {"bin", "web", "release.txt"}
-REQUIRED = ("bin/emotiona-api", "web/index.html", "release.txt")
+REQUIRED = ("bin/emotiona-api", "web/index.html", "web/sign-in.html", "release.txt")
 
 
 def reject(message):
@@ -217,6 +217,8 @@ wait_for_health() {
 }
 
 # verify <sha> <release dir>: sets REASON on failure, INDEX_SHA on success.
+# The request is signed out, so the server answers / with the release's
+# web/sign-in.html; INDEX_SHA is the SHA-256 of that response.
 REASON=""
 INDEX_SHA=""
 verify() {
@@ -225,14 +227,14 @@ verify() {
     REASON="/api/health did not report release $want within ${HEALTH_TIMEOUT}s"
     return 1
   fi
-  served=$WORK/served-index.html
+  served=$WORK/served-signed-out.html
   if ! curl -fsS --max-time 5 -o "$served" "$BASE_URL/" 2>/dev/null; then
     REASON="could not fetch $BASE_URL/"
     return 1
   fi
   INDEX_SHA=$(sha256_of "$served")
-  if [ "$INDEX_SHA" != "$(sha256_of "$dir/web/index.html")" ]; then
-    REASON="served index.html differs from the release's web/index.html"
+  if [ "$INDEX_SHA" != "$(sha256_of "$dir/web/sign-in.html")" ]; then
+    REASON="signed-out / differs from the release's web/sign-in.html"
     return 1
   fi
 }
