@@ -273,6 +273,13 @@ function payoutSnapshot(draft: PayoutDraft): RawEditor {
   };
 }
 
+export function captureEditor(
+  targets: FixedTargets,
+  editor: PayoutDraft | null,
+): FixedDraft {
+  return { targets, editor: editor === null ? null : payoutSnapshot(editor) };
+}
+
 function restoreEdit<T>(
   edit: RawEdit,
   decode: (value: string) => T,

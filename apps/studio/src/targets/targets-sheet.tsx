@@ -9,6 +9,12 @@ import {
 import type { FormEvent, ReactNode, Ref } from "react";
 import type { SessionGame } from "../session";
 import {
+  captureEditor,
+  createFixedDraft,
+  inspectEditor,
+} from "../games/fixed-draft";
+import type { FixedDraft, FixedTargets } from "../games/fixed-draft";
+import {
   beginPayoutPlan,
   createPayoutDraft,
   finishPayoutPlan,
@@ -48,8 +54,14 @@ export interface TargetsSheetProps {
   readonly focusField?: "budget" | "poolSize" | undefined;
   readonly plannedPayoutDraft?: Ref<() => PayoutDraft | null> | undefined;
   readonly modelSelector?: ReactNode;
-  readonly savedDraft?: FixedTargetsDraft | undefined;
-  readonly onDraftChange?: ((draft: FixedTargetsDraft) => void) | undefined;
+  readonly sessionDraft?: FixedTargetsDraft | undefined;
+  readonly onSessionDraftChange?:
+    ((draft: FixedTargetsDraft) => void) | undefined;
+  readonly savedDraft?: FixedDraft | undefined;
+  readonly onDraftChange?:
+    ((draft: FixedDraft, flush?: boolean) => void) | undefined;
+  readonly onDraftFlush?: (() => void) | undefined;
+  readonly active?: boolean | undefined;
 }
 
 export { bucketLabels } from "./payout-labels";
@@ -68,13 +80,7 @@ const numberFields = [
   { key: "seed", label: "Starting seed", min: 0, max: MAX_SEED, step: 1 },
 ] as const;
 
-type NumberField = (typeof numberFields)[number]["key"];
-type Draft = Record<NumberField, string> & {
-  readonly volatility: string;
-  readonly mode: RunSpec["quotas"]["mode"];
-  readonly counts: readonly string[];
-  readonly thresholds: RunSpec["thresholds"];
-};
+type Draft = FixedTargets;
 
 export interface FixedTargetsDraft {
   readonly fields: Draft;
@@ -92,20 +98,7 @@ const wholeNumber = new Intl.NumberFormat("en-US");
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 
 function initialDraft(spec: RunSpec): Draft {
-  return {
-    rtpPercent: String(spec.rtpPercent),
-    hitPercent: String(spec.hitPercent),
-    poolSize: String(spec.poolSize),
-    budget: String(spec.budget),
-    seed: String(spec.seed),
-    volatility: spec.volatility,
-    mode: spec.quotas.mode,
-    thresholds: spec.thresholds,
-    counts:
-      spec.quotas.mode === "fixed"
-        ? spec.quotas.counts.map(String)
-        : PAYOUTS.map(() => "0"),
-  };
+  return createFixedDraft(spec).targets;
 }
 
 function draftNumber(value: string): number {
@@ -203,12 +196,20 @@ function TargetsEditor({
   focusField,
   plannedPayoutDraft,
   modelSelector,
+  sessionDraft,
+  onSessionDraftChange,
   savedDraft,
   onDraftChange,
+  onDraftFlush,
+  active = true,
 }: TargetsSheetProps) {
   const id = useId();
   const [draft, setDraft] = useState(
-    () => savedDraft?.fields ?? initialDraft(initialSpec),
+    () =>
+      savedDraft?.targets ?? sessionDraft?.fields ?? initialDraft(initialSpec),
+  );
+  const [interruptedEditor, setInterruptedEditor] = useState(() =>
+    savedDraft ? inspectEditor(savedDraft) : null,
   );
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [editor, setEditor] = useState<{
@@ -217,11 +218,11 @@ function TargetsEditor({
     fittedBaseline: readonly number[] | null;
   } | null>(null);
   const [derived, setDerived] = useState(
-    () => savedDraft?.derived ?? { odds: false, quotas: false },
+    () => sessionDraft?.derived ?? { odds: false, quotas: false },
   );
   const [fittedBaseline, setFittedBaseline] = useState<
     readonly number[] | null
-  >(savedDraft?.fittedBaseline ?? null);
+  >(sessionDraft?.fittedBaseline ?? null);
   const client = useMemo(() => createServiceClient(transport), [transport]);
   const configure = useRef<HTMLButtonElement>(null);
   const activeRun = useRef<AbortController | null>(null);
@@ -231,8 +232,8 @@ function TargetsEditor({
     focusedInput.current?.focus();
   }, [focusField]);
   useLayoutEffect(() => {
-    onDraftChange?.({ fields: draft, fittedBaseline, derived });
-  }, [onDraftChange, draft, fittedBaseline, derived]);
+    onSessionDraftChange?.({ fields: draft, fittedBaseline, derived });
+  }, [onSessionDraftChange, draft, fittedBaseline, derived]);
   const validation = useMemo(() => validateDraft(draft), [draft]);
   const spec = validation.spec;
   const pendingTargets = useMemo(
@@ -248,7 +249,11 @@ function TargetsEditor({
     () => editorDraft && beginPayoutPlan(editorDraft),
     [editorDraft],
   );
-  const request = editor ? (pendingEditor?.request ?? null) : pendingTargets;
+  const request = active
+    ? editor
+      ? (pendingEditor?.request ?? null)
+      : pendingTargets
+    : null;
   const planning = useTargetsPlan(request, client, editor?.phase ?? "settled");
   const outcome = planning.outcome;
   const projectedEditor =
@@ -291,20 +296,30 @@ function TargetsEditor({
     () => () => {
       activeRun.current?.abort();
     },
-    [client],
+    [client, active],
   );
+
+  useLayoutEffect(() => {
+    if (!active) setGeneration(null);
+  }, [active]);
 
   function clearGeneration() {
     activeRun.current?.abort();
     setGeneration(null);
   }
 
+  function persist(targets: Draft, payout: PayoutDraft | null, flush = false) {
+    onDraftChange?.(captureEditor(targets, payout), flush);
+  }
+
   function edit(next: Draft) {
+    if (interruptedEditor) return;
     const { spec: preview } = validateDraft(next);
     const key = preview ? serializeRunSpec(preview) : null;
     planning.invalidate(key);
     if (key !== pendingTargets?.key) clearGeneration();
     setDraft(next);
+    persist(next, editor?.draft ?? null);
   }
 
   function saveFittedBaseline(counts: readonly number[]) {
@@ -323,12 +338,15 @@ function TargetsEditor({
   }
 
   function openPayoutEditor() {
-    if (!spec) return;
+    const opening = interruptedEditor ?? (spec ? payoutDraft(spec) : null);
+    if (!opening) return;
     setEditor({
-      draft: payoutDraft(spec),
+      draft: opening,
       phase: "settled",
       fittedBaseline,
     });
+    setInterruptedEditor(null);
+    persist(draft, opening, true);
   }
 
   function editPayouts(next: PayoutDraft, phase: PayoutEditPhase) {
@@ -349,17 +367,20 @@ function TargetsEditor({
           ? projectedEditor.fittedCounts
           : editor.fittedBaseline,
     });
+    persist(draft, next, phase === "settled");
   }
 
   function closePayoutEditor(apply: boolean) {
     if (!editor || !projectedEditor) return;
     const view = inspectPayoutDraft(projectedEditor);
+    let targets = draft;
     if (apply) {
       if (!view.spec) return;
       const next = view.spec;
       if (serializeRunSpec(next) !== pendingTargets?.key) {
         clearGeneration();
-        setDraft(initialDraft(next));
+        targets = initialDraft(next);
+        setDraft(targets);
         setFittedBaseline(editor.fittedBaseline);
         const opening = projectedEditor.opening;
         setDerived((previous) => ({
@@ -378,12 +399,16 @@ function TargetsEditor({
       planning.invalidate(pendingTargets?.key ?? null);
     }
     setEditor(null);
+    persist(targets, null, true);
   }
 
   function discard() {
     planning.invalidate(null, true);
     clearGeneration();
-    setDraft(initialDraft(submittedSpec));
+    const next = initialDraft(submittedSpec);
+    setDraft(next);
+    setInterruptedEditor(null);
+    persist(next, null, true);
     setDerived({ odds: false, quotas: false });
   }
 
@@ -394,6 +419,8 @@ function TargetsEditor({
   function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
+      !active ||
+      interruptedEditor !== null ||
       !pendingTargets ||
       !plan ||
       !planning.isCurrent() ||
@@ -487,12 +514,18 @@ function TargetsEditor({
           </div>
         )}
         <p className="targets-session" id={`${id}-session`}>
-          Your game and runs live in this session. Reloading or closing this
-          page clears your work.
+          {onDraftChange
+            ? "Fixed-payout drafts save automatically. Only you can see unfinished work. Symbol drafts and runs are session only."
+            : "Your game and runs live in this session. Reloading or closing this page clears your work."}
         </p>
       </div>
       {modelSelector}
-      <form className="targets-form" noValidate onSubmit={generate}>
+      <form
+        className="targets-form"
+        noValidate
+        onSubmit={generate}
+        onBlur={onDraftFlush}
+      >
         <section
           className="targets-panel targets-input-panel"
           aria-labelledby={`${id}-settings`}
@@ -504,6 +537,7 @@ function TargetsEditor({
               <span>Volatility (σ) profile</span>
               <select
                 value={draft.volatility}
+                disabled={interruptedEditor !== null}
                 {...fieldError("/volatility")}
                 onChange={(event) => {
                   const volatility = event.currentTarget.value;
@@ -573,13 +607,15 @@ function TargetsEditor({
                 type="button"
                 className="button button-secondary"
                 ref={configure}
-                disabled={!spec || generating}
+                disabled={(!spec && !interruptedEditor) || generating}
                 aria-haspopup="dialog"
                 onClick={openPayoutEditor}
               >
-                Configure payouts
+                {interruptedEditor
+                  ? "Resume payout edits"
+                  : "Configure payouts"}
               </button>
-              {hasChanges && (
+              {(hasChanges || interruptedEditor) && (
                 <button
                   type="button"
                   className="button button-secondary"
@@ -589,7 +625,10 @@ function TargetsEditor({
                 </button>
               )}
             </div>
-            <fieldset className="targets-mode">
+            <fieldset
+              className="targets-mode"
+              disabled={interruptedEditor !== null}
+            >
               <legend className="sr-only">Quota mode</legend>
               <label>
                 <input
@@ -640,6 +679,7 @@ function TargetsEditor({
                     {draft.mode === "fixed" ? (
                       <input
                         type="number"
+                        disabled={interruptedEditor !== null}
                         inputMode="numeric"
                         min={0}
                         max={MAX_COUNT}
@@ -690,7 +730,10 @@ function TargetsEditor({
             <button
               className="button button-primary targets-generate"
               disabled={
-                !plan || generating || generationIssue?.retryable === false
+                !plan ||
+                generating ||
+                interruptedEditor !== null ||
+                generationIssue?.retryable === false
               }
               type="submit"
               data-tour-action="generate"
@@ -705,7 +748,7 @@ function TargetsEditor({
           </div>
         </section>
       </form>
-      {projectedEditor && (
+      {active && projectedEditor && (
         <PayoutDialog
           draft={projectedEditor}
           pending={planning.pending}
@@ -733,6 +776,7 @@ function TargetsEditor({
         <span>{label}</span>
         <input
           type="number"
+          disabled={interruptedEditor !== null}
           ref={key === focusField ? focusedInput : undefined}
           inputMode={step === 1 ? "numeric" : "decimal"}
           min={min}

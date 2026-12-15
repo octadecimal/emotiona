@@ -56,7 +56,7 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Create your game" }).press("Enter");
+  await page.getByRole("button", { name: /Create your game/i }).press("Enter");
   await page.getByRole("textbox", { name: "Game name" }).fill("Solar Ridge");
   await page.getByRole("button", { name: "Create game" }).press("Enter");
   const generate = page.getByRole("button", { name: "Generate", exact: true });
@@ -84,6 +84,15 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
     .press("Enter");
   const picker = page.getByRole("combobox", { name: "Run", exact: true });
   const firstRun = await picker.inputValue();
+  const savedWrites: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/games") || request.method() !== "POST")
+      return;
+    const { operation } = request.postDataJSON() as {
+      operation: { type: string };
+    };
+    if (operation.type === "appendRun") savedWrites.push(operation.type);
+  });
   await expect(picker.getByRole("option")).toHaveText(/Run 1 · Edited/);
   await page
     .getByRole("button", { name: "Checks", exact: true })
@@ -145,10 +154,42 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
   expect(await page.evaluate(() => scrollY)).toBe(scroll);
 
   await open.press("Enter");
+  await page.getByLabel("Emotiona JSON file").setInputFiles({
+    name: "foreign.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(foreign),
+  });
+  await expect(dialog).toBeVisible();
+  await page.reload();
+  await expect(dialog).toHaveCount(0);
+  await expect(picker).toHaveValue(firstRun);
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  expect(savedWrites).toEqual([]);
+  await page.getByRole("button", { name: "Checks", exact: true }).click();
+
+  await open.press("Enter");
   await page.getByLabel("Emotiona JSON file").setInputFiles(path);
+  await expect(
+    page.getByRole("dialog", { name: "Add replay to game?" }),
+  ).toBeVisible();
+  await page
+    .getByRole("dialog", { name: "Add replay to game?" })
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  await expect(picker).toHaveValue(firstRun);
+  await open.press("Enter");
+  await page.getByLabel("Emotiona JSON file").setInputFiles(path);
+  await expect(
+    page.getByRole("dialog", { name: "Add replay to game?" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Add replay", exact: true })
+    .press("Enter");
   await expect(picker.getByRole("option")).toHaveCount(2);
   await expect(picker).not.toHaveValue(firstRun);
   await expect(picker.getByRole("option").nth(1)).toHaveText(/Run 2 · Edited/);
+  expect(savedWrites).toEqual(["appendRun"]);
   await page
     .getByRole("button", { name: "Playback", exact: true })
     .press("Enter");
@@ -163,10 +204,13 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
   await expect(picker.getByRole("option").nth(1)).not.toContainText("Edited");
   await expect(picker.getByRole("option").first()).toContainText("Edited");
   await page.getByRole("button", { name: "New game" }).press("Enter");
-  const discard = page.getByRole("alertdialog");
+  const create = page.getByRole("dialog", { name: "New game" });
   await expect(
-    discard.getByRole("button", { name: "Export pool JSON" }),
-  ).toBeEnabled();
-  await discard.getByRole("button", { name: "Cancel" }).press("Enter");
+    create.getByRole("textbox", { name: "Game name" }),
+  ).toBeFocused();
+  await create.getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: "New game", exact: true }),
+  ).toBeFocused();
   await expect(picker.getByRole("option")).toHaveCount(2);
 });

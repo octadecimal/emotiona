@@ -56,6 +56,7 @@ interface BucketsProps {
   readonly view: BucketView;
   readonly headingRef: Ref<HTMLHeadingElement>;
   readonly guidedSeed?: number | undefined;
+  readonly readOnly?: boolean;
   readonly onChange: (change: (view: BucketView) => BucketView) => void;
   readonly onReplay: (draw: number) => void;
   readonly requestSwaps: (
@@ -73,6 +74,7 @@ export function Buckets({
   view,
   headingRef,
   guidedSeed,
+  readOnly = false,
   onChange,
   onReplay,
   requestSwaps,
@@ -184,7 +186,7 @@ export function Buckets({
     message: string,
     clearPair: boolean,
   ) {
-    if (pending.current) return;
+    if (readOnly || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -311,60 +313,67 @@ export function Buckets({
       </header>
 
       <div className="bucket-columns">
-        <section className="bucket-panel bucket-swap" aria-label="Swap seeds">
-          <h3>Swap seeds</h3>
-          <p>Choose one retained and one discarded seed in this bucket.</p>
-          <dl>
-            <div>
-              <dt>Retained seed</dt>
-              <dd>
-                {retainedSeed === undefined
-                  ? "Choose a seed"
-                  : count.format(retainedSeed)}
-              </dd>
-            </div>
-            <div>
-              <dt>Discarded seed</dt>
-              <dd>
-                {replacementSeed === undefined
-                  ? "Choose a seed"
-                  : count.format(replacementSeed)}
-              </dd>
-            </div>
-          </dl>
-          <div className="bucket-swap-actions">
-            <button
-              type="button"
-              className="button button-primary"
-              aria-disabled={!canSwap || busy}
-              onClick={() => {
-                if (canSwap && !busy) {
-                  void apply(
-                    [...swaps, { retainedSeed, replacementSeed }],
-                    "Seeds swapped.",
-                    true,
-                  );
-                }
-              }}
-            >
-              Swap seeds
-            </button>
-            <button
-              type="button"
-              className="button button-secondary"
-              aria-disabled={swaps.length === 0 || busy}
-              onClick={() => {
-                if (swaps.length > 0 && !busy)
-                  void apply(swaps.slice(0, -1), "Last swap undone.", true);
-              }}
-            >
-              Undo last swap
-            </button>
-          </div>
-          <p role="status">
-            {busy ? "Verifying the sampling order…" : feedback}
-          </p>
-          {error && <p role="alert">{error}</p>}
+        <section
+          className="bucket-panel bucket-swap"
+          aria-label={readOnly ? "Swap history" : "Swap seeds"}
+        >
+          {!readOnly && (
+            <>
+              <h3>Swap seeds</h3>
+              <p>Choose one retained and one discarded seed in this bucket.</p>
+              <dl>
+                <div>
+                  <dt>Retained seed</dt>
+                  <dd>
+                    {retainedSeed === undefined
+                      ? "Choose a seed"
+                      : count.format(retainedSeed)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Discarded seed</dt>
+                  <dd>
+                    {replacementSeed === undefined
+                      ? "Choose a seed"
+                      : count.format(replacementSeed)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="bucket-swap-actions">
+                <button
+                  type="button"
+                  className="button button-primary"
+                  aria-disabled={!canSwap || busy}
+                  onClick={() => {
+                    if (canSwap && !busy) {
+                      void apply(
+                        [...swaps, { retainedSeed, replacementSeed }],
+                        "Seeds swapped.",
+                        true,
+                      );
+                    }
+                  }}
+                >
+                  Swap seeds
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  aria-disabled={swaps.length === 0 || busy}
+                  onClick={() => {
+                    if (swaps.length > 0 && !busy)
+                      void apply(swaps.slice(0, -1), "Last swap undone.", true);
+                  }}
+                >
+                  Undo last swap
+                </button>
+              </div>
+              <p role="status">
+                {busy ? "Verifying the sampling order…" : feedback}
+              </p>
+              {error && <p role="alert">{error}</p>}
+            </>
+          )}
           <details>
             <summary>Swap history ({count.format(swaps.length)})</summary>
             {swaps.length !== 0 && (
@@ -381,7 +390,7 @@ export function Buckets({
               <p>
                 Current fingerprint <code>{edit.fingerprint}</code>
               </p>
-            ) : (
+            ) : !readOnly ? (
               <button
                 type="button"
                 className="button button-secondary"
@@ -393,7 +402,7 @@ export function Buckets({
               >
                 Get original fingerprint
               </button>
-            )}
+            ) : null}
           </details>
         </section>
 
@@ -473,23 +482,25 @@ export function Buckets({
                       </td>
                       <td role="cell">
                         <div className="bucket-row-actions">
-                          <button
-                            type="button"
-                            className="button button-secondary"
-                            aria-pressed={selected}
-                            aria-disabled={busy}
-                            aria-label={`Select ${kept ? "retained" : "discarded"} seed ${seedLabel}`}
-                            onClick={() => {
-                              if (!busy)
-                                onChange((previous) => ({
-                                  ...previous,
-                                  [kept ? "retainedSeed" : "replacementSeed"]:
-                                    selected ? undefined : seed,
-                                }));
-                            }}
-                          >
-                            {selected ? "Selected" : "Select"}
-                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              aria-pressed={selected}
+                              aria-disabled={busy}
+                              aria-label={`Select ${kept ? "retained" : "discarded"} seed ${seedLabel}`}
+                              onClick={() => {
+                                if (!busy)
+                                  onChange((previous) => ({
+                                    ...previous,
+                                    [kept ? "retainedSeed" : "replacementSeed"]:
+                                      selected ? undefined : seed,
+                                  }));
+                              }}
+                            >
+                              {selected ? "Selected" : "Select"}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="button button-quiet"

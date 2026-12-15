@@ -37,7 +37,7 @@ export interface PublicEntry extends Identity {
   readonly publicChangedAt: number;
   readonly publicRevision: number;
 }
-type GameEntry = OwnedEntry | PublicEntry;
+export type GameEntry = OwnedEntry | PublicEntry;
 
 export interface Selection {
   readonly activeModel: string;
@@ -53,7 +53,7 @@ export interface OwnerGame extends OwnedEntry {
     readonly drafts: Readonly<Record<string, unknown>>;
   };
 }
-interface PublicGame extends PublicEntry {
+export interface PublicGame extends PublicEntry {
   readonly lastOpenedAt: number | null;
   readonly readerRunId: string | null;
 }
@@ -156,7 +156,7 @@ interface RunSummary extends RunIdentity {
 }
 type UnavailableRun = RunIdentity & { readonly availability: "unavailable" };
 export type RunEntry = RunSummary | UnavailableRun;
-type HydratedRun = (
+export type HydratedRun = (
   | (RunSummary & {
       readonly spec: RunSpec;
       readonly swaps: readonly Swap[];
@@ -750,6 +750,23 @@ export function createGamesClient(transport: FetchGames = fetch) {
 }
 
 export type GamesClient = ReturnType<typeof createGamesClient>;
+
+export async function listRuns(
+  client: GamesClient,
+  context: string,
+  gameId: string,
+  revision: number,
+  signal?: AbortSignal,
+): Promise<readonly RunEntry[]> {
+  const entries: RunEntry[] = [];
+  let cursor: number | undefined;
+  do {
+    const page = await client.runs(context, gameId, revision, cursor, signal);
+    entries.push(...page.runs);
+    cursor = page.nextOrdinal ?? undefined;
+  } while (cursor !== undefined);
+  return entries;
+}
 
 export function validateAppend(input: AppendRun, gameId: string): AppendRun {
   id(input.runId);

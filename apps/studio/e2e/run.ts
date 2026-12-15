@@ -14,6 +14,12 @@ const accounts = [
   ["create-root", "studio-root"],
   ["create-member", "studio-member"],
   ["create-member", "studio-guest"],
+  ["create-member", "saved-desktop"],
+  ["create-member", "saved-phone"],
+  ["create-member", "reader-desktop"],
+  ["create-member", "reader-phone"],
+  ["create-member", "temporary-desktop"],
+  ["create-member", "temporary-phone"],
 ] as const;
 
 function run(command: string, args: string[], cwd: string, shell = false) {

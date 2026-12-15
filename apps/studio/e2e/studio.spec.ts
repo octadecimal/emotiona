@@ -1,14 +1,31 @@
 import { expect, test } from "@playwright/test";
 import type { Request } from "@playwright/test";
 
+test.use({
+  baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
+  storageState: { cookies: [], origins: [] },
+});
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Username").fill("studio-member");
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
+  ).toBeVisible();
+});
+
 test("opens the labeled Solar Ridge example and returns to Welcome directly", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
   ).toBeVisible();
-  await expect(page.getByText(/reloading or closing/i)).toBeVisible();
+  await expect(
+    page.getByText(/Samples and replays live in this tab/i),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: /explore solar ridge/i }).click();
   await expect(
@@ -25,17 +42,17 @@ test("opens the labeled Solar Ridge example and returns to Welcome directly", as
 
   await page.getByRole("button", { name: "Welcome" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
   ).toBeFocused();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
-test("creates and replaces a same-name personal game in an in-memory session", async ({
+test("creates distinct same-name games and restores the URL after keyboard dismissals", async ({
   page,
   context,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create your game" }).click();
+  await page.getByRole("button", { name: /Create your game/i }).click();
   const gameName = page.getByRole("textbox", { name: "Game name" });
   await expect(gameName).toBeFocused();
   await gameName.fill("   ");
@@ -59,29 +76,28 @@ test("creates and replaces a same-name personal game in an in-memory session", a
   const heading = page.getByRole("heading", { name: "Solar Ridge" });
   await expect(heading).toBeFocused();
   await expect(heading).toHaveJSProperty("textContent", "Solar Ridge");
-  await expect(page.getByText("Example", { exact: true })).toHaveCount(0);
-
-  const newGame = page.getByRole("button", { name: "New game" });
-  await newGame.click();
   await expect(
-    page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }),
-  ).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(newGame).toBeFocused();
+    page.locator(".workspace-game-title").getByText("Example", { exact: true }),
+  ).toHaveCount(0);
 
-  await newGame.click();
-  await page.getByRole("button", { name: "Discard and continue" }).click();
-  await expect(gameName).toHaveValue("");
+  const firstUrl = page.url();
+  const newGame = page.getByRole("button", { name: "New game", exact: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await newGame.press("Enter");
+    await expect(gameName).toHaveValue("");
+    await expect(gameName).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(newGame).toBeFocused();
+    await expect(heading).toBeVisible();
+    await expect(page).toHaveURL(firstUrl);
+  }
+  await newGame.press("Enter");
   await expect(gameName).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(newGame).toBeFocused();
-  await expect(heading).toBeVisible();
-
-  await newGame.click();
-  await page.getByRole("button", { name: "Discard and continue" }).click();
   await gameName.fill("Solar Ridge");
   await gameName.press("Enter");
   await expect(heading).toBeFocused();
+  await expect(page).not.toHaveURL(firstUrl);
+  const secondUrl = page.url();
 
   // Signing in is the only cookie; Studio stores nothing of its own.
   expect((await context.cookies()).map((cookie) => cookie.name)).toEqual([
@@ -98,17 +114,17 @@ test("creates and replaces a same-name personal game in an in-memory session", a
   page.off("request", recordDocumentNavigation);
   expect(documentNavigations).toEqual([]);
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
-  ).toBeVisible();
-  await expect(heading).toHaveCount(0);
+  await expect(page).toHaveURL(secondUrl);
+  await expect(heading).toBeVisible();
+  await page.goto(firstUrl);
+  await expect(heading).toBeVisible();
 });
 
 test("keeps a long game name and header controls within the viewport", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create your game" }).click();
+  await page.getByRole("button", { name: /Create your game/i }).click();
   const longName = "Ridgeline".repeat(35);
   const gameName = page.getByRole("textbox", { name: "Game name" });
   await gameName.fill(longName);
