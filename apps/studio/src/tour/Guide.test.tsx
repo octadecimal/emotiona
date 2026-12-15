@@ -85,7 +85,7 @@ it("starts at the requested section and counts individual prompts", async () => 
   }
 });
 
-it("ignores late and duplicate outcomes and clears dependent examples when trying again", async () => {
+it("keeps independent section outcomes when trying again and ignores stale completions", async () => {
   const root = document.createElement("div");
   const target = document.createElement("div");
   target.id = "target";
@@ -106,14 +106,36 @@ it("ignores late and duplicate outcomes and clears dependent examples when tryin
             goal,
             exercise,
             { ...exercise, title: "Try another exercise" },
-            { ...goal, title: "Read both results" },
+            {
+              ...goal,
+              title: "Read both results",
+              next: "Start the next section",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "symbols",
+      label: "Symbols",
+      cards: [
+        {
+          ...exercise,
+          id: "recorded",
+          targets: ["#target", "#target", "#target"],
+          details: [
+            { ...exercise, title: "Independent exercise" },
+            { ...exercise, title: "Independent example" },
+            { ...goal, title: "Read the independent results", next: "Finish" },
           ],
         },
       ],
     },
   ] as const;
-  const skip = vi.fn<NonNullable<TourScene["skip"]>>(() =>
-    Promise.resolve("A sample result."),
+  const skip = vi.fn<NonNullable<TourScene["skip"]>>((id) =>
+    Promise.resolve(
+      id === "example" ? "A sample result." : "An independent sample result.",
+    ),
   );
   const prepare = vi.fn(async () => {});
   const action = (name: string) => screen.getByRole("button", { name });
@@ -127,7 +149,7 @@ it("ignores late and duplicate outcomes and clears dependent examples when tryin
   try {
     render(
       <Guide
-        launch="fixed-payouts"
+        launch="full"
         sections={historySections}
         scene={{
           root: () => root,
@@ -135,8 +157,9 @@ it("ignores late and duplicate outcomes and clears dependent examples when tryin
           skip,
           exit: () => {},
         }}
-        extra={(_id, index, attempt) =>
-          index > 0 && index < 3 && !attempt.outcome ? (
+        extra={(id, index, attempt) =>
+          (id === "example" ? index === 1 || index === 2 : index < 2) &&
+          !attempt.outcome ? (
             <button
               type="button"
               data-tour-focus
@@ -206,6 +229,21 @@ it("ignores late and duplicate outcomes and clears dependent examples when tryin
     expect(screen.queryByRole("button", { name: "Do the task" })).toBeNull();
     await user.click(action("Next"));
     await visible("Read both results");
+    await user.click(action("Start the next section"));
+    await visible("Independent exercise");
+    await user.click(action("Do the task"));
+    act(() => latest().complete("An independent learner result."));
+    await visible("Independent example");
+    await user.click(action("Skip this exercise"));
+    await visible("Read the independent results");
+    for (const title of [
+      "Independent example",
+      "Independent exercise",
+      "Read both results",
+    ]) {
+      await user.click(action("Back"));
+      await visible(title);
+    }
     await user.click(action("Back"));
     await visible("Try another exercise");
     await user.click(action("Back"));
@@ -232,6 +270,129 @@ it("ignores late and duplicate outcomes and clears dependent examples when tryin
     expect(screen.queryByText("A response from before Try again.")).toBeNull();
     expect(action("Do the task")).toHaveFocus();
     expect(action("Skip this exercise")).toBeVisible();
+
+    await user.click(action("Skip this exercise"));
+    await visible("Read both results");
+    await user.click(action("Start the next section"));
+    const independentExercise = await visible("Independent exercise");
+    expect(
+      within(independentExercise).getByText("An independent learner result."),
+    ).toBeVisible();
+    expect(action("Next")).toHaveFocus();
+    await user.click(action("Next"));
+    const independentExample = await visible("Independent example");
+    expect(
+      within(independentExample).getByText("An independent sample result."),
+    ).toHaveTextContent("Example. An independent sample result.");
+    expect(action("Next")).toHaveFocus();
+  } finally {
+    root.remove();
+  }
+});
+
+it("lets a learner retry, go back, or skip after an exercise action fails", async () => {
+  const root = document.createElement("div");
+  root.innerHTML = '<div id="target">Evidence</div>';
+  document.body.append(root);
+  const user = userEvent.setup();
+  const attempts: TourAttempt[] = [];
+  const skip = vi
+    .fn<NonNullable<TourScene["skip"]>>()
+    .mockRejectedValueOnce(new Error("The example failed to load."))
+    .mockResolvedValueOnce("A validated example.");
+  const onSkip = vi.fn();
+  function button(name: string) {
+    return screen.getByRole("button", { name });
+  }
+  function readPrompt(name: string) {
+    return screen.findByRole("alertdialog", { name });
+  }
+  async function failExercise() {
+    await user.click(button("Do the task"));
+    const attempt = attempts.at(-1);
+    if (!attempt) throw new Error("Start the exercise before failing it.");
+    act(() => attempt.fail(new Error("The learner action failed.")));
+    await readPrompt("Guided tour paused");
+    expect(attempt.signal.aborted).toBe(true);
+    expect(button("Retry step")).toHaveFocus();
+    return attempt;
+  }
+
+  try {
+    render(
+      <Guide
+        launch="fixed-payouts"
+        sections={sections}
+        scene={{
+          root: () => root,
+          prepare: async () => {},
+          skip,
+          exit: () => {},
+        }}
+        extra={(_id, index, attempt) =>
+          index === 1 && !attempt.outcome ? (
+            <button
+              type="button"
+              data-tour-focus
+              onClick={() => attempts.push(attempt)}
+            >
+              Do the task
+            </button>
+          ) : null
+        }
+        onSkip={onSkip}
+        onFinish={() => {}}
+      />,
+    );
+    await readPrompt("Read the goal");
+    await user.click(button("See the exercise"));
+    await readPrompt("Try the exercise");
+    const backedOut = await failExercise();
+    await user.tab();
+    expect(button("Skip tour")).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(button("Retry step")).toHaveFocus();
+    expect(button("Skip this exercise")).toBeVisible();
+    await user.click(button("Back"));
+    await readPrompt("Read the goal");
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    act(() => {
+      backedOut.fail(new Error("A stale failure."));
+      backedOut.complete("A stale outcome.");
+    });
+    expect(screen.queryByText("A stale failure.")).toBeNull();
+    expect(screen.queryByText("A stale outcome.")).toBeNull();
+    await user.click(button("See the exercise"));
+    await readPrompt("Try the exercise");
+    const retrying = await failExercise();
+    await user.click(button("Retry step"));
+    await readPrompt("Try the exercise");
+    expect(button("Do the task")).toHaveFocus();
+    const skipped = await failExercise();
+    expect(skipped.signal).not.toBe(retrying.signal);
+    await user.click(button("Skip this exercise"));
+    const required = await readPrompt("Guided tour paused");
+    expect(required).toHaveAccessibleDescription("The example failed to load.");
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Skip this exercise" }),
+    ).toBeNull();
+    expect(button("Retry step")).toHaveFocus();
+    await user.click(button("Retry step"));
+    const result = await readPrompt("Read the result");
+    expect(result).toHaveTextContent("Example. A validated example.");
+    const [first, second] = skip.mock.calls;
+    expect(skip).toHaveBeenCalledTimes(2);
+    expect(first?.[2]).not.toBe(skipped.signal);
+    expect(first?.[2]).not.toBe(second?.[2]);
+    await user.click(button("Back"));
+    const history = await readPrompt("Try the exercise");
+    expect(history).toHaveTextContent("Example. A validated example.");
+    await user.click(button("Try again"));
+    await readPrompt("Try the exercise");
+    await failExercise();
+    await user.click(button("Skip tour"));
+    expect(onSkip).toHaveBeenCalledOnce();
   } finally {
     root.remove();
   }

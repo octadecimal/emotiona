@@ -408,7 +408,11 @@ test("retries first generation, search, optimized generation, and comparison", a
   const serviceError = {
     status: 503,
     json: {
-      error: { code: "service_busy", message: "The service is busy." },
+      error: {
+        code: "service_busy",
+        message: "The service is busy.",
+        path: null,
+      },
     },
   };
 
@@ -502,7 +506,11 @@ test("retries the original plan and can skip a failed search", async ({
   const error = {
     status: 503,
     json: {
-      error: { code: "service_busy", message: "The service is busy." },
+      error: {
+        code: "service_busy",
+        message: "The service is busy.",
+        path: null,
+      },
     },
   };
   const planRoute = "**/api/v1/plan";
@@ -515,6 +523,10 @@ test("retries the original plan and can skip a failed search", async ({
   const dialog = page.getByRole("alertdialog", { name: "Guided tour paused" });
   const retry = dialog.getByRole("button", { name: "Retry step" });
   await expect(retry).toBeFocused();
+  const skipFailedExercise = dialog.getByRole("button", {
+    name: "Skip this exercise",
+  });
+  await expect(skipFailedExercise).toHaveCount(0);
   await page.unroute(planRoute);
   await retry.press("Enter");
   await show(page, "plan");
@@ -522,9 +534,23 @@ test("retries the original plan and can skip a failed search", async ({
   await page.route(searchRoute, (route) => route.fulfill(error));
   await stepButton(page, "Start experiment").press("Enter");
   await expect(retry).toBeFocused();
-  await dialog.getByRole("button", { name: "Skip tour" }).press("Enter");
-  await expect(launch).toBeFocused();
+  await expect(dialog).toHaveAccessibleDescription("The service is busy.");
+  await expect(skipFailedExercise).toBeVisible();
   await page.unroute(searchRoute);
+  await skipFailedExercise.press("Enter");
+  await show(page, "search", 1);
+  await expect(
+    page.locator(".sample-workspace .optimize-scrubber input"),
+  ).toHaveValue("32");
+  const example =
+    "Example. Generation 32 estimates the pool will fill in 100,348 draws.";
+  await expect(card(page)).toContainText(example);
+  await backTo(page, "search");
+  await expect(card(page)).toContainText(example);
+  await expect(stepButton(page, "Next")).toBeFocused();
+  await expect(stepButton(page, "Try again")).toBeVisible();
+  await stepButton(page, "Skip tour").press("Enter");
+  await expect(launch).toBeFocused();
   await launch.press("Enter");
   await show(page, "welcome");
 });

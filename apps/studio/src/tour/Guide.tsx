@@ -55,6 +55,7 @@ function guideSteps<Id extends string>(sections: readonly Section<Id>[]) {
 type Prompt = ReturnType<typeof guideSteps>[number];
 type Outcome = { readonly message: string; readonly example: boolean };
 type Operation = "prepare" | "retry" | "skip";
+type FailureKind = "exercise" | "setup";
 type Visit = {
   readonly index: number;
   readonly boundary: number;
@@ -268,7 +269,11 @@ export function Guide<Id extends string>({
   );
   const [ready, setReady] = useState<{ visit: Visit; attempt: TourAttempt }>();
   const [shown, setShown] = useState<Visit>();
-  const [error, setError] = useState<{ visit: Visit; message: string }>();
+  const [error, setError] = useState<{
+    visit: Visit;
+    message: string;
+    kind: FailureKind;
+  }>();
   const [announcement, setAnnouncement] = useState("");
   const [phone, setPhone] = useState(
     () => matchMedia("(max-width: 640px)").matches,
@@ -289,7 +294,9 @@ export function Guide<Id extends string>({
     !next || (launch !== "full" && next.section !== current?.section);
   const attempt = ready?.visit === visit ? ready.attempt : undefined;
   const visible = shown === visit;
-  const failure = error?.visit === visit ? error.message : undefined;
+  const failure = error?.visit === visit ? error : undefined;
+  const isExercise = Boolean(current?.detail.exercise && !outcome);
+  const canGoBack = visit.index > visit.boundary;
 
   useLayoutEffect(() => {
     sceneRef.current = scene;
@@ -334,12 +341,13 @@ export function Guide<Id extends string>({
     navigate(sectionEnd ? visit.index : visit.index + 1);
   }
 
-  function recordFailure(reason: unknown) {
+  function recordFailure(reason: unknown, kind: FailureKind = "setup") {
     abandonAttempt();
     setError({
       visit,
+      kind,
       message:
-        reason instanceof Error
+        reason instanceof Error && reason.message
           ? reason.message
           : "The sample did not open this step.",
     });
@@ -379,11 +387,10 @@ export function Guide<Id extends string>({
         signal,
         outcome: outcome?.message,
         complete(message) {
-          if (live() && current.detail.exercise && !outcome)
-            record(message, false);
+          if (live() && isExercise) record(message, false);
         },
         fail(reason) {
-          if (live()) recordFailure(reason);
+          if (live()) recordFailure(reason, isExercise ? "exercise" : "setup");
         },
       };
       setReady({ visit, attempt: handle });
@@ -476,7 +483,10 @@ export function Guide<Id extends string>({
 
   function tryAgain() {
     const dependent = new Set(
-      sequence.slice(visit.index).map(({ key }) => key),
+      sequence
+        .slice(visit.index)
+        .filter(({ section }) => section === current?.section)
+        .map(({ key }) => key),
     );
     setOutcomes(
       (history) => new Map([...history].filter(([key]) => !dependent.has(key))),
@@ -496,7 +506,10 @@ export function Guide<Id extends string>({
     }
   }
 
-  const isExercise = Boolean(current?.detail.exercise && !outcome);
+  const goBack = canGoBack ? () => navigate(visit.index - 1) : undefined;
+  const skipExercise = isExercise
+    ? () => navigate(visit.index, "skip")
+    : undefined;
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite">
@@ -515,19 +528,14 @@ export function Guide<Id extends string>({
             evidence,
             card,
             stickyHeight,
-            onBack:
-              visit.index > visit.boundary
-                ? () => navigate(visit.index - 1)
-                : undefined,
+            onBack: goBack,
             onContinue:
               !isExercise && sectionEnd && next
                 ? () => navigate(visit.index + 1, "prepare", visit.index + 1)
                 : undefined,
             onNext: isExercise ? undefined : goForward,
             onRetry: outcome ? tryAgain : undefined,
-            onSkipExercise: isExercise
-              ? () => navigate(visit.index, "skip")
-              : undefined,
+            onSkipExercise: skipExercise,
             onSkip: leave,
             nextLabel:
               sectionEnd && launch !== "full"
@@ -597,8 +605,12 @@ export function Guide<Id extends string>({
         </TooltipContext.Provider>
       ) : (
         <LoadingPrompt
-          error={failure}
+          error={failure?.message}
           onSkip={leave}
+          onBack={failure?.kind === "exercise" ? goBack : undefined}
+          onSkipExercise={
+            failure?.kind === "exercise" ? skipExercise : undefined
+          }
           onRetry={() =>
             navigate(visit.index, visit.operation === "skip" ? "skip" : "retry")
           }
@@ -611,10 +623,14 @@ export function Guide<Id extends string>({
 function LoadingPrompt({
   error,
   onSkip,
+  onBack,
+  onSkipExercise,
   onRetry,
 }: {
   error: string | undefined;
   onSkip: () => void;
+  onBack: (() => void) | undefined;
+  onSkipExercise: (() => void) | undefined;
   onRetry: () => void;
 }) {
   const focus = useRef<HTMLButtonElement>(null);
@@ -658,6 +674,24 @@ function LoadingPrompt({
                   Skip tour
                 </button>
               </AlertDialog.Cancel>
+              {onBack && (
+                <button
+                  className="button button-quiet"
+                  type="button"
+                  onClick={onBack}
+                >
+                  Back
+                </button>
+              )}
+              {onSkipExercise && (
+                <button
+                  className="button button-quiet"
+                  type="button"
+                  onClick={onSkipExercise}
+                >
+                  Skip this exercise
+                </button>
+              )}
               {error && (
                 <AlertDialog.Action asChild>
                   <button
