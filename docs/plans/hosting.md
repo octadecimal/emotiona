@@ -168,6 +168,27 @@ Rules:
 - `deploy/vps/cloudflared.yml` is the tunnel config without credentials. Keep the catch-all 404 last, and never override the Host header.
 - A release that fails health causes up to ~30 s of 502s before automatic rollback.
 
+### Slice 9: Health-check a release before it takes traffic
+
+- **Status:** proposed
+- **Depends on:** Slice 8
+
+A release that cannot start takes emotiona.app down until its health check gives up. In #70's rollback rehearsal on production, a deliberately broken release caused about 31 s of Cloudflare 502s (07:42:02–07:42:33Z on 2026-12-15) before activation rolled back to the previous release. That's because activation restarts the single instance in place. This slice starts the new release on a side port, checks its health and its served sign-in page there, and switches `current` and port 8080 to it only after it passes. A release that fails never takes traffic.
+
+### Slice 10: Guard release ordering on the server
+
+- **Status:** proposed
+- **Depends on:** Slice 8
+
+The deploy job orders releases from GitHub's record of `Record the activation` steps, with the live health check as a cross-check. If the SSH connection drops after the server activates a release but before CI reads the result line, no marker is written. An older queued run could then replace that newer release when health is also unreadable. #70's review left this as a known limit, with "server-side ordering guard" as the follow-up. This slice has the forced command refuse to activate a release older than the active one, using an ordering key carried in the activation request. Operators keep an explicit override.
+
+### Slice 11: Drill restores without touching live data
+
+- **Status:** proposed
+- **Depends on:** Slice 7
+
+`restore-backup apply` is built for real restores, which usually go to an earlier point, so it can't serve as a routine drill. #68 skipped a production drill for that reason: apply stops services in an order unsuited to a drill, has no final flush, and installs an earlier preview rather than comparing a fresh restore with the stopped live database. This slice adds `restore-backup drill`. It stops the app, lets Litestream flush, stops Litestream, restores the latest copy into the root-only restore directory, and compares its full-row hash with the stopped live database. It then restarts both services and leaves the live files untouched. A mismatch fails the drill.
+
 ## Considered and set aside
 
 - **Cloud Run, Firebase Hosting and Cloudflare Workers.** Request timeouts, cookie limits or the lack of a safe home for SQLite rule them out, as the hosting research found. A small VPS also fits decision 1's budget.
