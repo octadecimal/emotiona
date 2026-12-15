@@ -67,10 +67,7 @@ header_value() {
 
 check "layout"
 [[ -f "$dir/release.txt" ]] || fail "release.txt is missing"
-[[ "$(
-  cat "$dir/release.txt"
-  printf x
-)" == "$sha"$'\n'x ]] || fail "release.txt does not equal the sha plus one newline"
+printf '%s\n' "$sha" | cmp -s - "$dir/release.txt" || fail "release.txt does not equal the sha plus one newline"
 [[ -f "$dir/bin/emotiona-api" && -x "$dir/bin/emotiona-api" ]] || fail "bin/emotiona-api is not an executable file"
 [[ -f "$dir/web/index.html" ]] || fail "web/index.html is missing"
 if [[ -n "$(find "$dir" -type l -print -quit)" ]]; then

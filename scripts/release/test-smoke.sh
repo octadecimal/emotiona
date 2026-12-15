@@ -101,7 +101,12 @@ make_release() {
   chmod 0750 "$dir/bin/emotiona-api"
   printf '<!doctype html><title>fake studio</title>\n' >"$dir/web/index.html"
   printf 'body{}\n' >"$dir/web/assets/app.css"
-  printf '%s\n' "$txt" >"$dir/release.txt"
+  if [[ -n "${RAW_RELEASE_TXT+x}" ]]; then
+    # shellcheck disable=SC2059 # the format carries the exact bytes under test
+    printf "$RAW_RELEASE_TXT" >"$dir/release.txt"
+  else
+    printf '%s\n' "$txt" >"$dir/release.txt"
+  fi
   python3 -I - "$examples" "$dir/bin/stub.json" "$dir/pid" "$overrides" <<'PYEOF'
 import json, sys
 examples, out, pidfile, overrides = sys.argv[1:5]
@@ -147,6 +152,11 @@ run_case "health other JSON fails" fail '{"health_body":"{\"status\":\"ok\"}"}'
 run_case "index bytes differ fails" fail '{"index_body":"<html>other</html>\n"}'
 run_case "plan response differs fails" fail '{"plan_body":{"quotas":[9]}}'
 run_case "release.txt mismatch fails" fail '{}' "ffffffffffffffffffffffffffffffffffffffff"
+# Exact-byte checks on release.txt; the stub's health stays correct, so only the
+# layout check can catch these.
+RAW_RELEASE_TXT="${sha:0:20}\\x00${sha:20}\\n" run_case "release.txt with a NUL inside the sha fails" fail '{}'
+RAW_RELEASE_TXT="$sha\\nextra\\n" run_case "release.txt with trailing bytes fails" fail '{}'
+RAW_RELEASE_TXT="$sha" run_case "release.txt without a trailing newline fails" fail '{}'
 run_case "stub never ready fails quickly" fail '{"no_ready":true}' "$sha" 10
 
 # --- package.sh ---
