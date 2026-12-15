@@ -71,9 +71,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 1: Measure reel calculations and pin limits
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Isolated feasibility and admission study with a brute-force oracle, deterministic estimator, exact marginal methods and representative workloads. Benchmark 5×3 and larger valid workloads for both rule modes, with unequal strip lengths, repeated windows, rare awards, sparse support and a representative arrangement search. Compare straightforward enumeration, window grouping and bounded Any Pays count convolution. Publish timing and peak memory, deterministic ceilings for exact and sampled work, keys, intermediate arithmetic, trace, search, paired forecasts and wire size. Set limits that permit the chosen starter and reject oversized work before allocation. Record the forecast method changes needed to preserve rare-award semantics.
 
@@ -81,9 +83,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 2: Freeze the reel contract and independent vectors
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Publish the closed v3 reel request, response and bundle schemas, normalization and identity rules, deterministic stream and method revisions, exact metric encodings, resource ceilings and independent vectors. Include arrangement search request and result shapes, its algorithm and deterministic limits, evidence encoding, original-fit validation and the frozen-variant format. The study supplies the bounds and forecast method. Publish the engine contract and 5×3 starter with proof it supports the target and expected diagnostic and recovery runs. Specify errors for malformed, stale, unsupported and over-limit inputs.
 
@@ -91,9 +95,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 3: Build the isolated strip editor controls
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Fixture-backed React controls for track and window rendering, the wrap seam, grid linkage, selection, reorder, insert, replace, delete and undo/redo. Keep visual editor state local and make edits typed, atomic commands. Use the reference fixture and fixture data at desktop and phone widths. The controls can be tested before the service contract exists.
 
@@ -101,9 +107,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 4: Implement reel math, forecasts and runs in Rust
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Implement the pinned reel sampler, shared grid evaluator, exact and estimated projections, fit, generation, diagnostics and detail. Reuse pure evaluator and selection components where safe. Reel-specific admission and exact marginals replace independent-cell assumptions for v3 only. Keep the compact trace and existing run-time limits applicable to this model. Expose authoritative source stops, wrapped cells and awards for a single seed.
 
@@ -111,9 +119,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 5: Connect the editor to a typed draft and forecast client
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Compose the strip controls with symbol, awards, payline and quota editing in a fixture-backed reel editor. Implement TypeScript wire validation, canonical identities and typed client integration from the contract. Cover resize, referenced symbols, raw invalid edits, baseline and preview state, and quota reconciliation. An injected client supplies deterministic results until service integration.
 
@@ -121,9 +131,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 6: Serve v3 generation, seed detail and verified replay
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 4, symbol-model/11
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Bind authenticated v3 forecast, planning, run, seed detail, swap and replay operations to the verified Rust model. Consume the existing edit and replay boundaries once they are stable. Validate origins, ownership or temporary request scope, resource limits and immutable run identity using the established service contracts. Regenerate and verify independent bundles including ordered equal-return edits. Keep service errors typed and avoid partial mutation.
 
@@ -131,9 +143,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 7: Save reel drafts and mixed run histories
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 6, saved-games/5
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Extend the model-aware saved-game contract and shared save adapter to reel drafts and completed runs, including the frozen-variant format published in Slice 2. Preserve per-model active and dormant drafts, invalid input text, provenance and ordered edits. Use existing autosave and revision conflict flow. Apply public access, deliberate linking and copy policy. Verify that an old client or service cannot silently drop an unknown model or overwrite a newer record, including during a rollback. Use the mixed-history contract and verify the adapter with fixture drafts and runs before Slice 10 connects the production workspace.
 
@@ -141,9 +155,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 8: Integrate reel runs, inspection and mixed Compare
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, symbol-model/13
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Mount the reel-enabled workspace from the test-only Studio entry described above. Connect Targets, runs, recovery, Playback, Overview, Buckets, Checks and replay to the v3 contract and isolated editor. In seed detail show the actual stop index and its matching wrapped window, with winning path or count and exact award. Extend Compare with exact normalized return alignment, scope and version validation, meaningful strip diffs and paired result metrics. A diff distinguishes reorder, replacement, resize and mode or rule changes from a label edit. The existing version-aware Compare behavior supplies the shared comparison contract.
 
@@ -151,9 +167,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 9: Optimize arrangement under fixed quotas
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 7, symbol-model/12
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Implement the order-only search using the contract frozen in Slice 2, with fixture-backed progress and variant selection. Reuse existing workflow conventions for an immutable source, cancellation and applying an explicit variant. Search each proposal on full correlated grids. Exercise frozen-variant content through the already implemented replay and save paths. Slice 7 supplies the durable variant round trip.
 
@@ -161,9 +179,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 ### Slice 10: Enable reel-strip authoring and verify end to end
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 7, Slice 8, Slice 9
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Enable the complete authoring flow and help in personal games, including Optimize strip order. Verify the integration of persisted drafts, mixed comparison and immutable frozen variants on the final model. Put the three-model workflow behind normal Studio entry points. Keep guided v1 example behavior and shared game privacy consistent with the existing product.
 
