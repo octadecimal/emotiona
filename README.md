@@ -21,6 +21,22 @@ corepack pnpm install --frozen-lockfile
 Corepack selects the pinned pnpm version from `package.json`. Commit both
 lockfiles when dependencies change.
 
+### Workspace checks
+
+Run `corepack pnpm check` for workspace checks. Nx can reuse successful Rust
+format, lint, and typecheck verdicts locally with the standard toolchain and
+native compiler. Lint and typecheck include the integration-test JSON fixtures
+under `docs/` in their inputs. Rust tests run each time because they exercise
+host networking, filesystem permissions, and timing. Builds produce artifacts
+and also run each time.
+
+Cargo configuration, local dotenv files, and custom Rust or native build
+overrides can reference inputs outside the workspace. The cache gives those
+invocations fresh keys. Use `--skip-nx-cache` when forwarding custom Cargo
+arguments or verifying changes to local tools or dependencies. Run
+`node --test scripts/ci/cargo-cache.test.mjs` to check reuse and invalidation in
+an isolated workspace.
+
 ### Run Studio
 
 Studio needs a signed-in account, and accounts live in a data directory. Create
