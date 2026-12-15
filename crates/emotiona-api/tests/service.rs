@@ -1,3 +1,5 @@
+mod common;
+
 use axum::{
     body::{Body, Bytes, to_bytes},
     http::{Request, StatusCode, header::CONTENT_TYPE},
@@ -20,7 +22,10 @@ async fn exchange(
     if let Some(content_type) = content_type {
         request = request.header(CONTENT_TYPE, content_type);
     }
-    let response = emotiona_api::router()
+    let site = common::site().without_static();
+    let response = site
+        .signed_in_router()
+        .await
         .oneshot(request.body(body.into()).unwrap())
         .await
         .unwrap();

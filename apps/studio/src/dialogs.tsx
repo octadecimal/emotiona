@@ -88,12 +88,14 @@ export function CreateGameDialog({
 }
 
 interface DiscardDialogProps extends DismissibleDialog {
-  action: "new" | "welcome";
+  action: "new" | "welcome" | "sign-out";
+  gameName?: string | undefined;
   onConfirm: () => void;
 }
 
 export function DiscardDialog({
   action,
+  gameName,
   onCancel,
   onConfirm,
   onCloseAutoFocus,
@@ -113,12 +115,16 @@ export function DiscardDialog({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <AlertDialog.Title className="dialog-title">
-            Discard this game?
+            {action === "sign-out"
+              ? `Discard ${gameName ?? "this game"} and sign out?`
+              : "Discard this game?"}
           </AlertDialog.Title>
           <AlertDialog.Description className="dialog-description">
-            {replacingGame
-              ? "Creating a new game will discard your current game. Canceling before you create it keeps your game open."
-              : "Returning to Welcome will clear your current game from this session."}
+            {action === "sign-out"
+              ? "Signing out will clear your current game from this session."
+              : replacingGame
+                ? "Creating a new game will discard your current game. Canceling before you create it keeps your game open."
+                : "Returning to Welcome will clear your current game from this session."}
           </AlertDialog.Description>
           <div className="dialog-actions">
             <AlertDialog.Cancel asChild>
@@ -135,7 +141,11 @@ export function DiscardDialog({
                   onConfirm();
                 }}
               >
-                {replacingGame ? "Discard and continue" : "Discard and return"}
+                {action === "sign-out"
+                  ? "Discard and sign out"
+                  : replacingGame
+                    ? "Discard and continue"
+                    : "Discard and return"}
               </button>
             </AlertDialog.Action>
           </div>

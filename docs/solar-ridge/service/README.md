@@ -1,6 +1,6 @@
 # Emotiona Studio API v1
 
-Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses.
+Studio calls a stateless Rust service on the same origin. Every v1 request needs a signed-in session (see [Sign-in](#sign-in)). The browser owns game identity, session state and when to discard stale responses.
 
 | Method and path | Request | HTTP 200 response |
 | --- | --- | --- |
@@ -12,6 +12,12 @@ Studio calls a stateless Rust service on the same origin. The browser owns game 
 The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
 
 [Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. The table names the definitions under `$defs` for each operation. Use `#/$defs/ErrorResponse` for errors. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
+
+## Sign-in
+
+The service stores accounts and sessions, but a v1 exchange stays stateless: the request body and the response never depend on the session. A client signs in with `POST /api/auth/login` and then sends the `__Host-emotiona_session` cookie it received with every v1 request. A request without a valid session gets 401 `unauthenticated`, before any validation of the body. Because the cookie is `Secure`, a client that is not a browser must send it explicitly.
+
+Every POST must also carry exactly one `Origin` header, `http://` or `https://` plus the same authority as its `Host` header, and no `Sec-Fetch-Site` other than `same-origin`. Otherwise the service answers 403 `forbidden_origin`. The [service README](../../../crates/emotiona-api/README.md#sign-in) has the full rules. The examples below show the exchange after sign-in.
 
 ## Request
 
@@ -94,6 +100,8 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | HTTP | Code | Condition and recovery |
 | --- | --- | --- |
 | 400 | `malformed_json` | Invalid UTF-8 or JSON syntax, or a duplicate property name. Send one valid JSON value with unique properties. |
+| 401 | `unauthenticated` | No valid session. Sign in at `POST /api/auth/login` and send the session cookie. |
+| 403 | `forbidden_origin` | A POST without a single same-origin `Origin` header, or with a cross-site `Sec-Fetch-Site`. Send the request from Studio's own origin, or set `Origin` to match `Host`. |
 | 404 | `unsupported_api_version` | A known operation used an unsupported version. Use the corresponding `/api/v1/` route. |
 | 413 | `request_too_large` | Request body exceeds 64 KiB. Send only the run inputs. |
 | 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |

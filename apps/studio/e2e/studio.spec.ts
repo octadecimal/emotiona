@@ -70,7 +70,10 @@ test("creates and replaces a same-name personal game in an in-memory session", a
   await gameName.press("Enter");
   await expect(heading).toBeFocused();
 
-  expect(await context.cookies()).toEqual([]);
+  // Signing in is the only cookie; Studio stores nothing of its own.
+  expect((await context.cookies()).map((cookie) => cookie.name)).toEqual([
+    "__Host-emotiona_session",
+  ]);
   expect(
     await page.evaluate(async () => ({
       local: localStorage.length,

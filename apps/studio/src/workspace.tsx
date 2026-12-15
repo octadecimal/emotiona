@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
 import type { BucketView } from "./buckets/buckets";
+import { reportUnauthenticated } from "./auth/client";
 import { Landscape } from "./landscape";
 import { Optimize } from "./optimize/optimize";
 import { ORIGINAL_THRESHOLDS } from "./optimize/study";
@@ -56,13 +57,16 @@ const initialSpec = parseRunSpec({
   thresholds: ORIGINAL_THRESHOLDS,
 });
 
-const send: ServiceTransport = (path, body, signal) =>
-  fetch(path, {
+const send: ServiceTransport = async (path, body, signal) => {
+  const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body,
     signal,
   });
+  if (response.status === 401) reportUnauthenticated();
+  return response;
+};
 
 const count = new Intl.NumberFormat("en-US");
 const service = createServiceClient(send);

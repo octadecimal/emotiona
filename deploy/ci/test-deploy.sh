@@ -101,13 +101,17 @@ make_archive "$TMP/two-lines.tar.gz" "$SHA\n\n"
 hash_of() {
   tar -xOzf "$ARCHIVE" "$1" | sha256sum | cut -d' ' -f1
 }
+# The fixture holds two different pages. Production configures web/sign-in.html,
+# which a signed-out / serves, so SIGNIN_HASH is the hash a good run reports and
+# INDEX_HASH (the signed-in page) is the wrong one.
 INDEX_HASH=$(hash_of web/index.html)
 SIGNIN_HASH=$(hash_of web/sign-in.html)
+[[ $INDEX_HASH != "$SIGNIN_HASH" ]] || { echo "fixture pages must differ" >&2; exit 1; }
 
 result_line() { # <id> <release> <hash>
   printf 'activated %s release=%s index-sha256=%s\n' "$1" "$2" "$3"
 }
-GOOD_LINE=$(result_line "$SHA-$ARTIFACT" "$SHA" "$INDEX_HASH")
+GOOD_LINE=$(result_line "$SHA-$ARTIFACT" "$SHA" "$SIGNIN_HASH")
 
 # ---- helpers ----------------------------------------------------------------
 
@@ -199,7 +203,7 @@ run_deploy() {
     DEPLOY_HOST="$HOST" \
     DEPLOY_KNOWN_HOSTS="$KNOWN_HOSTS" \
     DEPLOY_SSH_KEY="$KEY_TEXT" \
-    EMOTIONA_INDEX_PAGE=web/index.html \
+    EMOTIONA_INDEX_PAGE=web/sign-in.html \
     STUB_MAIN_SHA="$SHA" \
     STUB_SSH_STDOUT="$GOOD_LINE" \
     "${overrides[@]}" \
@@ -244,7 +248,7 @@ fresh_tmpdir
 run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
 expect_status 0
 expect_tmpdir_empty
-expect_out "Deployed $SHA (artifact $ARTIFACT, index-sha256 $INDEX_HASH)."
+expect_out "Deployed $SHA (artifact $ARTIFACT, index-sha256 $SIGNIN_HASH)."
 expect "ssh target" log_has "emotiona-deploy@$HOST"
 expect "ssh command" log_has "activate $SHA-$ARTIFACT"
 expect "strict host keys" log_has "StrictHostKeyChecking=yes"
@@ -328,9 +332,9 @@ bad_result() { # <case name> <stdout>
   expect_out "::error::"
   expect_key_gone
 }
-bad_result "release sha differs" "$(result_line "$SHA-$ARTIFACT" "$OTHER_SHA" "$INDEX_HASH")"
-bad_result "index hash differs" "$(result_line "$SHA-$ARTIFACT" "$SHA" "$SIGNIN_HASH")"
-bad_result "id differs" "$(result_line "$SHA-43" "$SHA" "$INDEX_HASH")"
+bad_result "release sha differs" "$(result_line "$SHA-$ARTIFACT" "$OTHER_SHA" "$SIGNIN_HASH")"
+bad_result "index.html hash instead of sign-in.html" "$(result_line "$SHA-$ARTIFACT" "$SHA" "$INDEX_HASH")"
+bad_result "id differs" "$(result_line "$SHA-43" "$SHA" "$SIGNIN_HASH")"
 bad_result "no activated line" "something else"
 bad_result "empty stdout" ""
 bad_result "activated line not last" "$GOOD_LINE"$'\ntrailing line'
@@ -339,14 +343,15 @@ start_case "activate: result line followed by blank lines"
 run_deploy STUB_SSH_STDOUT="$GOOD_LINE"$'\n\n' -- activate "$ARCHIVE"
 expect_status 0
 
-start_case "activate: sign-in page, matching hash"
-run_deploy EMOTIONA_INDEX_PAGE=web/sign-in.html \
-  STUB_SSH_STDOUT="$(result_line "$SHA-$ARTIFACT" "$SHA" "$SIGNIN_HASH")" -- activate "$ARCHIVE"
+start_case "activate: another configured page hashes that page"
+run_deploy EMOTIONA_INDEX_PAGE=web/index.html \
+  STUB_SSH_STDOUT="$(result_line "$SHA-$ARTIFACT" "$SHA" "$INDEX_HASH")" -- activate "$ARCHIVE"
 expect_status 0
 
-start_case "activate: sign-in page, index hash"
-run_deploy EMOTIONA_INDEX_PAGE=web/sign-in.html -- activate "$ARCHIVE"
+start_case "activate: sign-in.html configured, index.html hash"
+run_deploy STUB_SSH_STDOUT="$(result_line "$SHA-$ARTIFACT" "$SHA" "$INDEX_HASH")" -- activate "$ARCHIVE"
 expect_nonzero
+expect_out "differs from the archive's $SIGNIN_HASH"
 
 start_case "activate: index page missing from archive"
 run_deploy EMOTIONA_INDEX_PAGE=web/missing.html -- activate "$ARCHIVE"
@@ -385,6 +390,12 @@ invalid "known hosts not ed25519" "$ARCHIVE" \
   "DEPLOY_KNOWN_HOSTS=$HOST ssh-rsa AAAAfake"
 invalid "known hosts empty" "$ARCHIVE" DEPLOY_KNOWN_HOSTS=
 invalid "empty key" "$ARCHIVE" DEPLOY_SSH_KEY=
+start_case "invalid input: index page message names the sign-in page"
+run_deploy EMOTIONA_INDEX_PAGE=web/../x.html -- activate "$ARCHIVE"
+expect_nonzero
+expect_out "web/sign-in.html"
+expect_no_ssh
+
 invalid "index page with .." "$ARCHIVE" EMOTIONA_INDEX_PAGE=web/../x.html
 invalid "index page outside web" "$ARCHIVE" EMOTIONA_INDEX_PAGE=bin/emotiona-api
 invalid "missing archive" "$TMP/does-not-exist.tar.gz"
