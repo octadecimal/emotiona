@@ -15,4 +15,4 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, or opening emotiona.app |
 | [Release versions and Studio changelog](plans/release-history.md) | Deriving versions in CI, packaging release history, or showing changes and required updates in Studio |
 | [Emotiona help page](plans/studio-help.md) | Explaining how Emotiona builds a payout pool and searches for better odds |
-| [Guided tour introduction](plans/guided-tour.md) | Introducing Emotiona through Midnight Valley, showing what the genetic search achieves and then exploring the details |
+| [Guided tour introduction](plans/guided-tour.md) | Teaching the basics of Emotiona and walking through Midnight Valley from a payout plan to verified and shared results |
