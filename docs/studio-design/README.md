@@ -1,13 +1,13 @@
-# Emotiona Studio · master design in progress
+# Emotiona Studio · 1.x master design
 
 **Design checkpoint · 15 December 2026 · all six workflow stages reviewed**
 
-Use this as the entry point for continuing design. The owner approved one product vision, ten focused planning areas and independently deliverable slices. This is a record of the brainstorm. It makes no build, merge, deployment or release decision. No new slices have been picked.
+Use this as the entry point for continuing design. The owner approved one product vision, ten focused planning areas and independently deliverable slices. This is a record of the brainstorm. The first implementation change starts 1.0.0. The full design spans 1.x with no fixed ending version. No build, merge or deployment is authorized by this record.
 
 1. Read [Game and Studio](game.md) for authoring, the guided workflow and the Features boundary.
 2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
 3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and open questions.
-4. Use the [remaining decisions](roadmap.md#remaining-decisions) to finalize the plan boundaries.
+4. Review the [proposed first integration milestone](roadmap.md#first-integration-milestone) when sequencing the plans.
 
 ## Product direction
 

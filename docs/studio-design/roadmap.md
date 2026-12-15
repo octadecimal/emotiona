@@ -13,7 +13,7 @@ The owner explicitly retired Unified Game Math on 15 December 2026. It entered h
 | A static grid with a limited evaluator | Deterministic whole rounds, composable rules, modes, triggers and state |
 | One plan covering schema, UI and cutover | Shared vision, focused plans and separately verified slices |
 
-The current application remains on 0.x. The redesigned Studio introduces 1.x, starting with 1.0.0. Before the change that advances the major version, verify that all five [0.x tour slices](../plans/interactive-tour.md) have merged on main and the application is still on 0.x. Finishing the tour alone does not advance the major version. Follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
+The current application remains on 0.x. The first merged implementation change for the redesigned Studio starts 1.0.0. All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready at 1.0.0. Before the change that advances the major version, verify that all five [0.x tour slices](../plans/interactive-tour.md) have merged on main and the application is still on 0.x. Finishing the tour alone does not advance the major version. Keep planning changes on 0.x. Use the [version calculator](../../scripts/release/history.ts) major marker on the first implementation squash subject. Subsequent features and fixes follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
 
 ## Proposed seams
 
@@ -40,11 +40,11 @@ These are ownership suggestions for later design, not a build schedule. Separate
 
 Build around useful vertical slices when planning. For example, one tiny deterministic game through targeting and export can expose contract errors early. Do not require all ten areas to finish before any end-to-end verification. Keep demo previews, anonymized fixtures and nonproduction data separate from saved games.
 
-## Remaining decisions
+## First integration milestone
 
 All six workflow stages have been reviewed. Use the [study index](README.md#evidence-and-review-sequence) for approved interactions and the domain notes for the underlying rules.
 
-- **Scope** — Agree the first end-to-end milestone and record dependencies between the ten areas. Keep implementation choices in their owning plans.
+For the proposed early 1.x milestone, a designer can edit a small reel game, set an exact payout mix, generate a weighted pool, inspect its distribution and replay a verified exported round. Use the direct path from Targets to Generate. Add optimization and richer features against the same contracts. Verify that a missing payout blocks export and that a changed serialized award fails replay. This milestone can span several releases.
 
 Carry the agreed 1× total wager, exact probabilities, replay identity and preservation of original saves into Foundation. Specify tie breaking, recursion, execution limits and the initial feature catalog with Game configuration and Features. Targets and Optimization own infeasibility diagnostics, scoring and budgets. Generation and Experimentation must settle retention and reuse against saved-game access rules. Export and Foundation should share a consumer fixture from the outset.
 
