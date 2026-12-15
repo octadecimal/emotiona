@@ -1,0 +1,330 @@
+.symbol-editor {
+  --symbol-border: #303c50;
+  --symbol-muted: #b3c2d8;
+  --symbol-teal: #68e5ca;
+  --symbol-warning: #ffc8ac;
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  color-scheme: dark;
+  color: #eef3fd;
+  font: 14px / 1.5 var(--font-sans, "Inter Variable", system-ui);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.symbol-editor *,
+.symbol-editor *::before,
+.symbol-editor *::after {
+  box-sizing: border-box;
+}
+
+.symbol-editor :is(h1, h2, h3, p, dl, dd, ul) {
+  margin: 0;
+}
+
+.symbol-editor h1 {
+  font-size: 24px;
+}
+.symbol-editor h2 {
+  font-size: 18px;
+}
+.symbol-editor h3 {
+  font-size: 15px;
+}
+.symbol-editor small {
+  color: var(--symbol-muted);
+}
+
+.symbol-header,
+.symbol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 14px;
+}
+
+.symbol-header,
+.symbol-between {
+  justify-content: space-between;
+}
+
+.symbol-header {
+  padding: 6px 2px;
+}
+
+.symbol-card {
+  display: grid;
+  align-content: start;
+  min-inline-size: 0;
+  gap: 12px;
+  padding: clamp(10px, 2vw, 18px);
+  background: #131923;
+  border: 1px solid var(--symbol-border);
+  border-radius: 14px;
+}
+
+.symbol-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.symbol-editor :is(button, select, input) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 38px;
+  padding: 6px 9px;
+  border: 1px solid #39465a;
+  border-radius: 8px;
+  background: #192230;
+  color: inherit;
+  font: inherit;
+}
+
+.symbol-editor :is(button, summary, select) {
+  cursor: pointer;
+}
+.symbol-editor :is(button, input, select):hover {
+  border-color: var(--symbol-teal);
+}
+.symbol-editor :focus-visible {
+  outline: 3px solid #ffbc78;
+  outline-offset: 2px;
+}
+.symbol-editor button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.symbol-editor .symbol-primary {
+  background: var(--symbol-teal);
+  border-color: var(--symbol-teal);
+  color: #10221f;
+  font-weight: 700;
+}
+.symbol-editor :is(.symbol-warning, .symbol-warning small) {
+  color: var(--symbol-warning);
+}
+.symbol-editor [aria-invalid="true"] {
+  border-color: var(--symbol-warning);
+}
+
+.symbol-field {
+  display: grid;
+  min-inline-size: 0;
+  gap: 3px;
+}
+
+.symbol-field,
+.symbol-field > label {
+  color: var(--symbol-muted);
+  font-size: 12px;
+}
+
+.symbol-field :is(input, select, button) {
+  color: #eef3fd;
+}
+.symbol-field input {
+  width: 100%;
+}
+.symbol-input {
+  display: flex;
+  gap: 3px;
+}
+.symbol-editor .symbol-slider-trigger {
+  flex: 0 0 auto;
+  padding-inline: 8px;
+}
+.symbol-slider {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--symbol-border);
+  border-radius: 8px;
+  background: #101923;
+  grid-column: 1 / -1;
+}
+.symbol-slider input {
+  accent-color: var(--symbol-teal);
+  padding: 0;
+}
+
+.symbol-list,
+.symbol-odds-list {
+  padding: 0;
+  list-style: none;
+}
+
+.symbol-list li,
+.symbol-odds-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(56px, auto);
+  gap: 7px;
+  align-items: center;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--symbol-border);
+}
+
+.symbol-list li:has(.symbol-slider) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(56px, auto);
+}
+
+.symbol-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
+
+.symbol-select[aria-pressed="true"] {
+  border-color: var(--symbol-teal);
+  background: #193332;
+}
+
+.symbol-art {
+  font-size: 17px;
+}
+.symbol-chance {
+  color: var(--symbol-teal);
+  text-align: end;
+  font-size: 13px;
+}
+.symbol-list-issue {
+  grid-column: 1 / -1;
+}
+
+.symbol-field-grid,
+.symbol-tier {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+
+.symbol-tier {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+.symbol-card > button {
+  justify-self: start;
+}
+
+details.symbol-geometry {
+  display: block;
+}
+.symbol-geometry summary {
+  font-weight: 700;
+}
+.symbol-geometry .payline-editor {
+  margin-block-start: 12px;
+}
+.symbol-geometry .payline-editor .payline-resize input {
+  inline-size: 4.5rem;
+}
+
+.symbol-example-grid {
+  display: grid;
+  max-inline-size: 420px;
+  gap: 4px;
+}
+
+.symbol-example-grid > span {
+  display: grid;
+  min-block-size: 32px;
+  place-items: center;
+  border: 1px solid var(--symbol-border);
+  border-radius: 6px;
+  background: #192230;
+}
+
+.symbol-example-grid .symbol-win {
+  border-color: var(--symbol-teal);
+  background: #193332;
+}
+
+.symbol-winners {
+  padding-inline-start: 20px;
+}
+
+.symbol-plan-fields,
+.symbol-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+
+.symbol-projection {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.symbol-metrics > div {
+  min-inline-size: 0;
+  align-self: stretch;
+  padding: 6px 8px;
+  border: 1px solid var(--symbol-border);
+  border-radius: 8px;
+}
+.symbol-metrics dt {
+  color: var(--symbol-muted);
+  font-size: 12px;
+}
+.symbol-metrics dd {
+  font-weight: 650;
+}
+.symbol-odds-row {
+  grid-template-columns: minmax(0, 0.65fr) minmax(0, 0.75fr) minmax(0, 1fr);
+}
+.symbol-odds-row small {
+  display: block;
+}
+.symbol-editor dialog {
+  inline-size: min(420px, calc(100% - 24px));
+  padding: 16px;
+  border: 1px solid var(--symbol-border);
+  border-radius: 14px;
+  background: #131923;
+  color: inherit;
+}
+.symbol-editor dialog :is(h2, p) {
+  margin-block-end: 10px;
+}
+.symbol-editor dialog::backdrop {
+  background: #080e17aa;
+}
+
+.symbol-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 660px) {
+  .symbol-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .symbol-header h1 {
+    font-size: 21px;
+  }
+  .symbol-tier > button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 360px) {
+  .symbol-list li:not(:has(.symbol-slider)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(48px, auto);
+  }
+  .symbol-select {
+    align-items: start;
+  }
+  .symbol-art {
+    font-size: 14px;
+  }
+}
