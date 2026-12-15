@@ -3,6 +3,7 @@
 ## Development
 
 - Start development work with `upshot:upshot-start` and follow the workflow it selects.
+- Use the [planning index](docs/plans.md) to find active Upshot plans and build slices. To validate the plans, run `npx --yes "github:octadecimal/upshot#5383d5f366173161a96e79b7e3668b90ad536bc8" plans check` from the repository root.
 - Use Nx with pnpm through Corepack and Cargo for Rust backend code. Prefer React 19 when the frontend is added, with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
