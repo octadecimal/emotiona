@@ -9,12 +9,16 @@ import { Overview } from "./overview/overview";
 import type { OverviewEdit } from "./overview/types";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
+import { CheckResults } from "./replay/checks";
+import { ExportButton, ReplayLauncher } from "./replay/replay";
+import { sendStudioRequest } from "./service-transport";
 import type { SessionGame } from "./session";
 import { createServiceClient, parseRunSpec, PAYOUTS } from "./targets/service";
 import type {
+  ReplayedRun,
+  ReplaySource,
   Run,
   RunSpec,
-  ServiceTransport,
   Swap,
   SwapResult,
 } from "./targets/service";
@@ -29,6 +33,7 @@ export interface WorkspaceRunActions {
 
 export interface WorkspaceRun {
   readonly id: string;
+  readonly gameId: string;
   readonly sourceRunId?: string;
   readonly spec: RunSpec;
   readonly result: Run;
@@ -43,7 +48,7 @@ interface Editor {
   readonly focusField?: OverviewEdit["field"] | undefined;
 }
 
-const runViews = ["Overview", "Playback", "Buckets"] as const;
+const runViews = ["Overview", "Playback", "Buckets", "Checks"] as const;
 
 const initialSpec = parseRunSpec({
   seed: 48_291,
@@ -56,16 +61,8 @@ const initialSpec = parseRunSpec({
   thresholds: ORIGINAL_THRESHOLDS,
 });
 
-const send: ServiceTransport = (path, body, signal) =>
-  fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body,
-    signal,
-  });
-
 const count = new Intl.NumberFormat("en-US");
-const service = createServiceClient(send);
+const service = createServiceClient(sendStudioRequest);
 const noSwaps: readonly Swap[] = [];
 
 function canExperiment(run: WorkspaceRun): boolean {
@@ -90,9 +87,11 @@ function shortageFor({
 export function Workspace({
   game,
   actions,
+  registerExport,
 }: {
   game: SessionGame;
   actions: WorkspaceRunActions | undefined;
+  registerExport?: (source: ReplaySource | null) => void;
 }) {
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -105,12 +104,32 @@ export function Workspace({
   const [replay, setReplay] = useState<{ draw: number; revision: number }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const bucketHeading = useRef<HTMLHeadingElement>(null);
+  const checksHeading = useRef<HTMLHeadingElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
   const overviewTab = useRef<HTMLButtonElement>(null);
   const restoreOverviewFocus = useRef(false);
   const activeRun = runs.find(({ id }) => id === activeId);
   const visibleRun = editor ? null : activeRun;
   const currentRun = useRef<WorkspaceRun | null | undefined>(null);
+  const exportSource = useMemo<ReplaySource | null>(
+    () =>
+      activeRun
+        ? {
+            gameId: activeRun.gameId,
+            title: game.name,
+            spec: activeRun.spec,
+            run: activeRun.result,
+            swaps: activeRun.swaps ?? noSwaps,
+            edit: activeRun.edit,
+          }
+        : null,
+    [activeRun, game.name],
+  );
+
+  useLayoutEffect(() => {
+    registerExport?.(exportSource);
+    return () => registerExport?.(null);
+  }, [exportSource, registerExport]);
 
   useLayoutEffect(() => {
     currentRun.current = experiment ? null : visibleRun;
@@ -128,9 +147,11 @@ export function Workspace({
     }
     if (!editor && view === "Overview") return;
     const target =
-      !editor && view === "Buckets"
-        ? bucketHeading.current
-        : (recoveryHeading.current ?? heading.current);
+      !editor && view === "Checks"
+        ? checksHeading.current
+        : !editor && view === "Buckets"
+          ? bucketHeading.current
+          : (recoveryHeading.current ?? heading.current);
     target?.focus();
   }, [activeId, editor, experiment, view]);
 
@@ -155,12 +176,19 @@ export function Workspace({
     setEditor({ spec: { ...spec, budget }, focusField: "budget" });
   }
 
-  function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
+  function addRun(
+    spec: RunSpec,
+    result: Run,
+    replayed?: ReplayedRun,
+    sourceRunId?: string,
+  ) {
     const entry: WorkspaceRun = {
       id: crypto.randomUUID(),
+      gameId: game.id,
       ...(sourceRunId === undefined ? {} : { sourceRunId }),
       spec,
       result,
+      ...(replayed ? { swaps: replayed.swaps, edit: replayed.edit } : {}),
       playback: {
         bucketIndices: result.drawBuckets,
         quotas: result.plan.quotas,
@@ -171,8 +199,12 @@ export function Workspace({
       },
     };
     setRuns((previous) => [...previous, entry]);
-    setView("Playback");
+    setView(replayed ? "Checks" : "Playback");
     showRun(entry);
+  }
+
+  function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
+    addRun(spec, result, undefined, sourceRunId);
   }
 
   function showRun(entry: WorkspaceRun) {
@@ -345,7 +377,7 @@ export function Workspace({
           <TargetsSheet
             game={game}
             initialSpec={editor.spec}
-            transport={send}
+            transport={sendStudioRequest}
             onGenerated={generated}
             embedded
             headingRef={heading}
@@ -358,7 +390,7 @@ export function Workspace({
           key={visibleRun.id}
           spec={visibleRun.spec}
           result={visibleRun.result}
-          transport={send}
+          transport={sendStudioRequest}
           onBack={() => {
             restoreOverviewFocus.current = view === "Overview";
             setExperiment(false);
@@ -428,6 +460,29 @@ export function Workspace({
                   ),
                 );
               }}
+            />
+          )}
+          {view === "Checks" && exportSource && (
+            <CheckResults
+              run={visibleRun.result}
+              spec={visibleRun.spec}
+              headingRef={checksHeading}
+              onRecover={(field) => openEditor(visibleRun, undefined, field)}
+              actions={
+                <>
+                  <ExportButton
+                    key={`${visibleRun.id}:${visibleRun.edit?.fingerprint ?? ""}`}
+                    source={exportSource}
+                  />
+                  <ReplayLauncher
+                    key={visibleRun.id}
+                    gameId={game.id}
+                    onReplay={(replayed) =>
+                      addRun(replayed.spec, replayed.run, replayed)
+                    }
+                  />
+                </>
+              }
             />
           )}
         </>

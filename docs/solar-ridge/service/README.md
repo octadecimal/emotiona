@@ -1,6 +1,6 @@
 # Emotiona Studio API v1
 
-Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses.
+Studio calls a stateless Rust service on the same origin. Every v1 request needs a signed-in session (see [Sign-in](#sign-in)). The browser owns game identity, session state and when to discard stale responses.
 
 | Method and path | Request | HTTP 200 response |
 | --- | --- | --- |
@@ -8,10 +8,18 @@ Studio calls a stateless Rust service on the same origin. The browser owns game 
 | `POST /api/v1/runs` | `RunSpec` | `Run` |
 | `POST /api/v1/search` | `RunSpec` | `Search` |
 | `POST /api/v1/swaps` | `SwapRequest` | `SwapResult` |
+| `POST /api/v1/export` | `ExportRequest` | `Bundle` |
+| `POST /api/v1/replay` | `Bundle` as the raw file body | `ReplayResult` |
 
-The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
+The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for success and errors. Replay accepts files up to 8,388,608 bytes (8 MiB). All other request bodies, including export, have a 65,536-byte (64 KiB) limit. Every serialized response is capped at 8 MiB before HTTP compression. Limits are inclusive. The service checks request bytes before decoding and response bytes before sending a success. Runs, search, swaps, export and replay share the concurrent run limit.
 
 [Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. The table names the definitions under `$defs` for each operation. Use `#/$defs/ErrorResponse` for errors. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
+
+## Sign-in
+
+The service stores accounts and sessions, but a v1 exchange stays stateless: the request body and the response never depend on the session. A client signs in with `POST /api/auth/login` and then sends the `__Host-emotiona_session` cookie it received with every v1 request. A request without a valid session gets 401 `unauthenticated`, before any validation of the body. Because the cookie is `Secure`, a client that is not a browser must send it explicitly.
+
+Every POST must also carry exactly one `Origin` header, `http://` or `https://` plus the same authority as its `Host` header, and no `Sec-Fetch-Site` other than `same-origin`. Otherwise the service answers 403 `forbidden_origin`. The [service README](../../../crates/emotiona-api/README.md#sign-in) has the full rules. The examples below show the exchange after sign-in.
 
 ## Request
 
@@ -87,6 +95,14 @@ Rust regenerates the pool and applies each edit to the selection left by the pre
 
 The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `fingerprint`. The [core encoding](../../../crates/emotiona-core/src/swaps.rs) hashes the typed generation inputs and ordered edits with SHA-256, independent of JSON field order, whitespace and session identity. To undo, omit the last pair and resubmit. An empty list gives the original order and fingerprint.
 
+## Export and replay
+
+Export takes `gameId`, `title`, the original `spec` and ordered `swaps`. Use a lowercase UUID v4 for `gameId` and a nonblank title of at most 512 UTF-16 code units. Bundles and Studio edits support up to 1,000 swaps so even the longest allowed title and maximum seed IDs fit in an export request. Game ID and title are outside the math fingerprint. Session run IDs never appear in files.
+
+A bundle adds numeric `schemaVersion` and `engineVersion` (both exactly 1), `kind` (`"pool"` if all five checks pass, otherwise `"diagnostic"`), `fingerprint`, the ordered `shuffledSeeds` with edits applied, and `checks`. The service computes them from the original inputs and validates edits in order. Store the compact response as UTF-8 JSON.
+
+Replay takes the file directly as the request body. It checks structure and array limits, requires supported versions, regenerates the original trace, revalidates every swap and compares the fingerprint, kind, checks and edited seed order. The response contains `gameId`, `title`, `spec`, `swaps`, `fingerprint` and the regenerated original `run`. Apply the verified swaps in order to derive the edited sampling order from the original seed list. The original trace serves pre-swap playback. Studio appends runs only to their matching game ID and opens other files read-only.
+
 ## Errors
 
 Read `error.code` for branching and use `error.message` for human-readable recovery guidance. The message text may vary. `error.path` is a JSON Pointer to the affected request field, an empty string for the whole body, or `null` when a field location is unavailable. `unsupplied_quota` also carries `error.bucket`, the first affected bucket index in payout order. If a request has several problems, the client can fix the one reported and resubmit.
@@ -94,11 +110,15 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | HTTP | Code | Condition and recovery |
 | --- | --- | --- |
 | 400 | `malformed_json` | Invalid UTF-8 or JSON syntax, or a duplicate property name. Send one valid JSON value with unique properties. |
+| 401 | `unauthenticated` | No valid session. Sign in at `POST /api/auth/login` and send the session cookie. |
+| 403 | `forbidden_origin` | A POST without a single same-origin `Origin` header, or with a cross-site `Sec-Fetch-Site`. Send the request from Studio's own origin, or set `Origin` to match `Host`. |
 | 404 | `unsupported_api_version` | A known operation used an unsupported version. Use the corresponding `/api/v1/` route. |
-| 413 | `request_too_large` | Request body exceeds 64 KiB. Send only the run inputs. |
+| 413 | `request_too_large` | A replay file exceeds 8 MiB, or another request exceeds 64 KiB. Open a smaller file or send the permitted run inputs for the route. |
 | 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |
 | 422 | `invalid_run_spec` | Wrong shape, unknown fields, or a value outside the schema, except for the field cases below. Correct the reported field. |
 | 422 | `invalid_swap` | The pair at `/swaps/{index}` cannot be applied. Choose a retained seed and a discarded seed from the same bucket in the current selection. |
+| 422 | `unsupported_bundle_version` | The file uses a different schema or engine version. Open a compatible Emotiona file. |
+| 422 | `bundle_mismatch` | The fingerprint, kind, checks or seed order differs from regeneration. Open the original export. |
 | 422 | `empty_pool` | `poolSize` is zero. Request at least one retained seed. |
 | 422 | `invalid_thresholds` | A nine-number threshold array has an entry outside [0, 1], decreases, or ends below 1. Correct the cumulative probabilities. A wrong length or nonnumeric element is an invalid run spec. |
 | 422 | `seed_range_overflow` | The final draw seed would exceed 4,294,967,295. Lower the starting seed or budget. |

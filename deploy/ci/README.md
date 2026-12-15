@@ -138,7 +138,7 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work:
    GitHub API call fails the job; it never counts as superseded.
 2. The job downloads the `release` job's artifact and joins the tailnet.
 3. `deploy.sh activate` checks that the archive's `release.txt` is the commit
-   and hashes the archive's index page. It writes the key to a private
+   and hashes the archive's `web/sign-in.html`. It writes the key to a private
    temporary directory that is deleted on exit, checks `main` once more, and
    streams the archive to `activate <sha>-<artifact id>` with strict host key
    checking and a 300-second limit.
@@ -147,11 +147,11 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work:
    rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires the
    last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
-   hash of the archive's index page.
+   hash of the archive's `web/sign-in.html`.
 
-The index page is set once, as `EMOTIONA_INDEX_PAGE` in the job. When
-signed-out visitors get the sign-in page (hosting/5), it becomes
-`web/sign-in.html`.
+The page is set once, as `EMOTIONA_INDEX_PAGE: web/sign-in.html` in the job.
+Signed-out visitors get only the sign-in page, so activation serves it at `/`
+and reports its hash as `index-sha256`.
 
 Public health and page checks wait for hosting/8, which opens emotiona.app.
 

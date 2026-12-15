@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Studio } from "./studio";
 import { Playback } from "./playback";
+import { onUnauthenticated } from "./auth/client";
 import examples from "../../../docs/solar-ridge/service/examples.json";
 import { parseRunSpec } from "./targets/service";
 
@@ -121,6 +122,13 @@ async function generateSmallExample(
   await user.click(
     await screen.findByRole("button", { name: /explore solar ridge/i }),
   );
+  await generateSmallRun(user, seed);
+}
+
+async function generateSmallRun(
+  user: ReturnType<typeof userEvent.setup>,
+  seed = "0",
+) {
   for (const [label, value] of [
     ["RTP (%)", "25"],
     ["Hit rate (%)", "50"],
@@ -151,6 +159,106 @@ async function generateBudget(
 }
 
 describe("Studio session", () => {
+  it("offers an explicit replay entry on Welcome", async () => {
+    const user = userEvent.setup();
+    render(<Studio />);
+    await user.click(
+      await screen.findByRole("button", { name: "Open replay" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Open replay" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Open replay" })).toHaveFocus();
+  });
+
+  it("ignores a valid replay that arrives after canceling and changing games", async () => {
+    const user = userEvent.setup();
+    const complete = examples.find(({ name }) => name === "complete");
+    if (!complete?.response.body.shuffledSeeds)
+      throw new Error("Missing complete run");
+    const run = complete.response.body;
+    const replay = {
+      gameId: "00000000-0000-4000-8000-000000000001",
+      title: "Cedar",
+      spec: complete.request.body,
+      swaps: [],
+      fingerprint: "a".repeat(64),
+    };
+    const bundle = {
+      schemaVersion: 1,
+      engineVersion: 1,
+      kind: "pool",
+      ...replay,
+      shuffledSeeds: run.shuffledSeeds,
+      checks: run.checks,
+    };
+    const file = new File([JSON.stringify(bundle)], "pool.json", {
+      type: "application/json",
+    });
+    let completeRequest!: (response: Response) => void;
+    const late = new Promise<Response>((resolve) => {
+      completeRequest = resolve;
+    });
+    const fetch = vi.fn((path: string, request: RequestInit) => {
+      if (path !== "/api/v1/replay") return new Promise<Response>(() => {});
+      expect(request.body).toBe(JSON.stringify(bundle));
+      return late;
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(<Studio />);
+    const open = await screen.findByRole("button", { name: "Open replay" });
+    await user.click(open);
+    await user.upload(screen.getByLabelText("Emotiona JSON file"), file);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    expect(open).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Create your game" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Game name" }),
+      "Cedar{Enter}",
+    );
+    await screen.findByRole("heading", { name: "Cedar" });
+    await act(async () => {
+      completeRequest(Response.json({ ...replay, run }));
+      await late;
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Run" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Cedar" })).toBeVisible();
+  });
+
+  it("shows the five check verdicts and both edits when budget is below pool", async () => {
+    const user = userEvent.setup();
+    stubCompleteRun(true);
+    render(<Studio />);
+    await generateSmallExample(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit targets" }),
+    );
+    await generateBudget(user, "3");
+    await user.click(screen.getByRole("button", { name: "Checks" }));
+    const checks = screen.getByRole("group", { name: "Check results" });
+    for (const label of [
+      "RTP",
+      "Hit rate",
+      "Volatility",
+      "Retained count",
+      "Bucket quotas",
+    ])
+      expect(within(checks).getByText(label, { exact: true })).toBeVisible();
+    expect(
+      screen.getByText(/each draw can retain at most one seed/i),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edit budget" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Edit pool size" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Export diagnostic JSON" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /experiment/i })).toBeNull();
+  });
+
   it("opens a bucket, finds a seed across buckets and replays its original draw", async () => {
     const user = userEvent.setup();
     stubCompleteRun();
@@ -776,5 +884,189 @@ describe("Studio session", () => {
     expect(
       screen.getAllByRole("option", { name: /Example · Run / }),
     ).toHaveLength(1);
+  });
+});
+
+describe("Studio sign-out", () => {
+  it("signs out directly from the example", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={onSignOut}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /explore solar ridge/i }),
+    );
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before discarding a personal game", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={onSignOut}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Create your game" }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Game name" }),
+      "Cedar{Enter}",
+    );
+    await screen.findByRole("heading", { name: "Cedar" });
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    await user.click(signOut);
+    expect(
+      screen.getByRole("alertdialog", { name: "Discard Cedar and sign out?" }),
+    ).toBeVisible();
+    expect(onSignOut).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(signOut).toHaveFocus();
+    await user.click(signOut);
+    await user.click(
+      screen.getByRole("button", { name: "Discard and sign out" }),
+    );
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no sign-out control without an account", async () => {
+    render(<Studio />);
+    await screen.findByRole("heading", { name: /Welcome to/ });
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  });
+
+  it("reports 401 from a run request", async () => {
+    const user = userEvent.setup();
+    const listener = vi.fn();
+    const off = onUnauthenticated(listener);
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        Response.json(
+          { error: { code: "unauthenticated", message: "x", path: null } },
+          { status: 401 },
+        ),
+      ),
+    );
+    render(<Studio />);
+    await user.click(
+      await screen.findByRole("button", { name: /explore solar ridge/i }),
+    );
+    await waitFor(() => expect(listener).toHaveBeenCalled());
+    off();
+  });
+
+  it("offers export before personal sign-out and reports an expired export session", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    const expired = vi.fn();
+    const unsubscribe = onUnauthenticated(expired);
+    const runTransport = stubCompleteRun();
+    const fetch = vi.fn((path: string, request: RequestInit) =>
+      path === "/api/v1/export"
+        ? Promise.resolve(
+            Response.json(
+              {
+                error: {
+                  code: "unauthenticated",
+                  message: "Sign in again.",
+                  path: null,
+                },
+              },
+              { status: 401 },
+            ),
+          )
+        : runTransport(path, request),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      render(
+        <Studio
+          account={{ username: "ada", role: "root" }}
+          onSignOut={onSignOut}
+        />,
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Create your game" }),
+      );
+      await user.type(
+        screen.getByRole("textbox", { name: "Game name" }),
+        "Cedar{Enter}",
+      );
+      await generateSmallRun(user);
+      await screen.findByRole("heading", { name: "Selection playback" });
+      const signOut = screen.getByRole("button", { name: "Sign out" });
+      await user.click(signOut);
+      const dialog = screen.getByRole("alertdialog", {
+        name: "Discard Cedar and sign out?",
+      });
+      const exportPool = within(dialog).getByRole("button", {
+        name: "Export pool JSON",
+      });
+      expect(fetch.mock.calls.some(([path]) => path === "/api/v1/export")).toBe(
+        false,
+      );
+      await user.click(exportPool);
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "Sign in again.",
+      );
+      expect(expired).toHaveBeenCalledTimes(1);
+      expect(onSignOut).not.toHaveBeenCalled();
+      await user.keyboard("{Escape}");
+      expect(signOut).toHaveFocus();
+      expect(screen.getByRole("combobox", { name: "Run" })).toBeVisible();
+      await user.click(signOut);
+      await user.click(
+        screen.getByRole("button", { name: "Discard and sign out" }),
+      );
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("reports an expired replay session through the existing auth listener", async () => {
+    const user = userEvent.setup();
+    const expired = vi.fn();
+    const unsubscribe = onUnauthenticated(expired);
+    vi.stubGlobal("fetch", (path: string) => {
+      expect(path).toBe("/api/v1/replay");
+      return Promise.resolve(
+        Response.json(
+          {
+            error: {
+              code: "unauthenticated",
+              message: "Sign in again.",
+              path: null,
+            },
+          },
+          { status: 401 },
+        ),
+      );
+    });
+    try {
+      render(<Studio />);
+      await user.click(
+        await screen.findByRole("button", { name: "Open replay" }),
+      );
+      await user.upload(
+        screen.getByLabelText("Emotiona JSON file"),
+        new File(["{}"], "pool.json", { type: "application/json" }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Sign in again.",
+      );
+      expect(expired).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
   });
 });

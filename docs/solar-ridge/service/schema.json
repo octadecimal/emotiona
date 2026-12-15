@@ -205,6 +205,75 @@
         "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64 }
       }
     },
+    "ReplayInputs": {
+      "type": "object",
+      "required": ["gameId", "title", "spec", "swaps"],
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Nonblank with a maximum of 512 UTF-16 code units."
+        },
+        "spec": { "$ref": "#/$defs/RunSpec" },
+        "swaps": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/Swap" } }
+      }
+    },
+    "ExportRequest": {
+      "type": "object",
+      "$ref": "#/$defs/ReplayInputs",
+      "unevaluatedProperties": false
+    },
+    "Bundle": {
+      "type": "object",
+      "allOf": [
+        { "$ref": "#/$defs/ReplayInputs" },
+        { "$ref": "#/$defs/BundleSampling" }
+      ],
+      "required": ["schemaVersion", "engineVersion", "kind", "checks"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "engineVersion": { "const": 1 },
+        "kind": { "enum": ["pool", "diagnostic"] },
+        "checks": { "$ref": "#/$defs/Checks" }
+      },
+      "unevaluatedProperties": false
+    },
+    "BundleSampling": {
+      "type": "object",
+      "required": ["shuffledSeeds", "fingerprint"],
+      "properties": {
+        "shuffledSeeds": {
+          "type": "array",
+          "maxItems": 500000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Seed" }
+        },
+        "fingerprint": { "$ref": "#/$defs/Fingerprint" }
+      }
+    },
+    "Fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "ReplayResult": {
+      "type": "object",
+      "$ref": "#/$defs/ReplayInputs",
+      "required": ["fingerprint", "run"],
+      "properties": {
+        "fingerprint": { "$ref": "#/$defs/Fingerprint" },
+        "run": { "$ref": "#/$defs/Run" }
+      },
+      "unevaluatedProperties": false
+    },
     "ErrorResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -221,7 +290,8 @@
                 "invalid_quota_total", "invalid_thresholds", "unsupplied_quota",
                 "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
                 "request_too_large", "unsupported_media_type", "response_too_large", "internal_error",
-                "service_busy", "budget_below_pool"
+                "service_busy", "budget_below_pool", "unauthenticated", "forbidden_origin",
+                "bundle_mismatch", "unsupported_bundle_version"
               ]
             },
             "message": { "type": "string", "minLength": 1 },

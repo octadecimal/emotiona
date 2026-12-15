@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import "../styles.css";
 import { Overview } from "../overview/overview";
-import { Brand } from "../views";
+import { Brand } from "../brand";
 import { exampleHistory, overviewRuns } from "./overview-runs";
 import "./overview-preview.css";
 
