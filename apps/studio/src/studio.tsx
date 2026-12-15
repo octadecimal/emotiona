@@ -12,7 +12,9 @@ import {
 import { CreateGameDialog, DiscardDialog } from "./dialogs";
 import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
-import { Brand, Welcome, Workspace, WorkspaceActions } from "./views";
+import { Brand, Welcome, WorkspaceActions } from "./views";
+import { Workspace } from "./workspace";
+import type { WorkspaceRunActions } from "./workspace";
 
 type ExitAction = "new" | "welcome";
 type Modal = "create" | "discard-new" | "discard-welcome";
@@ -24,6 +26,9 @@ interface StudioSession {
 }
 
 const StudioContext = createContext<StudioSession | null>(null);
+const RunActionsContext = createContext<WorkspaceRunActions | undefined>(
+  undefined,
+);
 
 function useStudio() {
   const studio = useContext(StudioContext);
@@ -142,7 +147,10 @@ const workspaceRoute = createRoute({
   path: "/workspace",
   component: function WorkspaceRoute() {
     const { game } = useStudio();
-    return game ? <Workspace key={game.id} game={game} /> : null;
+    const runActions = useContext(RunActionsContext);
+    return game ? (
+      <Workspace key={game.id} game={game} actions={runActions} />
+    ) : null;
   },
 });
 
@@ -161,7 +169,11 @@ declare module "@tanstack/react-router" {
   }
 }
 
-export function Studio() {
+export function Studio({ actions }: { actions?: WorkspaceRunActions } = {}) {
   const [router] = useState(createStudioRouter);
-  return <RouterProvider router={router} />;
+  return (
+    <RunActionsContext.Provider value={actions}>
+      <RouterProvider router={router} />
+    </RunActionsContext.Provider>
+  );
 }

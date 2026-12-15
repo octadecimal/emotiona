@@ -19,6 +19,17 @@
   line-height: 1.15;
 }
 
+.targets-embedded .targets-heading {
+  margin-block: 16px 12px;
+  gap: 5px 16px;
+}
+
+.targets-embedded .targets-heading h2 {
+  font-size: 21px;
+  font-weight: 660;
+  letter-spacing: -0.035em;
+}
+
 .targets-game {
   display: flex;
   width: fit-content;

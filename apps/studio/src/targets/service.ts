@@ -78,6 +78,7 @@ const errorStatuses = {
   estimate_overflow: 422,
   response_too_large: 500,
   internal_error: 500,
+  service_busy: 503,
 } as const;
 
 export type ServiceErrorCode = keyof typeof errorStatuses;
