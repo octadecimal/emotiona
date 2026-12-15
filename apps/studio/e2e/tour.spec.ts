@@ -520,14 +520,14 @@ async function clearance(page: Page, target: Locator) {
       const tooltip = await card(page).boundingBox();
       const item = await target.boundingBox();
       const viewport = page.viewportSize();
-      if (!tooltip || !item || !viewport) return false;
+      if (!tooltip || !item || !viewport) return { tooltip, item, viewport };
       const clearance = Math.max(
         tooltip.x - item.x - item.width,
         item.x - tooltip.x - tooltip.width,
         tooltip.y - item.y - item.height,
         item.y - tooltip.y - tooltip.height,
       );
-      return (
+      const fits =
         tooltip.x >= 15 &&
         tooltip.y >= 0 &&
         tooltip.x + tooltip.width <= viewport.width - 15 &&
@@ -535,8 +535,8 @@ async function clearance(page: Page, target: Locator) {
         tooltip.width <= 364 &&
         item.y >= 0 &&
         item.y + item.height <= viewport.height &&
-        clearance >= 18
-      );
+        clearance >= 18;
+      return fits ? true : { clearance, tooltip, item, viewport };
     })
     .toBe(true);
 }
