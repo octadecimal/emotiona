@@ -11,28 +11,30 @@ The job is skipped until the repository variable `EMOTIONA_DEPLOY_ENABLED` is
 
 ## Owner setup
 
-Do these once, in this order. Nothing here goes into Git.
+Do these once, in this order. Nothing here goes into Git. The tailnet policy
+comes first, so the OAuth client never exists while `tag:ci` could reach more
+than SSH on the server.
 
-### 1. Tailscale OAuth client
+### 1. Narrow the tailnet policy
 
-In the Tailscale admin console, under **Settings → Trust credentials** (OAuth
-clients), create a client for GitHub Actions:
+Before adding anything, make sure no rule would also apply to `tag:ci`:
 
-- **Scope:** `auth_keys` with write access. Grant no other scope.
-- **Tags:** `tag:ci` only. Add the `tagOwners` entry in step 2 first, or the
-  console cannot offer the tag.
+- **Allow-all rules.** The default policy has a grant with `"src": ["*"]` and
+  `"dst": ["*"]`. `*` includes tagged nodes, so `tag:ci` could then reach every
+  port on every machine. Narrow its `src` to `autogroup:member` (or to named
+  users).
+- **Other rules naming tags.** Any rule whose `src` is `autogroup:tagged`, `*`,
+  or a group that contains `tag:ci` also applies to CI nodes.
+- **SSH rules.** CI uses OpenSSH, not Tailscale SSH. No entry in the `ssh`
+  section should list `tag:ci` or `*` as its source.
+- **Tailnet Lock.** If Tailnet Lock is on, the OAuth client cannot add nodes;
+  tell the coordinator, because the job would need a pre-signed key instead.
 
-Copy the client ID and secret into the GitHub environment in step 3. The job
-uses `tailscale/github-action` v4.4.0, pinned to commit
-`064b10558093f38325e838ddea35486bdc6b1d5c`. It creates an ephemeral,
-pre-approved node for each run and logs it out when the job ends, so CI nodes
-disappear from the machine list by themselves.
-
-### 2. Tailnet policy
+### 2. Add the CI rule
 
 Add the following to the tailnet policy file, merging each key into the one
-that already exists. The server is named by its tailnet IP through a `hosts`
-alias, so the rule cannot match any other machine.
+that already exists, and save. The server is named by its tailnet IP through a
+`hosts` alias, so the rule cannot match any other machine.
 
 ```jsonc
 "tagOwners": {
@@ -42,7 +44,7 @@ alias, so the rule cannot match any other machine.
   "emotiona-vps": "100.69.210.5",
 },
 "grants": [
-  // GitHub Actions deploys reach only SSH on the Emotiona server.
+  // GitHub Actions deploys reach only SSH, over TCP, on the Emotiona server.
   { "src": ["tag:ci"], "dst": ["emotiona-vps"], "ip": ["tcp:22"] },
 ],
 "tests": [
@@ -54,27 +56,25 @@ alias, so the rule cannot match any other machine.
 ],
 ```
 
-If the policy still uses `acls` instead of `grants`, the equivalent rule is
-`{ "action": "accept", "src": ["tag:ci"], "dst": ["emotiona-vps:22"] }`.
+The `tests` block makes the save fail if `tag:ci` can reach the server's web
+ports, which catches an allow-all rule that step 1 missed.
 
-Then check that `tag:ci` gets nothing else:
+### 3. Tailscale OAuth client
 
-- **Allow-all rules.** The default policy has a grant with `"src": ["*"]` and
-  `"dst": ["*"]`, or an ACL with `"src": ["*"]` and `"dst": ["*:*"]`. `*`
-  includes tagged nodes, so `tag:ci` could then reach every port on every
-  machine. Narrow its `src` to `autogroup:member` (or to named users) before
-  creating the OAuth client.
-- **Other rules naming tags.** Any rule whose `src` is `autogroup:tagged`, `*`,
-  or a group that contains `tag:ci` also applies to CI nodes.
-- **SSH rules.** CI uses OpenSSH, not Tailscale SSH. No entry in the `ssh`
-  section should list `tag:ci` or `*` as its source.
-- **Tailnet Lock.** If Tailnet Lock is on, the OAuth client cannot add nodes;
-  tell the coordinator, because the job would need a pre-signed key instead.
+Only after the policy above is saved, open **Settings → Trust credentials**
+(OAuth clients) in the Tailscale admin console and create a client for GitHub
+Actions:
 
-The policy file's `tests` block above fails to save if `tag:ci` can reach the
-server's web ports, which catches a leftover allow-all rule.
+- **Scope:** `auth_keys` with write access. Grant no other scope.
+- **Tags:** `tag:ci` only.
 
-### 3. GitHub `production` environment
+Copy the client ID and secret into the GitHub environment in step 4. The job
+uses `tailscale/github-action` v4.4.0, pinned to commit
+`064b10558093f38325e838ddea35486bdc6b1d5c`. It creates an ephemeral,
+pre-approved node for each run and logs it out when the job ends, so CI nodes
+disappear from the machine list by themselves.
+
+### 4. GitHub `production` environment
 
 In the repository's **Settings → Environments**, create `production`:
 
@@ -86,8 +86,8 @@ Environment secrets:
 
 | Secret                    | Value                                                             |
 | ------------------------- | ----------------------------------------------------------------- |
-| `TS_OAUTH_CLIENT_ID`      | The OAuth client ID from step 1.                                  |
-| `TS_OAUTH_SECRET`         | The OAuth client secret from step 1.                              |
+| `TS_OAUTH_CLIENT_ID`      | The OAuth client ID from step 3.                                  |
+| `TS_OAUTH_SECRET`         | The OAuth client secret from step 3.                              |
 | `EMOTIONA_DEPLOY_SSH_KEY` | The whole private key file `~/.ssh/emotiona_deploy_ed25519`.      |
 
 Set the key from a file so it is never printed or pasted:
@@ -119,7 +119,7 @@ gh variable set EMOTIONA_DEPLOY_KNOWN_HOSTS --env production < emotiona-known-ho
 
 SSH runs with strict host key checking against that line only.
 
-### 4. The switch
+### 5. The switch
 
 `EMOTIONA_DEPLOY_ENABLED` is a **repository** variable, not an environment
 variable, because the job's `if` is evaluated before the environment loads.

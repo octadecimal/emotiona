@@ -81,23 +81,20 @@ Rules:
 
 ### Slice 4: Deploy from CI after merges to main
 
-- **Status:** in progress
+- **Status:** merged in #41
 - **Depends on:** Slice 2, Slice 3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+A `deploy` job in CI streams each green `main` release to the VPS forced command and checks its result line. It stays skipped until the repository variable `EMOTIONA_DEPLOY_ENABLED` is `true`, which Slice 8 sets. The [CI deploy README](../../deploy/ci/README.md) holds the owner's Tailscale, tailnet policy and GitHub environment setup. `deploy/ci/test-deploy.sh` exercises the superseded path against a stub `main` ref, every activation status and the result line.
 
-**Outcome** A `deploy` job activates each green `main` release on the VPS and verifies it. The job skips until the repository variable `EMOTIONA_DEPLOY_ENABLED` is `true`. This slice leaves that variable unset.
+Rules:
 
-The slice covers:
-
-- **When it runs.** The job runs only on pushes to `main`, after `release` succeeds, and only when the variable is `true`. It uses the `production` environment and a `emotiona-production` concurrency group that queues runs.
-- **Superseded revisions.** Before connecting and again before activating, it skips the revision if `main` has moved past it.
-- **Connection.** It joins the tailnet as an ephemeral node tagged `tag:ci`, using a Tailscale OAuth client stored in the environment's secrets. The tailnet policy lets `tag:ci` reach only port 22 on the Emotiona server. SSH uses the deploy key and a pinned host key, with strict checking.
-- **Activation and checks.** The job streams the archive to the forced command and fails when activation or rollback fails. It then checks health and `index.html` on the server through that forced command. Public checks wait until Slice 8 opens emotiona.app.
-- **Secret hygiene.** Secrets never reach pull request runs, logs or the archive. The key file lives in a temporary directory that is deleted on exit.
-
-**Verify** Lint the workflow with `actionlint`. On pull requests and with the variable unset, the job is skipped and `check` and `release` still pass. Exercise the superseded-revision path against a stub ref. Confirm with the owner that the Tailscale OAuth client, tailnet policy, GitHub environment and secrets exist. The first real run waits for Slice 8's deployment authorization.
+- The job runs only on pushes to `main` after `release` succeeds, and only when the repository variable `EMOTIONA_DEPLOY_ENABLED` is `true`. It uses the `production` environment, which accepts `main` alone, and the `emotiona-production` concurrency group with `queue: max`.
+- `deploy/ci/deploy.sh` holds the deploy logic, and `check` runs its tests. It skips a revision when `main` has moved, before joining the tailnet and again just before SSH. A failed GitHub API call fails the job and never counts as superseded.
+- Only `production` holds the credentials: secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `EMOTIONA_DEPLOY_SSH_KEY`, and variables `EMOTIONA_DEPLOY_HOST` and `EMOTIONA_DEPLOY_KNOWN_HOSTS`. The key is written only to a private temporary directory removed on exit, and SSH checks the host key strictly against that one line.
+- CI joins the tailnet as an ephemeral node tagged `tag:ci`. The tailnet policy lets `tag:ci` reach only TCP 22 on the Emotiona server.
+- A deploy passes only on exit 0 with a last line `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>` that matches the commit and the hash of the archive's `EMOTIONA_INDEX_PAGE`. That job variable is the one place naming the index page; it becomes `web/sign-in.html` when signed-out visitors get the sign-in page.
+- Lint the workflow with `actionlint`, ignoring only its unknown-key error for `queue`, which actionlint 1.7.12 predates.
 
 ### Slice 5: Accounts and sign-in
 
