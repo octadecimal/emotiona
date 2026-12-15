@@ -41,6 +41,11 @@ test("reserves the expanded space while the opaque header sticks and condenses",
   const playback = header.getByRole("button", { name: "Playback" });
   const menu = header.getByRole("button", { name: "Account menu" });
   const slot = page.locator(".workspace-header-slot");
+  const scrollTo = (offset: number) =>
+    page.evaluate(
+      (top) => window.scrollTo({ top, behavior: "instant" }),
+      offset,
+    );
 
   for (const { width, expanded, collapsed } of [
     { width: 1440, expanded: 68, collapsed: 48 },
@@ -54,6 +59,9 @@ test("reserves the expanded space while the opaque header sticks and condenses",
     await page.setViewportSize({ width, height: 568 });
     await playback.focus();
     await expect(header).toHaveAttribute("data-docked", String(width <= 800));
+    // When docking adds a row, scroll anchoring can keep the heading in place.
+    await scrollTo(0);
+    await expect(header).toHaveAttribute("data-condensed", "false");
     await expect(header).toHaveCSS("height", `${expanded}px`);
     await expect(
       header.getByRole("button", { name: "Emotiona Studio home" }),
@@ -65,10 +73,7 @@ test("reserves the expanded space while the opaque header sticks and condenses",
       [10, true],
       [3, false],
     ] as const) {
-      await page.evaluate(
-        (top) => window.scrollTo({ top, behavior: "instant" }),
-        offset,
-      );
+      await scrollTo(offset);
       await expect(header).toHaveAttribute("data-condensed", `${condensed}`);
       const height = condensed ? collapsed : expanded;
       await expect(header).toHaveCSS("height", `${height}px`);
