@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request, TestInfo } from "@playwright/test";
 import type { CrossModelResult } from "../src/symbols/compare/cross-model-service";
+import { openWorkspaceAction } from "./workspace-header-actions";
 
 test.use({
   baseURL: `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`,
@@ -38,9 +39,9 @@ async function signInAtWelcome(page: Page, username: string) {
 }
 
 async function createGame(page: Page, title: string, visibility = "Public") {
-  await page
-    .getByRole("button", { name: /Create your game|^New game$/i })
-    .click();
+  const create = page.getByRole("button", { name: "Create your game" });
+  if (await create.isVisible()) await create.click();
+  else await openWorkspaceAction(page, "New game");
   await dialog(page).getByRole("textbox", { name: "Game name" }).fill(title);
   await expect(
     dialog(page).getByRole("radio", { name: "Public" }),
@@ -147,7 +148,7 @@ test("restores a private draft through Open game and a second sign-in", async ({
   await editSeed(page, "19317");
   await expect(saved(page)).toBeVisible();
 
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expectNoRecentGames(page);
   await page.getByRole("button", { name: "Open game", exact: true }).click();
   await dialog(page).getByRole("searchbox").fill("Draft-only ridge");
@@ -269,6 +270,27 @@ test("restores run order, selection and swaps while exposing only completed publ
     await publicRow.click();
     await expect(reader).toHaveURL(gameUrl);
     await expect(reader.getByText(/View only/u)).toBeVisible();
+    const readerViewport = reader.viewportSize();
+    if (testInfo.project.name === "narrow-phone") {
+      await reader.setViewportSize({ width: 320, height: 640 });
+    }
+    await expect(reader.getByRole("button", { name: "New game" })).toHaveCount(
+      0,
+    );
+    const readerMenu = reader.getByRole("button", { name: "Account menu" });
+    await readerMenu.press("Enter");
+    await expect(
+      reader.getByRole("menuitem", { name: "Your account" }),
+    ).toBeVisible();
+    await expect(
+      reader.getByRole("menuitem", { name: "New game" }),
+    ).toHaveCount(0);
+    await expect(
+      reader.getByRole("menuitem", { name: "Accounts" }),
+    ).toHaveCount(0);
+    await reader.keyboard.press("Escape");
+    await expect(readerMenu).toBeFocused();
+    if (readerViewport) await reader.setViewportSize(readerViewport);
     await expect(runPicker(reader)).toHaveValue(secondId);
     await expect(
       reader.getByRole("button", {
@@ -391,7 +413,7 @@ test("finds the oldest duplicate name in My games without a recent-games section
   for (const title of ["East Meadows", "West Meadows", "Duplicate Meadows"]) {
     await createGame(page, title, "Private");
   }
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expectNoRecentGames(page);
   const shortId = new URL(first).pathname.slice(7, 15);
   await page.getByRole("button", { name: "Open game", exact: true }).click();
@@ -404,7 +426,7 @@ test("finds the oldest duplicate name in My games without a recent-games section
     .click();
   await expect(page).toHaveURL(first);
   await expect(seed(page)).toHaveValue("17003");
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expectNoRecentGames(page);
 });
 
@@ -471,6 +493,11 @@ test("retries a failed save and restore, then resolves both stale-tab conflicts"
   await expect(
     page.getByRole("status").filter({ hasText: /^Not saved$/u }),
   ).toBeVisible();
+  const home = page.getByRole("button", { name: "Emotiona Studio home" });
+  await home.press("Enter");
+  await expect(page).toHaveURL(original);
+  await expect(home).toBeFocused();
+  await expect(seed(page)).toHaveValue("109");
   await page.getByRole("button", { name: "Retry save", exact: true }).click();
   await expect(saved(page)).toBeVisible();
   expect(attempted).toHaveLength(2);
@@ -681,6 +708,11 @@ test("keeps samples and tours temporary across return and reload without game wr
   await openSample.click();
   await expect(sample).toBeVisible();
   await editSeed(page, "675");
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
+  await expect(seed(page)).toHaveValue("21522");
+  await expect(page).toHaveURL(gameUrl);
+  await openSample.click();
+  await expect(sample).toBeVisible();
   await page
     .getByRole("button", { name: "Return to game", exact: true })
     .click();
@@ -692,7 +724,7 @@ test("keeps samples and tours temporary across return and reload without game wr
   await expect(page).toHaveURL(gameUrl);
   expect(writes).toEqual([]);
 
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Emotiona Studio home" }).click();
   await expect(welcome(page)).toBeVisible();
   await takeTour.click();
   await expect(tour).toBeVisible();
@@ -750,12 +782,19 @@ test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
   await expect(
     page.getByRole("heading", { name: "Solar Ridge", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "New game", exact: true }).click();
+  const newGame = await openWorkspaceAction(page, "New game");
   const warning = page.getByRole("alertdialog", {
     name: "Leave session-only changes?",
   });
   await expect(warning).toBeVisible();
   await warning.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(newGame).toBeFocused();
+  const signOut = await openWorkspaceAction(page, "Sign out");
+  await expect(
+    warning.getByRole("button", { name: "Discard and sign out" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(signOut).toBeFocused();
   await page
     .getByRole("button", { name: "Return to game", exact: true })
     .click();

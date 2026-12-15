@@ -158,7 +158,38 @@ async function generateBudget(
   return screen.findByRole("heading", { name: "Selection playback" });
 }
 
+async function selectAccountAction(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  const menu = screen.getByRole("button", { name: "Account menu" });
+  await user.click(menu);
+  await user.click(screen.getByRole("menuitem", { name }));
+  return menu;
+}
+
 describe("Studio session", () => {
+  it("opens root account actions from the workspace menu and restores focus on Escape", async () => {
+    const user = userEvent.setup();
+    render(<Studio account={{ username: "ada", role: "root" }} />);
+    await user.click(
+      await screen.findByRole("button", { name: /explore solar ridge/i }),
+    );
+    await screen.findByRole("heading", { name: "Solar Ridge" });
+
+    const menu = screen.getByRole("button", { name: "Account menu" });
+    expect(screen.queryByRole("button", { name: "Welcome" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Accounts" })).toBeNull();
+    await user.click(menu);
+    expect(
+      screen.getByRole("menuitem", { name: "Your account" }),
+    ).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: "Accounts" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(menu).toHaveFocus();
+  });
+
   it("returns to Welcome from the header logo using the normal exit confirmation", async () => {
     const user = userEvent.setup();
     render(<Studio />);
@@ -447,7 +478,9 @@ describe("Studio session", () => {
     expect(heading).toBeVisible();
     expect(newGame).toHaveFocus();
 
-    const welcome = screen.getByRole("button", { name: "Welcome" });
+    const welcome = screen.getByRole("button", {
+      name: "Emotiona Studio home",
+    });
     await user.click(welcome);
     expect(screen.getByRole("alertdialog")).toBeVisible();
     await user.click(
@@ -469,11 +502,11 @@ describe("Studio session", () => {
     expect(
       await screen.findByRole("heading", { name: "Solar Ridge" }),
     ).toBeVisible();
-    expect(screen.getByRole("banner")).toHaveTextContent("Example");
+    expect(screen.getByRole("banner")).toHaveTextContent("Solar Ridge");
     expect(
       screen.getByRole("spinbutton", { name: "Candidate budget" }),
     ).toHaveValue(500000);
-    expect(screen.getAllByText("Example")).toHaveLength(2);
+    expect(screen.getByText("Example")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "New game" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Game name" })).toHaveValue("");
@@ -1024,7 +1057,7 @@ describe("Studio sign-out", () => {
     await user.click(
       await screen.findByRole("button", { name: /explore solar ridge/i }),
     );
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await selectAccountAction(user, "Sign out");
     expect(onSignOut).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -1046,16 +1079,15 @@ describe("Studio sign-out", () => {
       "Cedar{Enter}",
     );
     await screen.findByRole("heading", { name: "Cedar" });
-    const signOut = screen.getByRole("button", { name: "Sign out" });
-    await user.click(signOut);
+    const menu = await selectAccountAction(user, "Sign out");
     expect(
       screen.getByRole("alertdialog", { name: "Discard Cedar and sign out?" }),
     ).toBeVisible();
     expect(onSignOut).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     expect(onSignOut).not.toHaveBeenCalled();
-    expect(signOut).toHaveFocus();
-    await user.click(signOut);
+    expect(menu).toHaveFocus();
+    await selectAccountAction(user, "Sign out");
     await user.click(
       screen.getByRole("button", { name: "Discard and sign out" }),
     );
@@ -1173,8 +1205,7 @@ describe("Studio sign-out", () => {
       );
       await generateSmallRun(user);
       await screen.findByRole("heading", { name: "Selection playback" });
-      const signOut = screen.getByRole("button", { name: "Sign out" });
-      await user.click(signOut);
+      const menu = await selectAccountAction(user, "Sign out");
       const dialog = screen.getByRole("alertdialog", {
         name: "Discard Cedar and sign out?",
       });
@@ -1191,9 +1222,9 @@ describe("Studio sign-out", () => {
       expect(expired).toHaveBeenCalledTimes(1);
       expect(onSignOut).not.toHaveBeenCalled();
       await user.keyboard("{Escape}");
-      expect(signOut).toHaveFocus();
+      expect(menu).toHaveFocus();
       expect(screen.getByRole("combobox", { name: "Run" })).toBeVisible();
-      await user.click(signOut);
+      await selectAccountAction(user, "Sign out");
       await user.click(
         screen.getByRole("button", { name: "Discard and sign out" }),
       );
@@ -1291,8 +1322,10 @@ describe("Studio account entries", () => {
       "Cedar{Enter}",
     );
     await screen.findByRole("heading", { name: "Cedar" });
-    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await selectAccountAction(user, "Accounts");
     await screen.findByRole("heading", { name: "Accounts" });
+    expect(screen.queryByRole("button", { name: "New game" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Guided tour" })).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Your account" }));
     await screen.findByRole("heading", { name: "Your account" });
@@ -1320,7 +1353,7 @@ describe("Studio account pages keep the workspace", () => {
     await user.click(screen.getByRole("button", { name: "Buckets" }));
     expect(screen.getByRole("heading", { name: "Buckets" })).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: entry }));
+    await selectAccountAction(user, entry);
     await screen.findByRole("heading", { name: entry });
     expect(screen.queryByRole("combobox", { name: "Run" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back to Studio" }));
@@ -1361,7 +1394,7 @@ describe("Studio hides a running workspace", () => {
     expect(Number(before)).toBeGreaterThan(0);
     expect(Number(before)).toBeLessThan(8);
 
-    await user.click(screen.getByRole("button", { name: "Your account" }));
+    await selectAccountAction(user, "Your account");
     await screen.findByRole("heading", { name: "Your account" });
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     await user.click(screen.getByRole("button", { name: "Back to Studio" }));
@@ -1398,7 +1431,7 @@ describe("Studio hides a running workspace", () => {
     const before = generation.textContent;
     expect(before).not.toBe("0 / 32");
 
-    await user.click(screen.getByRole("button", { name: "Your account" }));
+    await selectAccountAction(user, "Your account");
     await screen.findByRole("heading", { name: "Your account" });
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     await user.click(screen.getByRole("button", { name: "Back to Studio" }));

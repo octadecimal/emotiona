@@ -28,13 +28,8 @@ import { StudioHelp } from "./help/studio-help";
 import { ReleaseVersion } from "./release-history/release-version";
 import { ReleaseUpdate } from "./release-history/release-update";
 import type { FileExportSource } from "./replay/replay";
-import {
-  AccountButton,
-  AccountsButton,
-  SignOutButton,
-  Welcome,
-  WorkspaceActions,
-} from "./views";
+import { AccountButton, AccountsButton, SignOutButton, Welcome } from "./views";
+import { WorkspaceHeader } from "./workspace-header";
 import { AccountPage } from "./accounts/account-page";
 import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
@@ -116,7 +111,7 @@ function StudioLayout() {
     x: number;
     y: number;
   } | null>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const trigger = useRef<(() => HTMLButtonElement | null) | null>(null);
   const transitioning = useRef(false);
   const returningFromExample = useRef(false);
   const activeExport = useRef<FileExportSource | null>(null);
@@ -251,9 +246,9 @@ function StudioLayout() {
 
   function requestExit(
     action: ExitAction,
-    event: MouseEvent<HTMLButtonElement>,
+    source: HTMLButtonElement | (() => HTMLButtonElement | null),
   ) {
-    trigger.current = event.currentTarget;
+    trigger.current = typeof source === "function" ? source : () => source;
     if (temporary && action === "welcome" && saved.entry) {
       returningFromExample.current = true;
       session.set(null);
@@ -314,13 +309,14 @@ function StudioLayout() {
       transitioning.current = false;
       return;
     }
-    trigger.current?.focus();
+    trigger.current?.()?.focus({ preventScroll: true });
     trigger.current = null;
   }
 
   const studio = {
     game,
-    create: (event: MouseEvent<HTMLButtonElement>) => requestExit("new", event),
+    create: (event: MouseEvent<HTMLButtonElement>) =>
+      requestExit("new", event.currentTarget),
     explore: () => openGame("example", "Solar Ridge"),
     tour: (event: MouseEvent<HTMLButtonElement>) => {
       tourReturn.current = {
@@ -334,7 +330,8 @@ function StudioLayout() {
     onReplayOpenChange: setReplayOpen,
     welcome: savedGames && !linked ? saved : null,
     onBrowse: (event: MouseEvent<HTMLButtonElement>) => {
-      trigger.current = event.currentTarget;
+      const button = event.currentTarget;
+      trigger.current = () => button;
       saved.clearError();
       setModal("open");
     },
@@ -344,6 +341,12 @@ function StudioLayout() {
   const reader = saved.reader;
   const ownerActive =
     onWorkspace && !touring && !temporary && !suspended && !signingOut;
+  const workspaceHeaderActive =
+    onWorkspace && !touring && !suspended && Boolean(game);
+  const goToAccount = () => void navigate({ to: "/account" });
+  const goToAccounts = () => void navigate({ to: "/accounts" });
+  const goHome = (event: MouseEvent<HTMLButtonElement>) =>
+    requestExit("welcome", event.currentTarget);
   const recheckSignOut = useEffectEvent((event: BeforeUnloadEvent) => {
     if (sessionOnlyDirty && !signingOut) {
       event.preventDefault();
@@ -357,52 +360,42 @@ function StudioLayout() {
     return () => window.removeEventListener("beforeunload", listener);
   }, [sessionOnlyDirty]);
 
-  return (
-    <StudioContext.Provider value={studio}>
-      <header className="studio-header" hidden={touring} inert={touring}>
-        <div className="studio-container header-content">
-          <Brand onClick={(event) => requestExit("welcome", event)} />
-          {game && (
-            <WorkspaceActions
-              game={game}
-              onWelcome={(event) => requestExit("welcome", event)}
-              onCreate={studio.create}
-              onTour={studio.tour}
-              showCreate={!saved.reader || Boolean(temporary)}
-              {...(temporary && saved.entry
-                ? { returnLabel: "Return to game" }
-                : {})}
-            />
-          )}
-          {(account || onSignOut) && (
-            <nav aria-label="Account" className="account-nav">
-              {account && !suspended && (
-                <ReleaseVersion onOpenChange={setChangelogOpen} />
-              )}
-              {account && !suspended && (
-                <StudioHelp onOpenChange={setHelpOpen} />
-              )}
-              {account?.role === "root" && (
-                <AccountsButton
-                  onClick={() => void navigate({ to: "/accounts" })}
-                />
-              )}
-              {account && (
-                <AccountButton
-                  username={account.username}
-                  onClick={() => void navigate({ to: "/account" })}
-                />
-              )}
-              {onSignOut && (
-                <SignOutButton
-                  username={account?.username}
-                  onClick={(event) => requestExit("sign-out", event)}
-                />
-              )}
-            </nav>
-          )}
-        </div>
-      </header>
+  const content = (
+    <>
+      {!workspaceHeaderActive && !touring && (
+        <header className="studio-header">
+          <div className="studio-container header-content">
+            <Brand onClick={goHome} />
+            {(account || onSignOut) && (
+              <nav aria-label="Account" className="account-nav">
+                {account && !suspended && (
+                  <ReleaseVersion onOpenChange={setChangelogOpen} />
+                )}
+                {account && !suspended && (
+                  <StudioHelp onOpenChange={setHelpOpen} />
+                )}
+                {account?.role === "root" && (
+                  <AccountsButton onClick={goToAccounts} />
+                )}
+                {account && (
+                  <AccountButton
+                    username={account.username}
+                    onClick={goToAccount}
+                  />
+                )}
+                {onSignOut && (
+                  <SignOutButton
+                    username={account?.username}
+                    onClick={(event) =>
+                      requestExit("sign-out", event.currentTarget)
+                    }
+                  />
+                )}
+              </nav>
+            )}
+          </div>
+        </header>
+      )}
       {account && <ReleaseUpdate safe={refreshSafe} />}
       <div hidden={touring} inert={touring}>
         {linked && onWelcome ? (
@@ -568,6 +561,33 @@ function StudioLayout() {
             onCloseAutoFocus={restoreFocus}
           />
         )}
+    </>
+  );
+  return (
+    <StudioContext.Provider value={studio}>
+      <WorkspaceHeader
+        active={workspaceHeaderActive}
+        game={game}
+        onHome={goHome}
+        onReturn={temporary && saved.entry ? goHome : undefined}
+        onNewGame={
+          !saved.reader || temporary
+            ? (source) => requestExit("new", source)
+            : undefined
+        }
+        onTour={studio.tour}
+        account={account}
+        suspended={suspended}
+        onAccount={goToAccount}
+        onAccounts={goToAccounts}
+        onSignOut={
+          onSignOut ? (source) => requestExit("sign-out", source) : undefined
+        }
+        onHelpOpenChange={setHelpOpen}
+        onChangelogOpenChange={setChangelogOpen}
+      >
+        {content}
+      </WorkspaceHeader>
     </StudioContext.Provider>
   );
 }

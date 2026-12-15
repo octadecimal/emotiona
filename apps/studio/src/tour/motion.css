@@ -3,6 +3,30 @@
   white-space: nowrap;
 }
 
+.workspace-tour-action {
+  position: relative;
+}
+
+.workspace-tour-action > span {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 3px);
+  inset-inline-end: 0;
+  visibility: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.workspace-tour-action .tour-launch:is(:hover, :focus-visible) + span {
+  visibility: visible;
+}
+
 .sample-header {
   justify-content: space-between;
 }
@@ -257,17 +281,6 @@ html.tour-panning::view-transition-new(sample-workspace) {
 @media (max-width: 640px) {
   .tour-card {
     padding: 14px;
-  }
-
-  .workspace-actions .tour-launch span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  .workspace-actions .button.tour-launch svg {
-    display: block;
   }
 }
 
