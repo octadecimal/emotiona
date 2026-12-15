@@ -460,13 +460,14 @@ test("authors, edits, compares and revisits a custom Lines study", async ({
     await expect(slider).toHaveValue(String(study.pausedDraw));
     await expect(resume).toBeVisible();
     await tour.press("Enter");
-    await expect(
-      page.getByRole("heading", { name: "Midnight Valley", exact: true }),
-    ).toBeVisible();
     const card = page.locator(".tour-card");
-    await expect(card.getByText("1 of 13")).toBeVisible();
-    await button(card, "See the plan").press("Enter");
-    await expect(card.getByText("2 of 13")).toBeVisible();
+    await expect(
+      card.getByRole("heading", { name: "Design how a slot pays" }),
+    ).toBeVisible();
+    await button(card, "What are we making?").press("Enter");
+    await expect(
+      card.getByRole("heading", { name: "Make a pool of results" }),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(tour).toBeFocused();
     await expectRestored();

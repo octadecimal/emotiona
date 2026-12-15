@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { FormEvent, ReactNode, Ref } from "react";
+import { createPortal } from "react-dom";
 import { PAYOUTS } from "../targets/service";
 import type { Run, RunSpec, Swap, SwapResult } from "../targets/service";
 import { bucketLabels } from "../targets/targets-sheet";
@@ -79,6 +80,7 @@ interface InspectorProps {
   readonly view: BucketView;
   readonly headingRef: Ref<HTMLHeadingElement>;
   readonly guidedSeed?: number | undefined;
+  readonly guidedSwap?: { readonly controls: HTMLElement | null };
   readonly readOnly?: boolean;
   readonly onChange: (change: (view: BucketView) => BucketView) => void;
   readonly onReplay: (draw: number) => void;
@@ -118,6 +120,45 @@ export function Buckets({
   );
 }
 
+export function BucketSwapPractice({
+  spec,
+  original,
+  headingRef,
+  controls,
+  requestSwaps,
+}: Pick<InspectorProps, "headingRef" | "requestSwaps"> & {
+  readonly spec: RunSpec;
+  readonly original: Run;
+  readonly controls: HTMLElement | null;
+}) {
+  const [view, setView] = useState<BucketView>({
+    ...initialBucketView,
+    bucket: 8,
+    retainedSeed: 50_430,
+    replacementSeed: 256_902,
+  });
+  const [practice, setPractice] = useState<{
+    readonly swaps: readonly Swap[];
+    readonly edit?: SwapResult;
+  }>({ swaps: [] });
+
+  return (
+    <Buckets
+      spec={spec}
+      original={original}
+      headingRef={headingRef}
+      swaps={practice.swaps}
+      edit={practice.edit}
+      view={view}
+      guidedSwap={{ controls }}
+      requestSwaps={requestSwaps}
+      onSwaps={(swaps, edit) => setPractice({ swaps, edit })}
+      onChange={setView}
+      onReplay={() => {}}
+    />
+  );
+}
+
 export function BucketInspector({
   data,
   exact,
@@ -128,6 +169,7 @@ export function BucketInspector({
   view,
   headingRef,
   guidedSeed,
+  guidedSwap,
   readOnly = false,
   onChange,
   onReplay,
@@ -302,6 +344,54 @@ export function BucketInspector({
     }
   }
 
+  const swapActions = (
+    <>
+      <div className="bucket-swap-actions">
+        <button
+          type="button"
+          className="button button-primary"
+          aria-disabled={
+            !canSwap || editBlocked || (Boolean(guidedSwap) && swaps.length > 0)
+          }
+          onClick={() => {
+            if (
+              canSwap &&
+              !editBlocked &&
+              (!guidedSwap || swaps.length === 0)
+            ) {
+              void apply(
+                [...swaps, { retainedSeed, replacementSeed }],
+                "Seeds swapped.",
+                !guidedSwap,
+              );
+            }
+          }}
+        >
+          Swap seeds
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          aria-disabled={swaps.length === 0 || editBlocked}
+          onClick={() => {
+            if (swaps.length > 0 && !editBlocked)
+              void apply(swaps.slice(0, -1), "Last swap undone.", !guidedSwap);
+          }}
+        >
+          Undo last swap
+        </button>
+      </div>
+      <p role="status">
+        {busy
+          ? "Verifying the sampling order…"
+          : !retryReady
+            ? "Retry available after the service wait."
+            : feedback}
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+
   return (
     <section className="bucket-inspector" aria-labelledby={headingId}>
       <header className="bucket-panel">
@@ -422,46 +512,13 @@ export function BucketInspector({
                   </dd>
                 </div>
               </dl>
-              <div className="bucket-swap-actions">
-                <button
-                  type="button"
-                  className="button button-primary"
-                  aria-disabled={!canSwap || editBlocked}
-                  onClick={() => {
-                    if (canSwap && !editBlocked) {
-                      void apply(
-                        [...swaps, { retainedSeed, replacementSeed }],
-                        "Seeds swapped.",
-                        true,
-                      );
-                    }
-                  }}
-                >
-                  Swap seeds
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  aria-disabled={swaps.length === 0 || editBlocked}
-                  onClick={() => {
-                    if (swaps.length > 0 && !editBlocked)
-                      void apply(swaps.slice(0, -1), "Last swap undone.", true);
-                  }}
-                >
-                  Undo last swap
-                </button>
-              </div>
-              <p role="status">
-                {busy
-                  ? "Verifying the sampling order…"
-                  : !retryReady
-                    ? "Retry available after the service wait."
-                    : feedback}
-              </p>
-              {error && <p role="alert">{error}</p>}
+              {guidedSwap
+                ? guidedSwap.controls &&
+                  createPortal(swapActions, guidedSwap.controls)
+                : swapActions}
             </>
           )}
-          <details>
+          <details open={guidedSwap ? true : undefined}>
             <summary>Swap history ({count.format(swaps.length)})</summary>
             {swaps.length !== 0 && (
               <ol aria-label="Applied swaps">
@@ -503,6 +560,7 @@ export function BucketInspector({
               className="bucket-filters"
               aria-label="Filter candidates"
               role="group"
+              data-tour="bucket-seed-filter"
             >
               {filters.map((value) => (
                 <button

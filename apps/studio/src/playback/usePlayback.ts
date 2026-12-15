@@ -82,25 +82,20 @@ export function usePlayback(
   }, [playing, history, speed, visible]);
 
   useEffect(() => {
-    if (!visible || !guidedMilestone) return;
+    if (!visible || guidedMilestone === undefined) return;
     const destination =
-      guidedMilestone === "divergence"
-        ? history.firstDivergence &&
-          Math.round(
-            (history.firstDivergence.draw +
-              (history.lastFill?.draw ?? history.budget)) /
-              2,
-          )
-        : history.lastFill?.draw;
+      guidedMilestone === "fill"
+        ? history.lastFill?.draw
+        : Math.min(history.budget, guidedMilestone);
     if (destination === undefined) return;
 
-    const start =
-      guidedMilestone === "divergence"
-        ? Math.max(0, (history.firstDivergence?.draw ?? 0) - 8_000)
-        : Math.max(0, destination - 8_000);
+    const start = Math.max(0, destination - 8_000);
     const started = performance.now();
     let frame = requestAnimationFrame(function advance(now) {
-      const progress = reduce ? 1 : Math.min(1, (now - started) / 680);
+      const progress =
+        reduce || guidedMilestone !== "fill"
+          ? 1
+          : Math.min(1, (now - started) / 680);
       const draw = Math.round(start + (destination - start) * progress);
       cursorRef.current = draw;
       setCursor(draw);
