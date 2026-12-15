@@ -25,10 +25,10 @@ Keep the 13 stops and fixed-payout inputs assumed by `symbol-model/14`. This pro
 
 ### Slice 1: Show why the search helps before teaching the controls
 
-- **Status:** in progress
+- **Status:** proposed
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The owner withdrew this slice on 2026-12-15 so the tour can be replanned after the other features are complete.
 
 **Outcome** One continuous Midnight Valley tour tells a complete story in eight stops, then offers five stops for a closer look (decisions 1 and 2).
 
@@ -74,10 +74,10 @@ Keep the first eight stops read-only apart from tour controls. **Skip tour** rem
 
 ### Slice 2: Explain what changes in the optional odds exercise
 
-- **Status:** in progress
+- **Status:** proposed
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The owner withdrew this slice on 2026-12-15 so the exercise can be reconsidered with the revised tour.
 
 **Outcome** A visitor can connect a small change in the chance of a rare payout to the number of draws the pool might need (decision 1).
 
