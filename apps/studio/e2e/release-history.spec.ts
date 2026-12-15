@@ -115,7 +115,7 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(trigger).toBeInViewport();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport();
   await expect(
-    page.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
+    page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
   ).toBeVisible();
   if (narrow) await expectCompactAccountRow(page);
 

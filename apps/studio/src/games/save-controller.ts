@@ -1,6 +1,11 @@
 import { validGameId, decodeSwaps } from "../targets/service";
 import type { RunSpec } from "../targets/service";
-import { GamesError, isSessionFailure, validateAppend } from "./client";
+import {
+  GamesError,
+  isSessionFailure,
+  listRuns,
+  validateAppend,
+} from "./client";
 import type {
   AppendRun,
   Audience,
@@ -573,9 +578,32 @@ export class SaveController {
     }
   }
 
+  async readRuns(signal: AbortSignal) {
+    const work = this.workspace;
+    if (!work || this.locked || this.loadAbort) return null;
+    try {
+      const runs = await listRuns(
+        this.client,
+        work.session.context,
+        work.game.gameId,
+        work.game.contentRevision,
+        signal,
+      );
+      return !signal.aborted && this.isCurrent(work.epoch) ? runs : null;
+    } catch (error) {
+      if (signal.aborted || !this.isCurrent(work.epoch)) return null;
+      if (isSessionFailure(error)) {
+        this.lock();
+        return null;
+      }
+      throw error;
+    }
+  }
+
   /** Only a verified run from the current open may become an edit or variant source. */
   async readRun(
     runId: string,
+    signal?: AbortSignal,
   ): Promise<Awaited<ReturnType<GamesClient["run"]>> | null> {
     const work = this.workspace;
     if (!work || this.locked || this.loadAbort || !validGameId(runId))
@@ -586,9 +614,11 @@ export class SaveController {
         work.game.gameId,
         runId,
         work.game.contentRevision,
+        signal,
       );
       const current = this.workspace;
       if (
+        signal?.aborted ||
         !this.isCurrent(work.epoch) ||
         current?.game.contentRevision !== run.revision
       )
@@ -596,7 +626,7 @@ export class SaveController {
       if (run.availability === "available") current.verifiedRuns.add(runId);
       return freeze(run);
     } catch (error) {
-      if (!this.isCurrent(work.epoch)) return null;
+      if (signal?.aborted || !this.isCurrent(work.epoch)) return null;
       if (isSessionFailure(error)) {
         this.lock();
         return null;

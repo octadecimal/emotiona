@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import { ExportButton } from "./replay/replay";
 import { MAX_GAME_TITLE_UNITS, validGameTitle } from "./targets/service";
 import type { ReplaySource } from "./targets/service";
+import { AudienceFields } from "./games/game-views";
+import type { Visibility } from "./games/client";
 
 interface DismissibleDialog {
   onCancel: () => void;
@@ -12,16 +14,25 @@ interface DismissibleDialog {
 }
 
 interface CreateGameDialogProps extends DismissibleDialog {
-  onCreate: (name: string) => void;
+  onCreate: (name: string, visibility: Visibility) => void;
+  saved?: boolean;
+  busy?: boolean;
+  failure?: string | null;
+  onRetry?: (() => void) | undefined;
 }
 
 export function CreateGameDialog({
   onCancel,
   onCreate,
   onCloseAutoFocus,
+  saved = false,
+  busy = false,
+  failure,
+  onRetry,
 }: CreateGameDialogProps) {
   const [name, setName] = useState("");
   const [nameIsEmpty, setNameIsEmpty] = useState(false);
+  const [visibility, setVisibility] = useState<Visibility>("public");
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,14 +42,15 @@ export function CreateGameDialog({
       event.currentTarget.querySelector("input")?.focus();
       return;
     }
-    onCreate(trimmedName);
+    if (onRetry) onRetry();
+    else onCreate(trimmedName, visibility);
   }
 
   return (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) onCancel();
+        if (!open && !busy) onCancel();
       }}
     >
       <Dialog.Portal>
@@ -47,10 +59,13 @@ export function CreateGameDialog({
           className="dialog-card"
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          <Dialog.Title className="dialog-title">Create your game</Dialog.Title>
+          <Dialog.Title className="dialog-title">
+            {saved ? "New game" : "Create your game"}
+          </Dialog.Title>
           <Dialog.Description className="dialog-description">
-            Your game stays in this session. Reloading or closing this page
-            clears it.
+            {saved
+              ? "Your game and unfinished draft save to your account."
+              : "Your game stays in this session. Reloading or closing this page clears it."}
           </Dialog.Description>
           <form className="game-form" onSubmit={submit} noValidate>
             <div className="name-field">
@@ -60,6 +75,7 @@ export function CreateGameDialog({
                 id="game-name"
                 maxLength={MAX_GAME_TITLE_UNITS}
                 required
+                readOnly={busy || Boolean(onRetry)}
                 value={name}
                 aria-invalid={nameIsEmpty}
                 aria-describedby={nameIsEmpty ? "game-name-error" : undefined}
@@ -74,14 +90,31 @@ export function CreateGameDialog({
                 </p>
               )}
             </div>
+            {saved && (
+              <AudienceFields
+                visibility={visibility}
+                onChange={setVisibility}
+                disabled={busy || Boolean(onRetry)}
+              />
+            )}
+            {failure && <p role="alert">{failure}</p>}
+            {busy && <p role="status">Creating game…</p>}
             <div className="dialog-actions">
               <Dialog.Close asChild>
-                <button className="button button-secondary" type="button">
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  disabled={busy}
+                >
                   Cancel
                 </button>
               </Dialog.Close>
-              <button className="button button-primary" type="submit">
-                Create game
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={busy}
+              >
+                {onRetry ? "Retry create" : "Create game"}
               </button>
             </div>
           </form>
@@ -96,6 +129,7 @@ interface DiscardDialogProps extends DismissibleDialog {
   gameName?: string | undefined;
   onConfirm: () => void;
   exportSource: ReplaySource | null;
+  temporaryChanges?: boolean;
 }
 
 export function DiscardDialog({
@@ -105,6 +139,7 @@ export function DiscardDialog({
   onConfirm,
   onCloseAutoFocus,
   exportSource,
+  temporaryChanges = false,
 }: DiscardDialogProps) {
   const replacingGame = action === "new";
   return (
@@ -121,16 +156,20 @@ export function DiscardDialog({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <AlertDialog.Title className="dialog-title">
-            {action === "sign-out"
-              ? `Discard ${gameName ?? "this game"} and sign out?`
-              : "Discard this game?"}
+            {temporaryChanges
+              ? "Leave session-only changes?"
+              : action === "sign-out"
+                ? `Discard ${gameName ?? "this game"} and sign out?`
+                : "Discard this game?"}
           </AlertDialog.Title>
           <AlertDialog.Description className="dialog-description">
-            {action === "sign-out"
-              ? "Signing out will clear your current game from this session."
-              : replacingGame
-                ? "Creating a new game will discard your current game. Canceling before you create it keeps your game open."
-                : "Returning to Welcome will clear your current game from this session."}
+            {temporaryChanges
+              ? "Symbol edits live in this tab. Leaving the game will clear those changes."
+              : action === "sign-out"
+                ? "Signing out will clear your current game from this session."
+                : replacingGame
+                  ? "Creating a new game will discard your current game. Canceling before you create it keeps your game open."
+                  : "Returning to Welcome will clear your current game from this session."}
           </AlertDialog.Description>
           {exportSource && (
             <div className="discard-export">

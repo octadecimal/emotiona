@@ -56,4 +56,6 @@ Use the same API port in both settings and a different port for Studio.
 Open the local URL printed by Vite and sign in with the account you created.
 Chromium and Firefox accept the secure session cookie on `http://127.0.0.1` and
 `localhost`. For Safari, use an HTTPS URL.
-Reloading or closing the page clears the game and its runs.
+Studio saves personal fixed-payout games to the signed-in account. Wait for
+**Saved** before closing the tab. Reload the game link to resume, or use
+**Open game** on Welcome. Samples, tours and standalone replays are temporary.

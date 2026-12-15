@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -11,6 +12,22 @@ import type { Ref } from "react";
 import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
 import type { BucketView } from "./buckets/buckets";
 import { Compare } from "./compare/compare";
+import { FIXED_MODEL, createFixedDraft } from "./games/fixed-draft";
+import type { FixedDraft } from "./games/fixed-draft";
+import type {
+  AppendRun,
+  HydratedRun,
+  ReplaceSwaps,
+  RunEntry as StoredRunEntry,
+  Selection,
+  Visibility,
+} from "./games/client";
+import {
+  hydrateWorkspaceRun,
+  loadedChoice,
+  playbackRun,
+  storedChoice,
+} from "./games/run-catalog";
 import { Landscape } from "./landscape";
 import { Optimize } from "./optimize/optimize";
 import { OriginalRunDialog } from "./optimize/original-run-dialog";
@@ -35,9 +52,9 @@ import { SymbolTargets } from "./targets/symbol-targets";
 import type { FixedTargetsDraft } from "./targets/targets-sheet";
 import type { PayoutDraft } from "./targets/payout-draft";
 import type { SessionGame } from "./session";
-import { createServiceClient, parseRunSpec, PAYOUTS } from "./targets/service";
+import { createServiceClient, parseRunSpec } from "./targets/service";
 import type {
-  ReplayedRun,
+  VerifiedReplay,
   OddsSearch,
   ReplaySource,
   Run,
@@ -127,7 +144,7 @@ interface WorkspaceGuide {
   ) => void;
 }
 
-const initialSpec = parseRunSpec({
+export const initialSpec = parseRunSpec({
   seed: 48_291,
   budget: 500_000,
   poolSize: 100_000,
@@ -142,8 +159,37 @@ const count = new Intl.NumberFormat("en-US");
 const service = createServiceClient(sendStudioRequest);
 const noSwaps: readonly Swap[] = [];
 
+export interface SavedWorkspace {
+  readonly owner: string;
+  readonly visibility: Visibility;
+  readonly editable: boolean;
+  readonly selectedRunId: string | null;
+  readonly view: string;
+  readonly draft: FixedDraft | null;
+  readonly readRuns: (
+    signal: AbortSignal,
+  ) => Promise<readonly StoredRunEntry[] | null>;
+  readonly readRun: (
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<HydratedRun | null>;
+  readonly select: (selection: Selection) => boolean;
+  readonly updateDraft?: ((draft: FixedDraft) => boolean) | undefined;
+  readonly appendRun?: ((input: AppendRun) => boolean) | undefined;
+  readonly replaceSwaps?: ((input: ReplaceSwaps) => boolean) | undefined;
+  readonly flush?: (() => void) | undefined;
+  readonly onCopy?: ((runId: string) => void) | undefined;
+  readonly onViewed?: ((runId: string) => void) | undefined;
+}
+
 function canExperiment(run: WorkspaceRun): boolean {
   return run.spec.budget >= run.spec.poolSize;
+}
+
+function readMessage(error: unknown) {
+  return error instanceof Error
+    ? error.message
+    : "The saved run could not be restored.";
 }
 
 function shortageFor({
@@ -164,10 +210,11 @@ function shortageFor({
 interface WorkspaceProps {
   game: SessionGame;
   actions: WorkspaceRunActions | undefined;
-  registerExport?: (source: ReplaySource | null) => void;
-  onSessionOnlyChange?: (dirty: boolean) => void;
+  registerExport?: ((source: ReplaySource | null) => void) | undefined;
+  onSessionOnlyChange?: ((dirty: boolean) => void) | undefined;
   active?: boolean;
   guide?: WorkspaceGuide | undefined;
+  saved?: SavedWorkspace | undefined;
 }
 
 export function Workspace(props: WorkspaceProps) {
@@ -181,6 +228,7 @@ function GameWorkspace({
   onSessionOnlyChange,
   active = true,
   guide,
+  saved,
 }: WorkspaceProps) {
   const suspendedRef = useRef(!active || Boolean(guide));
   useLayoutEffect(() => {
@@ -189,10 +237,23 @@ function GameWorkspace({
   const shortageTitle = useId();
   const guidedSearch = useRef<OddsSearch | null>(null);
   const [runs, setRuns] = useState<readonly RunEntry[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [editor, setEditor] = useState<Editor | SymbolEditingState | null>({
-    spec: initialSpec,
-  });
+  const [activeId, setActiveId] = useState<string | null>(
+    saved?.selectedRunId ?? null,
+  );
+  const fixedSelection = useRef(saved?.selectedRunId ?? null);
+  const fixedView = useRef<Selection["view"]>(saved?.view === "run" ? "run" : "targets");
+  const [editor, setEditor] = useState<Editor | SymbolEditingState | null>(
+    saved && (!saved.editable || saved.view === "run")
+      ? null
+      : { spec: initialSpec },
+  );
+  const [draft, setDraft] = useState<FixedDraft | undefined>(
+    saved?.draft ?? undefined,
+  );
+  const [catalog, setCatalog] = useState<readonly StoredRunEntry[] | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const fixedDraft = useRef<Editor>({ spec: initialSpec });
   const symbolsDraft = useRef<SymbolEditingState | null>(null);
   const [sessionOnly, setSessionOnly] = useState(false);
@@ -237,21 +298,47 @@ function GameWorkspace({
   const symbolRun =
     visibleEntry && !isFixedRun(visibleEntry) ? visibleEntry : null;
   const fixedRuns = useMemo(() => runs.filter(isFixedRun), [runs]);
-  const runOrdinals = useMemo(
-    () => new Map(runs.map(({ id }, index) => [id, index + 1])),
-    [runs],
-  );
+  const selectedEntry = catalog?.find((run) => run.runId === activeId);
+  const authoring = !saved || saved.editable;
+  const reader = Boolean(saved?.onCopy);
+  const hasSavedWorkspace = Boolean(saved);
+  const loaded = new Map(fixedRuns.map((run) => [run.id, run]));
+  const storedIds = new Set(catalog?.map((entry) => entry.runId));
+  const storedChoices = catalog?.map((entry) => {
+    const run = loaded.get(entry.runId);
+    return run ? loadedChoice(run, entry.ordinal) : storedChoice(entry);
+  }) ?? [];
+  const localChoices = runs
+    .filter((run) => !storedIds.has(run.id))
+    .map((run, index) => {
+      const ordinal = (catalog?.at(-1)?.ordinal ?? 0) + index + 1;
+      return isFixedRun(run)
+        ? loadedChoice(run, ordinal)
+        : {
+            id: run.id,
+            ordinal,
+            budget: run.submitted.spec.budget,
+            swapCount: 0,
+            symbol: true,
+          };
+    });
+  const choices = [...storedChoices, ...localChoices];
+  const fixedChoices = choices.filter((run) => !("symbol" in run));
+  const rememberViewed = useEffectEvent((id: string) => saved?.onViewed?.(id));
+  useEffect(() => {
+    if (active && visibleRun) rememberViewed(visibleRun.id);
+  }, [active, visibleRun]);
   const canCompare =
+    !reader &&
     visibleRun &&
-    fixedRuns.some(
-      (run) => run.id !== visibleRun.id && run.gameId === visibleRun.gameId,
-    );
+    fixedChoices.some((run) => run.id !== visibleRun.id && run.budget !== null);
   const view =
     (selectedView === "Compare" && !canCompare) ||
     (symbolRun && selectedView !== "Playback" && selectedView !== "Overview")
       ? "Playback"
       : selectedView;
   const currentRun = useRef<WorkspaceRun | null | undefined>(null);
+  const hydrated = useRef(new Set<string>());
   const exportSource = useMemo<ReplaySource | null>(
     () =>
       activeRun
@@ -279,6 +366,114 @@ function GameWorkspace({
     };
   }, [visibleRun, experiment]);
 
+  const readCatalog = useEffectEvent((signal: AbortSignal) =>
+    saved?.readRuns(signal),
+  );
+  useEffect(() => {
+    if (!saved || catalog || !active) return;
+    const abort = new AbortController();
+    void readCatalog(abort.signal)?.then(
+      (entries) => {
+        if (abort.signal.aborted) return;
+        if (entries) {
+          setCatalog(entries);
+          if (!activeId && (reader || !authoring)) {
+            setActiveId(entries.at(-1)?.runId ?? null);
+          }
+        } else {
+          setReadError("The run history could not be restored. Try again.");
+        }
+      },
+      (error: unknown) => {
+        if (!abort.signal.aborted) setReadError(readMessage(error));
+      },
+    );
+    return () => abort.abort();
+  }, [
+    hasSavedWorkspace,
+    catalog,
+    active,
+    readAttempt,
+    reader,
+    authoring,
+    activeId,
+  ]);
+
+  const requestRun = useEffectEvent(loadRun);
+  useEffect(() => {
+    if (
+      !active ||
+      !catalog ||
+      !activeId ||
+      activeRun ||
+      readError ||
+      selectedEntry?.availability !== "available"
+    )
+      return;
+    const abort = new AbortController();
+    void requestRun(activeId, abort.signal).then(
+      (run) => {
+        if (!abort.signal.aborted && !run)
+          setReadError("This run is unavailable.");
+      },
+      (error: unknown) => {
+        if (!abort.signal.aborted) setReadError(readMessage(error));
+      },
+    );
+    return () => abort.abort();
+  }, [
+    active,
+    activeId,
+    activeRun,
+    catalog,
+    readAttempt,
+    readError,
+    selectedEntry,
+  ]);
+
+  async function loadRun(id: string, signal: AbortSignal) {
+    const existing = loaded.get(id);
+    if (existing) return existing;
+    const result = await saved?.readRun(id, signal);
+    if (signal.aborted || !result) return null;
+    const run = hydrateWorkspaceRun(result);
+    if (run) {
+      hydrated.current.add(id);
+      setRuns((previous) =>
+        previous.some(({ id: known }) => known === id)
+          ? previous
+          : [...previous, run],
+      );
+    }
+    return run;
+  }
+
+  function accept(ok: boolean | undefined) {
+    setWriteError(
+      ok
+        ? null
+        : "This change could not be queued. Resolve the save issue and try again.",
+    );
+    return ok === true;
+  }
+
+  function updateDraft(next: FixedDraft, flush?: boolean) {
+    if (fixedView.current === "run" && !selectView("targets", fixedSelection.current)) return;
+    if (!accept(saved?.updateDraft?.(next))) return;
+    setDraft(next);
+    if (flush) saved?.flush?.();
+  }
+
+  function selectView(view: Selection["view"], selectedRunId: string | null) {
+    if (!saved) return true;
+    if (selectedRunId !== null && runs.some((run) => run.id === selectedRunId && !isFixedRun(run))) return false;
+    if (fixedView.current === view && fixedSelection.current === selectedRunId) return true;
+    if (!accept(saved.select({ activeModel: FIXED_MODEL, view, selectedRunId }))) return false;
+    fixedView.current = view;
+    fixedSelection.current = selectedRunId;
+    return true;
+  }
+
   useEffect(() => {
     if (!activeId || editor?.focusField || experiment || suspendedRef.current)
       return;
@@ -303,6 +498,8 @@ function GameWorkspace({
     shortage = shortageFor(entry),
     focusField?: Editor["focusField"],
   ) {
+    if (!authoring || !selectView("targets", entry.id)) return;
+    if (saved && !draft) updateDraft(createFixedDraft(entry.spec), true);
     setExperiment(false);
     setPendingExperiment(null);
     setEditor({
@@ -319,6 +516,14 @@ function GameWorkspace({
         ? 110_000
         : spec.budget;
     setPendingExperiment(null);
+    if (!selectView("targets", saved ? fixedSelection.current : activeId)) return;
+    if (saved && !draft?.editor) {
+      const pending = draft ?? createFixedDraft(spec);
+      updateDraft(
+        { ...pending, targets: { ...pending.targets, budget: String(budget) } },
+        true,
+      );
+    }
     setEditor({
       spec: { ...spec, budget },
       submittedSpec: spec,
@@ -329,7 +534,7 @@ function GameWorkspace({
   function addRun(
     spec: RunSpec,
     result: Run,
-    replayed?: ReplayedRun,
+    replayed?: VerifiedReplay,
     sourceRunId?: string,
   ) {
     const entry: WorkspaceRun = {
@@ -339,15 +544,23 @@ function GameWorkspace({
       spec,
       result,
       ...(replayed ? { swaps: replayed.swaps, edit: replayed.edit } : {}),
-      playback: {
-        bucketIndices: result.drawBuckets,
-        quotas: result.plan.quotas,
-        payouts: PAYOUTS,
-        bucketLabels,
-        startingSeed: spec.seed,
-        targetRtp: spec.rtpPercent,
-      },
+      playback: playbackRun(spec, result),
     };
+    if (saved) {
+      const origin = replayed
+        ? { origin: "replay" as const, bundle: replayed.bundle }
+        : sourceRunId
+          ? { origin: "variant" as const, sourceRunId, spec }
+          : { origin: "generated" as const, spec };
+      if (
+        !accept(
+          saved.appendRun?.({ type: "appendRun", runId: entry.id, ...origin }),
+        )
+      )
+        return;
+      fixedSelection.current = entry.id;
+      fixedView.current = "run";
+    }
     const destination = replayed
       ? "Checks"
       : guide && spec.budget === 110_000 && !sourceRunId
@@ -378,6 +591,17 @@ function GameWorkspace({
   function showRun(entry: RunEntry) {
     if (entry.id !== activeId || editor) setReplay(undefined);
     setActiveId(entry.id);
+    setEditor(null);
+    setExperiment(false);
+    setPendingExperiment(null);
+  }
+
+  function selectRun(id: string) {
+    const local = runs.find((run) => run.id === id);
+    if ((!local || isFixedRun(local)) && !selectView("run", id)) return;
+    setReplay(undefined);
+    setReadError(null);
+    setActiveId(id);
     setEditor(null);
     setExperiment(false);
     setPendingExperiment(null);
@@ -425,7 +649,6 @@ function GameWorkspace({
     if (next === model) return;
     restoreSelector.current = true;
     if (next === "Symbols") {
-      setSessionOnly(true);
       if (!symbolsDraft.current) {
         const draft = createSymbolStarter();
         symbolsDraft.current = {
@@ -459,6 +682,7 @@ function GameWorkspace({
   }
 
   function generatedSymbol(submitted: SubmittedSymbolRun, draft: SymbolDraft) {
+    setSessionOnly(true);
     const entry: SymbolWorkspaceRun = {
       model: "Symbols",
       id: crypto.randomUUID(),
@@ -521,7 +745,7 @@ function GameWorkspace({
   }
 
   const experimentAction =
-    visibleRun && !experiment && canExperiment(visibleRun)
+    authoring && visibleRun && !experiment && canExperiment(visibleRun)
       ? requestExperiment
       : undefined;
   const overview = useMemo(
@@ -563,12 +787,18 @@ function GameWorkspace({
       key={`${visibleRun.id}:${replay?.revision ?? 0}`}
       run={visibleRun.playback}
       headingRef={heading}
-      initialDraw={replay?.draw ?? (guide ? 0 : undefined)}
+      initialDraw={
+        replay?.draw ??
+        (guide || hydrated.current.has(visibleRun.id) ? 0 : undefined)
+      }
       visible={active && view === "Playback"}
       guidedMilestone={guide?.milestone}
       edited={(visibleRun.swaps?.length ?? 0) > 0}
       recoveryLabel="Review shortfall and edit targets"
-      onRecover={(shortage) => openEditor(visibleRun, shortage)}
+      {...(authoring && {
+        onRecover: (shortage: PlaybackShortage) =>
+          openEditor(visibleRun, shortage),
+      })}
       onOpenBucket={(bucket) => openBucket(visibleRun.id, bucket)}
     />
   );
@@ -588,46 +818,34 @@ function GameWorkspace({
               )}
               {sample && <span className="example-badge">Guided sample</span>}
             </div>
-            {activeEntry && (
+            {choices.length > 0 && (
               <div className="workspace-run-actions">
                 <label className="workspace-run-picker">
                   <span className="sr-only">Run</span>
                   <select
-                    value={visibleEntry?.id ?? ""}
+                    value={editor ? "" : (activeId ?? "")}
                     onChange={(event) => {
-                      const run = runs.find(
-                        ({ id }) => id === event.currentTarget.value,
-                      );
-                      if (run) showRun(run);
+                      selectRun(event.currentTarget.value);
                     }}
                   >
-                    {editor && (
+                    {(editor || !activeId) && (
                       <option value="" disabled>
                         Select a run
                       </option>
                     )}
-                    {runs.map((entry, index) => {
-                      const fixed = isFixedRun(entry);
-                      const budget = fixed
-                        ? entry.spec.budget
-                        : entry.submitted.spec.budget;
-                      return (
-                        <option value={entry.id} key={entry.id}>
-                          {game.kind === "example" ? "Example · " : ""}
-                          Run {index + 1}
-                          {!fixed
-                            ? " · Symbols"
-                            : (entry.swaps?.length ?? 0) > 0
-                              ? " · Edited"
-                              : ""}
-                          {" · "}
-                          {count.format(budget)} draws
-                        </option>
-                      );
-                    })}
+                    {choices.map((choice) => (
+                      <option value={choice.id} key={choice.id}>
+                        {game.kind === "example" ? "Example · " : ""}
+                        Run {choice.ordinal}
+                        {"symbol" in choice ? " · Symbols" : choice.swapCount > 0 ? " · Edited" : ""}
+                        {choice.budget === null
+                          ? " · Unavailable"
+                          : ` · ${count.format(choice.budget)} draws`}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                {symbolRun && (
+                {symbolRun && authoring && (
                   <button
                     type="button"
                     className="button button-secondary"
@@ -638,13 +856,24 @@ function GameWorkspace({
                 )}
                 {visibleRun && (
                   <>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => openEditor(visibleRun)}
-                    >
-                      Edit targets
-                    </button>
+                    {authoring && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => openEditor(visibleRun)}
+                      >
+                        Edit targets
+                      </button>
+                    )}
+                    {saved?.onCopy && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => saved.onCopy?.(visibleRun.id)}
+                      >
+                        Copy run
+                      </button>
+                    )}
                     {view === "Playback" && experimentAction && (
                       <button
                         type="button"
@@ -672,9 +901,69 @@ function GameWorkspace({
                     ? "Payout quota case study"
                     : "Personal game"}
           </p>
+          {reader && <p>Owned by {saved?.owner} · Public · View only</p>}
         </div>
       </section>
 
+      {readError && (
+        <div className="saved-work-notice">
+          <p role="alert">{readError}</p>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              setReadError(null);
+              setReadAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Retry restore
+          </button>
+        </div>
+      )}
+      {writeError && (
+        <p role="alert" className="saved-work-notice">
+          {writeError}
+        </p>
+      )}
+      {saved &&
+        !readError &&
+        (catalog === null ||
+          (!editor &&
+            activeId &&
+            !activeEntry &&
+            selectedEntry?.availability === "available")) && (
+          <p role="status" className="saved-work-notice">
+            Restoring saved runs…
+          </p>
+        )}
+      {!editor &&
+        activeId &&
+        catalog &&
+        (!selectedEntry || selectedEntry.availability === "unavailable") &&
+        !activeEntry && (
+          <div className="saved-work-notice">
+            <p role="alert">
+              This run is unavailable. Choose another saved run.
+            </p>
+            {authoring && (
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  if (selectView("targets", fixedSelection.current))
+                    setEditor({ spec: initialSpec });
+                }}
+              >
+                Continue to Targets
+              </button>
+            )}
+          </div>
+        )}
+      {saved && !authoring && !reader && (
+        <p role="status" className="saved-work-notice">
+          This saved draft is unavailable in this version. Runs are view only.
+        </p>
+      )}
       {visibleEntry && !experiment && (
         <nav aria-label="Run views" className="workspace-run-nav">
           {runViews
@@ -696,7 +985,7 @@ function GameWorkspace({
             ))}
         </nav>
       )}
-      {editor && (
+      {editor && authoring && (
         <>
           {editor.shortage && (
             <section
@@ -725,6 +1014,7 @@ function GameWorkspace({
               starter={editor.starter}
               modelSelector={modelSelector}
               onDraftChange={(draft) => {
+                setSessionOnly(true);
                 symbolsDraft.current = {
                   ...editor,
                   draft,
@@ -739,9 +1029,13 @@ function GameWorkspace({
             <TargetsSheet
               game={game}
               initialSpec={editor.spec}
-              submittedSpec={editor.submittedSpec ?? editor.spec}
-              savedDraft={editor.savedDraft}
-              onDraftChange={
+              submittedSpec={saved ? activeRun?.spec ?? loaded.get(fixedSelection.current ?? "")?.spec ?? editor.submittedSpec ?? editor.spec : editor.submittedSpec ?? editor.spec}
+              sessionDraft={saved ? fixedDraft.current.savedDraft : editor.savedDraft}
+              savedDraft={draft}
+              onDraftChange={saved ? updateDraft : undefined}
+              onDraftFlush={saved?.flush}
+              active={active}
+              onSessionDraftChange={
                 game.kind === "personal"
                   ? (savedDraft) => {
                       fixedDraft.current = {
@@ -788,20 +1082,22 @@ function GameWorkspace({
           onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
         />
       )}
-      {pendingExperiment && pendingExperiment.source === visibleRun && (
-        <OriginalRunDialog
-          onCancel={() => setPendingExperiment(null)}
-          onConfirm={() => {
-            if (pendingExperiment.source === currentRun.current)
-              startExperiment(pendingExperiment.source);
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (pendingExperiment.source === currentRun.current)
-              pendingExperiment.trigger.focus();
-          }}
-        />
-      )}
+      {active &&
+        pendingExperiment &&
+        pendingExperiment.source === visibleRun && (
+          <OriginalRunDialog
+            onCancel={() => setPendingExperiment(null)}
+            onConfirm={() => {
+              if (pendingExperiment.source === currentRun.current)
+                startExperiment(pendingExperiment.source);
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (pendingExperiment.source === currentRun.current)
+                pendingExperiment.trigger.focus();
+            }}
+          />
+        )}
       {symbolRun && (
         <>
           {symbolSummary && (
@@ -832,12 +1128,13 @@ function GameWorkspace({
           onSelectBucket={({ runId, bucketId }) =>
             openBucket(runId, Number(bucketId))
           }
-          onRequestEdit={({ field }) =>
-            openEditor(visibleRun, undefined, field)
-          }
+          {...(authoring && {
+            onRequestEdit: ({ field }: OverviewEdit) =>
+              openEditor(visibleRun, undefined, field),
+          })}
           onStartExperiment={experimentAction}
           onTightenBudget={
-            visibleRun.spec.budget > visibleRun.spec.poolSize
+            authoring && visibleRun.spec.budget > visibleRun.spec.poolSize
               ? () => tightenBudget(visibleRun)
               : undefined
           }
@@ -849,7 +1146,8 @@ function GameWorkspace({
           active={visibleRun}
           focusOnMount={!guide}
           runs={fixedRuns}
-          runOrdinals={runOrdinals}
+          catalog={fixedChoices}
+          loadRun={saved ? loadRun : undefined}
           request={service.compare}
         />
       )}
@@ -869,6 +1167,7 @@ function GameWorkspace({
               edit={visibleRun.edit}
               headingRef={bucketHeading}
               guidedSeed={guide ? 50_430 : undefined}
+              readOnly={!authoring}
               view={bucketViews[visibleRun.id] ?? initialBucketView}
               onChange={(change) => updateBucketView(visibleRun.id, change)}
               onReplay={(draw) => {
@@ -883,6 +1182,20 @@ function GameWorkspace({
               }
               onSwaps={(swaps, edit) => {
                 if (visibleRun !== currentRun.current) return;
+                if (
+                  saved &&
+                  !accept(
+                    saved.replaceSwaps?.({
+                      type: "replaceSwaps",
+                      runId: visibleRun.id,
+                      swaps,
+                    }),
+                  )
+                ) {
+                  throw new Error(
+                    "The swap could not be queued. Resolve the save issue and try again.",
+                  );
+                }
                 setRuns((previous) =>
                   previous.map((entry) =>
                     entry === visibleRun ? { ...entry, swaps, edit } : entry,
@@ -896,20 +1209,26 @@ function GameWorkspace({
               run={visibleRun.result}
               spec={visibleRun.spec}
               headingRef={checksHeading}
-              onRecover={(field) => openEditor(visibleRun, undefined, field)}
+              {...(authoring && {
+                onRecover: (field: Editor["focusField"]) =>
+                  openEditor(visibleRun, undefined, field),
+              })}
               actions={
                 <>
                   <ExportButton
                     key={`${visibleRun.id}:${visibleRun.edit?.fingerprint ?? ""}`}
                     source={exportSource}
                   />
-                  <ReplayLauncher
-                    key={visibleRun.id}
-                    gameId={game.id}
-                    onReplay={(replayed) =>
-                      addRun(replayed.spec, replayed.run, replayed)
-                    }
-                  />
+                  {authoring && active && (
+                    <ReplayLauncher
+                      key={visibleRun.id}
+                      gameId={game.id}
+                      audience={saved?.visibility}
+                      onReplay={(replayed) =>
+                        addRun(replayed.spec, replayed.run, replayed)
+                      }
+                    />
+                  )}
                 </>
               }
             />

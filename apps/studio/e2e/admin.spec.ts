@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Welcome to Emotiona Studio" });
+  page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u });
 
 async function signIn(page: Page, username: string, password: string) {
   await page.getByLabel("Username").fill(username);

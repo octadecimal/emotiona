@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Studio } from "../studio";
 import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
+import type { RecoveryAccess } from "../games/use-saved-games";
+import { SignIn } from "./sign-in";
 
 type State =
   | { readonly kind: "checking" }
@@ -25,6 +27,12 @@ export function AuthGate() {
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const signOutPending = useRef(false);
+  const [recovering, setRecovering] = useState(false);
+  const recovery = useRef<RecoveryAccess | null>(null);
+  const [recoveryFailed, setRecoveryFailed] = useState(false);
+  const registerRecovery = useCallback((access: RecoveryAccess | null) => {
+    recovery.current = access;
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,8 +52,12 @@ export function AuthGate() {
   useEffect(
     () =>
       onUnauthenticated(() => {
-        setState({ kind: "checking" });
-        leaveForSignIn(true);
+        if (recovery.current?.lock()) {
+          setRecovering(true);
+        } else {
+          setState({ kind: "checking" });
+          leaveForSignIn(true);
+        }
       }),
     [],
   );
@@ -77,6 +89,21 @@ export function AuthGate() {
   if (state.kind === "checking") {
     return <main aria-busy="true" aria-label="Checking your session" />;
   }
+  async function resume(account: Account) {
+    if (state.kind !== "signed-in") return;
+    if (account.username !== state.account.username) {
+      recovery.current?.abandon();
+      window.history.replaceState(null, "", "/");
+      setState({ kind: "signed-in", account });
+      setRecovering(false);
+      return;
+    }
+    if (await recovery.current?.resume(account.username)) {
+      setRecovering(false);
+      setRecoveryFailed(false);
+    } else setRecoveryFailed(true);
+  }
+
   return (
     <>
       {signOutFailed && (
@@ -84,11 +111,27 @@ export function AuthGate() {
           Sign-out failed. Check the connection and try again.
         </p>
       )}
-      <Studio
-        account={state.account}
-        onSignOut={handleSignOut}
-        signingOut={signingOut}
-      />
+      <div hidden={recovering} inert={recovering}>
+        <Studio
+          key={state.account.username}
+          account={state.account}
+          onSignOut={handleSignOut}
+          signingOut={signingOut}
+          savedGames
+          suspended={recovering}
+          registerRecovery={registerRecovery}
+        />
+      </div>
+      {recovering && (
+        <SignIn
+          onRecovery={resume}
+          recoveryFailed={recoveryFailed}
+          onAbandon={() => {
+            recovery.current?.abandon();
+            window.location.replace("/");
+          }}
+        />
+      )}
     </>
   );
 }

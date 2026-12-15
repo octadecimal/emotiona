@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { count, percent, shareLabel, times } from "../overview/format";
 import type {
   CompareRunInput,
@@ -9,6 +9,8 @@ import type {
 } from "../targets/service";
 import { bucketLabels } from "../targets/targets-sheet";
 import type { WorkspaceRun } from "../workspace";
+import { loadedChoice } from "../games/run-catalog";
+import type { RunChoice } from "../games/run-catalog";
 import "./compare.css";
 
 const signedInteger = new Intl.NumberFormat("en-US", {
@@ -28,16 +30,15 @@ const signedCount = (value: number) => signedInteger.format(value);
 const delta = (value: number | null, unit: string) =>
   value === null ? "Unavailable" : `${signedDecimal.format(value)}${unit}`;
 
-interface RunChoice {
-  readonly run: WorkspaceRun;
-  readonly ordinal: number;
-}
-
 interface CompareProps {
   readonly active: WorkspaceRun;
   readonly runs: readonly WorkspaceRun[];
   readonly runOrdinals?: ReadonlyMap<string, number>;
   readonly focusOnMount?: boolean;
+  readonly catalog?: readonly RunChoice[] | undefined;
+  readonly loadRun?:
+    | ((id: string, signal: AbortSignal) => Promise<WorkspaceRun | null>)
+    | undefined;
   readonly request: (
     active: CompareRunInput,
     baseline: CompareRunInput,
@@ -46,11 +47,17 @@ interface CompareProps {
   ) => Promise<RunComparison>;
 }
 
-function label({ run, ordinal }: RunChoice, source = false): string {
-  const labels = [`Run ${ordinal}`, `${count(run.spec.budget)} draws`];
-  if (run.swaps?.length) labels.push("Edited");
+function label(
+  { ordinal, budget, swapCount, sourceRunId, variant }: RunChoice,
+  source = false,
+): string {
+  const labels = [
+    `Run ${ordinal}`,
+    budget === null ? "Unavailable" : `${count(budget)} draws`,
+  ];
+  if (swapCount) labels.push("Edited");
   if (source) labels.push("Source run");
-  else if (run.sourceRunId) labels.push("Odds variant");
+  else if (variant ?? sourceRunId !== undefined) labels.push("Odds variant");
   return labels.join(" · ");
 }
 
@@ -59,20 +66,54 @@ export function Compare({
   runs,
   runOrdinals,
   request,
+  catalog,
+  loadRun,
   focusOnMount = true,
 }: CompareProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const title = useId();
   const hint = useId();
   const [selected, setSelected] = useState<string>();
-  const alternatives = runs.flatMap((run, index) =>
-    run.id !== active.id && run.gameId === active.gameId
-      ? [{ run, ordinal: runOrdinals?.get(run.id) ?? index + 1 }]
-      : [],
+  const choices =
+    catalog ??
+    runs.flatMap((run, index) =>
+      run.gameId === active.gameId ? [loadedChoice(run, runOrdinals?.get(run.id) ?? index + 1)] : [],
+    );
+  const alternatives = choices.filter(
+    ({ id, budget }) => id !== active.id && budget !== null,
   );
-  const source = alternatives.find(({ run }) => run.id === active.sourceRunId);
-  const baseline =
-    alternatives.find(({ run }) => run.id === selected) ?? source;
+  const source = alternatives.find(({ id }) => id === active.sourceRunId);
+  const baseline = alternatives.find(({ id }) => id === selected) ?? source;
+  const activeChoice = choices.find(({ id }) => id === active.id);
+  const baselineRun = runs.find(
+    ({ id, gameId }) => id === baseline?.id && active.gameId === gameId,
+  );
+  const baselineId = baseline?.id;
+  const [failed, setFailed] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const hydrate = useEffectEvent((id: string, signal: AbortSignal) =>
+    loadRun?.(id, signal),
+  );
+
+  useEffect(() => {
+    if (!baselineId || baselineRun) return;
+    const abort = new AbortController();
+    void hydrate(baselineId, abort.signal)?.then(
+      (run) => {
+        if (!abort.signal.aborted && !run)
+          setFailed("This baseline run is unavailable.");
+      },
+      (error: unknown) => {
+        if (!abort.signal.aborted)
+          setFailed(
+            error instanceof Error
+              ? error.message
+              : "Could not restore the baseline.",
+          );
+      },
+    );
+    return () => abort.abort();
+  }, [baselineId, baselineRun, attempt]);
 
   useEffect(() => {
     if (focusOnMount) heading.current?.focus();
@@ -89,19 +130,19 @@ export function Compare({
           </h2>
           <p>
             <span>Active run</span>{" "}
-            {label({
-              run: active,
-              ordinal: runOrdinals?.get(active.id) ?? runs.indexOf(active) + 1,
-            })}
+            {label(activeChoice ?? loadedChoice(active, 1))}
           </p>
           <p className="compare-direction">Change = active − baseline</p>
         </div>
         <label className="compare-picker">
           <span>Baseline run</span>
           <select
-            value={baseline?.run.id ?? ""}
+            value={baselineId ?? ""}
             aria-describedby={baseline ? undefined : hint}
-            onChange={(event) => setSelected(event.currentTarget.value)}
+            onChange={(event) => {
+              setFailed(undefined);
+              setSelected(event.currentTarget.value);
+            }}
           >
             {!source && (
               <option value="" disabled>
@@ -109,20 +150,40 @@ export function Compare({
               </option>
             )}
             {alternatives.map((choice) => (
-              <option key={choice.run.id} value={choice.run.id}>
-                {label(choice, choice.run.id === active.sourceRunId)}
+              <option key={choice.id} value={choice.id}>
+                {label(choice, choice.id === active.sourceRunId)}
               </option>
             ))}
           </select>
         </label>
       </header>
-      {baseline ? (
+      {baselineRun ? (
         <ComparisonResult
-          key={baseline.run.id}
+          key={baselineRun.id}
           active={active}
-          baseline={baseline.run}
+          baseline={baselineRun}
           request={request}
         />
+      ) : baseline ? (
+        failed ? (
+          <div className="compare-panel compare-error">
+            <p role="alert">{failed}</p>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => {
+                setFailed(undefined);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Retry restore
+            </button>
+          </div>
+        ) : (
+          <p role="status" className="compare-panel">
+            Restoring baseline…
+          </p>
+        )
       ) : (
         <p className="compare-panel" id={hint}>
           Choose another run from this game to start comparing.

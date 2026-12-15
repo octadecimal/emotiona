@@ -148,6 +148,8 @@ interface WorkspaceActionsProps {
   onWelcome: ButtonHandler;
   onCreate: ButtonHandler;
   onTour: ButtonHandler;
+  returnLabel?: string;
+  showCreate?: boolean;
 }
 
 export function WorkspaceActions({
@@ -155,6 +157,8 @@ export function WorkspaceActions({
   onWelcome,
   onCreate,
   onTour,
+  returnLabel = "Welcome",
+  showCreate = true,
 }: WorkspaceActionsProps) {
   return (
     <div className="workspace-actions">
@@ -167,7 +171,7 @@ export function WorkspaceActions({
           <Icon>
             <path d="m10 6-6 6 6 6M4 12h16" />
           </Icon>{" "}
-          Welcome
+          {returnLabel}
         </button>
       </nav>
       <p
@@ -187,16 +191,18 @@ export function WorkspaceActions({
         <TourIcon />
         <span>Guided tour</span>
       </button>
-      <button
-        className="button button-primary new-game"
-        type="button"
-        onClick={onCreate}
-      >
-        <Icon>
-          <path d="M12 5v14M5 12h14" />
-        </Icon>{" "}
-        New game
-      </button>
+      {showCreate && (
+        <button
+          className="button button-primary new-game"
+          type="button"
+          onClick={onCreate}
+        >
+          <Icon>
+            <path d="M12 5v14M5 12h14" />
+          </Icon>{" "}
+          New game
+        </button>
+      )}
     </div>
   );
 }
@@ -214,11 +220,19 @@ export function Welcome({
   onExplore,
   onTour,
   onReplayOpenChange,
+  onOpen,
+  returning = false,
+  recents,
+  sessionOnly = false,
 }: {
   onCreate: ButtonHandler;
   onExplore: () => void;
   onTour: ButtonHandler;
   onReplayOpenChange: (open: boolean) => void;
+  onOpen?: ButtonHandler | undefined;
+  returning?: boolean;
+  recents?: ReactNode;
+  sessionOnly?: boolean;
 }) {
   return (
     <main className="studio-container">
@@ -226,33 +240,45 @@ export function Welcome({
         <Landscape animated />
         <div className="welcome-copy">
           <PageHeading>
-            Welcome to
-            <br /> Emotiona Studio
+            {returning ? (
+              "Welcome back"
+            ) : (
+              <>
+                Welcome to
+                <br /> Emotiona Studio
+              </>
+            )}
           </PageHeading>
           <p className="welcome-purpose">
-            Explore how payout targets and generator odds shape a pool of slot
-            outcomes.
+            {returning
+              ? "Your games save automatically. Only you can see unfinished drafts."
+              : "Explore how payout targets and generator odds shape a pool of slot outcomes."}
           </p>
           <div className="welcome-actions">
+            {onOpen && returning && <OpenGameButton onClick={onOpen} primary />}
             <button
-              className="button button-primary"
+              className={`button button-${returning ? "secondary" : "primary"}`}
               type="button"
+              aria-label={returning ? "New game · Create your game" : undefined}
               onClick={onCreate}
             >
               <Icon>
                 <path d="M12 5v14M5 12h14" />
               </Icon>{" "}
-              Create your game
+              {returning ? "New game" : "Create your game"}
             </button>
+            {onOpen && !returning && <OpenGameButton onClick={onOpen} />}
+          </div>
+          <div className="welcome-actions welcome-tools">
             <button
-              className="button button-secondary"
+              className={`button button-${returning ? "quiet" : "secondary"}`}
               type="button"
               onClick={onTour}
             >
               <TourIcon /> Take the guided tour
             </button>
             <button
-              className="button button-secondary example-action"
+              className={`button button-${returning ? "quiet" : "secondary"} example-action`}
               type="button"
               onClick={onExplore}
             >
@@ -260,9 +286,40 @@ export function Welcome({
             </button>
             <ReplayLauncher onOpenChange={onReplayOpenChange} />
           </div>
-          <SessionNote />
+          {onOpen ? (
+            <p className="session-note">
+              {!returning &&
+                "Your games save automatically. Only you can see unfinished drafts. "}
+              {sessionOnly && "Symbol edits are session only. "}
+              {"Samples and replays live in this tab."}
+            </p>
+          ) : (
+            <SessionNote />
+          )}
         </div>
       </section>
+      {recents}
     </main>
+  );
+}
+
+function OpenGameButton({
+  onClick,
+  primary = false,
+}: {
+  onClick: ButtonHandler;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      className={`button button-${primary ? "primary" : "secondary"}`}
+      type="button"
+      onClick={onClick}
+    >
+      <Icon>
+        <path d="M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1M3 19l3-8h16l-3 9H3Z" />
+      </Icon>
+      Open game
+    </button>
   );
 }
