@@ -35,23 +35,19 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 
 ### Slice 1: Serve Studio and health from the service
 
-- **Status:** in progress
+- **Status:** merged in #25
 - **Depends on:** solar-ridge/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+`emotiona-api` serves the built Studio from `EMOTIONA_STATIC_DIR`, `GET /api/health` and the v1 API on one origin. It caps concurrent runs and drains in-flight work on SIGTERM. A 500,000-draw run took 9–35 ms on two cores, far inside Cloudflare's 100-second proxy timeout. The [service README](../../crates/emotiona-api/README.md) documents the environment.
 
-**Outcome** The Solar Ridge service binary serves the built Studio, a health endpoint and the API on one origin, configured from the environment. The service needs no other process in production.
+Rules:
 
-The slice covers:
-
-- **Binding.** Bind to `EMOTIONA_ADDR`, which defaults to `127.0.0.1:8080`. Refuse to start on an invalid value.
-- **Static files.** Serve `EMOTIONA_STATIC_DIR` with a fallback to `index.html` for client routes. Unknown `/api/` paths keep returning JSON errors. Hashed `/assets/` files are cached as immutable, and `index.html` is revalidated.
-- **Health.** `GET /api/health` returns `{"status":"ok","release":"<EMOTIONA_RELEASE>"}` without authentication. It does no simulation work.
-- **Shutdown.** On SIGTERM, stop accepting connections and give runs in flight a bounded drain period.
-- **Run limits.** Run simulations off the async workers. If Slice 2 of the Studio plan leaves concurrency unbounded, cap concurrent runs so that the two-core server stays responsive. Reply 503 with `Retry-After` when the cap is reached.
-
-**Verify** Router tests run against a temporary static directory. They cover a deep link, an asset, an unknown API path, cache headers, the health body and a saturated run limit. Start the release build locally and run the Slice 11 example requests from the Studio plan through the served origin. Time the 500,000-draw run on two cores and compare it with Cloudflare's proxy read timeout. Run `corepack pnpm check`.
+- Configure the service only through `EMOTIONA_ADDR`, `EMOTIONA_STATIC_DIR`, `EMOTIONA_RELEASE`, `EMOTIONA_MAX_RUNS` and `EMOTIONA_DRAIN_SECONDS`. An invalid value stops it at start.
+- `GET /api/health` returns exactly `{"status":"ok","release":"<EMOTIONA_RELEASE>"}` without authentication or simulation work. Release checks compare `release` with the deployed SHA.
+- Every `/api` path stays with the API. Hashed `/assets/` files are immutable, a missing asset is a 404, and other GET paths fall back to `index.html` with `no-cache`.
+- Concurrent runs default to one less than the CPU count. A full cap answers 503 `service_busy` with `Retry-After`, and clients resend after that wait.
+- SIGTERM drains for at most `EMOTIONA_DRAIN_SECONDS` (default 10), then exits 0 when drained or 1 when the bound expired. A process manager's stop timeout must exceed that bound.
 
 ### Slice 2: Package and smoke-test a release in CI
 
