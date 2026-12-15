@@ -200,7 +200,7 @@ export function WorkspaceHeader({
             if (widthChanged) measureLayout();
             measureHeight();
           });
-    resize?.observe(shell);
+    resize?.observe(shell, { box: "border-box" });
     resize?.observe(content);
     resize?.observe(actions);
     resize?.observe(runNavHost);

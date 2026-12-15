@@ -60,6 +60,19 @@ async function belowDock(dock: Locator, destination: Locator) {
     .toBe(true);
 }
 
+async function expectDocumentPadding(header: Locator) {
+  await expect
+    .poll(() =>
+      header.evaluate((element) => {
+        const offset = Number.parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingTop,
+        );
+        return Math.abs(offset - element.getBoundingClientRect().height - 8);
+      }),
+    )
+    .toBeLessThan(0.5);
+}
+
 test("keeps the run picker and a keyboard-accessible rail above long results", async ({
   page,
 }, info) => {
@@ -69,7 +82,8 @@ test("keeps the run picker and a keyboard-accessible rail above long results", a
   );
   await openExample(page);
 
-  const dock = page.locator(".workspace-run-dock").filter({ visible: true });
+  const header = page.locator(".workspace-header");
+  const dock = header.locator(".studio-run-nav-host > .workspace-run-dock");
   const views = dock.getByRole("navigation", { name: "Run views" });
   const picker = dock.getByRole("combobox", { name: "Run", exact: true });
   const current = views.locator('[aria-current="page"]');
@@ -84,7 +98,7 @@ test("keeps the run picker and a keyboard-accessible rail above long results", a
   await expect(current).toHaveText("Targets");
   await expect(picker).toBeVisible();
   await belowDock(
-    dock,
+    header,
     page.getByRole("heading", { name: "Targets", exact: true }),
   );
   await page
@@ -96,8 +110,49 @@ test("keeps the run picker and a keyboard-accessible rail above long results", a
   await expect(
     picker.getByRole("option", { name: ineligible, exact: true }),
   ).toBeAttached();
+  await expect(header).toHaveAttribute("data-docked", String(phone));
+  await expect(page.locator(".workspace-run-dock")).toHaveCount(1);
   await picker.selectOption(first);
+  const pickerSummary = dock.locator(".workspace-run-selection");
+  await expect(pickerSummary).toBeVisible();
+  await expect(pickerSummary).toContainText("Run 1");
   await views.getByRole("button", { name: "Buckets" }).press("Enter");
+  const bucketsHeading = page.getByRole("heading", {
+    name: "Buckets",
+    exact: true,
+  });
+  await belowDock(header, bucketsHeading);
+  await expectDocumentPadding(header);
+  if (phone) {
+    await expect(header).toHaveAttribute("data-condensed", "true");
+    const withoutInset = await header.evaluate(
+      (element) => element.getBoundingClientRect().height,
+    );
+    for (const inset of [11, 0]) {
+      await header.evaluate((element, inset) => {
+        if (inset) element.style.paddingTop = `${inset}px`;
+        else element.style.removeProperty("padding-top");
+      }, inset);
+      expect(
+        await header.evaluate(
+          (element) => element.getBoundingClientRect().height,
+        ),
+      ).toBeCloseTo(withoutInset + inset);
+      await expectDocumentPadding(header);
+      await belowDock(header, bucketsHeading);
+      await expect
+        .poll(async () => {
+          const [row, heading] = await Promise.all([
+            header.boundingBox(),
+            bucketsHeading.boundingBox(),
+          ]);
+          return row && heading
+            ? Math.abs(heading.y - row.y - row.height - 8)
+            : Infinity;
+        })
+        .toBeLessThan(1);
+    }
+  }
   const scroll = await page.evaluate(() => {
     window.scrollTo(0, document.documentElement.scrollHeight);
     return window.scrollY;
@@ -120,7 +175,7 @@ test("keeps the run picker and a keyboard-accessible rail above long results", a
 
   await page.keyboard.press("Enter");
   await belowDock(
-    dock,
+    header,
     page.getByRole("heading", { name: "Targets met", exact: true }),
   );
   await expect(current).toHaveText("Checks");

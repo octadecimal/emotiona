@@ -234,13 +234,21 @@ function readMessage(error: unknown) {
     : "The saved run could not be restored.";
 }
 
-function revealWorkspaceTarget(target: HTMLElement, alignStart: boolean) {
-  const offset =
+function workspaceScrollOffset() {
+  return (
     Number.parseFloat(
       document.documentElement.style.getPropertyValue(
         "--workspace-scroll-padding",
       ),
-    ) || 0;
+    ) || 0
+  );
+}
+
+function revealWorkspaceTarget(
+  target: HTMLElement,
+  offset: number,
+  alignStart: boolean,
+) {
   const { top, bottom } = target.getBoundingClientRect();
   if (alignStart || top < offset || bottom > innerHeight) {
     window.scrollTo({ top: scrollY + top - offset, behavior: "instant" });
@@ -638,12 +646,32 @@ function GameWorkspace({
     }
     if (!target) return;
     if (target !== focused) target.focus({ preventScroll: true });
-    revealWorkspaceTarget(target, explicitView);
-    const frame = requestAnimationFrame(() => {
-      if (document.activeElement === target)
-        revealWorkspaceTarget(target, false);
+    let offset = workspaceScrollOffset();
+    revealWorkspaceTarget(target, offset, explicitView);
+    let placedTop = target.getBoundingClientRect().top;
+    const recheck = () => {
+      if (document.activeElement !== target) return;
+      // Scroll anchoring can change scrollY while keeping the heading still.
+      // An intentional scroll moves the heading itself away from this point.
+      if (Math.abs(target.getBoundingClientRect().top - placedTop) > 1) return;
+      const alignedStart = Math.abs(placedTop - offset) <= 1;
+      offset = workspaceScrollOffset();
+      revealWorkspaceTarget(target, offset, alignedStart);
+      placedTop = target.getBoundingClientRect().top;
+    };
+    const frame = requestAnimationFrame(recheck);
+    // The shell can resize after focus moves, including during condensation.
+    const observer = new MutationObserver(() => {
+      if (workspaceScrollOffset() !== offset) recheck();
     });
-    return () => cancelAnimationFrame(frame);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [
     activeId,
     editor,

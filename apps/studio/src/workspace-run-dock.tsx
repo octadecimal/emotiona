@@ -20,28 +20,16 @@ function revealItem(rail: HTMLElement, item: HTMLElement) {
 
 export function RunDock({ children, current, picker, runId }: RunDockProps) {
   const { runNavHost, stickyHeight } = useStudioNavigation();
-  const dock = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const edge = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    const element = dock.current;
-    if (!element) return;
+    if (!runNavHost) return;
     const style = document.documentElement.style;
     const property = "--workspace-scroll-padding";
-    const measure = () => {
-      const height = runNavHost ? 0 : element.getBoundingClientRect().height;
-      style.setProperty(property, `${stickyHeight + height + 8}px`);
-    };
-    measure();
-    const resize =
-      !runNavHost && typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(measure)
-        : undefined;
-    resize?.observe(element);
+    style.setProperty(property, `${stickyHeight + 8}px`);
     return () => {
-      resize?.disconnect();
       style.removeProperty(property);
     };
   }, [runNavHost, stickyHeight]);
@@ -83,11 +71,7 @@ export function RunDock({ children, current, picker, runId }: RunDockProps) {
   }, [current, runId, runNavHost]);
 
   const row = (
-    <div
-      className={`workspace-run-dock${runNavHost ? "" : " workspace-run-fallback"}`}
-      ref={dock}
-      style={runNavHost ? undefined : { top: stickyHeight }}
-    >
+    <div className="workspace-run-dock">
       {picker}
       <div className="workspace-run-edge" ref={edge}>
         <nav

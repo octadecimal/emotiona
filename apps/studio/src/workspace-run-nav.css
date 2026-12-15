@@ -16,35 +16,33 @@ html:has(.workspace-run-dock:focus-within, .studio-header:focus-within) {
   height: 44px;
 }
 
-.workspace-run-fallback {
-  position: sticky;
-  z-index: 4;
-  margin-bottom: 12px;
-  background: var(--header);
-  box-shadow: inset 0 -1px var(--color-line);
-}
-
-.workspace-run-dock .workspace-run-picker {
+.workspace-run-picker {
   position: relative;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: min(50%, 290px);
+  flex: none;
+  width: 105px;
 }
 
 .workspace-run-dock .workspace-run-picker select {
   position: relative;
+  appearance: none;
   width: 100%;
   min-height: 44px;
-  border: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
   background: transparent;
+  color: transparent;
   font-size: 14px;
 }
 
-.workspace-run-dock .workspace-run-picker select:focus-visible {
+.workspace-run-picker select:focus-visible {
   outline-offset: -2px;
 }
 
-.workspace-run-dock .workspace-run-picker::before {
+.workspace-run-picker option {
+  color: var(--color-foreground);
+}
+
+.workspace-run-picker::before {
   position: absolute;
   inset: 5px 0;
   border: 1px solid #405766;
@@ -55,7 +53,33 @@ html:has(.workspace-run-dock:focus-within, .studio-header:focus-within) {
 }
 
 .workspace-run-selection {
-  display: none;
+  position: absolute;
+  inset: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--color-foreground);
+  font-size: 13px;
+  line-height: 1.15;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.workspace-run-selection small {
+  display: block;
+  color: var(--color-secondary);
+  font-size: 9px;
+}
+
+.workspace-run-selection::after {
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  transform: rotate(45deg);
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  content: "";
 }
 
 .workspace-run-edge {
@@ -152,47 +176,8 @@ html:has(.workspace-run-dock:focus-within, .studio-header:focus-within) {
 }
 
 @media (max-width: 800px) {
-  .workspace-run-dock .workspace-run-picker {
-    flex: 0 0 88px;
-  }
-
-  .workspace-run-dock .workspace-run-picker select {
-    appearance: none;
-    color: transparent;
-  }
-
-  .workspace-run-dock .workspace-run-picker option {
-    color: var(--color-foreground);
-  }
-
-  .workspace-run-selection {
-    position: absolute;
-    inset: 0 9px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
-    color: var(--color-foreground);
-    font-size: 13px;
-    line-height: 1.15;
-    white-space: nowrap;
-    pointer-events: none;
-  }
-
-  .workspace-run-selection small {
-    display: block;
-    color: var(--color-secondary);
-    font-size: 9px;
-  }
-
-  .workspace-run-selection::after {
-    width: 6px;
-    height: 6px;
-    margin-top: -3px;
-    transform: rotate(45deg);
-    border-right: 1px solid currentColor;
-    border-bottom: 1px solid currentColor;
-    content: "";
+  .workspace-run-picker {
+    width: 88px;
   }
 
   .workspace-run-track > :is(button, span) {
