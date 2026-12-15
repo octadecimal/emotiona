@@ -11,7 +11,8 @@ import "../../styles.css";
 import "../motion.css";
 import { SymbolsScene } from "./SymbolsScene";
 import { symbolCards } from "./cards";
-import type { SymbolsTourScene } from "./cards";
+import type { TourScene } from "../scene";
+import type { SymbolCardId } from "./cards";
 
 const stops = symbolCards.flatMap((card, cardIndex) =>
   card.targets.map((_target, targetIndex) => ({
@@ -23,7 +24,7 @@ const stops = symbolCards.flatMap((card, cardIndex) =>
 );
 
 function Preview() {
-  const scene = useRef<SymbolsTourScene>(null);
+  const scene = useRef<TourScene<SymbolCardId>>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const restart = useRef<HTMLButtonElement>(null);
   const [step, setStep] = useState<number | null>(0);

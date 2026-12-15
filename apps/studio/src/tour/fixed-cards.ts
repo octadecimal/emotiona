@@ -15,7 +15,7 @@ function cardWithDetails<Id extends string>(
   return { id, ...details[0], targets, details };
 }
 
-export const fixedCards = [
+const introduction = [
   {
     id: "welcome",
     view: "",
@@ -40,6 +40,9 @@ export const fixedCards = [
     next: "Learn about seeds",
     targets: [example],
   },
+] as const satisfies readonly SceneCard[];
+
+const howItWorks = [
   {
     id: "seeds",
     view: "",
@@ -72,6 +75,9 @@ export const fixedCards = [
     next: "Open Midnight Valley",
     targets: [example],
   },
+] as const satisfies readonly SceneCard[];
+
+export const fixedExample = [
   {
     id: "goal",
     view: "Targets",
@@ -212,38 +218,40 @@ export const fixedCards = [
     view: "Buckets",
     title: "Swap a result and undo it",
     text: "Try replacing kept seed 50,430 with discarded seed 256,902 in a temporary copy. Both pay 150×, so the counts stay fixed. Check the history and undo when ready.",
-    next: "Check both runs",
+    next: "Build with symbols",
     targets: [".bucket-swap details"],
   },
-  cardWithDetails(
-    "checks",
-    [".checks-header h2", ".checks-header h2"],
-    [
-      {
-        view: "Checks",
-        title: "Check the short run",
-        text: "The short run fails the pool checks. Its 5,442 missing seeds include the 46 missing 3× results we saw in Buckets.",
-        next: "Check the finished pool",
-      },
-      {
-        view: "Checks",
-        title: "Check the finished pool",
-        text: "All five checks passed. Finish leaves this sample open. When you’re ready to return, look for Help or explore Solar Ridge for more practice.",
-        next: "Finish",
-      },
-    ],
-  ),
 ] as const satisfies readonly SceneCard[];
 
+export const checksCard = cardWithDetails(
+  "checks",
+  [".checks-header h2", ".checks-header h2"],
+  [
+    {
+      view: "Checks",
+      title: "Check the short run",
+      text: "The short run fails the pool checks. Its 5,442 missing seeds include the 46 missing 3× results we saw in Buckets.",
+      next: "Check the finished pool",
+    },
+    {
+      view: "Checks",
+      title: "Check the finished pool",
+      text: "All five checks passed. The improved odds gave us enough results in every bucket. Now let’s see what we can keep from the run.",
+      next: "See replay files",
+    },
+  ],
+);
+
+export const conceptSections = [
+  { label: "What is Emotiona?", cards: introduction },
+  { label: "How it works", cards: howItWorks },
+] as const;
+
+export const fixedCards = [
+  ...introduction,
+  ...howItWorks,
+  ...fixedExample,
+  checksCard,
+] as const;
+
 export type FixedCardId = (typeof fixedCards)[number]["id"];
-
-interface FixedSection {
-  readonly label: string;
-  readonly cards: readonly SceneCard<FixedCardId>[];
-}
-
-export const fixedSections: readonly FixedSection[] = [
-  { label: "What is Emotiona?", cards: fixedCards.slice(0, 3) },
-  { label: "How it works", cards: fixedCards.slice(3, 7) },
-  { label: "Midnight Valley", cards: fixedCards.slice(7) },
-];

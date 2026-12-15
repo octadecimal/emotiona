@@ -233,7 +233,7 @@ export function ForecastPanel({
                 {delta(plan.projectedSigma, initialPlan?.projectedSigma, "×")}
               </dd>
             </div>
-            <div>
+            <div className="symbol-estimated-draws">
               <dt>Estimated draws</dt>
               <dd>
                 {plan.estimatedDraws} · {payoutLabel(plan.limitingKey)} limiting

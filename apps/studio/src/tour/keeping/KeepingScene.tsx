@@ -6,37 +6,10 @@ import {
   useState,
 } from "react";
 import type { ReactNode, Ref } from "react";
+import type { SceneCard, TourScene } from "../scene";
 import { ReplayExamples } from "./ReplayExamples";
 import { OpenGameExample, ShareGameExample } from "./SavedExamples";
 import "./keeping.css";
-
-interface SceneCard<Id extends string> {
-  readonly id: Id;
-  readonly view: string;
-  readonly title: string;
-  readonly text: string;
-  readonly next: string;
-  readonly targets: readonly string[];
-  readonly details?: readonly {
-    readonly view: string;
-    readonly title: string;
-    readonly text: string;
-    readonly next: string;
-  }[];
-}
-
-// The tour controller owns position and guides focus. This scene only prepares
-// its root-scoped targets and cleans up its temporary examples.
-export interface TourScene<Id extends string> {
-  readonly root: () => HTMLElement | null;
-  readonly prepare: (
-    id: Id,
-    targetIndex: number,
-    signal: AbortSignal,
-    retrying: boolean,
-  ) => Promise<void>;
-  readonly exit: () => void;
-}
 
 export const keepingCards = [
   {
@@ -104,7 +77,7 @@ export const keepingCards = [
       },
     ],
   },
-] as const satisfies readonly SceneCard<string>[];
+] as const satisfies readonly SceneCard[];
 
 export type KeepingCardId = (typeof keepingCards)[number]["id"];
 

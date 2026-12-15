@@ -1,3 +1,5 @@
+import type { SceneCard } from "../scene";
+
 const lines = {
   view: "Lines",
   title: "See two ways to win",
@@ -49,7 +51,7 @@ export const symbolCards = [
     id: "symbols-forecast",
     ...forecast,
     targets: [
-      "[data-symbol-tour-target='forecast']",
+      "[data-symbol-tour-target='forecast'] .symbol-estimated-draws",
       "[data-symbol-tour-target='seed'] [aria-label='Winning components']",
     ],
     details: [
@@ -79,17 +81,6 @@ export const symbolCards = [
       },
     ],
   },
-] as const;
+] as const satisfies readonly SceneCard[];
 
 export type SymbolCardId = (typeof symbolCards)[number]["id"];
-
-export interface SymbolsTourScene {
-  readonly root: () => HTMLElement | null;
-  readonly prepare: (
-    id: SymbolCardId,
-    targetIndex: number,
-    signal: AbortSignal,
-    retrying: boolean,
-  ) => Promise<void>;
-  readonly exit: () => void;
-}

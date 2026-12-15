@@ -12,7 +12,8 @@ import { SymbolEditor } from "../../symbols/editor/symbol-editor";
 import { SymbolSeedInspection } from "../../symbols/symbol-buckets";
 import "../../compare/compare.css";
 import { symbolCards } from "./cards";
-import type { SymbolCardId, SymbolsTourScene } from "./cards";
+import type { TourScene } from "../scene";
+import type { SymbolCardId } from "./cards";
 import {
   examples,
   fixedComparison,
@@ -256,7 +257,7 @@ function waitForTarget(
   });
 }
 
-export function SymbolsScene({ ref }: { ref: Ref<SymbolsTourScene> }) {
+export function SymbolsScene({ ref }: { ref: Ref<TourScene<SymbolCardId>> }) {
   const root = useRef<HTMLElement>(null);
   const pending = useRef<AbortController>(null);
   const revision = useRef(0);

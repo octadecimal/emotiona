@@ -100,11 +100,13 @@ test("reproduces the tour's recorded Symbols study through the shipped services"
   ).toEqual(recorded.fixedComparison);
 });
 
-test("keeps the standalone Symbols entry out of the release build", async () => {
+test("keeps the standalone tour entries out of the release build", async () => {
   const dist = process.env.EMOTIONA_E2E_STATIC_DIR;
   if (!dist) throw new Error("Use the isolated Studio E2E runner.");
-  expect(await readdir(dist)).not.toContain("tour-symbols.html");
-  expect(
-    await readFile(join(dist, ".vite", "manifest.json"), "utf8"),
-  ).not.toContain("tour/symbols/");
+  const entries = await readdir(dist);
+  const manifest = await readFile(join(dist, ".vite", "manifest.json"), "utf8");
+  for (const name of ["symbols", "keeping"]) {
+    expect(entries).not.toContain(`tour-${name}.html`);
+    expect(manifest).not.toContain(`tour/${name}/preview.tsx`);
+  }
 });
