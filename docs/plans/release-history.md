@@ -31,7 +31,10 @@ Use the same newest-first history in the bundled and live views. Each entry cont
 
 ### Slice 1: Derive and audit release history
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A dependency-free TypeScript CLI running under the repository's Node version produces deterministic version and history JSON for an explicit revision (decisions 1 and 3).
 
@@ -45,8 +48,11 @@ Use the same newest-first history in the bundled and live views. Each entry cont
 
 ### Slice 2: Generate previews and stamp release archives
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Every PR receives a provisional history and every merged revision derives its final version using Slice 1's generator.
 
@@ -63,7 +69,10 @@ Compare independent builds with different SHAs and only documentation, workflow 
 
 ### Slice 3: Serve only verified updates
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A signed-in tab can tell which release has passed activation without extending its idle session.
 
@@ -75,7 +84,10 @@ Compare independent builds with different SHAs and only documentation, workflow 
 
 ### Slice 4: Browse compact release history
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 Mockup: [Compact expandable changelog R2](mockups/release-history/4.html)
 
@@ -91,8 +103,11 @@ Mockup: [Compact expandable changelog R2](mockups/release-history/4.html)
 
 ### Slice 5: Require refresh when work is safe
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, Slice 3, Slice 4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Integrate the stamped build, activated feed and compact list into a single update flow (decisions 2 and 3).
 
