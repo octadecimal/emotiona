@@ -1,4 +1,4 @@
-import emotionaMark from "./emotiona.svg";
+import emotionaMark from "./emotiona.svg?no-inline";
 
 export function Brand({
   onClick,
