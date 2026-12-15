@@ -152,15 +152,17 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 12: Search generator odds in Rust
 
-- **Status:** in progress
+- **Status:** merged in #11
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+`emotiona-core` now reports the best generator odds at each generation from 0 through 32, alongside the theoretical optimum for odds proportional to quotas. For Solar Ridge, generation 32 estimates 100,348 draws and a separate run fills the pool at draw 101,960.
 
-**Outcome** A separate core search module implements [Reproducing the search](../solar-ridge/product.md#reproducing-the-search) over immutable baseline inputs. Return ordered generation results, the limiting bucket, score, thresholds and proportional reference. No session, swap handling, service or export dependency.
+Rules:
 
-**Verify** Reproduce generation 32, estimate 100,348 and threshold agreement within 1e-12. Check stable ties, repeatability, unchanged source inputs and rejection of impossible budgets. Independently generate with saved thresholds and verify fill at 101,960.
+- Keep the source quotas, targets, pool size, seed and budget fixed. Reject budgets smaller than the pool.
+- Derive the starting odds from adjacent thresholds. Rank by unrounded score and preserve insertion order on ties.
+- Replay the selected thresholds in a separate run to measure actual fill. An estimate alone cannot establish that the pool fills.
 
 ### Slice 13: Compare completed calculations in Rust
 
