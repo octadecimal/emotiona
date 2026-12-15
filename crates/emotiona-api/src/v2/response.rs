@@ -163,7 +163,7 @@ pub(super) fn pack<const WIDTH: usize>(
     String::from_utf8(encoded).map_err(|_| ApiError::internal())
 }
 
-fn metrics(metrics: &Metrics) -> Value {
+pub(super) fn metrics(metrics: &Metrics) -> Value {
     json!({
         "counts": metrics.counts,
         "count": metrics.count,
