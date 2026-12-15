@@ -169,15 +169,17 @@ Rules:
 
 ### Slice 8: Integrate reel runs, inspection and mixed Compare
 
-- **Status:** in progress
+- **Status:** merged in #142
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, symbol-model/13
 
-Picked for a build by the user on 2026-12-15.
+The [isolated Studio workspace](../../apps/studio/src/reels/workspace/workspace.tsx) connects Targets to authenticated reel runs, recovery, seed inspection, swaps and verified replay. [Compare](../../apps/studio/src/reels/workspace/comparison.ts) aligns mixed histories by exact return and distinguishes strip and rule changes from presentation edits.
 
-**Outcome** Mount the reel-enabled workspace from the test-only Studio entry described above. Connect Targets, runs, recovery, Playback, Overview, Buckets, Checks and replay to the v3 contract and isolated editor. In seed detail show the actual stop index and its matching wrapped window, with winning path or count and exact award. Extend Compare with exact normalized return alignment, scope and version validation, meaningful strip diffs and paired result metrics. A diff distinguishes reorder, replacement, resize and mode or rule changes from a label edit. The existing version-aware Compare behavior supplies the shared comparison contract.
+Rules:
 
-**Verify** Exercise a draft, a successful run, a shortage, fixed-budget recovery, zero budget, seed drill-down, equal-return swap and undo, download and import, compare mixed histories and switch among models without stale results. Check narrow layouts and isolation of pre-swap Playback. Confirm the ordinary production entry offers no reel draft or authoring control before Slice 10 regardless of the order Slices 7 and 8 land.
+- Keep the test entry out of release builds. Key the workspace by game session and restore unfinished editor input separately from the last applied draft and forecast.
+- Use the submitted spec, original fingerprint and shuffled seed IDs for Playback. Keep ordered swaps and edited membership separate. Verify the complete replay bundle before replacing any state.
+- Compare runs from the same game. Send each leg’s API version and only include a run fingerprint for v3. Distinguish missing quotas, zero quotas and unseen outcomes, and compute differences before rounding.
 
 ### Slice 9: Optimize arrangement under fixed quotas
 
