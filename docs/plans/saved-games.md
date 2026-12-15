@@ -107,21 +107,17 @@ Rules:
 
 ### Slice 5: Save symbol drafts and mixed histories
 
-- **Status:** in progress
+- **Status:** merged in #114
 - **Depends on:** Slice 4, symbol-model/11, symbol-model/12, symbol-model/13
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [save controller](../../apps/studio/src/games/save-controller.ts) keeps independent fixed and symbol drafts and restores the selected model and run. Members can reopen, compare and copy completed results from a mixed history. The [games API](../../crates/emotiona-api/README.md#save-and-restore-a-symbol-run) uses the existing account database and revision history.
 
-**Outcome** The same ownership, resume, privacy and conflict rules apply to fixed and symbol games (decisions 1–7).
+Rules:
 
-**Changes for members** Each model keeps its own unfinished settings. Returning to a game restores the selected model and run. Old fixed-payout runs still open alongside symbol runs.
-
-- Dispatch by explicit model, draft, bundle and engine versions. Preserve active and dormant symbol settings, IDs, grid, paylines, awards, presentation, exact numeric encodings and invalid field text. Preserve the submitted fit basis, estimation provenance, algorithm revisions, variant links and ordered edits required by the [v2 replay contract](symbol-model.md#slice-11-export-and-verify-versioned-symbol-runs).
-- Use v2 validation, work and payload limits and its own fingerprint domain. Restore and copy without fitting again from mutable templates or rerunning search. Keep v1 fixtures and import semantics intact. Never infer a model from thresholds. An older client must not drop unknown records through a save or copy.
-- Replace Slice 4's session-only warning only when the client and service both support saving that model. Verify the upgrade leaves existing fixed games and drafts unchanged.
-
-**Verify** Restore a mixed history across accounts and devices. Alternate drafts with invalid edits and dormant rules. Check a v2 variant, swap, undo, replay, copy, comparison, privacy change and conflict. Verify an unsupported version survives opening and editing another supported run. Reproduce the three v1 reference vectors unchanged.
+- Save symbol work only when the service advertises a supported draft version. Keep the warning for older services. Imported v2 replays stay in the tab. Keep the v1 replay rules.
+- Keep each model’s draft private. Preserve raw text, dormant rules, IDs, grid, paylines, presentation and pending editor changes with their opening settings. Recalculate the plan before generation. Coalesce only consecutive unsent drafts for the same model.
+- Dispatch by model and version. Verify the original v2 spec, exact counts, fit basis, algorithm versions, forecast, fingerprint and ordered edits before restoring or copying a run. Keep variant source links within the game and preserve unfamiliar records during edits and conflict recovery.
 
 ## Considered and set aside
 
