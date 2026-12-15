@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "scripts": {
+    "upshot": "npx --yes github:octadecimal/upshot#af76430af33812d22561e71ec5700ef54143d8d1",
     "check": "nx run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {

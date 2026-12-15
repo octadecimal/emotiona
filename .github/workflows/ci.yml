@@ -124,7 +124,7 @@ jobs:
           path: ${{ runner.temp }}/history.json
           if-no-files-found: error
       - name: Check Upshot plans
-        run: npx --yes "github:octadecimal/upshot#5383d5f366173161a96e79b7e3668b90ad536bc8" plans check
+        run: npm run upshot -- plans check
       - name: Lint deploy scripts
         if: steps.changes.outputs.docs_only != 'true'
         run: shellcheck deploy/vps/*.sh deploy/ci/*.sh
