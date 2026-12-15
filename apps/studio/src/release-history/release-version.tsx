@@ -2,7 +2,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ReleaseList } from "./release-list";
 import { runningBuildKind, runningRelease } from "./running-release";
 
-export function ReleaseVersion() {
+export function ReleaseVersion({
+  onOpenChange,
+}: { onOpenChange?: (open: boolean) => void } = {}) {
   const current = runningRelease?.entries[0];
   if (!runningRelease || !current) {
     return <span className="release-version">Development</span>;
@@ -10,7 +12,7 @@ export function ReleaseVersion() {
 
   const version = `${runningBuildKind === "preview" ? "Preview " : ""}v${current.version}`;
   return (
-    <Dialog.Root>
+    <Dialog.Root {...(onOpenChange ? { onOpenChange } : {})}>
       <Dialog.Trigger asChild>
         <button
           className="button button-quiet release-version"

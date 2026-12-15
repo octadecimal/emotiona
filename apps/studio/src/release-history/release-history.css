@@ -66,6 +66,36 @@
   font-size: 18px;
 }
 
+.release-update-header,
+.release-update-actions {
+  flex: none;
+  padding: 5px;
+}
+
+.release-update-header .dialog-description {
+  margin-block: 6px 0;
+}
+
+.release-update-feedback:not(:empty) {
+  margin-block-start: 6px;
+  color: var(--color-secondary);
+  font-size: 13px;
+}
+
+.release-update-actions {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-line);
+}
+
+.release-update-notice {
+  background: var(--color-card);
+  padding: 8px 14px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
 .release-list {
   min-height: 0;
   overflow: auto;

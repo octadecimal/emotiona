@@ -1,8 +1,12 @@
-//! Validated v2 symbol evaluation, deterministic grids, and payout forecasts.
+//! Validated v2 symbol forecasts, plans, and deterministic pool generation.
 
 mod evaluate;
+mod fit;
 mod forecast;
+mod metrics;
 mod model;
+mod planning;
+mod run;
 mod stream;
 
 pub use evaluate::{Award, Detail, Edge, Win, WinningRule};
@@ -10,10 +14,15 @@ pub use forecast::{
     ESTIMATOR_REVISION, FORECAST_SAMPLES, Forecast, ForecastEntry, ForecastMethod, Fraction,
     SEARCH_TRIAL_SAMPLES, Support,
 };
+pub use metrics::Metrics;
 pub use model::{
     Admission, Direction, Error, ExactMethod, MAX_BUDGET, MAX_POOL, Model, PayoutKey, Rules,
     Symbol, Tier, ValidatedModel,
 };
+pub use planning::{
+    Checks, FITTER_REVISION, Plan, Quota, Quotas, RunError, RunSpec, SignedFraction, TargetIssue,
+};
+pub use run::Run;
 pub use stream::STREAM_REVISION;
 
 #[cfg(test)]
