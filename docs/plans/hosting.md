@@ -1,8 +1,8 @@
 # Hosting and deployment
 
-**Status:** proposed
+**Status:** complete
 
-This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. No slice is authorized. emotiona.app keeps serving its 503 placeholder until the final slice.
+This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. All eight slices merged by 2026-12-15: emotiona.app serves the signed-in Studio, green `main` releases deploy by themselves, and the accounts database is backed up to R2.
 
 [Planning index](../plans.md) · [Emotiona Studio](solar-ridge.md)
 
@@ -30,6 +30,13 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 2. Serve the bare domain emotiona.app. Confirmed 2026-12-14.
 3. Gate the whole site behind Emotiona's own login, with no third-party authentication. Store accounts and hashed passwords in SQLite. The root account `dylanh` creates the other accounts from an admin section. Confirmed 2026-12-14.
 4. Once CI passes on `main`, a merge deploys automatically, as in Folkstead. Confirmed 2026-12-14.
+5. Clients of the v1 API treat `503 service_busy` as retryable and resend after `Retry-After`. This also binds the Emotiona Studio plan's live client. From slice 1 (#25).
+6. The release archive layout and the `release` job's outputs are a contract. The archive is `emotiona-release.tar.gz` with `bin/emotiona-api`, `web/` and `release.txt`, entries owned 0:0 with modes 0750 and 0640 and no links, and the job outputs `artifact-name` and `artifact-id`. From slice 2 (#31).
+7. The deploy forced command is CI's only way onto the server. It accepts only `activate <40 lowercase hex>-<digits>`, and checks after a deploy read its result line, `activated <id> release=<sha> index-sha256=<hex>`, instead of adding SSH commands. New service variables go in the env file that `deploy/vps/install.sh` writes. From slice 3 (#36).
+8. Production deploy credentials live only in the GitHub `production` environment, which accepts `main` alone, and pull request jobs never reference them. From slice 4 (#41).
+9. Signed-out visitors get only the sign-in page and its own files ("Hide the code too", the owner's decision of 2026-12-14). Every `/api` path except health and login needs a session, and a proxy in front of the service must forward the original `Host`. From slice 5 (#38).
+10. Re-run `deploy/vps/install.sh` from the pull request head just before merging any pull request that changes `deploy/vps/`. Until the server's manifest matches, deploys fail with exit 3. From slice 8 (#70).
+11. A deploy skips only for a newer runtime commit whose deploy job is already pending, or for a newer live release, and documentation-only commits never block one. The live release is defined by the `Record the activation` step, which must keep that name. From slice 8 (#70).
 
 ## Slices
 
