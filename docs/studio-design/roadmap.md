@@ -36,7 +36,7 @@ These are ownership suggestions for later design, not a build schedule. Separate
 | 7. Generation | Worker lifecycle, discovery, pool fitting, weights, diversity, outcome library and live charts | Frozen definitions and plan. Test resume, exhaustion, replay, sampling and exact mass |
 | 8. Analysis | Natural and pool statistics, verification evidence, simulations, sessions and inspection | Execution traces and methods. Validate independent fixtures, labels and uncertainty |
 | 9. Experimentation | History UI, comparison, parameter sweeps, reusable templates, components and imports | Snapshot identity must exist before jobs. Confirm compatibility, retention and rollback |
-| 10. Export | Development and verified packages, event contracts and manifests | Define consumer needs with Foundation. Round-trip examples, invalid data rejection and exact totals |
+| 10. Export | Development and verified packages, event contracts and manifests | Define consumer needs with Foundation. [Verify serialized packages](math.md#required-checks-before-download), reject missing coverage and prove exact totals |
 
 Build around useful vertical slices when planning. For example, one tiny deterministic game through targeting and export can expose contract errors early. Do not require all ten areas to finish before any end-to-end verification. Keep demo previews, anonymized fixtures and nonproduction data separate from saved games.
 
@@ -44,7 +44,6 @@ Build around useful vertical slices when planning. For example, one tiny determi
 
 All six workflow stages have been reviewed. Use the [study index](README.md#evidence-and-review-sequence) for approved interactions and the domain notes for the underlying rules.
 
-- **Development export** — Decide what a consumer may do when a positive-probability payout has no retained outcome. The approved shortfall example has complete probability coverage.
 - **Release** — Confirm which iteration receives 1.0.0 after the tour prerequisite and which milestones belong to the redesign.
 - **Scope** — Agree the first end-to-end milestone and record dependencies between the ten areas. Keep implementation choices in their owning plans.
 
