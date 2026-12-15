@@ -1,7 +1,7 @@
 //! The sign-in endpoints and the middleware that guards every API path.
 
 use super::{
-    Auth,
+    Auth, Role,
     sessions::{CurrentAccount, SignInError},
 };
 use crate::{ApiError, Site, api_path, normalized_path, require_json};
@@ -26,6 +26,7 @@ use std::{
 const COOKIE_NAME: &str = "__Host-emotiona_session";
 const MAX_LOGIN_BYTES: usize = 4 * 1024;
 const HEALTH_PATH: &str = "/api/health";
+const ADMIN_PATH: &str = "/api/admin";
 const LOGIN_PATH: &str = "/api/auth/login";
 /// The client address of a request that carries no connection information.
 const UNKNOWN_CLIENT: &str = "unknown";
@@ -46,14 +47,14 @@ fn clearing_cookie() -> HeaderValue {
 }
 
 /// Marks a response as one that no cache may keep.
-fn no_store(mut response: Response) -> Response {
+pub(super) fn no_store(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
-fn rejection(error: ApiError) -> Response {
+pub(super) fn rejection(error: ApiError) -> Response {
     no_store(error.into_response())
 }
 
@@ -76,10 +77,10 @@ pub(crate) fn has_session(request: &Request) -> bool {
     request.extensions().get::<CurrentAccount>().is_some()
 }
 
-/// Requires a session for every API path except health, and a same-origin
-/// JSON request for every unsafe method. For the pages of a served Studio it
-/// only finds out whether a session exists, and the file server decides what
-/// that means. Other paths pass through untouched.
+/// Requires a session for every API path except health, the root account for
+/// `/api/admin`, and a same-origin JSON request for every unsafe method. For
+/// the pages of a served Studio it only finds out whether a session exists, and
+/// the file server decides what that means. Other paths pass through untouched.
 pub(crate) async fn guard(
     State(Guard { auth, site }): State<Guard>,
     mut request: Request,
@@ -89,7 +90,8 @@ pub(crate) async fn guard(
     if path == HEALTH_PATH {
         return next.run(request).await;
     }
-    if api_path(path).is_none() {
+    let api = api_path(path);
+    if api.is_none() {
         let reads = matches!(*request.method(), Method::GET | Method::HEAD);
         if let Some(site) = site
             && reads
@@ -109,6 +111,7 @@ pub(crate) async fn guard(
         return next.run(request).await;
     }
     let is_login = path == LOGIN_PATH;
+    let is_admin = api.as_deref().is_some_and(is_admin_path);
 
     if !matches!(
         *request.method(),
@@ -134,6 +137,7 @@ pub(crate) async fn guard(
         None => None,
     };
     match current {
+        Some(current) if is_admin && current.role != Role::Root => rejection(ApiError::forbidden()),
         Some(current) => {
             request.extensions_mut().insert(current);
             next.run(request).await
@@ -146,6 +150,12 @@ pub(crate) async fn guard(
             response
         }
     }
+}
+
+/// Whether the normalized API path `path` is `/api/admin` or below it.
+fn is_admin_path(path: &str) -> bool {
+    path.strip_prefix(ADMIN_PATH)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The account behind `token`, off the async runtime. `Err` means the store
@@ -224,7 +234,7 @@ fn cookie_token(headers: &HeaderMap) -> (bool, Option<String>) {
 /// Where a request came from, for the attempt limit. Behind the tunnel the peer
 /// is loopback and `CF-Connecting-IP` names the visitor; from any other peer
 /// that header could be forged and is ignored.
-fn client_address(request: &Request) -> String {
+pub(super) fn client_address(request: &Request) -> String {
     let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
         return UNKNOWN_CLIENT.into();
     };

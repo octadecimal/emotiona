@@ -35,7 +35,7 @@ mod request;
 mod response;
 mod site;
 
-pub use auth::{Auth, AuthError, Clock, Role};
+pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
 use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -187,6 +187,29 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/auth/login", post(auth::http::login))
         .route("/api/auth/logout", post(auth::http::logout))
         .route("/api/auth/me", get(auth::http::me).fallback(get_only))
+        .route("/api/auth/password", post(auth::admin::change_password))
+        .route(
+            "/api/admin/accounts",
+            get(auth::admin::list)
+                .post(auth::admin::create)
+                .fallback(get_or_post_only),
+        )
+        .route(
+            "/api/admin/accounts/{username}/disable",
+            post(auth::admin::disable),
+        )
+        .route(
+            "/api/admin/accounts/{username}/enable",
+            post(auth::admin::enable),
+        )
+        .route(
+            "/api/admin/accounts/{username}/password",
+            post(auth::admin::reset_password),
+        )
+        .route(
+            "/api/admin/accounts/{username}/sessions/revoke",
+            post(auth::admin::revoke_sessions),
+        )
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
@@ -235,6 +258,21 @@ async fn get_only() -> Response {
     response
         .headers_mut()
         .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
+    response
+}
+
+/// The answer to any other method on an endpoint that reads and creates.
+async fn get_or_post_only() -> Response {
+    let mut response = ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Send a GET or POST request to this endpoint.",
+        None,
+    )
+    .into_response();
+    response
+        .headers_mut()
+        .insert(ALLOW, HeaderValue::from_static("GET, HEAD, POST"));
     response
 }
 
@@ -683,6 +721,78 @@ impl ApiError {
             StatusCode::FORBIDDEN,
             "forbidden_origin",
             "Send this request from Emotiona itself.",
+            None,
+        )
+    }
+
+    fn forbidden() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Only the root account can manage accounts.",
+            None,
+        )
+    }
+
+    fn invalid_request() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "Send a JSON object with exactly the documented fields.",
+            None,
+        )
+    }
+
+    fn invalid_username() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_username",
+            "Use 1-32 characters of a-z, 0-9, '.', '_' or '-', starting with a letter or digit.",
+            None,
+        )
+    }
+
+    fn invalid_password() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_password",
+            "Use a password of 1-1024 bytes.",
+            None,
+        )
+    }
+
+    fn username_taken() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "username_taken",
+            "That username is already taken.",
+            None,
+        )
+    }
+
+    fn account_not_found() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "account_not_found",
+            "No account has that username.",
+            None,
+        )
+    }
+
+    fn root_protected() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "root_protected",
+            "The root account cannot be changed here.",
+            None,
+        )
+    }
+
+    fn incorrect_password() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "incorrect_password",
+            "The current password is incorrect.",
             None,
         )
     }

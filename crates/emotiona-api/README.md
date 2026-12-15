@@ -53,7 +53,7 @@ Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a si
 
 The cookie is `__Host-emotiona_session=<token>; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Strict`. It is cleared with an empty value and `Max-Age=0`. The token is 32 random bytes in base64url. Only its SHA-256 is stored. Auth responses carry `Cache-Control: no-store`.
 
-A session ends after 12 hours without a request or 7 days after sign-in, and when its account is disabled. Activity is recorded at most once a minute.
+A session ends after 12 hours without a request or 7 days after sign-in. It is deleted when its account is disabled, when its password is reset or changed (the session that changed it stays), and when root revokes it. Activity is recorded at most once a minute.
 
 **Unsafe methods.** Any method other than GET, HEAD and OPTIONS on an `/api` path other than health must carry exactly one `Origin` that is `http://` or `https://` plus the `Host` header's authority and nothing else, compared without regard to case. A `Sec-Fetch-Site` header, when present, must be `same-origin`. Otherwise the answer is 403 `forbidden_origin`. The body must then be `application/json`, or the answer is 415. A client that is not a browser sends the cookie and such an `Origin` itself.
 
@@ -62,6 +62,29 @@ A session ends after 12 hours without a request or 7 days after sign-in, and whe
 **Client address.** This is the TCP peer. When the peer is a loopback address, which is where `cloudflared` connects from, exactly one parsable `CF-Connecting-IP` header names the visitor instead. From any other peer the header is ignored.
 
 **Local preview.** Chromium and Firefox accept `Secure` cookies on `http://127.0.0.1` and `http://localhost`, so sign-in works there without TLS. Safari does not. Use the HTTPS tailnet URL in Safari.
+
+## Account management
+
+The root account creates and manages member accounts over the API. Every signed-in account can change its own password. Studio has pages for both.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/admin/accounts` | 200 with `{"accounts": [...]}`, the root account first and then by username. |
+| `POST /api/admin/accounts` | Body `{"username", "password"}`. 201 returns the new member. 422 `invalid_username` or `invalid_password`. 409 `username_taken` for a duplicate in any letter case. |
+| `POST /api/admin/accounts/{username}/disable` | Body `{}`. 200 returns the account, disabled, with 0 sessions. Its sessions are deleted in the same transaction. |
+| `POST /api/admin/accounts/{username}/enable` | Body `{}`. 200 returns the account. Sessions that were deleted stay deleted. |
+| `POST /api/admin/accounts/{username}/password` | Body `{"password"}`. 200 returns the account with 0 sessions. Sets the password and deletes all of the account's sessions. 422 `invalid_password`. |
+| `POST /api/admin/accounts/{username}/sessions/revoke` | Body `{}`. 200 returns the account with 0 sessions. |
+| `POST /api/auth/password` | Body `{"currentPassword", "newPassword"}`. 204. The current session stays and the account's other sessions are deleted. 403 `incorrect_password`, 422 `invalid_password`, 429 `too_many_attempts` with `Retry-After`. |
+
+An account is `{"username", "role", "disabled", "createdAt", "sessions"}`. `role` is `root` or `member`, `createdAt` is whole seconds since the Unix epoch, and `sessions` counts the live ones: seen within 12 hours and signed in within 7 days.
+
+- A request body is a JSON object of at most 4 KiB with exactly the fields shown, or the answer is 400 `invalid_request`. Usernames and passwords follow the rules in [Accounts](#accounts). The `{username}` in a path is lowercased the same way. An invalid or unknown name is 404 `account_not_found`, and a bad password for the reset is checked first.
+- Only the root account may use `/api/admin`. Any other signed-in account gets 403 `forbidden` on every path below it, however it is spelled (`/%61pi/admin`, `//api/admin`) and whether or not the path exists. Without a session the answer is 401, and the origin and content-type rules in [Sign-in](#sign-in) still apply.
+- The root account is protected in the account store, not only here. Disabling, enabling, resetting or revoking it answers 409 `root_protected`, and nothing changes an account's role. Its owner changes its password through `/api/auth/password`.
+- The current password is checked for `/api/auth/password`. A wrong one counts as a failed attempt for the username and the client address, exactly like a failed sign-in, and a limited request answers 429 without checking the password. A success clears the username's failures. A new password that is empty or longer than 1024 bytes is refused first and costs no attempt.
+- Passwords are hashed before the database lock is taken, and neither passwords nor tokens are logged. Storage failures log `<operation> failed: <error>` and answer 500.
+- Every response from these routes carries `Cache-Control: no-store`.
 
 ## Health
 

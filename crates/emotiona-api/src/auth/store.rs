@@ -1,9 +1,14 @@
-use super::{Auth, AuthError, Clock, Role, Shared, limits::AttemptLimiter, normalize_username};
+use super::{
+    AccountSummary, Auth, AuthError, Clock, Role, Shared,
+    limits::AttemptLimiter,
+    normalize_username,
+    sessions::{ABSOLUTE_SECONDS, IDLE_SECONDS, parse_role},
+};
 use argon2::{
     Argon2, PasswordHash,
     password_hash::{PasswordHasher, PasswordVerifier, SaltString},
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, ffi};
 use std::{
     fs::OpenOptions,
     path::Path,
@@ -64,23 +69,91 @@ impl Auth {
         self.create(username, password, Role::Member)
     }
 
-    /// Disables or enables an account. Hosting slice 6 replaces this test hook.
-    #[doc(hidden)]
-    pub fn set_disabled(&self, username: &str, disabled: bool) -> Result<(), AuthError> {
+    /// Every account, the root account first and then by username, with its
+    /// live session count.
+    pub fn list_accounts(&self) -> Result<Vec<AccountSummary>, AuthError> {
+        let now = self.clock.now_secs();
+        let db = self.db();
+        let mut statement = db.prepare(&format!(
+            "{SUMMARY_SELECT} ORDER BY (a.role = 'root') DESC, a.username ASC"
+        ))?;
+        let rows = statement.query_map(live_bounds(now), read_summary)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// One account by username. An invalid or unknown name is `NoSuchAccount`.
+    pub fn account(&self, username: &str) -> Result<AccountSummary, AuthError> {
         let username = normalize_username(username).ok_or(AuthError::NoSuchAccount)?;
-        let changed = self.db().execute(
-            "UPDATE accounts SET disabled = ?1 WHERE username = ?2",
-            (i64::from(disabled), username),
+        summary(&self.db(), &username, self.clock.now_secs())
+    }
+
+    /// Disables or enables a member. Disabling deletes the account's sessions in
+    /// the same transaction, and enabling never brings them back.
+    pub fn set_disabled(
+        &self,
+        username: &str,
+        disabled: bool,
+    ) -> Result<AccountSummary, AuthError> {
+        let username = normalize_username(username).ok_or(AuthError::NoSuchAccount)?;
+        let now = self.clock.now_secs();
+        let mut db = self.db();
+        let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
+        let id = member_id(&transaction, &username)?;
+        transaction.execute(
+            "UPDATE accounts SET disabled = ?1 WHERE id = ?2",
+            (i64::from(disabled), id),
         )?;
-        if changed == 0 {
-            return Err(AuthError::NoSuchAccount);
+        if disabled {
+            delete_sessions(&transaction, id)?;
         }
-        Ok(())
+        let result = summary(&transaction, &username, now)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+
+    /// Replaces a member's password and deletes all of the account's sessions.
+    /// The password is checked before the account is looked up.
+    pub fn reset_password(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<AccountSummary, AuthError> {
+        if !valid_password(password) {
+            return Err(AuthError::InvalidPassword);
+        }
+        let username = normalize_username(username).ok_or(AuthError::NoSuchAccount)?;
+        // Hash before taking the database lock: hashing is slow on purpose.
+        let hash = hash_password(password)?;
+        let now = self.clock.now_secs();
+        let mut db = self.db();
+        let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
+        let id = member_id(&transaction, &username)?;
+        transaction.execute(
+            "UPDATE accounts SET password_hash = ?1 WHERE id = ?2",
+            (hash, id),
+        )?;
+        delete_sessions(&transaction, id)?;
+        let result = summary(&transaction, &username, now)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+
+    /// Deletes every session of a member.
+    pub fn revoke_sessions(&self, username: &str) -> Result<AccountSummary, AuthError> {
+        let username = normalize_username(username).ok_or(AuthError::NoSuchAccount)?;
+        let now = self.clock.now_secs();
+        let mut db = self.db();
+        let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
+        let id = member_id(&transaction, &username)?;
+        delete_sessions(&transaction, id)?;
+        let result = summary(&transaction, &username, now)?;
+        transaction.commit()?;
+        Ok(result)
     }
 
     fn create(&self, username: &str, password: &str, role: Role) -> Result<(), AuthError> {
         let username = normalize_username(username).ok_or(AuthError::InvalidUsername)?;
-        if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
+        if !valid_password(password) {
             return Err(AuthError::InvalidPassword);
         }
         // Hash before taking the database lock: hashing is slow on purpose.
@@ -108,6 +181,71 @@ impl Auth {
         transaction.commit()?;
         Ok(())
     }
+}
+
+/// Whether `password` is 1 to 1024 bytes.
+pub(super) fn valid_password(password: &str) -> bool {
+    !password.is_empty() && password.len() <= MAX_PASSWORD_BYTES
+}
+
+/// The columns of an `AccountSummary`. The two parameters bound a live session:
+/// `last_seen_at` after `?1` and `created_at` after `?2`.
+const SUMMARY_SELECT: &str = "SELECT a.username, a.role, a.disabled, a.created_at, \
+    (SELECT count(*) FROM sessions s WHERE s.account_id = a.id \
+     AND s.last_seen_at > ?1 AND s.created_at > ?2) \
+    FROM accounts a";
+
+/// The `SUMMARY_SELECT` parameters at time `now`.
+fn live_bounds(now: i64) -> (i64, i64) {
+    (
+        now.saturating_sub(IDLE_SECONDS),
+        now.saturating_sub(ABSOLUTE_SECONDS),
+    )
+}
+
+fn read_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<AccountSummary> {
+    Ok(AccountSummary {
+        username: row.get(0)?,
+        role: parse_role(&row.get::<_, String>(1)?),
+        disabled: row.get::<_, i64>(2)? != 0,
+        created_at: row.get(3)?,
+        sessions: row.get(4)?,
+    })
+}
+
+/// The summary of the account named `username`, which must be normalized.
+fn summary(connection: &Connection, username: &str, now: i64) -> Result<AccountSummary, AuthError> {
+    let (idle, absolute) = live_bounds(now);
+    connection
+        .query_row(
+            &format!("{SUMMARY_SELECT} WHERE a.username = ?3"),
+            (idle, absolute, username),
+            read_summary,
+        )
+        .optional()?
+        .ok_or(AuthError::NoSuchAccount)
+}
+
+/// The id of the account named `username`, which must be normalized, for an
+/// admin mutation: `NoSuchAccount` when unknown and `RootProtected` for the
+/// root account. Every admin mutation goes through here, inside its transaction.
+fn member_id(transaction: &Transaction<'_>, username: &str) -> Result<i64, AuthError> {
+    let (id, role): (i64, String) = transaction
+        .query_row(
+            "SELECT id, role FROM accounts WHERE username = ?1",
+            [username],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(AuthError::NoSuchAccount)?;
+    if parse_role(&role) == Role::Root {
+        return Err(AuthError::RootProtected);
+    }
+    Ok(id)
+}
+
+fn delete_sessions(transaction: &Transaction<'_>, account_id: i64) -> rusqlite::Result<usize> {
+    transaction.execute("DELETE FROM sessions WHERE account_id = ?1", [account_id])
 }
 
 fn root_exists(transaction: &Transaction<'_>) -> rusqlite::Result<bool> {
@@ -173,11 +311,18 @@ fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::*;
+    use super::super::{
+        sessions::{ChangePasswordError, CurrentAccount},
+        *,
+    };
     use rusqlite::Connection;
     use std::{
         fs,
         path::Path,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
         time::{Duration, SystemTime},
     };
 
@@ -353,7 +498,9 @@ mod tests {
             Err(AuthError::NoSuchAccount)
         );
         auth.create_member("alice", "secret").unwrap();
-        auth.set_disabled("Alice", true).unwrap();
+        let summary = auth.set_disabled("Alice", true).unwrap();
+        assert_eq!(summary.username, "alice");
+        assert!(summary.disabled);
         let disabled = |dir: &Path| -> i64 {
             raw(dir)
                 .query_row(
@@ -364,8 +511,267 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(disabled(dir.path()), 1);
-        auth.set_disabled("alice", false).unwrap();
+        let summary = auth.set_disabled("alice", false).unwrap();
+        assert!(!summary.disabled);
         assert_eq!(disabled(dir.path()), 0);
+    }
+
+    /// An `Auth` whose clock moves when the returned counter is added to.
+    fn movable(auth: Auth) -> (Auth, Arc<AtomicU64>) {
+        let elapsed = Arc::new(AtomicU64::new(0));
+        let clock = {
+            let elapsed = elapsed.clone();
+            Clock::new(move || {
+                SystemTime::UNIX_EPOCH
+                    + Duration::from_secs(1_700_000_000 + elapsed.load(Ordering::SeqCst))
+            })
+        };
+        (auth.with_clock(clock), elapsed)
+    }
+
+    fn session_rows(dir: &Path, username: &str) -> i64 {
+        raw(dir)
+            .query_row(
+                "SELECT count(*) FROM sessions s JOIN accounts a ON a.id = s.account_id \
+                 WHERE a.username = ?1",
+                [username],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn token(auth: &Auth, username: &str, password: &str) -> String {
+        auth.sign_in(username, password, "test-client")
+            .unwrap()
+            .token
+    }
+
+    fn current(auth: &Auth, token: &str) -> CurrentAccount {
+        auth.authenticate(token).unwrap().unwrap()
+    }
+
+    fn can_sign_in(auth: &Auth, username: &str, password: &str) -> bool {
+        auth.sign_in(username, password, "check-client").is_ok()
+    }
+
+    #[test]
+    fn lists_accounts_root_first_with_state_and_live_sessions() {
+        let (_dir, auth) = auth();
+        let (auth, elapsed) = movable(auth);
+        auth.create_member("bob", "bobpw").unwrap();
+        auth.create_member("alice", "alicepw").unwrap();
+        auth.create_root("root", "rootpw").unwrap();
+        auth.set_disabled("bob", true).unwrap();
+        token(&auth, "alice", "alicepw");
+        token(&auth, "alice", "alicepw");
+
+        let accounts = auth.list_accounts().unwrap();
+        let names: Vec<_> = accounts.iter().map(|a| a.username.as_str()).collect();
+        assert_eq!(names, ["root", "alice", "bob"]);
+        let roles: Vec<_> = accounts.iter().map(|a| a.role).collect();
+        assert_eq!(roles, [Role::Root, Role::Member, Role::Member]);
+        let disabled: Vec<_> = accounts.iter().map(|a| a.disabled).collect();
+        assert_eq!(disabled, [false, false, true]);
+        let sessions: Vec<_> = accounts.iter().map(|a| a.sessions).collect();
+        assert_eq!(sessions, [0, 2, 0]);
+        assert!(accounts.iter().all(|a| a.created_at == 1_700_000_000));
+        assert_eq!(auth.account("ALICE").unwrap(), accounts[1]);
+
+        elapsed.fetch_add(43_200, Ordering::SeqCst);
+        assert_eq!(auth.account("alice").unwrap().sessions, 0);
+        assert!(
+            auth.list_accounts()
+                .unwrap()
+                .iter()
+                .all(|a| a.sessions == 0)
+        );
+    }
+
+    #[test]
+    fn disable_deletes_sessions_and_enable_does_not_revive_them() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        auth.create_member("bob", "pw").unwrap();
+        let alice = token(&auth, "alice", "pw");
+        token(&auth, "alice", "pw");
+        token(&auth, "bob", "pw");
+        assert_eq!(session_rows(dir.path(), "alice"), 2);
+
+        let summary = auth.set_disabled("alice", true).unwrap();
+        assert!(summary.disabled);
+        assert_eq!(summary.sessions, 0);
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+        assert_eq!(session_rows(dir.path(), "bob"), 1);
+
+        let summary = auth.set_disabled("alice", false).unwrap();
+        assert!(!summary.disabled);
+        assert_eq!(summary.sessions, 0);
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+        assert!(auth.authenticate(&alice).unwrap().is_none());
+    }
+
+    #[test]
+    fn root_account_is_protected_from_every_admin_mutation() {
+        let (dir, auth) = auth();
+        auth.create_root("root", "rootpw").unwrap();
+        let session = token(&auth, "root", "rootpw");
+        for result in [
+            auth.set_disabled("root", true),
+            auth.set_disabled("ROOT", false),
+            auth.reset_password("root", "other"),
+            auth.revoke_sessions("root"),
+        ] {
+            assert_eq!(result, Err(AuthError::RootProtected));
+        }
+        let (role, disabled): (String, i64) = raw(dir.path())
+            .query_row("SELECT role, disabled FROM accounts", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((role.as_str(), disabled), ("root", 0));
+        assert_eq!(session_rows(dir.path(), "root"), 1);
+        assert!(auth.authenticate(&session).unwrap().is_some());
+        assert!(can_sign_in(&auth, "root", "rootpw"));
+        assert!(!can_sign_in(&auth, "root", "other"));
+        assert_eq!(auth.account("root").unwrap().role, Role::Root);
+    }
+
+    #[test]
+    fn reset_password_replaces_the_hash_and_revokes_sessions() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        token(&auth, "alice", "old");
+        token(&auth, "alice", "old");
+        let summary = auth.reset_password("Alice", "new").unwrap();
+        assert_eq!(summary.sessions, 0);
+        assert!(!summary.disabled);
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+        assert!(!can_sign_in(&auth, "alice", "old"));
+        assert!(can_sign_in(&auth, "alice", "new"));
+        let hash: String = raw(dir.path())
+            .query_row("SELECT password_hash FROM accounts", [], |row| row.get(0))
+            .unwrap();
+        assert!(hash.starts_with("$argon2id$"), "{hash}");
+    }
+
+    #[test]
+    fn reset_password_validates_before_lookup() {
+        let (_dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        for password in [String::new(), "p".repeat(1025)] {
+            assert_eq!(
+                auth.reset_password("alice", &password),
+                Err(AuthError::InvalidPassword)
+            );
+            assert_eq!(
+                auth.reset_password("ghost", &password),
+                Err(AuthError::InvalidPassword)
+            );
+        }
+        assert_eq!(
+            auth.reset_password("ghost", "valid"),
+            Err(AuthError::NoSuchAccount)
+        );
+        auth.reset_password("alice", &"p".repeat(1024)).unwrap();
+        assert!(can_sign_in(&auth, "alice", &"p".repeat(1024)));
+    }
+
+    #[test]
+    fn revoke_sessions_ends_every_session_of_one_account_only() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        auth.create_member("bob", "pw").unwrap();
+        token(&auth, "alice", "pw");
+        token(&auth, "alice", "pw");
+        let bob = token(&auth, "bob", "pw");
+        let summary = auth.revoke_sessions("alice").unwrap();
+        assert_eq!(summary.sessions, 0);
+        assert!(!summary.disabled);
+        assert_eq!(session_rows(dir.path(), "alice"), 0);
+        assert_eq!(session_rows(dir.path(), "bob"), 1);
+        assert!(auth.authenticate(&bob).unwrap().is_some());
+        assert!(can_sign_in(&auth, "alice", "pw"));
+    }
+
+    #[test]
+    fn admin_operations_on_unknown_or_invalid_names_are_no_such_account() {
+        let (_dir, auth) = auth();
+        auth.create_member("alice", "pw").unwrap();
+        for name in ["ghost", "", "-bad", "a b", &"a".repeat(33)] {
+            assert_eq!(auth.account(name), Err(AuthError::NoSuchAccount), "{name}");
+            assert_eq!(
+                auth.set_disabled(name, true),
+                Err(AuthError::NoSuchAccount),
+                "{name}"
+            );
+            assert_eq!(
+                auth.reset_password(name, "pw"),
+                Err(AuthError::NoSuchAccount),
+                "{name}"
+            );
+            assert_eq!(
+                auth.revoke_sessions(name),
+                Err(AuthError::NoSuchAccount),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn change_password_requires_the_current_password_and_keeps_only_this_session() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let this = token(&auth, "alice", "old");
+        let other = token(&auth, "alice", "old");
+        let current = current(&auth, &this);
+
+        let result = auth.change_password(&current, "wrong", "new", "client");
+        assert!(matches!(
+            result,
+            Err(ChangePasswordError::IncorrectPassword)
+        ));
+        assert_eq!(session_rows(dir.path(), "alice"), 2);
+        assert!(can_sign_in(&auth, "alice", "old"));
+
+        auth.change_password(&current, "old", "new", "client")
+            .unwrap();
+        assert_eq!(session_rows(dir.path(), "alice"), 1);
+        assert!(auth.authenticate(&this).unwrap().is_some());
+        assert!(auth.authenticate(&other).unwrap().is_none());
+        assert!(!can_sign_in(&auth, "alice", "old"));
+        assert!(can_sign_in(&auth, "alice", "new"));
+    }
+
+    #[test]
+    fn change_password_failures_count_against_the_limit() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let session = token(&auth, "alice", "old");
+        let current = current(&auth, &session);
+
+        // An invalid new password costs no attempt.
+        for new in [String::new(), "p".repeat(1025)] {
+            for _ in 0..6 {
+                let result = auth.change_password(&current, "wrong", &new, "client");
+                assert!(matches!(result, Err(ChangePasswordError::InvalidPassword)));
+            }
+        }
+        for _ in 0..5 {
+            let result = auth.change_password(&current, "wrong", "new", "client");
+            assert!(matches!(
+                result,
+                Err(ChangePasswordError::IncorrectPassword)
+            ));
+        }
+        // The sixth attempt is limited, even with the right password.
+        let result = auth.change_password(&current, "old", "new", "client");
+        assert!(matches!(result, Err(ChangePasswordError::Limited(seconds)) if seconds > 0));
+        // The limited request did not change the password.
+        let hash: String = raw(dir.path())
+            .query_row("SELECT password_hash FROM accounts", [], |row| row.get(0))
+            .unwrap();
+        assert!(super::verify_password("old", &hash));
+        assert!(!super::verify_password("new", &hash));
     }
 
     #[test]

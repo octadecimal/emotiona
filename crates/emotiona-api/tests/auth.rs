@@ -473,10 +473,13 @@ async fn disabling_an_account_ends_its_sessions() {
     let router = site.router();
     let cookie = site.sign_in().await;
     assert_eq!(me(&router, &cookie).await.status, StatusCode::OK);
+    assert_eq!(session_rows(&site), 1);
     site.auth.set_disabled(MEMBER, true).unwrap();
-    assert_eq!(me(&router, &cookie).await.status, StatusCode::UNAUTHORIZED);
+    // The session row is gone at once, not only when the next request finds it.
+    assert_eq!(session_rows(&site), 0);
     // Enabling the account again does not revive the session.
     site.auth.set_disabled(MEMBER, false).unwrap();
+    assert_eq!(session_rows(&site), 0);
     assert_eq!(me(&router, &cookie).await.status, StatusCode::UNAUTHORIZED);
 }
 

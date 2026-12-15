@@ -4,10 +4,10 @@ use super::{
     Auth, AuthError, Role,
     limits::Key,
     normalize_username,
-    store::{hash_password, verify_password},
+    store::{hash_password, valid_password, verify_password},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use rusqlite::{OptionalExtension as _, params};
+use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use sha2::{Digest as _, Sha256};
 use std::sync::OnceLock;
 
@@ -25,7 +25,6 @@ const KEY_CHARS: usize = 64;
 /// The account behind a valid session.
 #[derive(Clone, Debug)]
 pub(crate) struct CurrentAccount {
-    #[allow(dead_code)]
     pub(crate) account_id: i64,
     pub(crate) username: String,
     pub(crate) role: Role,
@@ -55,6 +54,27 @@ impl From<AuthError> for SignInError {
 }
 
 impl From<rusqlite::Error> for SignInError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error.into())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum ChangePasswordError {
+    /// Too many failures; try again in this many seconds.
+    Limited(u64),
+    IncorrectPassword,
+    InvalidPassword,
+    Storage(AuthError),
+}
+
+impl From<AuthError> for ChangePasswordError {
+    fn from(error: AuthError) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl From<rusqlite::Error> for ChangePasswordError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Storage(error.into())
     }
@@ -96,7 +116,7 @@ struct Account {
     disabled: bool,
 }
 
-fn parse_role(role: &str) -> Role {
+pub(super) fn parse_role(role: &str) -> Role {
     if role == "root" {
         Role::Root
     } else {
@@ -229,6 +249,78 @@ impl Auth {
             role: account.role,
             token,
         })
+    }
+
+    /// Changes the password of `current` after checking `current_password`, and
+    /// deletes the account's other sessions. `client` names where the request
+    /// came from. A wrong current password counts against the sign-in attempt
+    /// limit for the username and the address; a new password that is empty or
+    /// too long is refused before that and costs no attempt. Blocking: it runs
+    /// argon2 twice.
+    pub(crate) fn change_password(
+        &self,
+        current: &CurrentAccount,
+        current_password: &str,
+        new_password: &str,
+        client: &str,
+    ) -> Result<(), ChangePasswordError> {
+        if !valid_password(new_password) {
+            return Err(ChangePasswordError::InvalidPassword);
+        }
+        let now = self.now_unsigned();
+        let keys = [
+            Key::Username(current.username.clone()),
+            Key::Address(client.to_owned()),
+        ];
+        {
+            // Counted as a failure before the slow check, as in `sign_in`.
+            let mut limiter = self
+                .shared
+                .limiter
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            limiter
+                .check(&keys, now)
+                .map_err(ChangePasswordError::Limited)?;
+            limiter.fail(&keys, now);
+        }
+
+        let stored: Option<String> = self
+            .db()
+            .query_row(
+                "SELECT password_hash FROM accounts WHERE id = ?1",
+                [current.account_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let hash = stored.as_deref().unwrap_or_else(|| dummy_hash());
+        if stored.is_none() || !verify_password(current_password, hash) {
+            return Err(ChangePasswordError::IncorrectPassword);
+        }
+
+        {
+            let mut limiter = self
+                .shared
+                .limiter
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            limiter.clear(&keys[0]);
+            limiter.forgive(&keys[1], now);
+        }
+        // Hash before taking the database lock: hashing is slow on purpose.
+        let new_hash = hash_password(new_password)?;
+        let mut db = self.db();
+        let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "UPDATE accounts SET password_hash = ?1 WHERE id = ?2",
+            params![new_hash, current.account_id],
+        )?;
+        transaction.execute(
+            "DELETE FROM sessions WHERE account_id = ?1 AND token_hash <> ?2",
+            params![current.account_id, &current.token_hash[..]],
+        )?;
+        transaction.commit()?;
+        Ok(())
     }
 
     fn find_account(&self, username: &str) -> Result<Option<Account>, AuthError> {
