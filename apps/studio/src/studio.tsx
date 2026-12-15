@@ -22,6 +22,7 @@ import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
 import { Brand } from "./brand";
+import { ReleaseVersion } from "./release-history/release-version";
 import type { ReplaySource } from "./targets/service";
 import {
   AccountButton,
@@ -175,6 +176,7 @@ function StudioLayout() {
           )}
           {(account || onSignOut) && (
             <nav aria-label="Account" className="account-nav">
+              {account && <ReleaseVersion />}
               {account?.role === "root" && (
                 <AccountsButton
                   onClick={() => void navigate({ to: "/accounts" })}

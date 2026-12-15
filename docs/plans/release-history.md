@@ -78,22 +78,18 @@ Rules:
 
 ### Slice 4: Browse compact release history
 
-- **Status:** in progress
+- **Status:** merged in #63
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Members open Changelog from the version beside the account controls on Welcome or in the workspace. The dialog shows the running build’s history and lets members expand multi-commit releases independently.
 
-Mockup: [Compact expandable changelog R2](mockups/release-history/4.html)
+Rules:
 
-**Outcome** Studio has one reusable release list and a dismissible history dialog (decisions 1 and 3).
-
-**Changes for members** Select the visible version beside the signed-in account controls on Welcome or in the workspace. Read the running build's bundled history even after the server advances. Expand a multi-commit release to see its original changes.
-
-- Integrate with the current header, including the account navigation being changed by #53. Group by date, newest first. Keep version, summary, expandable commit count and PR link on one line when space permits. Strip conventional prefixes for display. Use compact spacing and wrap full text on phones.
-- Start multi-commit rows collapsed. Expand independently in place with keyboard-accessible disclosure controls. Keep the PR link separate. Single commits need no count or disclosure. The mockup opens one row to illustrate the expanded state.
-- Use Studio's Radix dialog patterns, a labelled scroll region, visible focus, close control, Escape and focus return. Keep the build's own history available without fetching an old chunk from a replaced deployment.
-
-**Verify** Exercise single, two-commit and thirteen-commit rows, repeated dates, long subjects, commit links, keyboard navigation, zoom and phone widths. Change the server build while the tab stays open and confirm the historical view still matches the running version.
+- Read `runningRelease` and `runningBuildKind` once from the signed-in document’s inert `emotiona-release-history` JSON script. Opening history must work without a network request after a server update.
+- Mark the script with `data-build-kind="preview"` for a provisional version or `data-build-kind="release"` for a released version. Show Preview beside provisional versions and Development on unstamped builds.
+- At 320px keep the logo, version and account controls together with Sign out at the top right. Keep the full brand name accessible.
+- Pass newest-first entries to `ReleaseList` in `apps/studio/src/release-history/`. Group adjacent dates without reordering integrations. Keep GitHub links separate from the disclosures and derive them only from validated PR numbers or full commit SHAs.
+- Keep the history dialog dismissible with Close or Escape and return focus to the version. The shared list leaves dismissal and refresh actions to its parent.
 
 ### Slice 5: Require refresh when work is safe
 
