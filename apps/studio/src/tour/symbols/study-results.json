@@ -1,0 +1,634 @@
+{
+  "sourceRun": {
+    "candidates": {
+      "count": 100,
+      "counts": [94, 5, 0, 1, 0],
+      "hitPercent": "6/1",
+      "payout": "70/1",
+      "rtpPercent": "70/1",
+      "variance": "851/100"
+    },
+    "checks": {
+      "hitRate": false,
+      "poolSize": false,
+      "quotas": false,
+      "rtp": false,
+      "volatility": false
+    },
+    "drawKeys": "AAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAA=",
+    "keyFillAt": [15, 72, null, null, null],
+    "keys": ["0/1", "10/1", "12/1", "20/1", "24/1"],
+    "lastFillAt": null,
+    "plan": {
+      "coincident": true,
+      "estimatedDraws": "334",
+      "fitExhausted": false,
+      "fitResidual": "0/1",
+      "forecast": {
+        "denominator": "46656000000",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "44100000000",
+            "sparse": false
+          },
+          {
+            "key": "10/1",
+            "mass": "2100000000",
+            "sparse": false
+          },
+          {
+            "key": "12/1",
+            "mass": "420000000",
+            "sparse": false
+          },
+          {
+            "key": "20/1",
+            "mass": "30000000",
+            "sparse": false
+          },
+          {
+            "key": "24/1",
+            "mass": "6000000",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "1550/27",
+        "hitRate": "1775/324",
+        "method": "exact",
+        "sampleSize": null,
+        "versions": {
+          "api": 2,
+          "engine": 2,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "keepPercent": "20/1",
+      "limitingKey": "12/1",
+      "projected": {
+        "count": 20,
+        "counts": [14, 3, 3, 0, 0],
+        "hitPercent": "30/1",
+        "payout": "66/1",
+        "rtpPercent": "330/1",
+        "variance": "2571/100"
+      },
+      "projectedChecks": {
+        "hitRate": true,
+        "poolSize": true,
+        "quotas": true,
+        "rtp": true,
+        "volatility": true
+      },
+      "projectedResidual": "0/1",
+      "quotas": [
+        {
+          "count": 14,
+          "key": "0/1"
+        },
+        {
+          "count": 3,
+          "key": "10/1"
+        },
+        {
+          "count": 3,
+          "key": "12/1"
+        },
+        {
+          "count": 0,
+          "key": "20/1"
+        },
+        {
+          "count": 0,
+          "key": "24/1"
+        }
+      ],
+      "targetVariance": "2571/100"
+    },
+    "retained": {
+      "count": 17,
+      "counts": [14, 3, 0, 0, 0],
+      "hitPercent": "300/17",
+      "payout": "30/1",
+      "rtpPercent": "3000/17",
+      "variance": "4200/289"
+    },
+    "shuffledSeeds": "AAC86gAAvK4AALymAAC8rwAAvLAAALyrAAC8pQAAvKoAALypAAC8pwAAvKgAALzjAAC8owAAvKwAALyxAAC8pAAAvK0="
+  },
+  "variantRun": {
+    "candidates": {
+      "count": 100,
+      "counts": [94, 5, 0, 1, 0],
+      "hitPercent": "6/1",
+      "payout": "70/1",
+      "rtpPercent": "70/1",
+      "variance": "851/100"
+    },
+    "checks": {
+      "hitRate": false,
+      "poolSize": false,
+      "quotas": false,
+      "rtp": false,
+      "volatility": false
+    },
+    "drawKeys": "AAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAA=",
+    "keyFillAt": [15, 72, null, null, null],
+    "keys": ["0/1", "10/1", "12/1", "20/1", "24/1"],
+    "lastFillAt": null,
+    "plan": {
+      "coincident": true,
+      "estimatedDraws": "265",
+      "fitExhausted": false,
+      "fitResidual": "0/1",
+      "forecast": {
+        "denominator": "51520374361",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "48686665050",
+            "sparse": false
+          },
+          {
+            "key": "10/1",
+            "mass": "2208810000",
+            "sparse": false
+          },
+          {
+            "key": "12/1",
+            "mass": "584575200",
+            "sparse": false
+          },
+          {
+            "key": "20/1",
+            "mass": "30500000",
+            "sparse": false
+          },
+          {
+            "key": "24/1",
+            "mass": "9824111",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "13194400/226981",
+        "hitRate": "4645425100/844596301",
+        "method": "exact",
+        "sampleSize": null,
+        "versions": {
+          "api": 2,
+          "engine": 2,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "keepPercent": "20/1",
+      "limitingKey": "12/1",
+      "projected": {
+        "count": 20,
+        "counts": [14, 3, 3, 0, 0],
+        "hitPercent": "30/1",
+        "payout": "66/1",
+        "rtpPercent": "330/1",
+        "variance": "2571/100"
+      },
+      "projectedChecks": {
+        "hitRate": true,
+        "poolSize": true,
+        "quotas": true,
+        "rtp": true,
+        "volatility": true
+      },
+      "projectedResidual": "0/1",
+      "quotas": [
+        {
+          "count": 14,
+          "key": "0/1"
+        },
+        {
+          "count": 3,
+          "key": "10/1"
+        },
+        {
+          "count": 3,
+          "key": "12/1"
+        },
+        {
+          "count": 0,
+          "key": "20/1"
+        },
+        {
+          "count": 0,
+          "key": "24/1"
+        }
+      ],
+      "targetVariance": "2571/100"
+    },
+    "retained": {
+      "count": 17,
+      "counts": [14, 3, 0, 0, 0],
+      "hitPercent": "300/17",
+      "payout": "30/1",
+      "rtpPercent": "3000/17",
+      "variance": "4200/289"
+    },
+    "shuffledSeeds": "AAC86gAAvK4AALymAAC8rwAAvLAAALyrAAC8pQAAvKoAALypAAC8pwAAvKgAALzjAAC8owAAvKwAALyxAAC8pAAAvK0="
+  },
+  "fixedRun": {
+    "plan": {
+      "quotas": [14, 0, 3, 1, 1, 1, 0, 0, 0],
+      "targetSigma": 3.317661073708404,
+      "keepPercent": 20,
+      "estimatedDraws": "112",
+      "limitingBucket": 5,
+      "rtpContributionPoints": [0, 0, 22.5, 15, 35, 70, 0, 0, 0]
+    },
+    "candidates": {
+      "counts": [79, 7, 6, 5, 1, 2, 0, 0, 0],
+      "count": 100,
+      "twicePayout": 125,
+      "rtpPercent": 62.5,
+      "hitPercent": 21,
+      "sigma": 2.149854646249369
+    },
+    "retained": {
+      "counts": [14, 0, 3, 1, 1, 1, 0, 0, 0],
+      "count": 20,
+      "twicePayout": 57,
+      "rtpPercent": 142.5,
+      "hitPercent": 30,
+      "sigma": 3.317661073708404
+    },
+    "checks": {
+      "rtp": false,
+      "hitRate": true,
+      "volatility": true,
+      "poolSize": true,
+      "quotas": true
+    },
+    "drawBuckets": [
+      1, 2, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+      0, 0, 1, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0,
+      3, 0, 0, 0, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 3, 0, 0
+    ],
+    "shuffledSeeds": [
+      48324, 48306, 48296, 48362, 48308, 48302, 48295, 48301, 48292, 48298,
+      48300, 48328, 48293, 48303, 48309, 48294, 48305, 48297, 48307, 48304
+    ],
+    "bucketFillAt": [19, null, 34, 38, 72, 13, null, null, null],
+    "lastFillAt": 72
+  },
+  "symbolsComparison": {
+    "active": {
+      "candidates": {
+        "count": 100,
+        "counts": [94, 5, 0, 1, 0],
+        "hitPercent": "6/1",
+        "payout": "70/1",
+        "rtpPercent": "70/1",
+        "variance": "851/100"
+      },
+      "deficits": [0, 0, 3, 0, 0],
+      "estimatedDraws": "265",
+      "lastFillAt": null,
+      "method": "exact",
+      "quotas": [14, 3, 3, 0, 0],
+      "retained": {
+        "count": 17,
+        "counts": [14, 3, 0, 0, 0],
+        "hitPercent": "300/17",
+        "payout": "30/1",
+        "rtpPercent": "3000/17",
+        "variance": "4200/289"
+      }
+    },
+    "baseline": {
+      "candidates": {
+        "count": 100,
+        "counts": [94, 5, 0, 1, 0],
+        "hitPercent": "6/1",
+        "payout": "70/1",
+        "rtpPercent": "70/1",
+        "variance": "851/100"
+      },
+      "deficits": [0, 0, 3, 0, 0],
+      "estimatedDraws": "334",
+      "lastFillAt": null,
+      "method": "exact",
+      "quotas": [14, 3, 3, 0, 0],
+      "retained": {
+        "count": 17,
+        "counts": [14, 3, 0, 0, 0],
+        "hitPercent": "300/17",
+        "payout": "30/1",
+        "rtpPercent": "3000/17",
+        "variance": "4200/289"
+      }
+    },
+    "candidateRtpDelta": "0/1",
+    "keys": ["0/1", "10/1", "12/1", "20/1", "24/1"],
+    "retainedRtpDelta": "0/1",
+    "sharedPercent": "100/1",
+    "sharedSeeds": 17
+  },
+  "fixedComparison": {
+    "active": {
+      "candidates": {
+        "count": 100,
+        "counts": [94, 0, 0, 0, 0, 5, 0, 0, 1, 0, 0, 0, 0],
+        "hitPercent": "6/1",
+        "payout": "70/1",
+        "rtpPercent": "70/1",
+        "variance": "851/100"
+      },
+      "deficits": [0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0],
+      "estimatedDraws": "265",
+      "lastFillAt": null,
+      "method": "exact",
+      "quotas": [
+        14,
+        null,
+        null,
+        null,
+        null,
+        3,
+        3,
+        null,
+        0,
+        0,
+        null,
+        null,
+        null
+      ],
+      "retained": {
+        "count": 17,
+        "counts": [14, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0],
+        "hitPercent": "300/17",
+        "payout": "30/1",
+        "rtpPercent": "3000/17",
+        "variance": "4200/289"
+      }
+    },
+    "baseline": {
+      "candidates": {
+        "count": 100,
+        "counts": [79, 7, 6, 5, 1, 0, 0, 2, 0, 0, 0, 0, 0],
+        "hitPercent": "21/1",
+        "payout": "125/2",
+        "rtpPercent": "125/2",
+        "variance": "1479/320"
+      },
+      "deficits": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "estimatedDraws": "112",
+      "lastFillAt": 72,
+      "method": "exact",
+      "quotas": [14, 0, 3, 1, 1, null, null, 1, null, null, 0, 0, 0],
+      "retained": {
+        "count": 20,
+        "counts": [14, 0, 3, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0],
+        "hitPercent": "30/1",
+        "payout": "57/2",
+        "rtpPercent": "285/2",
+        "variance": "17611/1600"
+      }
+    },
+    "candidateRtpDelta": "15/2",
+    "keys": [
+      "0/1",
+      "1/2",
+      "3/2",
+      "3/1",
+      "7/1",
+      "10/1",
+      "12/1",
+      "14/1",
+      "20/1",
+      "24/1",
+      "32/1",
+      "65/1",
+      "150/1"
+    ],
+    "retainedRtpDelta": "1155/34",
+    "sharedPercent": "1400/17",
+    "sharedSeeds": 14
+  },
+  "lines": {
+    "awards": [
+      {
+        "award": 2000,
+        "cells": [
+          [1, 0],
+          [0, 1],
+          [0, 2]
+        ],
+        "count": 3,
+        "edge": "left",
+        "path": 0,
+        "symbolId": "b",
+        "tierCount": 3
+      }
+    ],
+    "cells": ["f", "b", "b", "b", "c", "b"],
+    "key": "10/1",
+    "seed": 48362,
+    "stakes": 2
+  },
+  "anyPays": {
+    "awards": [
+      {
+        "award": 2000,
+        "cells": [
+          [0, 1],
+          [0, 2],
+          [1, 0],
+          [1, 2]
+        ],
+        "count": 4,
+        "symbolId": "b",
+        "tierCount": 3
+      }
+    ],
+    "cells": ["f", "b", "b", "b", "c", "b"],
+    "key": "20/1",
+    "seed": 48362,
+    "stakes": 1
+  },
+  "variant": {
+    "budget": 100,
+    "fitBasis": {
+      "quotas": [
+        {
+          "count": 14,
+          "key": "0/1"
+        },
+        {
+          "count": 3,
+          "key": "10/1"
+        },
+        {
+          "count": 3,
+          "key": "12/1"
+        },
+        {
+          "count": 0,
+          "key": "20/1"
+        },
+        {
+          "count": 0,
+          "key": "24/1"
+        }
+      ],
+      "weights": [
+        {
+          "id": "a",
+          "weight": 10
+        },
+        {
+          "id": "b",
+          "weight": 10
+        },
+        {
+          "id": "c",
+          "weight": 10
+        },
+        {
+          "id": "d",
+          "weight": 10
+        },
+        {
+          "id": "e",
+          "weight": 10
+        },
+        {
+          "id": "f",
+          "weight": 10
+        }
+      ]
+    },
+    "hitMicros": 30000000,
+    "model": {
+      "columns": 3,
+      "rows": 2,
+      "rules": {
+        "direction": "both",
+        "mode": "lines",
+        "paths": [
+          [1, 0, 0],
+          [1, 1, 1]
+        ]
+      },
+      "symbols": [
+        {
+          "art": "cherry",
+          "id": "a",
+          "name": "Cherry",
+          "tiers": [
+            {
+              "award": 2400,
+              "count": 3
+            }
+          ],
+          "weight": 11
+        },
+        {
+          "art": "lemon",
+          "id": "b",
+          "name": "Lemon",
+          "tiers": [
+            {
+              "award": 2000,
+              "count": 3
+            }
+          ],
+          "weight": 10
+        },
+        {
+          "art": "plum",
+          "id": "c",
+          "name": "Plum",
+          "tiers": [
+            {
+              "award": 2000,
+              "count": 3
+            }
+          ],
+          "weight": 10
+        },
+        {
+          "art": "bell",
+          "id": "d",
+          "name": "Bell",
+          "tiers": [
+            {
+              "award": 2000,
+              "count": 3
+            }
+          ],
+          "weight": 10
+        },
+        {
+          "art": "star",
+          "id": "e",
+          "name": "Star",
+          "tiers": [
+            {
+              "award": 2000,
+              "count": 3
+            }
+          ],
+          "weight": 10
+        },
+        {
+          "art": "diamond",
+          "id": "f",
+          "name": "Diamond",
+          "tiers": [
+            {
+              "award": 2000,
+              "count": 3
+            }
+          ],
+          "weight": 10
+        }
+      ]
+    },
+    "poolSize": 20,
+    "quotas": {
+      "counts": [
+        {
+          "count": 14,
+          "key": "0/1"
+        },
+        {
+          "count": 3,
+          "key": "10/1"
+        },
+        {
+          "count": 3,
+          "key": "12/1"
+        },
+        {
+          "count": 0,
+          "key": "20/1"
+        },
+        {
+          "count": 0,
+          "key": "24/1"
+        }
+      ],
+      "mode": "explicit"
+    },
+    "rtpMicros": 330000000,
+    "seed": 48291,
+    "versions": {
+      "api": 2,
+      "engine": 2,
+      "estimator": 1,
+      "fitter": 1
+    },
+    "volatility": "low"
+  },
+  "trial": 2
+}

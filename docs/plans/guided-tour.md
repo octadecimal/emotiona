@@ -142,19 +142,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 6: Demonstrate Symbols with a second version of Midnight Valley
 
-- **Status:** in progress
+- **Status:** merged in #133
 - **Merge:** on green
 - **Depends on:** symbol-model/14
 
-Picked for a build by the user on 2026-12-15.
+The four [Symbols cards](../../apps/studio/src/tour/symbols/cards.ts) use a smaller Midnight Valley study with 20 places and 100 draws. The [standalone scene](../../apps/studio/src/tour/symbols/SymbolsScene.tsx) shows how the rules score one grid, then compares a new set of weights with the original Symbols run and a fixed-payout run.
 
-**Outcome** Build the four Symbols cards as a standalone tour-local scene. Reuse the shipped Symbols editor presentations and verified, deterministic example data. Give the organizer scenes with stable identities and targets. Keep sample Settings and any temporary interactions local to the scene. Work in parallel with slice 5 by leaving Guide and Sample integration to slice 8.
+Rules:
 
-**Changes for members** See how a symbol grid, weights and awards produce payouts. Explore the same grid under Lines and Any Pays, read a forecast, inspect a seed, and compare a tested symbol variant.
-
-**Rules** The example may use shipped forecast, generate and search results prepared from synthetic inputs. Show which results came from forecasting and which came from running the model. Keep quotas fixed for the search example and describe what the Symbols search changes. Use the same grid for the two evaluation explanations and verified same-game data for the cross-model comparison. Preserve the personal-only model controls and saved-game boundaries.
-
-**Verify** Keep a CI regression check that regenerates or verifies the example against the current engine and supported services. Exercise each scene target on desktop and phone through its test-only preview. Check both rule modes, estimate labels, generated seed detail, the searched variant and the comparison. Assert that the scene mounts without a personal game or account writes.
+- Prepare each ordered target inside the scene root before moving guide focus. Cancel pending preparation and discard temporary editor changes on exit. Keep the preview entry out of release builds and personal games untouched.
+- Use seed 48,362 for Lines and Any Pays. Three lemons pay 10× across two stakes on Lines. Four lemons on the same grid pay 20× on one stake in Any Pays.
+- Keep the planned payout counts fixed when Cherry’s weight rises from 10 to 11. The estimate falls from 334 to 265 draws, while both runs keep 17 results. Verify the study and both same-game comparisons against the [shipped services](../../apps/studio/e2e/tour-symbols-service.spec.ts).
 
 ### Slice 7: Teach replay files, saving and sharing in a temporary sample
 
