@@ -74,15 +74,18 @@ Rules:
 
 ### Slice 3: Welcome through Playback
 
-- **Status:** in progress
+- **Status:** merged in #26
 - **Depends on:** Slice 2, Slice 14, Slice 15
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Personal games and the Solar Ridge example open editable Targets. Generate sends the submitted settings to the live service and opens Playback. The run picker keeps earlier runs available until the game is replaced or the page reloads.
 
-**Outcome** Connect the validated client, workspace and Playback to the live service. Provide optional workspace actions for opening a bucket by run and bucket ID and starting an experiment by source run ID. Test absent and registered actions. Keep unavailable controls hidden. A viewer can create a blank personal game or open labeled Solar Ridge. The targets sheet explains session lifetime before the first run and previews the keep fraction, planned counts, RTP contribution, limiting bucket, and estimated draws. Viewers can use fitted quotas or enter explicit quotas that total the pool size. Generate opens Playback with pause, seek, speed, next event, and Skip to end. New game gives a confirmation before discarding personal work. Slice 6 adds the export action to that confirmation, and Slice 9 adds the guided tour entry.
+Rules:
 
-**Verify** Exercise first visit, blank name, example labels, fitted and explicit quotas, impossible-input messages, and stale or failed responses. In Playback, check the early coincidence and separation captions, milestone labels and bucket-fill streaks, and accelerated discards after final fill. Verify reverse seeks against Rust results and confirm Skip changes only the cursor. A short run stops at the full budget, reports the missing count, and offers to revisit targets. Slice 16 adds the specific budget and pool recovery actions. Run the integrated workflow through Nx and exercise the desktop and phone previews with keyboard input and reduced motion. Milestones stay visible and actionable without animation.
+- Keep each submitted spec and validated result together under a unique run ID. Use the saved study thresholds for the original generator.
+- Pass the selected run ID and zero-based bucket index to `openBucket`, and the source run ID to `startExperiment`. Hide unregistered actions and omit experiments when the budget is below the pool size.
+- Reopen Targets with the submitted settings and the short run’s missing count and bucket deficits. Preserve the run when generating another.
+- On HTTP 503 `service_busy`, keep the inputs and offer a manual retry. Never resubmit automatically.
 
 ### Slice 4: Explain results and shortfalls
 
