@@ -136,9 +136,11 @@ Rules:
 
 ### Slice 7: Back up the accounts database
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 5
-- **Gates:** Choose the backup destination and retention within decision 1's budget. Cloudflare R2 through Litestream is the leading option.
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14. The user chose Cloudflare R2 through Litestream, with 30 days of snapshots, on 2026-12-14.
 
 **Outcome** The SQLite database is backed up continuously or on a schedule to storage off the VPS. A documented restore rebuilds it on a fresh server.
 
@@ -146,9 +148,11 @@ Rules:
 
 ### Slice 8: Open emotiona.app
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 4, Slice 6, solar-ridge/3
-- **Gates:** Verify the full stack is ready, and get the owner's separate authorization to deploy and switch public traffic.
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14, who approved merging on green "including final deployment and go-live". That authorizes deploying and switching public traffic.
 
 **Outcome** CI deploys `main` to the VPS, and emotiona.app serves the signed-in Studio.
 
