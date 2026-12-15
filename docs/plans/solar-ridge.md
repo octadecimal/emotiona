@@ -84,15 +84,17 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 4: Explain results and shortfalls
 
-- **Status:** in progress
+- **Status:** merged in #19
 - **Depends on:** Slice 10
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The isolated [Overview preview](../../apps/studio/overview.html) compares candidates and retained outcomes, explains RTP contribution and convergence, and lists missing seeds by payout range. The tight run shows 5,442 missing across seven buckets.
 
-**Outcome** In an isolated component preview, Overview shows the four summary cards, distribution, contribution, and convergence using the approved layout. Candidate shares and retained shares each use their own denominator. Show per-bucket deficits and emit chart and row selections and budget and pool edit requests to the host. Use the same accessible HTML and SVG renderer in preview and production without adding a chart dependency. Slice 16 connects the actions and verifies live convergence.
+Rules:
 
-**Verify** Use summary fixtures and a small shuffled history for convergence. Check the 100×+ values of 140 out of 500,000 candidates and 59 out of 100,000 retained seeds. Cover zero buckets, accessible data rows, count and share modes, both scales, and 5,442 missing seeds across seven buckets. Verify keyboard access to chart data and controls, static charts with reduced motion, and the budget and pool edits offered when the candidate budget is below the pool size.
+- Divide each share by its own population. Show the fraction kept within each bucket separately and mark empty denominators unavailable.
+- Plot candidates in draw order and retained seeds in shuffled sampling order. Supply the run’s history and unrounded check verdicts from the host.
+- Chart and row selections carry the same run and bucket IDs. When the budget is below the pool size, explain the limit of one seed per draw and offer budget and pool edits.
 
 ### Slice 5: Inspect, swap, and undo
 
