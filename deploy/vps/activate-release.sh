@@ -6,9 +6,18 @@
 #
 # Usage: activate-release <sha>-<artifact id>   (gzip tar archive on stdin)
 #
-# Exit codes: 0 activated, 1 activation failed and was rolled back (or there was
-# nothing to roll back to), 2 rollback failed too, 64 bad usage, 65 archive
-# rejected, 75 another activation holds the lock.
+# Before it touches the running service, the new release must start. A pre-flight
+# runs its binary as a transient systemd unit on a side port bound to 127.0.0.1,
+# with the sandboxing of emotiona.service and the same environment, and requires
+# /api/health and the signed-out / to be right. The unit is always stopped before
+# the switch. A release that fails the pre-flight never takes traffic and nothing
+# changes. Only then does it swap current, restart the service, verify, and roll
+# back on failure.
+#
+# Exit codes: 0 activated, 1 the release failed its pre-flight (nothing changed)
+# or activation failed and was rolled back (or there was nothing to roll back
+# to), 2 rollback failed too, 64 bad usage, 65 archive rejected, 75 another
+# activation holds the lock.
 #
 # The EMOTIONA_* variables below exist only for the test harness. In production
 # sudo resets the environment, so the defaults always apply.
@@ -17,8 +26,15 @@ umask 027
 
 ROOT=${EMOTIONA_ROOT:-/opt/emotiona}
 SERVICE=${EMOTIONA_SERVICE:-emotiona.service}
+SERVICE_USER=${EMOTIONA_SERVICE_USER:-emotiona}
 SERVICE_GROUP=${EMOTIONA_SERVICE_GROUP:-emotiona}
 SYSTEMCTL=${EMOTIONA_SYSTEMCTL:-systemctl}
+SYSTEMD_RUN=${EMOTIONA_SYSTEMD_RUN:-systemd-run}
+ENV_FILE=${EMOTIONA_ENV_FILE:-/etc/emotiona/env}
+PREFLIGHT_PORT=${EMOTIONA_PREFLIGHT_PORT:-8081}
+PREFLIGHT_UNIT=${EMOTIONA_PREFLIGHT_UNIT:-emotiona-preflight.service}
+PREFLIGHT_TIMEOUT=${EMOTIONA_PREFLIGHT_TIMEOUT:-30}
+JOURNALCTL=${EMOTIONA_JOURNALCTL:-journalctl}
 BASE_URL=${EMOTIONA_BASE_URL:-http://127.0.0.1:8080}
 HEALTH_TIMEOUT=${EMOTIONA_HEALTH_TIMEOUT:-30}
 HEALTH_INTERVAL=${EMOTIONA_HEALTH_INTERVAL:-1}
@@ -68,7 +84,14 @@ mkdir -p "$RELEASES"
 WORK=""
 STAGING=""
 READY_TMP=""
+PREFLIGHT_STARTED=false
+PREFLIGHT_ATTEMPTED=false
+PREFLIGHT_SINCE=0
 cleanup() {
+  # The side process must be gone before anything else is removed or restarted.
+  if [ "$PREFLIGHT_STARTED" = true ]; then
+    "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- || true
+  fi
   if [ -n "$STAGING" ]; then rm -rf "$STAGING"; fi
   if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
   if [ -n "$READY_TMP" ]; then rm -f "$READY_TMP"; fi
@@ -204,23 +227,28 @@ now_ns() { date +%s%N; }
 # ms_to_seconds <milliseconds>: decimal seconds for curl --max-time and sleep.
 ms_to_seconds() { printf '%d.%03d' "$(($1 / 1000))" "$(($1 % 1000))"; }
 
-# Poll /api/health until it reports <sha>. Never returns success after the
-# deadline: every request is capped at the time left, and so is every sleep.
+# wait_for_health <base url> <sha> <seconds> [<unit to watch>]: poll /api/health
+# until it reports <sha>. Never returns success after the deadline: every request
+# is capped at the time left, and so is every sleep. With a unit to watch, it
+# returns 2 at once when that unit is no longer active.
 wait_for_health() {
-  local want=$1
+  local base=$1 want=$2 timeout=$3 unit=${4:-}
   local expected body deadline remaining_ms cap_ms interval_ms sleep_ms
   expected=$(printf '{"status":"ok","release":"%s"}' "$want")
   interval_ms=$(awk -v s="$HEALTH_INTERVAL" 'BEGIN { printf "%d", s * 1000 }')
-  deadline=$(($(now_ns) + HEALTH_TIMEOUT * 1000000000))
+  deadline=$(($(now_ns) + timeout * 1000000000))
   while :; do
     remaining_ms=$(((deadline - $(now_ns)) / 1000000))
     if [ "$remaining_ms" -le 0 ]; then
       return 1
     fi
     cap_ms=$((remaining_ms < 2000 ? remaining_ms : 2000))
-    body=$(curl -fsS --max-time "$(ms_to_seconds "$cap_ms")" "$BASE_URL/api/health" 2>/dev/null || true)
+    body=$(curl -fsS --max-time "$(ms_to_seconds "$cap_ms")" "$base/api/health" 2>/dev/null || true)
     if [ "$body" = "$expected" ] && [ "$(now_ns)" -le "$deadline" ]; then
       return 0
+    fi
+    if [ -n "$unit" ] && ! "$SYSTEMCTL" is-active --quiet "$unit" 9>&-; then
+      return 2
     fi
     remaining_ms=$(((deadline - $(now_ns)) / 1000000))
     if [ "$remaining_ms" -le 0 ]; then
@@ -231,20 +259,26 @@ wait_for_health() {
   done
 }
 
-# verify <sha> <release dir>: sets REASON on failure, INDEX_SHA on success.
+# verify <base url> <sha> <release dir> <seconds to wait for health> [<unit to
+# watch>]: sets REASON on failure, INDEX_SHA on success.
 # The request is signed out, so the server answers / with the release's
 # web/sign-in.html; INDEX_SHA is the SHA-256 of that response.
 REASON=""
 INDEX_SHA=""
 verify() {
-  local want=$1 dir=$2 served
-  if ! wait_for_health "$want"; then
-    REASON="/api/health did not report release $want within ${HEALTH_TIMEOUT}s"
+  local base=$1 want=$2 dir=$3 timeout=$4 unit=${5:-} served rc=0
+  wait_for_health "$base" "$want" "$timeout" "$unit" || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    REASON="the release exited during pre-flight"
+    return 1
+  fi
+  if [ "$rc" -ne 0 ]; then
+    REASON="/api/health did not report release $want within ${timeout}s"
     return 1
   fi
   served=$WORK/served-signed-out.html
-  if ! curl -fsS --max-time 5 -o "$served" "$BASE_URL/" 2>/dev/null; then
-    REASON="could not fetch $BASE_URL/"
+  if ! curl -fsS --max-time 5 -o "$served" "$base/" 2>/dev/null; then
+    REASON="could not fetch $base/"
     return 1
   fi
   INDEX_SHA=$(sha256_of "$served")
@@ -287,7 +321,8 @@ publish_readiness() {
 
 verify_and_publish() {
   local verified_id=$1
-  verify "${verified_id%%-*}" "$RELEASES/$verified_id" && publish_readiness "$verified_id"
+  verify "$BASE_URL" "${verified_id%%-*}" "$RELEASES/$verified_id" "$HEALTH_TIMEOUT" &&
+    publish_readiness "$verified_id"
 }
 
 # Atomically point current at a release (relative link target).
@@ -315,6 +350,107 @@ if [ "$cur_target" = "releases/$id" ] && [ -d "$RELEASES/$id" ]; then
   log "activation of $id failed: $REASON"
   exit 1
 fi
+
+# The sandboxing of emotiona.service, line for line (a test compares them), so
+# the pre-flight runs under the same restrictions as the live service.
+PREFLIGHT_SANDBOX=(
+  UMask=0027
+  NoNewPrivileges=yes
+  ProtectSystem=strict
+  ReadWritePaths=/var/lib/emotiona
+  PrivateTmp=yes
+  ProtectHome=yes
+  PrivateDevices=yes
+  ProtectKernelTunables=yes
+  ProtectKernelModules=yes
+  ProtectKernelLogs=yes
+  ProtectControlGroups=yes
+  ProtectClock=yes
+  ProtectHostname=yes
+  RestrictSUIDSGID=yes
+  RestrictRealtime=yes
+  RestrictNamespaces=yes
+  LockPersonality=yes
+  SystemCallArchitectures=native
+  CapabilityBoundingSet=
+  AmbientCapabilities=
+  "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"
+  MemoryMax=1G
+)
+
+# preflight_fail <reason>: stop the unit if it was started, show the end of its
+# log if systemd-run was tried, then say why as the very last line. Exits 1.
+preflight_fail() {
+  local reason=$1
+  if [ "$PREFLIGHT_STARTED" = true ]; then
+    "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- || true
+    PREFLIGHT_STARTED=false
+  fi
+  if [ "$PREFLIGHT_ATTEMPTED" = true ]; then
+    log "--- pre-flight log (last 20 lines) ---"
+    "$JOURNALCTL" -u "$PREFLIGHT_UNIT" -n 20 --no-pager --since "@$PREFLIGHT_SINCE" >&2 2>&1 9>&- || true
+    log "--- end of pre-flight log ---"
+  fi
+  log "pre-flight of $id failed: $reason; nothing changed"
+  exit 1
+}
+
+# Start the new binary on a side port and check it before it can take traffic.
+# Any failure exits 1 with nothing changed; the EXIT cleanup stops the unit.
+# INT and TERM are still handled here, and also end in that cleanup.
+preflight() {
+  local -a args
+  local property
+
+  # A unit that is really running is not ours to stop; one that is failed or
+  # left over from a killed run is cleared so it cannot confuse this one.
+  if "$SYSTEMCTL" is-active --quiet "$PREFLIGHT_UNIT" 9>&-; then
+    preflight_fail "a pre-flight unit $PREFLIGHT_UNIT is already running"
+  fi
+  "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- || true
+  "$SYSTEMCTL" reset-failed "$PREFLIGHT_UNIT" 9>&- || true
+
+  # Never touch whoever holds the side port.
+  # shellcheck disable=SC2016 # $1 is for the child shell
+  if timeout 2 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$PREFLIGHT_PORT" 9>&- 2>/dev/null; then
+    preflight_fail "side port 127.0.0.1:$PREFLIGHT_PORT is already in use"
+  fi
+
+  # Read last, so these win over the same names in the environment file, the way
+  # release.env does for the live unit.
+  printf 'EMOTIONA_ADDR=127.0.0.1:%s\nEMOTIONA_STATIC_DIR=%s\nEMOTIONA_RELEASE=%s\n' \
+    "$PREFLIGHT_PORT" "$STAGING/web" "$sha" >"$WORK/preflight.env"
+
+  args=(--unit="$PREFLIGHT_UNIT" --quiet --collect --service-type=exec
+    -p "User=$SERVICE_USER" -p "Group=$SERVICE_GROUP"
+    -p "EnvironmentFile=$ENV_FILE" -p "EnvironmentFile=$WORK/preflight.env"
+    # A safety net if this script is killed so hard that it cannot stop the unit.
+    # PREFLIGHT_TIMEOUT + 60 exceeds the pre-flight deadline plus the 20 s stop
+    # timeout, and stays well within deploy.sh's DEPLOY_SSH_TIMEOUT (300 s).
+    -p "RuntimeMaxSec=$((PREFLIGHT_TIMEOUT + 60))" -p TimeoutStopSec=20)
+  for property in "${PREFLIGHT_SANDBOX[@]}"; do
+    args+=(-p "$property")
+  done
+
+  PREFLIGHT_ATTEMPTED=true
+  PREFLIGHT_STARTED=true
+  PREFLIGHT_SINCE=$(date +%s)
+  if ! "$SYSTEMD_RUN" "${args[@]}" -- "$STAGING/bin/emotiona-api" 9>&-; then
+    preflight_fail "could not start the pre-flight unit $PREFLIGHT_UNIT"
+  fi
+
+  if ! verify "http://127.0.0.1:$PREFLIGHT_PORT" "$sha" "$STAGING" "$PREFLIGHT_TIMEOUT" "$PREFLIGHT_UNIT"; then
+    preflight_fail "$REASON"
+  fi
+
+  # The side process must be gone, and the database closed, before the switch.
+  if ! "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&-; then
+    preflight_fail "could not stop the pre-flight unit $PREFLIGHT_UNIT"
+  fi
+  PREFLIGHT_STARTED=false
+  log "pre-flight of $id passed on 127.0.0.1:$PREFLIGHT_PORT"
+}
+preflight
 
 prev_id=""
 if [ -n "$cur_target" ]; then

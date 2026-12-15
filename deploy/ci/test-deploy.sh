@@ -397,7 +397,7 @@ run_deploy() {
 
 
 declare -A MEANING=(
-  [1]="Activation failed; the server rolled back to the previous release or had none to return to. See the server log above."
+  [1]="Activation failed; the release failed its pre-flight check and never took traffic, or the server rolled back to the previous release (or had none to return to). See the server log above."
   [2]="rollback failed"
   [64]="usage"
   [65]="rejected"
@@ -420,7 +420,7 @@ start_case "activate: status 1 with no previous release"
 run_deploy STUB_SSH_STATUS=1 STUB_SSH_STDERR="no previous release; service stopped" -- activate "$ARCHIVE"
 expect_status 1
 expect_out "no previous release; service stopped"
-expect_out "::error::Activation failed; the server rolled back to the previous release or had none to return to. See the server log above."
+expect_out "::error::Activation failed; the release failed its pre-flight check and never took traffic, or the server rolled back to the previous release (or had none to return to). See the server log above."
 expect "no standalone rollback claim" bash -c '! grep -qF "rolled back to the previous release." "$1"' _ "$OUT"
 
 start_case "activate: ssh times out"
@@ -636,7 +636,7 @@ start_case "helper: wrong hash with remote status 1"
 run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
 expect_status 1
 expect_out "differs from the files in deploy/vps/"
-expect_out "Activation failed; the server rolled back"
+expect_out "Activation failed; the release failed its pre-flight check"
 expect_out "from the PR head just before merging a PR that changes deploy/vps/"
 
 start_case "helper: missing line with remote status 65"

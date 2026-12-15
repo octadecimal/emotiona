@@ -673,7 +673,7 @@ cmd_activate() {
 
   case $status in
     0) ;;
-    1) die "Activation failed; the server rolled back to the previous release or had none to return to. See the server log above." 1 ;;
+    1) die "Activation failed; the release failed its pre-flight check and never took traffic, or the server rolled back to the previous release (or had none to return to). See the server log above." 1 ;;
     2) die "Activation failed and the rollback failed too; the server needs attention." 2 ;;
     64) die "The server rejected the command as a usage error." 64 ;;
     65) die "The server rejected the release archive." 65 ;;
