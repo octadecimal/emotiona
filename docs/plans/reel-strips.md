@@ -181,15 +181,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 9: Optimize arrangement under fixed quotas
 
-- **Status:** in progress
+- **Status:** merged in #144
 - **Merge:** on green
 - **Depends on:** Slice 7, symbol-model/12
 
-Picked for a build by the user on 2026-12-15.
+The [search service](../../crates/emotiona-api/src/v3/search.rs) ranks same-reel swaps on a shared bank of 4,096 grids. The [isolated search panel](../../apps/studio/src/reels/search/arrangement-search.tsx) separates trial estimates from ordinary forecasts and offers a variant only after a strict improvement. Production authoring stays disabled until Slice 10.
 
-**Outcome** Implement the order-only search using the contract frozen in Slice 2, with fixture-backed progress and variant selection. Reuse existing workflow conventions for an immutable source, cancellation and applying an explicit variant. Search each proposal on full correlated grids. Exercise frozen-variant content through the already implemented replay and save paths. Slice 7 supplies the durable variant round trip.
+Rules:
 
-**Verify** Pin trials, tie order, common samples, budget ceiling, cancellation, support failures, no improvement, stable result and ordinary-method finalist checks. Reject a budget smaller than the pool or a request that submits an edited source. Verify the deliberate original-input choice preserves the edited run. Verify invariance of counts, lengths and Lines expected RTP, and allow candidate RTP change in Any Pays. Replay and save a variant of a variant without rerunning search. Keep the old weight optimizer results stable.
+- Require a budget at least as large as the pool. For edited runs, wait for **Use original inputs** before sending the submitted spec and an empty swap list to `POST /api/v3/search`. Preserve the edited history.
+- Keep the source on ties. Compare unrounded limiting ratios and require ordinary support for every positive quota. Discard canceled results.
+- Generate the selected spec separately. Preserve the first `fitBasis` and link each variant to its immediate source with `sourceRunId`. Restore and replay the frozen spec without searching again.
 
 ### Slice 10: Enable reel-strip authoring and verify end to end
 
