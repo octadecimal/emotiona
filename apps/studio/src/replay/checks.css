@@ -1,0 +1,207 @@
+.checks-card {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 15px;
+  background: var(--color-card);
+  padding: 23px;
+}
+
+.checks-header,
+.checks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.checks-header {
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.checks-header h2 {
+  font-size: 20px;
+  font-weight: 660;
+  line-height: 1.2;
+}
+
+.checks-header p,
+.checks-shortage p {
+  margin-top: 5px;
+  color: var(--color-secondary);
+}
+
+.checks-shortage {
+  margin-top: 18px;
+  border: 1px solid var(--color-line);
+  border-inline-start: 3px solid var(--color-warning);
+  border-radius: 8px;
+  background: var(--color-input);
+  padding: 12px;
+}
+
+.checks-shortage strong,
+.check-fail,
+.replay-export [role="alert"],
+.replay-file [role="alert"] {
+  color: var(--color-warning);
+}
+
+.checks-shortage .checks-actions {
+  margin-top: 10px;
+}
+
+.checks-list {
+  margin-top: 16px;
+}
+
+.check-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr) 3.5rem;
+  align-items: center;
+  column-gap: 16px;
+  border-top: 1px solid var(--color-line);
+  padding-block: 10px;
+}
+
+.check-row dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  text-align: end;
+}
+
+.check-row dt {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.check-row dd,
+.checks-quota-details table {
+  font-variant-numeric: tabular-nums;
+}
+
+.check-pass,
+.check-fail {
+  justify-self: end;
+  font-weight: 660;
+}
+
+.check-pass {
+  color: var(--color-action);
+}
+
+.checks-quota-details {
+  border-top: 1px solid var(--color-line);
+  padding-top: 12px;
+}
+
+.checks-quota-details summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--color-secondary);
+}
+
+.checks-quota-details table {
+  width: 100%;
+  margin-top: 8px;
+  text-align: end;
+}
+
+.checks-quota-details tr > :first-child {
+  text-align: start;
+}
+
+.checks-quota-details th,
+.checks-quota-details td {
+  border-bottom: 1px solid var(--color-line);
+  padding-block: 4px;
+}
+
+.checks-quota-details th {
+  color: var(--color-secondary);
+  font-weight: 560;
+}
+
+.replay-export [role="status"],
+.replay-file [role="status"] {
+  margin-top: 4px;
+  color: var(--color-secondary);
+}
+
+.replay-export [aria-disabled="true"] {
+  cursor: wait;
+}
+
+.replay-dialog-wide {
+  width: min(790px, calc(100% - 28px));
+  overflow-wrap: anywhere;
+}
+
+.replay-dialog-wide .dialog-title {
+  margin-inline-end: 5.5rem;
+}
+
+.replay-return {
+  position: sticky;
+  top: 0;
+  margin-top: -32px;
+  margin-bottom: 12px;
+  pointer-events: none;
+}
+
+.replay-return button {
+  background: var(--color-input);
+  pointer-events: auto;
+}
+
+.replay-dialog-wide .dialog-description {
+  margin-inline-end: 5.5rem;
+}
+
+.replay-file,
+.replay-seed,
+.discard-export {
+  margin-top: 14px;
+}
+
+.replay-seed output {
+  color: var(--color-secondary);
+}
+
+.discard-export p {
+  margin-bottom: 7px;
+  color: var(--color-secondary);
+}
+
+@media (max-width: 640px) {
+  .checks-card {
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .check-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .check-row dl {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .check-row dl > :first-child {
+    text-align: start;
+  }
+}
+
+@media (max-width: 375px) {
+  .checks-card,
+  .dialog-card.replay-dialog {
+    padding: 12px;
+  }
+
+  .checks-quota-details table {
+    font-size: 12px;
+  }
+}

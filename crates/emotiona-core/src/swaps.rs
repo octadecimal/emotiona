@@ -29,9 +29,10 @@ pub enum SwapError {
 /// draw in the same bucket, keeping its sampling slot. A failure returns the
 /// first invalid pair's zero-based index and discards the staged result.
 pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapError> {
-    let run = evaluate_edited(spec, swaps)?;
+    let shuffled_seeds = evaluate(spec).map_err(SwapError::Run)?.shuffled_seeds;
+    let shuffled_seeds = edited_order(spec, shuffled_seeds, swaps)?;
     Ok(SwapResult {
-        shuffled_seeds: run.shuffled_seeds,
+        shuffled_seeds,
         fingerprint: fingerprint(spec, swaps),
     })
 }
@@ -39,7 +40,17 @@ pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapErr
 /// Evaluate the run and apply its ordered edits, preserving pre-edit draw statistics.
 pub fn evaluate_edited(spec: &RunSpec, swaps: &[Swap]) -> Result<RunResult, SwapError> {
     let mut run = evaluate(spec).map_err(SwapError::Run)?;
-    let shuffled_seeds = &mut run.shuffled_seeds;
+    run.shuffled_seeds = edited_order(spec, run.shuffled_seeds, swaps)?;
+    Ok(run)
+}
+
+/// Apply the same ordered validation to the sampling order of an already
+/// evaluated, unedited run of this spec.
+pub fn edited_order(
+    spec: &RunSpec,
+    mut shuffled_seeds: Vec<u32>,
+    swaps: &[Swap],
+) -> Result<Vec<u32>, SwapError> {
     if !swaps.is_empty() {
         let mut slots: HashMap<_, _> = shuffled_seeds
             .iter()
@@ -65,7 +76,7 @@ pub fn evaluate_edited(spec: &RunSpec, swaps: &[Swap]) -> Result<RunResult, Swap
             shuffled_seeds[slot] = pair.replacement_seed;
         }
     }
-    Ok(run)
+    Ok(shuffled_seeds)
 }
 
 /// Lowercase SHA-256 of the typed generation inputs and ordered swaps.

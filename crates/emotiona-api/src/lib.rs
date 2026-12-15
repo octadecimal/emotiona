@@ -1,11 +1,12 @@
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{Request, State},
+    extract::{FromRef, Request, State},
     http::{
-        HeaderValue, StatusCode,
-        header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
+        HeaderMap, HeaderValue, Method, StatusCode,
+        header::{ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, VARY},
     },
+    middleware,
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
@@ -21,6 +22,7 @@ use serde::Serialize;
 use std::{
     error::Error as _,
     fmt, io,
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -29,8 +31,14 @@ use tokio::{net::TcpListener, sync::Semaphore};
 use tower::ServiceExt as _;
 use tower_http::services::{ServeDir, ServeFile};
 
+mod auth;
+mod bundle;
 mod request;
 mod response;
+mod site;
+
+pub use auth::{Auth, AuthError, Clock, Role};
+use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
@@ -46,6 +54,8 @@ pub struct Config {
     pub release: String,
     /// One permit per run that may compute at the same time.
     pub run_limit: Arc<Semaphore>,
+    /// The account store.
+    pub auth: Auth,
     /// Test hook, called on the blocking thread once a run holds its permit and
     /// before it computes. Production never sets it.
     #[doc(hidden)]
@@ -68,12 +78,14 @@ impl fmt::Debug for RunGate {
     }
 }
 
-impl Default for Config {
-    fn default() -> Self {
+impl Config {
+    /// The API alone, with the default release and run limit.
+    pub fn new(auth: Auth) -> Self {
         Self {
             static_dir: None,
             release: "dev".into(),
             run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
+            auth,
             run_gate: None,
         }
     }
@@ -89,9 +101,16 @@ pub fn default_run_limit() -> u32 {
 
 #[derive(Clone)]
 struct AppState {
+    auth: Auth,
     release: Arc<str>,
     run_limit: Arc<Semaphore>,
     run_gate: Option<RunGate>,
+}
+
+impl FromRef<AppState> for Auth {
+    fn from_ref(state: &AppState) -> Self {
+        state.auth.clone()
+    }
 }
 
 /// Serves `config` on `listener` until `shutdown` resolves, then drains.
@@ -110,7 +129,12 @@ pub async fn serve(
     let run_limit = config.run_limit.clone();
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
-    let server = axum::serve(listener, app(config)).with_graceful_shutdown(async move {
+    let router = try_app(config)?;
+    let server = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
         shutdown.await;
         eprintln!("draining");
         let _ = stop_sent.send(());
@@ -135,39 +159,43 @@ pub async fn serve(
     }
 }
 
-/// The API alone, with the default release and run limit.
-pub fn router() -> Router {
-    app(Config::default())
+/// Checks that the built Studio in `dir` can be served: it needs the Vite
+/// manifest and the `sign-in.html` entry that says what signed-out visitors may
+/// fetch. The error reads `invalid EMOTIONA_STATIC_DIR: ...`.
+pub fn check_static_dir(dir: &Path) -> io::Result<()> {
+    Site::load(dir).map(drop)
 }
 
-pub fn app(config: Config) -> Router {
+/// Builds the service, or says why the static dir cannot be served.
+pub fn try_app(config: Config) -> io::Result<Router> {
+    let site = config
+        .static_dir
+        .as_deref()
+        .map(Site::load)
+        .transpose()?
+        .map(Arc::new);
+    let guard = middleware::from_fn_with_state(
+        auth::http::Guard::new(config.auth.clone(), site.clone()),
+        auth::http::guard,
+    );
     let state = AppState {
+        auth: config.auth,
         release: config.release.into(),
         run_limit: config.run_limit,
         run_gate: config.run_gate,
     };
     let router = Router::new()
-        .route(
-            "/api/health",
-            get(health).fallback(|| async {
-                let mut response = ApiError::new(
-                    StatusCode::METHOD_NOT_ALLOWED,
-                    "method_not_allowed",
-                    "Send a GET request to this endpoint.",
-                    None,
-                )
-                .into_response();
-                response
-                    .headers_mut()
-                    .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
-                response
-            }),
-        )
+        .route("/api/health", get(health).fallback(get_only))
+        .route("/api/auth/login", post(auth::http::login))
+        .route("/api/auth/logout", post(auth::http::logout))
+        .route("/api/auth/me", get(auth::http::me).fallback(get_only))
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
         .route("/api/v1/swaps", post(swap_request))
         .route("/api/v1/compare", post(compare_request))
+        .route("/api/v1/export", post(export_request))
+        .route("/api/v1/replay", post(replay_request))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -179,14 +207,85 @@ pub fn app(config: Config) -> Router {
                 None,
             )
         });
-    match config.static_dir {
-        Some(dir) => {
-            let files = Arc::new(StaticFiles::new(&dir));
+    let router = match (config.static_dir, site) {
+        (Some(dir), Some(site)) => {
+            let files = Arc::new(StaticFiles::new(&dir, site));
             router.fallback(move |request: Request| async move { files.serve(request).await })
         }
-        None => router,
+        _ => router,
+    };
+    Ok(router.with_state(state).layer(guard))
+}
+
+/// The service for a static dir that is known to be valid.
+///
+/// # Panics
+///
+/// Panics when `config.static_dir` is set but cannot be served; see [`try_app`].
+pub fn app(config: Config) -> Router {
+    try_app(config).expect("the static dir can be served")
+}
+
+/// The answer to any other method on an endpoint that only reads.
+async fn get_only() -> Response {
+    let mut response = ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Send a GET request to this endpoint.",
+        None,
+    )
+    .into_response();
+    response
+        .headers_mut()
+        .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
+    response
+}
+
+/// The segments of `path` after percent-escapes are decoded and empty and `.`
+/// segments are dropped. `ServeDir` decodes and normalizes the same way, so a
+/// path written as `/%61pi`, `//api` or `/./api` means `/api`, and every gate
+/// that classifies a path must look at this form.
+fn path_segments(path: &str) -> Vec<String> {
+    percent_decode_str(path)
+        .decode_utf8_lossy()
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `path` as `/a/b` in its normalized form.
+fn normalized_path(path: &str) -> String {
+    format!("/{}", path_segments(path).join("/"))
+}
+
+/// The normalized `/api/...` path when the first segment of `path` is `api`.
+/// Such a path must be caught before it reaches the disk or the guard's
+/// exemptions.
+fn api_path(path: &str) -> Option<String> {
+    let segments = path_segments(path);
+    (segments.first().map(String::as_str) == Some("api"))
+        .then(|| format!("/{}", segments.join("/")))
+}
+
+/// Requires exactly one `Content-Type` header naming `application/json`.
+fn require_json(headers: &HeaderMap) -> Result<(), ApiError> {
+    let mut content_types = headers.get_all(CONTENT_TYPE).iter();
+    let content_type = content_types
+        .next()
+        .and_then(|header| header.to_str().ok())
+        .and_then(|value| value.parse::<mime::Mime>().ok());
+    if content_types.next().is_some()
+        || !content_type.is_some_and(|value| value.essence_str() == "application/json")
+    {
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+            "Send application/json with a UTF-8 body.",
+            None,
+        ));
     }
-    .with_state(state)
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -208,29 +307,75 @@ async fn health(State(state): State<AppState>) -> Result<Response, ApiError> {
 
 /// The built Studio. Hashed assets are immutable, everything else is
 /// revalidated, and unknown client routes get the index page.
+///
+/// A request without a session gets only the sign-in page and the files listed
+/// in [`Site`]. Studio's pages and code need a session.
 struct StaticFiles {
     assets: ServeDir,
     pages: ServeDir<ServeFile>,
+    site: Arc<Site>,
+}
+
+fn plain_not_found() -> Response {
+    let mut response = StatusCode::NOT_FOUND.into_response();
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 impl StaticFiles {
-    fn new(dir: &Path) -> Self {
+    fn new(dir: &Path, site: Arc<Site>) -> Self {
         Self {
             assets: ServeDir::new(dir),
             pages: ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html"))),
+            site,
         }
     }
 
+    /// The sign-in page, for a GET or a HEAD.
+    fn sign_in_page(&self, method: &Method) -> Response {
+        let page = self.site.sign_in_page();
+        let mut response = if *method == Method::HEAD {
+            Response::new(Body::empty())
+        } else {
+            Response::new(Body::from(page.clone()))
+        };
+        let headers = response.headers_mut();
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        headers.insert(CONTENT_LENGTH, page.len().into());
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(VARY, HeaderValue::from_static("Cookie"));
+        response
+    }
+
     async fn serve(&self, request: Request) -> Response {
-        // `ServeDir` decodes and normalizes the path, so an API prefix written as
-        // `/%61pi`, `//api` or `/./api` must be caught here and kept off the disk.
-        let decoded = percent_decode_str(request.uri().path()).decode_utf8_lossy();
-        let segments: Vec<&str> = decoded
-            .split('/')
-            .filter(|segment| !segment.is_empty() && *segment != ".")
-            .collect();
-        if segments.first() == Some(&"api") {
-            return unknown_api(&format!("/{}", segments.join("/"))).into_response();
+        if let Some(path) = api_path(request.uri().path()) {
+            return unknown_api(&path).into_response();
+        }
+        let segments = path_segments(request.uri().path());
+        let first = segments.first().map(String::as_str);
+        // The build's own bookkeeping is for nobody.
+        if first == Some(".vite") {
+            return plain_not_found();
+        }
+        let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+        if reads {
+            let normalized = format!("/{}", segments.join("/"));
+            let signed_in = auth::http::has_session(&request);
+            if !signed_in && !self.site.is_public(&normalized) {
+                return if first == Some("assets") {
+                    plain_not_found()
+                } else {
+                    self.sign_in_page(request.method())
+                };
+            }
+            if normalized == "/sign-in" {
+                return self.sign_in_page(request.method());
+            }
         }
         let is_asset = request.uri().path().starts_with("/assets/");
         let served = if is_asset {
@@ -258,6 +403,12 @@ impl StaticFiles {
             response
                 .headers_mut()
                 .insert(CACHE_CONTROL, HeaderValue::from_static(value));
+        }
+        if reads && !is_asset {
+            // The same page URL is Studio for a session and sign-in without one.
+            response
+                .headers_mut()
+                .insert(VARY, HeaderValue::from_static("Cookie"));
         }
         response
     }
@@ -309,8 +460,8 @@ async fn swap_request(
     request: Request,
 ) -> Result<Response, ApiError> {
     handle(request, Some(state.run_limit), state.run_gate, |body| {
-        let request::EditedSpec { spec, swaps } = request::decode_swaps(body)?;
-        let result = apply_swaps(&spec, &swaps).map_err(|error| ApiError::from_swap(error, ""))?;
+        let (spec, swaps) = request::decode_swaps(body)?;
+        let result = apply_swaps(&spec, &swaps).map_err(swap_error)?;
         encode(&response::Swaps {
             shuffled_seeds: result.shuffled_seeds,
             fingerprint: result.fingerprint,
@@ -326,9 +477,9 @@ async fn compare_request(
     handle(request, Some(state.run_limit), state.run_gate, |body| {
         let (active, baseline) = request::decode_compare(body)?;
         let active = evaluate_edited(&active.spec, &active.swaps)
-            .map_err(|error| ApiError::from_swap(error, "/active"))?;
+            .map_err(|error| swap_error(error).under("/active"))?;
         let baseline = evaluate_edited(&baseline.spec, &baseline.swaps)
-            .map_err(|error| ApiError::from_swap(error, "/baseline"))?;
+            .map_err(|error| swap_error(error).under("/baseline"))?;
         encode(&response::Comparison::new(
             compare(&active, &baseline),
             &active,
@@ -338,28 +489,63 @@ async fn compare_request(
     .await
 }
 
+fn swap_error(error: SwapError) -> ApiError {
+    match error {
+        SwapError::Run(error) => ApiError::from(error).under_spec(),
+        SwapError::InvalidPair { index } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_swap",
+            "Choose a retained seed and a discarded seed from the same payout bucket.",
+            Some(&format!("/swaps/{index}")),
+        ),
+    }
+}
+
+async fn export_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        bundle::export,
+    )
+    .await
+}
+
+async fn replay_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        MAX_RESPONSE_BYTES,
+        bundle::replay,
+    )
+    .await
+}
+
 async fn handle(
     request: Request,
     run_limit: Option<Arc<Semaphore>>,
     run_gate: Option<RunGate>,
     calculate: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
-    let mut content_types = request.headers().get_all(CONTENT_TYPE).iter();
-    let content_type = content_types
-        .next()
-        .and_then(|header| header.to_str().ok())
-        .and_then(|value| value.parse::<mime::Mime>().ok());
-    if content_types.next().is_some()
-        || !content_type.is_some_and(|value| value.essence_str() == "application/json")
-    {
-        return Err(ApiError::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "unsupported_media_type",
-            "Send application/json with a UTF-8 body.",
-            None,
-        ));
-    }
-    let body = to_bytes(request.into_body(), MAX_REQUEST_BYTES)
+    handle_with_limit(request, run_limit, run_gate, MAX_REQUEST_BYTES, calculate).await
+}
+
+async fn handle_with_limit(
+    request: Request,
+    run_limit: Option<Arc<Semaphore>>,
+    run_gate: Option<RunGate>,
+    request_limit: usize,
+    calculate: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
+) -> Result<Response, ApiError> {
+    require_json(request.headers())?;
+    let body = to_bytes(request.into_body(), request_limit)
         .await
         .map_err(|error| {
             if error
@@ -369,7 +555,11 @@ async fn handle(
                 ApiError::new(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "request_too_large",
-                    "Send only the run inputs in a body of at most 64 KiB.",
+                    if request_limit == MAX_REQUEST_BYTES {
+                        "Send only the run inputs in a body of at most 64 KiB."
+                    } else {
+                        "Open an Emotiona JSON file of at most 8 MiB."
+                    },
                     None,
                 )
             } else {
@@ -412,8 +602,11 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (Some(version), Some("plan" | "runs" | "search" | "swaps" | "compare"), None) =
-        (segments.next(), segments.next(), segments.next())
+    if let (
+        Some(version),
+        Some("plan" | "runs" | "search" | "swaps" | "compare" | "export" | "replay"),
+        None,
+    ) = (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && version != "v1"
     {
@@ -427,7 +620,7 @@ fn unknown_api(path: &str) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps or /api/v1/compare.",
+        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps, /api/v1/compare, /api/v1/export or /api/v1/replay.",
         None,
     )
 }
@@ -490,16 +683,8 @@ impl ApiError {
         self
     }
 
-    fn from_swap(error: SwapError, path: &str) -> Self {
-        match error {
-            SwapError::Run(error) => Self::from(error).under(&format!("{path}/spec")),
-            SwapError::InvalidPair { index } => Self::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "invalid_swap",
-                "Choose a retained seed and a discarded seed from the same payout bucket.",
-                Some(&format!("{path}/swaps/{index}")),
-            ),
-        }
+    fn under_spec(self) -> Self {
+        self.under("/spec")
     }
 
     fn mismatched_game_ids() -> Self {
@@ -519,6 +704,53 @@ impl ApiError {
             None,
         );
         error.retry_after = Some(RETRY_AFTER_SECONDS);
+        error
+    }
+
+    fn unauthenticated() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "Sign in to use Emotiona.",
+            None,
+        )
+    }
+
+    fn forbidden_origin() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden_origin",
+            "Send this request from Emotiona itself.",
+            None,
+        )
+    }
+
+    fn invalid_login() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_login",
+            "Send a JSON object with a username and a password.",
+            None,
+        )
+    }
+
+    fn invalid_credentials() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "The username or password is incorrect.",
+            None,
+        )
+    }
+
+    fn too_many_attempts(retry_after_seconds: u64) -> Self {
+        let mut error = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            "Too many sign-in attempts. Try again later.",
+            None,
+        );
+        error.retry_after = Some(u32::try_from(retry_after_seconds).unwrap_or(u32::MAX));
         error
     }
 

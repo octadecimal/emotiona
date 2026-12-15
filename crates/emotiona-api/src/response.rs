@@ -85,9 +85,9 @@ impl From<CoreMetrics> for Metrics {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Checks {
+#[derive(Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Checks {
     rtp: bool,
     hit_rate: bool,
     volatility: bool,

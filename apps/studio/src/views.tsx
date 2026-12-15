@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import emotionaMark from "./emotiona.svg";
 import { Landscape } from "./landscape";
+import { ReplayLauncher } from "./replay/replay";
 import type { SessionGame } from "./session";
 
 type ButtonHandler = (event: MouseEvent<HTMLButtonElement>) => void;
@@ -60,12 +60,26 @@ export function PageHeading({ children }: { children: ReactNode }) {
   );
 }
 
-export function Brand() {
+export function SignOutButton({
+  username,
+  onClick,
+}: {
+  username?: string | undefined;
+  onClick: ButtonHandler;
+}) {
   return (
-    <div className="brand">
-      <img src={emotionaMark} alt="" width="32" height="32" />
-      <span>Emotiona</span>
-    </div>
+    <button
+      className="button button-quiet sign-out"
+      type="button"
+      aria-label="Sign out"
+      title={username ? `Signed in as ${username}` : undefined}
+      onClick={onClick}
+    >
+      <Icon>
+        <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />
+      </Icon>
+      <span className="sign-out-label">Sign out</span>
+    </button>
   );
 }
 
@@ -157,6 +171,7 @@ export function Welcome({
             >
               <SunIcon /> Explore Solar Ridge <ExampleBadge />
             </button>
+            <ReplayLauncher />
           </div>
           <SessionNote />
         </div>

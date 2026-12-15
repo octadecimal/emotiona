@@ -1,4 +1,10 @@
-import { createContext, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 import type { MouseEvent } from "react";
 import { useHookstate } from "@hookstate/core";
 import {
@@ -12,20 +18,33 @@ import {
 import { CreateGameDialog, DiscardDialog } from "./dialogs";
 import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
-import { Brand, Welcome, WorkspaceActions } from "./views";
+import type { Account } from "./auth/client";
+import { Brand } from "./brand";
+import type { ReplaySource } from "./targets/service";
+import { SignOutButton, Welcome, WorkspaceActions } from "./views";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 
-type ExitAction = "new" | "welcome";
-type Modal = "create" | "discard-new" | "discard-welcome";
+type ExitAction = "new" | "welcome" | "sign-out";
+type Modal = "create" | "discard-new" | "discard-welcome" | "discard-sign-out";
 
 interface StudioSession {
   game: SessionGame | null;
   create: (event: MouseEvent<HTMLButtonElement>) => void;
   explore: () => void;
+  registerExport: (source: ReplaySource | null) => void;
 }
 
 const StudioContext = createContext<StudioSession | null>(null);
+interface AccountSession {
+  account: Account | undefined;
+  onSignOut: (() => void) | undefined;
+}
+
+const AccountContext = createContext<AccountSession>({
+  account: undefined,
+  onSignOut: undefined,
+});
 const RunActionsContext = createContext<WorkspaceRunActions | undefined>(
   undefined,
 );
@@ -37,11 +56,17 @@ function useStudio() {
 }
 
 function StudioLayout() {
+  const { account, onSignOut } = useContext(AccountContext);
   const session = useHookstate<SessionGame | null>(null);
   const game = session.get({ noproxy: true });
   const [modal, setModal] = useState<Modal | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const transitioning = useRef(false);
+  const activeExport = useRef<ReplaySource | null>(null);
+  const [discardExport, setDiscardExport] = useState<ReplaySource | null>(null);
+  const registerExport = useCallback((source: ReplaySource | null) => {
+    activeExport.current = source;
+  }, []);
   const navigate = rootRoute.useNavigate();
 
   function openGame(kind: SessionGame["kind"], name: string) {
@@ -64,7 +89,16 @@ function StudioLayout() {
   ) {
     trigger.current = event.currentTarget;
     if (game?.kind === "personal") {
-      setModal(action === "new" ? "discard-new" : "discard-welcome");
+      setDiscardExport(activeExport.current);
+      setModal(
+        action === "new"
+          ? "discard-new"
+          : action === "welcome"
+            ? "discard-welcome"
+            : "discard-sign-out",
+      );
+    } else if (action === "sign-out") {
+      onSignOut?.();
     } else if (action === "new") {
       setModal("create");
     } else {
@@ -73,7 +107,11 @@ function StudioLayout() {
   }
 
   function confirmExit() {
-    if (modal === "discard-new") {
+    setDiscardExport(null);
+    if (modal === "discard-sign-out") {
+      setModal(null);
+      onSignOut?.();
+    } else if (modal === "discard-new") {
       transitioning.current = true;
       setModal("create");
     } else {
@@ -95,6 +133,7 @@ function StudioLayout() {
     game,
     create: (event: MouseEvent<HTMLButtonElement>) => requestExit("new", event),
     explore: () => openGame("example", "Solar Ridge"),
+    registerExport,
   };
 
   return (
@@ -109,6 +148,12 @@ function StudioLayout() {
               onCreate={studio.create}
             />
           )}
+          {onSignOut && (
+            <SignOutButton
+              username={account?.username}
+              onClick={(event) => requestExit("sign-out", event)}
+            />
+          )}
         </div>
       </header>
       <Outlet />
@@ -119,11 +164,24 @@ function StudioLayout() {
           onCloseAutoFocus={restoreFocus}
         />
       )}
-      {(modal === "discard-new" || modal === "discard-welcome") && (
+      {(modal === "discard-new" ||
+        modal === "discard-welcome" ||
+        modal === "discard-sign-out") && (
         <DiscardDialog
-          action={modal === "discard-new" ? "new" : "welcome"}
-          onCancel={() => setModal(null)}
+          action={
+            modal === "discard-new"
+              ? "new"
+              : modal === "discard-welcome"
+                ? "welcome"
+                : "sign-out"
+          }
+          gameName={game?.name}
+          onCancel={() => {
+            setModal(null);
+            setDiscardExport(null);
+          }}
           onConfirm={confirmExit}
+          exportSource={discardExport}
           onCloseAutoFocus={restoreFocus}
         />
       )}
@@ -146,10 +204,15 @@ const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workspace",
   component: function WorkspaceRoute() {
-    const { game } = useStudio();
+    const { game, registerExport } = useStudio();
     const runActions = useContext(RunActionsContext);
     return game ? (
-      <Workspace key={game.id} game={game} actions={runActions} />
+      <Workspace
+        key={game.id}
+        game={game}
+        actions={runActions}
+        registerExport={registerExport}
+      />
     ) : null;
   },
 });
@@ -169,11 +232,21 @@ declare module "@tanstack/react-router" {
   }
 }
 
-export function Studio({ actions }: { actions?: WorkspaceRunActions } = {}) {
+export function Studio({
+  actions,
+  account,
+  onSignOut,
+}: {
+  actions?: WorkspaceRunActions;
+  account?: Account;
+  onSignOut?: () => void;
+} = {}) {
   const [router] = useState(createStudioRouter);
   return (
-    <RunActionsContext.Provider value={actions}>
-      <RouterProvider router={router} />
-    </RunActionsContext.Provider>
+    <AccountContext.Provider value={{ account, onSignOut }}>
+      <RunActionsContext.Provider value={actions}>
+        <RouterProvider router={router} />
+      </RunActionsContext.Provider>
+    </AccountContext.Provider>
   );
 }

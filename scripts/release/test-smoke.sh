@@ -30,6 +30,31 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 here = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(here, "stub.json")) as f:
     cfg = json.load(f)
+COOKIE = "__Host-emotiona_session"
+TOKEN = "t" * 43
+
+if len(sys.argv) > 1:
+    # create-root <username>: password on stdin, data dir from the environment.
+    if sys.argv[1] != "create-root" or len(sys.argv) != 3:
+        sys.stderr.write("error: unknown command\n")
+        sys.exit(1)
+    data = os.environ.get("EMOTIONA_DATA_DIR", "")
+    if cfg.get("create_root_fail") or not os.path.isdir(data):
+        sys.stderr.write("error: cannot create the root account\n")
+        sys.exit(1)
+    password = sys.stdin.read()
+    if password.endswith("\n"):
+        password = password[:-1]
+    with open(os.path.join(data, "root.json"), "w") as f:
+        json.dump({"username": sys.argv[2], "password": password}, f)
+    sys.stderr.write(f"created root account {sys.argv[2]}\n")
+    sys.exit(0)
+
+if not os.path.isdir(os.environ.get("EMOTIONA_DATA_DIR", "")):
+    sys.stderr.write("error: EMOTIONA_DATA_DIR is not a directory\n")
+    sys.exit(1)
+data_dir = os.environ["EMOTIONA_DATA_DIR"]
+
 if cfg.get("pidfile"):
     with open(cfg["pidfile"], "w") as f:
         f.write(str(os.getpid()))
@@ -45,10 +70,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, status, body, ctype, cache):
+    def send(self, status, body, ctype, cache, vary=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", cache)
+        if vary:
+            self.send_header("Vary", vary)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -62,18 +89,63 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.dumps({"status": "ok", "release": rel}, separators=(",", ":")).encode()
             self.send(cfg.get("health_status", 200), body, "application/json", "no-store")
         elif self.path == "/":
-            if "index_body" in cfg:
-                body = cfg["index_body"].encode()
+            # Signed out: the sign-in page. Signed in: the Studio.
+            if self.headers.get("Cookie") == f"{COOKIE}={TOKEN}":
+                page, cache = "index.html", cfg.get("signed_in_cache", "no-cache")
+                if "signed_in_body" in cfg:
+                    self.send(200, cfg["signed_in_body"].encode(), "text/html", cache, "Cookie")
+                    return
             else:
-                with open(os.path.join(static, "index.html"), "rb") as f:
-                    body = f.read()
-            self.send(200, body, "text/html", "no-cache")
+                page, cache = "sign-in.html", cfg.get("signed_out_cache", "no-store")
+                if cfg.get("signed_out_index"):
+                    page = "index.html"
+                if "index_body" in cfg:
+                    self.send(200, cfg["index_body"].encode(), "text/html", cache, "Cookie")
+                    return
+            with open(os.path.join(static, page), "rb") as f:
+                body = f.read()
+            self.send(200, body, "text/html", cache, "Cookie")
         else:
             self.send(404, b"{}", "application/json", "no-store")
 
+    def same_origin(self):
+        return self.headers.get("Origin") == "http://" + (self.headers.get("Host") or "")
+
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        if self.path == "/api/v1/plan":
+        raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path == "/api/auth/login":
+            if not self.same_origin():
+                self.send(403, b'{"error":{"code":"forbidden_origin"}}', "application/json", "no-store")
+                return
+            try:
+                creds = json.loads(raw)
+                with open(os.path.join(data_dir, "root.json")) as f:
+                    root = json.load(f)
+            except (ValueError, OSError):
+                self.send(401, b'{"error":{"code":"invalid_credentials"}}', "application/json", "no-store")
+                return
+            if cfg.get("login_fail") or creds != root:
+                self.send(401, b'{"error":{"code":"invalid_credentials"}}', "application/json", "no-store")
+                return
+            body = json.dumps({"username": root["username"], "role": "root"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header(
+                "Set-Cookie",
+                f"{COOKIE}={TOKEN}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Strict",
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/api/v1/plan":
+            if not cfg.get("plan_open"):
+                if self.headers.get("Cookie") != f"{COOKIE}={TOKEN}":
+                    self.send(401, b'{"error":{"code":"unauthenticated"}}', "application/json", "no-store")
+                    return
+                if not self.same_origin():
+                    self.send(403, b'{"error":{"code":"forbidden_origin"}}', "application/json", "no-store")
+                    return
             self.send(200, json.dumps(cfg["plan_body"]).encode(), "application/json", "no-store")
         else:
             self.send(404, b"{}", "application/json", "no-store")
@@ -100,6 +172,10 @@ make_release() {
   cp "$work/stub.py" "$dir/bin/emotiona-api"
   chmod 0750 "$dir/bin/emotiona-api"
   printf '<!doctype html><title>fake studio</title>\n' >"$dir/web/index.html"
+  printf '<!doctype html><title>fake sign-in</title>\n' >"$dir/web/sign-in.html"
+  mkdir -p "$dir/web/.vite"
+  printf '{"sign-in.html":{"file":"assets/sign-in.js","isEntry":true}}\n' >"$dir/web/.vite/manifest.json"
+  if [[ -n "${OMIT_FILE:-}" ]]; then rm -f "$dir/$OMIT_FILE"; fi
   printf 'body{}\n' >"$dir/web/assets/app.css"
   if [[ -n "${RAW_RELEASE_TXT+x}" ]]; then
     # shellcheck disable=SC2059 # the format carries the exact bytes under test
@@ -150,6 +226,15 @@ run_case "wrong release in health fails" fail '{"health_release":"deadbeef"}'
 run_case "health status 500 fails" fail '{"health_status":500}'
 run_case "health other JSON fails" fail '{"health_body":"{\"status\":\"ok\"}"}'
 run_case "index bytes differ fails" fail '{"index_body":"<html>other</html>\n"}'
+run_case "signed-out / serving index.html fails" fail '{"signed_out_index":true}'
+run_case "signed-out / cacheable fails" fail '{"signed_out_cache":"no-cache"}'
+run_case "signed-in / differs from index.html fails" fail '{"signed_in_body":"<html>other</html>\n"}'
+run_case "signed-in / with Cache-Control no-store fails" fail '{"signed_in_cache":"no-store"}'
+OMIT_FILE=web/sign-in.html run_case "missing sign-in.html fails" fail '{}'
+OMIT_FILE=web/.vite/manifest.json run_case "missing .vite/manifest.json fails" fail '{}'
+run_case "plan endpoint open without a session fails" fail '{"plan_open":true}'
+run_case "login failure fails" fail '{"login_fail":true}'
+run_case "create-root failure fails" fail '{"create_root_fail":true}'
 run_case "plan response differs fails" fail '{"plan_body":{"quotas":[9]}}'
 run_case "release.txt mismatch fails" fail '{}' "ffffffffffffffffffffffffffffffffffffffff"
 # Exact-byte checks on release.txt; the stub's health stays correct, so only the

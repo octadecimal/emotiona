@@ -2,6 +2,9 @@ import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { ExportButton } from "./replay/replay";
+import { MAX_GAME_TITLE_UNITS, validGameTitle } from "./targets/service";
+import type { ReplaySource } from "./targets/service";
 
 interface DismissibleDialog {
   onCancel: () => void;
@@ -23,7 +26,7 @@ export function CreateGameDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedName = name.trim();
-    if (!trimmedName) {
+    if (!validGameTitle(trimmedName)) {
       setNameIsEmpty(true);
       event.currentTarget.querySelector("input")?.focus();
       return;
@@ -55,6 +58,7 @@ export function CreateGameDialog({
               <input
                 autoComplete="off"
                 id="game-name"
+                maxLength={MAX_GAME_TITLE_UNITS}
                 required
                 value={name}
                 aria-invalid={nameIsEmpty}
@@ -88,15 +92,19 @@ export function CreateGameDialog({
 }
 
 interface DiscardDialogProps extends DismissibleDialog {
-  action: "new" | "welcome";
+  action: "new" | "welcome" | "sign-out";
+  gameName?: string | undefined;
   onConfirm: () => void;
+  exportSource: ReplaySource | null;
 }
 
 export function DiscardDialog({
   action,
+  gameName,
   onCancel,
   onConfirm,
   onCloseAutoFocus,
+  exportSource,
 }: DiscardDialogProps) {
   const replacingGame = action === "new";
   return (
@@ -113,13 +121,23 @@ export function DiscardDialog({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <AlertDialog.Title className="dialog-title">
-            Discard this game?
+            {action === "sign-out"
+              ? `Discard ${gameName ?? "this game"} and sign out?`
+              : "Discard this game?"}
           </AlertDialog.Title>
           <AlertDialog.Description className="dialog-description">
-            {replacingGame
-              ? "Creating a new game will discard your current game. Canceling before you create it keeps your game open."
-              : "Returning to Welcome will clear your current game from this session."}
+            {action === "sign-out"
+              ? "Signing out will clear your current game from this session."
+              : replacingGame
+                ? "Creating a new game will discard your current game. Canceling before you create it keeps your game open."
+                : "Returning to Welcome will clear your current game from this session."}
           </AlertDialog.Description>
+          {exportSource && (
+            <div className="discard-export">
+              <p>Save the current run before leaving this game.</p>
+              <ExportButton source={exportSource} />
+            </div>
+          )}
           <div className="dialog-actions">
             <AlertDialog.Cancel asChild>
               <button className="button button-secondary" type="button">
@@ -135,7 +153,11 @@ export function DiscardDialog({
                   onConfirm();
                 }}
               >
-                {replacingGame ? "Discard and continue" : "Discard and return"}
+                {action === "sign-out"
+                  ? "Discard and sign out"
+                  : replacingGame
+                    ? "Discard and continue"
+                    : "Discard and return"}
               </button>
             </AlertDialog.Action>
           </div>

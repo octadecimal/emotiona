@@ -130,11 +130,36 @@ try {
   const definition = (name) => ajv.getSchema(`${schema.$id}#/$defs/${name}`);
   const [validateSpec, validatePlan, validateRun, validateError] =
     ["RunSpec", "Plan", "Run", "ErrorResponse"].map(definition);
+  const [validateExport, validateBundle, validateReplay] =
+    ["ExportRequest", "Bundle", "ReplayResult"].map(definition);
   const validate = (validator, value) => assert(validator(value), JSON.stringify(validator.errors));
   const byName = (name) => examples.find((example) => example.name === name);
   const spec = byName("zero-budget").request.body;
   assert.equal(validateSpec(spec), true, "accept a zero-budget RunSpec");
   assert.equal(validateSpec({ ...spec, apiVersion: 1 }), false, "reject an inline version in RunSpec");
+
+  const completeExample = byName("complete");
+  const completeResult = completeExample.response.body;
+  const exportRequest = {
+    gameId: "00000000-0000-4000-8000-000000000001",
+    title: "Solar Ridge",
+    spec: completeExample.request.body,
+    swaps: [],
+  };
+  const fingerprint = "a".repeat(64);
+  const bundle = {
+    ...exportRequest, fingerprint, kind: "pool", schemaVersion: 1, engineVersion: 1,
+    shuffledSeeds: completeResult.shuffledSeeds, checks: completeResult.checks,
+  };
+  const replay = { ...exportRequest, fingerprint, run: completeResult };
+  validate(validateExport, exportRequest);
+  validate(validateBundle, bundle);
+  validate(validateReplay, replay);
+  assert.equal(validateExport({ ...exportRequest, gameId: "Solar Ridge" }), false);
+  assert.equal(validateBundle({ ...bundle, engineVersion: 2 }), false);
+  assert.equal(validateBundle({ ...bundle, runId: "session-only" }), false);
+  assert.equal(validateBundle({ ...bundle, shuffledSeeds: [0, 0] }), false);
+  assert.equal(validateReplay({ ...replay, shuffledSeeds: completeResult.shuffledSeeds }), false);
 
   const errorCases = {
     "unknown-field": [422, "invalid_run_spec", ({ body }) => !validateSpec(body) && "gameId" in body],
@@ -228,6 +253,9 @@ try {
   assert.equal(validateRun({ ...complete, lastFillAt: 0 }), false);
   const validateCompareRequest = definition("CompareRequest");
   const validateComparison = definition("Comparison");
+  for (const code of ["unauthenticated", "forbidden_origin", "mismatched_game_ids", "bundle_mismatch", "unsupported_bundle_version"]) {
+    validate(validateError, { error: { code, message: "Request rejected.", path: null } });
+  }
   const runInput = { gameId: "12345678-1234-4321-8abc-123456789abc", spec, swaps: [] };
   validate(validateCompareRequest, { active: runInput, baseline: runInput });
   validate(validateCompareRequest, { active: { ...runInput, swaps: [[0, maxSeed]] }, baseline: runInput });

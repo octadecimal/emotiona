@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 async function generate(page: Page, budget: string) {
   await page.getByRole("spinbutton", { name: "Candidate budget" }).fill(budget);
@@ -157,4 +158,99 @@ test("compares the live Solar Ridge variant to its source and switches baselines
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => window.innerWidth),
   );
+});
+
+test("compares a same-game import after an explicit choice and isolates a same-title foreign replay", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Explore Solar Ridge/ })
+    .press("Enter");
+  await generate(page, "90000");
+  const picker = page.getByRole("combobox", { name: "Run", exact: true });
+  const original = await picker.inputValue();
+  const views = page
+    .getByRole("navigation", { name: "Run views" })
+    .getByRole("button");
+  await expect(views).toHaveText(["Overview", "Playback", "Buckets", "Checks"]);
+  const checks = page.getByRole("button", { name: "Checks", exact: true });
+  await checks.press("Enter");
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Export diagnostic JSON" })
+    .press("Enter");
+  const path = await (await download).path();
+
+  const replay = page.getByRole("button", { name: "Open replay", exact: true });
+  const fileInput = page.getByLabel("Emotiona JSON file");
+  await replay.press("Enter");
+  await fileInput.setInputFiles(path);
+  await expect(picker.getByRole("option")).toHaveCount(2);
+  await expect(picker).not.toHaveValue(original);
+  const imported = await picker.inputValue();
+  await expect(views).toHaveText([
+    "Overview",
+    "Playback",
+    "Buckets",
+    "Compare",
+    "Checks",
+  ]);
+  await expect(checks).toHaveAttribute("aria-current", "page");
+
+  const file = await readFile(path, "utf8");
+  const gameId = /"gameId":"([^"]+)"/u.exec(file)?.[1];
+  if (!gameId) throw new Error("Missing game ID in export");
+  const foreign = file.replace(
+    `"gameId":"${gameId}"`,
+    '"gameId":"00000000-0000-4000-8000-000000000001"',
+  );
+  expect(foreign).not.toBe(file);
+  await replay.press("Enter");
+  await fileInput.setInputFiles({
+    name: "foreign.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(foreign),
+  });
+  const dialog = page.getByRole("dialog", { name: "Solar Ridge replay" });
+  await expect(
+    dialog.getByRole("heading", { name: "Pool checks failed" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Compare", exact: true }),
+  ).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Return" }).press("Enter");
+  await expect(picker).toHaveValue(imported);
+  await expect(picker.getByRole("option")).toHaveCount(2);
+
+  let requests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/compare") requests++;
+  });
+  await page
+    .getByRole("button", { name: "Compare", exact: true })
+    .press("Enter");
+  const baseline = page.getByRole("combobox", { name: "Baseline run" });
+  await expect(baseline).toHaveValue("");
+  await expect(baseline.getByRole("option")).toHaveText([
+    "Choose a baseline",
+    "Run 1 · 90,000 draws",
+  ]);
+  const summary = page.getByRole("group", { name: "Key results" });
+  await expect(summary).toHaveCount(0);
+  expect(requests).toBe(0);
+
+  const response = page.waitForResponse(
+    (entry) => new URL(entry.url()).pathname === "/api/v1/compare",
+  );
+  await baseline.selectOption(original);
+  const compared = await response;
+  expect(compared.status()).toBe(200);
+  expect(compared.request().postDataJSON() as unknown).toMatchObject({
+    active: { gameId },
+    baseline: { gameId },
+  });
+  await expect(summary).toContainText("100.000%");
+  expect(requests).toBe(1);
 });

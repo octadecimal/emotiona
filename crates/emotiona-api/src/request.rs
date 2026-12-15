@@ -25,8 +25,12 @@ pub(crate) fn decode(body: &[u8]) -> Result<RunSpec, ApiError> {
     run_spec(json_body(body)?)
 }
 
-pub(crate) fn decode_swaps(body: &[u8]) -> Result<EditedSpec, ApiError> {
-    edited_spec(Fields::new(json_body(body)?, "")?)
+pub(crate) fn decode_swaps(body: &[u8]) -> Result<(RunSpec, Vec<Swap>), ApiError> {
+    let mut fields = Fields::new(json_body(body)?, "")?;
+    let spec = run_spec(fields.take("spec")?).map_err(ApiError::under_spec)?;
+    let pairs = fields.take("swaps")?;
+    fields.finish()?;
+    Ok((spec, swaps(pairs, usize::MAX)?))
 }
 
 pub(crate) fn decode_compare(body: &[u8]) -> Result<(EditedSpec, EditedSpec), ApiError> {
@@ -72,18 +76,17 @@ fn compare_run(mut fields: Fields<'_, '_>) -> Result<EditedSpec, ApiError> {
     Ok(EditedSpec { spec, swaps })
 }
 
-fn edited_spec(mut fields: Fields<'_, '_>) -> Result<EditedSpec, ApiError> {
-    let spec_path = fields.pointer("spec");
-    let spec = run_spec(fields.take("spec")?).map_err(|error| error.under(&spec_path))?;
-    let swaps_path = fields.pointer("swaps");
-    let pairs: Vec<&RawValue> = serde_json::from_str(fields.take("swaps")?.get())
-        .map_err(|_| ApiError::invalid_spec(&swaps_path))?;
-    fields.finish()?;
-    let swaps = pairs
+pub(super) fn swaps(raw: &RawValue, limit: usize) -> Result<Vec<Swap>, ApiError> {
+    let pairs: Vec<&RawValue> =
+        serde_json::from_str(raw.get()).map_err(|_| ApiError::invalid_spec("/swaps"))?;
+    if pairs.len() > limit {
+        return Err(ApiError::invalid_spec("/swaps"));
+    }
+    pairs
         .into_iter()
         .enumerate()
         .map(|(index, pair)| {
-            let path = format!("{swaps_path}/{index}");
+            let path = format!("/swaps/{index}");
             let mut fields = Fields::new(pair, &path)?;
             let retained_seed = integer(
                 fields.take("retainedSeed")?,
@@ -101,18 +104,17 @@ fn edited_spec(mut fields: Fields<'_, '_>) -> Result<EditedSpec, ApiError> {
                 replacement_seed,
             })
         })
-        .collect::<Result<_, ApiError>>()?;
-    Ok(EditedSpec { spec, swaps })
+        .collect()
 }
 
-fn json_body(body: &[u8]) -> Result<&RawValue, ApiError> {
+pub(super) fn json_body(body: &[u8]) -> Result<&RawValue, ApiError> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::malformed_json())?;
     let raw: &RawValue = serde_json::from_str(text).map_err(|_| ApiError::malformed_json())?;
     validate_unique_keys(raw.get()).ok_or_else(ApiError::malformed_json)?;
     Ok(raw)
 }
 
-fn run_spec(raw: &RawValue) -> Result<RunSpec, ApiError> {
+pub(super) fn run_spec(raw: &RawValue) -> Result<RunSpec, ApiError> {
     let mut fields = Fields::new(raw, "")?;
     let seed = integer(fields.take("seed")?, u32::MAX, "/seed")?;
     let budget = integer(fields.take("budget")?, MAX_COUNT, "/budget")?;
@@ -174,13 +176,13 @@ fn validate_unique_keys(text: &str) -> Option<()> {
     Some(())
 }
 
-struct Fields<'a, 'p> {
+pub(super) struct Fields<'a, 'p> {
     values: BTreeMap<String, &'a RawValue>,
     path: &'p str,
 }
 
 impl<'a, 'p> Fields<'a, 'p> {
-    fn new(raw: &'a RawValue, path: &'p str) -> Result<Self, ApiError> {
+    pub(super) fn new(raw: &'a RawValue, path: &'p str) -> Result<Self, ApiError> {
         if !raw.get().starts_with('{') {
             return Err(ApiError::invalid_spec(path));
         }
@@ -188,13 +190,13 @@ impl<'a, 'p> Fields<'a, 'p> {
         Ok(Self { values, path })
     }
 
-    fn take(&mut self, key: &str) -> Result<&'a RawValue, ApiError> {
+    pub(super) fn take(&mut self, key: &str) -> Result<&'a RawValue, ApiError> {
         self.values
             .remove(key)
             .ok_or_else(|| ApiError::invalid_spec(self.pointer(key)))
     }
 
-    fn finish(self) -> Result<(), ApiError> {
+    pub(super) fn finish(self) -> Result<(), ApiError> {
         match self.values.first_key_value() {
             Some((key, _)) => Err(ApiError::invalid_spec(self.pointer(key))),
             None => Ok(()),
@@ -256,7 +258,7 @@ fn bounded_number(raw: &RawValue, max: f64, path: &str) -> Result<f64, ApiError>
     }
 }
 
-fn integer(raw: &RawValue, max: u32, path: &str) -> Result<u32, ApiError> {
+pub(super) fn integer(raw: &RawValue, max: u32, path: &str) -> Result<u32, ApiError> {
     let value = bounded_number(raw, f64::from(max), path)?;
     let (coefficient, exponent) = raw.get().split_once(['e', 'E']).unwrap_or((raw.get(), "0"));
     let coefficient = coefficient.trim_start_matches('-');

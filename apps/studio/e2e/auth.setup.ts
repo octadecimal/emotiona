@@ -1,0 +1,13 @@
+import { expect, test as setup } from "@playwright/test";
+
+setup("signs in as the Studio member", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/sign-in$/u);
+  await page.getByLabel("Username").fill("studio-member");
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+  ).toBeVisible();
+  await page.context().storageState({ path: "e2e/.auth/member.json" });
+});
