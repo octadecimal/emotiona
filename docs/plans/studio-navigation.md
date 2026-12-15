@@ -1,8 +1,8 @@
 # Emotiona navigation and game settings
 
-**Status:** proposed
+**Status:** complete
 
-Requested Dec 15, 2026. This proposal covers the Studio workspace. The build records the pick separately. R1 is the approved visual reference for all three slices. It uses illustrative data and simulated controls.
+All three slices have merged, including the compact header, docked run controls and Game Settings.
 
 [Planning index](../plans.md) · [Studio](solar-ridge.md) · [Saved games](saved-games.md) · [Help](studio-help.md)
 
@@ -23,6 +23,9 @@ The [original overview](../solar-ridge/reference/overview.png) and [playback stu
 3. Put an icon-only Guided tour beside Help and drop the duplicate Welcome text now that the logo goes home (Dec 15, 2026).
 4. Queue this work at relatively high priority with parallelism and merge the slices on green (Dec 15, 2026).
 5. Use R1 with the compact header and the gear beside the game name (approved Dec 15, 2026).
+
+- Only the active workspace may portal its run controls into the nearest shell. Use the shell’s measured visible height for scroll clearance, including any docked row and safe-area inset, exactly once. [#120](https://github.com/octadecimal/emotiona/pull/120)
+- Keep saving independent of Game Settings. Only the active saved owner can change sharing or recover writes, and each confirmation applies to the game and revisions shown. [#119](https://github.com/octadecimal/emotiona/pull/119)
 
 ## Slices
 

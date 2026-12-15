@@ -1,10 +1,10 @@
 # Studio landscape
 
-**Status:** proposed
+**Status:** active
 
 [Planning index](../plans.md)
 
-The owner selected the design and requested both slices for batch coordination. The build coordinator records their status and merge policy separately.
+The skyline and its Studio integration have merged. The profiling study in slice 3 remains proposed.
 
 **Goal** Give Studio a quiet visual connection to slot games. At normal size the header reads as a muted blue skyline. A closer look reveals tiny slot symbols where the lines dissolve.
 

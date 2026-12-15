@@ -1,8 +1,8 @@
 # CI performance
 
-**Status:** proposed
+**Status:** active
 
-This plan applies Folkstead's shared task caching and browser test sharding to Emotiona. All slices are proposed.
+This plan covers task caching and browser test sharding for Emotiona.
 
 [Planning index](../plans.md)
 

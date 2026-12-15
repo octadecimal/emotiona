@@ -1,8 +1,8 @@
 # Emotiona help page
 
-**Status:** proposed
+**Status:** complete
 
-This plan proposes one slice for a short guide inside Emotiona.
+The in-app guide has merged.
 
 [Planning index](../plans.md) · [Studio workflow](solar-ridge.md) · [Release history](release-history.md)
 

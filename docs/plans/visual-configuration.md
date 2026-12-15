@@ -1,8 +1,8 @@
 # Emotiona Studio visual configuration
 
-**Status:** proposed
+**Status:** active
 
-Follow-up to the Solar Ridge configuration study and its usability review. All slices are proposals.
+Slices 1–4 have merged. The standalone design and paytable editor in slice 5 remains proposed.
 
 [Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Visual guide](../solar-ridge/style-guide.md) · [Service contract](../solar-ridge/service/README.md)
 

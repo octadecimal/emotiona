@@ -1,8 +1,8 @@
 # Symbol-driven generation
 
-**Status:** proposed
+**Status:** complete
 
-This plan answers the [executable authoring question](visual-configuration.md#decisions-needed-for-executable-authoring). All slices are proposals. Merging this document leaves build selection with the Studio coordinator.
+All 14 slices have merged. They address the [executable authoring question](visual-configuration.md#decisions-needed-for-executable-authoring).
 
 [Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Product rules](../solar-ridge/product.md) · [Service v1](../solar-ridge/service/README.md) · [Visual guide](../solar-ridge/style-guide.md)
 
@@ -20,6 +20,12 @@ Today the Rust engine picks one of nine fixed payouts directly. The Targets clie
 4. Bet per line. Each line independently pays for its highest qualifying match count. Confirmed 2026-12-14.
 5. Use one weight per symbol for independent cell draws. Authors set columns and rows for the game, defaulting to five columns and three rows. Confirmed 2026-12-14.
 6. Allow larger grids and clearly labeled estimated distributions where exact calculations cost too much. Confirmed 2026-12-14.
+
+- Apply the [study limits](https://github.com/octadecimal/emotiona/blob/2612b2c3431f9306db258c6c1fffd5c176dc4862/docs/symbol-model/calculation-limits.md#admission-before-simulation) before allocation. The planned and run-only key union shares one 1,024-key ceiling. Select exact evaluation by input size, up to 250,000 states and 20 million work units. Keep marginal candidate RTP exact even when sampling odds. Use separate domains for 100,000 whole-grid forecast samples, 25,000 search trials per proposal and actual draws. Flag counts 1–29 as sparse. A zero sample count leaves the payout unseen. Recheck finalists with the ordinary forecast. [#49](https://github.com/octadecimal/emotiona/pull/49)
+- Use the shared v2 schema, exchanges and arithmetic vectors for both Rust and Studio. Dispatch by version and leave v1 readers and fixtures unchanged. Preserve exact, reduced return keys and exact marginal RTP. Keep sampled evidence distinct from observed draws, including run-only amounts at zero quota. [#55](https://github.com/octadecimal/emotiona/pull/55)
+- Carry the first fit basis and original keyed counts through subsequent symbol searches, generation and replay. Only supported ordinary forecasts are selectable. Normal editing explicitly starts a new fit. Preserve the source run and its edits, link each generated variant to its immediate source with `sourceRunId`, and start the variant without swaps. [#96](https://github.com/octadecimal/emotiona/pull/96)
+- Compare exact normalized returns across versions. Distinguish a missing plan key from a zero quota and sampled absence from observed zero. Use the edited memberships for shared seed IDs, with the active retained count as denominator. A matching seed ID does not imply the same outcome. [#106](https://github.com/octadecimal/emotiona/pull/106)
+- Verify the complete versioned file before changing the workspace. Match the game by UUID and keep symbol replays session-only. [#107](https://github.com/octadecimal/emotiona/pull/107)
 
 ## Compatibility and scope
 

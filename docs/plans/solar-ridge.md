@@ -1,8 +1,8 @@
 # Emotiona Studio
 
-**Status:** active
+**Status:** complete
 
-The user approved the initial design on 2026-12-14. The first build delivered the Rust baseline, Welcome, odds search and run comparison. Each remaining slice needs a separate build selection.
+All 18 Studio slices have merged. The [saved games plan](saved-games.md) covers persistence added after the original in-memory workflow.
 
 [Planning index](../plans.md) · [Design packet](../solar-ridge/README.md) · [Product specification](../solar-ridge/product.md) · [Visual and interaction guide](../solar-ridge/style-guide.md) · [Reference runs](../solar-ridge/reference/runs.json)
 
@@ -29,6 +29,8 @@ The Solar Ridge study retains 94,558 of the requested 100,000 seeds at a 110,000
 13. When a viewer chooses Optimize on an edited run, offer **Use original run for search**. Wait for explicit selection, search from the original inputs and generate a separate variant without swaps. Keep the edited run intact. Confirmed 2026-12-14.
 
 The [original design proposal](../solar-ridge/implementation-plan.md) records possible module and interface shapes. The confirmed decisions above govern implementation.
+
+- Only `POST /api/v1/replay` accepts a JSON file up to 8 MiB. Keep the 64 KiB request limit for other v1 operations, including export, and the 8 MiB response limit for all operations. [#46](https://github.com/octadecimal/emotiona/pull/46)
 
 ## Parallel work
 
