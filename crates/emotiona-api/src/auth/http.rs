@@ -4,7 +4,7 @@ use super::{
     Auth,
     sessions::{CurrentAccount, SignInError},
 };
-use crate::{ApiError, api_path, require_json};
+use crate::{ApiError, Site, api_path, normalized_path, require_json};
 use axum::{
     Extension, Json,
     body::to_bytes,
@@ -18,7 +18,10 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::net::{IpAddr, SocketAddr};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
 
 const COOKIE_NAME: &str = "__Host-emotiona_session";
 const MAX_LOGIN_BYTES: usize = 4 * 1024;
@@ -54,11 +57,55 @@ fn rejection(error: ApiError) -> Response {
     no_store(error.into_response())
 }
 
+/// What the guard needs: the accounts, and the site when Studio is served.
+#[derive(Clone)]
+pub(crate) struct Guard {
+    auth: Auth,
+    site: Option<Arc<Site>>,
+}
+
+impl Guard {
+    pub(crate) fn new(auth: Auth, site: Option<Arc<Site>>) -> Self {
+        Self { auth, site }
+    }
+}
+
+/// Whether the guard found a valid session for `request`. Only requests for
+/// pages and Studio's files are looked up; sign-in's own files never are.
+pub(crate) fn has_session(request: &Request) -> bool {
+    request.extensions().get::<CurrentAccount>().is_some()
+}
+
 /// Requires a session for every API path except health, and a same-origin
-/// JSON request for every unsafe method. Other paths pass through untouched.
-pub(crate) async fn guard(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
+/// JSON request for every unsafe method. For the pages of a served Studio it
+/// only finds out whether a session exists, and the file server decides what
+/// that means. Other paths pass through untouched.
+pub(crate) async fn guard(
+    State(Guard { auth, site }): State<Guard>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let path = request.uri().path();
-    if path == HEALTH_PATH || api_path(path).is_none() {
+    if path == HEALTH_PATH {
+        return next.run(request).await;
+    }
+    if api_path(path).is_none() {
+        let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+        if let Some(site) = site
+            && reads
+            && !site.is_public(&normalized_path(path))
+        {
+            // A request with no cookie cannot be signed in, so skip the database.
+            if let (_, Some(token)) = cookie_token(request.headers()) {
+                match lookup(auth, token).await {
+                    Ok(Some(current)) => {
+                        request.extensions_mut().insert(current);
+                    }
+                    Ok(None) => {}
+                    Err(()) => return rejection(ApiError::internal()),
+                }
+            }
+        }
         return next.run(request).await;
     }
     let is_login = path == LOGIN_PATH;
@@ -80,17 +127,10 @@ pub(crate) async fn guard(State(auth): State<Auth>, mut request: Request, next: 
 
     let (sent, token) = cookie_token(request.headers());
     let current = match token {
-        Some(token) => {
-            let lookup = tokio::task::spawn_blocking(move || auth.authenticate(&token)).await;
-            match lookup {
-                Ok(Ok(current)) => current,
-                Ok(Err(error)) => {
-                    eprintln!("session lookup failed: {error}");
-                    return rejection(ApiError::internal());
-                }
-                Err(_) => return rejection(ApiError::internal()),
-            }
-        }
+        Some(token) => match lookup(auth, token).await {
+            Ok(current) => current,
+            Err(()) => return rejection(ApiError::internal()),
+        },
         None => None,
     };
     match current {
@@ -105,6 +145,19 @@ pub(crate) async fn guard(State(auth): State<Auth>, mut request: Request, next: 
             }
             response
         }
+    }
+}
+
+/// The account behind `token`, off the async runtime. `Err` means the store
+/// failed, which is logged.
+async fn lookup(auth: Auth, token: String) -> Result<Option<CurrentAccount>, ()> {
+    match tokio::task::spawn_blocking(move || auth.authenticate(&token)).await {
+        Ok(Ok(current)) => Ok(current),
+        Ok(Err(error)) => {
+            eprintln!("session lookup failed: {error}");
+            Err(())
+        }
+        Err(_) => Err(()),
     }
 }
 

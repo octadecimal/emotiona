@@ -17,6 +17,11 @@ struct Run {
 
 /// Runs the binary with `args`, optional `EMOTIONA_DATA_DIR` and `stdin`.
 fn run(args: &[&str], data_dir: Option<&Path>, stdin: &str) -> Run {
+    run_with(args, data_dir, &[], stdin)
+}
+
+/// Like `run`, with more environment variables.
+fn run_with(args: &[&str], data_dir: Option<&Path>, env: &[(&str, &Path)], stdin: &str) -> Run {
     let mut command = Command::new(env!("CARGO_BIN_EXE_emotiona-api"));
     command
         .args(args)
@@ -29,6 +34,7 @@ fn run(args: &[&str], data_dir: Option<&Path>, stdin: &str) -> Run {
     if let Some(dir) = data_dir {
         command.env("EMOTIONA_DATA_DIR", dir);
     }
+    command.envs(env.iter().copied());
     let mut child = command.spawn().unwrap();
     let mut pipe = child.stdin.take().unwrap();
     // The process may exit before reading stdin; a broken pipe is fine then.
@@ -199,4 +205,112 @@ fn service_refuses_to_start_without_data_dir() {
         result.stderr
     );
     assert!(!result.stderr.contains("listening on"), "{}", result.stderr);
+}
+
+/// A static dir with an index but no Vite manifest, so no sign-in entry.
+fn unbuilt_static_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("index.html"), "<html>").unwrap();
+    dir
+}
+
+#[test]
+fn service_refuses_a_static_dir_without_a_manifest_or_sign_in_entry() {
+    let data = tempfile::tempdir().unwrap();
+    let site = unbuilt_static_dir();
+    let missing = run_with(
+        &[],
+        Some(data.path()),
+        &[("EMOTIONA_STATIC_DIR", site.path())],
+        "",
+    );
+    assert_eq!(missing.status, Some(1), "{}", missing.stderr);
+    assert!(
+        missing.stderr.contains("invalid EMOTIONA_STATIC_DIR: "),
+        "{}",
+        missing.stderr
+    );
+    assert!(
+        missing.stderr.contains("manifest.json"),
+        "{}",
+        missing.stderr
+    );
+
+    std::fs::create_dir_all(site.path().join(".vite")).unwrap();
+    std::fs::write(
+        site.path().join(".vite/manifest.json"),
+        r#"{"index.html": {"file": "assets/index.js", "isEntry": true}}"#,
+    )
+    .unwrap();
+    let no_entry = run_with(
+        &[],
+        Some(data.path()),
+        &[("EMOTIONA_STATIC_DIR", site.path())],
+        "",
+    );
+    assert_eq!(no_entry.status, Some(1), "{}", no_entry.stderr);
+    assert!(
+        no_entry.stderr.contains("has no sign-in.html entry"),
+        "{}",
+        no_entry.stderr
+    );
+    assert!(!no_entry.stderr.contains("listening on"));
+}
+
+#[test]
+fn service_refuses_overlapping_data_and_static_dirs() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    let inside = site.join("data");
+    std::fs::create_dir_all(&inside).unwrap();
+    for entry in ["index.html", "sign-in.html"] {
+        std::fs::write(site.join(entry), "<html>").unwrap();
+    }
+    std::fs::create_dir_all(site.join(".vite")).unwrap();
+    std::fs::write(
+        site.join(".vite/manifest.json"),
+        r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+    )
+    .unwrap();
+    // Data inside static, and both the same directory.
+    for data in [&inside, &site] {
+        let result = run_with(&[], Some(data), &[("EMOTIONA_STATIC_DIR", &site)], "");
+        assert_eq!(result.status, Some(1), "{}", result.stderr);
+        assert!(
+            result
+                .stderr
+                .contains("invalid EMOTIONA_DATA_DIR: overlaps EMOTIONA_STATIC_DIR"),
+            "{}",
+            result.stderr
+        );
+    }
+}
+
+#[test]
+fn service_refuses_a_static_dir_inside_the_data_dir() {
+    let data = tempfile::tempdir().unwrap();
+    let site = data.path().join("site");
+    std::fs::create_dir_all(site.join(".vite")).unwrap();
+    for entry in ["index.html", "sign-in.html"] {
+        std::fs::write(site.join(entry), "<html>").unwrap();
+    }
+    std::fs::write(
+        site.join(".vite/manifest.json"),
+        r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+    )
+    .unwrap();
+    let result = run_with(
+        &[],
+        Some(data.path()),
+        &[("EMOTIONA_STATIC_DIR", &site)],
+        "",
+    );
+    assert_eq!(result.status, Some(1), "{}", result.stderr);
+    assert!(
+        result
+            .stderr
+            .contains("invalid EMOTIONA_DATA_DIR: overlaps EMOTIONA_STATIC_DIR"),
+        "{}",
+        result.stderr
+    );
 }

@@ -5,7 +5,7 @@ use std::{
     future::Future,
     io::{self, Read as _},
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     process,
     sync::Arc,
@@ -59,7 +59,27 @@ fn configured_static_dir(value: Option<OsString>) -> io::Result<Option<PathBuf>>
             format!("{} does not contain index.html", path.display()),
         ));
     }
+    // The manifest and the sign-in entry say what a signed-out visitor may fetch.
+    emotiona_api::check_static_dir(&path)?;
     Ok(Some(path))
+}
+
+/// Refuses a data dir and a static dir that contain one another, or are the
+/// same directory: the account database must never be served as a file.
+fn check_disjoint(data_dir: &Path, static_dir: Option<&Path>) -> io::Result<()> {
+    let Some(static_dir) = static_dir else {
+        return Ok(());
+    };
+    let data = data_dir
+        .canonicalize()
+        .map_err(|error| invalid("EMOTIONA_DATA_DIR", error))?;
+    let files = static_dir
+        .canonicalize()
+        .map_err(|error| invalid("EMOTIONA_STATIC_DIR", error))?;
+    if data.starts_with(&files) || files.starts_with(&data) {
+        return Err(invalid("EMOTIONA_DATA_DIR", "overlaps EMOTIONA_STATIC_DIR"));
+    }
+    Ok(())
 }
 
 fn configured_data_dir(value: Option<OsString>) -> io::Result<PathBuf> {
@@ -141,6 +161,7 @@ async fn run() -> io::Result<bool> {
     let address = configured_address(env::var("EMOTIONA_ADDR"))?;
     let static_dir = configured_static_dir(env::var_os("EMOTIONA_STATIC_DIR"))?;
     let data_dir = configured_data_dir(env::var_os("EMOTIONA_DATA_DIR"))?;
+    check_disjoint(&data_dir, static_dir.as_deref())?;
     let release = configured_release(env::var("EMOTIONA_RELEASE"))?;
     let max_runs = configured_max_runs(env::var("EMOTIONA_MAX_RUNS"), default_run_limit())?;
     let drain = configured_drain(env::var("EMOTIONA_DRAIN_SECONDS"))?;
@@ -304,8 +325,20 @@ mod tests {
         );
     }
 
+    /// A Vite build that has a sign-in entry.
+    fn write_build(path: &Path) {
+        std::fs::create_dir_all(path.join(".vite")).unwrap();
+        std::fs::write(path.join("index.html"), "<html>").unwrap();
+        std::fs::write(path.join("sign-in.html"), "<html>sign in").unwrap();
+        std::fs::write(
+            path.join(".vite/manifest.json"),
+            r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+        )
+        .unwrap();
+    }
+
     #[test]
-    fn static_dir_is_optional_and_must_hold_an_index() {
+    fn static_dir_is_optional_and_must_hold_a_build_with_a_sign_in_entry() {
         assert_eq!(configured_static_dir(None).unwrap(), None);
 
         let dir = tempfile::tempdir().unwrap();
@@ -315,6 +348,12 @@ mod tests {
             "EMOTIONA_STATIC_DIR",
         );
         std::fs::write(path.join("index.html"), "<html>").unwrap();
+        // An index alone is not enough: the manifest names the sign-in files.
+        invalid(
+            configured_static_dir(Some(path.clone().into())).unwrap_err(),
+            "EMOTIONA_STATIC_DIR",
+        );
+        write_build(&path);
         assert_eq!(
             configured_static_dir(Some(path.clone().into())).unwrap(),
             Some(path.clone())
@@ -330,6 +369,50 @@ mod tests {
                 "EMOTIONA_STATIC_DIR",
             );
         }
+
+        std::fs::write(path.join(".vite/manifest.json"), "{}").unwrap();
+        invalid(
+            configured_static_dir(Some(path.into())).unwrap_err(),
+            "EMOTIONA_STATIC_DIR",
+        );
+    }
+
+    #[test]
+    fn data_and_static_dirs_must_not_overlap() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, files) = (root.path().join("data"), root.path().join("site"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&files).unwrap();
+        check_disjoint(&data, Some(&files)).unwrap();
+        check_disjoint(&data, None).unwrap();
+
+        let inside_static = files.join("data");
+        let inside_data = data.join("site");
+        std::fs::create_dir_all(&inside_static).unwrap();
+        std::fs::create_dir_all(&inside_data).unwrap();
+        for (data, files) in [
+            (&inside_static, &files),
+            (&data, &inside_data),
+            (&data, &data),
+            (&files, &files),
+            // A spelling that leads back to the same place.
+            (&data, &data.join("..").join("data")),
+        ] {
+            invalid(
+                check_disjoint(data, Some(files)).unwrap_err(),
+                "EMOTIONA_DATA_DIR",
+            );
+            assert!(
+                check_disjoint(data, Some(files))
+                    .unwrap_err()
+                    .to_string()
+                    .ends_with("overlaps EMOTIONA_STATIC_DIR")
+            );
+        }
+        // Names that merely share a prefix do not overlap.
+        let sibling = root.path().join("data-two");
+        std::fs::create_dir_all(&sibling).unwrap();
+        check_disjoint(&sibling, Some(&data)).unwrap();
     }
 
     #[test]

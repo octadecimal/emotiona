@@ -27,9 +27,61 @@ use tempfile::TempDir;
 use tokio::sync::Semaphore;
 use tower::ServiceExt;
 
-pub const INDEX: &str = "<!doctype html><title>Studio</title>";
-pub const ASSET: &str = "console.log('studio');";
+/// Studio's own files. The tests must never see these served to a signed-out visitor.
+pub const INDEX: &str = "<!doctype html><title>Studio</title><!-- STUDIO-INDEX -->";
+pub const ASSET: &str = "console.log('STUDIO-ONLY-CODE');";
+pub const STUDIO_CSS: &str = "body{--marker:'STUDIO-ONLY-CSS'}";
+pub const STUDIO_LAZY: &str = "console.log('STUDIO-LAZY-CHUNK');";
+pub const OVERVIEW: &str = "<!doctype html><!-- STUDIO-OVERVIEW -->";
+pub const TARGETS: &str = "<!doctype html><!-- STUDIO-TARGETS -->";
+pub const FAVICON: &str = "<svg/>";
 pub const SECRET: &str = "outside-the-static-dir";
+/// Every marker above that identifies Studio code or pages.
+pub const STUDIO_MARKERS: [&str; 6] = [
+    "STUDIO-INDEX",
+    "STUDIO-ONLY-CODE",
+    "STUDIO-ONLY-CSS",
+    "STUDIO-LAZY-CHUNK",
+    "STUDIO-OVERVIEW",
+    "STUDIO-TARGETS",
+];
+
+/// The sign-in page and the files it needs, as a Vite build lays them out.
+pub const SIGN_IN: &str = "<!doctype html><title>Sign in</title><!-- SIGN-IN-PAGE -->";
+pub const PUBLIC_FILES: [(&str, &str); 5] = [
+    ("/assets/sign-in-aaa111.js", "console.log('sign-in');"),
+    (
+        "/assets/client-bbb222.js",
+        "console.log('shared client chunk');",
+    ),
+    ("/assets/client-ccc333.css", "body{margin:0}"),
+    ("/assets/emotiona-ddd444.svg", "<svg id='logo'/>"),
+    ("/assets/inter-eee555.woff2", "font bytes"),
+];
+
+const MANIFEST: &str = r#"{
+  "node_modules/inter-latin.woff2": {"file": "assets/inter-eee555.woff2", "src": "node_modules/inter-latin.woff2"},
+  "_client-bbb222.js": {
+    "file": "assets/client-bbb222.js", "name": "client",
+    "css": ["assets/client-ccc333.css"],
+    "assets": ["assets/emotiona-ddd444.svg", "assets/inter-eee555.woff2"]
+  },
+  "_client-ccc333.css": {"file": "assets/client-ccc333.css", "src": "_client-ccc333.css"},
+  "index.html": {
+    "file": "assets/index-abc123.js", "name": "index", "src": "index.html", "isEntry": true,
+    "imports": ["_client-bbb222.js"],
+    "dynamicImports": ["_lazy-fff666.js"],
+    "css": ["assets/index-ggg777.css"],
+    "assets": ["assets/emotiona-ddd444.svg"]
+  },
+  "_lazy-fff666.js": {"file": "assets/lazy-fff666.js", "name": "lazy", "isDynamicEntry": true, "imports": ["_client-bbb222.js"]},
+  "sign-in.html": {
+    "file": "assets/sign-in-aaa111.js", "name": "sign-in", "src": "sign-in.html", "isEntry": true,
+    "imports": ["_client-bbb222.js"],
+    "assets": ["assets/emotiona-ddd444.svg"]
+  },
+  "src/emotiona.svg": {"file": "assets/emotiona-ddd444.svg", "src": "src/emotiona.svg"}
+}"#;
 
 pub const HOST_NAME: &str = "emotiona.test";
 pub const ORIGIN_VALUE: &str = "http://emotiona.test";
@@ -37,6 +89,25 @@ pub const MEMBER: &str = "tester";
 pub const PASSWORD: &str = "test";
 /// Where the test clock starts, in seconds since the Unix epoch.
 pub const START: u64 = 1_700_000_000;
+
+/// Writes a built Studio into `dir`: Studio's pages and assets, the sign-in page
+/// with its own files, and the Vite manifest that tells them apart.
+pub fn write_static_site(dir: &Path) {
+    fs::create_dir_all(dir.join("assets")).unwrap();
+    fs::create_dir_all(dir.join(".vite")).unwrap();
+    fs::write(dir.join(".vite/manifest.json"), MANIFEST).unwrap();
+    fs::write(dir.join("index.html"), INDEX).unwrap();
+    fs::write(dir.join("sign-in.html"), SIGN_IN).unwrap();
+    fs::write(dir.join("overview.html"), OVERVIEW).unwrap();
+    fs::write(dir.join("targets.html"), TARGETS).unwrap();
+    fs::write(dir.join("favicon.svg"), FAVICON).unwrap();
+    fs::write(dir.join("assets/index-abc123.js"), ASSET).unwrap();
+    fs::write(dir.join("assets/index-ggg777.css"), STUDIO_CSS).unwrap();
+    fs::write(dir.join("assets/lazy-fff666.js"), STUDIO_LAZY).unwrap();
+    for (path, body) in PUBLIC_FILES {
+        fs::write(dir.join(path.trim_start_matches('/')), body).unwrap();
+    }
+}
 
 pub struct TestSite {
     pub root: TempDir,
@@ -51,10 +122,7 @@ pub struct TestSite {
 pub fn site() -> TestSite {
     let root = tempfile::tempdir().unwrap();
     let site_dir = root.path().join("site");
-    fs::create_dir_all(site_dir.join("assets")).unwrap();
-    fs::write(site_dir.join("index.html"), INDEX).unwrap();
-    fs::write(site_dir.join("assets/index-abc123.js"), ASSET).unwrap();
-    fs::write(site_dir.join("favicon.svg"), "<svg/>").unwrap();
+    write_static_site(&site_dir);
     fs::write(root.path().join("secret.txt"), SECRET).unwrap();
     let data = root.path().join("data");
     fs::create_dir_all(&data).unwrap();

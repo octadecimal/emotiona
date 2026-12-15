@@ -5,13 +5,14 @@ use axum::{
     body::Body,
     extract::ConnectInfo,
     http::{
-        HeaderMap, Request, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, RETRY_AFTER, SET_COOKIE},
+        HeaderMap, Method, Request, StatusCode,
+        header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, RETRY_AFTER, SET_COOKIE, VARY},
         request::Builder,
     },
 };
 use common::{
-    ASSET, HOST_NAME, INDEX, MEMBER, ORIGIN_VALUE, PASSWORD, TestSite, authed, body_bytes,
+    ASSET, FAVICON, HOST_NAME, INDEX, MEMBER, ORIGIN_VALUE, OVERVIEW, PASSWORD, PUBLIC_FILES,
+    SIGN_IN, STUDIO_CSS, STUDIO_LAZY, STUDIO_MARKERS, TARGETS, TestSite, authed, body_bytes,
     login_request, same_origin, sign_in, site,
 };
 use rusqlite::Connection;
@@ -189,33 +190,6 @@ async fn v1_routes_me_logout_and_unknown_api_paths_need_a_session() {
             assert_eq!(reply.json(), unauthenticated_body(), "GET {path}");
         }
     }
-}
-
-#[tokio::test]
-async fn static_shell_and_sign_in_page_need_no_session() {
-    let site = site();
-    let router = site.router();
-    for path in ["/", "/sign-in", "/sign-in?next=%2Fworkspace", "/workspace"] {
-        let reply = send(&router, Request::get(path).body(Body::empty()).unwrap()).await;
-        assert_eq!(reply.status, StatusCode::OK, "{path}");
-        assert_eq!(reply.body, INDEX, "{path}");
-    }
-    let reply = send(
-        &router,
-        Request::get("/assets/index-abc123.js")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_eq!(reply.body, ASSET);
-    // Only API paths need a session; other methods on static paths keep their 405.
-    let reply = send(
-        &router,
-        Request::post("/sign-in").body(Body::empty()).unwrap(),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
 #[tokio::test]
@@ -957,4 +931,280 @@ async fn a_second_router_over_one_store_sees_the_same_sessions() {
     let site = site();
     let cookie = site.sign_in().await;
     assert_eq!(me(&site.router(), &cookie).await.status, StatusCode::OK);
+}
+
+// ---- Hiding Studio's code from signed-out visitors ----
+
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+fn assert_no_studio_code(reply: &Reply, what: &str) {
+    let text = String::from_utf8_lossy(&reply.body);
+    for marker in STUDIO_MARKERS {
+        assert!(!text.contains(marker), "{what} leaked {marker}");
+    }
+}
+
+async fn get_as(router: &Router, method: Method, path: &str, cookie: Option<&str>) -> Reply {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(cookie) = cookie {
+        builder = builder.header(COOKIE, cookie);
+    }
+    send(router, builder.body(Body::empty()).unwrap()).await
+}
+
+#[tokio::test]
+async fn signed_out_pages_get_the_sign_in_page_and_never_studio_code() {
+    let site = site();
+    let router = site.router();
+    for path in [
+        "/",
+        "/workspace",
+        "/targets/abc",
+        "/sign-in",
+        "/sign-in?next=%2Fworkspace",
+        "/overview.html",
+        "/targets.html",
+        "/index.html",
+        "/sign-in.html",
+        "/favicon.svg",
+        "/nope.js",
+        "//workspace",
+        "/./workspace",
+        "/%2e/overview.html",
+        "/%6fverview.html",
+        "/OVERVIEW.HTML",
+        "/ASSETS/index-abc123.js",
+        "/apiary",
+        "/secret.txt",
+        "/../secret.txt",
+    ] {
+        let reply = get_as(&router, Method::GET, path, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, SIGN_IN, "{path}");
+        assert_eq!(reply.header(CACHE_CONTROL), "no-store", "{path}");
+        assert_eq!(reply.header(VARY), "Cookie", "{path}");
+        assert!(
+            reply.header(CONTENT_TYPE).starts_with("text/html"),
+            "{path}"
+        );
+        assert_no_studio_code(&reply, path);
+    }
+}
+
+#[tokio::test]
+async fn a_cookie_that_is_not_a_session_gets_the_sign_in_page() {
+    let site = site();
+    let router = site.router();
+    for cookie in [
+        "__Host-emotiona_session=short".to_owned(),
+        format!("__Host-emotiona_session={}", "A".repeat(43)),
+        "other=1".to_owned(),
+    ] {
+        let reply = get_as(&router, Method::GET, "/workspace", Some(&cookie)).await;
+        assert_eq!(reply.body, SIGN_IN, "{cookie}");
+    }
+    // A session that has ended is a signed-out visitor too.
+    let cookie = site.sign_in().await;
+    site.advance(IDLE);
+    let reply = get_as(&router, Method::GET, "/", Some(&cookie)).await;
+    assert_eq!(reply.body, SIGN_IN);
+}
+
+#[tokio::test]
+async fn signed_out_studio_assets_are_not_found_and_never_served() {
+    let site = site();
+    let router = site.router();
+    for path in [
+        "/assets/index-abc123.js",
+        "/assets/index-ggg777.css",
+        "/assets/lazy-fff666.js",
+        "/assets/missing.js",
+        "/assets",
+        "/assets/",
+        "/assets//index-abc123.js",
+        "/assets/./index-abc123.js",
+        "/assets/%69ndex-abc123.js",
+        "/%61ssets/index-abc123.js",
+        "/assets/sign-in-aaa111.js/../index-abc123.js",
+        "/assets/nested/../index-abc123.js",
+        "/assets/index-abc123.js/",
+        "/assets/Index-abc123.js",
+        "/assets/sign-in-aaa111.js.",
+    ] {
+        for method in [Method::GET, Method::HEAD] {
+            let reply = get_as(&router, method.clone(), path, None).await;
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "{method} {path}");
+            assert_eq!(reply.header(CACHE_CONTROL), "no-store", "{method} {path}");
+            assert_no_studio_code(&reply, path);
+        }
+    }
+}
+
+#[tokio::test]
+async fn sign_in_files_and_their_shared_chunk_are_public_and_immutable() {
+    let site = site();
+    let router = site.router();
+    for (path, body) in PUBLIC_FILES {
+        let reply = get_as(&router, Method::GET, path, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, body, "{path}");
+        assert_eq!(reply.header(CACHE_CONTROL), IMMUTABLE, "{path}");
+        let head = get_as(&router, Method::HEAD, path, None).await;
+        assert_eq!(head.status, StatusCode::OK, "HEAD {path}");
+        assert_eq!(head.header(CACHE_CONTROL), IMMUTABLE, "HEAD {path}");
+        assert!(head.body.is_empty(), "HEAD {path}");
+    }
+    // Studio's entry shares the chunk but is not itself public.
+    assert_eq!(
+        get_as(&router, Method::GET, "/assets/index-abc123.js", None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn the_vite_manifest_is_never_served() {
+    let site = site();
+    let router = site.router();
+    let cookie = site.sign_in().await;
+    for path in [
+        "/.vite/manifest.json",
+        "/.vite",
+        "/.vite/",
+        "//.vite/manifest.json",
+        "/./.vite/manifest.json",
+        "/%2evite/manifest.json",
+        "/.vite/../.vite/manifest.json",
+    ] {
+        for cookie in [None, Some(cookie.as_str())] {
+            for method in [Method::GET, Method::HEAD] {
+                let reply = get_as(&router, method.clone(), path, cookie).await;
+                assert_eq!(
+                    reply.status,
+                    StatusCode::NOT_FOUND,
+                    "{method} {path} {cookie:?}"
+                );
+                let text = String::from_utf8_lossy(&reply.body);
+                assert!(!text.contains("isEntry"), "{path}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn signed_in_pages_keep_todays_behavior_and_vary_on_the_cookie() {
+    let site = site();
+    let router = site.router();
+    let cookie = site.sign_in().await;
+    for (path, body) in [
+        ("/", INDEX),
+        ("/workspace", INDEX),
+        ("/targets/abc", INDEX),
+        ("/index.html", INDEX),
+        ("/overview.html", OVERVIEW),
+        ("/targets.html", TARGETS),
+        ("/favicon.svg", FAVICON),
+    ] {
+        let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, body, "{path}");
+        assert_eq!(reply.header(CACHE_CONTROL), "no-cache", "{path}");
+        assert_eq!(reply.header(VARY), "Cookie", "{path}");
+        let head = get_as(&router, Method::HEAD, path, Some(&cookie)).await;
+        assert_eq!(head.status, StatusCode::OK, "HEAD {path}");
+        assert_eq!(head.header(VARY), "Cookie", "HEAD {path}");
+        assert!(head.body.is_empty(), "HEAD {path}");
+    }
+    // Studio's assets are served as before.
+    for (path, body) in [
+        ("/assets/index-abc123.js", ASSET),
+        ("/assets/index-ggg777.css", STUDIO_CSS),
+        ("/assets/lazy-fff666.js", STUDIO_LAZY),
+    ] {
+        let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, body, "{path}");
+        assert_eq!(reply.header(CACHE_CONTROL), IMMUTABLE, "{path}");
+    }
+    let reply = get_as(&router, Method::GET, "/assets/missing.js", Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    assert_eq!(reply.header(CACHE_CONTROL), "no-store");
+
+    // `/sign-in` is the sign-in page even when signed in; its script redirects.
+    for path in ["/sign-in", "/sign-in?next=%2Fworkspace", "//sign-in"] {
+        let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, SIGN_IN, "{path}");
+        assert_eq!(reply.header(VARY), "Cookie", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn head_mirrors_get_for_the_sign_in_page() {
+    let site = site();
+    let router = site.router();
+    let get = get_as(&router, Method::GET, "/workspace", None).await;
+    let head = get_as(&router, Method::HEAD, "/workspace", None).await;
+    assert_eq!(head.status, get.status);
+    for name in [CACHE_CONTROL, VARY, CONTENT_TYPE] {
+        assert_eq!(head.header(&name), get.header(&name));
+    }
+    assert!(head.body.is_empty());
+    assert_eq!(
+        head.header(axum::http::header::CONTENT_LENGTH),
+        SIGN_IN.len().to_string()
+    );
+}
+
+#[tokio::test]
+async fn other_methods_on_pages_keep_their_405() {
+    let site = site();
+    let router = site.router();
+    for path in ["/", "/sign-in", "/workspace", "/assets/index-abc123.js"] {
+        for method in [Method::POST, Method::PUT, Method::DELETE] {
+            let reply = get_as(&router, method.clone(), path, None).await;
+            assert_eq!(
+                reply.status,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{method} {path}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn page_requests_without_a_cookie_never_touch_the_database() {
+    let site = site();
+    let router = site.router();
+    let cookie = site.sign_in().await;
+    // Break the sessions table: any lookup now fails.
+    Connection::open(site.data_dir().join("accounts.sqlite3"))
+        .unwrap()
+        .execute_batch("DROP TABLE sessions")
+        .unwrap();
+    for path in ["/", "/workspace", "/sign-in", "/assets/index-abc123.js"] {
+        let reply = get_as(&router, Method::GET, path, None).await;
+        assert_ne!(reply.status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+    }
+    // Sign-in's own files need no session lookup even with a cookie.
+    let (path, body) = PUBLIC_FILES[0];
+    let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.body, body);
+    // A request that carries a session cookie does need the lookup, and a
+    // failing store is an error, not a signed-out answer.
+    let reply = get_as(&router, Method::GET, "/workspace", Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_no_studio_code(&reply, "a failed lookup");
+}
+
+#[tokio::test]
+async fn an_api_only_service_has_no_pages() {
+    let site = site().without_static();
+    let router = site.router();
+    let reply = get_as(&router, Method::GET, "/", None).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    let reply = get_as(&router, Method::GET, "/sign-in", None).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
 }

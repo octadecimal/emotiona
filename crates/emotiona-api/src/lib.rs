@@ -3,8 +3,8 @@ use axum::{
     body::{Body, to_bytes},
     extract::{FromRef, Request, State},
     http::{
-        HeaderMap, HeaderValue, StatusCode,
-        header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
+        HeaderMap, HeaderValue, Method, StatusCode,
+        header::{ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, VARY},
     },
     middleware,
     response::{IntoResponse, Response},
@@ -32,8 +32,10 @@ use tower_http::services::{ServeDir, ServeFile};
 mod auth;
 mod request;
 mod response;
+mod site;
 
 pub use auth::{Auth, AuthError, Clock, Role};
+use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
@@ -124,9 +126,10 @@ pub async fn serve(
     let run_limit = config.run_limit.clone();
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
+    let router = try_app(config)?;
     let server = axum::serve(
         listener,
-        app(config).into_make_service_with_connect_info::<SocketAddr>(),
+        router.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         shutdown.await;
@@ -153,8 +156,25 @@ pub async fn serve(
     }
 }
 
-pub fn app(config: Config) -> Router {
-    let guard = middleware::from_fn_with_state(config.auth.clone(), auth::http::guard);
+/// Checks that the built Studio in `dir` can be served: it needs the Vite
+/// manifest and the `sign-in.html` entry that says what signed-out visitors may
+/// fetch. The error reads `invalid EMOTIONA_STATIC_DIR: ...`.
+pub fn check_static_dir(dir: &Path) -> io::Result<()> {
+    Site::load(dir).map(drop)
+}
+
+/// Builds the service, or says why the static dir cannot be served.
+pub fn try_app(config: Config) -> io::Result<Router> {
+    let site = config
+        .static_dir
+        .as_deref()
+        .map(Site::load)
+        .transpose()?
+        .map(Arc::new);
+    let guard = middleware::from_fn_with_state(
+        auth::http::Guard::new(config.auth.clone(), site.clone()),
+        auth::http::guard,
+    );
     let state = AppState {
         auth: config.auth,
         release: config.release.into(),
@@ -181,15 +201,23 @@ pub fn app(config: Config) -> Router {
                 None,
             )
         });
-    match config.static_dir {
-        Some(dir) => {
-            let files = Arc::new(StaticFiles::new(&dir));
+    let router = match (config.static_dir, site) {
+        (Some(dir), Some(site)) => {
+            let files = Arc::new(StaticFiles::new(&dir, site));
             router.fallback(move |request: Request| async move { files.serve(request).await })
         }
-        None => router,
-    }
-    .with_state(state)
-    .layer(guard)
+        _ => router,
+    };
+    Ok(router.with_state(state).layer(guard))
+}
+
+/// The service for a static dir that is known to be valid.
+///
+/// # Panics
+///
+/// Panics when `config.static_dir` is set but cannot be served; see [`try_app`].
+pub fn app(config: Config) -> Router {
+    try_app(config).expect("the static dir can be served")
 }
 
 /// The answer to any other method on an endpoint that only reads.
@@ -207,18 +235,31 @@ async fn get_only() -> Response {
     response
 }
 
-/// `path` with percent-escapes decoded and empty and `.` segments dropped, as
-/// `/api/...`, when its first segment is `api`. `ServeDir` decodes and
-/// normalizes the same way, so an API prefix written as `/%61pi`, `//api` or
-/// `/./api` must be caught here and kept off the disk and out of the guard's
-/// reach alike.
-fn api_path(path: &str) -> Option<String> {
-    let decoded = percent_decode_str(path).decode_utf8_lossy();
-    let segments: Vec<&str> = decoded
+/// The segments of `path` after percent-escapes are decoded and empty and `.`
+/// segments are dropped. `ServeDir` decodes and normalizes the same way, so a
+/// path written as `/%61pi`, `//api` or `/./api` means `/api`, and every gate
+/// that classifies a path must look at this form.
+fn path_segments(path: &str) -> Vec<String> {
+    percent_decode_str(path)
+        .decode_utf8_lossy()
         .split('/')
         .filter(|segment| !segment.is_empty() && *segment != ".")
-        .collect();
-    (segments.first() == Some(&"api")).then(|| format!("/{}", segments.join("/")))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `path` as `/a/b` in its normalized form.
+fn normalized_path(path: &str) -> String {
+    format!("/{}", path_segments(path).join("/"))
+}
+
+/// The normalized `/api/...` path when the first segment of `path` is `api`.
+/// Such a path must be caught before it reaches the disk or the guard's
+/// exemptions.
+fn api_path(path: &str) -> Option<String> {
+    let segments = path_segments(path);
+    (segments.first().map(String::as_str) == Some("api"))
+        .then(|| format!("/{}", segments.join("/")))
 }
 
 /// Requires exactly one `Content-Type` header naming `application/json`.
@@ -260,22 +301,75 @@ async fn health(State(state): State<AppState>) -> Result<Response, ApiError> {
 
 /// The built Studio. Hashed assets are immutable, everything else is
 /// revalidated, and unknown client routes get the index page.
+///
+/// A request without a session gets only the sign-in page and the files listed
+/// in [`Site`]. Studio's pages and code need a session.
 struct StaticFiles {
     assets: ServeDir,
     pages: ServeDir<ServeFile>,
+    site: Arc<Site>,
+}
+
+fn plain_not_found() -> Response {
+    let mut response = StatusCode::NOT_FOUND.into_response();
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 impl StaticFiles {
-    fn new(dir: &Path) -> Self {
+    fn new(dir: &Path, site: Arc<Site>) -> Self {
         Self {
             assets: ServeDir::new(dir),
             pages: ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html"))),
+            site,
         }
+    }
+
+    /// The sign-in page, for a GET or a HEAD.
+    fn sign_in_page(&self, method: &Method) -> Response {
+        let page = self.site.sign_in_page();
+        let mut response = if *method == Method::HEAD {
+            Response::new(Body::empty())
+        } else {
+            Response::new(Body::from(page.clone()))
+        };
+        let headers = response.headers_mut();
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        headers.insert(CONTENT_LENGTH, page.len().into());
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(VARY, HeaderValue::from_static("Cookie"));
+        response
     }
 
     async fn serve(&self, request: Request) -> Response {
         if let Some(path) = api_path(request.uri().path()) {
             return unknown_api(&path).into_response();
+        }
+        let segments = path_segments(request.uri().path());
+        let first = segments.first().map(String::as_str);
+        // The build's own bookkeeping is for nobody.
+        if first == Some(".vite") {
+            return plain_not_found();
+        }
+        let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+        if reads {
+            let normalized = format!("/{}", segments.join("/"));
+            let signed_in = auth::http::has_session(&request);
+            if !signed_in && !self.site.is_public(&normalized) {
+                return if first == Some("assets") {
+                    plain_not_found()
+                } else {
+                    self.sign_in_page(request.method())
+                };
+            }
+            if normalized == "/sign-in" {
+                return self.sign_in_page(request.method());
+            }
         }
         let is_asset = request.uri().path().starts_with("/assets/");
         let served = if is_asset {
@@ -303,6 +397,12 @@ impl StaticFiles {
             response
                 .headers_mut()
                 .insert(CACHE_CONTROL, HeaderValue::from_static(value));
+        }
+        if reads && !is_asset {
+            // The same page URL is Studio for a session and sign-in without one.
+            response
+                .headers_mut()
+                .insert(VARY, HeaderValue::from_static("Cookie"));
         }
         response
     }
