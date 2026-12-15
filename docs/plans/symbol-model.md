@@ -119,17 +119,17 @@ Rules:
 
 ### Slice 2: Publish the v2 contract and independent examples
 
-- **Status:** in progress
+- **Status:** merged in #55
 - **Depends on:** Slice 1, solar-ridge/11
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [v2 contract](../symbol-model/v2/README.md) defines symbol exchanges, calculations and file identity. Independent [examples](../symbol-model/v2/examples.json) and [vectors](../symbol-model/v2/vectors.json) cover both starters and the path from forecast to replay.
 
-**Outcome** Define closed schemas, field errors, limits, canonical encodings and independent golden exchanges for model, forecast, plan, run, seed detail, swaps, search, comparison and bundles. Specify domain tags, retry rules, byte order, default tables, tie breaks and exact versus estimated provenance. Distinguish API, engine, estimator, fitter and bundle versions. Include rational payout keys, integer percentage targets in millionths of a percentage point, count and mass encodings and nullable metrics. Use decimal strings for integers beyond the safe wire range. Specify bounded arbitrary-precision integer and rational arithmetic in Rust and BigInt for exact client operations. Pin the Rust dependency and bit limits before freezing the fixtures. Even 60,000¹⁵ requires 239 bits before reduction.
+Rules:
 
-Use the v1 seed, pool and budget limits. Bound requests at 64 KiB and responses at 8 MiB for ordinary operations. Define separate bounded bundle/import limits for full ordered IDs. Budget for dynamic key tables and the full trace using compact indices and paged breakdowns where needed. Pin deterministic limits for distinct planned keys, explicit counts and run-only keys from Slice 1. Never truncate silently. Validate model complexity before starting a run.
-
-**Verify** Include a two-symbol equal-weight three-cell line where only AAA pays 3× and BBB pays 1×. The masses at 0×, 1× and 3× are 6/8, 1/8 and 1/8, with 25% hits and 50% expected RTP. Include complete, short, sampled, overflow and malformed examples. Check byte limits, duplicate keys, unknown versions, round trips and consistency of plans with traces. Leave v1 fixtures unchanged.
+- Use the shared v2 schema, exchanges and arithmetic vectors for both Rust and Studio. Dispatch by version and leave v1 readers and fixtures unchanged.
+- Preserve exact, reduced return keys and exact marginal RTP. Keep sampled evidence distinct from observed draws, including run-only amounts at zero quota.
+- Apply the [admission and arithmetic limits](../symbol-model/v2/math.md#admission-and-arithmetic) before simulation. Keep the submitted plan separate from the sorted run union and verify the full trace and edited order.
 
 ### Slice 3: Derive awards and probabilities in Rust
 

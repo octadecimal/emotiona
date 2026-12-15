@@ -2,7 +2,7 @@
 
 This is a consumer contract for the future Rust service and Studio client. The routes below are reserved. Existing games, files, study results and [v1 requests](../../solar-ridge/service/README.md) keep their original reader, thresholds, mixer and fingerprints. Never infer a model from the shape of an array or upgrade an import implicitly.
 
-Start with the [calculation rules and starters](math.md), including the admission and arithmetic limits. Implementations must enforce the relationships and bounds on these pages in addition to validating structure.
+Start with the [calculation rules and starters](math.md), [closed schema](schema.json), [HTTP exchanges](examples.json) and [arithmetic vectors](vectors.json). Implementations must enforce the relationships and bounds on these pages in addition to validating structure.
 
 ## Transport and dispatch
 
@@ -32,21 +32,23 @@ Budget one combined set of up to 1,024 keys per run. A payout numerator has at m
 
 ## Operations
 
-| POST suffix | Send | HTTP 200 |
+The schema uses Draft 2020-12. Its root validates `RunSpec`. Resolve the following names under `$defs` and register the [v1 schema](../../solar-ridge/service/schema.json) by its existing `$id` for mixed comparison.
+
+| POST suffix | Request definition | HTTP 200 definition |
 | --- | --- | --- |
-| `forecast` | Versions and model only | Payout masses, method and exact expected RTP |
-| `plan` | Generation spec | Forecast, resolved quotas, fit and supply |
-| `runs` | Same spec | The same plan with complete playback and observed results |
-| `detail` | Spec and one in-budget seed | Recomputed grid and winning components |
-| `swaps` | Spec and complete ordered swaps | Edited sampling order and fingerprint |
-| `search` | Unedited spec | Weight trials, ordinary rechecks and selected variant |
-| `compare` | Active and baseline inputs with game IDs | Aligned results, deltas and shared membership |
-| `export` | Game ID, title, spec and ordered swaps | Pool or diagnostic bundle |
-| `replay` | The raw bundle as the entire body | Verified inputs and regenerated original run |
+| `forecast` | ForecastRequest | Forecast |
+| `plan` | RunSpec | Plan |
+| `runs` | RunSpec | Run |
+| `detail` | DetailRequest | Detail |
+| `swaps` | SwapRequest | SwapResult |
+| `search` | RunSpec | Search |
+| `compare` | CompareRequest | Compare |
+| `export` | ExportRequest | Bundle |
+| `replay` | Bundle as the entire request body | ReplayResult |
 
 ### Forecast and plan
 
-Validate the active `model` only. A symbol carries a stable unique ID, trimmed nonempty name distinct within this model, built-in art reference, weight and tiers. Compare names case-sensitively after trimming. Do not reuse a removed ID for a new symbol. The only rules are Lines with `left`, `right` or `both` and expanded paths, or `any` alone. Translate the editor's direction and mode labels at this boundary. Reject dormant fields, thresholds and caller-supplied probabilities. A valid model can forecast while the rest of a draft is invalid.
+Validate the active `model` only. A symbol carries a stable unique ID, trimmed nonempty name distinct within this model, built-in art reference, weight and tiers. Compare names case-sensitively, allowing at most 64 Unicode scalar values and no surrounding whitespace. IDs and art keys are 1–32 ASCII letters, digits, underscores or hyphens, starting with a letter or digit. Resolve art locally, never as a URL or file path. Do not reuse a removed ID for a new symbol. The only rules are Lines with `left`, `right` or `both` and expanded paths, or `any` alone. Translate the editor's direction and mode labels at this boundary. Reject dormant fields, thresholds and caller-supplied probabilities. A valid model can forecast while the rest of a draft is invalid.
 
 For each strictly ascending `entries` key the probability is `mass / denominator`. Except for the zero key, include only positive mass. Require the sum to equal the denominator. Exact results have `method: "exact"`, null sample size, W^C denominator and no sparse flags. Estimated results use `"estimated"` and ordinary sample size 100,000. Each mass is the observed count. `expectedRtp` is always the exact marginal in percentage points. `hitRate` uses the table, so it can be estimated. `everyGridPays` records proof. A sample missing zero alone cannot establish it.
 
@@ -64,16 +66,63 @@ Detail returns ID cells in row-major order, stake count and the exact key. Every
 
 An ordinary search starts from the submitted spec. A variant carries `fitBasis.weights` in ID order and the original resolved `fitBasis.quotas`, also sent as explicit counts. Reconstruct the original model by replacing just the weights and use its ordinary forecast under the pinned versions. Validate those counts against the original table and compute target variance from the original fit. Join the current forecast by amount. Preserve this first basis through later searches. Never accept a search with swaps or client-supplied scores.
 
-Trial index 0 is the source. Estimated trial scores use 25,000 samples in the search domain. A missing estimate indicates insufficient support. Score is pool size divided by the largest unrounded quota/probability ratio. The [search rules](math.md#weight-search-revision-1) rank on that ratio. Finalists use the ordinary forecast. The selected record carries the spec to generate separately, including on an unchanged result.
+Trial index 0 is the source. Estimated trial scores use 25,000 samples in the search domain. A null estimate indicates insufficient support. Score is pool size divided by the largest unrounded quota/probability ratio. The [search rules](math.md#weight-search-revision-1) rank on that ratio. The separate `source` estimate and `finalists` use the ordinary forecast. Only those records with support are selectable. The selected record carries the spec to generate separately, including on an unchanged result.
 
-Compare only matching game IDs. Dispatch each side by `apiVersion` and regenerate from that side's spec, applying its own swaps. Convert v1 half-stakes to reduced fractions. Align the union of both run tables, at most 2,048 keys. A null quota means the key was absent from that plan. A non-null zero is an explicit zero allocation. A sampled absence denotes unseen evidence and an exact absence denotes zero probability. Observed counts are integers, including zero. Use each side's own supply and deficits. Subtract baseline from active before display rounding. Count overlap by edited seed ID, regardless of payout, and divide by active retained count for the percentage. Missing denominators or operands give null.
+Compare only matching game IDs. Dispatch each side by `apiVersion` and regenerate from that side's spec, applying its own swaps. Convert v1 half-stakes to reduced fractions. Align the union of both run tables, at most 2,047 keys because both include zero. A null quota means the key was absent from that plan. A non-null zero is an explicit zero allocation. A sampled absence denotes unseen evidence and an exact absence denotes zero probability. Observed counts are integers, including zero. Use each side's own supply and deficits. Subtract baseline from active before display rounding. Count overlap by edited seed ID, regardless of payout, and divide by active retained count for the percentage. Missing denominators or operands give null.
 
 ### Files and math identity
+
+Use lowercase UUID v4 game IDs, nonblank titles of at most 512 UTF-16 code units and at most 1,000 swaps. These field ceilings do not waive the encoded byte cap.
 
 Regenerate from the spec alone, validate swaps sequentially and classify from all five checks. A `pool` passes all five, otherwise use `diagnostic`. The file retains the submitted spec with presentation, plan, ordered swaps, edited IDs, checks, kind and fingerprint. Validate game ID and title separately. An import cannot replace an unrelated game with the same title. Regenerate without consulting mutable templates, session state or an optimization service. Verify every derived field before changing browser state. Replay returns pre-swap playback. Apply the verified edit sequence to recover the file's order.
 
 Fingerprint bytes are the ASCII string `emotiona-symbol-v2`, one zero byte and the compact UTF-8 JSON of **{spec, quotas, swaps}**, where quotas is the resolved plan array. Canonicalize typed values after validation.
 
-1. Copy the complete generation spec, including versions, active rules, targets, quota mode and any original fit basis. Replace symbols with their ID, weight and tiers sorted by ID. Drop name and art. Game, title, UI and session identity stay outside the hash. The version tuple fixes all stream, method and sample parameters.
+1. Copy the complete generation spec, including versions, active rules, targets, quota mode and any original fit basis. Sort symbols by ID and keep only `id`, `weight` and `tiers` for each. Game, title, name, art, UI and session identity stay outside the hash. The version tuple fixes all stream, method and sample parameters.
 2. Recursively sort object property names by ASCII byte order, preserve array order, use shortest decimal integers with zero as `0`, and omit whitespace and BOM. Expanded paths, tiers, keyed counts and swaps keep their validated order. All remaining strings use the schema's restricted ASCII alphabets.
 3. SHA-256 the concatenated bytes and write 64 lowercase hex digits. An art change or JSON member reordering leaves identity intact. Changing an active path, weight, target, award or ordered edit changes the hashed input.
+
+## Field errors
+
+All failures return `ErrorResponse`. Branch on `error.code` and supply a recovery hint in `message`. Use a JSON Pointer relative to the submitted document in `path`, the empty string for a body-wide problem or null if unavailable. Prefix nested spec paths with their enclosing field. Report one actionable problem at a time. An unsupported route version is distinct from a mismatched algorithm tuple in a recognized request.
+
+| HTTP | Code | Condition and repair |
+| --- | --- | --- |
+| 400 | `malformed_json` | Invalid encoding, syntax or duplicate member. Send one UTF-8 value with unique names. |
+| 401, 403 | `unauthenticated`, `forbidden_origin` respectively | Sign in and submit from Studio's own origin. |
+| 404 | `unsupported_api_version` | Use a supported version of the operation. |
+| 413, 415 | `request_too_large`, `unsupported_media_type` respectively | Reduce serialized input or use JSON. |
+| 422 | `unsupported_api_version` | Fix the submitted version tuple or comparison discriminator at the indicated path. |
+| 422 | `invalid_run_spec`, `invalid_model` | Correct shape, symbol, tier or path at the indicated field. |
+| 422 | `model_limit` | Report the failed preflight bound. Simplify the grid, paths or award spacing. |
+| 422 | `empty_pool`, `seed_range_overflow`, `budget_below_pool` | Request at least one seed, keep the final seed within u32 and give search at least the pool budget. |
+| 422 | `invalid_quotas`, `invalid_quota_total`, `invalid_fit_basis` | Restore sorted unique keys, count total or original fitting inputs. |
+| 422 | `infeasible_targets`, `insufficient_sample_support` | Explain the supported range or missing losses. Only the former proves failure. Revise the target or table and forecast again. |
+| 422 | `unsupplied_quota` | Return the first unsupported positive quota's `key` and `support` of `impossible` or `unseen`. Remove that count or refit. |
+| 422 | `estimate_overflow` | The estimate exceeds the arithmetic cap. Revise the allocation. |
+| 500 | `retry_exhausted` | All eight stream attempts failed. Never accept a rejected word. |
+| 422 | `seed_out_of_range`, `invalid_swap` | Choose an in-budget seed or correct the first invalid pair at `/swaps/{index}`. |
+| 422 | `different_games` | Compare runs from the same game. |
+| 422 | `unsupported_bundle_version`, `bundle_mismatch` | Use a compatible file with its original verified inputs and results. |
+| 500 | `response_too_large`, `internal_error` | Reduce the requested output or retry and report a persistent failure. |
+| 503 | `service_busy` | Retry the same input after the indicated delay. |
+
+## How to use the fixtures
+
+[examples.json](examples.json) is an array indexed by unique `name`. POST each request's `body` as JSON or send `rawBody` verbatim. The optional `contentType` overrides JSON. Check the response status and full success body. On errors compare the code, pointer and any support fields, allowing the recovery text to vary.
+
+- Start with `fair-line-forecast`. On eight equally likely three-cell grids only AAA and BBB pay, at 3× and 1×. The ascending masses are 6, 1 and 1 over 8, giving 25% hits and 50% expected RTP. The plan targets a different retained mix. In `complete-with-later-discards` the fourth retained ID arrives on draw 30, with six more draws recorded.
+- In `sampled-run-with-unseen-key`, the ordinary forecast saw 99,935 losses and 65 half-stake returns. Seed 513,576 in the run pays 1× across two overlapping paths. Its key appears only in the run. Check `detail-shared-winning-lines` for the two winning cell lists. Contrast `quota-sampled-unseen` with `quota-exact-impossible`.
+- Compare `frequency-search` with `variant-run-with-frozen-basis`. The original weights remain in the basis. In `export-edited` and `replay-edited`, the edit exchanges ID 1 for 8. Check the verified fingerprint and recover the edited order from the original run.
+- In `sampled-search-recheck`, trial 1 estimates 317 draws on the search stream. The ordinary forecast estimates 259 draws for those same weights. Use the latter for the selected step.
+- [vectors.json](vectors.json) separates full SHA-256 digests, injected u64 words for forced rejection, row-major grids and the two full starter plans. A digest counter exercises the full u64 range independently of the u32 generation seed limit. Read wide counters and words as decimal strings.
+
+Run these checks from the repository root using Python 3.11 or later in a virtual environment with the [pinned dependency](requirements.txt). Use normal assertion mode.
+
+```sh
+python -m pip install -r docs/symbol-model/v2/requirements.txt
+python -B docs/symbol-model/v2/test_contract.py
+python -B docs/symbol-model/v2/validate.py
+```
+
+The [validator](validate.py) reads committed expectations and recomputes the exchanges with [independent arithmetic](oracle.py). It imports neither the benchmark nor the application. Its v1 comparison calculation covers the fixed, binary-exact comparison example only. The [v1 validator](../../solar-ridge/service/validate.mjs) remains authoritative for the three v1 studies. These focused checks are separate from the Nx workspace gate.

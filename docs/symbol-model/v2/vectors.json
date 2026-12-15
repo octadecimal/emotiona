@@ -1,0 +1,1598 @@
+{
+  "digests": [
+    {
+      "domain": 1,
+      "seed": "0",
+      "block": 0,
+      "attempt": 0,
+      "sha256": "dfa59695e3c2e70cc31e28161267b3da12d3aa5451c7f5a77f75c7b8e6daf73a"
+    },
+    {
+      "domain": 0,
+      "seed": "4294967295",
+      "block": 2,
+      "attempt": 0,
+      "sha256": "87e8cfd1530b95e329ec198ad750faeedccd7ac744ef90d22604b78bb6767ff7"
+    },
+    {
+      "domain": 2,
+      "seed": "25",
+      "block": 1,
+      "attempt": 7,
+      "sha256": "8d3f3316054db43b5048d2ca035e4e2443a2028658c849f44a2e02faaafe3193"
+    },
+    {
+      "domain": 4,
+      "seed": "18446744073709551615",
+      "block": 9,
+      "attempt": 3,
+      "sha256": "5ca3e753da42f0022db20a8f1be428023c43fb9b38e94bccf2f500a4af06eb85"
+    }
+  ],
+  "tickets": [
+    {
+      "weight": 61,
+      "words": [
+        "0",
+        "18446744073709551615"
+      ],
+      "ticket": 60,
+      "attempt": 1
+    },
+    {
+      "weight": 61,
+      "words": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "18446744073709551615"
+      ],
+      "ticket": 60,
+      "attempt": 7
+    },
+    {
+      "weight": 61,
+      "words": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "18446744073709551615"
+      ],
+      "error": "retry_exhausted"
+    },
+    {
+      "weight": 2,
+      "words": [
+        "0"
+      ],
+      "ticket": 0,
+      "attempt": 0
+    },
+    {
+      "weight": 61,
+      "words": [
+        "3024056405526156002"
+      ],
+      "ticket": 9,
+      "attempt": 0
+    },
+    {
+      "weight": 61,
+      "words": [
+        "3024056405526156003"
+      ],
+      "ticket": 10,
+      "attempt": 0
+    }
+  ],
+  "grids": [
+    {
+      "model": {
+        "columns": 3,
+        "rows": 1,
+        "symbols": [
+          {
+            "id": "a",
+            "name": "A",
+            "art": "a",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 300
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "name": "B",
+            "art": "b",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 100
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "mode": "lines",
+          "direction": "both",
+          "paths": [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      "seed": 0,
+      "domain": 0,
+      "cells": [
+        "a",
+        "b",
+        "b"
+      ],
+      "key": "0/1"
+    },
+    {
+      "model": {
+        "columns": 3,
+        "rows": 1,
+        "symbols": [
+          {
+            "id": "a",
+            "name": "A",
+            "art": "a",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 300
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "name": "B",
+            "art": "b",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 100
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "mode": "lines",
+          "direction": "both",
+          "paths": [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      "seed": 0,
+      "domain": 1,
+      "cells": [
+        "b",
+        "b",
+        "a"
+      ],
+      "key": "0/1"
+    },
+    {
+      "model": {
+        "columns": 3,
+        "rows": 1,
+        "symbols": [
+          {
+            "id": "a",
+            "name": "A",
+            "art": "a",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 300
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "name": "B",
+            "art": "b",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 100
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "mode": "lines",
+          "direction": "both",
+          "paths": [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      "seed": 4294967295,
+      "domain": 0,
+      "cells": [
+        "a",
+        "a",
+        "a"
+      ],
+      "key": "3/1"
+    },
+    {
+      "model": {
+        "columns": 3,
+        "rows": 4,
+        "symbols": [
+          {
+            "id": "a",
+            "name": "A",
+            "art": "a",
+            "weight": 1,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 100
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "name": "B",
+            "art": "b",
+            "weight": 13,
+            "tiers": []
+          },
+          {
+            "id": "c",
+            "name": "C",
+            "art": "c",
+            "weight": 1,
+            "tiers": []
+          }
+        ],
+        "rules": {
+          "mode": "lines",
+          "direction": "both",
+          "paths": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              1
+            ]
+          ]
+        }
+      },
+      "seed": 513576,
+      "domain": 0,
+      "cells": [
+        "a",
+        "a",
+        "a",
+        "b",
+        "a",
+        "a",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b"
+      ],
+      "key": "1/1"
+    },
+    {
+      "model": {
+        "columns": 5,
+        "rows": 3,
+        "symbols": [
+          {
+            "id": "a",
+            "name": "A",
+            "art": "a",
+            "weight": 10,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 2000
+              },
+              {
+                "count": 4,
+                "award": 4000
+              },
+              {
+                "count": 5,
+                "award": 8000
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "name": "B",
+            "art": "b",
+            "weight": 10,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 2000
+              },
+              {
+                "count": 4,
+                "award": 4000
+              },
+              {
+                "count": 5,
+                "award": 8000
+              }
+            ]
+          },
+          {
+            "id": "c",
+            "name": "C",
+            "art": "c",
+            "weight": 10,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 2000
+              },
+              {
+                "count": 4,
+                "award": 4000
+              },
+              {
+                "count": 5,
+                "award": 8000
+              }
+            ]
+          },
+          {
+            "id": "d",
+            "name": "D",
+            "art": "d",
+            "weight": 10,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 2000
+              },
+              {
+                "count": 4,
+                "award": 4000
+              },
+              {
+                "count": 5,
+                "award": 8000
+              }
+            ]
+          },
+          {
+            "id": "e",
+            "name": "E",
+            "art": "e",
+            "weight": 10,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 2000
+              },
+              {
+                "count": 4,
+                "award": 4000
+              },
+              {
+                "count": 5,
+                "award": 8000
+              }
+            ]
+          },
+          {
+            "id": "f",
+            "name": "F",
+            "art": "f",
+            "weight": 10,
+            "tiers": [
+              {
+                "count": 3,
+                "award": 2000
+              },
+              {
+                "count": 4,
+                "award": 4000
+              },
+              {
+                "count": 5,
+                "award": 8000
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "mode": "lines",
+          "direction": "both",
+          "paths": [
+            [
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            [
+              0,
+              1,
+              2,
+              1,
+              0
+            ],
+            [
+              2,
+              1,
+              0,
+              1,
+              2
+            ],
+            [
+              0,
+              0,
+              1,
+              2,
+              2
+            ],
+            [
+              2,
+              2,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              0,
+              0,
+              1
+            ],
+            [
+              1,
+              2,
+              2,
+              2,
+              1
+            ],
+            [
+              0,
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              2,
+              1,
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              1,
+              0,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              2,
+              1,
+              1
+            ],
+            [
+              0,
+              1,
+              0,
+              1,
+              0
+            ],
+            [
+              2,
+              1,
+              2,
+              1,
+              2
+            ],
+            [
+              1,
+              0,
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              2,
+              1,
+              2,
+              1
+            ],
+            [
+              0,
+              2,
+              0,
+              2,
+              0
+            ],
+            [
+              2,
+              0,
+              2,
+              0,
+              2
+            ],
+            [
+              0,
+              1,
+              2,
+              2,
+              2
+            ],
+            [
+              2,
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              1,
+              2
+            ],
+            [
+              2,
+              2,
+              2,
+              1,
+              0
+            ],
+            [
+              0,
+              2,
+              1,
+              2,
+              0
+            ],
+            [
+              2,
+              0,
+              1,
+              0,
+              2
+            ]
+          ]
+        }
+      },
+      "seed": 48291,
+      "domain": 0,
+      "cells": [
+        "f",
+        "b",
+        "e",
+        "a",
+        "e",
+        "a",
+        "f",
+        "f",
+        "d",
+        "c",
+        "b",
+        "f",
+        "a",
+        "e",
+        "d"
+      ],
+      "key": "12/5"
+    }
+  ],
+  "starters": [
+    {
+      "name": "lines-classic",
+      "spec": {
+        "versions": {
+          "api": 2,
+          "engine": 2,
+          "estimator": 1,
+          "fitter": 1
+        },
+        "model": {
+          "columns": 5,
+          "rows": 3,
+          "symbols": [
+            {
+              "id": "a",
+              "name": "A",
+              "art": "a",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 3,
+                  "award": 2000
+                },
+                {
+                  "count": 4,
+                  "award": 4000
+                },
+                {
+                  "count": 5,
+                  "award": 8000
+                }
+              ]
+            },
+            {
+              "id": "b",
+              "name": "B",
+              "art": "b",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 3,
+                  "award": 2000
+                },
+                {
+                  "count": 4,
+                  "award": 4000
+                },
+                {
+                  "count": 5,
+                  "award": 8000
+                }
+              ]
+            },
+            {
+              "id": "c",
+              "name": "C",
+              "art": "c",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 3,
+                  "award": 2000
+                },
+                {
+                  "count": 4,
+                  "award": 4000
+                },
+                {
+                  "count": 5,
+                  "award": 8000
+                }
+              ]
+            },
+            {
+              "id": "d",
+              "name": "D",
+              "art": "d",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 3,
+                  "award": 2000
+                },
+                {
+                  "count": 4,
+                  "award": 4000
+                },
+                {
+                  "count": 5,
+                  "award": 8000
+                }
+              ]
+            },
+            {
+              "id": "e",
+              "name": "E",
+              "art": "e",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 3,
+                  "award": 2000
+                },
+                {
+                  "count": 4,
+                  "award": 4000
+                },
+                {
+                  "count": 5,
+                  "award": 8000
+                }
+              ]
+            },
+            {
+              "id": "f",
+              "name": "F",
+              "art": "f",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 3,
+                  "award": 2000
+                },
+                {
+                  "count": 4,
+                  "award": 4000
+                },
+                {
+                  "count": 5,
+                  "award": 8000
+                }
+              ]
+            }
+          ],
+          "rules": {
+            "mode": "lines",
+            "direction": "both",
+            "paths": [
+              [
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              [
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              [
+                0,
+                1,
+                2,
+                1,
+                0
+              ],
+              [
+                2,
+                1,
+                0,
+                1,
+                2
+              ],
+              [
+                0,
+                0,
+                1,
+                2,
+                2
+              ],
+              [
+                2,
+                2,
+                1,
+                0,
+                0
+              ],
+              [
+                1,
+                0,
+                0,
+                0,
+                1
+              ],
+              [
+                1,
+                2,
+                2,
+                2,
+                1
+              ],
+              [
+                0,
+                1,
+                1,
+                1,
+                0
+              ],
+              [
+                2,
+                1,
+                1,
+                1,
+                2
+              ],
+              [
+                1,
+                1,
+                0,
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                2,
+                1,
+                1
+              ],
+              [
+                0,
+                1,
+                0,
+                1,
+                0
+              ],
+              [
+                2,
+                1,
+                2,
+                1,
+                2
+              ],
+              [
+                1,
+                0,
+                1,
+                0,
+                1
+              ],
+              [
+                1,
+                2,
+                1,
+                2,
+                1
+              ],
+              [
+                0,
+                2,
+                0,
+                2,
+                0
+              ],
+              [
+                2,
+                0,
+                2,
+                0,
+                2
+              ],
+              [
+                0,
+                1,
+                2,
+                2,
+                2
+              ],
+              [
+                2,
+                1,
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0,
+                1,
+                2
+              ],
+              [
+                2,
+                2,
+                2,
+                1,
+                0
+              ],
+              [
+                0,
+                2,
+                1,
+                2,
+                0
+              ],
+              [
+                2,
+                0,
+                1,
+                0,
+                2
+              ]
+            ]
+          }
+        },
+        "seed": 48291,
+        "budget": 500000,
+        "poolSize": 100000,
+        "rtpMicros": 96000000,
+        "hitMicros": 30000000,
+        "volatility": "low",
+        "quotas": {
+          "mode": "fitted"
+        }
+      },
+      "plan": {
+        "forecast": {
+          "versions": {
+            "api": 2,
+            "engine": 2,
+            "estimator": 1,
+            "fitter": 1
+          },
+          "method": "estimated",
+          "sampleSize": 100000,
+          "denominator": "100000",
+          "entries": [
+            {
+              "key": "0/1",
+              "mass": "41653",
+              "sparse": false
+            },
+            {
+              "key": "4/5",
+              "mass": "17545",
+              "sparse": false
+            },
+            {
+              "key": "8/5",
+              "mass": "16234",
+              "sparse": false
+            },
+            {
+              "key": "12/5",
+              "mass": "9596",
+              "sparse": false
+            },
+            {
+              "key": "16/5",
+              "mass": "6209",
+              "sparse": false
+            },
+            {
+              "key": "4/1",
+              "mass": "3618",
+              "sparse": false
+            },
+            {
+              "key": "24/5",
+              "mass": "2001",
+              "sparse": false
+            },
+            {
+              "key": "28/5",
+              "mass": "1133",
+              "sparse": false
+            },
+            {
+              "key": "32/5",
+              "mass": "752",
+              "sparse": false
+            },
+            {
+              "key": "36/5",
+              "mass": "421",
+              "sparse": false
+            },
+            {
+              "key": "8/1",
+              "mass": "283",
+              "sparse": false
+            },
+            {
+              "key": "44/5",
+              "mass": "144",
+              "sparse": false
+            },
+            {
+              "key": "48/5",
+              "mass": "128",
+              "sparse": false
+            },
+            {
+              "key": "52/5",
+              "mass": "71",
+              "sparse": false
+            },
+            {
+              "key": "56/5",
+              "mass": "77",
+              "sparse": false
+            },
+            {
+              "key": "12/1",
+              "mass": "46",
+              "sparse": false
+            },
+            {
+              "key": "64/5",
+              "mass": "25",
+              "sparse": true
+            },
+            {
+              "key": "68/5",
+              "mass": "18",
+              "sparse": true
+            },
+            {
+              "key": "72/5",
+              "mass": "17",
+              "sparse": true
+            },
+            {
+              "key": "76/5",
+              "mass": "5",
+              "sparse": true
+            },
+            {
+              "key": "16/1",
+              "mass": "7",
+              "sparse": true
+            },
+            {
+              "key": "84/5",
+              "mass": "6",
+              "sparse": true
+            },
+            {
+              "key": "88/5",
+              "mass": "1",
+              "sparse": true
+            },
+            {
+              "key": "92/5",
+              "mass": "3",
+              "sparse": true
+            },
+            {
+              "key": "96/5",
+              "mass": "1",
+              "sparse": true
+            },
+            {
+              "key": "20/1",
+              "mass": "4",
+              "sparse": true
+            },
+            {
+              "key": "108/5",
+              "mass": "1",
+              "sparse": true
+            },
+            {
+              "key": "28/1",
+              "mass": "1",
+              "sparse": true
+            }
+          ],
+          "expectedRtp": "3500/27",
+          "hitRate": "58347/1000",
+          "everyGridPays": false
+        },
+        "quotas": [
+          {
+            "key": "0/1",
+            "count": 70000
+          },
+          {
+            "key": "4/5",
+            "count": 0
+          },
+          {
+            "key": "8/5",
+            "count": 0
+          },
+          {
+            "key": "12/5",
+            "count": 0
+          },
+          {
+            "key": "16/5",
+            "count": 30000
+          },
+          {
+            "key": "4/1",
+            "count": 0
+          },
+          {
+            "key": "24/5",
+            "count": 0
+          },
+          {
+            "key": "28/5",
+            "count": 0
+          },
+          {
+            "key": "32/5",
+            "count": 0
+          },
+          {
+            "key": "36/5",
+            "count": 0
+          },
+          {
+            "key": "8/1",
+            "count": 0
+          },
+          {
+            "key": "44/5",
+            "count": 0
+          },
+          {
+            "key": "48/5",
+            "count": 0
+          },
+          {
+            "key": "52/5",
+            "count": 0
+          },
+          {
+            "key": "56/5",
+            "count": 0
+          },
+          {
+            "key": "12/1",
+            "count": 0
+          },
+          {
+            "key": "64/5",
+            "count": 0
+          },
+          {
+            "key": "68/5",
+            "count": 0
+          },
+          {
+            "key": "72/5",
+            "count": 0
+          },
+          {
+            "key": "76/5",
+            "count": 0
+          },
+          {
+            "key": "16/1",
+            "count": 0
+          },
+          {
+            "key": "84/5",
+            "count": 0
+          },
+          {
+            "key": "88/5",
+            "count": 0
+          },
+          {
+            "key": "92/5",
+            "count": 0
+          },
+          {
+            "key": "96/5",
+            "count": 0
+          },
+          {
+            "key": "20/1",
+            "count": 0
+          },
+          {
+            "key": "108/5",
+            "count": 0
+          },
+          {
+            "key": "28/1",
+            "count": 0
+          }
+        ],
+        "targetVariance": "1344/625",
+        "keepPercent": "20/1",
+        "estimatedDraws": "483170",
+        "limitingKey": "16/5",
+        "projected": {
+          "counts": [
+            70000,
+            0,
+            0,
+            0,
+            30000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "count": 100000,
+          "payout": "96000/1",
+          "rtpPercent": "96/1",
+          "hitPercent": "30/1",
+          "variance": "1344/625"
+        },
+        "fitResidual": "0/1",
+        "projectedResidual": "0/1",
+        "coincident": false,
+        "fitExhausted": false,
+        "projectedChecks": {
+          "rtp": true,
+          "hitRate": true,
+          "volatility": true,
+          "poolSize": true,
+          "quotas": true
+        }
+      },
+      "witness": [
+        {
+          "key": "0/1",
+          "count": 70000
+        },
+        {
+          "key": "16/5",
+          "count": 30000
+        }
+      ]
+    },
+    {
+      "name": "any-pays",
+      "spec": {
+        "versions": {
+          "api": 2,
+          "engine": 2,
+          "estimator": 1,
+          "fitter": 1
+        },
+        "model": {
+          "columns": 5,
+          "rows": 3,
+          "symbols": [
+            {
+              "id": "a",
+              "name": "A",
+              "art": "a",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 5,
+                  "award": 200
+                },
+                {
+                  "count": 6,
+                  "award": 400
+                },
+                {
+                  "count": 7,
+                  "award": 800
+                }
+              ]
+            },
+            {
+              "id": "b",
+              "name": "B",
+              "art": "b",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 5,
+                  "award": 200
+                },
+                {
+                  "count": 6,
+                  "award": 400
+                },
+                {
+                  "count": 7,
+                  "award": 800
+                }
+              ]
+            },
+            {
+              "id": "c",
+              "name": "C",
+              "art": "c",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 5,
+                  "award": 200
+                },
+                {
+                  "count": 6,
+                  "award": 400
+                },
+                {
+                  "count": 7,
+                  "award": 800
+                }
+              ]
+            },
+            {
+              "id": "d",
+              "name": "D",
+              "art": "d",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 5,
+                  "award": 200
+                },
+                {
+                  "count": 6,
+                  "award": 400
+                },
+                {
+                  "count": 7,
+                  "award": 800
+                }
+              ]
+            },
+            {
+              "id": "e",
+              "name": "E",
+              "art": "e",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 5,
+                  "award": 200
+                },
+                {
+                  "count": 6,
+                  "award": 400
+                },
+                {
+                  "count": 7,
+                  "award": 800
+                }
+              ]
+            },
+            {
+              "id": "f",
+              "name": "F",
+              "art": "f",
+              "weight": 10,
+              "tiers": [
+                {
+                  "count": 5,
+                  "award": 200
+                },
+                {
+                  "count": 6,
+                  "award": 400
+                },
+                {
+                  "count": 7,
+                  "award": 800
+                }
+              ]
+            }
+          ],
+          "rules": {
+            "mode": "any"
+          }
+        },
+        "seed": 48291,
+        "budget": 500000,
+        "poolSize": 100000,
+        "rtpMicros": 96000000,
+        "hitMicros": 30000000,
+        "volatility": "low",
+        "quotas": {
+          "mode": "fitted"
+        }
+      },
+      "plan": {
+        "forecast": {
+          "versions": {
+            "api": 2,
+            "engine": 2,
+            "estimator": 1,
+            "fitter": 1
+          },
+          "method": "exact",
+          "sampleSize": null,
+          "denominator": "470184984576000000000000000",
+          "entries": [
+            {
+              "key": "0/1",
+              "mass": "234657423000000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "2/1",
+              "mass": "147151204200000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "4/1",
+              "mass": "64488223800000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "6/1",
+              "mass": "4858373520000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "8/1",
+              "mass": "18173986566000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "10/1",
+              "mass": "760449690000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "12/1",
+              "mass": "92041950000000000000000",
+              "sparse": false
+            },
+            {
+              "key": "16/1",
+              "mass": "3281850000000000000000",
+              "sparse": false
+            }
+          ],
+          "expectedRtp": "1532414473225/9795520512",
+          "hitRate": "81780403325/1632586752",
+          "everyGridPays": false
+        },
+        "quotas": [
+          {
+            "key": "0/1",
+            "count": 70000
+          },
+          {
+            "key": "2/1",
+            "count": 12000
+          },
+          {
+            "key": "4/1",
+            "count": 18000
+          },
+          {
+            "key": "6/1",
+            "count": 0
+          },
+          {
+            "key": "8/1",
+            "count": 0
+          },
+          {
+            "key": "10/1",
+            "count": 0
+          },
+          {
+            "key": "12/1",
+            "count": 0
+          },
+          {
+            "key": "16/1",
+            "count": 0
+          }
+        ],
+        "targetVariance": "1524/625",
+        "keepPercent": "20/1",
+        "estimatedDraws": "140260",
+        "limitingKey": "0/1",
+        "projected": {
+          "counts": [
+            70000,
+            12000,
+            18000,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "count": 100000,
+          "payout": "96000/1",
+          "rtpPercent": "96/1",
+          "hitPercent": "30/1",
+          "variance": "1524/625"
+        },
+        "fitResidual": "0/1",
+        "projectedResidual": "0/1",
+        "coincident": false,
+        "fitExhausted": false,
+        "projectedChecks": {
+          "rtp": true,
+          "hitRate": true,
+          "volatility": true,
+          "poolSize": true,
+          "quotas": true
+        }
+      },
+      "witness": [
+        {
+          "key": "0/1",
+          "count": 70000
+        },
+        {
+          "key": "2/1",
+          "count": 12000
+        },
+        {
+          "key": "4/1",
+          "count": 18000
+        }
+      ]
+    }
+  ]
+}
