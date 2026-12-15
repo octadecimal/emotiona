@@ -4,7 +4,7 @@ import { Contribution } from "./contribution";
 import { Convergence } from "./convergence";
 import { Distribution } from "./distribution";
 import { count, percent, share, shareLabel, times } from "./format";
-import type { OverviewEdit, OverviewProps, OverviewRun } from "./types";
+import type { OverviewProps, OverviewRun } from "./types";
 import "./overview.css";
 
 function Status({ passed }: { passed: boolean }) {
@@ -87,9 +87,11 @@ function Metrics({ run }: { run: OverviewRun }) {
 function Shortfall({
   run,
   onRequestEdit,
+  onStartExperiment,
 }: {
   run: OverviewRun;
-  onRequestEdit: ((edit: OverviewEdit) => void) | undefined;
+  onRequestEdit: OverviewProps["onRequestEdit"];
+  onStartExperiment: OverviewProps["onStartExperiment"];
 }) {
   const heading = useId();
   const missing = Math.max(0, run.poolSize - run.retained.count);
@@ -98,6 +100,7 @@ function Shortfall({
   );
   if (missing === 0 && deficits.length === 0) return null;
   const belowPoolSize = run.budget < run.poolSize;
+  const startExperiment = belowPoolSize ? undefined : onStartExperiment;
   const bucketLabel = `${count(deficits.length)} ${deficits.length === 1 ? "bucket" : "buckets"}`;
 
   return (
@@ -107,7 +110,7 @@ function Shortfall({
     >
       <h2 id={heading}>
         {missing > 0
-          ? `${count(missing)} seeds short across ${bucketLabel}`
+          ? `${count(missing)} ${missing === 1 ? "seed" : "seeds"} short across ${bucketLabel}`
           : `Quotas missed in ${bucketLabel}`}
       </h2>
       {belowPoolSize ? (
@@ -119,22 +122,39 @@ function Shortfall({
       ) : (
         <p>The available draws could not supply every payout quota.</p>
       )}
-      {onRequestEdit && (
+      {(onRequestEdit || startExperiment) && (
         <div className="overview-recovery">
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => onRequestEdit({ runId: run.id, field: "budget" })}
-          >
-            Increase budget
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => onRequestEdit({ runId: run.id, field: "poolSize" })}
-          >
-            Reduce pool size
-          </button>
+          {onRequestEdit && (
+            <>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() =>
+                  onRequestEdit({ runId: run.id, field: "budget" })
+                }
+              >
+                Increase budget
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() =>
+                  onRequestEdit({ runId: run.id, field: "poolSize" })
+                }
+              >
+                Reduce pool size
+              </button>
+            </>
+          )}
+          {startExperiment && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => startExperiment(run.id)}
+            >
+              Start experiment
+            </button>
+          )}
         </div>
       )}
       <ul
@@ -242,36 +262,58 @@ function Verification({ run, passed }: { run: OverviewRun; passed: boolean }) {
   );
 }
 
-export function Overview({
-  gameName,
-  example,
-  run,
-  history,
-  onSelectBucket,
-  onRequestEdit,
-}: OverviewProps) {
+export function Overview(props: OverviewProps) {
+  const {
+    run,
+    history,
+    onSelectBucket,
+    onRequestEdit,
+    onStartExperiment,
+    onTightenBudget,
+  } = props;
   const passed = Object.values(run.checks).every(Boolean);
 
   return (
-    <div className="overview">
-      <section className="landscape-frame overview-hero">
-        <Landscape />
-        <div className="overview-game">
-          <h1>{gameName}</h1>
-          {example && <span className="example-badge">Example</span>}
+    <div className={props.embedded ? "overview overview-embedded" : "overview"}>
+      {props.embedded ? (
+        <div className="overview-summary">
           <Status passed={passed} />
+          {passed && onTightenBudget && (
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={onTightenBudget}
+            >
+              Tighten budget
+            </button>
+          )}
         </div>
-        <ul className="overview-run-meta">
-          <li>{run.label}</li>
-          <li>Seed {count(run.seed)}</li>
-          <li>{run.quotaMode}</li>
-        </ul>
-      </section>
+      ) : (
+        <section className="landscape-frame overview-hero">
+          <Landscape />
+          <div className="overview-game">
+            <h1>{props.gameName}</h1>
+            {props.example && <span className="example-badge">Example</span>}
+            <Status passed={passed} />
+          </div>
+          <ul className="overview-run-meta">
+            <li>{run.label}</li>
+            <li>Seed {count(run.seed)}</li>
+            <li>{run.quotaMode}</li>
+          </ul>
+        </section>
+      )}
       <Metrics run={run} />
-      <p className="overview-run-id">
-        Run ID <strong>{run.id}</strong>
-      </p>
-      <Shortfall run={run} onRequestEdit={onRequestEdit} />
+      {!props.embedded && (
+        <p className="overview-run-id">
+          Run ID <strong>{run.id}</strong>
+        </p>
+      )}
+      <Shortfall
+        run={run}
+        onRequestEdit={onRequestEdit}
+        onStartExperiment={onStartExperiment}
+      />
       <div className="overview-panels">
         <Distribution
           run={run}

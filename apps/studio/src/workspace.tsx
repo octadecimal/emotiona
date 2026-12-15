@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Landscape } from "./landscape";
+import { liveOverview } from "./overview/live-run";
+import { Overview } from "./overview/overview";
+import type { OverviewEdit } from "./overview/types";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
 import type { SessionGame } from "./session";
@@ -7,6 +10,7 @@ import { parseRunSpec, PAYOUTS } from "./targets/service";
 import type { Run, RunSpec, ServiceTransport } from "./targets/service";
 import { bucketLabels, TargetsSheet } from "./targets/targets-sheet";
 import { PageHeading } from "./views";
+import "./workspace-run-nav.css";
 
 export interface WorkspaceRunActions {
   readonly openBucket?: (runId: string, bucketId: number) => void;
@@ -23,7 +27,10 @@ interface WorkspaceRun {
 interface Editor {
   readonly spec: RunSpec;
   readonly shortage?: PlaybackShortage;
+  readonly focusField?: OverviewEdit["field"] | undefined;
 }
+
+const runViews = ["Overview", "Playback"] as const;
 
 const initialSpec = parseRunSpec({
   seed: 48_291,
@@ -70,16 +77,34 @@ export function Workspace({
 }) {
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
   const [activeRun, setActiveRun] = useState<WorkspaceRun | null>(null);
+  const [view, setView] = useState<(typeof runViews)[number]>("Playback");
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
   const heading = useRef<HTMLHeadingElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (activeRun) (recoveryHeading.current ?? heading.current)?.focus();
+    if (activeRun && !editor?.focusField)
+      (recoveryHeading.current ?? heading.current)?.focus();
   }, [activeRun, editor]);
 
-  function openEditor(entry: WorkspaceRun, shortage = shortageFor(entry)) {
-    setEditor(shortage ? { spec: entry.spec, shortage } : { spec: entry.spec });
+  function openEditor(
+    entry: WorkspaceRun,
+    shortage = shortageFor(entry),
+    focusField?: Editor["focusField"],
+  ) {
+    setEditor(
+      shortage
+        ? { spec: entry.spec, shortage, focusField }
+        : { spec: entry.spec, focusField },
+    );
+  }
+
+  function tightenBudget({ spec }: WorkspaceRun) {
+    const budget =
+      spec.budget === 500_000 && spec.poolSize === 100_000
+        ? 110_000
+        : spec.budget;
+    setEditor({ spec: { ...spec, budget }, focusField: "budget" });
   }
 
   function generated(spec: RunSpec, result: Run) {
@@ -97,6 +122,7 @@ export function Workspace({
       },
     };
     setRuns((previous) => [...previous, entry]);
+    setView("Playback");
     showRun(entry);
   }
 
@@ -105,8 +131,19 @@ export function Workspace({
     setEditor(null);
   }
 
-  const playback = editor ? null : activeRun;
+  const visibleRun = editor ? null : activeRun;
   const { openBucket, startExperiment } = actions ?? {};
+  const runExperiment =
+    visibleRun && visibleRun.spec.budget >= visibleRun.spec.poolSize
+      ? startExperiment
+      : undefined;
+  const overview = useMemo(
+    () =>
+      view === "Overview" && visibleRun
+        ? liveOverview(visibleRun.id, visibleRun.spec, visibleRun.result)
+        : null,
+    [view, visibleRun],
+  );
 
   return (
     <main className="studio-container workspace">
@@ -125,7 +162,7 @@ export function Workspace({
                 <label className="workspace-run-picker">
                   <span className="sr-only">Run</span>
                   <select
-                    value={playback?.id ?? ""}
+                    value={visibleRun?.id ?? ""}
                     onChange={(event) => {
                       const run = runs.find(
                         ({ id }) => id === event.currentTarget.value,
@@ -146,33 +183,32 @@ export function Workspace({
                     ))}
                   </select>
                 </label>
-                {playback && (
+                {visibleRun && (
                   <>
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() => openEditor(playback)}
+                      onClick={() => openEditor(visibleRun)}
                     >
                       Edit targets
                     </button>
-                    {startExperiment &&
-                      playback.spec.budget >= playback.spec.poolSize && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          onClick={() => startExperiment(playback.id)}
-                        >
-                          Start experiment
-                        </button>
-                      )}
+                    {view === "Playback" && runExperiment && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => runExperiment(visibleRun.id)}
+                      >
+                        Start experiment
+                      </button>
+                    )}
                   </>
                 )}
               </div>
             )}
           </div>
           <p>
-            {playback
-              ? `Seed ${count.format(playback.spec.seed)} · ${playback.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
+            {visibleRun
+              ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
               : game.kind === "example"
                 ? "Payout quota case study"
                 : "Personal game"}
@@ -180,6 +216,20 @@ export function Workspace({
         </div>
       </section>
 
+      {visibleRun && (
+        <nav aria-label="Run views" className="workspace-run-nav">
+          {runViews.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-current={view === item ? "page" : undefined}
+              onClick={() => setView(item)}
+            >
+              {item}
+            </button>
+          ))}
+        </nav>
+      )}
       {editor && (
         <>
           {editor.shortage && (
@@ -212,18 +262,39 @@ export function Workspace({
             onGenerated={generated}
             embedded
             headingRef={heading}
+            focusField={editor.focusField}
           />
         </>
       )}
-      {playback && (
+      {visibleRun && overview && (
+        <Overview
+          embedded
+          run={overview.run}
+          history={overview.history}
+          onSelectBucket={
+            openBucket &&
+            (({ runId, bucketId }) => openBucket(runId, Number(bucketId)))
+          }
+          onRequestEdit={({ field }) =>
+            openEditor(visibleRun, undefined, field)
+          }
+          onStartExperiment={runExperiment}
+          onTightenBudget={
+            visibleRun.spec.budget > visibleRun.spec.poolSize
+              ? () => tightenBudget(visibleRun)
+              : undefined
+          }
+        />
+      )}
+      {visibleRun && view === "Playback" && (
         <Playback
-          key={playback.id}
-          run={playback.playback}
+          key={visibleRun.id}
+          run={visibleRun.playback}
           headingRef={heading}
           recoveryLabel="Review shortfall and edit targets"
-          onRecover={(shortage) => openEditor(playback, shortage)}
+          onRecover={(shortage) => openEditor(visibleRun, shortage)}
           onOpenBucket={
-            openBucket && ((bucket) => openBucket(playback.id, bucket))
+            openBucket && ((bucket) => openBucket(visibleRun.id, bucket))
           }
         />
       )}

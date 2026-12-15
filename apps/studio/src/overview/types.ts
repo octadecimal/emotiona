@@ -57,11 +57,17 @@ export interface OverviewEdit {
   field: "budget" | "poolSize";
 }
 
-export interface OverviewProps {
-  gameName: string;
-  example?: boolean;
+interface OverviewContentProps {
   run: OverviewRun;
   history?: OverviewHistory;
-  onSelectBucket?: (selection: BucketSelection) => void;
+  onSelectBucket?: ((selection: BucketSelection) => void) | undefined;
   onRequestEdit?: (edit: OverviewEdit) => void;
+  onStartExperiment?: ((runId: string) => void) | undefined;
+  onTightenBudget?: (() => void) | undefined;
 }
+
+export type OverviewProps = OverviewContentProps &
+  (
+    | { embedded: true }
+    | { embedded?: false; gameName: string; example?: boolean }
+  );
