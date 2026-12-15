@@ -155,18 +155,16 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 5: Draw paylines and resize the game grid
 
-- **Status:** in progress
+- **Status:** merged in #51
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Added a fixture-backed payline editor with keyboard and touch controls, template previews, reversible grid resizing and separate Undo steps for path and direction edits.
 
-Mockup: [Payline editor, default 5×3](mockups/symbol-model/5.html)
+Rules:
 
-**Outcome** Deliver an isolated editor for decisions 2 and 5. The study establishes the visual arrangement of line thumbnails, row choices and direction. Its immediate template replacement and partial Undo are prototype limitations. Extend it with dimensions and reversible resize. Accept supported bounds from the host. The study's fixed geometry and example button limits do not define the engine contract.
-
-Start with 25 unique paths. Preview and confirm template replacement. Apply a copy, show its origin and mark it edited after a change. Support adding, selecting, editing and removing lines. Identify duplicates and their line numbers. Use one focusable group per column with keyboard row selection, touch targets, text coordinates and visible direction. Keep a single selected path readable without relying on color. Anchor resize at top left. Add or remove columns on the right and rows at the bottom, irrespective of direction. Preserve valid coordinates, mark missing or invalid positions and require repair or template replacement before using affected lines. Show affected tiers to the enclosing editor. Each direction change, path edit, resize or template replacement is one undoable change. Restore the previous draft, including direction, paths, tiers, dimensions and template state. Keep focus reachable after Undo and Remove.
-
-**Verify** Recreate line 4 as rows 1, 2, 3, 2, 1. Change its first cell and choose Both. Undo once to restore direction while keeping the cell edit, then again to restore the path. Test direction alone, cancel a template replacement and remove one of 25 lines. The 24 remaining lines must show as edited. Exercise 26 or more paths, a single-row grid, duplicate and last-line handling, shrinking and expanding both dimensions, keyboard navigation, 320 px, touch, reduced motion and 200% zoom.
+- Supply the grid and line limits from the host. Keep the draft, its tiers and Undo history together across edits.
+- Store zero-based rows in left-to-right column order for every direction. Resize from the top left, leaving new columns unassigned and retaining out-of-grid rows for repair.
+- Use `validatePaylines` before applying Lines. A null path result requires repair or template replacement. Check `affectedTierIds` against the active mode and preserve dormant tiers.
 
 ### Slice 6: Fit, generate and check symbol pools
 
