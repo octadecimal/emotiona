@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 const sha = "1".repeat(40);
 const longSubject = `Preserve the complete release subject ${"on small screens ".repeat(8)}during zoom`;
@@ -35,6 +35,38 @@ const snapshot = {
   ],
 };
 
+async function expectNarrowAccountRow(page: Page) {
+  const header = page.locator(".header-content");
+  await expect(header.getByText("Emotiona", { exact: true })).toBeAttached();
+  const logo = await header.locator(".brand img").boundingBox();
+  const bounds = await header.boundingBox();
+  const account = header.getByRole("navigation", { name: "Account" });
+  await expect(
+    account.getByRole("button", { name: "Accounts", exact: true }),
+  ).toBeVisible();
+  const signOut = await account
+    .getByRole("button", { name: "Sign out" })
+    .boundingBox();
+  if (!logo || !bounds || !signOut)
+    throw new Error(
+      "Expected a visible logo and Sign out in the Studio header",
+    );
+  expect(logo.width).toBe(27);
+  expect(signOut.width).toBeGreaterThanOrEqual(44);
+  expect(signOut.height).toBeGreaterThanOrEqual(44);
+  expect(signOut.x + signOut.width).toBeCloseTo(bounds.x + bounds.width, 0);
+
+  for (const control of await account.getByRole("button").all()) {
+    const button = await control.boundingBox();
+    if (!button) throw new Error("Expected a visible account control");
+    expect(button.y + button.height / 2).toBeCloseTo(
+      logo.y + logo.height / 2,
+      0,
+    );
+    expect(button.x).toBeGreaterThan(logo.x + logo.width);
+  }
+}
+
 test("opens the running build's compact changelog from both signed-in views", async ({
   page,
   baseURL,
@@ -48,7 +80,17 @@ test("opens the running build's compact changelog from both signed-in views", as
     await route.fulfill({ response, body });
   });
 
-  await page.goto("/");
+  const narrow = testInfo.project.name === "narrow-phone";
+  if (narrow) {
+    // Use the root account on the narrowest viewport to fit every control.
+    await page.context().clearCookies();
+    await page.goto("/sign-in");
+    await page.getByLabel("Username").fill("studio-root");
+    await page.getByLabel("Password").fill("test");
+    await page.getByRole("button", { name: "Sign in" }).click();
+  } else {
+    await page.goto("/");
+  }
   const trigger = page.getByRole("button", {
     name: "Preview v0.18.1 changelog",
   });
@@ -58,6 +100,7 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(
     page.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
   ).toBeVisible();
+  if (narrow) await expectNarrowAccountRow(page);
 
   // Advance the response a new document would see while the current tab is open.
   servedKind = "release";
@@ -158,6 +201,7 @@ test("opens the running build's compact changelog from both signed-in views", as
   await expect(trigger).toBeInViewport();
   await expect(page.getByRole("button", { name: "Welcome" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "New game" })).toBeInViewport();
+  if (narrow) await expectNarrowAccountRow(page);
   await trigger.click();
   await expect(
     page.getByRole("dialog").getByText("New deployment"),

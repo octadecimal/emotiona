@@ -93,6 +93,7 @@ Rules:
 
 - Read `runningRelease` and `runningBuildKind` once from the signed-in document’s inert `emotiona-release-history` JSON script. Opening history must work without a network request after a server update.
 - Mark the script with `data-build-kind="preview"` for a provisional version or `data-build-kind="release"` for a released version. Show Preview beside provisional versions and Development on unstamped builds.
+- At 320px keep the logo, version and account controls together with Sign out at the top right. Keep the full brand name accessible.
 - Pass newest-first entries to `ReleaseList` in `apps/studio/src/release-history/`. Group adjacent dates without reordering integrations. Keep GitHub links separate from the disclosures and derive them only from validated PR numbers or full commit SHAs.
 - Keep the history dialog dismissible with Close or Escape and return focus to the version. The shared list leaves dismissal and refresh actions to its parent.
 
