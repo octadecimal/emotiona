@@ -101,8 +101,11 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 4: Open, resume and share games from Welcome
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, solar-ridge/9, hosting/6
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 Mockup: [Welcome R2, Open game and New game](mockups/saved-games/4.html)
 
@@ -122,8 +125,11 @@ Mockup: [Welcome R2, Open game and New game](mockups/saved-games/4.html)
 
 ### Slice 5: Save symbol drafts and mixed histories
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 4, symbol-model/11, symbol-model/12, symbol-model/13
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** The same ownership, resume, privacy and conflict rules apply to fixed and symbol games (decisions 1–7).
 
