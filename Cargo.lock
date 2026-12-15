@@ -86,6 +86,7 @@ dependencies = [
  "emotiona-core",
  "http-body-util",
  "mime",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tempfile",

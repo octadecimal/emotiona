@@ -36,7 +36,7 @@ It needs no sign-in, does no simulation work and ignores the run limit. Other me
 
 These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
-- Every `/api` path stays with the API. Unknown API paths still return the JSON 404 error.
+- Every `/api` path stays with the API. Unknown API paths still return the JSON 404 error. This holds for `/%61pi`, `//api` and `/./api`, which mean the same path. A path such as `/apiary` is a client route.
 - A file under `/assets/` is served with `Cache-Control: public, max-age=31536000, immutable`. A missing asset is a 404 and never falls back to the index page.
 - Any other file is served with `Cache-Control: no-cache`.
 - Any other path with GET or HEAD gets `index.html` with status 200, so deep links to client routes work.

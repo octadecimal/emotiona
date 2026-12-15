@@ -6,9 +6,14 @@ use axum::{
         header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
     },
 };
-use emotiona_api::{Config, app};
+use emotiona_api::{Config, RunGate, app};
 use serde_json::{Value, json};
-use std::{fs, path::Path, sync::Arc};
+use std::{
+    fs,
+    path::Path,
+    sync::{Arc, Mutex, mpsc},
+    time::{Duration, Instant},
+};
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
 use tower::ServiceExt;
@@ -20,6 +25,7 @@ const SECRET: &str = "outside-the-static-dir";
 struct Site {
     root: TempDir,
     run_limit: Arc<Semaphore>,
+    gate: Option<RunGate>,
 }
 
 impl Site {
@@ -34,6 +40,7 @@ impl Site {
         Self {
             root,
             run_limit: Arc::new(Semaphore::new(runs)),
+            gate: None,
         }
     }
 
@@ -42,6 +49,7 @@ impl Site {
             static_dir: Some(self.root.path().join("site")),
             release: "test-1".into(),
             run_limit: self.run_limit.clone(),
+            run_gate: self.gate.clone(),
         })
     }
 }
@@ -173,6 +181,41 @@ async fn unknown_api_paths_stay_json_errors_with_a_static_dir() {
         );
         let value: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["error"]["code"], code, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn encoded_or_unnormalized_api_prefixes_stay_json_errors() {
+    let site = Site::new(1);
+    for (path, code) in [
+        ("/%61pi/nope", "invalid_run_spec"),
+        ("/%61pi", "invalid_run_spec"),
+        ("/%61pi/", "invalid_run_spec"),
+        ("//api/nope", "invalid_run_spec"),
+        ("/./api/nope", "invalid_run_spec"),
+        ("/%2e/%61pi/nope", "invalid_run_spec"),
+        ("/%61pi/v2/runs", "unsupported_api_version"),
+        ("//api/v2/plan", "unsupported_api_version"),
+    ] {
+        let (response, body) = get(&site, path).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(
+            header(&response, CONTENT_TYPE),
+            "application/json",
+            "{path}"
+        );
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["error"]["code"], code, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn only_an_exact_api_first_segment_is_reserved() {
+    let site = Site::new(1);
+    for path in ["/apiary", "/apis/x", "/x/api/y"] {
+        let (response, body) = get(&site, path).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(body, INDEX, "{path}");
     }
 }
 
@@ -323,5 +366,57 @@ async fn a_partly_used_run_limit_still_admits_a_run() {
     let site = Site::new(2);
     let _held = site.run_limit.clone().try_acquire_owned().unwrap();
     let (response, _) = post(&site, "/api/v1/runs").await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn run_request() -> Request<Body> {
+    Request::post("/api/v1/runs")
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(small_run().to_string()))
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disconnected_run_keeps_its_slot_until_it_finishes() {
+    let (entered, entry) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let mut site = Site::new(1);
+    // Every run signals entry; the first blocks until `release` is dropped.
+    site.gate = Some(RunGate::new(move || {
+        let _ = entered.send(());
+        let _ = released.lock().unwrap().recv_timeout(WAIT);
+    }));
+
+    let first = tokio::spawn(site.router().oneshot(run_request()));
+    tokio::task::spawn_blocking(move || entry.recv_timeout(WAIT))
+        .await
+        .unwrap()
+        .expect("the first run never reached the gate");
+
+    // The client disconnects: the handler future is dropped mid-run.
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    assert_eq!(site.run_limit.available_permits(), 0);
+
+    let response = site.router().oneshot(run_request()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(header(&response, RETRY_AFTER), "1");
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let value: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["error"]["code"], "service_busy");
+
+    drop(release);
+    let start = Instant::now();
+    while site.run_limit.available_permits() == 0 {
+        assert!(start.elapsed() < WAIT, "the permit never came back");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let response = tokio::time::timeout(WAIT, site.router().oneshot(run_request()))
+        .await
+        .expect("the third run hung")
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }

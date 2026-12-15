@@ -1,4 +1,4 @@
-use emotiona_api::{Config, app, default_run_limit};
+use emotiona_api::{Config, default_run_limit};
 use std::{
     env,
     ffi::OsString,
@@ -133,38 +133,18 @@ async fn run() -> io::Result<bool> {
             .as_deref()
             .map_or_else(|| "none".into(), |dir| dir.display().to_string()),
     );
-    let app = app(Config {
-        static_dir,
-        release,
-        run_limit: run_limit.clone(),
-    });
-
-    let (stop_sent, stopped) = tokio::sync::oneshot::channel();
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
-        signal.await;
-        eprintln!("draining");
-        let _ = stop_sent.send(());
-    });
-    // Drained means the server has finished its connections and every run has
-    // returned its permit, including runs whose client has already gone.
-    let drained = async {
-        server.await?;
-        let _all_runs = run_limit
-            .acquire_many(max_runs)
-            .await
-            .map_err(io::Error::other)?;
-        Ok::<(), io::Error>(())
-    };
-    let deadline = async {
-        match stopped.await {
-            Ok(()) => tokio::time::sleep(drain).await,
-            Err(_) => std::future::pending().await,
-        }
-    };
-    tokio::select! {
-        result = drained => result.map(|()| true),
-        () = deadline => Ok(false),
-    }
+    emotiona_api::serve(
+        listener,
+        Config {
+            static_dir,
+            release,
+            run_limit,
+            run_gate: None,
+        },
+        signal,
+        drain,
+    )
+    .await
 }
 
 fn main() {

@@ -10,13 +10,16 @@ use axum::{
     routing::{any, get, post},
 };
 use emotiona_core::{RunError, evaluate_with_trace, plan};
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use std::{
     error::Error as _,
+    fmt, io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
-use tokio::sync::Semaphore;
+use tokio::{net::TcpListener, sync::Semaphore};
 use tower::ServiceExt as _;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -37,6 +40,26 @@ pub struct Config {
     pub release: String,
     /// One permit per run that may compute at the same time.
     pub run_limit: Arc<Semaphore>,
+    /// Test hook, called on the blocking thread once a run holds its permit and
+    /// before it computes. Production never sets it.
+    #[doc(hidden)]
+    pub run_gate: Option<RunGate>,
+}
+
+/// A callback that tests use to hold a run at a known point.
+#[derive(Clone)]
+pub struct RunGate(Arc<dyn Fn() + Send + Sync>);
+
+impl RunGate {
+    pub fn new(gate: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(gate))
+    }
+}
+
+impl fmt::Debug for RunGate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RunGate(..)")
+    }
 }
 
 impl Default for Config {
@@ -45,6 +68,7 @@ impl Default for Config {
             static_dir: None,
             release: "dev".into(),
             run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
+            run_gate: None,
         }
     }
 }
@@ -61,6 +85,48 @@ pub fn default_run_limit() -> u32 {
 struct AppState {
     release: Arc<str>,
     run_limit: Arc<Semaphore>,
+    run_gate: Option<RunGate>,
+}
+
+/// Serves `config` on `listener` until `shutdown` resolves, then drains.
+///
+/// Draining stops accepting connections, lets in-flight requests finish and
+/// waits for every run to return its slot, including runs whose client has
+/// gone. It counts the slots as `config.run_limit` holds them when this is
+/// called, so pass a limit with no slot in use. Returns `Ok(true)` when the
+/// drain finished within `drain` of the signal and `Ok(false)` when it did not.
+pub async fn serve(
+    listener: TcpListener,
+    config: Config,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    drain: Duration,
+) -> io::Result<bool> {
+    let run_limit = config.run_limit.clone();
+    let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
+    let (stop_sent, stopped) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, app(config)).with_graceful_shutdown(async move {
+        shutdown.await;
+        eprintln!("draining");
+        let _ = stop_sent.send(());
+    });
+    let drained = async {
+        server.await?;
+        let _all_runs = run_limit
+            .acquire_many(slots)
+            .await
+            .map_err(io::Error::other)?;
+        Ok::<(), io::Error>(())
+    };
+    let deadline = async {
+        match stopped.await {
+            Ok(()) => tokio::time::sleep(drain).await,
+            Err(_) => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        result = drained => result.map(|()| true),
+        () = deadline => Ok(false),
+    }
 }
 
 /// The API alone, with the default release and run limit.
@@ -72,6 +138,7 @@ pub fn app(config: Config) -> Router {
     let state = AppState {
         release: config.release.into(),
         run_limit: config.run_limit,
+        run_gate: config.run_gate,
     };
     let router = Router::new()
         .route(
@@ -146,6 +213,16 @@ impl StaticFiles {
     }
 
     async fn serve(&self, request: Request) -> Response {
+        // `ServeDir` decodes and normalizes the path, so an API prefix written as
+        // `/%61pi`, `//api` or `/./api` must be caught here and kept off the disk.
+        let decoded = percent_decode_str(request.uri().path()).decode_utf8_lossy();
+        let segments: Vec<&str> = decoded
+            .split('/')
+            .filter(|segment| !segment.is_empty() && *segment != ".")
+            .collect();
+        if segments.first() == Some(&"api") {
+            return unknown_api(&format!("/{}", segments.join("/"))).into_response();
+        }
         let is_asset = request.uri().path().starts_with("/assets/");
         let served = if is_asset {
             self.assets
@@ -178,7 +255,7 @@ impl StaticFiles {
 }
 
 async fn plan_request(request: Request) -> Result<Response, ApiError> {
-    serve(request, None, |spec| {
+    handle(request, None, None, |spec| {
         encode(&response::Plan::from(plan(&spec)?))
     })
     .await
@@ -188,7 +265,7 @@ async fn run_request(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    serve(request, Some(state.run_limit), |spec| {
+    handle(request, Some(state.run_limit), state.run_gate, |spec| {
         let mut draw_buckets = Vec::with_capacity(spec.budget as usize);
         let run = evaluate_with_trace(&spec, |bucket| draw_buckets.push(bucket))?;
         encode(&response::Run::new(run, draw_buckets))
@@ -196,9 +273,10 @@ async fn run_request(
     .await
 }
 
-async fn serve(
+async fn handle(
     request: Request,
     run_limit: Option<Arc<Semaphore>>,
+    run_gate: Option<RunGate>,
     calculate: impl FnOnce(emotiona_core::RunSpec) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
     let mut content_types = request.headers().get_all(CONTENT_TYPE).iter();
@@ -241,6 +319,9 @@ async fn serve(
         .transpose()?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
+        if let Some(RunGate(gate)) = run_gate {
+            gate();
+        }
         calculate(request::decode(&body)?)
     })
     .await
@@ -261,7 +342,11 @@ fn encode(value: &impl Serialize) -> Result<Response, ApiError> {
 }
 
 async fn unknown_api_route(request: Request) -> ApiError {
-    let mut segments = request.uri().path().split('/').skip(2);
+    unknown_api(request.uri().path())
+}
+
+fn unknown_api(path: &str) -> ApiError {
+    let mut segments = path.split('/').skip(2);
     if let (Some(version), Some("plan" | "runs"), None) =
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
