@@ -38,6 +38,8 @@ mod request;
 mod response;
 mod site;
 
+mod games;
+
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
 use site::Site;
 
@@ -179,6 +181,9 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         auth::http::Guard::new(config.auth.clone(), site.clone()),
         auth::http::guard,
     );
+    let guard = tower::ServiceBuilder::new()
+        .layer(middleware::from_fn(games::cache_control))
+        .layer(guard);
     let state = AppState {
         auth: config.auth,
         release: config.release.into(),
@@ -227,6 +232,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v1/compare", post(compare_request))
         .route("/api/v1/export", post(export_request))
         .route("/api/v1/replay", post(replay_request))
+        .route("/api/games", get(games::context).post(games::operation))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))

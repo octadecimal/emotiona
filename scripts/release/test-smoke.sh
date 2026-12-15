@@ -249,19 +249,29 @@ pk="$work/pkg"
 mkdir -p "$pk/web/assets"
 printf '#!/bin/sh\necho hi\n' >"$pk/emotiona-api"
 chmod 0755 "$pk/emotiona-api"
-printf '<html></html>\n' >"$pk/web/index.html"
+printf '<html><body>Studio</body></html>\n' >"$pk/web/index.html"
+printf '<html><body>Sign in</body></html>\n' >"$pk/web/sign-in.html"
 printf 'x\n' >"$pk/web/assets/a.js"
 chmod 0666 "$pk/web/assets/a.js"
 chmod 0777 "$pk/web/assets"
 
-if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "$sha" "$pk/out.tar.gz" >"$pk/out.txt" 2>&1; then
+printf '{"entries":[{"sha":"%s","version":"0.0.0","date":"2026-01-02","summary":"chore: start","subjects":["chore: start"]}]}\n' "$sha" >"$pk/history.json"
+
+if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "$sha" "$pk/unstamped.tar.gz" >/dev/null 2>&1 ||
+   [[ -e "$pk/unstamped.tar.gz" ]]; then
+  fail "package.sh rejects missing history without writing an archive"
+else
+  pass "package.sh rejects missing history without writing an archive"
+fi
+
+if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "$sha" "$pk/out.tar.gz" "$pk/history.json" release >"$pk/out.txt" 2>&1; then
   if python3 -I - "$pk/out.tar.gz" "$sha" <<'PYEOF'
 import sys, tarfile
 path, sha = sys.argv[1:3]
 with tarfile.open(path) as t:
     members = t.getmembers()
     names = sorted(m.name for m in members)
-    want = sorted(["bin", "bin/emotiona-api", "release.txt", "web", "web/assets", "web/assets/a.js", "web/index.html"])
+    want = sorted(["bin", "bin/emotiona-api", "release.txt", "web", "web/.vite", "web/.vite/release-history.json", "web/assets", "web/assets/a.js", "web/index.html", "web/sign-in.html"])
     assert names == want, names
     for m in members:
         assert m.uid == 0 and m.gid == 0, (m.name, m.uid, m.gid)
@@ -272,25 +282,40 @@ with tarfile.open(path) as t:
     assert t.extractfile("release.txt").read() == (sha + "\n").encode()
 PYEOF
   then pass "package.sh layout, ownership and modes"; else fail "package.sh layout, ownership and modes"; fi
+  mkdir "$pk/extracted"
+  if tar -xzf "$pk/out.tar.gz" -C "$pk/extracted" &&
+     node "$here/stamp.ts" verify "$pk/history.json" "$sha" release "$pk/extracted" &&
+     cmp "$pk/web/index.html" <(printf '<html><body>Studio</body></html>\n'); then
+    pass "extracted archive agrees with its source history and the build stays unstamped"
+  else
+    fail "extracted archive agrees with its source history and the build stays unstamped"
+  fi
 else
   fail "package.sh builds an archive"; sed 's/^/  | /' "$pk/out.txt"
 fi
 
-if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "not-a-sha" "$pk/bad.tar.gz" >/dev/null 2>&1 || [[ -e "$pk/bad.tar.gz" ]]; then
+if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "ffffffffffffffffffffffffffffffffffffffff" \
+  "$pk/stale.tar.gz" "$pk/history.json" release >/dev/null 2>&1 || [[ -e "$pk/stale.tar.gz" ]]; then
+  fail "package.sh rejects another SHA's history"
+else
+  pass "package.sh rejects another SHA's history"
+fi
+
+if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "not-a-sha" "$pk/bad.tar.gz" "$pk/history.json" release >/dev/null 2>&1 || [[ -e "$pk/bad.tar.gz" ]]; then
   fail "package.sh rejects a bad sha"
 else
   pass "package.sh rejects a bad sha"
 fi
 
 ln -s index.html "$pk/web/link.html"
-if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "$sha" "$pk/link.tar.gz" >/dev/null 2>&1 || [[ -e "$pk/link.tar.gz" ]]; then
+if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "$sha" "$pk/link.tar.gz" "$pk/history.json" release >/dev/null 2>&1 || [[ -e "$pk/link.tar.gz" ]]; then
   fail "package.sh rejects symlinks in the web dir"
 else
   pass "package.sh rejects symlinks in the web dir"
 fi
 rm "$pk/web/link.html"
 
-if bash "$here/package.sh" "$pk/missing" "$pk/web" "$sha" "$pk/nobin.tar.gz" >/dev/null 2>&1; then
+if bash "$here/package.sh" "$pk/missing" "$pk/web" "$sha" "$pk/nobin.tar.gz" "$pk/history.json" release >/dev/null 2>&1; then
   fail "package.sh rejects a missing binary"
 else
   pass "package.sh rejects a missing binary"

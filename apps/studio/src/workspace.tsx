@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { Ref } from "react";
 import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
 import type { BucketView } from "./buckets/buckets";
 import { Compare } from "./compare/compare";
@@ -11,6 +20,7 @@ import { Overview } from "./overview/overview";
 import type { OverviewEdit } from "./overview/types";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
+import type { PlaybackMilestone } from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
@@ -18,6 +28,7 @@ import type { SessionGame } from "./session";
 import { createServiceClient, parseRunSpec, PAYOUTS } from "./targets/service";
 import type {
   ReplayedRun,
+  OddsSearch,
   ReplaySource,
   Run,
   RunSpec,
@@ -58,6 +69,25 @@ const runViews = [
   "Checks",
 ] as const;
 
+export interface GuidedWorkspace {
+  hasRun(runIndex: number): boolean;
+  show(runIndex: number, view: (typeof runViews)[number]): void;
+  planInitial(): void;
+  planTight(): void;
+  inspect(): void;
+  resumeSearch(): void;
+}
+
+interface WorkspaceGuide {
+  readonly navigation: Ref<GuidedWorkspace>;
+  readonly milestone: PlaybackMilestone | undefined;
+  readonly searchPhase: "hold" | "play" | "best";
+  readonly commitRun: (
+    destination: "Overview" | "Playback",
+    commit: () => void,
+  ) => void;
+}
+
 const initialSpec = parseRunSpec({
   seed: 48_291,
   budget: 500_000,
@@ -97,12 +127,20 @@ export function Workspace({
   actions,
   registerExport,
   active = true,
+  guide,
 }: {
   game: SessionGame;
   actions: WorkspaceRunActions | undefined;
   registerExport?: (source: ReplaySource | null) => void;
   active?: boolean;
+  guide?: WorkspaceGuide | undefined;
 }) {
+  const suspendedRef = useRef(!active || Boolean(guide));
+  useLayoutEffect(() => {
+    suspendedRef.current = !active || Boolean(guide);
+  }, [active, guide]);
+  const shortageTitle = useId();
+  const guidedSearch = useRef<OddsSearch | null>(null);
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
@@ -161,7 +199,8 @@ export function Workspace({
   }, [visibleRun, experiment]);
 
   useEffect(() => {
-    if (!activeId || editor?.focusField || experiment) return;
+    if (!activeId || editor?.focusField || experiment || suspendedRef.current)
+      return;
     if (restoreOverviewFocus.current) {
       restoreOverviewFocus.current = false;
       overviewTab.current?.focus();
@@ -222,9 +261,18 @@ export function Workspace({
         targetRtp: spec.rtpPercent,
       },
     };
-    setRuns((previous) => [...previous, entry]);
-    setView(replayed ? "Checks" : "Playback");
-    showRun(entry);
+    const destination = replayed
+      ? "Checks"
+      : guide && spec.budget === 110_000 && !sourceRunId
+        ? "Overview"
+        : "Playback";
+    const commit = () => {
+      setRuns((previous) => [...previous, entry]);
+      setView(destination);
+      showRun(entry);
+    };
+    if (guide && destination !== "Checks") guide.commitRun(destination, commit);
+    else commit();
   }
 
   function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
@@ -238,6 +286,40 @@ export function Workspace({
     setExperiment(false);
     setPendingExperiment(null);
   }
+
+  useImperativeHandle(guide?.navigation, () => ({
+    hasRun: (runIndex) => Boolean(runs[runIndex]),
+    show(runIndex, destination) {
+      const run = runs[runIndex];
+      if (!run) return;
+      if (run !== visibleRun || experiment) showRun(run);
+      setView(destination);
+    },
+    planInitial() {
+      if (!editor || editor.spec.budget !== initialSpec.budget) {
+        setEditor({ spec: initialSpec });
+        setExperiment(false);
+      }
+    },
+    planTight() {
+      if (runs[0]) {
+        showRun(runs[0]);
+        tightenBudget(runs[0]);
+      }
+    },
+    inspect() {
+      if (runs[0]) {
+        showRun(runs[0]);
+        showBucket(runs[0].id, 8);
+      }
+    },
+    resumeSearch() {
+      if (runs[1]) {
+        showRun(runs[1]);
+        startExperiment(runs[1]);
+      }
+    },
+  }));
 
   function updateBucketView(
     runId: string,
@@ -261,6 +343,10 @@ export function Workspace({
       actions.openBucket(runId, index);
       return;
     }
+    showBucket(runId, index);
+  }
+
+  function showBucket(runId: string, index: number) {
     updateBucketView(runId, (previous) => selectBucket(previous, index));
     setView("Buckets");
   }
@@ -289,8 +375,26 @@ export function Workspace({
     [view, visibleRun, experiment],
   );
 
+  const sample = game.kind === "sample";
+  const playback = visibleRun && !experiment && (
+    <Playback
+      key={`${visibleRun.id}:${replay?.revision ?? 0}`}
+      run={visibleRun.playback}
+      headingRef={heading}
+      initialDraw={replay?.draw ?? (guide ? 0 : undefined)}
+      visible={active && view === "Playback"}
+      guidedMilestone={guide?.milestone}
+      edited={(visibleRun.swaps?.length ?? 0) > 0}
+      recoveryLabel="Review shortfall and edit targets"
+      onRecover={(shortage) => openEditor(visibleRun, shortage)}
+      onOpenBucket={(bucket) => openBucket(visibleRun.id, bucket)}
+    />
+  );
+
   return (
-    <main className="studio-container workspace">
+    <main
+      className={`studio-container workspace${sample ? " sample-workspace" : ""}`}
+    >
       <section className="landscape-frame workspace-frame">
         <Landscape />
         <div className="workspace-identity">
@@ -300,6 +404,7 @@ export function Workspace({
               {game.kind === "example" && (
                 <span className="example-badge">Example</span>
               )}
+              {sample && <span className="example-badge">Guided sample</span>}
             </div>
             {activeRun && (
               <div className="workspace-run-actions">
@@ -360,7 +465,9 @@ export function Workspace({
               ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
               : game.kind === "example"
                 ? "Payout quota case study"
-                : "Personal game"}
+                : sample
+                  ? "Payout quota case study"
+                  : "Personal game"}
           </p>
         </div>
       </section>
@@ -387,13 +494,9 @@ export function Workspace({
           {editor.shortage && (
             <section
               className="workspace-shortage"
-              aria-labelledby="workspace-shortage-title"
+              aria-labelledby={shortageTitle}
             >
-              <h2
-                id="workspace-shortage-title"
-                ref={recoveryHeading}
-                tabIndex={-1}
-              >
+              <h2 id={shortageTitle} ref={recoveryHeading} tabIndex={-1}>
                 {count.format(editor.shortage.missing)}{" "}
                 {editor.shortage.missing === 1 ? "seed" : "seeds"} missing from
                 this run
@@ -415,7 +518,7 @@ export function Workspace({
             onGenerated={generated}
             embedded
             headingRef={heading}
-            focusField={editor.focusField}
+            focusField={guide ? undefined : editor.focusField}
           />
         </>
       )}
@@ -425,11 +528,22 @@ export function Workspace({
           spec={visibleRun.spec}
           result={visibleRun.result}
           transport={sendStudioRequest}
+          active={active}
+          guide={
+            guide
+              ? {
+                  phase: guide.searchPhase,
+                  cached: guidedSearch.current,
+                  cache: (result) => {
+                    guidedSearch.current = result;
+                  },
+                }
+              : undefined
+          }
           onBack={() => {
             restoreOverviewFocus.current = view === "Overview";
             setExperiment(false);
           }}
-          active={active}
           onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
         />
       )}
@@ -470,25 +584,18 @@ export function Workspace({
         <Compare
           key={visibleRun.id}
           active={visibleRun}
+          focusOnMount={!guide}
           runs={runs}
           request={service.compare}
         />
       )}
       {visibleRun && view !== "Overview" && !experiment && (
         <>
-          <div hidden={view !== "Playback"}>
-            <Playback
-              key={`${visibleRun.id}:${replay?.revision ?? 0}`}
-              run={visibleRun.playback}
-              headingRef={heading}
-              initialDraw={replay?.draw}
-              visible={active && view === "Playback"}
-              edited={(visibleRun.swaps?.length ?? 0) > 0}
-              recoveryLabel="Review shortfall and edit targets"
-              onRecover={(shortage) => openEditor(visibleRun, shortage)}
-              onOpenBucket={(bucket) => openBucket(visibleRun.id, bucket)}
-            />
-          </div>
+          {sample ? (
+            view === "Playback" && playback
+          ) : (
+            <div hidden={view !== "Playback"}>{playback}</div>
+          )}
           {view === "Buckets" && (
             <Buckets
               key={visibleRun.id}
@@ -497,6 +604,7 @@ export function Workspace({
               swaps={visibleRun.swaps ?? noSwaps}
               edit={visibleRun.edit}
               headingRef={bucketHeading}
+              guidedSeed={guide ? 50_430 : undefined}
               view={bucketViews[visibleRun.id] ?? initialBucketView}
               onChange={(change) => updateBucketView(visibleRun.id, change)}
               onReplay={(draw) => {

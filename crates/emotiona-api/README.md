@@ -89,6 +89,61 @@ An account is `{"username", "role", "disabled", "createdAt", "sessions"}`. `role
 - Passwords are hashed before the database lock is taken, and neither passwords nor tokens are logged. Storage failures log `<operation> failed: <error>` and answer 500.
 - Every response from these routes carries `Cache-Control: no-store`.
 
+## Saved games
+
+The games API uses the same session, origin and JSON rules as [Sign-in](#sign-in). Studio does not call it yet. To try it, sign in, then use the same browser session for these requests. Use synthetic data when testing.
+
+1. Send `GET /api/games`. Keep the returned `context` with the open workspace. It identifies the opening account. If another tab signs in as someone else, stop saving and verify the account before resuming.
+2. Send `POST /api/games` with the following body, replacing `<context>` with that value. Pick a fresh operation ID each time you start a new game.
+
+   ```json
+   {
+     "version": 1,
+     "context": "<context>",
+     "operation": {
+       "type": "create",
+       "operationId": "example-create-1",
+       "title": "Practice",
+       "visibility": "private"
+     }
+   }
+   ```
+
+3. Keep the server's `gameId`, `contentRevision` and `visibilityRevision`. Repeat the exact request to simulate a lost response. You should receive the same ID and revisions. Changing the title while reusing that operation ID should return 409.
+4. Keep the envelope and replace `operation` with `{"type":"open","gameId":"<gameId>"}`. This records a recent open. Try the same operation as a second member using their own context. A private game and a missing game both return 404, even for root.
+5. As the owner, try the operation below on the new game. Expect content revision 2. Repeat with a fresh operation ID but the same expected revision and expect 409. Use `detail` with the game ID to check the stored draft without recording an open.
+
+   ```json
+   {
+     "type": "saveDraft",
+     "operationId": "example-edit-1",
+     "gameId": "<gameId>",
+     "expectedContentRevision": 1,
+     "model": "solar-ridge",
+     "draft": { "version": 1, "raw": "3." }
+   }
+   ```
+
+### Operation reference
+
+| Operation | What to send and expect |
+| --- | --- |
+| `create` | Send a title and operation ID. Visibility defaults to `public`. The server assigns the ID. No other member can see a game until it has a completed run. |
+| `list` | Choose `scope` of `owned` or `public` (other members' games). Optionally supply `search` for title or owner, `limit` and the previous page's cursor as `after`. |
+| `open`, `detail`, `recent` | Send `gameId` to open or inspect a game. Send only `type` for up to three accessible recent games. |
+| `saveDraft`, `setSelection` | Send an operation ID, game ID and expected content revision. A draft object replaces just one model's draft. Send `null` to remove it. Selection uses `activeModel`, `view` (`targets` or `run`) and `selectedRunId`. |
+| `setVisibility` | Send an operation ID, game ID, `visibility` and `expectedVisibilityRevision`. Making a game public also requires `expectedContentRevision`. Review the current audience before retrying a conflict. Making it private can proceed during a content conflict. |
+| `runs`, `run` | Send a game ID. For one record, add `runId`. For another page, use `afterOrdinal` and `expectedRevision`. The public revision tracks shared changes only. |
+| `position` | Record the reader's `selectedRunId` for a `gameId` without changing the owner's selection. |
+
+Verified run submission and copying are separate work. The service checks access to a `copyRun` source and rejects client-supplied destination IDs. An accessible source returns 501 until verified copying is available.
+
+Requests are limited to 64 KiB and responses to 256 KiB. A title or search term can contain up to 512 UTF-8 bytes. Operation IDs and model keys use 1 to 64 ASCII letters, digits, dots, hyphens or underscores. A page holds up to 20 items. Each member can keep 4,096 games. A game can hold 4,096 runs and eight model drafts of up to 16 KiB of encoded JSON each. A completed record allows 4 KiB for its summary, 16 KiB each for spec and evidence, and 64 KiB for swaps. Reaching a limit never evicts earlier work.
+
+If a request times out, retry the identical operation with its original ID. Its receipt describes the original save, which may be older than the current state. For a 409, inspect the error code before doing anything else. `game_revision_conflict` means local content is stale. `game_audience_changed` includes the current audience. `operation_id_reused` means the request differs from the acknowledged one. `account_context_changed` means the current account does not match the workspace.
+
+The database holds workspace records alongside accounts in `accounts.sqlite3`. The workspace has its own schema version. Only account migrations change SQLite's `user_version`. Back up the database as a unit.
+
 ## Health
 
 `GET /api/health` returns 200 with `Cache-Control: no-store` and this body.

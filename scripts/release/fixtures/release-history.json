@@ -1,0 +1,559 @@
+{
+  "runtimeDigest": "f2bd30656e7a392d3334eb5d1702ce4e314dc65f6e0731fda9d0c4a457b2322e",
+  "entries": [
+    {
+      "sha": "c86955d02a2e4ea6db65e2b05985a135ebf0a55f",
+      "version": "0.19.0",
+      "date": "2026-12-14",
+      "summary": "feat: compare actual runs and edited seed selections in Studio",
+      "pr": 48,
+      "subjects": [
+        "feat: compare actual runs and edited seed selections in Studio",
+        "docs: record same-game comparison rules for Solar Ridge",
+        "fix: fit two full edit histories in a comparison request",
+        "fix: require a baseline choice when the same-game source is unavailable",
+        "fix: cancel superseded comparisons before sending requests"
+      ]
+    },
+    {
+      "sha": "39f8e8e1d7be7ad8e7b19350ba1793a58bcca2ae",
+      "version": "0.18.1",
+      "date": "2026-12-14",
+      "summary": "test: bound exact and sampled symbol calculations",
+      "pr": 49,
+      "subjects": [
+        "test: bound exact and sampled symbol calculations",
+        "docs: record symbol forecast limits for slice 1"
+      ]
+    },
+    {
+      "sha": "da3e271caf6f594eb064840277325061bb3863ef",
+      "version": "0.18.0",
+      "date": "2026-12-14",
+      "summary": "feat: check, export and replay Emotiona runs",
+      "pr": 46,
+      "subjects": [
+        "feat: check, export and replay Emotiona runs",
+        "docs: record Checks and replay rules for solar-ridge/6"
+      ]
+    },
+    {
+      "sha": "1980cc1ab4992d9eef7cdd979950724f7a55b34b",
+      "version": "0.17.1",
+      "date": "2026-12-14",
+      "summary": "docs: brand the README and add app icons",
+      "pr": 50,
+      "subjects": [
+        "docs: brand the README and add app icons",
+        "docs: simplify the Emotiona README",
+        "docs: remove the Solar Ridge overview",
+        "docs: add transparent Emotiona wordmark",
+        "docs: trim the Emotiona introduction"
+      ]
+    },
+    {
+      "sha": "6c81a06fa38ce7ebd31ab2f6b126ba5715d1d5e6",
+      "version": "0.17.0",
+      "date": "2026-12-14",
+      "summary": "feat: require sign-in for Studio and the API",
+      "pr": 38,
+      "subjects": [
+        "feat(api): store accounts in SQLite with create-root and create-member",
+        "feat(studio): add the sign-in screen, sign-out and expiry redirect",
+        "ci: sign in before the release smoke test's plan request",
+        "feat(studio): build a separate sign-in page and confirm the session before entering Studio",
+        "feat(api): require a session for the API with sign-in, origin checks and attempt limits",
+        "feat(api): serve signed-out visitors only the sign-in page and its files",
+        "test(studio): cover sign-in, deep links, sign-out and expiry in browser journeys",
+        "ci: compare a signed-out / with the sign-in page in release and deploy checks",
+        "docs: summarize hosting/5 in the plan",
+        "test(api): require a session for the swaps route",
+        "fix(studio): pass the e2e build directory to Vite without shell quoting",
+        "ci: check the deployed sign-in page instead of index.html",
+        "docs: note the deploy index page in the hosting/5 summary"
+      ]
+    },
+    {
+      "sha": "808891eab82905af858b761aabf2abb5faa65589",
+      "version": "0.16.0",
+      "date": "2026-12-14",
+      "summary": "feat(studio): preview payout odds and quotas with live slider feedback",
+      "pr": 42,
+      "subjects": [
+        "feat(studio): preview payout odds and quotas with live slider feedback",
+        "docs: record the visual payout editor in slice 2"
+      ]
+    },
+    {
+      "sha": "27b1f319d1c40788e39150cc17dee18dfc8e66e0",
+      "version": "0.15.5",
+      "date": "2026-12-14",
+      "summary": "docs: preserve the approved payline study link after editor delivery",
+      "pr": 47,
+      "subjects": [
+        "docs: preserve the approved payline study link after editor delivery"
+      ]
+    },
+    {
+      "sha": "0a70ca23b64973419f0710a516bb4077809d3fc6",
+      "version": "0.15.4",
+      "date": "2026-12-14",
+      "summary": "ci: deploy green main releases to the VPS",
+      "pr": 41,
+      "subjects": [
+        "docs(deploy): document the owner setup for CI deploys",
+        "ci: deploy green main releases to the VPS over the tailnet",
+        "docs(deploy): order the tailnet setup before the OAuth client and summarize hosting/4",
+        "ci: run the deploy script tests in check and describe a failed activation exactly",
+        "test(deploy): keep the deploy tests clean under shellcheck 0.9"
+      ]
+    },
+    {
+      "sha": "82a64eb2c3b3c864ad16587fee6fefbcf19beab2",
+      "version": "0.15.3",
+      "date": "2026-12-14",
+      "summary": "ci: keep plan mockups on the docs-only path",
+      "pr": 43,
+      "subjects": [
+        "ci: keep plan mockups on the docs-only path"
+      ]
+    },
+    {
+      "sha": "f6622cbedea432b266883168fcf803c02fe62be3",
+      "version": "0.15.2",
+      "date": "2026-12-14",
+      "summary": "docs: queue symbol-driven generation in the Studio build",
+      "pr": 44,
+      "subjects": [
+        "docs: queue symbol-driven generation in the Studio build"
+      ]
+    },
+    {
+      "sha": "520458e829c814ac066192eae3cb2d33aefd9bcd",
+      "version": "0.15.1",
+      "date": "2026-12-14",
+      "summary": "docs: plan symbol-driven generation and visual payline editing",
+      "pr": 40,
+      "subjects": [
+        "docs: plan symbol-driven generation and visual payline editing",
+        "docs: address adversarial review of symbol math and editing"
+      ]
+    },
+    {
+      "sha": "3dbfb058e704c71073055f2024adf6839ac6c01f",
+      "version": "0.15.0",
+      "date": "2026-12-14",
+      "summary": "feat: test changed generator odds in Studio",
+      "pr": 35,
+      "subjects": [
+        "feat: test changed generator odds in Studio",
+        "docs: record the changed odds workflow for slice 7"
+      ]
+    },
+    {
+      "sha": "0103fc21434e214afe1a1ed7145562d75016f10d",
+      "version": "0.14.0",
+      "date": "2026-12-14",
+      "summary": "feat: inspect payout buckets and undo validated seed swaps",
+      "pr": 39,
+      "subjects": [
+        "feat: inspect payout buckets and undo validated seed swaps",
+        "docs: summarize bucket inspection and swap rules"
+      ]
+    },
+    {
+      "sha": "bb51e779fa1095e308b76765b61c50feddff63e3",
+      "version": "0.13.0",
+      "date": "2026-12-14",
+      "summary": "feat(deploy): activate releases on the VPS with rollback",
+      "pr": 36,
+      "subjects": [
+        "feat(deploy): activate releases on the VPS with rollback",
+        "docs(plans): summarize hosting/3",
+        "fix(deploy): tighten release checks, signals and installer symlinks"
+      ]
+    },
+    {
+      "sha": "990a0c48e0db6e15e89d1f6443e31e6211bd00fc",
+      "version": "0.12.0",
+      "date": "2026-12-14",
+      "summary": "feat: edit payout odds and retained quotas in a precise Targets draft",
+      "pr": 37,
+      "subjects": [
+        "feat: add precise payout odds and retained quota drafts",
+        "docs: record payout draft rules for the editor"
+      ]
+    },
+    {
+      "sha": "d07c579e0d765bee586537f33186ddce835b9ca0",
+      "version": "0.11.0",
+      "date": "2026-12-14",
+      "summary": "feat(studio): connect live Overview and shortfall recovery to workspace runs",
+      "pr": 33,
+      "subjects": [
+        "feat(studio): connect live Overview and shortfall recovery to workspace runs",
+        "docs: record live Overview and recovery rules for slice 16"
+      ]
+    },
+    {
+      "sha": "d03b510368c5c35fa8d0c6dbb923c3d33e244e6b",
+      "version": "0.10.6",
+      "date": "2026-12-14",
+      "summary": "ci: package and smoke-test a release",
+      "pr": 31,
+      "subjects": [
+        "ci: package and smoke-test a release",
+        "docs: summarize hosting/2 in the plan",
+        "fix(ci): compare release.txt byte for byte in the smoke test"
+      ]
+    },
+    {
+      "sha": "af797965e7e5c0a010b9de77dd2b15e56eff82dc",
+      "version": "0.10.5",
+      "date": "2026-12-14",
+      "summary": "docs: queue visual configuration and the guided slider exercise",
+      "pr": 34,
+      "subjects": [
+        "docs: queue visual configuration and the guided slider exercise"
+      ]
+    },
+    {
+      "sha": "8935d61ce24bbcbb3915970c22d85f74e2241ac4",
+      "version": "0.10.4",
+      "date": "2026-12-14",
+      "summary": "docs: plan visual payout configuration",
+      "pr": 28,
+      "subjects": [
+        "docs: plan visual payout configuration",
+        "docs: tighten visual configuration acceptance criteria"
+      ]
+    },
+    {
+      "sha": "cacf8e23669afd2a2f547e313a1b5b268e0955cf",
+      "version": "0.10.3",
+      "date": "2026-12-14",
+      "summary": "docs: select inspection, replay, edited-run search and the guided tour",
+      "pr": 32,
+      "subjects": [
+        "docs: select inspection, replay, edited-run search and the guided tour"
+      ]
+    },
+    {
+      "sha": "cba0aba1b1d097818148469104a76b34c85f4159",
+      "version": "0.10.2",
+      "date": "2026-12-14",
+      "summary": "docs: define swap identity, replay compatibility and edited-run search",
+      "pr": 30,
+      "subjects": [
+        "docs: define swap identity, replay compatibility and edited-run search"
+      ]
+    },
+    {
+      "sha": "d75ec170329471e45c3c3f60f18355bcec88c778",
+      "version": "0.10.1",
+      "date": "2026-12-14",
+      "summary": "docs: select live Overview, odds experiments and comparison",
+      "pr": 29,
+      "subjects": [
+        "docs: select live Overview, odds experiments and comparison"
+      ]
+    },
+    {
+      "sha": "aa42d3efbc3afefdf88e568193c6c3dbc9960201",
+      "version": "0.10.0",
+      "date": "2026-12-14",
+      "summary": "feat(api): serve Studio and health from the service",
+      "pr": 25,
+      "subjects": [
+        "feat(api): serve Studio and health from the service",
+        "docs(plans): summarize hosting slice 1",
+        "fix(api): keep encoded API paths off static files and test detached runs"
+      ]
+    },
+    {
+      "sha": "c10777f1d8211fd306899898c3a4e8f1b599b55b",
+      "version": "0.9.1",
+      "date": "2026-12-14",
+      "summary": "docs: record hosting accounts build selection",
+      "pr": 27,
+      "subjects": [
+        "docs: record hosting accounts build selection"
+      ]
+    },
+    {
+      "sha": "3fbe514888c3d5eb3180098665dcf4c8d9c63c24",
+      "version": "0.9.0",
+      "date": "2026-12-14",
+      "summary": "feat(studio): connect Welcome and Targets to live run playback",
+      "pr": 26,
+      "subjects": [
+        "feat(studio): connect Welcome and Targets to live run playback",
+        "docs: summarize the live Studio workflow in slice 3"
+      ]
+    },
+    {
+      "sha": "a368c88cf36b47520308f51e37deb800585e1027",
+      "version": "0.8.0",
+      "date": "2026-12-14",
+      "summary": "feat: plan Studio targets and validate service responses",
+      "pr": 23,
+      "subjects": [
+        "feat: plan Studio targets and validate service responses",
+        "docs: record Targets and service client integration rules"
+      ]
+    },
+    {
+      "sha": "4b1a7e1399f1b3f7b42ec7a836991a0f43b1b37c",
+      "version": "0.7.1",
+      "date": "2026-12-14",
+      "summary": "docs: record hosting build selection",
+      "pr": 24,
+      "subjects": [
+        "docs: record hosting build selection"
+      ]
+    },
+    {
+      "sha": "f50d8c59597e3810917c32b0c73a1040128ebc00",
+      "version": "0.7.0",
+      "date": "2026-12-14",
+      "summary": "feat(api): serve deterministic plans and runs with exact playback traces",
+      "pr": 22,
+      "subjects": [
+        "feat(api): serve deterministic plans and runs with exact playback traces",
+        "docs: summarize the planning and generation service in slice 2"
+      ]
+    },
+    {
+      "sha": "e8a5f1bfa65c47ac5cb5170a924f723b66553c4c",
+      "version": "0.6.0",
+      "date": "2026-12-14",
+      "summary": "feat: add exact draw playback and quota milestones",
+      "pr": 21,
+      "subjects": [
+        "feat: add exact draw playback and quota milestones",
+        "docs: record playback integration rules for slice 14"
+      ]
+    },
+    {
+      "sha": "29f5c0e904622e23090c571222e5fa788c102bbf",
+      "version": "0.5.0",
+      "date": "2026-12-14",
+      "summary": "feat(studio): explain payout distributions and pool shortfalls in Overview",
+      "pr": 19,
+      "subjects": [
+        "feat(studio): explain payout distributions and pool shortfalls in Overview",
+        "docs: record the Solar Ridge Overview behavior and host actions"
+      ]
+    },
+    {
+      "sha": "7b851e6990a8d201efd886d4bcd61965adfd5773",
+      "version": "0.4.7",
+      "date": "2026-12-14",
+      "summary": "docs: define the v1 planning and generation contract",
+      "pr": 20,
+      "subjects": [
+        "docs: define the v1 planning and generation contract",
+        "docs: record the service contract and slice 11 rules"
+      ]
+    },
+    {
+      "sha": "8b37dd0eb66a49b92f0f0821d8ac23ed123b0aaf",
+      "version": "0.4.6",
+      "date": "2026-12-14",
+      "summary": "docs: propose the hosting and deployment plan",
+      "pr": 18,
+      "subjects": [
+        "docs: propose the hosting and deployment plan"
+      ]
+    },
+    {
+      "sha": "2309804c8a6ced5e3aed5b5437d9f9086c711af0",
+      "version": "0.4.5",
+      "date": "2026-12-14",
+      "summary": "docs: record Solar Ridge selections through live Playback",
+      "pr": 17,
+      "subjects": [
+        "docs: record Solar Ridge selections through live Playback"
+      ]
+    },
+    {
+      "sha": "955d0233303583c4377b87db03c2b74697e59951",
+      "version": "0.4.4",
+      "date": "2026-12-14",
+      "summary": "docs: confirm Studio service and Playback decisions",
+      "pr": 16,
+      "subjects": [
+        "docs: confirm Studio service and Playback decisions"
+      ]
+    },
+    {
+      "sha": "94909e1a4252da00334101041f8650334e1c61d2",
+      "version": "0.4.3",
+      "date": "2026-12-14",
+      "summary": "docs: record Solar Ridge Overview selection",
+      "pr": 15,
+      "subjects": [
+        "docs: record Solar Ridge Overview selection"
+      ]
+    },
+    {
+      "sha": "40210ff2c07ab5ff45f3785978254196fe8b0004",
+      "version": "0.4.2",
+      "date": "2026-12-14",
+      "summary": "docs: propose correcting Solar Ridge reference probabilities",
+      "pr": 14,
+      "subjects": [
+        "docs: propose correcting Solar Ridge reference probabilities"
+      ]
+    },
+    {
+      "sha": "56753fba73099c898446ebde6e4bd4a17bb51853",
+      "version": "0.4.1",
+      "date": "2026-12-14",
+      "summary": "docs: mark the Solar Ridge plan active",
+      "pr": 13,
+      "subjects": [
+        "docs: mark the Solar Ridge plan active"
+      ]
+    },
+    {
+      "sha": "535b9d714ecdefe953761096a9d398b3df66fb25",
+      "version": "0.4.0",
+      "date": "2026-12-14",
+      "summary": "feat: add Studio Welcome and in-memory game sessions",
+      "pr": 12,
+      "subjects": [
+        "feat: add Studio Welcome and in-memory game sessions",
+        "docs: summarize Studio session rules and record merge approval"
+      ]
+    },
+    {
+      "sha": "59bfd62d36b20a0c9d65573e9d8f92106f3d81ba",
+      "version": "0.3.0",
+      "date": "2026-12-14",
+      "summary": "feat: search generator odds with fixed payout quotas",
+      "pr": 11,
+      "subjects": [
+        "feat: search generator odds with fixed payout quotas",
+        "docs: record search results and replay rules for slice 12"
+      ]
+    },
+    {
+      "sha": "9a5012edb94a059807804138a0f6bd7a59ae25df",
+      "version": "0.2.0",
+      "date": "2026-12-14",
+      "summary": "feat: compare completed runs in emotiona-core",
+      "pr": 10,
+      "subjects": [
+        "feat: compare completed runs in emotiona-core",
+        "docs: record completed run comparison rules",
+        "docs: record approval to merge slice 13 on green"
+      ]
+    },
+    {
+      "sha": "056c8141fdc39ccba95620697ac85f267510c530",
+      "version": "0.1.2",
+      "date": "2026-12-14",
+      "summary": "ci: enforce Conventional Commits on pull requests",
+      "pr": 6,
+      "subjects": [
+        "ci: enforce Conventional Commits on pull requests"
+      ]
+    },
+    {
+      "sha": "1d9e4d4e1ead77333e82268128694065cb232885",
+      "version": "0.1.1",
+      "date": "2026-12-14",
+      "summary": "docs: plan CI caching and browser sharding",
+      "pr": 7,
+      "subjects": [
+        "docs: plan CI caching and browser sharding",
+        "docs: clarify cache trust and browser shard coverage"
+      ]
+    },
+    {
+      "sha": "15ba92177291bec435163a9e6095f87232185311",
+      "version": "0.1.0",
+      "date": "2026-12-14",
+      "summary": "feat: implement deterministic pool planning and evaluation",
+      "pr": 8,
+      "subjects": [
+        "feat: implement deterministic pool planning and evaluation",
+        "docs: summarize the deterministic baseline in slice 1"
+      ]
+    },
+    {
+      "sha": "62b41c10030e4550b6b0710eb9b4e83d2848c202",
+      "version": "0.0.6",
+      "date": "2026-12-14",
+      "summary": "docs: record Welcome and parallel Rust slice selections",
+      "pr": 9,
+      "subjects": [
+        "docs: record Welcome and parallel Rust slice selections"
+      ]
+    },
+    {
+      "sha": "2e20f90b42ad878a049496c3c6f5586f044c0f38",
+      "version": "0.0.5",
+      "date": "2026-12-14",
+      "summary": "docs: split Solar Ridge into parallel workstreams",
+      "pr": 5,
+      "subjects": [
+        "docs: split Solar Ridge into parallel workstreams",
+        "docs: assign cross-feature integration and verification"
+      ]
+    },
+    {
+      "sha": "faf987dfc1f57c5b285c8ac63da76ceb35770cdb",
+      "version": "0.0.4",
+      "date": "2026-12-14",
+      "summary": "ci: skip workspace checks for docs-only pull requests",
+      "pr": 4,
+      "subjects": [
+        "ci: skip workspace checks for docs-only pull requests"
+      ]
+    },
+    {
+      "sha": "3face04bf623c9fc8f9c8b60d73b56243636277c",
+      "version": "0.0.3",
+      "date": "2026-12-14",
+      "summary": "docs: record Solar Ridge baseline selection",
+      "pr": 3,
+      "subjects": [
+        "docs: record Solar Ridge baseline selection"
+      ]
+    },
+    {
+      "sha": "971d0faca70eb05560ce7ea3a7ea8cf3dab1d957",
+      "version": "0.0.2",
+      "date": "2026-12-14",
+      "summary": "docs: plan Emotiona Studio implementation slices",
+      "pr": 2,
+      "subjects": [
+        "docs: plan Emotiona Studio implementation slices",
+        "docs: strengthen slice acceptance checks"
+      ]
+    },
+    {
+      "sha": "74f783d37b555cb3034e1a385a5ef70022eaad77",
+      "version": "0.0.1",
+      "date": "2026-12-14",
+      "summary": "chore: set up Nx and Cargo workspace",
+      "pr": 1,
+      "subjects": [
+        "chore: set up Nx and Cargo workspace",
+        "docs: define contributor workflow",
+        "ci: check diff hygiene and pin actions"
+      ]
+    },
+    {
+      "sha": "df01c60a851f1d7dfe1898c0db484e25236be76c",
+      "version": "0.0.0",
+      "date": "2026-12-14",
+      "summary": "chore: initialize repository",
+      "subjects": [
+        "chore: initialize repository"
+      ]
+    }
+  ]
+}

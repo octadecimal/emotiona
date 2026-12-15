@@ -29,7 +29,10 @@ export interface PlaybackProps {
   readonly initialDraw?: number | undefined;
   readonly visible?: boolean;
   readonly edited?: boolean;
+  readonly guidedMilestone?: PlaybackMilestone | undefined;
 }
+
+export type PlaybackMilestone = "divergence" | "fill";
 
 const gapFormat = new Intl.NumberFormat("en-US", {
   signDisplay: "exceptZero",
@@ -197,6 +200,7 @@ export function Playback({
   initialDraw,
   visible = true,
   edited = false,
+  guidedMilestone,
 }: PlaybackProps) {
   const heading = useId();
   const bucketHeading = useId();
@@ -210,7 +214,7 @@ export function Playback({
     pause,
     setSpeed,
     togglePlayback,
-  } = usePlayback(history, initialDraw, visible);
+  } = usePlayback(history, initialDraw, visible, guidedMilestone);
   const { budget, events } = history;
   const snapshot = history.snapshot(cursor);
   const points = history.series(cursor);
@@ -344,7 +348,7 @@ export function Playback({
             Skip to end <span aria-hidden="true">→</span>
           </button>
         </div>
-        <div className="playback-caption">
+        <div className="playback-caption" data-tour="playback-milestone">
           <p
             role="status"
             className={shortage ? "playback-warning" : undefined}
@@ -411,7 +415,7 @@ export function Playback({
             cursor={snapshot}
             points={points}
           />
-          <div className="playback-seeds">
+          <div className="playback-seeds" data-tour="replayed-seed">
             <div className="playback-section-head">
               <h3>Latest 48 seeds</h3>
               <p>Mint kept · Amber discarded</p>

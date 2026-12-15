@@ -31,41 +31,30 @@ Use the same newest-first history in the bundled and live views. Each entry cont
 
 ### Slice 1: Derive and audit release history
 
-- **Status:** in progress
+- **Status:** merged in #59
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [release history CLI](../../scripts/release/HISTORY.md) derives one version per integration from a full Git checkout and GitHub's merged PRs. Its [shared snapshot](../../scripts/release/fixtures/release-history.json) covers the root through #48 at 0.19.0.
 
-**Outcome** A dependency-free TypeScript CLI running under the repository's Node version produces deterministic version and history JSON for an explicit revision (decisions 1 and 3).
+Rules:
 
-- Walk full first-parent ancestry from `df01c60a851f1d7dfe1898c0db484e25236be76c` at `0.0.0` to the target SHA in integration order. Reject shallow or divergent history. Never order by PR number, timestamp or workflow completion.
-- Increment once per squash or merge. Use the squash subject and real breaking footers, ignoring body bullets. For a merge, take the strongest change across newly introduced non-merge commits. A Conventional Commit breaking bang or `BREAKING CHANGE` or `BREAKING-CHANGE` footer bumps major, including before 1.0. Scoped or plain `feat` bumps minor. Everything else bumps patch, including docs, tests and CI. Reset lower components.
-- Reconcile squash suffixes and merge headers against paginated GitHub merged PRs targeting `main`, keyed by integration SHA. Match #1 to `74f783d37b555cb3034e1a385a5ef70022eaad77` and #2 to `971d0faca70eb05560ce7ea3a7ea8cf3dab1d957`. Ignore integrations outside the target prefix. Link the root and verified direct commits to GitHub commits.
-- Read each PR's complete original commit list in PR order, including all pages. Keep non-merge subjects for expansion. Use the landed subject for a squash summary and the merged PR title for a standard merge. Strip the redundant PR suffix. Original subjects enrich the display and never create extra bumps.
-- Retry transient errors and metadata lag with bounded backoff. Fail the release with the offending SHA or PR if mapping is incomplete, duplicated or ambiguous. Prefer squash merges. Require a reviewed mapping for exceptional history such as grouping a rebased range at its final SHA before publishing. Cache only complete immutable results keyed by repository, integration SHA and generator format. A cold run must reproduce the mapping.
-
-**Verify** Test a fixture repository with ties, out-of-order numbers, multiple commits, scoped features, breaking footers, squash bullets, direct commits, rebases, pagination and missing metadata. Compare repeated runs and all 49 historical mappings through `c86955d`. Assert #1 → 0.0.1, #2 → 0.0.2, #9 → 0.0.6, #8 → 0.1.0, #49 → 0.18.1 and #48 → 0.19.0. Confirm #46 has two original commits and #38 has thirteen.
+- Walk first parents from `df01c60` at 0.0.0 to the exact requested SHA. Breaking changes bump major even before 1.0, features bump minor and all other changes bump patch. Use the landed squash message or the strongest new non-merge commit in a merge.
+- Match merged PRs to integration SHAs on `main`. Prefer squash merges. Stop for missing or ambiguous metadata and review exceptional direct commits or rebase ranges before publishing.
+- Read `entries` newest first. The first SHA identifies the build. Original non-merge subjects stay in PR order for display only. Omit `pr` for commit links. Packaging supplies the snapshot's `runtimeDigest`.
 
 ### Slice 2: Generate previews and stamp release archives
 
-- **Status:** in progress
+- **Status:** merged in #73
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+CI predicts each PR's version, including docs-only changes, and regenerates history for every push to main. The [release scripts](../../scripts/release/README.md) compare independent builds and verify the stamped archive after extraction.
 
-**Outcome** Every PR receives a provisional history and every merged revision derives its final version using Slice 1's generator.
+Rules:
 
-- Run generation in `check` with full history and read-only contents and pull-request access, including docs-only PRs. For a test merge, identify the provisional entry using the event PR number and pinned head. Show its predicted version and changes in the job summary. Treat external text as data and escape summary markup. Retain existing docs-only skips.
-- On every main push regenerate through the exact event SHA. Backfill all history on first use. During cutover, replay a newer tip, check that the earlier SHA-to-version prefix is unchanged, and reconcile every intervening PR. A superseded or failed run leaves no state that later builds need. No reservation, shared version file, bot push, tag or freeze is required.
-- Pass the exact run's generated history to the separate release job as a SHA-bound artifact. Verify the target SHA before the uncached build. Keep release.txt, public health and activation output SHA-based. Leave engine, replay and package versions alone.
-- Before stamping, compute `runtimeDigest` as SHA-256 over a sorted manifest of relative paths and content hashes of the shipped API executable and browser files. Exclude private Vite bookkeeping, release history, stamps, archive timestamps and deployment IDs. Keep revision, time and runner paths out of compiled outputs. Pin build inputs and check reproducibility across clean builds. A title or path filter can miss a CI change that alters the shipped app (decision 4).
-- Embed the snapshot after hashing in the signed-in HTML as safely escaped inert JSON. Read the version and digest from that snapshot in Studio. Package the same data under `web/.vite/`, which the static server already blocks. Do not inject history into hashed JS or CSS. Verify the packaged digest by removing only the designated stamp before recomputing it.
-- Label PR builds as previews and local builds as development. Disable update polling for both. Preserve main-only production archive publication and both existing supersession checks.
-
-**Verify** Race two previews on one base, merge in reverse order and finish builds out of order. Prove distinct final versions, a stable prefix and no omissions after a skipped deploy or a merge during backfill. Verify docs-only summaries, an uncached rebuild and extracted archive agreement. Reject missing, stale or mismatched release metadata.
-
-Compare independent builds with different SHAs and only documentation, workflow or test changes. Versions must differ while runtime digests match. A real change to a served asset, Studio code or API binary must change the digest even under a docs or CI title. Test HTML-sensitive commit text as inert data.
+- Generate from the full event SHA and pin the PR head for previews. Pass the check job's exact history artifact ID to the release job and verify its head before building. Only main pushes publish production archives.
+- Hash a sorted manifest of relative paths and SHA-256 content hashes for the API executable and unstamped browser files. Exclude private Vite files and release metadata. Keep build paths, timestamps and revision IDs out of runtime bytes.
+- Embed the same newest-first snapshot with `runtimeDigest` in the signed-in index's inert `emotiona-release-history` script and `web/.vite/release-history.json`. Leave the public sign-in page untouched. Only `data-build-kind="release"` enables update checks. Previews and unstamped development builds never poll.
 
 ### Slice 3: Serve only verified updates
 
@@ -82,22 +71,18 @@ Rules:
 
 ### Slice 4: Browse compact release history
 
-- **Status:** in progress
+- **Status:** merged in #63
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Members open Changelog from the version beside the account controls on Welcome or in the workspace. The dialog shows the running build’s history and lets members expand multi-commit releases independently.
 
-Mockup: [Compact expandable changelog R2](mockups/release-history/4.html)
+Rules:
 
-**Outcome** Studio has one reusable release list and a dismissible history dialog (decisions 1 and 3).
-
-**Changes for members** Select the visible version beside the signed-in account controls on Welcome or in the workspace. Read the running build's bundled history even after the server advances. Expand a multi-commit release to see its original changes.
-
-- Integrate with the current header, including the account navigation being changed by #53. Group by date, newest first. Keep version, summary, expandable commit count and PR link on one line when space permits. Strip conventional prefixes for display. Use compact spacing and wrap full text on phones.
-- Start multi-commit rows collapsed. Expand independently in place with keyboard-accessible disclosure controls. Keep the PR link separate. Single commits need no count or disclosure. The mockup opens one row to illustrate the expanded state.
-- Use Studio's Radix dialog patterns, a labelled scroll region, visible focus, close control, Escape and focus return. Keep the build's own history available without fetching an old chunk from a replaced deployment.
-
-**Verify** Exercise single, two-commit and thirteen-commit rows, repeated dates, long subjects, commit links, keyboard navigation, zoom and phone widths. Change the server build while the tab stays open and confirm the historical view still matches the running version.
+- Read `runningRelease` and `runningBuildKind` once from the signed-in document’s inert `emotiona-release-history` JSON script. Opening history must work without a network request after a server update.
+- Mark the script with `data-build-kind="preview"` for a provisional version or `data-build-kind="release"` for a released version. Show Preview beside provisional versions and Development on unstamped builds.
+- At 320px keep the logo, version and account controls together with Sign out at the top right. Keep the full brand name accessible.
+- Pass newest-first entries to `ReleaseList` in `apps/studio/src/release-history/`. Group adjacent dates without reordering integrations. Keep GitHub links separate from the disclosures and derive them only from validated PR numbers or full commit SHAs.
+- Keep the history dialog dismissible with Close or Escape and return focus to the version. The shared list leaves dismissal and refresh actions to its parent.
 
 ### Slice 5: Require refresh when work is safe
 

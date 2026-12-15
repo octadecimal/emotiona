@@ -14,6 +14,8 @@ mod limits;
 mod sessions;
 mod store;
 
+pub(crate) use sessions::CurrentAccount;
+
 const MAX_USERNAME_CHARS: usize = 32;
 
 /// What an account may do. The root account manages the others.
@@ -85,11 +87,15 @@ struct Shared {
 }
 
 impl Auth {
-    fn db(&self) -> MutexGuard<'_, rusqlite::Connection> {
+    pub(crate) fn db(&self) -> MutexGuard<'_, rusqlite::Connection> {
         self.shared
             .db
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn now_secs(&self) -> i64 {
+        self.clock.now_secs()
     }
 
     /// Replaces the clock. Tests use this to move time.

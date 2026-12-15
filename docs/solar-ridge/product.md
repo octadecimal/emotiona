@@ -65,9 +65,9 @@ The variant produces more high payouts. Its candidate RTP reaches 108.72%, while
 | 1–2× | 1.5× | 6.10% | 7,990 |
 | 2–5× | 3× | 3.80% | 4,200 |
 | 5–10× | 7× | 1.70% | 2,101 |
-| 10–20× | 14× | 0.85% | 1,131 |
-| 20–50× | 32× | 0.34% | 520 |
-| 50–100× | 65× | 0.18% | 130 |
+| 10–20× | 14× | 0.90% | 1,131 |
+| 20–50× | 32× | 0.36% | 520 |
+| 50–100× | 65× | 0.11% | 130 |
 | 100×+ | 150× | 0.03% | 59 |
 
 Upper endpoints are excluded. In the initial run, seed **50,430** pays **150×**. The 100×+ bucket contains 140 candidates and retains 59. That is 0.028% of candidates and 0.059% of the retained pool.

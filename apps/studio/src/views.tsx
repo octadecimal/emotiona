@@ -147,12 +147,14 @@ interface WorkspaceActionsProps {
   game: SessionGame;
   onWelcome: ButtonHandler;
   onCreate: ButtonHandler;
+  onTour: ButtonHandler;
 }
 
 export function WorkspaceActions({
   game,
   onWelcome,
   onCreate,
+  onTour,
 }: WorkspaceActionsProps) {
   return (
     <div className="workspace-actions">
@@ -176,6 +178,16 @@ export function WorkspaceActions({
         {game.kind === "example" && <ExampleBadge />}
       </p>
       <button
+        className="button button-quiet tour-launch"
+        type="button"
+        aria-label="Guided tour"
+        title="Guided tour"
+        onClick={onTour}
+      >
+        <TourIcon />
+        <span>Guided tour</span>
+      </button>
+      <button
         className="button button-primary new-game"
         type="button"
         onClick={onCreate}
@@ -189,12 +201,22 @@ export function WorkspaceActions({
   );
 }
 
+function TourIcon() {
+  return (
+    <Icon>
+      <path d="M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z" />
+    </Icon>
+  );
+}
+
 export function Welcome({
   onCreate,
   onExplore,
+  onTour,
 }: {
   onCreate: ButtonHandler;
   onExplore: () => void;
+  onTour: ButtonHandler;
 }) {
   return (
     <main className="studio-container">
@@ -219,6 +241,13 @@ export function Welcome({
                 <path d="M12 5v14M5 12h14" />
               </Icon>{" "}
               Create your game
+            </button>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={onTour}
+            >
+              <TourIcon /> Take the guided tour
             </button>
             <button
               className="button button-secondary example-action"

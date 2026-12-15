@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { count, percent, shareLabel, times } from "../overview/format";
 import type {
   CompareRunInput,
@@ -36,6 +36,7 @@ interface RunChoice {
 interface CompareProps {
   readonly active: WorkspaceRun;
   readonly runs: readonly WorkspaceRun[];
+  readonly focusOnMount?: boolean;
   readonly request: (
     active: CompareRunInput,
     baseline: CompareRunInput,
@@ -52,8 +53,15 @@ function label({ run, ordinal }: RunChoice, source = false): string {
   return labels.join(" · ");
 }
 
-export function Compare({ active, runs, request }: CompareProps) {
+export function Compare({
+  active,
+  runs,
+  request,
+  focusOnMount = true,
+}: CompareProps) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const title = useId();
+  const hint = useId();
   const [selected, setSelected] = useState<string>();
   const alternatives = runs.flatMap((run, index) =>
     run.id !== active.id && run.gameId === active.gameId
@@ -64,15 +72,17 @@ export function Compare({ active, runs, request }: CompareProps) {
   const baseline =
     alternatives.find(({ run }) => run.id === selected) ?? source;
 
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    if (focusOnMount) heading.current?.focus();
+  }, [focusOnMount]);
 
   if (alternatives.length === 0) return null;
 
   return (
-    <section className="compare-view" aria-labelledby="compare-title">
+    <section className="compare-view" aria-labelledby={title}>
       <header className="compare-panel compare-header">
         <div>
-          <h2 id="compare-title" tabIndex={-1} ref={heading}>
+          <h2 id={title} tabIndex={-1} ref={heading}>
             Compare runs
           </h2>
           <p>
@@ -85,7 +95,7 @@ export function Compare({ active, runs, request }: CompareProps) {
           <span>Baseline run</span>
           <select
             value={baseline?.run.id ?? ""}
-            aria-describedby={baseline ? undefined : "compare-baseline-hint"}
+            aria-describedby={baseline ? undefined : hint}
             onChange={(event) => setSelected(event.currentTarget.value)}
           >
             {!source && (
@@ -109,7 +119,7 @@ export function Compare({ active, runs, request }: CompareProps) {
           request={request}
         />
       ) : (
-        <p className="compare-panel" id="compare-baseline-hint">
+        <p className="compare-panel" id={hint}>
           Choose another run from this game to start comparing.
         </p>
       )}
@@ -181,6 +191,7 @@ function ComparisonResult({
         <button
           type="button"
           className="button button-secondary"
+          data-tour-action="retry-compare"
           onClick={() => {
             setState({ status: "pending" });
             setAttempt(attempt + 1);
