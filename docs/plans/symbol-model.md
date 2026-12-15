@@ -276,17 +276,17 @@ Rules:
 
 ### Slice 13: Compare actual returns across models
 
-- **Status:** in progress
+- **Status:** merged in #106
 - **Depends on:** Slice 9, solar-ridge/8
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+[Compare](../../apps/studio/src/compare/compare.tsx) shows how two runs from the same game differ in settings, estimated and observed fill, candidate and retained results, and shared seed IDs. Fixed-payout pairs stay on v1. The [v2 comparison service](../../crates/emotiona-api/README.md#symbol-calculations) handles pairs that include a symbol run.
 
-**Outcome** Validate same-game identity at the service boundary before comparison. Extend the service and view to align by union of exact normalized returns, including conversion of v1 half-stakes. Distinguish an absent key, an unseen forecast and an observed zero. Compute supply against each run's own quotas. Subtract baseline from active before rounding. Use edited memberships for overlap and the active retained count as denominator.
+Rules:
 
-**Changes for members** Compare a variant with its source or two eligible runs. See model, rule, stake, weight and award differences, forecast method, estimated versus actual fill, candidate and retained metrics, deficits and shared IDs. A shared seed ID need not produce the same grid or payout.
-
-**Verify** Check different key orders, unequal line counts, equivalent rational returns, mixed v1/v2 runs, both directions of comparison, empty populations, edits and same-title foreign games. Whichever of 10 and 13 lands second verifies that swapping one seed in otherwise identical symbol pools reduces overlap by one while preserving metrics. Whichever of 12 and 13 lands second verifies the variant defaults to its source. Preserve the reference 92,217 shared IDs and 34.71 percentage point candidate RTP change.
+- Offer available runs from the same game ID. Only preselect a variant’s available source. Validate both game IDs before regenerating either run from its original inputs and ordered swaps.
+- Align the union of exact normalized returns, including v1 half-stakes. Distinguish a missing plan key from a zero quota and an unseen forecast from an observed zero. Use each run’s own quotas and subtract baseline from active before rounding.
+- Count shared seed IDs after edits and divide by the active retained count. A shared ID can produce different grids and returns.
 
 ### Slice 14: Verify the combined Studio workflow
 
