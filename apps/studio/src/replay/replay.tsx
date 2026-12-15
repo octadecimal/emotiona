@@ -73,9 +73,11 @@ export function ExportButton({ source }: { source: ReplaySource }) {
 export function ReplayLauncher({
   gameId,
   onReplay,
+  onOpenChange,
 }: {
   gameId?: string;
   onReplay?: (replayed: ReplayedRun) => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,6 +105,7 @@ export function ReplayLauncher({
       imported.current = false;
     }
     setOpen(next);
+    onOpenChange?.(next);
   }
 
   async function read(file: File) {

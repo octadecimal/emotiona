@@ -217,3 +217,90 @@ test("opens the running build's compact changelog from both signed-in views", as
     page.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
   ).toHaveText("v0.19.0");
 });
+
+test("defers a mandatory update until Welcome and verifies each explicit refresh", async ({
+  page,
+  baseURL,
+}) => {
+  const originalPath = "/?recovery=game%20draft&mode=demo#run";
+  const running = { ...snapshot, entries: snapshot.entries.slice(2) };
+  const activated = {
+    runtimeDigest: "b".repeat(64),
+    entries: [
+      snapshot.entries[0]!,
+      snapshot.entries[1]!,
+      {
+        sha: "5".repeat(40),
+        version: "0.17.1",
+        date: "2026-12-13",
+        summary: "docs: Explain setup",
+        subjects: ["Explain setup"],
+      },
+      ...running.entries,
+    ],
+  };
+  let documentStamp = running;
+  let feed = running;
+  const documentRequests: URL[] = [];
+  await page.route(
+    (url) => url.origin === baseURL && url.pathname === "/",
+    async (route) => {
+      documentRequests.push(new URL(route.request().url()));
+      const response = await route.fetch();
+      const stamp = `<script id="emotiona-release-history" type="application/json" data-build-kind="release">${JSON.stringify(documentStamp).replaceAll("<", "\\u003c")}</script>`;
+      await route.fulfill({
+        response,
+        body: (await response.text()).replace("</head>", `${stamp}</head>`),
+      });
+    },
+  );
+  await page.route("**/api/changelog", (route) =>
+    route.fulfill({ json: feed }),
+  );
+
+  const initialCheck = page.waitForResponse("**/api/changelog");
+  await page.goto(originalPath);
+  await page.getByRole("button", { name: /Explore Solar Ridge/ }).click();
+  await initialCheck;
+  feed = activated;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText(/after returning to Welcome/)).toBeVisible();
+  const update = page.getByRole("alertdialog", { name: "Update available" });
+  await expect(update).toHaveCount(0);
+  await page.getByRole("button", { name: "Welcome" }).click();
+  const versions = update.locator(".release-row-version");
+  await expect(versions).toHaveText(["v0.18.1", "v0.18.0", "v0.17.1"]);
+
+  const refresh = update.getByRole("button", { name: "Refresh Emotiona" });
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeInViewport();
+  const history = update.getByRole("region", { name: "Release history" });
+  await page.keyboard.press("Tab");
+  await expect(history).toBeFocused();
+  const disclosure = history.getByRole("button", {
+    name: /v0\.18\.0 .* 2 commits/,
+  });
+  await disclosure.press("Space");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(1, 1);
+  await expect(update).toBeVisible();
+  expect(documentRequests).toHaveLength(1);
+
+  await refresh.click();
+  await expect(update.getByRole("status")).toContainText(
+    /did not load the checked release/,
+  );
+  expect(documentRequests).toHaveLength(2);
+  expect(documentRequests[1]?.searchParams.has("_emotiona_refresh")).toBe(true);
+  await expect(page).toHaveURL(new URL(originalPath, baseURL).href);
+
+  documentStamp = activated;
+  await refresh.click();
+  await expect(
+    page.getByRole("button", { name: "v0.18.1 changelog" }),
+  ).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await expect(page).toHaveURL(new URL(originalPath, baseURL).href);
+  expect(documentRequests).toHaveLength(3);
+});

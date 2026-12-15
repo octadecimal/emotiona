@@ -12,6 +12,17 @@ export interface ReleaseSnapshot {
   readonly entries: readonly ReleaseEntry[];
 }
 
+export function compareReleaseVersions(left: string, right: string): number {
+  const leftParts = left.split(".");
+  const rightParts = right.split(".");
+  for (const [index, part] of leftParts.entries()) {
+    const other = rightParts[index] ?? "";
+    if (part.length !== other.length) return part.length - other.length;
+    if (part !== other) return part < other ? -1 : 1;
+  }
+  return 0;
+}
+
 type StampedRelease =
   | { kind: "development"; snapshot: null }
   | { kind: "preview" | "release"; snapshot: ReleaseSnapshot };
@@ -75,14 +86,21 @@ export function parseReleaseSnapshot(value: unknown): ReleaseSnapshot | null {
 
   const releases: ReleaseEntry[] = [];
   const shas = new Set<string>();
-  const versions = new Set<string>();
+  const prs = new Set<number>();
   for (const value of entries) {
     const release = parseEntry(value);
-    if (!release || shas.has(release.sha) || versions.has(release.version))
+    const previous = releases.at(-1);
+    if (
+      !release ||
+      shas.has(release.sha) ||
+      (release.pr !== undefined && prs.has(release.pr)) ||
+      (previous &&
+        compareReleaseVersions(previous.version, release.version) <= 0)
+    )
       return null;
     releases.push(release);
     shas.add(release.sha);
-    versions.add(release.version);
+    if (release.pr !== undefined) prs.add(release.pr);
   }
   return { runtimeDigest, entries: releases };
 }

@@ -89,13 +89,16 @@ function ReleaseRow({ entry }: { entry: ReleaseEntry }) {
 }
 
 export function ReleaseList({ entries }: { entries: readonly ReleaseEntry[] }) {
-  const groups: { date: string; releases: ReleaseEntry[]; firstSha: string }[] =
+  const groups: { date: string; releases: ReleaseEntry[]; lastSha: string }[] =
     [];
   for (const entry of entries) {
     const group = groups.at(-1);
-    if (group?.date === entry.date) group.releases.push(entry);
-    else
-      groups.push({ date: entry.date, releases: [entry], firstSha: entry.sha });
+    if (group?.date === entry.date) {
+      group.releases.push(entry);
+      group.lastSha = entry.sha;
+    } else {
+      groups.push({ date: entry.date, releases: [entry], lastSha: entry.sha });
+    }
   }
 
   return (
@@ -105,8 +108,8 @@ export function ReleaseList({ entries }: { entries: readonly ReleaseEntry[] }) {
       aria-label="Release history"
       tabIndex={0}
     >
-      {groups.map(({ date, releases, firstSha }) => (
-        <section className="release-date" key={firstSha}>
+      {groups.map(({ date, releases, lastSha }) => (
+        <section className="release-date" key={lastSha}>
           <h3>
             <time dateTime={date}>{dateFormat.format(new Date(date))}</time>
           </h3>

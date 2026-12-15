@@ -24,6 +24,7 @@ import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
 import { Brand } from "./brand";
 import { ReleaseVersion } from "./release-history/release-version";
+import { ReleaseUpdate } from "./release-history/release-update";
 import type { ReplaySource } from "./targets/service";
 import {
   AccountButton,
@@ -47,17 +48,20 @@ interface StudioSession {
   explore: () => void;
   tour: (event: MouseEvent<HTMLButtonElement>) => void;
   registerExport: (source: ReplaySource | null) => void;
+  onReplayOpenChange: (open: boolean) => void;
 }
 
 const StudioContext = createContext<StudioSession | null>(null);
 interface AccountSession {
   account: Account | undefined;
   onSignOut: (() => void) | undefined;
+  signingOut: boolean;
 }
 
 const AccountContext = createContext<AccountSession>({
   account: undefined,
   onSignOut: undefined,
+  signingOut: false,
 });
 const RunActionsContext = createContext<WorkspaceRunActions | undefined>(
   undefined,
@@ -70,11 +74,13 @@ function useStudio() {
 }
 
 function StudioLayout() {
-  const { account, onSignOut } = useContext(AccountContext);
+  const { account, onSignOut, signingOut } = useContext(AccountContext);
   const session = useHookstate<SessionGame | null>(null);
   const game = session.get({ noproxy: true });
   const [modal, setModal] = useState<Modal | null>(null);
   const [touring, setTouring] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
   const tourReturn = useRef<{
     trigger: HTMLButtonElement;
     x: number;
@@ -92,6 +98,19 @@ function StudioLayout() {
   const onWorkspace = useRouterState({
     select: ({ location }) => location.pathname === "/workspace",
   });
+  const onWelcome = useRouterState({
+    select: ({ location, status }) =>
+      location.pathname === "/" && status === "idle",
+  });
+  // Games, including the sample's free-play session, have no exact recovery.
+  const refreshSafe =
+    onWelcome &&
+    !game &&
+    !touring &&
+    !modal &&
+    !changelogOpen &&
+    !replayOpen &&
+    !signingOut;
   const workspace = useRef<HTMLDivElement>(null);
   const wasOnWorkspace = useRef(onWorkspace);
 
@@ -185,6 +204,7 @@ function StudioLayout() {
       setTouring(true);
     },
     registerExport,
+    onReplayOpenChange: setReplayOpen,
   };
 
   return (
@@ -202,7 +222,7 @@ function StudioLayout() {
           )}
           {(account || onSignOut) && (
             <nav aria-label="Account" className="account-nav">
-              {account && <ReleaseVersion />}
+              {account && <ReleaseVersion onOpenChange={setChangelogOpen} />}
               {account?.role === "root" && (
                 <AccountsButton
                   onClick={() => void navigate({ to: "/accounts" })}
@@ -224,6 +244,7 @@ function StudioLayout() {
           )}
         </div>
       </header>
+      {account && <ReleaseUpdate safe={refreshSafe} />}
       <div hidden={touring} inert={touring}>
         <Outlet />
       </div>
@@ -277,8 +298,15 @@ const welcomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: function WelcomeRoute() {
-    const { create, explore, tour } = useStudio();
-    return <Welcome onCreate={create} onExplore={explore} onTour={tour} />;
+    const { create, explore, tour, onReplayOpenChange } = useStudio();
+    return (
+      <Welcome
+        onCreate={create}
+        onExplore={explore}
+        onTour={tour}
+        onReplayOpenChange={onReplayOpenChange}
+      />
+    );
   },
 });
 
@@ -338,14 +366,16 @@ export function Studio({
   actions,
   account,
   onSignOut,
+  signingOut = false,
 }: {
   actions?: WorkspaceRunActions;
   account?: Account;
   onSignOut?: () => void;
+  signingOut?: boolean;
 } = {}) {
   const [router] = useState(createStudioRouter);
   return (
-    <AccountContext.Provider value={{ account, onSignOut }}>
+    <AccountContext.Provider value={{ account, onSignOut, signingOut }}>
       <RunActionsContext.Provider value={actions}>
         <RouterProvider router={router} />
       </RunActionsContext.Provider>
