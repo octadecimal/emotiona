@@ -16,11 +16,16 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
+      history-artifact-id: ${{ steps.history.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check whitespace and conflict markers
@@ -92,6 +97,32 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      - name: Test release history and stamping offline
+        run: node --test scripts/release/history.test.ts scripts/release/stamp.test.ts
+      - name: Generate release history
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            node scripts/release/history.ts "$GITHUB_SHA" --pr "$PR_NUMBER" --head "$PR_HEAD_SHA" > "$RUNNER_TEMP/history.json"
+          else
+            node scripts/release/history.ts "$GITHUB_SHA" > "$RUNNER_TEMP/history.json"
+          fi
+      - name: Summarize release history
+        env:
+          BUILD_KIND: ${{ github.event_name == 'pull_request' && 'preview' || 'release' }}
+        run: node scripts/release/stamp.ts summary "$RUNNER_TEMP/history.json" "$GITHUB_SHA" "$BUILD_KIND" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload generated history for the release job
+        if: steps.changes.outputs.docs_only != 'true'
+        id: history
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emotiona-history-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/history.json
+          if-no-files-found: error
       - name: Check Upshot plans
         run: npx --yes "github:octadecimal/upshot#5383d5f366173161a96e79b7e3668b90ad536bc8" plans check
       - name: Lint deploy scripts
@@ -131,37 +162,65 @@ jobs:
     if: needs.check.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      BUILD_KIND: ${{ github.event_name == 'pull_request' && 'preview' || 'release' }}
     outputs:
       artifact-name: ${{ steps.artifact.outputs.name }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      # A release-only rerun uses the successful check attempt's artifact ID.
+      # Refuse a blank ID so download-artifact cannot fall back to all artifacts.
+      - name: Require the check job's history artifact
+        env:
+          HISTORY_ARTIFACT_ID: ${{ needs.check.outputs.history-artifact-id }}
+        run: |
+          if [[ ! "$HISTORY_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "The check job did not provide a history artifact ID." >&2
+            exit 1
+          fi
+      - name: Download generated history
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.check.outputs.history-artifact-id }}
+          path: ${{ runner.temp }}/history
+      - name: Verify history for the checked-out revision
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          node scripts/release/stamp.ts validate "$RUNNER_TEMP/history/history.json" "$GITHUB_SHA" "$BUILD_KIND"
       - name: Install Corepack
         run: npm install --global corepack@0.35.0
-      - name: Select the Rust toolchain
-        run: rustc --version
+      - name: Record pinned toolchains
+        run: |
+          rustc --version
+          gcc-13 --version
       - name: Install dependencies
         run: corepack pnpm install --frozen-lockfile
       - name: Test the release scripts
         run: bash scripts/release/test-smoke.sh
       # Release archives are built from source every time and never restored
       # from a cache.
-      - name: Build the service
-        run: cargo build --release --locked -p emotiona-api
-      - name: Build Studio
-        run: corepack pnpm nx run studio:build --skip-nx-cache
+      - name: Build the service and Studio
+        run: bash scripts/release/build.sh .
+      - name: Compare an independent build
+        run: bash scripts/release/reproducibility.sh .
       - name: Package the release
-        run: bash scripts/release/package.sh target/release/emotiona-api apps/studio/dist "$GITHUB_SHA" "$RUNNER_TEMP/emotiona-release.tar.gz"
+        run: |
+          bash scripts/release/package.sh target/release/emotiona-api apps/studio/dist \
+            "$GITHUB_SHA" "$RUNNER_TEMP/emotiona-release.tar.gz" "$RUNNER_TEMP/history/history.json" "$BUILD_KIND"
       - name: Smoke-test the extracted release
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/extracted"
           tar -xzf "$RUNNER_TEMP/emotiona-release.tar.gz" -C "$RUNNER_TEMP/extracted"
+          node scripts/release/stamp.ts verify "$RUNNER_TEMP/history/history.json" "$GITHUB_SHA" "$BUILD_KIND" "$RUNNER_TEMP/extracted"
           bash scripts/release/smoke.sh "$RUNNER_TEMP/extracted" "$GITHUB_SHA"
       - name: Name the release artifact
         id: artifact

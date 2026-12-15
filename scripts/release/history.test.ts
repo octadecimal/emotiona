@@ -337,6 +337,58 @@ test('requires full SHA pins and full first-parent ancestry for final and provis
   await assert.rejects(generateHistory(sha, { ...options, cwd: shallow, preview }), /shallow/i);
 });
 
+test('racing previews and out-of-order releases preserve the landed versions during backfill', async (t) => {
+  const { cwd, root, commit } = fixture(t);
+  const base = commit('feat: checkpoint (#8)');
+  const basePull = { sha: base, pr: 8, subjects: ['feat: checkpoint'] };
+  const preview = (pr: number, subject: string) => {
+    git(cwd, 'switch', '-c', `head-${pr}`, base);
+    const head = commit(subject);
+    git(cwd, 'switch', '-c', `test-merge-${pr}`, base);
+    git(cwd, 'merge', '--no-ff', head, '-m', `Merge pull request #${pr}`);
+    const sha = git(cwd, 'rev-parse', 'HEAD');
+    return { sha, pr, head, title: subject, subjects: [subject], commitShas: [head], merged: false as const };
+  };
+  const first = preview(9, 'docs: first preview');
+  const second = preview(10, 'test: second preview');
+  const fixtureApi = github([basePull, first, second]);
+  const options = { cwd, root, ...api(fixtureApi) };
+  const checkpoint = await generateHistory(base, options);
+  const predictions = await Promise.all([first, second].map(({ sha, pr, head }) =>
+    generateHistory(sha, { ...options, preview: { pr, head } })));
+  assert.deepEqual(predictions.map(({ entries }) => [entries[0]?.pr, entries[0]?.version, entries[1]?.sha]), [
+    [9, '0.1.1', base], [10, '0.1.1', base],
+  ]);
+
+  git(cwd, 'switch', 'main');
+  const earlier = commit('test: second preview (#10)');
+  const earlierPull = { sha: earlier, pr: 10, subjects: second.subjects };
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let merged = [basePull, earlierPull];
+  const slowRequest: typeof fetch = async (...args) => {
+    started.resolve();
+    await resume.promise;
+    return github(merged)(...args);
+  };
+  const slow = generateHistory(earlier, { cwd, root, ...api(slowRequest) });
+  await started.promise;
+  const later = commit('docs: first preview (#9)');
+  merged = [...merged, { sha: later, pr: 9, subjects: first.subjects }];
+  let latest;
+  try {
+    latest = await generateHistory(later, { cwd, root, ...api(github(merged)) });
+  } finally {
+    resume.resolve();
+  }
+  const previous = await slow;
+  assert.deepEqual(latest.entries.map(({ sha, version, pr }) => [sha, version, pr]), [
+    [later, '0.1.2', 9], [earlier, '0.1.1', 10], [base, '0.1.0', 8], [root, '0.0.0', undefined],
+  ]);
+  assert.deepEqual(latest.entries.slice(1), previous.entries);
+  assert.deepEqual(latest.entries.slice(2), checkpoint.entries);
+});
+
 test('matches all 49 independently audited mappings and the shared snapshot', async () => {
   const audit: (Pull & { version: string })[] = JSON.parse(
     readFileSync(new URL('./fixtures/integrations.json', import.meta.url), 'utf8'),
