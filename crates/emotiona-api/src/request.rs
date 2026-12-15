@@ -191,9 +191,12 @@ impl<'a, 'p> Fields<'a, 'p> {
     }
 
     pub(super) fn take(&mut self, key: &str) -> Result<&'a RawValue, ApiError> {
-        self.values
-            .remove(key)
+        self.take_optional(key)
             .ok_or_else(|| ApiError::invalid_spec(self.pointer(key)))
+    }
+
+    pub(super) fn take_optional(&mut self, key: &str) -> Option<&'a RawValue> {
+        self.values.remove(key)
     }
 
     pub(super) fn finish(self) -> Result<(), ApiError> {

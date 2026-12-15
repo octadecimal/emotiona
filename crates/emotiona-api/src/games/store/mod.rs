@@ -1,5 +1,7 @@
 mod read;
 mod runs;
+mod snapshots;
+mod verified;
 
 use super::protocol::{
     Audience, INITIAL_MODEL, MAX_DRAFTS, MAX_GAMES, Operation, Prepared, View, Visibility,
@@ -7,10 +9,11 @@ use super::protocol::{
 };
 use crate::{Auth, auth::CurrentAccount};
 use read::{Game, GameList, GameView, RecentGames};
-use runs::{RunDetail, RunPage};
+use runs::RunPage;
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::Serialize;
 use serde_json::value::RawValue;
+pub(super) use verified::execute_work;
 
 type Result<T> = std::result::Result<T, StoreError>;
 
@@ -24,7 +27,7 @@ pub(super) enum StoreError {
     OperationReused,
     Limit,
     Invalid,
-    CopyUnavailable,
+    RunUnavailable,
     Storage(String),
 }
 
@@ -42,7 +45,6 @@ pub(super) enum Output {
     List(GameList),
     Recent(RecentGames),
     Runs(RunPage),
-    Run(RunDetail),
     Position(Position),
 }
 
@@ -178,6 +180,28 @@ fn with_receipt(
     digest: &[u8; 32],
     modify: impl FnOnce() -> Result<Receipt>,
 ) -> Result<Receipt> {
+    if let Some(previous) = previous_receipt(tx, member, operation_id, digest)? {
+        return Ok(previous);
+    }
+    let receipt = modify()?;
+    tx.execute(
+        "INSERT INTO workspace_operations
+         (account_id, operation_id, digest, game_id, content_revision, visibility_revision, visibility)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        (
+            member, operation_id, digest.as_slice(), &receipt.game_id, receipt.content_revision,
+            receipt.visibility_revision, receipt.visibility.as_str(),
+        ),
+    )?;
+    Ok(receipt)
+}
+
+fn previous_receipt(
+    tx: &Transaction<'_>,
+    member: i64,
+    operation_id: &str,
+    digest: &[u8; 32],
+) -> Result<Option<Receipt>> {
     let previous = tx
         .query_row(
             "SELECT digest, game_id, content_revision, visibility_revision, visibility
@@ -201,19 +225,9 @@ fn with_receipt(
             return Err(StoreError::OperationReused);
         }
         read::owned_game(tx, member, &receipt.game_id)?;
-        return Ok(receipt);
+        return Ok(Some(receipt));
     }
-    let receipt = modify()?;
-    tx.execute(
-        "INSERT INTO workspace_operations
-         (account_id, operation_id, digest, game_id, content_revision, visibility_revision, visibility)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        (
-            member, operation_id, digest.as_slice(), &receipt.game_id, receipt.content_revision,
-            receipt.visibility_revision, receipt.visibility.as_str(),
-        ),
-    )?;
-    Ok(receipt)
+    Ok(None)
 }
 
 fn write_game(
@@ -311,17 +325,6 @@ fn read_game(tx: &Transaction<'_>, member: i64, now: i64, operation: Operation) 
             expected_revision,
         )
         .map(Output::Runs),
-        Operation::Run {
-            game_id,
-            run_id,
-            expected_revision,
-        } => runs::detail(tx, member, &game_id, &run_id, expected_revision).map(Output::Run),
-        Operation::CopyRun {
-            game_id, run_id, ..
-        } => {
-            runs::copy_source(tx, member, &game_id, &run_id)?;
-            Err(StoreError::CopyUnavailable)
-        }
         _ => Err(StoreError::Invalid),
     }
 }

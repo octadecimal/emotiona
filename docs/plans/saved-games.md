@@ -58,21 +58,20 @@ Rules:
 
 ### Slice 2: Restore verified runs and make independent copies
 
-- **Status:** in progress
+- **Status:** merged in #79
 - **Depends on:** Slice 1
-- **Merge:** after testing
+- **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [games API](../../crates/emotiona-api/README.md#save-and-restore-a-v1-run) restores verified v1 pools, diagnostics, variants and same-game replays. A visitor can copy one public result. An owner can save a conflicted workspace as a private copy, including pending changes and runs the tab never fetched.
 
-**Outcome** A saved v1 game can reproduce every completed run, including diagnostics, variants and edited pools. A member can copy a public result without inheriting private state (decisions 1, 4 and 5).
+Rules:
 
-- Reuse the validation, generation and verification behind [export and replay](../../crates/emotiona-api/src/bundle.rs). On run creation validate the submitted spec in Rust, derive the summary and keep the engine and schema versions, fingerprint, kind, checks and a digest of the exact edited sampling order. Reject an invalid source link or duplicate run ID. Commit a new run and its selection together.
-- Keep the original spec immutable. Replace the ordered swap list on the same run for edit or undo. Validate each step against current membership, preserve the shuffled slot and refresh the evidence atomically. On read recompute the original trace and edited order and verify the evidence before use. Keep Playback pre-swap. Preserve the v1 file format, exact ordered-ID checks on imports, size limits and fingerprints.
-- Use existing blocking workers, run permits, busy responses and drain controls. Validate the authorized revision again after expensive work. Page run summaries and hydrate individual results against the same content revision for owners or public snapshot for visitors. A mismatched or unsupported run remains stored and visibly unavailable. Allow other records to open without silently replacing or dropping it.
-- A visitor can **Copy run** into a new game they own, seeded with the chosen verified run, its swaps and submitted settings. Use the normal New game visibility choice with Public preselected. Give the game and run fresh IDs, omit external source links and leave the original alone. Check access again at commit. Explain that making the original private cannot recall copies already made.
-- A conflict copy is different. Preserve the owner's entire local version, including draft, selection, history, source links, swaps and unsent changes, under a fresh private game ID. Pin the original base with immutable run references or versioned records so lazy loading cannot substitute the newer edits. Stage bounded changes, remap references consistently and publish the copy only when complete. A failed retry leaves the local version available and creates no second copy.
-
-**Verify** Round-trip a pool, a diagnostic, a variant and a same-game replay across restart. Check the tight run's 5,442 missing seeds, swap 48,293 ↔ 138,402, compare order and fingerprint, undo and export again. Test tampered evidence, invalid swaps, stale pagination, busy retry and a large history with only one run regenerated. Check both copy paths, including an unfetched run changed on the other device, a failed copy retry and access withdrawn during a copy.
+- Send `appendRun` and `replaceSwaps` with the expected content revision and audience. Keep the submitted spec immutable. Replace the full ordered swap list for edits and undo. Use the original trace for Playback.
+- Page summaries and hydrate only requested runs against the same owner content revision or public revision. Leave unverifiable records in place and show them as unavailable. Keep v1 file checks, exact seed order, fingerprints and run permits intact.
+- Offer Public by default for `copyRun`. Seed settings from the selected run's spec. Copies have fresh IDs and survive later privacy changes to the original.
+- For `copyConflict`, send the acknowledged base revision and the complete pending changes in order. Keep the local version until the receipt arrives. Retry with the same operation ID and payload. Reject gaps in recorded history and never substitute newer records.
+- Write changed records before advancing the content revision once in the same transaction. This lets the history triggers record writes from the previous service during rollback.
+- Keep account, workspace and history versions independent in the same WAL database. Apply additive migrations transactionally before serving requests, including after skipped releases. Preserve the database file, permissions and intervening writes when rolling back the binary. Check failed and repeated startup and writes across upgrade, rollback and re-upgrade.
 
 ### Slice 3: Autosave drafts and recover interrupted work
 

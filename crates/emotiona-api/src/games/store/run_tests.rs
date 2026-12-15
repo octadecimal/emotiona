@@ -1,11 +1,11 @@
 use super::{
-    super::{Output, account_context, execute},
-    commit::{RunWrite, VerifiedChange, VerifiedResult, save},
+    super::{Output, Receipt, account_context, authorized, execute, update_content, with_receipt},
     *,
 };
 use crate::{
-    Clock,
-    games::protocol::{Operation, Visibility},
+    Auth, Clock,
+    auth::CurrentAccount,
+    games::protocol::{Audience, Operation, Visibility},
 };
 use serde_json::json;
 use std::{
@@ -100,20 +100,81 @@ impl Fixture {
         audience: Audience,
         change: VerifiedChange<'_>,
     ) -> Result<Receipt> {
-        save(
+        let (append, values) = match change {
+            VerifiedChange::Append {
+                spec,
+                source_run_id,
+                result,
+            } => (
+                Some(Append {
+                    origin: "generated",
+                    source_run_id: source_run_id.map(str::to_owned),
+                    spec: bounded_json(spec, MAX_SPEC_BYTES)?,
+                    kind: "pool",
+                }),
+                result,
+            ),
+            VerifiedChange::Edit(result) => (None, result),
+        };
+        let record = Record::new(
+            append,
+            "synthetic-fingerprint".into(),
+            values.swaps,
+            values.evidence,
+            values.summary,
+        )?;
+        let member = self.owner.account_id;
+        let digest = Sha256::digest(operation_id).into();
+        authorized(
             &self.auth,
             &self.owner,
-            &self.context,
-            &RunWrite {
-                operation_id,
-                game_id: &self.game,
-                run_id,
-                expected_content_revision: revision,
-                expected_audience: audience,
-                change,
+            Some(&self.context),
+            true,
+            |tx, now| {
+                with_receipt(tx, member, operation_id, &digest, || {
+                    let mut game = super::super::verified::check_write(
+                        tx, member, &self.game, revision, audience,
+                    )?;
+                    record.store(tx, &self.game, run_id)?;
+                    update_content(tx, &mut game, now, true)?;
+                    Ok(Receipt::new(&game))
+                })
             },
         )
     }
+
+    fn run(&self, run_id: &str, revision: i64) -> Result<RunDetail> {
+        authorized(
+            &self.auth,
+            &self.owner,
+            Some(&self.context),
+            false,
+            |tx, _| {
+                detail(
+                    tx,
+                    self.owner.account_id,
+                    &self.game,
+                    run_id,
+                    Some(revision),
+                )
+            },
+        )
+    }
+}
+
+enum VerifiedChange<'a> {
+    Append {
+        spec: &'a Value,
+        source_run_id: Option<&'a str>,
+        result: VerifiedResult<'a>,
+    },
+    Edit(VerifiedResult<'a>),
+}
+
+struct VerifiedResult<'a> {
+    swaps: &'a Value,
+    evidence: &'a Value,
+    summary: &'a Value,
 }
 
 fn signed_in(auth: &Auth, name: &str) -> CurrentAccount {
@@ -134,10 +195,6 @@ fn append<'a>(
     result: VerifiedResult<'a>,
 ) -> VerifiedChange<'a> {
     VerifiedChange::Append {
-        origin: "generated",
-        schema_version: 1,
-        engine_version: 1,
-        kind: "pool",
         source_run_id,
         spec,
         result,
@@ -146,7 +203,6 @@ fn append<'a>(
 
 fn record<'a>(swaps: &'a Value, evidence: &'a Value, summary: &'a Value) -> VerifiedResult<'a> {
     VerifiedResult {
-        fingerprint: "synthetic-fingerprint",
         swaps,
         evidence,
         summary,
@@ -294,13 +350,7 @@ fn run_mutations_preserve_immutable_inputs_and_reject_oversized_records_and_inva
             VerifiedChange::Edit(record(&empty_swaps, &evidence, &max_summary)),
         )
         .unwrap();
-    let output = fixture
-        .operation(Operation::Run {
-            game_id: fixture.game.clone(),
-            run_id: RUN.into(),
-            expected_revision: Some(4),
-        })
-        .unwrap();
+    let output = fixture.run(RUN, 4).unwrap();
     let output: Value = serde_json::from_str(&serde_json::to_string(&output).unwrap()).unwrap();
     assert_eq!(output["spec"], spec);
     assert_eq!(output["swaps"], json!([]));

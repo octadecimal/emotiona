@@ -5,14 +5,14 @@ use crate::{
 };
 use axum::{http::StatusCode, response::Response};
 use emotiona_core::{
-    BUCKETS, Checks, Quotas, RunSpec, Volatility, evaluate, evaluate_with_trace,
+    BUCKETS, Checks, Quotas, RunResult, RunSpec, Volatility, evaluate, evaluate_with_trace,
     swaps::{Swap, edited_order, fingerprint},
 };
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: u32 = 1;
-const ENGINE_VERSION: u32 = 1;
-const MAX_SWAPS: usize = 1_000;
+pub(super) const SCHEMA_VERSION: u32 = 1;
+pub(super) const ENGINE_VERSION: u32 = 1;
+pub(super) const MAX_SWAPS: usize = 1_000;
 const MAX_TITLE_UNITS: usize = 512;
 
 #[derive(Serialize)]
@@ -56,14 +56,14 @@ impl From<Inputs> for WireInputs {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireSwap {
+pub(super) struct WireSwap {
     retained_seed: u32,
     replacement_seed: u32,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireSpec {
+pub(super) struct WireSpec {
     seed: u32,
     budget: u32,
     pool_size: u32,
@@ -105,12 +105,21 @@ impl From<RunSpec> for WireSpec {
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub(super) enum Kind {
     Pool,
     Diagnostic,
 }
 
-fn kind_for(checks: Checks) -> Kind {
+impl Kind {
+    pub(super) fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pool => "pool",
+            Self::Diagnostic => "diagnostic",
+        }
+    }
+}
+
+pub(super) fn kind_for(checks: Checks) -> Kind {
     if checks.rtp && checks.hit_rate && checks.volatility && checks.pool_size && checks.quotas {
         Kind::Pool
     } else {
@@ -173,19 +182,85 @@ pub(super) fn export(body: &[u8]) -> Result<Response, ApiError> {
     let mut fields = Fields::new(request::json_body(body)?, "")?;
     let inputs = read_inputs(&mut fields)?;
     fields.finish()?;
-    let run = evaluate(&inputs.spec).map_err(|error| ApiError::from(error).under_spec())?;
-    let shuffled_seeds =
-        edited_order(&inputs.spec, run.shuffled_seeds, &inputs.swaps).map_err(swap_error)?;
-    let fingerprint = fingerprint(&inputs.spec, &inputs.swaps);
+    let mut verified = Regenerated::evaluate(inputs.spec, false)?;
+    verified.set_swaps(&inputs.swaps)?;
     encode(&Bundle {
         schema_version: SCHEMA_VERSION,
         engine_version: ENGINE_VERSION,
-        kind: kind_for(run.checks),
+        kind: kind_for(verified.run.checks),
         inputs: inputs.into(),
-        fingerprint,
-        shuffled_seeds,
-        checks: run.checks.into(),
+        fingerprint: verified.fingerprint,
+        shuffled_seeds: verified.edited_order.unwrap_or(verified.run.shuffled_seeds),
+        checks: verified.run.checks.into(),
     })
+}
+
+/// The immutable playback and the verified sampling order share one simulation.
+pub(super) struct Regenerated {
+    pub(super) spec: RunSpec,
+    pub(super) swaps: Vec<Swap>,
+    pub(super) run: RunResult,
+    pub(super) trace: Vec<u8>,
+    edited_order: Option<Vec<u32>>,
+    pub(super) fingerprint: String,
+}
+
+impl Regenerated {
+    pub(super) fn new(spec: RunSpec, swaps: Vec<Swap>, traced: bool) -> Result<Self, ApiError> {
+        let mut result = Self::evaluate(spec, traced)?;
+        result.replace_swaps(swaps)?;
+        Ok(result)
+    }
+
+    fn evaluate(spec: RunSpec, traced: bool) -> Result<Self, ApiError> {
+        let mut trace = Vec::new();
+        let run = if traced {
+            trace.reserve(spec.budget as usize);
+            evaluate_with_trace(&spec, |bucket| trace.push(bucket))
+        } else {
+            evaluate(&spec)
+        }
+        .map_err(|error| ApiError::from(error).under_spec())?;
+        Ok(Self {
+            spec,
+            swaps: Vec::new(),
+            run,
+            trace,
+            edited_order: None,
+            fingerprint: String::new(),
+        })
+    }
+
+    pub(super) fn replace_swaps(&mut self, swaps: Vec<Swap>) -> Result<(), ApiError> {
+        self.set_swaps(&swaps)?;
+        self.swaps = swaps;
+        Ok(())
+    }
+
+    fn set_swaps(&mut self, swaps: &[Swap]) -> Result<(), ApiError> {
+        self.edited_order = (!swaps.is_empty())
+            .then(|| edited_order(&self.spec, self.run.shuffled_seeds.clone(), swaps))
+            .transpose()
+            .map_err(swap_error)?;
+        self.fingerprint = fingerprint(&self.spec, swaps);
+        Ok(())
+    }
+
+    pub(super) fn sampling_order(&self) -> &[u32] {
+        self.edited_order
+            .as_deref()
+            .unwrap_or(&self.run.shuffled_seeds)
+    }
+
+    pub(super) fn wire_swaps(&self) -> Vec<WireSwap> {
+        self.swaps
+            .iter()
+            .map(|swap| WireSwap {
+                retained_seed: swap.retained_seed,
+                replacement_seed: swap.replacement_seed,
+            })
+            .collect()
+    }
 }
 
 fn read_order(fields: &mut Fields<'_, '_>, spec: &RunSpec) -> Result<Vec<u32>, ApiError> {
@@ -211,8 +286,12 @@ fn read_order(fields: &mut Fields<'_, '_>, spec: &RunSpec) -> Result<Vec<u32>, A
         .collect()
 }
 
-pub(super) fn replay(body: &[u8]) -> Result<Response, ApiError> {
-    let mut fields = Fields::new(request::json_body(body)?, "")?;
+fn verify_file(
+    raw: &serde_json::value::RawValue,
+    game_id: Option<&str>,
+    traced: bool,
+) -> Result<(Metadata, Regenerated), ApiError> {
+    let mut fields = Fields::new(raw, "")?;
     for (key, supported) in [
         ("schemaVersion", SCHEMA_VERSION),
         ("engineVersion", ENGINE_VERSION),
@@ -228,6 +307,14 @@ pub(super) fn replay(body: &[u8]) -> Result<Response, ApiError> {
         }
     }
     let inputs = read_inputs(&mut fields)?;
+    if game_id.is_some_and(|id| id != inputs.metadata.game_id) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "mismatched_game_ids",
+            "Choose a replay from this saved game.",
+            Some("/gameId"),
+        ));
+    }
     let kind: Kind = serde_json::from_str(fields.take("kind")?.get())
         .map_err(|_| ApiError::invalid_spec("/kind"))?;
     let checks: response::Checks = serde_json::from_str(fields.take("checks")?.get())
@@ -244,30 +331,38 @@ pub(super) fn replay(body: &[u8]) -> Result<Response, ApiError> {
     if declared != fingerprint {
         return Err(mismatch("/fingerprint"));
     }
-    let mut trace = Vec::with_capacity(inputs.spec.budget as usize);
-    let run = evaluate_with_trace(&inputs.spec, |bucket| trace.push(bucket))
-        .map_err(|error| ApiError::from(error).under_spec())?;
-    if kind != kind_for(run.checks) {
+    let mut verified = Regenerated::evaluate(inputs.spec, traced)?;
+    if kind != kind_for(verified.run.checks) {
         return Err(mismatch("/kind"));
     }
-    if checks != run.checks.into() {
+    if checks != verified.run.checks.into() {
         return Err(mismatch("/checks"));
     }
-    let edited;
-    let expected = if inputs.swaps.is_empty() {
-        &run.shuffled_seeds
-    } else {
-        edited = edited_order(&inputs.spec, run.shuffled_seeds.clone(), &inputs.swaps)
-            .map_err(swap_error)?;
-        &edited
-    };
-    if &shuffled_seeds != expected {
+    verified.replace_swaps(inputs.swaps)?;
+    if shuffled_seeds != verified.sampling_order() {
         return Err(mismatch("/shuffledSeeds"));
     }
+    Ok((inputs.metadata, verified))
+}
+
+pub(super) fn verify_same_game_file(
+    body: &serde_json::value::RawValue,
+    game_id: &str,
+) -> Result<Regenerated, ApiError> {
+    verify_file(body, Some(game_id), false).map(|(_, verified)| verified)
+}
+
+pub(super) fn replay(body: &[u8]) -> Result<Response, ApiError> {
+    let (metadata, verified) = verify_file(request::json_body(body)?, None, true)?;
     encode(&Replay {
-        inputs: inputs.into(),
-        fingerprint,
-        run: response::Run::new(run, trace),
+        inputs: Inputs {
+            metadata,
+            spec: verified.spec,
+            swaps: verified.swaps,
+        }
+        .into(),
+        fingerprint: verified.fingerprint,
+        run: response::Run::new(verified.run, verified.trace),
     })
 }
 

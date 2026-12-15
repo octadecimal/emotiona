@@ -2,7 +2,7 @@ use super::{Failure, StoreError};
 use crate::request::valid_game_id;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, value::RawValue};
 use sha2::{Digest as _, Sha256};
 
 pub(super) const MAX_TITLE_BYTES: usize = 512;
@@ -56,10 +56,11 @@ impl View {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Envelope {
+pub(super) struct Envelope<'a> {
     pub(super) version: u8,
     pub(super) context: String,
-    pub(super) operation: Operation,
+    #[serde(borrow)]
+    pub(super) operation: &'a RawValue,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -138,16 +139,6 @@ pub(super) enum Operation {
         after_ordinal: Option<i64>,
         expected_revision: Option<i64>,
     },
-    Run {
-        game_id: String,
-        run_id: String,
-        expected_revision: Option<i64>,
-    },
-    CopyRun {
-        game_id: String,
-        run_id: String,
-        operation_id: String,
-    },
 }
 
 fn page_limit() -> u8 {
@@ -205,13 +196,7 @@ impl Operation {
 
     fn validate(&self) -> Result<(), Failure> {
         let valid = match self {
-            Self::Create { title, .. } => {
-                !title
-                    .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-                    .is_empty()
-                    && title.len() <= MAX_TITLE_BYTES
-                    && !title.chars().any(char::is_control)
-            }
+            Self::Create { title, .. } => valid_title(title),
             Self::SaveDraft {
                 game_id,
                 expected_content_revision,
@@ -281,20 +266,6 @@ impl Operation {
                     && (after_ordinal.is_none() || expected_revision.is_some())
                     && expected_revision.is_none_or(|revision| revision > 0)
             }
-            Self::Run {
-                game_id,
-                run_id,
-                expected_revision,
-            } => {
-                valid_game_id(game_id)
-                    && valid_game_id(run_id)
-                    && expected_revision.is_none_or(|revision| revision > 0)
-            }
-            Self::CopyRun {
-                game_id,
-                run_id,
-                operation_id,
-            } => valid_game_id(game_id) && valid_game_id(run_id) && valid_key(operation_id),
         };
         if valid && self.write_id().is_none_or(valid_key) {
             Ok(())
@@ -306,6 +277,14 @@ impl Operation {
 
 fn valid_limit(limit: u8) -> bool {
     (1..=MAX_PAGE).contains(&limit)
+}
+
+pub(super) fn valid_title(title: &str) -> bool {
+    !title
+        .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .is_empty()
+        && title.len() <= MAX_TITLE_BYTES
+        && !title.chars().any(char::is_control)
 }
 
 pub(super) fn valid_key(key: &str) -> bool {
@@ -327,7 +306,7 @@ pub(super) fn new_context() -> Result<String, StoreError> {
     Ok(URL_SAFE_NO_PAD.encode(random_bytes::<32>()?))
 }
 
-fn new_game_id() -> Result<String, StoreError> {
+pub(super) fn new_game_id() -> Result<String, StoreError> {
     let mut bytes = random_bytes::<16>()?;
     bytes[6] = 0x40 | (bytes[6] & 0x0f);
     bytes[8] = 0x80 | (bytes[8] & 0x3f);

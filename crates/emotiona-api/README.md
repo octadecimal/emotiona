@@ -133,16 +133,81 @@ The games API uses the same session, origin and JSON rules as [Sign-in](#sign-in
 | `open`, `detail`, `recent` | Send `gameId` to open or inspect a game. Send only `type` for up to three accessible recent games. |
 | `saveDraft`, `setSelection` | Send an operation ID, game ID and expected content revision. A draft object replaces just one model's draft. Send `null` to remove it. Selection uses `activeModel`, `view` (`targets` or `run`) and `selectedRunId`. |
 | `setVisibility` | Send an operation ID, game ID, `visibility` and `expectedVisibilityRevision`. Making a game public also requires `expectedContentRevision`. Review the current audience before retrying a conflict. Making it private can proceed during a content conflict. |
-| `runs`, `run` | Send a game ID. For one record, add `runId`. For another page, use `afterOrdinal` and `expectedRevision`. The public revision tracks shared changes only. |
+| `runs`, `run` | Send a game ID and the owner's `contentRevision` or visitor's `publicRevision` as `expectedRevision`. For the next page, send `nextOrdinal` as `afterOrdinal` and keep the same revision. For a single result, send `runId`. |
+| `appendRun`, `replaceSwaps` | Send an operation ID, game ID, run ID, expected content revision and expected audience. Append selects the new run. Replacing swaps leaves the original spec intact. |
+| `copyRun` | Copy one verified public result into a new game. Send an operation ID, game ID, run ID and expected revision. Choose a title and visibility. Visibility defaults to `public`. |
+| `copyConflict` | As the owner, send an operation ID, game ID, `baseContentRevision` and ordered `changes` to save the local version as a new private game. |
 | `position` | Record the reader's `selectedRunId` for a `gameId` without changing the owner's selection. |
 
-Verified run submission and copying are separate work. The service checks access to a `copyRun` source and rejects client-supplied destination IDs. An accessible source returns 501 until verified copying is available.
+### Save and restore a v1 run
 
-Requests are limited to 64 KiB and responses to 256 KiB. A title or search term can contain up to 512 UTF-8 bytes. Operation IDs and model keys use 1 to 64 ASCII letters, digits, dots, hyphens or underscores. A page holds up to 20 items. Each member can keep 4,096 games. A game can hold 4,096 runs and eight model drafts of up to 16 KiB of encoded JSON each. A completed record allows 4 KiB for its summary, 16 KiB each for spec and evidence, and 64 KiB for swaps. Reaching a limit never evicts earlier work.
+Continuing the private game example above, send this operation in the same envelope. Use a fresh lowercase UUIDv4 for each appended run. The server derives the result, summary, checks, fingerprint and digest of the edited sampling order.
+
+```json
+{
+  "type": "appendRun",
+  "operationId": "example-run-1",
+  "gameId": "<gameId>",
+  "runId": "6d21c630-6bef-47cc-a478-c4bbc1a8c7ad",
+  "expectedContentRevision": 2,
+  "expectedAudience": { "visibility": "private", "visibilityRevision": 1 },
+  "origin": "generated",
+  "spec": {
+    "seed": 48291,
+    "budget": 110000,
+    "poolSize": 100000,
+    "rtpPercent": 96,
+    "hitPercent": 30,
+    "volatility": "medium",
+    "quotas": { "mode": "fitted" },
+    "thresholds": [0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1]
+  }
+}
+```
+
+1. Expect revision 3. Inspect `detail` to see the selected run under `working.selectedRunId`. Use `runs` for summaries and `run` for the selected result. This diagnostic is 5,442 seeds short of its target.
+2. Send `replaceSwaps` with the same game, run and audience, a new operation ID, `expectedContentRevision` of 3 and `swaps` of `[{"retainedSeed":48293,"replacementSeed":138402}]`. Omit `origin` and `spec`. Each replacement takes the retained seed's exact slot. To undo, send the previous list, here `[]`, with a fresh operation ID and the latest revision.
+3. To add a variant, use `origin` of `variant` with its own spec and a `sourceRunId` in this game. To add a replay, use `origin` of `replay` with the complete [v1 bundle](../../docs/solar-ridge/service/README.md#export-and-replay) as `bundle` in place of `spec`. The game ID must match. The service verifies the exact seed order supplied by the file.
+
+When `availability` is `available`, use the returned `run` for Playback. Apply the ordered `swaps` to its original shuffle for the edited pool. The server checks `evidence.editedOrderDigest` against SHA-256 of those edited seed IDs in sampling order, each encoded as a little-endian unsigned 32-bit integer.
+
+A damaged summary can be `null` on a page. When a version is unsupported or the evidence fails verification, `run` returns `availability` of `unavailable` with just the game ID, revision, run ID and ordinal. Show the unavailable entry and let the member open other results. Edits and single-run copies of that entry fail with `game_run_unavailable`. Keep the stored record. On a stale page or result, refresh the snapshot before reading further. Regeneration shares the calculation service's run limit. For `service_busy`, wait for `Retry-After` and retry the same request.
+
+### Copy a result or recover local work
+
+**Copy run** gives a visitor a new game with fresh game and run IDs, the chosen run's submitted settings and its swaps. Use the selected run's `spec` as the initial settings. No other history, source link or owner's draft travels with it. Offer the same visibility choice as New game with Public preselected. Making the original private stops new visitors from reading it. It cannot recall copies already made.
+
+**Save as private copy** preserves the owner's version at the last acknowledged content revision. Send the unacknowledged changes in order, referring to runs by their IDs in the local version. The service restores even the runs the tab never fetched from that revision. It remaps references and publishes the new private game only when the entire request succeeds. Keep the local version until the receipt arrives. On a timeout, reuse the same operation ID and exact serialized operation. Never substitute the latest server revision or drop pending changes to make the request fit.
+
+The outer request identifies the source game and base. Each entry in `changes` contains just the payload of `saveDraft`, `setSelection`, `appendRun` or `replaceSwaps`. For example, if another device edits the game after revision 3, this operation recovers the original run with a pending draft and the Targets view.
+
+```json
+{
+  "type": "copyConflict",
+  "operationId": "example-recovery-1",
+  "gameId": "<gameId>",
+  "baseContentRevision": 3,
+  "title": "Practice recovery",
+  "changes": [
+    { "type": "saveDraft", "model": "solar-ridge", "draft": { "version": 1, "raw": "4." } },
+    { "type": "setSelection", "activeModel": "solar-ridge", "view": "targets", "selectedRunId": "6d21c630-6bef-47cc-a478-c4bbc1a8c7ad" }
+  ]
+}
+```
+
+### Limits and retries
+
+Requests are limited to 64 KiB plus up to 8 MiB total for embedded replay bundles. Responses are limited to 256 KiB except for a hydrated run, which can use up to 8 MiB. A recovery request can include up to 256 changes, of which up to 16 can append runs or replace swaps. On `game_recovery_limit`, keep the local work available. Coalesce only changes that are fully superseded.
+
+A title or search term can contain up to 512 UTF-8 bytes. Operation IDs and model keys use 1 to 64 ASCII letters, digits, dots, hyphens or underscores. A page holds up to 20 items. Each member can keep 4,096 games. A game can hold 4,096 runs and eight model drafts of up to 16 KiB of encoded JSON each. A completed record allows 4 KiB for its summary, 16 KiB each for spec and evidence, and 64 KiB for up to 1,000 swaps. Reaching a limit never evicts earlier work.
 
 If a request times out, retry the identical operation with its original ID. Its receipt describes the original save, which may be older than the current state. For a 409, inspect the error code before doing anything else. `game_revision_conflict` means local content is stale. `game_audience_changed` includes the current audience. `operation_id_reused` means the request differs from the acknowledged one. `account_context_changed` means the current account does not match the workspace.
 
-The database holds workspace records alongside accounts in `accounts.sqlite3`. The workspace has its own schema version. Only account migrations change SQLite's `user_version`. Back up the database as a unit.
+### Upgrade and recovery
+
+The database holds workspace records alongside accounts in `accounts.sqlite3`. Only account migrations change SQLite's `user_version`. The history tables have a separate version and leave `workspace_schema` at 1. Startup installs history transactionally before serving requests. For existing games the earliest recoverable snapshot is the content revision at migration. Earlier revisions cannot be reconstructed.
+
+Keep each content change and its revision bump in one transaction. Write the changed records first, then increment the revision once. The history triggers rely on this order so they also record edits made by the previous service during a rollback. Back up the database as a unit. Rolling back the service binary should preserve the current database and any intervening account and game writes.
 
 ## Health
 
