@@ -127,6 +127,18 @@ test("asks before searching an edited run and keeps its seeds separate from the 
   await expect(optimize).toBeFocused();
   expect((await searchResponse).status()).toBe(200);
   expect(searchRequests).toEqual([fixedSource]);
+  await views
+    .getByRole("button", { name: "Back to source run" })
+    .press("Enter");
+  await expect(overview).toBeFocused();
+  await expect(picker).toHaveValue(sourceId);
+  await overviewStart.press("Enter");
+  await expect(cancel).toBeFocused();
+  const resumedSearch = postResponse(page, "search");
+  await dialog
+    .getByRole("button", { name: "Use original run for search" })
+    .press("Enter");
+  expect((await resumedSearch).status()).toBe(200);
   await expect(
     page.getByRole("slider", { name: "Select generation" }),
   ).toHaveValue("32");

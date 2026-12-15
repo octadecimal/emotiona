@@ -1,12 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Brand } from "../brand";
 import type { PlaybackMilestone } from "../playback/Playback";
 import { createSessionGame } from "../session";
+import { StudioNavigationContext } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
 import { Workspace } from "../workspace";
 import type { GuidedWorkspace } from "../workspace";
 import { Guide } from "./Guide";
+import { placeTourTarget } from "./position";
 import "./motion.css";
 
 const tabOrder = [
@@ -70,6 +79,48 @@ function settledElement(
   });
 }
 
+function visibleObstruction(element: HTMLElement | null) {
+  if (!element) return 0;
+  const { position, visibility } = getComputedStyle(element);
+  return (position === "sticky" || position === "fixed") &&
+    visibility === "visible"
+    ? element.getBoundingClientRect().height
+    : 0;
+}
+
+function SampleNavigation({
+  children,
+  finished,
+  header,
+  runNavHost,
+}: {
+  children: ReactNode;
+  finished: boolean;
+  header: RefObject<HTMLElement | null>;
+  runNavHost: HTMLElement | null;
+}) {
+  const [stickyHeight, setStickyHeight] = useState(0);
+
+  useLayoutEffect(() => {
+    const element = header.current;
+    if (!element || !finished) return;
+    const measure = () => setStickyHeight(visibleObstruction(element));
+    measure();
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(measure);
+    resize?.observe(element);
+    return () => resize?.disconnect();
+  }, [finished, header]);
+
+  return (
+    <StudioNavigationContext.Provider value={{ runNavHost, stickyHeight }}>
+      {children}
+    </StudioNavigationContext.Provider>
+  );
+}
+
 export function Sample({ onReturn }: { onReturn: () => void }) {
   const [game] = useState(() => createSessionGame("sample", "Midnight Valley"));
   const [finished, setFinished] = useState(false);
@@ -79,12 +130,19 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     "hold",
   );
   const root = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const [runNavHost, setRunNavHost] = useState<HTMLDivElement | null>(null);
   const navigation = useRef<GuidedWorkspace>(null);
   const plannedPayoutDraft = useRef<() => PayoutDraft | null>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
   const scene = useRef<Scene>("Targets");
   const transition = useRef<ViewTransition | null>(null);
   const pendingRun = useRef<Promise<void> | null>(null);
+  const target = useCallback(
+    (selector: string) =>
+      root.current?.querySelector<HTMLElement>(selector) ?? null,
+    [],
+  );
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -94,15 +152,25 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   useEffect(() => {
     if (!finished) return;
     // Joyride releases its focus trap when the final tooltip unmounts.
-    const frame = requestAnimationFrame(() =>
-      returnButton.current?.focus({ preventScroll: true }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [finished]);
-
-  function target(selector: string) {
-    return root.current?.querySelector<HTMLElement>(selector) ?? null;
-  }
+    function revealChecks() {
+      if (document.activeElement !== returnButton.current) return;
+      const checks = target(".checks-header");
+      if (!checks) return;
+      const offset = visibleObstruction(header.current) + 8;
+      const top = checks.getBoundingClientRect().top;
+      if (top < offset)
+        window.scrollTo({ top: scrollY + top - offset, behavior: "instant" });
+    }
+    const frame = requestAnimationFrame(() => {
+      returnButton.current?.focus({ preventScroll: true });
+      revealChecks();
+    });
+    window.addEventListener("resize", revealChecks);
+    return () => {
+      window.removeEventListener("resize", revealChecks);
+      cancelAnimationFrame(frame);
+    };
+  }, [finished, target]);
 
   function pan(destination: Scene, update: () => void) {
     const from =
@@ -256,14 +324,8 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     }
     const item = await wait(selector);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const { top, bottom } = item.getBoundingClientRect();
-      const phone = matchMedia("(max-width: 640px)").matches;
-      if (top < 0 || bottom > innerHeight - (phone ? 240 : 0)) {
-        window.scrollTo({
-          top: scrollY + top - (phone ? 26 : 70),
-          behavior: "instant",
-        });
-      }
+      placeTourTarget(item, visibleObstruction(header.current));
+      await wait(selector);
     }
   }
 
@@ -278,54 +340,65 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
       ref={root}
       className={finished ? "guided-sample" : "guided-sample guiding"}
     >
-      <header className="studio-header">
+      <header className="studio-header" ref={header}>
         <div className="studio-container header-content sample-header">
           <Brand />
+          <span className="sample-name">Midnight Valley</span>
           {finished && (
-            <div className="sample-return">
-              <p>
-                Export anything you want to keep before returning. The sample
-                clears when you return, reload or close this page.
-              </p>
-              <button
-                type="button"
-                className="button button-secondary"
-                ref={returnButton}
-                onClick={onReturn}
-              >
-                Return to studio
-              </button>
-            </div>
+            <button
+              type="button"
+              className="button button-secondary"
+              ref={returnButton}
+              onClick={onReturn}
+            >
+              Return to studio
+            </button>
           )}
         </div>
-      </header>
-      <Workspace
-        game={game}
-        actions={undefined}
-        guide={
-          finished
-            ? undefined
-            : {
-                navigation,
-                plannedPayoutDraft,
-                milestone,
-                searchPhase,
-                commitRun(destination, commit) {
-                  pendingRun.current = pan(destination, commit);
-                },
-              }
-        }
-      />
-      {!finished && (
-        <Guide
-          exercise={exercise}
-          prepare={prepare}
-          ready={ready}
-          target={target}
-          onSkip={onReturn}
-          onFinish={() => setFinished(true)}
+        {finished && (
+          <p className="studio-container sample-reminder">
+            Export anything you want to keep before returning. The sample clears
+            when you return, reload or close this page.
+          </p>
+        )}
+        <div
+          className="studio-container sample-run-nav-host"
+          ref={setRunNavHost}
         />
-      )}
+      </header>
+      <SampleNavigation
+        finished={finished}
+        header={header}
+        runNavHost={runNavHost}
+      >
+        <Workspace
+          game={game}
+          actions={undefined}
+          guide={
+            finished
+              ? undefined
+              : {
+                  navigation,
+                  plannedPayoutDraft,
+                  milestone,
+                  searchPhase,
+                  commitRun(destination, commit) {
+                    pendingRun.current = pan(destination, commit);
+                  },
+                }
+          }
+        />
+        {!finished && (
+          <Guide
+            exercise={exercise}
+            prepare={prepare}
+            ready={ready}
+            target={target}
+            onSkip={onReturn}
+            onFinish={() => setFinished(true)}
+          />
+        )}
+      </SampleNavigation>
     </div>
   );
 }

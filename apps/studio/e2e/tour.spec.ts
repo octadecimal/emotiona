@@ -401,6 +401,13 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
     card(page).getByRole("button", { name: "Review the mix" }),
   ).toBeFocused();
   await clearance(page, page.locator(".sample-workspace .workspace-frame"));
+  await expect(page.locator(".guided-sample > header")).toHaveCSS(
+    "position",
+    "static",
+  );
+  await expect(page.getByRole("navigation", { name: "Run views" })).toHaveCount(
+    0,
+  );
   await advance(page, "Review the mix", 2);
   const sample = page.locator(".sample-workspace");
   await expect(sample.getByText("196,667", { exact: true })).toBeVisible();
@@ -468,6 +475,7 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
     card(page).getByRole("heading", { name: "Replay draw 2,140" }),
   ).toBeVisible();
   await expect(slider).toHaveValue("2140");
+  await expect(sample.locator('[data-tour="replayed-seed"]')).toBeInViewport();
   await advance(page, "Tighten budget", 7);
   await expect(
     sample.getByRole("spinbutton", { name: "Candidate budget" }),
@@ -514,6 +522,13 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
   await expect(
     sample.getByRole("heading", { name: "Targets met" }),
   ).toBeVisible();
+  await page.setViewportSize(
+    phone ? { width: 375, height: 812 } : { width: 1280, height: 900 },
+  );
+  await clearance(page, sample.locator(".checks-header"));
+  await page.setViewportSize(
+    phone ? { width: 390, height: 844 } : { width: 1440, height: 970 },
+  );
   await card(page).getByRole("button", { name: "Finish" }).press("Enter");
   await expect(card(page)).toHaveCount(0);
   const returnButton = page.getByRole("button", { name: "Return to studio" });
@@ -521,6 +536,31 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
   await expect(
     page.getByText(/Export anything.*return.*reload or close/i),
   ).toBeVisible();
+  const sampleHeader = page.locator(".guided-sample > header");
+  const picker = sampleHeader.getByRole("combobox", {
+    name: "Run",
+    exact: true,
+  });
+  const nav = sampleHeader.getByRole("navigation", { name: "Run views" });
+  await expect(sampleHeader).toHaveCSS("position", "sticky");
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  const checksView = nav.getByRole("button", { name: "Checks", exact: true });
+  await expect(checksView).toHaveAttribute("aria-current", "page");
+  await expect(checksView).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("navigation", { name: "Run views" })).toHaveCount(
+    1,
+  );
+  await expect
+    .poll(async () => {
+      const [header, checks] = await Promise.all([
+        sampleHeader.boundingBox(),
+        sample.locator(".checks-header").boundingBox(),
+      ]);
+      return Boolean(
+        header && checks && checks.y >= header.y + header.height + 7,
+      );
+    })
+    .toBe(true);
   expect(requests).toEqual({ runs: 3, search: 1, export: 0 });
   expect(runSpecs.map((body) => JSON.parse(body ?? "null") as unknown)).toEqual(
     reference.runs.map(({ name, budget, thresholds }) => ({
@@ -561,10 +601,8 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
     .getByRole("dialog")
     .getByLabel("Emotiona JSON file")
     .setInputFiles(path, { timeout: 5000 });
-  const picker = sample.getByRole("combobox", { name: "Run", exact: true });
   await expect(picker.getByRole("option")).toHaveCount(4);
   await picker.selectOption({ label: "Run 1 · 500,000 draws" });
-  const nav = sample.getByRole("navigation", { name: "Run views" });
   await nav.getByRole("button", { name: "Overview" }).press("Enter");
   await expect(
     sample.getByRole("heading", { name: "Payout distribution" }),
@@ -696,7 +734,9 @@ test("skips by keyboard on a reduced-motion phone and preserves a personal draft
   await page.keyboard.press("Enter");
   await expect(launch).toBeFocused();
   await expect(budget).toHaveValue("345678");
-  await expect(page.getByRole("navigation", { name: "Run views" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page
+      .getByRole("navigation", { name: "Run views" })
+      .locator('[aria-current="page"]'),
+  ).toHaveText("Targets");
 });

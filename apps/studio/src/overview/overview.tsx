@@ -279,6 +279,9 @@ export function Overview(props: OverviewProps) {
     <div className={props.embedded ? "overview overview-embedded" : "overview"}>
       {props.embedded ? (
         <div className="overview-summary">
+          <h2 ref={props.headingRef} tabIndex={-1}>
+            Overview
+          </h2>
           <Status passed={passed} />
           {passed && onTightenBudget && (
             <button

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import type { Ref } from "react";
 import { count, percent, shareLabel, times } from "../overview/format";
 import { CrossModelComparison } from "../symbols/compare/cross-model-comparison";
 import { isSymbolComparisonRun } from "../symbols/compare/cross-model-service";
@@ -41,6 +42,7 @@ interface CompareProps {
   readonly active: ComparisonRun;
   readonly runs: readonly ComparisonRun[];
   readonly focusOnMount?: boolean;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly catalog?: readonly RunChoice[] | undefined;
   readonly loadRun?:
     | ((id: string, signal: AbortSignal) => Promise<ComparisonRun | null>)
@@ -77,6 +79,7 @@ export function Compare({
   loadRun,
   crossModelRequest,
   focusOnMount = true,
+  headingRef,
 }: CompareProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const title = useId();
@@ -149,7 +152,7 @@ export function Compare({
     <section className="compare-view" aria-labelledby={title}>
       <header className="compare-panel compare-header">
         <div>
-          <h2 id={title} tabIndex={-1} ref={heading}>
+          <h2 id={title} tabIndex={-1} ref={headingRef ?? heading}>
             Compare runs
           </h2>
           <p>

@@ -75,7 +75,7 @@ import type {
 } from "./targets/service";
 import { bucketLabels, TargetsSheet } from "./targets/targets-sheet";
 import { PageHeading } from "./views";
-import "./workspace-run-nav.css";
+import { RunDock } from "./workspace-run-dock";
 
 export interface WorkspaceRunActions {
   readonly openBucket?: (runId: string, bucketId: number) => void;
@@ -234,6 +234,19 @@ function readMessage(error: unknown) {
     : "The saved run could not be restored.";
 }
 
+function revealWorkspaceTarget(target: HTMLElement, alignStart: boolean) {
+  const offset =
+    Number.parseFloat(
+      document.documentElement.style.getPropertyValue(
+        "--workspace-scroll-padding",
+      ),
+    ) || 0;
+  const { top, bottom } = target.getBoundingClientRect();
+  if (alignStart || top < offset || bottom > innerHeight) {
+    window.scrollTo({ top: scrollY + top - offset, behavior: "instant" });
+  }
+}
+
 function shortageFor({
   spec,
   result,
@@ -335,16 +348,22 @@ function GameWorkspace({
   } | null>(null);
   const [selectedView, setView] =
     useState<(typeof runViews)[number]>("Playback");
+  const [viewActivation, setViewActivation] = useState(0);
+  const lastActivation = useRef(0);
   const [bucketViews, setBucketViews] = useState<
     Readonly<Record<string, BucketView>>
   >({});
   const [replay, setReplay] = useState<{ draw: number; revision: number }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const viewHeading = useRef<HTMLHeadingElement>(null);
   const bucketHeading = useRef<HTMLHeadingElement>(null);
   const checksHeading = useRef<HTMLHeadingElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
   const overviewTab = useRef<HTMLButtonElement>(null);
   const restoreOverviewFocus = useRef(false);
+  const runPicker = useRef<HTMLSelectElement>(null);
+  const unavailableHeading = useRef<HTMLParagraphElement>(null);
+  const workspaceRoot = useRef<HTMLElement>(null);
   const activeEntry = runs.find(({ id }) => id === activeId);
   const activeRun =
     activeEntry && isFixedRun(activeEntry) ? activeEntry : undefined;
@@ -390,8 +409,6 @@ function GameWorkspace({
     !reader &&
     visibleEntry &&
     choices.some((run) => run.id !== visibleEntry.id && run.budget !== null);
-  const view =
-    selectedView === "Compare" && !canCompare ? "Playback" : selectedView;
   const currentRun = useRef<RunEntry | null | undefined>(null);
   const exportSource = useMemo<ReplaySource | null>(
     () =>
@@ -419,6 +436,31 @@ function GameWorkspace({
           }
         : null,
     [activeEntry, game.name],
+  );
+  const canCheck = Boolean(
+    (visibleRun && exportSource) || (symbolRun && symbolExport),
+  );
+  const view =
+    (selectedView === "Compare" && !canCompare) ||
+    (selectedView === "Checks" && !canCheck)
+      ? "Playback"
+      : selectedView;
+  const visibleRunId = visibleEntry?.id;
+  const unavailableRun = Boolean(
+    !editor &&
+    activeId &&
+    catalog &&
+    !activeEntry &&
+    (!selectedEntry || selectedEntry.availability === "unavailable"),
+  );
+  const restoringRuns = Boolean(
+    saved &&
+    !readError &&
+    (catalog === null ||
+      (!editor &&
+        activeId &&
+        !activeEntry &&
+        selectedEntry?.availability === "available")),
   );
 
   useLayoutEffect(() => {
@@ -559,23 +601,59 @@ function GameWorkspace({
   }
 
   useEffect(() => {
-    if (!activeId || editor?.focusField || experiment || suspendedRef.current)
+    if (!activeId || suspendedRef.current) return;
+    const explicitView = viewActivation !== lastActivation.current;
+    lastActivation.current = viewActivation;
+    const focused = document.activeElement;
+    if (
+      focused === runPicker.current ||
+      (editor && focused === selector.current)
+    )
       return;
-    if (editor && selector.current === document.activeElement) return;
     if (restoreOverviewFocus.current) {
       restoreOverviewFocus.current = false;
-      overviewTab.current?.focus();
+      overviewTab.current?.focus({ preventScroll: true });
       return;
     }
-    if (!editor && (view === "Overview" || view === "Compare")) return;
-    const target =
-      !editor && view === "Checks"
-        ? checksHeading.current
-        : !editor && view === "Buckets"
-          ? bucketHeading.current
+    let target: HTMLElement | null;
+    if (editor) {
+      target =
+        editor.focusField &&
+        focused instanceof HTMLElement &&
+        workspaceRoot.current?.contains(focused)
+          ? focused
           : (recoveryHeading.current ?? heading.current);
-    target?.focus();
-  }, [activeId, editor, experiment, view]);
+    } else if (!visibleRunId) {
+      target = unavailableHeading.current;
+    } else if (experiment || view === "Overview" || view === "Compare") {
+      if (!experiment && view === "Overview" && !explicitView) return;
+      target = viewHeading.current;
+    } else {
+      target =
+        view === "Checks"
+          ? checksHeading.current
+          : view === "Buckets"
+            ? bucketHeading.current
+            : heading.current;
+    }
+    if (!target) return;
+    if (target !== focused) target.focus({ preventScroll: true });
+    revealWorkspaceTarget(target, explicitView);
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === target)
+        revealWorkspaceTarget(target, false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    activeId,
+    editor,
+    experiment,
+    readError,
+    unavailableRun,
+    view,
+    viewActivation,
+    visibleRunId,
+  ]);
 
   function openEditor(
     entry: WorkspaceRun,
@@ -1101,11 +1179,105 @@ function GameWorkspace({
       onOpenBucket={(bucket) => openBucket(visibleRun.id, bucket)}
     />
   );
+  const pickedChoice =
+    !editor && choices.find((choice) => choice.id === activeId);
+  const dockView = editor
+    ? "Targets"
+    : experiment
+      ? "Optimize"
+      : visibleEntry
+        ? view
+        : restoringRuns
+          ? "Restoring runs…"
+          : activeId || readError
+            ? "Run unavailable"
+            : "No runs";
+  const picker = choices.length > 0 && (
+    <label className="workspace-run-picker">
+      <span className="sr-only">Run</span>
+      <select
+        ref={runPicker}
+        value={editor ? "" : (activeId ?? "")}
+        onChange={(event) => selectRun(event.currentTarget.value)}
+      >
+        {(editor || !activeId) && (
+          <option value="" disabled>
+            Select a run
+          </option>
+        )}
+        {choices.map((choice) => (
+          <option value={choice.id} key={choice.id}>
+            {game.kind === "example" ? "Example · " : ""}
+            Run {choice.ordinal}
+            {"symbol" in choice && " · Symbols"}
+            {choice.swapCount > 0 && " · Edited"}
+            {choice.budget === null
+              ? " · Unavailable"
+              : ` · ${count.format(choice.budget)} draws`}
+          </option>
+        ))}
+      </select>
+      <span className="workspace-run-selection" aria-hidden="true">
+        <span>
+          {game.kind === "example" && <small>Example</small>}
+          {pickedChoice ? `Run ${pickedChoice.ordinal}` : "Select run"}
+        </span>
+      </span>
+    </label>
+  );
+  function returnToRun() {
+    restoreOverviewFocus.current = view === "Overview";
+    setExperiment(false);
+  }
 
   return (
     <main
       className={`studio-container workspace${sample ? " sample-workspace" : ""}`}
+      ref={workspaceRoot}
     >
+      {active && !guide && (
+        <RunDock current={dockView} picker={picker} runId={activeId}>
+          {visibleEntry && !experiment ? (
+            runViews
+              .filter(
+                (item) =>
+                  (item !== "Compare" || canCompare) &&
+                  (item !== "Checks" || canCheck),
+              )
+              .map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  ref={item === "Overview" ? overviewTab : undefined}
+                  aria-current={view === item ? "page" : undefined}
+                  onClick={() => {
+                    setView(item);
+                    setViewActivation((revision) => revision + 1);
+                  }}
+                >
+                  {item}
+                </button>
+              ))
+          ) : (
+            <>
+              <span aria-current={editor || experiment ? "page" : undefined}>
+                {dockView}
+              </span>
+              {experiment && (
+                <button
+                  type="button"
+                  className="workspace-run-back"
+                  aria-label="Back to source run"
+                  onClick={returnToRun}
+                >
+                  <span>Back to source run</span>
+                  <span>Back</span>
+                </button>
+              )}
+            </>
+          )}
+        </RunDock>
+      )}
       <section className="landscape-frame workspace-frame">
         <Landscape />
         <div className="workspace-identity">
@@ -1119,32 +1291,6 @@ function GameWorkspace({
             </div>
             {choices.length > 0 && (
               <div className="workspace-run-actions">
-                <label className="workspace-run-picker">
-                  <span className="sr-only">Run</span>
-                  <select
-                    value={editor ? "" : (activeId ?? "")}
-                    onChange={(event) => {
-                      selectRun(event.currentTarget.value);
-                    }}
-                  >
-                    {(editor || !activeId) && (
-                      <option value="" disabled>
-                        Select a run
-                      </option>
-                    )}
-                    {choices.map((choice) => (
-                      <option value={choice.id} key={choice.id}>
-                        {game.kind === "example" ? "Example · " : ""}
-                        Run {choice.ordinal}
-                        {"symbol" in choice && " · Symbols"}
-                        {choice.swapCount > 0 && " · Edited"}
-                        {choice.budget === null
-                          ? " · Unavailable"
-                          : ` · ${count.format(choice.budget)} draws`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 {symbolRun && canEditSymbols && (
                   <button
                     type="button"
@@ -1207,7 +1353,13 @@ function GameWorkspace({
 
       {readError && (
         <div className="saved-work-notice">
-          <p role="alert">{readError}</p>
+          <p
+            role="alert"
+            tabIndex={-1}
+            ref={unavailableRun ? undefined : unavailableHeading}
+          >
+            {readError}
+          </p>
           <button
             type="button"
             className="button button-secondary"
@@ -1225,61 +1377,34 @@ function GameWorkspace({
           {writeError}
         </p>
       )}
-      {saved &&
-        !readError &&
-        (catalog === null ||
-          (!editor &&
-            activeId &&
-            !activeEntry &&
-            selectedEntry?.availability === "available")) && (
-          <p role="status" className="saved-work-notice">
-            Restoring saved runs…
+      {restoringRuns && (
+        <p role="status" className="saved-work-notice">
+          Restoring saved runs…
+        </p>
+      )}
+      {unavailableRun && (
+        <div className="saved-work-notice">
+          <p role="alert" tabIndex={-1} ref={unavailableHeading}>
+            This run is unavailable. Choose another saved run.
           </p>
-        )}
-      {!editor &&
-        activeId &&
-        catalog &&
-        (!selectedEntry || selectedEntry.availability === "unavailable") &&
-        !activeEntry && (
-          <div className="saved-work-notice">
-            <p role="alert">
-              This run is unavailable. Choose another saved run.
-            </p>
-            {canEditFixed && (
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => {
-                  if (selectView("targets", fixedSelection.current))
-                    setEditor({ spec: initialSpec });
-                }}
-              >
-                Continue to Targets
-              </button>
-            )}
-          </div>
-        )}
+          {canEditFixed && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => {
+                if (selectView("targets", fixedSelection.current))
+                  setEditor({ spec: initialSpec });
+              }}
+            >
+              Continue to Targets
+            </button>
+          )}
+        </div>
+      )}
       {saved && !authoring && !reader && (
         <p role="status" className="saved-work-notice">
           This saved draft is unavailable in this version. Runs are view only.
         </p>
-      )}
-      {visibleEntry && !experiment && (
-        <nav aria-label="Run views" className="workspace-run-nav">
-          {runViews
-            .filter((item) => item !== "Compare" || canCompare)
-            .map((item) => (
-              <button
-                key={item}
-                type="button"
-                ref={item === "Overview" ? overviewTab : undefined}
-                aria-current={view === item ? "page" : undefined}
-                onClick={() => setView(item)}
-              >
-                {item}
-              </button>
-            ))}
-        </nav>
       )}
       {editor && authoring && (
         <>
@@ -1378,6 +1503,7 @@ function GameWorkspace({
           result={visibleRun.result}
           transport={sendStudioRequest}
           active={active}
+          headingRef={viewHeading}
           guide={
             guide
               ? {
@@ -1389,10 +1515,6 @@ function GameWorkspace({
                 }
               : undefined
           }
-          onBack={() => {
-            restoreOverviewFocus.current = view === "Overview";
-            setExperiment(false);
-          }}
           onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
         />
       )}
@@ -1408,7 +1530,7 @@ function GameWorkspace({
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               if (pendingExperiment.source === currentRun.current)
-                pendingExperiment.trigger.focus();
+                pendingExperiment.trigger.focus({ preventScroll: true });
             }}
           />
         )}
@@ -1420,10 +1542,7 @@ function GameWorkspace({
           plan={symbolRun.submitted.run.plan}
           retainedCount={symbolRun.submitted.run.retained.count}
           active={active}
-          onBack={() => {
-            restoreOverviewFocus.current = view === "Overview";
-            setExperiment(false);
-          }}
+          headingRef={viewHeading}
           onGenerated={(submitted) => addSymbolVariant(symbolRun, submitted)}
         />
       )}
@@ -1432,6 +1551,7 @@ function GameWorkspace({
           {symbolSummary && (
             <Overview
               embedded
+              headingRef={viewHeading}
               run={symbolSummary.run}
               history={symbolSummary.history}
               onSelectBucket={({ runId, bucketId }) => {
@@ -1519,6 +1639,7 @@ function GameWorkspace({
       {visibleRun && overview && (
         <Overview
           embedded
+          headingRef={viewHeading}
           run={overview.run}
           history={overview.history}
           onSelectBucket={({ runId, bucketId }) =>
@@ -1540,7 +1661,8 @@ function GameWorkspace({
         <Compare
           key={visibleEntry.id}
           active={visibleEntry}
-          focusOnMount={!guide}
+          focusOnMount={false}
+          headingRef={viewHeading}
           runs={runs}
           catalog={choices}
           loadRun={saved ? loadRun : undefined}
