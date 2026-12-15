@@ -1,7 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { count } from "../../overview/format";
 import { privateCopyExample, savedExamples } from "./saved-examples";
 import type { ExampleRun } from "./saved-examples";
+import type { KeepingControls } from "./KeepingScene";
 
 function runLabel(run: ExampleRun) {
   return `Run ${run.ordinal} · ${run.kind === "pool" ? "Pool" : "Diagnostic"}`;
@@ -52,12 +54,55 @@ function RunResult({ run }: { run: ExampleRun }) {
   );
 }
 
-export function OpenGameExample({ showRestored }: { showRestored: boolean }) {
+export function OpenGameExample({
+  showRestored,
+  controls,
+}: {
+  showRestored: boolean;
+  controls?: KeepingControls | null | undefined;
+}) {
   const [showGames, setShowGames] = useState(false);
   const [restored, setRestored] = useState(showRestored);
   const [run, setRun] = useState<ExampleRun>();
   const list = useId();
+  const privateGame = useRef<HTMLButtonElement>(null);
   const { owner, draft, ownerRuns } = savedExamples;
+
+  useLayoutEffect(() => {
+    if (controls && showGames) privateGame.current?.focus();
+  }, [controls, showGames]);
+
+  const chooser = (
+    <>
+      <button
+        className="button button-secondary"
+        type="button"
+        aria-expanded={showGames}
+        aria-controls={list}
+        data-tour-focus={controls ? "" : undefined}
+        onClick={() => setShowGames(!showGames)}
+      >
+        Open game
+      </button>
+      <div id={list} hidden={!showGames}>
+        <p className="keeping-facts">My games</p>
+        <button
+          className="button button-secondary"
+          type="button"
+          ref={privateGame}
+          onClick={() => {
+            setRestored(true);
+            setRun(undefined);
+            controls?.attempt.complete(
+              "The owner’s private draft was restored.",
+            );
+          }}
+        >
+          {owner.title} · Private
+        </button>
+      </div>
+    </>
+  );
 
   return (
     <div className="keeping-perspectives">
@@ -69,28 +114,14 @@ export function OpenGameExample({ showRestored }: { showRestored: boolean }) {
       )}
       <div className="keeping-panel">
         <h3>Signed-in owner example</h3>
-        <button
-          className="button button-secondary"
-          type="button"
-          aria-expanded={showGames}
-          aria-controls={list}
-          onClick={() => setShowGames(!showGames)}
-        >
-          Open game
-        </button>
-        <div id={list} hidden={!showGames}>
-          <p className="keeping-facts">My games</p>
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={() => {
-              setRestored(true);
-              setRun(undefined);
-            }}
-          >
-            {owner.title} · Private
-          </button>
-        </div>
+        {controls === undefined
+          ? chooser
+          : controls && !controls.attempt.outcome
+            ? createPortal(
+                <div className="keeping-replay-controls">{chooser}</div>,
+                controls.host,
+              )
+            : null}
         {restored && (
           <div
             className="keeping-restored"
@@ -123,9 +154,11 @@ export function OpenGameExample({ showRestored }: { showRestored: boolean }) {
 export function ShareGameExample({
   showSettings,
   showCopy,
+  controls,
 }: {
   showSettings: boolean;
   showCopy: boolean;
+  controls?: KeepingControls | null | undefined;
 }) {
   const { publicOwner, reader, readerRuns } = savedExamples;
   const initial = readerRuns.runs.find(
@@ -137,21 +170,40 @@ export function ShareGameExample({
     showCopy && initial ? privateCopyExample(initial) : undefined,
   );
   const settingsPanel = useId();
+  const settingsButton = (
+    <button
+      className="button button-secondary"
+      type="button"
+      aria-expanded={settings}
+      aria-controls={settingsPanel}
+      data-tour-focus={controls ? "" : undefined}
+      onClick={() => {
+        setSettings(!settings);
+        if (!settings)
+          controls?.attempt.complete(
+            "Game Settings shows Public for this example.",
+          );
+      }}
+    >
+      Game Settings
+    </button>
+  );
 
   return (
     <div className="keeping-perspectives">
       {!showCopy && (
         <div className="keeping-panel">
           <h3>Signed-in owner example</h3>
-          <button
-            className="button button-secondary"
-            type="button"
-            aria-expanded={settings}
-            aria-controls={settingsPanel}
-            onClick={() => setSettings(!settings)}
-          >
-            Game Settings
-          </button>
+          {controls === undefined
+            ? settingsButton
+            : controls && !controls.attempt.outcome
+              ? createPortal(
+                  <div className="keeping-replay-controls">
+                    {settingsButton}
+                  </div>,
+                  controls.host,
+                )
+              : null}
           <div
             id={settingsPanel}
             hidden={!settings}
@@ -184,7 +236,7 @@ export function ShareGameExample({
         <button
           className="button button-secondary"
           type="button"
-          data-keeping-target="reader-copy"
+          data-keeping-target={showCopy ? undefined : "reader-copy"}
           onClick={() => {
             if (run) setCopy(privateCopyExample(run));
           }}
@@ -192,7 +244,11 @@ export function ShareGameExample({
           Copy run
         </button>
         {copy && (
-          <div className="keeping-restored" role="status">
+          <div
+            className="keeping-restored"
+            role="status"
+            data-keeping-target={showCopy ? "reader-copy" : undefined}
+          >
             <h4>Private copy example</h4>
             <p className="keeping-facts">
               {copy.game.title} · {copy.history.runs.length} run · owned by{" "}

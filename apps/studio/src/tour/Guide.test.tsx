@@ -157,9 +157,17 @@ it("keeps independent section outcomes when trying again and ignores stale compl
           skip,
           exit: () => {},
         }}
-        extra={(id, index, attempt) =>
-          (id === "example" ? index === 1 || index === 2 : index < 2) &&
-          !attempt.outcome ? (
+        extra={(id, index, attempt, _controls, history) =>
+          id === "recorded" && index === 2 ? (
+            <ul aria-label="Visit results">
+              {history?.map(({ key, message, example }) => (
+                <li key={key}>
+                  {example ? "Example" : "Completed"} · {message}
+                </li>
+              ))}
+            </ul>
+          ) : (id === "example" ? index === 1 || index === 2 : index < 2) &&
+            !attempt.outcome ? (
             <button
               type="button"
               data-tour-focus
@@ -285,6 +293,18 @@ it("keeps independent section outcomes when trying again and ignores stale compl
       within(independentExample).getByText("An independent sample result."),
     ).toHaveTextContent("Example. An independent sample result.");
     expect(action("Next")).toHaveFocus();
+    await user.click(action("Next"));
+    const final = await visible("Read the independent results");
+    expect(
+      within(within(final).getByRole("list", { name: "Visit results" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Completed · A result from the new attempt.",
+      "Example · A sample result.",
+      "Completed · An independent learner result.",
+      "Example · An independent sample result.",
+    ]);
   } finally {
     root.remove();
   }

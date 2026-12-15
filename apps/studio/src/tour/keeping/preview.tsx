@@ -6,11 +6,7 @@ import "../motion.css";
 import "./preview.css";
 import { Brand } from "../../brand";
 import { keepingTitle } from "./files";
-import {
-  KeepingScene,
-  keepingCards,
-  useKeepingReplayControls,
-} from "./KeepingScene";
+import { KeepingScene, keepingCards } from "./KeepingScene";
 import type { TourScene } from "../scene";
 import type { KeepingCardId } from "./KeepingScene";
 
@@ -27,7 +23,7 @@ function Preview() {
   const [prepared, setPrepared] = useState<Position>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
-  const { host, extra } = useKeepingReplayControls();
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
   const scene = useRef<TourScene<KeepingCardId>>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const reopen = useRef<HTMLButtonElement>(null);
@@ -136,7 +132,9 @@ function Preview() {
               {detail.title}
             </h2>
             <p>{detail.text}</p>
-            {guided && ready && extra(card.id, position.target)}
+            {guided && ready && card.id === "export-replay" && (
+              <div ref={setHost} />
+            )}
             <nav className="tour-card-actions" aria-label="Tour navigation">
               <button
                 className="button button-quiet"

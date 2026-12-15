@@ -1,6 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import {
+  backTo,
+  card,
+  next,
+  reach,
+  show,
+  skipExercise,
+  stepButton,
+} from "./tour-steps";
 
 const preview = "/tour-keeping.html";
 
@@ -20,6 +29,144 @@ function trackSideEffects(page: Page) {
 function isReplay(request: Request) {
   return new URL(request.url()).pathname === "/api/v1/replay";
 }
+
+async function reachVerification(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Explore Solar Ridge/ })
+    .press("Enter");
+  await page.getByRole("button", { name: "Guided tour" }).press("Enter");
+  await page
+    .getByRole("menuitem", { name: "6. Check, keep and share" })
+    .press("Enter");
+  await show(page, "checks");
+  await skipExercise(page, "checks", 1);
+  await next(page, "export-replay");
+}
+
+test("keeps failed and expired pool attempts out of the recap and verifies on explicit retry", async ({
+  page,
+}) => {
+  const effects = trackSideEffects(page);
+  let responses = 0;
+  await page.route("**/api/v1/replay", async (route) => {
+    responses++;
+    if (responses > 2) {
+      await route.continue();
+      return;
+    }
+    const expired = responses === 2;
+    await route.fulfill({
+      status: expired ? 401 : 503,
+      json: {
+        error: {
+          code: expired ? "unauthenticated" : "service_busy",
+          message: "Verification unavailable.",
+          path: null,
+        },
+      },
+    });
+  });
+  await reachVerification(page);
+  for (const expected of [
+    "Verification unavailable.",
+    "Your session expired.",
+  ]) {
+    const previous = effects.api.slice();
+    await stepButton(page, "Open replay").press("Enter");
+    await expect(stepButton(page, "Verify pool")).toBeFocused();
+    expect(effects.api).toEqual(previous);
+    await stepButton(page, "Verify pool").press("Enter");
+    const paused = page.getByRole("alertdialog", {
+      name: "Guided tour paused",
+    });
+    await expect(paused).toContainText(expected);
+    await paused.getByRole("button", { name: "Retry step" }).press("Enter");
+    await show(page, "export-replay");
+  }
+
+  await stepButton(page, "Open replay").press("Enter");
+  await stepButton(page, "Verify pool").press("Enter");
+  await show(page, "open-game");
+  await expect(card(page)).toContainText("Verified pool replay");
+  await backTo(page, "export-replay");
+  await expect(stepButton(page, "Try again")).toBeVisible();
+  await next(page, "open-game");
+  await reach(page, "share-result", 2);
+  const recap = card(page).getByRole("list", { name: "Visit recap" });
+  await expect(recap).toContainText("Pool replay verified");
+  await expect(recap).toContainText(
+    "Example · Better odds passed all five checks",
+  );
+  await expect(recap.getByRole("listitem")).toHaveCount(1);
+  expect(
+    effects.api.filter((request) => request === "POST /api/v1/replay"),
+  ).toHaveLength(3);
+  expect(effects.downloads).toEqual([]);
+  expect(
+    effects.api.filter(
+      (request) =>
+        ![
+          "POST /api/v1/plan",
+          "POST /api/v1/runs",
+          "POST /api/v1/export",
+          "POST /api/v1/replay",
+        ].includes(request) && /^(POST|PUT|PATCH|DELETE) /.test(request),
+    ),
+  ).toEqual([]);
+});
+
+test("aborts an explicit pool verification when skipping and gives no verification credit", async ({
+  page,
+}) => {
+  await reachVerification(page);
+  await page.route("**/api/v1/replay", () => undefined);
+  try {
+    await stepButton(page, "Open replay").press("Enter");
+    const pending = page.waitForRequest(isReplay);
+    const abandoned = page.waitForEvent("requestfailed", {
+      predicate: isReplay,
+    });
+    await stepButton(page, "Verify pool").press("Enter");
+    await pending;
+    await skipExercise(page, "open-game");
+    expect((await abandoned).failure()?.errorText).toMatch(/abort/i);
+    await expect(card(page)).toContainText(
+      "Example. Pool verification was skipped.",
+    );
+    await reach(page, "share-result", 2);
+    await expect(
+      card(page).getByRole("list", { name: "Visit recap" }),
+    ).toContainText("Pool verification skipped");
+  } finally {
+    await page.unroute("**/api/v1/replay");
+  }
+});
+
+test("offers explicit diagnostic downloads and replay without completing the pool exercise", async ({
+  page,
+}) => {
+  const effects = trackSideEffects(page);
+  await reachVerification(page);
+  await stepButton(page, "Open replay").press("Enter");
+  expect(
+    effects.api.filter((request) => /\/(export|replay)$/.test(request)),
+  ).toEqual([]);
+  const downloaded = page.waitForEvent("download");
+  await stepButton(page, "Download diagnostic").press("Enter");
+  expect((await downloaded).suggestedFilename()).toBe(
+    "midnight-valley-diagnostic.json",
+  );
+  await stepButton(page, "Verify diagnostic").press("Enter");
+  await expect(
+    card(page).getByRole("heading", { name: "Verified diagnostic replay" }),
+  ).toBeVisible();
+  await expect(card(page)).toContainText("5,442 results missing");
+  await show(page, "export-replay");
+  await skipExercise(page, "open-game");
+  await expect(card(page)).toContainText("Pool verification was skipped");
+});
 
 test("opens the replay file lesson as a temporary example", async ({
   page,

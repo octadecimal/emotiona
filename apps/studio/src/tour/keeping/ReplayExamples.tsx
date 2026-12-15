@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { count } from "../../overview/format";
 import { ServiceError } from "../../targets/service";
 import type { VerifiedReplay } from "../../targets/service";
+import type { TourAttempt } from "../scene";
 import { fileExamples, prepareFile, verifyFile } from "./files";
 import type { FileKind } from "./files";
 
@@ -42,15 +43,21 @@ function downloadFile(file: File) {
 export function ReplayExamples({
   lifetime,
   controlsHost,
+  attempt,
 }: {
   lifetime: AbortSignal;
   controlsHost: HTMLDivElement | null | undefined;
+  attempt?: TourAttempt | undefined;
 }) {
   const [opened, setOpened] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const files = useRef(new Map<FileKind, File>());
   const pending = useRef<AbortController | null>(null);
+  const verifyPool = useRef<HTMLButtonElement>(null);
   const chooser = useId();
+  useLayoutEffect(() => {
+    if (attempt && opened) verifyPool.current?.focus();
+  }, [attempt, opened]);
 
   async function useFile(kind: FileKind, action: "download" | "replay") {
     pending.current?.abort();
@@ -69,6 +76,12 @@ export function ReplayExamples({
       if (action === "replay") {
         const replay = await verifyFile(file, kind, signal);
         signal.throwIfAborted();
+        if (attempt && kind === "pool" && !attempt.outcome) {
+          attempt.complete(
+            `Verified pool replay · ${count(replay.run.retained.count)} of ${count(replay.spec.poolSize)} kept.`,
+          );
+          return;
+        }
         setStatus({ type: "replayed", replay });
       } else {
         downloadFile(file);
@@ -77,6 +90,21 @@ export function ReplayExamples({
     } catch (cause) {
       if (signal.aborted) return;
       const signedOut = cause instanceof ServiceError && cause.status === 401;
+      if (
+        attempt &&
+        kind === "pool" &&
+        action === "replay" &&
+        !attempt.outcome
+      ) {
+        attempt.fail(
+          signedOut
+            ? new Error(
+                "Your session expired. Sign in again before retrying verification.",
+              )
+            : cause,
+        );
+        return;
+      }
       setStatus({
         type: "error",
         signedOut,
@@ -116,15 +144,18 @@ export function ReplayExamples({
   const controls = (
     <>
       {!standalone && choices.map(({ kind }) => downloadButton(kind))}
-      <button
-        className="button button-secondary"
-        type="button"
-        aria-expanded={opened}
-        aria-controls={chooser}
-        onClick={toggleReplay}
-      >
-        Open replay
-      </button>
+      {attempt?.outcome === undefined && (
+        <button
+          className="button button-secondary"
+          type="button"
+          aria-expanded={opened}
+          aria-controls={chooser}
+          data-tour-focus={attempt ? "" : undefined}
+          onClick={toggleReplay}
+        >
+          Open replay
+        </button>
+      )}
       <div id={chooser} className="keeping-replay-chooser" hidden={!opened}>
         <p>
           {standalone
@@ -137,7 +168,9 @@ export function ReplayExamples({
               className="button button-secondary"
               type="button"
               key={kind}
-              aria-label={`Verify ${kind} example`}
+              ref={kind === "pool" ? verifyPool : undefined}
+              aria-label={attempt ? undefined : `Verify ${kind} example`}
+              disabled={status?.type === "working"}
               onClick={() => void useFile(kind, "replay")}
             >
               Verify {kind}

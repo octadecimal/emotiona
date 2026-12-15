@@ -5,9 +5,9 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import { waitForTarget } from "../scene";
-import type { SceneCard, TourScene } from "../scene";
+import type { SceneCard, TourAttempt, TourScene } from "../scene";
 import { ReplayExamples } from "./ReplayExamples";
 import { OpenGameExample, ShareGameExample } from "./SavedExamples";
 import "./keeping.css";
@@ -17,9 +17,10 @@ export const keepingCards = [
     id: "export-replay",
     view: "Replay files",
     title: "Export and reopen a run",
-    text: "A pool meets the plan. A diagnostic shows what fell short. Open replay checks the run from its file.",
+    text: "A pool meets the plan. A diagnostic shows the shortfall. Open replay and choose Verify pool.",
     next: "Next",
     targets: ["[data-keeping-target='export-replay']"],
+    exercise: true,
   },
   {
     id: "open-game",
@@ -35,8 +36,9 @@ export const keepingCards = [
       {
         view: "Open game",
         title: "Pick up where you left off",
-        text: "Studio autosaves your working settings in a personal game. Choose Open game when signed in to get back to your draft.",
+        text: "Studio autosaves the working settings in your personal game. Open game and choose the owner’s private example.",
         next: "Restore draft",
+        exercise: true,
       },
       {
         view: "Targets",
@@ -63,6 +65,7 @@ export const keepingCards = [
         title: "Share a result",
         text: "Open Game Settings beside the game name to find its audience.",
         next: "See audience",
+        exercise: true,
       },
       {
         view: "Game Settings",
@@ -82,14 +85,24 @@ export const keepingCards = [
 
 export type KeepingCardId = (typeof keepingCards)[number]["id"];
 
-export function useKeepingReplayControls() {
-  const [host, setHost] = useState<HTMLDivElement | null>(null);
-  const extra = useCallback((id: string, targetIndex: number): ReactNode => {
-    return id === "export-replay" && targetIndex === 0 ? (
-      <div ref={setHost} />
-    ) : null;
-  }, []);
-  return { host, extra };
+export interface KeepingControls {
+  readonly host: HTMLDivElement;
+  readonly attempt: TourAttempt;
+}
+
+export function KeepingControlsHost({
+  attempt,
+  setControls,
+}: {
+  attempt: TourAttempt;
+  setControls: (controls: KeepingControls | null) => void;
+}) {
+  const attach = useCallback(
+    (host: HTMLDivElement | null) =>
+      setControls(host ? { host, attempt } : null),
+    [attempt, setControls],
+  );
+  return <div ref={attach} />;
 }
 
 interface Entry {
@@ -97,13 +110,16 @@ interface Entry {
   readonly key: number;
   readonly targetIndex: number;
   readonly lifetime: AbortSignal;
+  readonly reviewed: boolean;
 }
 
 export function KeepingScene({
   ref,
+  controls,
   replayControlsHost,
 }: {
   ref: Ref<TourScene<KeepingCardId>>;
+  controls?: KeepingControls | null;
   replayControlsHost?: HTMLDivElement | null | undefined;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -116,7 +132,7 @@ export function KeepingScene({
     ref,
     () => ({
       root: () => root.current,
-      async prepare(id, targetIndex, signal) {
+      async prepare(id, targetIndex, signal, _retrying, outcome) {
         signal.throwIfAborted();
         const card = keepingCards.find((item) => item.id === id);
         const target = card?.targets[targetIndex];
@@ -126,13 +142,31 @@ export function KeepingScene({
         pending.current = controller;
         const lifetime = AbortSignal.any([controller.signal, signal]);
         const key = ++sequence.current;
-        setEntry({ id, key, targetIndex, lifetime });
+        setEntry({
+          id,
+          key,
+          targetIndex,
+          lifetime,
+          reviewed: outcome !== undefined,
+        });
         await waitForTarget(
           () =>
             root.current
               ?.querySelector(`[data-keeping-entry='${key}']`)
               ?.querySelector<HTMLElement>(target) ?? null,
           lifetime,
+        );
+      },
+      skip(id, _index, signal) {
+        signal.throwIfAborted();
+        if (id === "export-replay")
+          return Promise.resolve("Pool verification was skipped.");
+        if (id === "open-game")
+          return Promise.resolve(
+            "The example shows the owner’s restored private draft.",
+          );
+        return Promise.resolve(
+          "Game Settings shows the example game’s public audience.",
         );
       },
       exit() {
@@ -152,16 +186,33 @@ export function KeepingScene({
             {entry.id === "export-replay" && (
               <ReplayExamples
                 lifetime={entry.lifetime}
-                controlsHost={replayControlsHost}
+                controlsHost={
+                  controls === undefined
+                    ? replayControlsHost
+                    : (controls?.host ?? null)
+                }
+                attempt={controls?.attempt}
               />
             )}
             {entry.id === "open-game" && (
-              <OpenGameExample showRestored={entry.targetIndex === 1} />
+              <OpenGameExample
+                showRestored={entry.targetIndex === 1 || entry.reviewed}
+                controls={
+                  controls === undefined || entry.targetIndex === 0
+                    ? controls
+                    : null
+                }
+              />
             )}
             {entry.id === "share-result" && (
               <ShareGameExample
-                showSettings={entry.targetIndex === 1}
+                showSettings={entry.targetIndex === 1 || entry.reviewed}
                 showCopy={entry.targetIndex === 2}
+                controls={
+                  controls === undefined || entry.targetIndex === 0
+                    ? controls
+                    : null
+                }
               />
             )}
           </div>

@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
 import reference from "../../../docs/solar-ridge/reference/runs.json" with { type: "json" };
-import { backTo, card, next, reach, show, stepButton } from "./tour-steps";
+import {
+  backTo,
+  card,
+  launchWorkspaceTour,
+  next,
+  reach,
+  show,
+  skipExercise,
+  stepButton,
+} from "./tour-steps";
 
 const choices = [
   "Take the full tour",
@@ -83,7 +92,10 @@ async function assertChecksReuse(
   await show(page, "checks");
   await expect(stepButton(page, "Back")).toHaveCount(0);
   const short = await runId(page, "short");
-  await next(page, "checks", 1);
+  const picker = card(page).getByRole("combobox", { name: "Run" });
+  await expect(picker).toBeFocused();
+  await picker.selectOption({ label: "Better odds · 110,000 draws" });
+  await show(page, "checks", 1);
   const optimized = await runId(page, "optimized");
   expect(optimized).not.toBe(short);
   await expect(checkRun(page, "optimized")).toHaveAttribute(
@@ -92,10 +104,18 @@ async function assertChecksReuse(
   );
   if (expected) expect({ short, optimized }).toEqual(expected);
   await backTo(page, "checks");
+  await expect(checkRun(page, "optimized")).toHaveAttribute(
+    "data-tour-run-id",
+    optimized,
+  );
+  await stepButton(page, "Try again").press("Enter");
   await expect(checkRun(page, "short")).toHaveAttribute(
     "data-tour-run-id",
     short,
   );
+  await picker.selectOption({ label: "Better odds · 110,000 draws" });
+  await show(page, "checks", 1);
+  await backTo(page, "checks");
   await next(page, "checks", 1);
   await expect(checkRun(page, "optimized")).toHaveAttribute(
     "data-tour-run-id",
@@ -154,6 +174,83 @@ test("Welcome launches full mode directly and Back crosses section boundaries", 
   await backTo(page, "workflow");
   await stepButton(page, "Skip tour").press("Enter");
   await expect(welcome).toBeFocused();
+});
+
+test("can skip every exercise through all six sections without claiming practice", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openWorkspace(page);
+  let downloads = 0;
+  let verification = 0;
+  page.on("download", () => downloads++);
+  page.on("request", (request) => {
+    if (/\/api\/v1\/(export|replay)$/.test(request.url())) verification++;
+  });
+  await launchWorkspaceTour(page);
+  await reach(page, "share-result", 2);
+  const recap = card(page).getByRole("list", { name: "Visit recap" });
+  await expect(recap).toContainText("Example · Seed 42 paid 3× again");
+  await expect(recap).toContainText(
+    "Example · Better odds passed all five checks",
+  );
+  await expect(recap).toContainText("Pool verification skipped");
+  await expect(recap).not.toContainText("Completed");
+  const privateCopy = page.getByRole("heading", {
+    name: "Private copy example",
+    includeHidden: true,
+  });
+  await expect(privateCopy).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => {
+      const evidence = await privateCopy.boundingBox();
+      const tooltip = await card(page).boundingBox();
+      return Boolean(
+        evidence &&
+        tooltip &&
+        (evidence.y + evidence.height <= tooltip.y ||
+          tooltip.y + tooltip.height <= evidence.y ||
+          evidence.x + evidence.width <= tooltip.x ||
+          tooltip.x + tooltip.width <= evidence.x),
+      );
+    })
+    .toBe(true);
+  expect({ downloads, verification }).toEqual({
+    downloads: 0,
+    verification: 0,
+  });
+});
+
+test("retries a skipped concept and recaps mixed practice across the full tour", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openWorkspace(page);
+  await launchWorkspaceTour(page);
+  await reach(page, "seeds");
+  await skipExercise(page, "buckets");
+  await expect(card(page)).toContainText("Example. Seed 42 pays 3× again");
+  await backTo(page, "seeds");
+  await expect(page.locator(".tour-concept")).toContainText(
+    "Seed 42 pays 3× again",
+  );
+  await stepButton(page, "Try again").press("Enter");
+  await expect(stepButton(page, "Replay seed 42")).toBeFocused();
+  await expect(page.locator(".tour-concept")).not.toContainText("again");
+  await stepButton(page, "Replay seed 42").press("Enter");
+  await show(page, "buckets");
+  await expect(card(page)).toContainText("Seed 42 pays 3× again");
+  await expect(card(page)).not.toContainText("Example.");
+  await skipExercise(page, "odds");
+  await expect(card(page)).toContainText(
+    "Example. The third 3× was discarded.",
+  );
+  await reach(page, "share-result", 2);
+  const recap = card(page).getByRole("list", { name: "Visit recap" });
+  await expect(recap).toContainText("Completed · Seed 42 paid 3× again");
+  await expect(recap).not.toContainText("Example · Seed 42 paid 3× again");
+  await expect(recap).toContainText("Example · Third 3× discarded at 2/2 kept");
+  await expect(recap).toContainText("Pool verification skipped");
 });
 
 test("starts every standalone section at prompt one and stops at its section boundary", async ({
@@ -235,6 +332,9 @@ for (const section of [choices[3], choices[4], choices[5], choices[6]]) {
     expect(requests.searches).toEqual([]);
     if (section === choices[6]) {
       await reach(page, "share-result", 2);
+      const recap = card(page).getByRole("list", { name: "Visit recap" });
+      await expect(recap).toContainText("Pool verification skipped");
+      await expect(recap.getByRole("listitem")).toHaveCount(1);
       await expect(stepButton(page, "Continue to next section")).toHaveCount(0);
       await stepButton(page, "Finish").press("Enter");
     } else {

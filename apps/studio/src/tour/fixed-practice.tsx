@@ -135,17 +135,19 @@ export function FixedRunChoice({
   attempt,
   initial,
   show,
+  focus = Boolean(attempt),
 }: {
   attempt: TourAttempt | undefined;
   initial: "short" | "optimized";
   show: (run: "short" | "optimized") => void;
+  focus?: boolean;
 }) {
   const [run, setRun] = useState(initial);
   return (
     <label className="tour-extra tour-run-choice tour-fixed-choice">
       <span>Run</span>
       <select
-        data-tour-focus={attempt ? "" : undefined}
+        data-tour-focus={focus ? "" : undefined}
         value={run}
         onChange={(event) => {
           const next = event.currentTarget.value;

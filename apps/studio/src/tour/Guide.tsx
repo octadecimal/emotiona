@@ -54,6 +54,7 @@ function guideSteps<Id extends string>(sections: readonly Section<Id>[]) {
 
 type Prompt = ReturnType<typeof guideSteps>[number];
 type Outcome = { readonly message: string; readonly example: boolean };
+export type VisitResult = Outcome & Pick<Prompt, "key" | "section" | "label">;
 type Operation = "prepare" | "retry" | "skip";
 type FailureKind = "exercise" | "setup";
 type Visit = {
@@ -242,6 +243,7 @@ interface GuideProps<Id extends string> {
     targetIndex: number,
     attempt: TourAttempt,
     controls: RefObject<ExerciseControls | null>,
+    history: readonly VisitResult[],
   ) => ReactNode;
   readonly onSkip: () => void;
   readonly onFinish: () => void;
@@ -266,6 +268,14 @@ export function Guide<Id extends string>({
   });
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, Outcome>>(
     () => new Map(),
+  );
+  const history = useMemo(
+    () =>
+      sequence.flatMap(({ key, section, label }) => {
+        const outcome = outcomes.get(key);
+        return outcome ? [{ key, section, label, ...outcome }] : [];
+      }),
+    [sequence, outcomes],
   );
   const [ready, setReady] = useState<{ visit: Visit; attempt: TourAttempt }>();
   const [shown, setShown] = useState<Visit>();
@@ -524,7 +534,13 @@ export function Guide<Id extends string>({
             sectionCount: sections.length,
             extra:
               visible &&
-              extra?.(current.id, current.targetIndex, attempt, controls),
+              extra?.(
+                current.id,
+                current.targetIndex,
+                attempt,
+                controls,
+                history,
+              ),
             evidence,
             card,
             stickyHeight,

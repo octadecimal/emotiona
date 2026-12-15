@@ -364,7 +364,7 @@ test("teaches the concepts before opening the example workspace", async ({
     ["welcome", "Design how a slot pays", "3 pay"],
     ["pool", "Make a pool of results", "3 credits paid"],
     ["workflow", "Plan, draw, and check", "Check"],
-    ["seeds", "A seed lets you replay a spin", "Seed 42 pays 3× again"],
+    ["seeds", "A seed lets you replay a spin", "Seed 42 pays 3×"],
     ["buckets", "Give results a place to go", "Full"],
     ["odds", "Odds change how long it takes", "1 in 100 draws"],
     ["genetic-search", "Find a promising mix of odds", "Repeat"],
@@ -377,8 +377,14 @@ test("teaches the concepts before opening the example workspace", async ({
       page.getByRole("heading", { name: "Midnight Valley", exact: true }),
     ).toHaveCount(0);
     await expect(exerciseControls(page).exercise).toHaveCount(0);
-    await expect(primary(page)).toBeInViewport({ ratio: 1 });
-    await primary(page).press("Enter");
+    const action =
+      id === "seeds"
+        ? stepButton(page, "Replay seed 42")
+        : id === "buckets"
+          ? stepButton(page, "Draw another 3×")
+          : primary(page);
+    await expect(action).toBeInViewport({ ratio: 1 });
+    await action.press("Enter");
   }
   await show(page, "goal");
   await expect(
@@ -598,8 +604,14 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
         : primary(page);
     await activate(action);
     await show(page, id, target);
-    await expect(primary(page)).toBeFocused();
-    await expect(primary(page)).toBeInViewport({ ratio: 1 });
+    const control =
+      id === "seeds"
+        ? stepButton(page, "Replay seed 42")
+        : id === "checks" && target === 0
+          ? card(page).getByRole("combobox", { name: "Run" })
+          : primary(page);
+    await expect(control).toBeFocused();
+    await expect(control).toBeInViewport({ ratio: 1 });
   }
   await show(page, "welcome");
   await walk("pool");
@@ -607,8 +619,15 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await walk("seeds");
   await walk("workflow", 0, "back");
   await walk("seeds");
-  await walk("buckets");
-  await walk("odds");
+  await activate(stepButton(page, "Replay seed 42"));
+  await show(page, "buckets");
+  await expect(card(page)).toContainText("Seed 42 pays 3× again");
+  await expect(stepButton(page, "Draw another 3×")).toBeFocused();
+  await activate(stepButton(page, "Draw another 3×"));
+  await show(page, "odds");
+  await expect(card(page)).toContainText(
+    "The bucket is still full at 2/2 kept.",
+  );
   await walk("genetic-search");
   await walk("goal");
   await walk("genetic-search", 0, "back");
@@ -986,7 +1005,11 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(sample.getByText("5,442 seeds missing")).toBeVisible();
   await expect(sample).toHaveAttribute("data-tour-run-id", shortRunId!);
   expect(requests).toEqual(beforeChecks);
-  await walk("checks", 1);
+  const checksRun = card(page).getByRole("combobox", { name: "Run" });
+  expect(beforeChecks).toEqual({ runs: 3, search: 1, export: 0, replay: 0 });
+  await expect(checksRun).toBeFocused();
+  await checksRun.selectOption({ label: "Better odds · 110,000 draws" });
+  await show(page, "checks", 1);
   await expect(
     sample.getByRole("heading", { name: "Targets met" }),
   ).toBeVisible();
@@ -996,114 +1019,40 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(sample).toHaveAttribute("data-tour-run-id", optimizedRunId!);
   await expect(sample).toHaveAttribute("data-tour-source-run-id", shortRunId!);
   await clearance(page, sample.locator(".checks-header h2"));
-  await walk("export-replay");
+  await activate(primary(page));
+  await show(page, "export-replay");
   await expect(sample).toBeHidden();
-  await walk("checks", 1, "back");
-  await expect(
-    sample.getByText("This pool passed all five checks."),
-  ).toBeVisible();
+  const openReplay = stepButton(page, "Open replay");
+  await expect(openReplay).toBeFocused();
+  await activate(openReplay);
+  await expect(stepButton(page, "Verify pool")).toBeFocused();
   expect(requests).toEqual(beforeChecks);
-  await walk("export-replay");
-  const replayControls = card(page).getByRole("group", {
-    name: "Sample replay files",
-  });
-  const openReplay = replayControls.getByRole("button", {
-    name: "Open replay",
-  });
-  const poolFile = replayControls.getByRole("button", {
-    name: "Download pool",
-  });
-  const diagnosticFile = replayControls.getByRole("button", {
-    name: "Download diagnostic",
-  });
-  const verifyPool = replayControls.getByRole("button", {
-    name: "Verify pool example",
-  });
-  const verifyDiagnostic = replayControls.getByRole("button", {
-    name: "Verify diagnostic example",
-  });
+  expect(downloads).toBe(0);
+  await activate(stepButton(page, "Verify pool"));
+  await show(page, "open-game");
+  await expect(card(page)).toContainText("Verified pool replay");
+  await activate(stepButton(page, "Open game"));
+  const privateGame = stepButton(page, "Midnight Valley · Private");
+  await expect(privateGame).toBeFocused();
+  await activate(privateGame);
+  await show(page, "open-game", 1);
   const keeping = page.locator(".keeping-scene");
   const keepingView = (target: string) =>
     keeping.locator(`[data-keeping-target='${target}']`);
-  await expect(keepingView("export-replay")).toBeVisible();
-  expect(requests).toEqual({ runs: 3, search: 1, export: 0, replay: 0 });
-  expect(downloads).toBe(0);
-  await page.keyboard.press("Tab");
-  await expect(poolFile).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(diagnosticFile).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(openReplay).toBeFocused();
-  await activate(openReplay);
-  await expect(verifyPool).toBeVisible();
-  expect(requests).toEqual({ runs: 3, search: 1, export: 0, replay: 0 });
-  expect(downloads).toBe(0);
-
-  const replayRoute = "**/api/v1/replay";
-  await page.route(replayRoute, () => undefined);
-  const pendingReplay = page.waitForRequest(replayRoute);
-  const abortedReplay = page.waitForEvent("requestfailed", (request) =>
-    request.url().endsWith("/api/v1/replay"),
-  );
-  try {
-    await activate(verifyDiagnostic);
-    await pendingReplay;
-    await expect(replayControls.getByRole("status")).toHaveText(
-      "Verifying replay…",
-    );
-    await walk("open-game");
-    expect((await abortedReplay).failure()?.errorText).toBe("net::ERR_ABORTED");
-  } finally {
-    await page.unroute(replayRoute);
-  }
-  await walk("export-replay", 0, "back");
-  await expect(openReplay).toHaveAttribute("aria-expanded", "false");
-  await expect(replayControls.getByRole("status")).toHaveCount(0);
-
-  for (const [file, kind, firstSeed] of [
-    [poolFile, "pool", 137545],
-    [diagnosticFile, "diagnostic", 128505],
-  ] as const) {
-    const download = page.waitForEvent("download");
-    await activate(file);
-    const downloaded = await download;
-    expect(downloaded.suggestedFilename()).toBe(`midnight-valley-${kind}.json`);
-    const bundle: unknown = JSON.parse(
-      await readFile(await downloaded.path(), "utf8"),
-    );
-    expect(bundle).toMatchObject({
-      title: "Midnight Valley",
-      kind,
-      spec: { seed: 48_291, budget: 110_000, poolSize: 100_000 },
-    });
-    expect(bundle).toHaveProperty("shuffledSeeds.0", firstSeed);
-  }
-  await activate(openReplay);
-  await activate(verifyPool);
-  await expect(replayControls.getByRole("status")).toContainText(
-    "Pool filled at draw 101,960",
-  );
-  await activate(verifyDiagnostic);
-  await expect(replayControls.getByRole("status")).toContainText(
-    "5,442 results missing",
-  );
-  await walk("open-game");
-  await expect(replayControls).toHaveCount(0);
-  await expect(keeping.getByText("Signed-in owner example")).toBeVisible();
-  const sampleOpenGame = keeping
-    .locator("button")
-    .filter({ hasText: "Open game" });
-  await sampleOpenGame.evaluate((button) => button.focus());
-  await expect(primary(page)).toBeFocused();
-  await walk("open-game", 1);
   await expect(keepingView("restored-draft")).toContainText("125,000");
-  await walk("share-result");
-  await walk("share-result", 1);
+  await activate(primary(page));
+  await show(page, "share-result");
+  await expect(stepButton(page, "Game Settings")).toBeFocused();
+  await activate(stepButton(page, "Game Settings"));
+  await show(page, "share-result", 1);
   await expect(keepingView("sharing-audience")).toContainText(
     "Confirmed audience",
   );
   await walk("share-result", 2);
   await expect(keeping.getByText("Private copy example")).toBeVisible();
+  const recap = card(page).getByRole("list", { name: "Visit recap" });
+  await expect(recap).toContainText("Completed · Seed 42 paid 3× again");
+  await expect(recap).toContainText("Pool replay verified");
   await expect(primary(page)).toHaveText("Finish");
   await activate(primary(page));
   await expect(card(page)).toHaveCount(0);
@@ -1138,7 +1087,12 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expectReferenceComparison();
   await nav.getByRole("button", { name: "Checks" }).press("Enter");
 
-  expect(requests).toEqual({ runs: 6, search: 1, export: 3, replay: 3 });
+  expect(requests).toEqual({
+    ...beforeChecks,
+    runs: beforeChecks.runs + 1,
+    export: 1,
+    replay: 1,
+  });
   expect(accountWrites).toEqual([]);
   expect(reelRequests).toEqual([]);
   expect(swapRequests).toHaveLength(5);
@@ -1161,7 +1115,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
       };
     }),
   );
-  expect(downloads).toBe(2);
+  expect(downloads).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => innerWidth),
   );

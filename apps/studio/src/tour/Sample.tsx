@@ -29,8 +29,9 @@ import {
   FixedRunChoice,
 } from "./fixed-practice";
 import { PlannedMixExercise } from "./PlannedMixExercise";
-import { KeepingScene, useKeepingReplayControls } from "./keeping/KeepingScene";
-import type { KeepingCardId } from "./keeping/KeepingScene";
+import { KeepingControlsHost, KeepingScene } from "./keeping/KeepingScene";
+import type { KeepingCardId, KeepingControls } from "./keeping/KeepingScene";
+import { VisitRecap } from "./keeping/VisitRecap";
 import { ReelsScene } from "./reels/ReelsScene";
 import type { ReelCardId } from "./reels/cards";
 import type { SceneCard, TourScene } from "./scene";
@@ -147,10 +148,21 @@ const concepts = {
   welcome: ["10 spins", "3 pay"],
   pool: ["1 credit played", "3 credits paid"],
   workflow: ["Plan", "Draw", "Check"],
-  seeds: ["Seed 42 pays 3×", "Seed 42 pays 3× again"],
-  buckets: ["2–5× bucket", "3× + 3×", "Full"],
+  seeds: ["Seed 42 pays 3×"],
+  buckets: ["2–5× bucket", "3× + 3×", "Full · 2/2 kept"],
   odds: ["1 in 10 draws", "1 in 100 draws"],
   "genetic-search": ["Mix", "Vary", "Estimate", "Repeat"],
+} as const;
+
+const conceptTasks = {
+  seeds: {
+    action: "Replay seed 42",
+    result: "Seed 42 pays 3× again with the same settings.",
+  },
+  buckets: {
+    action: "Draw another 3×",
+    result: "The third 3× was discarded. The bucket is still full at 2/2 kept.",
+  },
 } as const;
 
 type Concept = keyof typeof concepts;
@@ -188,13 +200,15 @@ export function Sample({
 }) {
   const [game] = useState(() => createSessionGame("sample", "Midnight Valley"));
   const [concept, setConcept] = useState<Concept | null>("welcome");
+  const [conceptResult, setConceptResult] = useState<string>();
   const [finished, setFinished] = useState(false);
   const [visibleScene, setVisibleScene] = useState<SampleScene>("fixed");
   const currentScene = useRef<SampleScene>("fixed");
   const symbols = useRef<TourScene<SymbolCardId>>(null);
   const reels = useRef<TourScene<ReelCardId>>(null);
   const keeping = useRef<TourScene<KeepingCardId>>(null);
-  const { host, extra } = useKeepingReplayControls();
+  const [keepingControls, setKeepingControls] =
+    useState<KeepingControls | null>(null);
   const [reelControls, setReelControls] = useState<HTMLDivElement | null>(null);
   const [exercise, setExercise] = useState<PayoutDraft | null>(null);
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
@@ -337,6 +351,7 @@ export function Sample({
       await retry("retry-plan");
     };
     setConcept(isConcept(id) ? id : null);
+    setConceptResult(isConcept(id) ? outcome : undefined);
 
     switch (id) {
       case "goal":
@@ -450,7 +465,9 @@ export function Sample({
         break;
       case "checks":
         await workspace().prepareChecks(signal);
-        await select(index === 0 ? "short" : "optimized", "Checks");
+        if (index === 0 && outcome === undefined)
+          await select("short", "Checks");
+        else await chooseBetterOdds(signal);
         break;
     }
 
@@ -468,6 +485,11 @@ export function Sample({
       return keeping.current.skip(id, index, signal);
 
     switch (id) {
+      case "seeds":
+      case "buckets":
+        return conceptTasks[id].result;
+      case "checks":
+        return chooseBetterOdds(signal);
       case "plan":
         return "100×+ draw odds: 0.030% to 0.031%. Estimate: 196,667 to 190,323 draws. Retained RTP stays at 96%.";
       case "generate":
@@ -490,6 +512,19 @@ export function Sample({
       default:
         throw new Error("This exercise example is unavailable.");
     }
+  }
+
+  async function chooseBetterOdds(signal: AbortSignal) {
+    await pan("Checks", () => workspace().show("optimized", "Checks"), signal);
+    const checks = await settledElement(
+      root.current,
+      "[data-tour-run='optimized'] .checks-list",
+      signal,
+      true,
+    );
+    if (checks.querySelectorAll(".check-pass").length !== 5)
+      throw new Error("Better odds did not pass all five checks.");
+    return "Better odds passed all five checks.";
   }
 
   async function generateShort(signal: AbortSignal) {
@@ -626,6 +661,11 @@ export function Sample({
                       <strong>{example}</strong>
                     </li>
                   ))}
+                  {conceptResult && (
+                    <li>
+                      <strong>{conceptResult}</strong>
+                    </li>
+                  )}
                   {concept === "welcome" && (
                     <li className="tour-spin-dots" aria-hidden="true">
                       {Array.from({ length: 10 }, (_, index) => (
@@ -683,7 +723,7 @@ export function Sample({
               hidden={visibleScene !== "keeping"}
               inert
             >
-              <KeepingScene ref={keeping} replayControlsHost={host} />
+              <KeepingScene ref={keeping} controls={keepingControls} />
             </div>
           </>
         )}
@@ -692,9 +732,16 @@ export function Sample({
             launch={launch}
             sections={sections}
             scene={scene}
-            extra={(id, index, attempt, controls) => {
-              const replay = extra(id, index);
-              if (replay) return replay;
+            extra={(id, index, attempt, controls, history) => {
+              if (isKeepingCard(id) && index === 0)
+                return (
+                  <KeepingControlsHost
+                    attempt={attempt}
+                    setControls={setKeepingControls}
+                  />
+                );
+              if (id === "share-result" && index === 2)
+                return <VisitRecap history={history} />;
               if (id === "reels-reorder") return <div ref={setReelControls} />;
               if (id === "swap")
                 return <div className="tour-extra" ref={setSwapControls} />;
@@ -715,6 +762,32 @@ export function Sample({
                 );
               }
               if (attempt.outcome !== undefined) return null;
+              if (id === "seeds" || id === "buckets")
+                return (
+                  <button
+                    type="button"
+                    className="button button-primary tour-extra"
+                    data-tour-focus=""
+                    onClick={() => attempt.complete(conceptTasks[id].result)}
+                  >
+                    {conceptTasks[id].action}
+                  </button>
+                );
+              if (id === "checks" && index === 0)
+                return (
+                  <FixedRunChoice
+                    attempt={undefined}
+                    initial="short"
+                    focus
+                    show={(run) => {
+                      if (run === "optimized" && !attempt.signal.aborted)
+                        void chooseBetterOdds(attempt.signal).then(
+                          (message) => attempt.complete(message),
+                          (error: unknown) => attempt.fail(error),
+                        );
+                    }}
+                  />
+                );
               if (id === "plan" && exercise)
                 return (
                   <PlannedMixExercise

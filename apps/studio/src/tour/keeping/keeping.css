@@ -135,7 +135,23 @@
   text-transform: capitalize;
 }
 
+.keeping-recap {
+  display: grid;
+  gap: 4px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.keeping-recap li > * + *::before {
+  content: " · ";
+}
+
 @media (max-width: 700px) {
+  .guiding
+    .keeping-scene:has(.keeping-restored[data-keeping-target="reader-copy"]) {
+    padding-bottom: 80dvh;
+  }
+
   .keeping-example {
     gap: 8px;
   }
