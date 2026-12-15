@@ -35,8 +35,11 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 
 ### Slice 1: Serve Studio and health from the service
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** solar-ridge/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** The Solar Ridge service binary serves the built Studio, a health endpoint and the API on one origin, configured from the environment. The service needs no other process in production.
 
@@ -52,8 +55,11 @@ The slice covers:
 
 ### Slice 2: Package and smoke-test a release in CI
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A `release` job in `.github/workflows/ci.yml` builds a Linux x64 archive from source after `check` passes. It checks the extracted archive the way production runs it. On a push to `main`, the job uploads the archive for deployment.
 
@@ -69,8 +75,11 @@ The slice covers:
 
 ### Slice 3: Activate releases on the VPS with rollback
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Under `deploy/vps/`, the repository installs the service on the VPS, activates releases and rolls them back. The installed service runs a release on `localhost:8080` while the tunnel keeps returning 503.
 
@@ -90,8 +99,11 @@ The slice covers:
 
 ### Slice 4: Deploy from CI after merges to main
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, Slice 3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A `deploy` job activates each green `main` release on the VPS and verifies it. The job skips until the repository variable `EMOTIONA_DEPLOY_ENABLED` is `true`. This slice leaves that variable unset.
 
