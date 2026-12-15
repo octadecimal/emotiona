@@ -145,6 +145,8 @@ while [ "$#" -gt 0 ]; do
 done
 # Someone else already owns the unit name: fail and start nothing. The stub leaves
 # their process behind in preflight.pid, so a wrongful stop would kill it.
+# Hangs before it creates anything: the caller's timeout kills it.
+if [ -f "$state/systemd-run-hang-early" ]; then exec sleep 600 </dev/null >/dev/null 2>&1; fi
 if [ -f "$state/systemd-run-collision" ]; then
   sleep 600 >/dev/null 2>&1 </dev/null &
   echo $! >"$state/preflight.pid"
@@ -163,8 +165,12 @@ for f in "${env_files[@]}"; do
   . "$f"
 done
 set +a
-STUB_ROLE=preflight "$@" >"$state/journal-$invocation" 2>&1 </dev/null 9>&- &
+# setsid: the unit is systemd's child, not systemd-run's, so a timeout that kills
+# systemd-run's process group must not kill it.
+STUB_ROLE=preflight setsid "$@" >"$state/journal-$invocation" 2>&1 </dev/null 9>&- &
 echo $! >"$state/preflight.pid"
+# Creates the unit, then hangs: the caller's timeout kills it.
+if [ -f "$state/systemd-run-hang" ]; then exec sleep 600 </dev/null >/dev/null 2>&1; fi
 EOF
 chmod +x "$STUB_SYSTEMD_RUN"
 
@@ -1807,6 +1813,38 @@ case_preflight_journal_is_per_invocation() {
   check "the verdict is still last" grep -q "^pre-flight of $(id_for 4) failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
 }
 
+# A systemd-run that timeout kills may already have created the unit: the unit
+# is then ours to stop. If it was not created, nothing is stopped.
+case_preflight_start_timeout_cleans_up() {
+  setup pstart
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local marker
+  for marker in systemd-run-hang systemd-run-hang-early; do
+    rm -f "$STUB_STATE"/systemd-run-hang*
+    touch "$STUB_STATE/$marker"
+    : >"$STUB_STATE/calls"
+    capture_state
+    EMOTIONA_PREFLIGHT_TIMEOUT=1
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    EMOTIONA_PREFLIGHT_TIMEOUT=6
+    check "$marker: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$marker: the reason says the start timed out" grep -q \
+      "^pre-flight of $(id_for 2) failed: could not start the pre-flight unit emotiona-preflight.service (systemd-run timed out); nothing changed$" <<<"$ERR"
+    check "$marker: the verdict is the last line" grep -q "; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+    if [ "$marker" = systemd-run-hang ]; then
+      check "$marker: the unit that was created is stopped" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+        "stop-preflight,reset-failed-preflight,start emotiona-preflight.service,stop-preflight,"
+      check "$marker: its log tail is shown" grep -qx -- '--- pre-flight log (last 20 lines) ---' <<<"$ERR"
+    else
+      check "$marker: a unit that was never created is not stopped" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+        "stop-preflight,reset-failed-preflight,"
+    fi
+    check_untouched "$(sha_for 1)"
+  done
+}
+
 CASES=(
   case_installer_manifest_is_last
   case_installer_refuses_odd_destinations
@@ -1847,6 +1885,7 @@ CASES=(
   case_preflight_refuses_running_leftover
   case_preflight_unconfirmed_leftover_states
   case_preflight_start_collision_stops_nothing
+  case_preflight_start_timeout_cleans_up
   case_preflight_cleanup_escalates
   case_preflight_cleanup_failure_never_switches
   case_preflight_has_one_deadline

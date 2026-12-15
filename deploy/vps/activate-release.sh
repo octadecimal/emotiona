@@ -507,6 +507,15 @@ preflight_fail() {
   exit 1
 }
 
+# read_invocation <seconds>: remember the invocation id of the unit, if systemd
+# gives one. Journal lines are fetched by invocation, so an older run's output
+# never shows.
+read_invocation() {
+  local id_out
+  id_out=$(timeout "$1" "$SYSTEMCTL" show -p InvocationID --value "$PREFLIGHT_UNIT" 9>&- 2>/dev/null) || id_out=""
+  if [[ $id_out =~ ^[0-9a-f]{32}$ ]]; then PREFLIGHT_INVOCATION=$id_out; fi
+}
+
 # Start the new binary on a side port and check it before it can take traffic.
 # One deadline, PREFLIGHT_DEADLINE, covers every pre-flight call and the health
 # and page checks; the shutdown has its own fixed budget. Any failure exits 1 with
@@ -556,24 +565,36 @@ preflight() {
   done
 
   # Only a successful systemd-run makes the unit ours to stop; a failure such as
-  # "Unit already exists" must never stop whatever holds that name. A signal that
-  # lands as it returns is held until the flag is set, then handled.
+  # "Unit already exists" must never stop whatever holds that name. The exception
+  # is a systemd-run that timeout killed (124, or 137 for KILL): systemd may have
+  # created the unit already, and as the name was free or cleared just before,
+  # under the lock, a unit with that name can only be ours. A signal that lands
+  # as it returns is held until the flag is set, then handled.
   PREFLIGHT_ATTEMPTED=true
   PREFLIGHT_SIGNAL=""
   trap 'PREFLIGHT_SIGNAL=130' INT
   trap 'PREFLIGHT_SIGNAL=143' TERM
   timeout "$(pf_cap "$PREFLIGHT_TIMEOUT")" "$SYSTEMD_RUN" "${args[@]}" -- "$STAGING/bin/emotiona-api" 9>&- || rc=$?
-  if [ "$rc" -eq 0 ]; then PREFLIGHT_STARTED=true; fi
+  if [ "$rc" -eq 0 ]; then
+    PREFLIGHT_STARTED=true
+  elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    state=$(unit_state 5)
+    if [ "$state" != inactive ]; then PREFLIGHT_STARTED=true; fi
+  fi
   trap 'exit 130' INT
   trap 'exit 143' TERM
   if [ -n "$PREFLIGHT_SIGNAL" ]; then exit "$PREFLIGHT_SIGNAL"; fi
   if [ "$rc" -ne 0 ]; then
+    # Only a unit that is ours may be asked for its invocation (the deadline may
+    # be spent, so this uses its own 5 s); someone else's journal is never shown.
+    if [ "$PREFLIGHT_STARTED" = true ]; then read_invocation 5; fi
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+      preflight_fail "could not start the pre-flight unit $PREFLIGHT_UNIT (systemd-run timed out)"
+    fi
     preflight_fail "could not start the pre-flight unit $PREFLIGHT_UNIT"
   fi
 
-  # Journal lines are fetched by invocation, so an older run's output never shows.
-  out=$(timeout "$(pf_cap 5)" "$SYSTEMCTL" show -p InvocationID --value "$PREFLIGHT_UNIT" 9>&- 2>/dev/null) || out=""
-  if [[ $out =~ ^[0-9a-f]{32}$ ]]; then PREFLIGHT_INVOCATION=$out; fi
+  read_invocation "$(pf_cap 5)"
 
   if ! verify "http://127.0.0.1:$PREFLIGHT_PORT" "$sha" "$STAGING" "$PREFLIGHT_TIMEOUT" \
     "$PREFLIGHT_UNIT" "$PREFLIGHT_DEADLINE"; then

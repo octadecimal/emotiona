@@ -73,7 +73,7 @@ It is printed before the arguments are checked and before the lock, so CI can te
    A leftover `emotiona-preflight` unit is acted on only when `systemctl is-active` prints exactly `inactive` or `failed`, and then it is stopped and reset.
    Any other answer (`active`, `activating`, `reloading`, `deactivating`, nothing, or anything unknown) fails the pre-flight and stops nothing.
    A failed `systemd-run`, for example because the unit name is taken, never stops that unit.
-   Only a unit that `systemd-run` started is stopped by the script.
+   Only a unit that `systemd-run` started is stopped by the script, with one exception: if `systemd-run` itself times out, the unit is treated as started unless `is-active` says `inactive`, because systemd may have created it just before.
    The stop is confirmed: `is-active` must print `inactive` or `failed` (an unloaded unit prints `inactive`).
    If it does not, the script escalates on its own unit, `stop`, then `systemctl kill --signal=SIGKILL`, then `stop` again, checking after each.
    If the unit still cannot be confirmed stopped, it logs `pre-flight cleanup failed: emotiona-preflight.service is still running` and exits 1 without switching.
