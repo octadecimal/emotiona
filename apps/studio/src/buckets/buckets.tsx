@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent, Ref } from "react";
 import { PAYOUTS } from "../targets/service";
 import type { Run, RunSpec, Swap, SwapResult } from "../targets/service";
@@ -47,6 +55,7 @@ interface BucketsProps {
   readonly edit: SwapResult | undefined;
   readonly view: BucketView;
   readonly headingRef: Ref<HTMLHeadingElement>;
+  readonly guidedSeed?: number | undefined;
   readonly onChange: (change: (view: BucketView) => BucketView) => void;
   readonly onReplay: (draw: number) => void;
   readonly requestSwaps: (
@@ -63,6 +72,7 @@ export function Buckets({
   edit,
   view,
   headingRef,
+  guidedSeed,
   onChange,
   onReplay,
   requestSwaps,
@@ -125,6 +135,10 @@ export function Buckets({
     const seed = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/u.test(text)
       ? Number(text.replaceAll(",", ""))
       : NaN;
+    findSeed(seed);
+  }
+
+  function findSeed(seed: number, focus = true) {
     const targetBucket = original.drawBuckets[seed - spec.seed];
     if (targetBucket === undefined) {
       setLookupError(
@@ -148,7 +162,7 @@ export function Buckets({
                 retained.has(candidate) === (targetFilter === "Retained"),
             )
             .indexOf(seed);
-    focusResult.current = true;
+    focusResult.current = focus;
     onChange((previous) => ({
       ...selectBucket(previous, targetBucket),
       filter: targetFilter,
@@ -157,6 +171,13 @@ export function Buckets({
       query: count.format(seed),
     }));
   }
+
+  const findGuidedSeed = useEffectEvent((seed: number) =>
+    findSeed(seed, false),
+  );
+  useEffect(() => {
+    if (guidedSeed !== undefined) findGuidedSeed(guidedSeed);
+  }, [guidedSeed]);
 
   async function apply(
     next: readonly Swap[],
@@ -474,6 +495,7 @@ export function Buckets({
                             className="button button-quiet"
                             aria-label={`Replay draw for seed ${seedLabel}`}
                             onClick={() => onReplay(draw)}
+                            data-tour-replay={seed}
                           >
                             Replay draw
                           </button>

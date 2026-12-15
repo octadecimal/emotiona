@@ -163,15 +163,18 @@ Rules:
 
 ### Slice 9: Finish the isolated guided tour
 
-- **Status:** in progress
+- **Status:** merged in #72
 - **Depends on:** Slice 6, Slice 8, Slice 16, Slice 17
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Start the [guided tour](../../apps/studio/src/tour/Guide.tsx) from Welcome or a workspace. Thirteen stops follow Midnight Valley from the planned payout mix through seed inspection, the 5,442-seed shortfall and the changed generator’s fill at draw 101,960.
 
-**Outcome** The thirteen Joyride stops use the real controls in the isolated Midnight Valley sample. The sample uses the reference inputs for the demonstrated runs under its own game ID. Finish leaves the sample open with **Return to studio** and a reminder to export before leaving. Explain the in-memory session lifetime when closing the sample. Returning restores the prior workspace, focus, scroll, and paused state.
+Rules:
 
-**Verify** Check the guided run values, shortfall, and seed inspection against the reference fixture and product specification. Exercise Back, Skip, Escape, Finish, deliberate export and replay, and return to active work. Check the export reminder, session explanation, chart and row navigation to the same bucket and the tight-run recovery link to search. Confirm no automatic download or sample state entering personal comparisons. Check the approved tour-only pans, immediate manual navigation, one mounted destination, tooltip clearance, keyboard operation, reduced motion, and desktop and narrow-phone layouts.
+- Give the sample a separate game ID and workspace. Keep the original workspace mounted and inactive. Skip, Escape and Return to studio restore focus, scroll and paused activity.
+- Use the live controls and reference inputs. Reuse runs and the search result on Back. Keep the planned-mix exercise within stop 2 and preserve the `tune-100-plus-odds` trigger.
+- Pan only between guided views and mount just the destination. Start chart motion when the tooltip is ready. Use instant navigation and static milestones with reduced motion.
+- Finish keeps the sample open for inspection, explicit export and replay. Explain when the sample clears and remind members to export before returning. Never start a download automatically.
 
 ### Slice 10: Welcome and session foundation
 

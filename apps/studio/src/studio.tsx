@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -35,6 +36,7 @@ import { AccountPage } from "./accounts/account-page";
 import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
+import { Sample } from "./tour/Sample";
 
 type ExitAction = "new" | "welcome" | "sign-out";
 type Modal = "create" | "discard-new" | "discard-welcome" | "discard-sign-out";
@@ -43,6 +45,7 @@ interface StudioSession {
   game: SessionGame | null;
   create: (event: MouseEvent<HTMLButtonElement>) => void;
   explore: () => void;
+  tour: (event: MouseEvent<HTMLButtonElement>) => void;
   registerExport: (source: ReplaySource | null) => void;
 }
 
@@ -71,6 +74,12 @@ function StudioLayout() {
   const session = useHookstate<SessionGame | null>(null);
   const game = session.get({ noproxy: true });
   const [modal, setModal] = useState<Modal | null>(null);
+  const [touring, setTouring] = useState(false);
+  const tourReturn = useRef<{
+    trigger: HTMLButtonElement;
+    x: number;
+    y: number;
+  } | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const transitioning = useRef(false);
   const activeExport = useRef<ReplaySource | null>(null);
@@ -94,6 +103,14 @@ function StudioLayout() {
     }
     wasOnWorkspace.current = onWorkspace;
   }, [onWorkspace]);
+
+  useLayoutEffect(() => {
+    if (touring || !tourReturn.current) return;
+    const previous = tourReturn.current;
+    tourReturn.current = null;
+    previous.trigger.focus({ preventScroll: true });
+    window.scrollTo({ left: previous.x, top: previous.y, behavior: "instant" });
+  }, [touring]);
 
   function openGame(kind: SessionGame["kind"], name: string) {
     trigger.current = null;
@@ -159,12 +176,20 @@ function StudioLayout() {
     game,
     create: (event: MouseEvent<HTMLButtonElement>) => requestExit("new", event),
     explore: () => openGame("example", "Solar Ridge"),
+    tour: (event: MouseEvent<HTMLButtonElement>) => {
+      tourReturn.current = {
+        trigger: event.currentTarget,
+        x: window.scrollX,
+        y: window.scrollY,
+      };
+      setTouring(true);
+    },
     registerExport,
   };
 
   return (
     <StudioContext.Provider value={studio}>
-      <header className="studio-header">
+      <header className="studio-header" hidden={touring} inert={touring}>
         <div className="studio-container header-content">
           <Brand />
           {game && (
@@ -172,6 +197,7 @@ function StudioLayout() {
               game={game}
               onWelcome={(event) => requestExit("welcome", event)}
               onCreate={studio.create}
+              onTour={studio.tour}
             />
           )}
           {(account || onSignOut) && (
@@ -198,18 +224,21 @@ function StudioLayout() {
           )}
         </div>
       </header>
-      <Outlet />
+      <div hidden={touring} inert={touring}>
+        <Outlet />
+      </div>
       {game && (
-        <div ref={workspace} hidden={!onWorkspace}>
+        <div ref={workspace} hidden={!onWorkspace || touring} inert={touring}>
           <Workspace
             key={game.id}
             game={game}
             actions={runActions}
             registerExport={registerExport}
-            active={onWorkspace}
+            active={onWorkspace && !touring}
           />
         </div>
       )}
+      {touring && <Sample onReturn={() => setTouring(false)} />}
       {modal === "create" && (
         <CreateGameDialog
           onCancel={() => setModal(null)}
@@ -248,8 +277,8 @@ const welcomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: function WelcomeRoute() {
-    const { create, explore } = useStudio();
-    return <Welcome onCreate={create} onExplore={explore} />;
+    const { create, explore, tour } = useStudio();
+    return <Welcome onCreate={create} onExplore={explore} onTour={tour} />;
   },
 });
 

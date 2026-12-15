@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   createServiceClient,
   PAYOUTS,
@@ -40,6 +48,13 @@ interface OptimizeProps {
   readonly onBack: () => void;
   readonly onGenerated: (spec: RunSpec, result: Run) => void;
   readonly active?: boolean;
+  readonly guide?: SearchGuide | undefined;
+}
+
+interface SearchGuide {
+  readonly phase: "hold" | "play" | "best";
+  readonly cached: OddsSearch | null;
+  readonly cache: (result: OddsSearch) => void;
 }
 
 function messageFor(error: unknown, fallback: string) {
@@ -55,11 +70,17 @@ export function Optimize({
   onBack,
   onGenerated,
   active = true,
+  guide,
 }: OptimizeProps) {
+  const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [request, setRequest] = useState<RequestState<OddsSearch>>({
-    status: "pending",
-  });
+  const [cached] = useState(guide?.cached);
+  const [request, setRequest] = useState<RequestState<OddsSearch>>(
+    cached ? { status: "ready", data: cached } : { status: "pending" },
+  );
+  const storeSearch = useEffectEvent((result: OddsSearch) =>
+    guide?.cache(result),
+  );
   const [attempt, setAttempt] = useState(0);
   const quotas = result.plan.quotas;
   const missing = spec.poolSize - result.retained.count;
@@ -71,9 +92,13 @@ export function Optimize({
     [quotas, spec],
   );
 
-  useEffect(() => heading.current?.focus(), []);
+  const focusHeading = useEffectEvent(() => {
+    if (!guide && active) heading.current?.focus();
+  });
+  useEffect(() => focusHeading(), []);
 
   useEffect(() => {
+    if (cached) return;
     const controller = new AbortController();
     const { signal } = controller;
     // Let an immediate unmount (including the Strict Mode effect check) cancel
@@ -84,7 +109,10 @@ export function Optimize({
         .search(searchSpec, signal)
         .then(
           (data) => {
-            if (!signal.aborted) setRequest({ status: "ready", data });
+            if (!signal.aborted) {
+              storeSearch(data);
+              setRequest({ status: "ready", data });
+            }
           },
           (error: unknown) => {
             if (!signal.aborted)
@@ -99,13 +127,13 @@ export function Optimize({
         );
     });
     return () => controller.abort();
-  }, [attempt, searchSpec, transport]);
+  }, [attempt, cached, searchSpec, transport]);
 
   return (
-    <section className="optimize-view" aria-labelledby="optimize-title">
+    <section className="optimize-view" aria-labelledby={title}>
       <div className="optimize-panel optimize-intro">
         <div className="optimize-intro-heading">
-          <h2 id="optimize-title" ref={heading} tabIndex={-1}>
+          <h2 id={title} ref={heading} tabIndex={-1}>
             Test changed odds
           </h2>
           <button
@@ -159,6 +187,7 @@ export function Optimize({
             <button
               type="button"
               className="button button-primary"
+              data-tour-action="retry-search"
               onClick={() => {
                 setRequest({ status: "pending" });
                 setAttempt((current) => current + 1);
@@ -177,6 +206,7 @@ export function Optimize({
           transport={transport}
           onGenerated={onGenerated}
           active={active}
+          guidedPhase={guide?.phase}
         />
       )}
     </section>
@@ -190,6 +220,7 @@ function SearchResults({
   transport,
   onGenerated,
   active,
+  guidedPhase,
 }: {
   search: OddsSearch;
   spec: SearchSpec;
@@ -197,13 +228,18 @@ function SearchResults({
   transport: ServiceTransport;
   onGenerated: OptimizeProps["onGenerated"];
   active: boolean;
+  guidedPhase: SearchGuide["phase"] | undefined;
 }) {
+  const fitnessTitle = useId();
+  const oddsTitle = useId();
   const lastGeneration = search.selected.generation;
   const [reduced] = useState(
     () =>
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
   );
-  const [index, setIndex] = useState(reduced ? lastGeneration : 0);
+  const [index, setIndex] = useState(
+    reduced || guidedPhase === "best" ? lastGeneration : 0,
+  );
   const [playing, setPlaying] = useState(!reduced);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -212,7 +248,11 @@ function SearchResults({
   const { candidate } = selected;
   // While the workspace is hidden behind another page, the generation
   // interval pauses and resumes where it stopped.
-  const advancing = active && playing && index < lastGeneration;
+  const advancing =
+    active &&
+    playing &&
+    index < lastGeneration &&
+    (guidedPhase === undefined || guidedPhase === "play");
   const atBest = index === lastGeneration;
   const originalEstimate = BigInt(result.plan.estimatedDraws);
   const estimate = BigInt(candidate.estimatedDraws);
@@ -225,6 +265,11 @@ function SearchResults({
     }, 260);
     return () => window.clearInterval(timer);
   }, [advancing, lastGeneration]);
+
+  useEffect(() => {
+    if (guidedPhase === "best" || reduced) setIndex(lastGeneration);
+    else if (guidedPhase === "hold") setIndex(0);
+  }, [guidedPhase, lastGeneration, reduced]);
 
   useLayoutEffect(() => () => request.current?.abort(), []);
 
@@ -266,12 +311,9 @@ function SearchResults({
   return (
     <>
       <div className="optimize-results">
-        <section
-          className="optimize-panel"
-          aria-labelledby="optimize-fitness-title"
-        >
+        <section className="optimize-panel" aria-labelledby={fitnessTitle}>
           <div className="optimize-fitness-heading">
-            <h3 id="optimize-fitness-title">Supply fitness</h3>
+            <h3 id={fitnessTitle}>Supply fitness</h3>
             <p>
               Generation{" "}
               <strong>
@@ -335,15 +377,9 @@ function SearchResults({
             )}
           </div>
         </section>
-        <section
-          className="optimize-panel"
-          aria-labelledby="optimize-odds-title"
-        >
-          <h3 id="optimize-odds-title">Candidate odds</h3>
-          <table
-            className="optimize-odds"
-            aria-labelledby="optimize-odds-title"
-          >
+        <section className="optimize-panel" aria-labelledby={oddsTitle}>
+          <h3 id={oddsTitle}>Candidate odds</h3>
+          <table className="optimize-odds" aria-labelledby={oddsTitle}>
             <thead>
               <tr>
                 <th scope="col">Payout</th>
@@ -393,6 +429,7 @@ function SearchResults({
           className="button button-primary"
           disabled={generating}
           onClick={() => void generateVariant()}
+          data-tour-action="generate-variant"
         >
           {generating
             ? "Generating variant…"

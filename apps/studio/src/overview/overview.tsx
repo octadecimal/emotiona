@@ -151,6 +151,7 @@ function Shortfall({
               type="button"
               className="button button-secondary"
               onClick={(event) => startExperiment(run.id, event.currentTarget)}
+              data-tour-action="experiment"
             >
               Start experiment
             </button>

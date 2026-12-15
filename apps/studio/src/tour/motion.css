@@ -1,0 +1,185 @@
+.tour-launch {
+  flex: none;
+  white-space: nowrap;
+}
+
+.sample-header {
+  justify-content: space-between;
+}
+
+.sample-return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.sample-return p {
+  flex: 1 1 240px;
+  color: var(--color-secondary);
+}
+
+.guided-sample:not(.guiding) > .studio-header {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+}
+
+.guiding .sample-workspace {
+  pointer-events: none;
+}
+
+.tour-card {
+  width: min(364px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid #405766;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #1b2c3a, #15202d);
+  padding: 20px;
+  color: #f1f5fc;
+  box-shadow: 0 12px 32px rgb(6 10 17 / 36%);
+  text-align: left;
+}
+
+.tour-card-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #bcc7d8;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.tour-card-header > :first-child {
+  color: #68e5ca;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tour-progress {
+  display: grid;
+  grid-template-columns: repeat(13, 1fr);
+  gap: 4px;
+  margin-block: 12px 16px;
+}
+
+.tour-progress span {
+  height: 3px;
+  border-radius: 2px;
+  background: #344454;
+}
+
+.tour-progress [data-reached="true"] {
+  background: #68e5ca;
+}
+
+.tour-card h2 {
+  margin: 0 0 7px;
+  font-size: 20px;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.tour-card p {
+  margin: 0;
+  color: #bcc7d8;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.tour-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.tour-card-actions .button {
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.tour-card-actions :first-child {
+  margin-inline-end: auto;
+}
+
+.tour-wait {
+  position: fixed;
+  z-index: 151;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(6 10 17 / 68%);
+}
+
+html.tour-panning .sample-workspace {
+  view-transition-name: sample-workspace;
+}
+
+html.tour-panning::view-transition {
+  overflow: clip;
+  pointer-events: none;
+}
+
+html.tour-panning::view-transition-group(root),
+html.tour-panning::view-transition-group(sample-workspace) {
+  animation: none;
+}
+
+html.tour-panning::view-transition-old(root) {
+  display: none;
+}
+
+html.tour-panning::view-transition-new(root) {
+  animation: none;
+}
+
+html.tour-panning::view-transition-old(sample-workspace) {
+  animation: tour-pan-out var(--tour-pan-time) cubic-bezier(0.2, 0.7, 0.25, 1)
+    both;
+}
+
+html.tour-panning::view-transition-new(sample-workspace) {
+  animation: tour-pan-in var(--tour-pan-time) cubic-bezier(0.2, 0.7, 0.25, 1)
+    both;
+}
+
+@keyframes tour-pan-out {
+  to {
+    transform: translateX(var(--tour-pan-out));
+  }
+}
+
+@keyframes tour-pan-in {
+  from {
+    transform: translateX(var(--tour-pan-in));
+  }
+}
+
+@media (max-width: 640px) {
+  .tour-card {
+    padding: 14px;
+  }
+
+  .workspace-actions .tour-launch span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .workspace-actions .button.tour-launch svg {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-joyride__loader > div,
+  html.tour-panning::view-transition-old(sample-workspace),
+  html.tour-panning::view-transition-new(sample-workspace) {
+    animation: none;
+  }
+}

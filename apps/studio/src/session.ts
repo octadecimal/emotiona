@@ -1,6 +1,6 @@
 export interface SessionGame {
   readonly id: string;
-  readonly kind: "personal" | "example";
+  readonly kind: "personal" | "example" | "sample";
   readonly name: string;
 }
 

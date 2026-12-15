@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PlaybackHistory } from "./history";
+import type { PlaybackMilestone } from "./Playback";
 
 const motionPreference = "(prefers-reduced-motion: reduce)";
 
@@ -17,6 +18,7 @@ export function usePlayback(
   history: PlaybackHistory,
   initialDraw: number | undefined,
   visible: boolean,
+  guidedMilestone?: PlaybackMilestone,
 ) {
   const reduce = useSyncExternalStore(
     subscribeMotion,
@@ -78,6 +80,34 @@ export function usePlayback(
     frame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(frame);
   }, [playing, history, speed, visible]);
+
+  useEffect(() => {
+    if (!visible || !guidedMilestone) return;
+    const destination =
+      guidedMilestone === "divergence"
+        ? history.firstDivergence &&
+          Math.round(
+            (history.firstDivergence.draw +
+              (history.lastFill?.draw ?? history.budget)) /
+              2,
+          )
+        : history.lastFill?.draw;
+    if (destination === undefined) return;
+
+    const start =
+      guidedMilestone === "divergence"
+        ? Math.max(0, (history.firstDivergence?.draw ?? 0) - 8_000)
+        : Math.max(0, destination - 8_000);
+    const started = performance.now();
+    let frame = requestAnimationFrame(function advance(now) {
+      const progress = reduce ? 1 : Math.min(1, (now - started) / 680);
+      const draw = Math.round(start + (destination - start) * progress);
+      cursorRef.current = draw;
+      setCursor(draw);
+      if (progress < 1) frame = requestAnimationFrame(advance);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [guidedMilestone, history, reduce, visible]);
 
   function seek(draw: number) {
     setPlaying(false);
