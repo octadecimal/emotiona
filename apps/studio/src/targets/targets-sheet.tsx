@@ -30,6 +30,7 @@ export interface TargetsSheetProps {
   readonly onGenerated: (spec: RunSpec, run: Run) => void;
   readonly embedded?: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;
+  readonly focusField?: "budget" | "poolSize" | undefined;
 }
 
 export const bucketLabels = [
@@ -186,6 +187,7 @@ function TargetsEditor({
   onGenerated,
   embedded = false,
   headingRef,
+  focusField,
 }: TargetsSheetProps) {
   const id = useId();
   const [draft, setDraft] = useState(() => initialDraft(initialSpec));
@@ -196,7 +198,11 @@ function TargetsEditor({
   const client = useMemo(() => createServiceClient(transport), [transport]);
   const activePlan = useRef<AbortController | null>(null);
   const activeRun = useRef<AbortController | null>(null);
+  const focusedInput = useRef<HTMLInputElement>(null);
   const generated = useRef(onGenerated);
+  useLayoutEffect(() => {
+    focusedInput.current?.focus();
+  }, [focusField]);
   const validation = useMemo(
     () => validateDraft(draft, thresholds),
     [draft, thresholds],
@@ -558,6 +564,7 @@ function TargetsEditor({
         <span>{label}</span>
         <input
           type="number"
+          ref={key === focusField ? focusedInput : undefined}
           inputMode={step === 1 ? "numeric" : "decimal"}
           min={min}
           max={max}

@@ -45,18 +45,30 @@ test("tests live odds, generates the chosen generation, and preserves the source
     .press("Enter");
 
   const start = page.getByRole("button", { name: "Start experiment" });
+  const views = page.getByRole("navigation", { name: "Run views" });
+  const overview = views.getByRole("button", { name: "Overview" });
   await generate(page, "90000");
+  await expect(start).toHaveCount(0);
+  await overview.press("Enter");
   await expect(start).toHaveCount(0);
   await page.getByRole("button", { name: "Edit targets" }).press("Enter");
   await generate(page, "110000");
 
   const picker = page.getByRole("combobox", { name: "Run" });
   const source = await picker.inputValue();
+  await overview.press("Enter");
+  await expect(start).toHaveCount(1);
+  const shortfall = page.getByRole("region", {
+    name: "5,442 seeds short across 7 buckets",
+  });
   const searchResponse = postResponse(page, "search");
-  await start.press("Enter");
+  await shortfall
+    .getByRole("button", { name: "Start experiment" })
+    .press("Enter");
   await expect(
     page.getByRole("heading", { name: "Test changed odds" }),
   ).toBeFocused();
+  await expect(views).toHaveCount(0);
   await expect(page.getByText("5,442 seeds missing.")).toBeVisible();
   const search = await searchResponse;
   expect(search.status()).toBe(200);
@@ -115,7 +127,8 @@ test("tests live odds, generates the chosen generation, and preserves the source
     page.getByRole("heading", { name: "Selection playback" }),
   ).toBeFocused();
   await expect(picker.getByRole("option")).toHaveCount(4);
-  expect(await picker.inputValue()).not.toBe(source);
+  const variant = await picker.inputValue();
+  expect(variant).not.toBe(source);
 
   const draw = page.getByRole("slider", { name: "Candidate draw" });
   const skip = page.getByRole("button", { name: "Skip to end" });
@@ -127,4 +140,9 @@ test("tests live odds, generates the chosen generation, and preserves the source
   await picker.selectOption(source);
   await skip.press("Enter");
   await expect(page.getByRole("status")).toContainText("5,442 seeds missing");
+  await picker.selectOption(variant);
+  await skip.press("Enter");
+  await expect(page.getByRole("status")).toContainText(
+    "Pool filled at draw 101,960",
+  );
 });

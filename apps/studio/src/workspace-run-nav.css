@@ -1,0 +1,29 @@
+.workspace-run-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-block: 4px 16px;
+  border-bottom: 1px solid var(--color-line);
+  padding-inline: 4px;
+}
+
+.workspace-run-nav button {
+  min-height: 44px;
+  border-bottom: 2px solid transparent;
+  padding-inline: 8px;
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+
+.workspace-run-nav button:hover,
+.workspace-run-nav button[aria-current="page"] {
+  color: var(--color-foreground);
+}
+
+.workspace-run-nav button[aria-current="page"] {
+  border-bottom-color: var(--color-action);
+}
+
+.workspace-run-nav button:focus-visible {
+  outline-offset: -3px;
+}
