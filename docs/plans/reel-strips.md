@@ -85,15 +85,17 @@ Rules:
 
 ### Slice 2: Freeze the reel contract and independent vectors
 
-- **Status:** in progress
+- **Status:** merged in #130
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+The [v3 contract](../reel-strips/v3/README.md) and [engine rules](../reel-strips/v3/math.md) define reel forecasts, selection, arrangement search and replay. Independent [exchanges](../reel-strips/v3/examples.json) and [vectors](../reel-strips/v3/vectors.json) cover the reference models and a 5×3 starter with a shortfall and fixed-budget recovery.
 
-**Outcome** Publish the closed v3 reel request, response and bundle schemas, normalization and identity rules, deterministic stream and method revisions, exact metric encodings, resource ceilings and independent vectors. Include arrangement search request and result shapes, its algorithm and deterministic limits, evidence encoding, original-fit validation and the frozen-variant format. The study supplies the bounds and forecast method. Publish the engine contract and 5×3 starter with proof it supports the target and expected diagnostic and recovery runs. Specify errors for malformed, stale, unsupported and over-limit inputs.
+Rules:
 
-**Verify** Independent vectors pin seed range, lane and rejection behavior, stop position, wrapped grids, payout breakdown, distribution, rational normalization, frozen basis including chained variants, replay hash, ordered swaps and distinct hashes for rotations. Include a valid but unreachable award, a proven impossible quota and an all-losing reel model. Capture byte-level sampler and canonical encodings. Existing v1 and v2 golden vectors remain stable.
+- Preserve the submitted strip order and origin. Encode each stop as an index into the ASCII-ID-sorted symbol table and keep presentation out of math identity.
+- Use the shared v3 schemas and vectors for Rust and Studio. Keep exact marginal RTP separate from joint support and verify the actual uncompressed UTF-8 size at every wire boundary.
+- Preserve the first fit basis and its resolved quotas through chained arrangements. Replay from the bundle without rerunning search.
 
 ### Slice 3: Build the isolated strip editor controls
 
