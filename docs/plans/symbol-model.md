@@ -192,19 +192,17 @@ Also cover infeasible and sample-limited targets, zero hits, all hits, a single 
 
 ### Slice 7: Author symbols, awards and quotas together
 
-- **Status:** in progress
+- **Status:** merged in #80
 - **Depends on:** Slice 4, Slice 5, visual-configuration/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [symbol editor](../../apps/studio/src/symbols/editor/index.ts) combines Lines and Any Pays authoring with grid examples, read-only payout odds and quota review. The [isolated fixture](../../apps/studio/src/symbols/editor/fixture.tsx) uses illustrative projections and leaves the live workspace unchanged.
 
-**Outcome** Deliver a fixture-backed editor for both modes. Reuse the payout editor's accessible input, live feedback and review patterns. Show weights and normalized chances beside each symbol, per-line or whole-grid units beside awards, and the effective total stake. Preview a grid and explain each winning path or symbol. Only active rules block Apply or enter the request. Preserve dormant paths and tiers in the draft, flag incompatibilities and require repair on reactivation. Bind tiers to stable symbol IDs in both modes. Review effects before deleting a symbol. A replacement gets a fresh ID even with the same name. Undo restores the original mappings.
+Rules:
 
-Use editable lists of minimum count and award pairs. Remove a tier explicitly. Preserve raw invalid input through blur and review, with inline correction before applying. Accept ungrouped decimal input with a period or a single unambiguous locale decimal separator. Reject ambiguous grouping, zero awards and more than two fractional digits. Never silently strip commas or round. Keep the study's unlinked validation separate from the live symbol spec.
-
-Show expected payout odds as read-only. Update provisional values while editing, coalesce expensive forecasts and flush on release. Surface calculation method and uncertainty beside results. Support fitted and explicit counts, unresolved keys, field-level repair, review, Apply and Cancel. Show how any count or weight adjustment changes the plan.
-
-**Verify** Exercise missing names, duplicate IDs, invalid weights, sub-cent input, descending awards, an invalidated tier after resize, switching modes and restoring the exact draft. Show a weight edit changing expected odds, a quota edit leaving odds unchanged and a sampled miss distinct from a known impossibility. Test keyboard and phone flows. Verify that `1,5` becomes 1.5 in a decimal-comma locale or receives an error, never 15. Keep `1.234` visible with an error. Switch from 25 lines to Any Pays and resize to 2×3. Allow valid Any Pays rules, flag Lines on return and verify Undo. Delete and recreate a name across modes without inheriting its awards. Exercise the every-grid-pays warning.
+- Key the editor by editing session, pass the complete `SymbolDraft` back on every change and restore the last applied draft on Cancel. Keep dormant paths, raw tiers and stable symbol IDs together for Undo.
+- Supply a stable `SymbolEditorProjection` scoped to the session and forward abort signals. Use `editorForecastFromService` and `editorPlanFromService` for live results and keep the displayed plan’s original submission for generation.
+- Reconcile explicit counts by exact return key. Keep unseen sample outcomes distinct from impossible payouts and require repair or a return to fitted counts before Apply.
 
 ### Slice 8: Serve bounded symbol plans and runs
 
