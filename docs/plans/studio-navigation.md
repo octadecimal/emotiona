@@ -61,25 +61,16 @@ Rules:
 
 ### Slice 3: Move saving and sharing into Game Settings and the example into Help
 
-- **Status:** in progress
+- **Status:** merged in #119
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Owners can open Game Settings beside the game name to check saves, recover changes and manage sharing. Warnings remain visible when settings close, and a blocked exit from an account page or example offers a way back. Owners and readers can try Solar Ridge from Help and return to their game.
 
-**Outcome** Owners can check what has saved, recover interrupted work and control who can open this game without leaving the current view (decision 1).
+Rules:
 
-**Changes for members** Choose **Game settings** beside the game name (decision 5). The normal workspace has no save row. An unresolved problem stays visible there even with settings closed.
-
-- Use a gear with a visible **Game settings** label on wide screens. On phones keep the gear and game name together, with the same accessible name, focus and hover hint. Show the full name in a titled right-side dialog, a bottom sheet on phones. Use one focus trap with scrollable content, a visible close action and Escape. Confirm in a second step with Cancel focused. Back or Escape there returns to settings. Closing restores trigger focus, scroll, run, draft and selection. Opening or closing never changes visibility or cancels a save.
-- Move [SaveStatus](../../apps/studio/src/games/game-views.tsx) presentation, keeping [the controller](../../apps/studio/src/games/save-controller.ts) alive independently of the dialog. Bind to the active owner and epoch only. No owner actions on a reader, example, tour, standalone replay, locked session or hidden workspace. Preserve reader attribution and Copy run. Clear old confirmations on a context or audience change. Never apply a stale confirmation to a new game, revision or opposite action.
-- Keep **Saved** and the last confirmed audience inside. Say who can view and copy completed and future saved runs, including diagnostics and swaps, that drafts stay private, and that existing copies survive making a game private. Public means signed-in members. Keep the first completed run requirement and creation defaults. Require an explicit **Make private** or **Make public** confirmation. Keep the confirmed value until acknowledgement, suppress duplicate submissions and announce the result.
-- Keep **Saving…** and any pending audience request distinct. Provide a small progress mark on the trigger and one polite status announcement, without shifting the header. Publishing waits for earlier changes and needs current editable content. Preserve making private when content is conflicted. Respect recovery and pending-visibility locks. If a receipt is lost, show the last confirmed audience and **Change to private unconfirmed** (or public), never imply a successful change.
-- For failures, show an enduring warning icon and **Not saved** or **Check sharing** on the trigger, with a single alert and accessible details. Keep the warning when dismissed, including after an exit that failed to flush. Open directly to the problem. Preserve retry timing and operation identity, queue-full guidance, explicit audience review for a pending run, and re-confirmation for changed sharing. Present concurrent content and visibility issues separately. Offer **Save as private copy** and **Reload latest** for conflicts, with existing discard and session-only warnings. Never label unsaved symbol work as saved. Keep tab-only work clearly identified in its own view until persistence is actually supported.
-- Move **Explore Solar Ridge · Example** from the workspace body into [Help](../../apps/studio/src/help/studio-help.tsx) for the same saved owners and readers. Say “Try changes in a temporary example, then return to your game.” Close Help before opening the example and prevent its focus restoration from stealing the new heading. Keep the original button on first and returning Welcome, distinct from the guided tour and replay. Preserve Example badges, saved URL and return behavior. No nested sample launch or writes to personal history.
-- Preserve existing blur, exit, sign-out, reauthentication, reload protection and required-update guards.
-- If a failed flush blocks leaving from an account page or example, stay there and show a local alert with a visible way back to the saved game for recovery. Do not expose hidden owner controls or discard work. On an account page above an example, restore the example first and keep the path back visible. For a locked session defer to reauthentication. Check both failed sign-out paths and recovery after return.
-
-**Verify** First exercise the [saved-games browser cases](../../apps/studio/e2e/saved-games.spec.ts) and controller tests with delayed, failed and stale responses. Close during a save, reopen, retry a dropped response and verify one write effect. Fail both channels, change audience in a second tab during confirmation, resolve a content conflict each way, make private despite a conflict, and check reader revocation and prior copies. Verify mixed model warnings, keyboard confirmation and cancellation, focus return, long names and an unobscured warning at 320 px. Assert no routine bar or owner action in temporary and read-only contexts. Enter Solar Ridge from both Welcome states and from Help over a saved owner and reader. Edit it, return and reload. Verify original URL, previous draft, run and no example writes or recents. Keep Midnight Valley isolated.
+- Keep saving independent of Game Settings. Only the active saved owner can change sharing or recover writes, and each confirmation applies to the game and revisions shown.
+- Show the last confirmed audience until the service acknowledges a change. Keep content and sharing failures distinct, reuse the original operation on retry and identify session-only work.
+- Keep Solar Ridge temporary. Preserve the saved URL, draft and run, and restore an example under an account page before returning to the saved game.
 
 ## Tradeoffs and verification
 

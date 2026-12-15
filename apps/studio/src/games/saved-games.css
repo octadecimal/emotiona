@@ -7,7 +7,6 @@
 }
 
 .saved-games-title,
-.saved-status-line,
 .saved-game-scopes {
   display: flex;
   align-items: center;

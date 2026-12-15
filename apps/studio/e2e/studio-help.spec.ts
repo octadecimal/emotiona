@@ -51,7 +51,7 @@ async function expectWorkspaceHeader(page: Page) {
     header.getByRole("button", { name: "Emotiona Studio home" }),
   );
   const help = await expectTouchTarget(
-    header.getByRole("button", { name: "Help" }),
+    header.getByRole("button", { name: "Help", exact: true }),
   );
   const tour = await expectTouchTarget(
     header.getByRole("button", { name: "Guided tour" }),

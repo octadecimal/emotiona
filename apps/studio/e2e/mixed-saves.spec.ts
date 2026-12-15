@@ -15,10 +15,15 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const number = (page: Page, name: string) =>
   page.getByRole("spinbutton", { name, exact: true });
-const saved = (page: Page) =>
-  page
-    .locator('[aria-label="Game saving and sharing"] [role="status"]')
-    .filter({ hasText: /^Saved$/u });
+const settings = (page: Page) =>
+  page.getByRole("dialog", { name: "Game settings", exact: true });
+async function expectSaved(page: Page) {
+  await page.getByRole("button", { name: /^Game settings/u }).click();
+  await expect(
+    settings(page).getByText("Saved", { exact: true }),
+  ).toBeVisible();
+  await settings(page).getByRole("button", { name: "Close" }).click();
+}
 const editor = (page: Page) =>
   page.getByRole("dialog", { name: "Configure symbols", exact: true });
 
@@ -79,7 +84,7 @@ async function generate(page: Page, ordinal: number) {
     name: new RegExp(`^Run ${ordinal} ·`, "u"),
   });
   await expect(choice).toBeAttached();
-  await expect(saved(page)).toBeVisible();
+  await expectSaved(page);
   return runs(page).inputValue();
 }
 
@@ -107,9 +112,14 @@ test("resumes independent drafts and an unfinished symbol editor from another si
   const mode = editor(page).getByRole("combobox", { name: "Payout mode" });
   await mode.selectOption("any-pays");
   const award = editor(page).getByRole("textbox", { name: /Tier 1 award/u });
+  const editorDraft = page.waitForResponse(
+    (response) =>
+      operation(response.request())?.type === "saveDraft" &&
+      (response.request().postData() ?? "").includes("2.125"),
+  );
   await award.fill("2.125");
   await award.blur();
-  await expect(saved(page)).toBeVisible();
+  expect((await editorDraft).ok()).toBe(true);
 
   const another = await browser.newContext({ baseURL: new URL(url).origin });
   try {
@@ -140,7 +150,7 @@ test("resumes independent drafts and an unfinished symbol editor from another si
     await expect(number(second, "Candidate budget")).toHaveValue("200");
     await model(second).selectOption("Fixed payouts");
     await expect(number(second, "Starting seed")).toHaveValue("");
-    await expect(saved(second)).toBeVisible();
+    await expectSaved(second);
     await second.reload();
     await expect(model(second)).toHaveValue("Fixed payouts");
     await expect(button(second, "Generate")).toBeDisabled();
@@ -185,7 +195,7 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
     .postDataJSON() as SymbolRunSpec;
   expect(variantSpec.fitBasis).toBeDefined();
   await expect(runs(page).getByRole("option")).toHaveCount(3);
-  await expect(saved(page)).toBeVisible();
+  await expectSaved(page);
   const variant = await runs(page).inputValue();
 
   const hydrated: string[] = [];
@@ -225,7 +235,7 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
   await button(page, "Select discarded seed 48,345").click();
   await button(page, "Swap seeds").click();
   await expect(runs(page).locator("option:checked")).toContainText("Edited");
-  await expect(saved(page)).toBeVisible();
+  await expectSaved(page);
   await page.reload();
   await expect(runs(page)).toHaveValue(symbol);
   await expect(runs(page).locator("option:checked")).toContainText("Edited");
@@ -256,17 +266,18 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
 
     await button(page, "Buckets").click();
     await button(page, "Undo last swap").click();
-    await expect(saved(page)).toBeVisible();
+    await expectSaved(page);
     await expect(runs(page).locator("option:checked")).not.toContainText(
       "Edited",
     );
-    await button(page, "Make private").click();
+    await page.getByRole("button", { name: /^Game settings/u }).click();
+    await settings(page).getByRole("button", { name: "Make private" }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Make private" })
       .click();
     await expect(
-      page.getByRole("status").filter({ hasText: /^Private$/u }),
+      settings(page).getByText("Private", { exact: true }),
     ).toBeVisible();
     await reader.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(reader.getByRole("alert")).toContainText(

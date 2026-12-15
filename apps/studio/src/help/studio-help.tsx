@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import "./studio-help.css";
 
@@ -29,9 +30,12 @@ function HelpIcon({
 
 export function StudioHelp({
   onOpenChange,
+  onExplore,
 }: {
   onOpenChange: (open: boolean) => void;
+  onExplore?: (() => void) | undefined;
 }) {
+  const exploreAfterClose = useRef<(() => void) | null>(null);
   return (
     <Dialog.Root onOpenChange={onOpenChange}>
       <Dialog.Trigger asChild>
@@ -52,6 +56,13 @@ export function StudioHelp({
         <Dialog.Content
           className="dialog-card studio-help-dialog"
           aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            if (!exploreAfterClose.current) return;
+            event.preventDefault();
+            const explore = exploreAfterClose.current;
+            exploreAfterClose.current = null;
+            explore();
+          }}
         >
           <div className="studio-help-heading">
             <Dialog.Title className="dialog-title">
@@ -68,6 +79,22 @@ export function StudioHelp({
             tabIndex={0}
             aria-label="Emotiona help"
           >
+            {onExplore && (
+              <div className="studio-help-example">
+                <Dialog.Close
+                  className="button button-secondary"
+                  onClick={() => {
+                    exploreAfterClose.current = onExplore;
+                  }}
+                >
+                  Explore Solar Ridge{" "}
+                  <span className="example-badge">Example</span>
+                </Dialog.Close>
+                <p>
+                  Try changes in a temporary example, then return to your game.
+                </p>
+              </div>
+            )}
             <p>
               Slot math describes how often a spin pays and how much it pays. In
               a <strong>fixed-payout</strong> run, Emotiona builds a pool of

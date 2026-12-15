@@ -36,6 +36,7 @@ interface HeaderProps {
   onAccounts: () => void;
   onSignOut?: ((trigger: FocusTarget) => void) | undefined;
   onHelpOpenChange: (open: boolean) => void;
+  onExplore?: (() => void) | undefined;
   onChangelogOpenChange: (open: boolean) => void;
 }
 
@@ -60,6 +61,7 @@ export function WorkspaceHeader({
   onAccounts,
   onSignOut,
   onHelpOpenChange,
+  onExplore,
   onChangelogOpenChange,
 }: HeaderProps) {
   const header = useRef<HTMLElement>(null);
@@ -375,7 +377,12 @@ export function WorkspaceHeader({
                     Development
                   </span>
                 ))}
-              {hasVersion && <StudioHelp onOpenChange={onHelpOpenChange} />}
+              {hasVersion && (
+                <StudioHelp
+                  onOpenChange={onHelpOpenChange}
+                  onExplore={onExplore}
+                />
+              )}
               <div className="workspace-tour-action">
                 <button
                   className="button button-quiet tour-launch"
