@@ -9,10 +9,15 @@ export function placeTourTarget(
 ) {
   const { top, bottom } = target.getBoundingClientRect();
   const minimumTop = stickyHeight + targetGap + spotlightPadding;
-  // A phone usually puts the card below the target. Taller targets still
-  // start at the same inset, and Floating UI can shift the card over them.
-  const cardSpace = cardHeight ? cardHeight + cardGap + spotlightPadding : 0;
-  if (top < minimumTop || bottom > innerHeight - cardSpace) {
+  // Reserve room below compact targets. When a tall chart cannot fit above
+  // the card, keep the start of the evidence in view.
+  const cardSpace =
+    cardHeight > 0 ? cardHeight + cardGap + spotlightPadding : 0;
+  const maximumBottom = innerHeight - cardSpace;
+  if (
+    Math.abs(top - minimumTop) >= 1 &&
+    (top < minimumTop || bottom > maximumBottom)
+  ) {
     window.scrollTo({
       top: scrollY + top - minimumTop,
       behavior: "instant",

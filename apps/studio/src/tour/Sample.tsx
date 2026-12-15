@@ -15,6 +15,7 @@ import type { PayoutDraft } from "../targets/payout-draft";
 import { Workspace } from "../workspace";
 import type { GuidedWorkspace } from "../workspace";
 import { Guide } from "./Guide";
+import type { TourStop } from "./Guide";
 import { placeTourTarget } from "./position";
 import "./motion.css";
 
@@ -212,10 +213,11 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   }
 
   async function prepare(
-    index: number,
+    stop: TourStop,
     replaying: boolean,
     signal: AbortSignal,
     selector: string,
+    retrying: boolean,
   ) {
     const workspace = navigation.current;
     if (!workspace) throw new Error("The sample workspace is unavailable.");
@@ -223,6 +225,10 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
       settledElement(root.current, selector, signal, stopOnError);
     const action = (name: string) => `[data-tour-action='${name}']:enabled`;
     const click = async (selector: string) => (await wait(selector)).click();
+    const retry = async (name: string) => {
+      const button = target(action(name));
+      if (retrying && button) await click(action(name));
+    };
     const select = (
       run: number,
       view: Exclude<Scene, "Optimize" | "Targets">,
@@ -241,29 +247,71 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     };
 
     setMilestone(undefined);
-    switch (index) {
-      case 0:
-      case 1:
+    switch (stop.id) {
+      case "welcome":
+      case "plan":
+      case "exercise": {
         scene.current = "Targets";
         workspace.planInitial();
-        if (index === 1) {
-          if (target(action("retry-plan"))) await click(action("retry-plan"));
-          await wait(action("generate"), true);
+        if (stop.id === "welcome") break;
+        await retry("retry-plan");
+        await wait(action("generate"), true);
+        if (stop.exercise) {
           const original = plannedPayoutDraft.current?.();
           if (!original) throw new Error("The sample plan is unavailable.");
           setExercise(original);
         }
         break;
-      case 2:
+      }
+      case "first-fill":
         await generate(0, "Playback");
         break;
-      case 3:
+      case "shortfall":
+        if (
+          !workspace.hasRun(1) &&
+          (scene.current !== "Targets" ||
+            !target("[data-tour='budget'] input[value='110000']"))
+        ) {
+          await pan("Targets", () => workspace.planTight());
+          await wait("[data-tour='budget'] input[value='110000']");
+        }
+        await retry("retry-plan");
+        if (!workspace.hasRun(1)) await wait(action("generate"), true);
+        await generate(1, "Overview");
+        break;
+      case "search":
+      case "estimate":
+        setSearchPhase(stop.search ?? "hold");
+        if (scene.current !== "Optimize") {
+          const experiment = target(action("experiment"));
+          await pan("Optimize", () => {
+            if (experiment) experiment.click();
+            else workspace.resumeSearch();
+          });
+        }
+        await retry("retry-search");
+        await wait(
+          stop.search === "best"
+            ? ".optimize-scrubber input[value='32']"
+            : selector,
+          true,
+        );
+        break;
+      case "new-fill":
+        await generate(2, "Playback", "generate-variant");
+        break;
+      case "compare":
+        await select(2, "Compare");
+        await retry("retry-compare");
+        await wait(".compare-summary", true);
+        break;
+      case "divergence":
         await select(0, "Playback");
         break;
-      case 4:
+      case "distribution":
         await select(0, "Overview");
         break;
-      case 5:
+      case "bucket":
         if (replaying) {
           if (scene.current === "Buckets") {
             const replay = await wait("[data-tour-replay='50430']");
@@ -278,47 +326,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
           await wait("[data-tour-replay='50430']");
         }
         break;
-      case 6:
-        if (
-          scene.current !== "Targets" ||
-          !target("[data-tour='budget'] input[value='110000']")
-        ) {
-          await pan("Targets", () => workspace.planTight());
-        }
-        if (target(action("retry-plan"))) await click(action("retry-plan"));
-        await wait(action("generate"), true);
-        break;
-      case 7:
-        await generate(1, "Overview");
-        break;
-      case 8:
-      case 9:
-        setSearchPhase(index === 8 ? "hold" : "best");
-        if (scene.current !== "Optimize") {
-          const experiment = target(action("experiment"));
-          await pan("Optimize", () => {
-            if (experiment) experiment.click();
-            else workspace.resumeSearch();
-          });
-        }
-        if (target(action("retry-search"))) await click(action("retry-search"));
-        await wait(
-          index === 8
-            ? ".optimize-chart"
-            : ".optimize-scrubber input[value='32']",
-          true,
-        );
-        break;
-      case 10:
-        await generate(2, "Playback", "generate-variant");
-        break;
-      case 11:
-        await select(2, "Compare");
-        if (target(action("retry-compare")))
-          await click(action("retry-compare"));
-        await wait(".compare-summary", true);
-        break;
-      case 12:
+      case "checks":
         await select(2, "Checks");
         break;
     }
@@ -329,10 +337,9 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     }
   }
 
-  function ready(index: number) {
-    if (index === 2) setMilestone("divergence");
-    if (index === 3 || index === 10) setMilestone("fill");
-    if (index === 8) setSearchPhase("play");
+  function ready(stop: TourStop) {
+    if (stop.milestone) setMilestone(stop.milestone);
+    if (stop.search === "hold") setSearchPhase("play");
   }
 
   return (

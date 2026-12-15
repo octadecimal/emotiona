@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page, Request, TestInfo } from "@playwright/test";
+import type { Locator, Page, Request, TestInfo } from "@playwright/test";
 import type { SymbolRunSpec } from "../src/symbols/types";
 
 test.use({
@@ -11,8 +11,8 @@ const model = (page: Page) =>
   page.getByRole("combobox", { name: "Generation model" });
 const runs = (page: Page) =>
   page.getByRole("combobox", { name: "Run", exact: true });
-const button = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true });
+const button = (scope: Page | Locator, name: string) =>
+  scope.getByRole("button", { name, exact: true });
 const number = (page: Page, name: string) =>
   page.getByRole("spinbutton", { name, exact: true });
 const settings = (page: Page) =>
@@ -240,6 +240,54 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
   await expect(runs(page)).toHaveValue(symbol);
   await expect(runs(page).locator("option:checked")).toContainText("Edited");
 
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button(page, "Playback").click();
+  const draw = page.getByRole("textbox", { name: "Go to draw" });
+  await draw.fill("55");
+  await draw.press("Enter");
+  const cursor = page.getByRole("slider", { name: "Candidate draw" });
+  await expect(cursor).toHaveValue("55");
+  await expectSaved(page);
+  const writes: string[] = [];
+  const reads = new Set(["detail", "open", "list", "runs", "run", "position"]);
+  const recordWrites = (request: Request) => {
+    const change = operation(request);
+    if (change && !reads.has(change.type)) writes.push(change.type);
+  };
+  page.on("request", recordWrites);
+  const tour = button(page, "Guided tour");
+  await tour.click();
+  const card = page.locator(".tour-card");
+  await expect(card.getByText("1 of 13")).toBeVisible();
+  await button(card, "See the plan").press("Enter");
+  await expect(card.getByText("2 of 13")).toBeVisible();
+  await button(card, "Build the pool").press("Enter");
+  await expect(card.getByText("3 of 13")).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await expect(
+    page.getByRole("button", { name: /^Game settings/u }),
+  ).toHaveCount(0);
+  await button(card, "Skip tour").press("Enter");
+  await expect(tour).toBeFocused();
+  await expect(page).toHaveURL(url);
+  await expect(runs(page)).toHaveValue(symbol);
+  await expect(runs(page).getByRole("option")).toHaveCount(3);
+  await expect(runs(page).locator("option:checked")).toContainText(
+    "Symbols · Edited",
+  );
+  await expect(button(page, "Playback")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByText(/Pre-swap playback/)).toBeVisible();
+  await expect(cursor).toHaveValue("55");
+  await expect(button(page, "Resume")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Game settings/u }),
+  ).toBeVisible();
+  expect(writes).toEqual([]);
+  page.off("request", recordWrites);
+
   const visitor = await browser.newContext({ baseURL: new URL(url).origin });
   try {
     const reader = await visitor.newPage();
@@ -251,6 +299,24 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
       reader.getByText("Swap history (1)", { exact: true }),
     ).toBeVisible();
     await expect(button(reader, "Undo last swap")).toHaveCount(0);
+    await reader.emulateMedia({ reducedMotion: "reduce" });
+    const readerTour = button(reader, "Guided tour");
+    await readerTour.click();
+    await expect(
+      reader.locator(".tour-card").getByText("1 of 13"),
+    ).toBeVisible();
+    await reader.keyboard.press("Escape");
+    await expect(readerTour).toBeFocused();
+    await expect(reader).toHaveURL(url);
+    await expect(runs(reader)).toHaveValue(symbol);
+    await expect(button(reader, "Buckets")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(button(reader, "Undo last swap")).toHaveCount(0);
+    await expect(
+      reader.getByRole("button", { name: /^Game settings/u }),
+    ).toHaveCount(0);
     const copy = await visitor.newPage();
     await copy.goto(url);
     await runs(copy).selectOption(symbol);
