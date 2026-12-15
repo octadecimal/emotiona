@@ -103,18 +103,9 @@ pub(super) fn forecast(forecast: &Forecast) -> Value {
 }
 
 pub(super) fn plan(plan: &Plan) -> Value {
-    let quotas: Vec<_> = plan
-        .quotas
-        .iter()
-        .map(|quota| {
-            json!({
-                "key": quota.key.to_string(), "count": quota.count,
-            })
-        })
-        .collect();
     json!({
         "forecast": forecast(&plan.forecast),
-        "quotas": quotas,
+        "quotas": quotas(&plan.quotas),
         "targetVariance": plan.target_variance.to_string(),
         "keepPercent": plan.keep_percent.as_ref().map(ToString::to_string),
         "estimatedDraws": plan.estimated_draws.to_string(),
@@ -126,6 +117,17 @@ pub(super) fn plan(plan: &Plan) -> Value {
         "fitExhausted": plan.fit_exhausted,
         "projectedChecks": checks(plan.projected_checks),
     })
+}
+
+pub(super) fn quotas(quotas: &[emotiona_core::symbols::Quota]) -> Vec<Value> {
+    quotas
+        .iter()
+        .map(|quota| {
+            json!({
+                "key": quota.key.to_string(), "count": quota.count,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn run(run: &Run) -> Result<Value, ApiError> {
@@ -145,7 +147,7 @@ pub(super) fn run(run: &Run) -> Result<Value, ApiError> {
     }))
 }
 
-fn pack<const WIDTH: usize>(
+pub(super) fn pack<const WIDTH: usize>(
     values: impl ExactSizeIterator<Item = [u8; WIDTH]>,
 ) -> Result<String, ApiError> {
     let mut encoder = EncoderWriter::new(

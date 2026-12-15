@@ -3,6 +3,8 @@ import v1Schema from "../../../../docs/solar-ridge/service/schema.json";
 import v2Schema from "../../../../docs/symbol-model/v2/schema.json";
 import { requireContract, SymbolContractError } from "./errors";
 import type { SymbolServiceProblem } from "./errors";
+import type { Swap } from "../targets/service";
+import type { SymbolDetail } from "./edits";
 import type {
   SymbolForecast,
   SymbolForecastRequest,
@@ -24,6 +26,13 @@ interface SymbolDefinitions {
   Forecast: SymbolForecast;
   Plan: SymbolPlan;
   Run: SymbolRun;
+  DetailRequest: { readonly spec: SymbolRunSpec; readonly seed: number };
+  Detail: SymbolDetail;
+  SwapRequest: {
+    readonly spec: SymbolRunSpec;
+    readonly swaps: readonly Swap[];
+  };
+  SwapResult: { readonly shuffledSeeds: string; readonly fingerprint: string };
   ErrorResponse: { readonly error: SymbolServiceProblem };
 }
 

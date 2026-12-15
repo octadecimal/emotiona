@@ -9,6 +9,7 @@ export interface ExactReturnRow {
   readonly candidateCount?: number;
   readonly fillAt?: number | null;
   readonly unseen?: boolean;
+  readonly onOpen?: () => void;
 }
 
 const pageSize = 12;
@@ -60,7 +61,18 @@ export function ExactReturns({
                   .map((row) => (
                     <tr key={row.label}>
                       <th scope="row">
-                        {row.label}
+                        {row.onOpen ? (
+                          <button
+                            className="button button-quiet"
+                            type="button"
+                            aria-label={`Open bucket ${row.label}`}
+                            onClick={row.onOpen}
+                          >
+                            {row.label}
+                          </button>
+                        ) : (
+                          row.label
+                        )}
                         {row.unseen && <small> · Unseen in forecast</small>}
                       </th>
                       {candidates && <td>{count(row.candidateCount ?? 0)}</td>}

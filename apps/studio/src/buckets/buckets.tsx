@@ -7,11 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FormEvent, Ref } from "react";
+import type { FormEvent, ReactNode, Ref } from "react";
 import { PAYOUTS } from "../targets/service";
 import type { Run, RunSpec, Swap, SwapResult } from "../targets/service";
 import { bucketLabels } from "../targets/targets-sheet";
 import { points, share, shareLabel } from "../overview/format";
+import { useRetryReady } from "../symbols/editor/retry-calculation";
 import "./buckets.css";
 
 const count = new Intl.NumberFormat("en-US");
@@ -26,6 +27,7 @@ export interface BucketView {
   readonly found?: number | undefined;
   readonly retainedSeed?: number | undefined;
   readonly replacementSeed?: number | undefined;
+  readonly inspected?: number | undefined;
 }
 
 export const initialBucketView: BucketView = {
@@ -45,12 +47,33 @@ export function selectBucket(view: BucketView, bucket: number): BucketView {
         found: undefined,
         retainedSeed: undefined,
         replacementSeed: undefined,
+        inspected: undefined,
       };
 }
 
-interface BucketsProps {
-  readonly spec: RunSpec;
-  readonly original: Run;
+interface BucketData {
+  readonly seed: number;
+  readonly budget: number;
+  readonly drawBuckets: ArrayLike<number>;
+  readonly shuffledSeeds: Iterable<number>;
+  readonly candidates: {
+    readonly count: number;
+    readonly counts: readonly number[];
+  };
+  readonly retained: {
+    readonly count: number;
+    readonly counts: readonly number[];
+  };
+  readonly quotas: readonly number[];
+  readonly labels: readonly string[];
+  readonly payouts: readonly number[];
+}
+
+interface InspectorProps {
+  readonly data: BucketData;
+  readonly exact?: boolean;
+  readonly renderInspection?: (seed: number, retained: boolean) => ReactNode;
+  readonly retryAfter?: (failure: unknown) => number | null;
   readonly swaps: readonly Swap[];
   readonly edit: SwapResult | undefined;
   readonly view: BucketView;
@@ -69,6 +92,37 @@ interface BucketsProps {
 export function Buckets({
   spec,
   original,
+  ...props
+}: Omit<
+  InspectorProps,
+  "data" | "exact" | "renderInspection" | "retryAfter"
+> & {
+  readonly spec: RunSpec;
+  readonly original: Run;
+}) {
+  return (
+    <BucketInspector
+      {...props}
+      data={{
+        seed: spec.seed,
+        budget: spec.budget,
+        drawBuckets: original.drawBuckets,
+        shuffledSeeds: original.shuffledSeeds,
+        candidates: original.candidates,
+        retained: original.retained,
+        quotas: original.plan.quotas,
+        labels: bucketLabels,
+        payouts: PAYOUTS,
+      }}
+    />
+  );
+}
+
+export function BucketInspector({
+  data,
+  exact,
+  renderInspection,
+  retryAfter,
   swaps,
   edit,
   view,
@@ -79,32 +133,46 @@ export function Buckets({
   onReplay,
   requestSwaps,
   onSwaps,
-}: BucketsProps) {
+}: InspectorProps) {
   const headingId = useId();
   const lookupId = useId();
   const statusId = useId();
+  const inspectionId = useId();
+  const inspection = useRef<HTMLDivElement>(null);
+  const focusInspection = useRef(false);
   const [lookupError, setLookupError] = useState("");
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const retryReady = useRetryReady(retryAt);
+  const editBlocked = busy || !retryReady;
   const pending = useRef<AbortController | null>(null);
   const focusResult = useRef(false);
   const foundRow = useRef<HTMLTableRowElement>(null);
-  const { bucket, filter, page, query, found, retainedSeed, replacementSeed } =
-    view;
+  const {
+    bucket,
+    filter,
+    query,
+    found,
+    retainedSeed,
+    replacementSeed,
+    inspected,
+  } = view;
+  const { seed: startSeed, budget, labels, drawBuckets } = data;
   const bucketSeeds = useMemo(() => {
-    const grouped: number[][] = bucketLabels.map(() => []);
-    original.drawBuckets.forEach((index, offset) => {
-      grouped[index]!.push(spec.seed + offset);
-    });
+    const grouped: number[][] = labels.map(() => []);
+    for (let offset = 0; offset < drawBuckets.length; offset++) {
+      grouped[drawBuckets[offset]!]!.push(startSeed + offset);
+    }
     return grouped;
-  }, [original.drawBuckets, spec.seed]);
-  const current = edit?.shuffledSeeds ?? original.shuffledSeeds;
+  }, [drawBuckets, labels, startSeed]);
+  const current = edit?.shuffledSeeds ?? data.shuffledSeeds;
   const retained = useMemo(() => new Set(current), [current]);
   const candidates = bucketSeeds[bucket]!;
-  const candidateCount = original.candidates.counts[bucket]!;
-  const retainedCount = original.retained.counts[bucket]!;
-  const payout = PAYOUTS[bucket]!;
+  const candidateCount = data.candidates.counts[bucket]!;
+  const retainedCount = data.retained.counts[bucket]!;
+  const payout = data.payouts[bucket]!;
   const filtered = useMemo(
     () =>
       filter === "All"
@@ -114,11 +182,17 @@ export function Buckets({
           ),
     [candidates, filter, retained],
   );
+  const page = Math.min(
+    view.page,
+    Math.max(0, Math.ceil(filtered.length / pageSize) - 1),
+  );
   const firstRow = page * pageSize;
   const visible = filtered.slice(firstRow, firstRow + pageSize);
   const canSwap =
     retainedSeed !== undefined &&
     replacementSeed !== undefined &&
+    drawBuckets[retainedSeed - startSeed] === bucket &&
+    drawBuckets[replacementSeed - startSeed] === bucket &&
     retained.has(retainedSeed) &&
     !retained.has(replacementSeed);
 
@@ -131,6 +205,13 @@ export function Buckets({
     }
   }, [view]);
 
+  useLayoutEffect(() => {
+    if (focusInspection.current) {
+      inspection.current?.focus();
+      focusInspection.current = false;
+    }
+  }, [inspected]);
+
   function lookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = query.trim();
@@ -141,12 +222,12 @@ export function Buckets({
   }
 
   function findSeed(seed: number, focus = true) {
-    const targetBucket = original.drawBuckets[seed - spec.seed];
+    const targetBucket = drawBuckets[seed - startSeed];
     if (targetBucket === undefined) {
       setLookupError(
-        spec.budget === 0
+        budget === 0
           ? "This run contains no draws."
-          : `Enter a drawn seed from ${count.format(spec.seed)} through ${count.format(spec.seed + spec.budget - 1)}.`,
+          : `Enter a drawn seed from ${count.format(startSeed)} through ${count.format(startSeed + budget - 1)}.`,
       );
       return;
     }
@@ -186,7 +267,7 @@ export function Buckets({
     message: string,
     clearPair: boolean,
   ) {
-    if (readOnly || pending.current) return;
+    if (readOnly || pending.current || !retryReady) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -206,6 +287,8 @@ export function Buckets({
       setFeedback(message);
     } catch (failure) {
       if (controller.signal.aborted) return;
+      const seconds = retryAfter?.(failure);
+      if (seconds) setRetryAt(Date.now() + seconds * 1_000);
       setError(
         failure instanceof Error
           ? failure.message
@@ -228,7 +311,7 @@ export function Buckets({
           </h2>
           <div className="bucket-header-actions">
             <label className="bucket-select">
-              Payout bucket
+              {exact ? "Exact payout" : "Payout bucket"}
               <select
                 value={bucket}
                 onChange={(event) => {
@@ -237,7 +320,7 @@ export function Buckets({
                   setLookupError("");
                 }}
               >
-                {bucketLabels.map((label, index) => (
+                {labels.map((label, index) => (
                   <option key={label} value={index}>
                     {label}
                   </option>
@@ -274,29 +357,29 @@ export function Buckets({
           </div>
         </div>
         <div className="bucket-stats" role="group" aria-label="Selected bucket">
-          <h3>{bucketLabels[bucket]} bucket</h3>
+          <h3>{labels[bucket]} bucket</h3>
           <dl>
             <div>
               <dt>Payout</dt>
-              <dd>{payout}×</dd>
+              <dd>{exact ? labels[bucket] : `${payout}×`}</dd>
             </div>
             <div>
               <dt>Candidates</dt>
               <dd>
                 {count.format(candidateCount)} (
-                {shareLabel(share(candidateCount, original.candidates.count))})
+                {shareLabel(share(candidateCount, data.candidates.count))})
               </dd>
             </div>
             <div>
               <dt>Retained</dt>
               <dd>
                 {count.format(retainedCount)} (
-                {shareLabel(share(retainedCount, original.retained.count))})
+                {shareLabel(share(retainedCount, data.retained.count))})
               </dd>
             </div>
             <div>
               <dt>Quota</dt>
-              <dd>{count.format(original.plan.quotas[bucket]!)}</dd>
+              <dd>{count.format(data.quotas[bucket]!)}</dd>
             </div>
             <div>
               <dt>Kept in bucket</dt>
@@ -305,7 +388,7 @@ export function Buckets({
             <div>
               <dt>RTP contribution</dt>
               <dd>
-                {points(share(retainedCount * payout, original.retained.count))}
+                {points(share(retainedCount * payout, data.retained.count))}
               </dd>
             </div>
           </dl>
@@ -343,9 +426,9 @@ export function Buckets({
                 <button
                   type="button"
                   className="button button-primary"
-                  aria-disabled={!canSwap || busy}
+                  aria-disabled={!canSwap || editBlocked}
                   onClick={() => {
-                    if (canSwap && !busy) {
+                    if (canSwap && !editBlocked) {
                       void apply(
                         [...swaps, { retainedSeed, replacementSeed }],
                         "Seeds swapped.",
@@ -359,9 +442,9 @@ export function Buckets({
                 <button
                   type="button"
                   className="button button-secondary"
-                  aria-disabled={swaps.length === 0 || busy}
+                  aria-disabled={swaps.length === 0 || editBlocked}
                   onClick={() => {
-                    if (swaps.length > 0 && !busy)
+                    if (swaps.length > 0 && !editBlocked)
                       void apply(swaps.slice(0, -1), "Last swap undone.", true);
                   }}
                 >
@@ -369,7 +452,11 @@ export function Buckets({
                 </button>
               </div>
               <p role="status">
-                {busy ? "Verifying the sampling order…" : feedback}
+                {busy
+                  ? "Verifying the sampling order…"
+                  : !retryReady
+                    ? "Retry available after the service wait."
+                    : feedback}
               </p>
               {error && <p role="alert">{error}</p>}
             </>
@@ -394,9 +481,9 @@ export function Buckets({
               <button
                 type="button"
                 className="button button-secondary"
-                aria-disabled={busy}
+                aria-disabled={editBlocked}
                 onClick={() => {
-                  if (!busy)
+                  if (!editBlocked)
                     void apply([], "Original fingerprint loaded.", false);
                 }}
               >
@@ -436,10 +523,15 @@ export function Buckets({
               ))}
             </div>
           </div>
+          {renderInspection && inspected !== undefined && (
+            <div id={inspectionId} ref={inspection} tabIndex={-1}>
+              {renderInspection(inspected, retained.has(inspected))}
+            </div>
+          )}
           {visible.length > 0 ? (
             <table
               role="table"
-              aria-label={`${bucketLabels[bucket]} candidates in draw order`}
+              aria-label={`${labels[bucket]} candidates in draw order`}
             >
               <thead role="rowgroup">
                 <tr role="row">
@@ -460,7 +552,7 @@ export function Buckets({
               <tbody role="rowgroup">
                 {visible.map((seed) => {
                   const seedLabel = count.format(seed);
-                  const draw = seed - spec.seed + 1;
+                  const draw = seed - startSeed + 1;
                   const kept = retained.has(seed);
                   const selected = kept
                     ? retainedSeed === seed
@@ -499,6 +591,30 @@ export function Buckets({
                               }}
                             >
                               {selected ? "Selected" : "Select"}
+                            </button>
+                          )}
+                          {renderInspection && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              aria-expanded={inspected === seed}
+                              aria-controls={
+                                inspected === seed ? inspectionId : undefined
+                              }
+                              aria-label={`Inspect seed ${seedLabel}`}
+                              onClick={() => {
+                                if (inspected === seed) {
+                                  inspection.current?.focus();
+                                  return;
+                                }
+                                focusInspection.current = true;
+                                onChange((previous) => ({
+                                  ...previous,
+                                  inspected: seed,
+                                }));
+                              }}
+                            >
+                              Inspect
                             </button>
                           )}
                           <button

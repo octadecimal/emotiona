@@ -10,8 +10,11 @@ use serde::Serialize;
 
 use crate::{ApiError, AppState, UnsupportedQuota, handle};
 
+mod edits;
 mod request;
 mod response;
+
+pub(super) use edits::{detail, swaps};
 
 #[derive(Serialize)]
 struct Versions {

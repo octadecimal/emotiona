@@ -41,7 +41,9 @@ import type { PlaybackMilestone } from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
+import { createSymbolClient } from "./symbols/client";
 import type { SubmittedSymbolRun, SymbolDraft } from "./symbols";
+import { SymbolBuckets } from "./symbols/symbol-buckets";
 import { createSymbolStarter } from "./symbols/starter";
 import {
   symbolPlayback,
@@ -89,6 +91,8 @@ interface SymbolWorkspaceRun {
   readonly submitted: SubmittedSymbolRun;
   readonly draft: SymbolDraft;
   readonly playback: ReturnType<typeof symbolPlayback>;
+  readonly swaps?: readonly Swap[];
+  readonly edit?: SwapResult;
 }
 
 type RunEntry = WorkspaceRun | SymbolWorkspaceRun;
@@ -303,6 +307,7 @@ function GameWorkspace({
   const visibleRun = editor ? null : activeRun;
   const symbolRun =
     visibleEntry && !isFixedRun(visibleEntry) ? visibleEntry : null;
+  const symbolClient = useMemo(() => createSymbolClient(sendStudioRequest), []);
   const fixedRuns = useMemo(() => runs.filter(isFixedRun), [runs]);
   const selectedEntry = catalog?.find((run) => run.runId === activeId);
   const authoring = !saved || saved.editable;
@@ -329,7 +334,7 @@ function GameWorkspace({
           id: run.id,
           ordinal,
           budget: run.submitted.spec.budget,
-          swapCount: 0,
+          swapCount: run.swaps?.length ?? 0,
           symbol: true,
         };
   });
@@ -345,10 +350,10 @@ function GameWorkspace({
     fixedChoices.some((run) => run.id !== visibleRun.id && run.budget !== null);
   const view =
     (selectedView === "Compare" && !canCompare) ||
-    (symbolRun && selectedView !== "Playback" && selectedView !== "Overview")
+    (symbolRun && selectedView === "Checks")
       ? "Playback"
       : selectedView;
-  const currentRun = useRef<WorkspaceRun | null | undefined>(null);
+  const currentRun = useRef<RunEntry | null | undefined>(null);
   const exportSource = useMemo<ReplaySource | null>(
     () =>
       activeRun
@@ -370,11 +375,12 @@ function GameWorkspace({
   }, [exportSource, registerExport]);
 
   useLayoutEffect(() => {
-    currentRun.current = experiment ? null : visibleRun;
+    currentRun.current =
+      experiment || (symbolRun && !active) ? null : visibleEntry;
     return () => {
       currentRun.current = null;
     };
-  }, [visibleRun, experiment]);
+  }, [active, visibleEntry, experiment, symbolRun]);
 
   const readCatalog = useEffectEvent((signal: AbortSignal) =>
     saved?.readRuns(signal),
@@ -753,24 +759,69 @@ function GameWorkspace({
     }));
   }
 
-  function openBucket(runId: string, index: number) {
+  function openBucket(runId: string, index: number, seed?: number) {
+    const entry = currentRun.current;
     if (
-      runId !== currentRun.current?.id ||
+      runId !== entry?.id ||
+      entry.gameId !== game.id ||
       !Number.isInteger(index) ||
       index < 0 ||
-      index >= bucketLabels.length
+      index >=
+        (isFixedRun(entry)
+          ? bucketLabels.length
+          : entry.submitted.run.keys.length)
     )
       return;
-    if (actions?.openBucket) {
+    if (isFixedRun(entry) && actions?.openBucket) {
       actions.openBucket(runId, index);
       return;
     }
-    showBucket(runId, index);
+    showBucket(runId, index, seed);
   }
 
-  function showBucket(runId: string, index: number) {
-    updateBucketView(runId, (previous) => selectBucket(previous, index));
+  function showBucket(runId: string, index: number, seed?: number) {
+    updateBucketView(runId, (previous) => {
+      const selected = selectBucket(previous, index);
+      return seed === undefined ? selected : { ...selected, inspected: seed };
+    });
     setView("Buckets");
+  }
+
+  function replayBucketDraw(entry: RunEntry, draw: number) {
+    if (entry !== currentRun.current || entry.gameId !== game.id) return;
+    setReplay((previous) => ({
+      draw,
+      revision: (previous?.revision ?? 0) + 1,
+    }));
+    setView("Playback");
+  }
+
+  function acceptSwaps(
+    entry: RunEntry,
+    swaps: readonly Swap[],
+    edit: SwapResult,
+  ) {
+    if (!authoring || entry !== currentRun.current || entry.gameId !== game.id)
+      return;
+    if (
+      isFixedRun(entry) &&
+      saved &&
+      !accept(
+        saved.replaceSwaps?.({ type: "replaceSwaps", runId: entry.id, swaps }),
+      )
+    ) {
+      throw new Error(
+        "The swap could not be queued. Resolve the save issue and try again.",
+      );
+    }
+    const history = Object.freeze(
+      swaps.map((pair) => Object.freeze({ ...pair })),
+    );
+    setRuns((previous) =>
+      previous.map((candidate) =>
+        candidate === entry ? { ...entry, swaps: history, edit } : candidate,
+      ),
+    );
   }
 
   function startExperiment(source: WorkspaceRun) {
@@ -780,7 +831,12 @@ function GameWorkspace({
 
   function requestExperiment(sourceRunId: string, trigger: HTMLButtonElement) {
     const source = currentRun.current;
-    if (sourceRunId !== source?.id || !canExperiment(source)) return;
+    if (
+      sourceRunId !== source?.id ||
+      !isFixedRun(source) ||
+      !canExperiment(source)
+    )
+      return;
     if (source.swaps?.length) setPendingExperiment({ source, trigger });
     else startExperiment(source);
   }
@@ -800,7 +856,12 @@ function GameWorkspace({
   const symbolSummary = useMemo(
     () =>
       view === "Overview" && symbolRun
-        ? symbolOverview(symbolRun.id, symbolRun.submitted, symbolRun.playback)
+        ? symbolOverview(
+            symbolRun.id,
+            symbolRun.submitted,
+            symbolRun.playback,
+            symbolRun.edit?.shuffledSeeds,
+          )
         : null,
     [view, symbolRun],
   );
@@ -878,11 +939,8 @@ function GameWorkspace({
                       <option value={choice.id} key={choice.id}>
                         {game.kind === "example" ? "Example · " : ""}
                         Run {choice.ordinal}
-                        {"symbol" in choice
-                          ? " · Symbols"
-                          : choice.swapCount > 0
-                            ? " · Edited"
-                            : ""}
+                        {"symbol" in choice && " · Symbols"}
+                        {choice.swapCount > 0 && " · Edited"}
                         {choice.budget === null
                           ? " · Unavailable"
                           : ` · ${count.format(choice.budget)} draws`}
@@ -1014,7 +1072,7 @@ function GameWorkspace({
           {runViews
             .filter((item) =>
               symbolRun
-                ? item === "Playback" || item === "Overview"
+                ? item !== "Compare" && item !== "Checks"
                 : item !== "Compare" || canCompare,
             )
             .map((item) => (
@@ -1159,19 +1217,47 @@ function GameWorkspace({
               embedded
               run={symbolSummary.run}
               history={symbolSummary.history}
+              onSelectBucket={({ runId, bucketId }) => {
+                const index = symbolRun.submitted.run.keys.indexOf(bucketId);
+                if (index >= 0) openBucket(runId, index);
+              }}
               onRequestEdit={({ field }) => openSymbolEditor(symbolRun, field)}
             />
           )}
           <div hidden={view !== "Playback"}>
             <Playback
-              key={symbolRun.id}
+              key={`${symbolRun.id}:${replay?.revision ?? 0}`}
               run={symbolRun.playback}
               headingRef={heading}
+              initialDraw={replay?.draw}
               visible={active && view === "Playback"}
+              edited={(symbolRun.swaps?.length ?? 0) > 0}
               recoveryLabel="Review shortfall and edit targets"
-              onRecover={() => openSymbolEditor(symbolRun)}
+              {...(authoring && {
+                onRecover: () => openSymbolEditor(symbolRun),
+              })}
+              onOpenBucket={(bucket) => openBucket(symbolRun.id, bucket)}
+              onInspectSeed={(bucket, seed) =>
+                openBucket(symbolRun.id, bucket, seed)
+              }
             />
           </div>
+          {active && view === "Buckets" && (
+            <SymbolBuckets
+              key={symbolRun.id}
+              submitted={symbolRun.submitted}
+              playback={symbolRun.playback}
+              client={symbolClient}
+              readOnly={!authoring}
+              swaps={symbolRun.swaps ?? noSwaps}
+              edit={symbolRun.edit}
+              headingRef={bucketHeading}
+              view={bucketViews[symbolRun.id] ?? initialBucketView}
+              onChange={(change) => updateBucketView(symbolRun.id, change)}
+              onReplay={(draw) => replayBucketDraw(symbolRun, draw)}
+              onSwaps={(swaps, edit) => acceptSwaps(symbolRun, swaps, edit)}
+            />
+          )}
         </>
       )}
       {visibleRun && overview && (
@@ -1224,38 +1310,11 @@ function GameWorkspace({
               readOnly={!authoring}
               view={bucketViews[visibleRun.id] ?? initialBucketView}
               onChange={(change) => updateBucketView(visibleRun.id, change)}
-              onReplay={(draw) => {
-                setReplay((previous) => ({
-                  draw,
-                  revision: (previous?.revision ?? 0) + 1,
-                }));
-                setView("Playback");
-              }}
+              onReplay={(draw) => replayBucketDraw(visibleRun, draw)}
               requestSwaps={(swaps, signal) =>
                 service.swap(visibleRun.spec, visibleRun.result, swaps, signal)
               }
-              onSwaps={(swaps, edit) => {
-                if (visibleRun !== currentRun.current) return;
-                if (
-                  saved &&
-                  !accept(
-                    saved.replaceSwaps?.({
-                      type: "replaceSwaps",
-                      runId: visibleRun.id,
-                      swaps,
-                    }),
-                  )
-                ) {
-                  throw new Error(
-                    "The swap could not be queued. Resolve the save issue and try again.",
-                  );
-                }
-                setRuns((previous) =>
-                  previous.map((entry) =>
-                    entry === visibleRun ? { ...entry, swaps, edit } : entry,
-                  ),
-                );
-              }}
+              onSwaps={(swaps, edit) => acceptSwaps(visibleRun, swaps, edit)}
             />
           )}
           {view === "Checks" && exportSource && (

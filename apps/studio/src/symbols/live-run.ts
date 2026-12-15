@@ -108,6 +108,7 @@ export function symbolOverview(
   id: string,
   { spec, run, drawKeyIndices, shuffledSeedIds }: SubmittedSymbolRun,
   playback: SymbolPlayback,
+  editedSeeds?: readonly number[],
 ): { run: OverviewRun; history: OverviewHistory } {
   const { units, stakeUnits, labels, groups, unseen, detailOrder } =
     playback.exactPayouts;
@@ -120,7 +121,7 @@ export function symbolOverview(
     retainedCount: run.retained.counts[index]!,
     unseen: unseen[index]!,
   }));
-  const buckets = groups.map(({ label, buckets }, index): OverviewBucket => {
+  const buckets = groups.map(({ label, buckets }): OverviewBucket => {
     let quota = 0;
     let candidateCount = 0;
     let retainedCount = 0;
@@ -133,7 +134,9 @@ export function symbolOverview(
       retainedUnits += units[bucket]! * row.retainedCount;
     }
     return {
-      id: String(index),
+      id: run.keys[
+        buckets.find((key) => run.candidates.counts[key]! > 0) ?? buckets[0]!
+      ]!,
       label,
       payout: exactReturns[buckets[0]!]!.payout,
       quota,
@@ -170,7 +173,7 @@ export function symbolOverview(
       stakeUnits,
       candidatePayouts: Array.from(drawKeyIndices, (index) => units[index]!),
       shuffledRetainedPayouts: Array.from(
-        shuffledSeedIds,
+        editedSeeds ?? shuffledSeedIds,
         (seed) => units[drawKeyIndices[seed - spec.seed]!]!,
       ),
     },

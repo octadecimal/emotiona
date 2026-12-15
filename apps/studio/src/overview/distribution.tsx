@@ -108,7 +108,7 @@ export function Distribution({
   onBucket,
 }: {
   run: OverviewRun;
-  onBucket: (bucket: OverviewBucket) => void;
+  onBucket?: ((bucket: OverviewBucket) => void) | undefined;
 }) {
   const heading = useId();
   const tableCaption = useId();
@@ -137,7 +137,7 @@ export function Distribution({
 
   function select(bucket: OverviewBucket) {
     setSelection({ runId: run.id, bucketId: bucket.id });
-    onBucket(bucket);
+    onBucket?.(bucket);
   }
 
   return (
@@ -302,7 +302,17 @@ export function Distribution({
         </div>
       </details>
       {run.exactReturns && (
-        <ExactReturns key={run.id} rows={run.exactReturns} />
+        <ExactReturns
+          key={run.id}
+          rows={run.exactReturns.map((row) =>
+            onBucket
+              ? {
+                  ...row,
+                  onOpen: () => onBucket(row),
+                }
+              : row,
+          )}
+        />
       )}
     </section>
   );
