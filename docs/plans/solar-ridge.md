@@ -23,8 +23,12 @@ The Solar Ridge study retains 94,558 of the requested 100,000 seeds at a 110,000
 7. Run a stateless Rust service with Axum and Tokio. Keep game sessions in the browser and use the same origin for Studio and its API. Confirmed 2026-12-14.
 8. Use JSON over `POST /api/v1/plan` and `POST /api/v1/runs`. Accept targets, quota mode and counts when fixed, seed, pool size, draw budget and cumulative thresholds. Return planning values and, for runs, exact counts and half-stake totals, metrics, checks, ordered retained IDs, one bucket index per draw and fill positions. Preserve full floating-point precision and encode draw estimates as decimal strings. Reject unsupported versions. Limit pool size and budget to 500,000 each, request bodies to 64 KiB and responses to 8 MiB. A shortage is a valid result, including when the budget is smaller than the pool. Confirmed 2026-12-14.
 9. Use accessible HTML controls and SVG Playback charts. Bound the number of plotted points while preserving every draw for exact seeking on desktop and phone. Canvas may be explored later for dense traces. Confirmed 2026-12-14.
+10. Keep one run picker entry and a stable session run ID through edits. Preserve the original result and send an ordered list of retained and replacement seed ID pairs. Rust validates each pair against the current selection in sequence. The discarded seed must belong to the same bucket and replaces the retained seed in its exact shuffled position. Show **Edited** while swaps remain and label Playback as pre-swap. The result fingerprint includes the ordered swaps. Undo removes the last pair and restores the prior ordering and fingerprint. Confirmed 2026-12-14.
+11. Export pools and diagnostics as versioned Emotiona JSON. Require exact supported schema and engine versions. Use SHA-256 over canonical generation inputs and ordered swaps. Rust regenerates the result and verifies the fingerprint, ordered IDs and checks before accepting it. Reject mismatches without changing the active game. Confirmed 2026-12-14.
+12. Open a valid file from another game read-only in isolation. Returning restores the unchanged active game. Match game IDs independently of titles and keep foreign runs out of active comparisons. Confirmed 2026-12-14.
+13. When a viewer chooses Optimize on an edited run, offer **Use original run for search**. Wait for explicit selection, search from the original inputs and generate a separate variant without swaps. Keep the edited run intact. Confirmed 2026-12-14.
 
-The [original design proposal](../solar-ridge/implementation-plan.md) records possible module and interface shapes. The slice gates below identify the choices that still need confirmation.
+The [original design proposal](../solar-ridge/implementation-plan.md) records possible module and interface shapes. The confirmed decisions above govern implementation.
 
 ## Parallel work
 
@@ -105,21 +109,19 @@ Rules:
 
 - **Status:** proposed
 - **Depends on:** Slice 3
-- **Gates:** Confirm how the run contract carries ordered swap pairs and how swaps affect run identity and reproducibility.
 
-**Outcome** A viewer can open a payout bucket from the Buckets tab, filter candidates, look up a seed across buckets, and replay its draw. Rust validates same-bucket swaps. The UI records and can undo each swap and labels Playback as pre-swap. Register the bucket action from Slice 3. Keep edited runs out of search until Slice 17 connects them.
+**Outcome** A viewer can open a payout bucket from the Buckets tab, filter candidates, look up a seed across buckets, and replay its draw. Apply decision 10 for swap validation, run identity, labeling and Undo. Register the bucket action from Slice 3. Keep edited runs out of search until Slice 17 connects them.
 
-**Verify** Check the Slice 3 bucket action registered by this slice opens the requested bucket and rejects stale run IDs. Find seed 50,430 paying 150× in the baseline. Confirm that valid swaps update the ordered IDs while preserving quotas and aggregate metrics, and that undo restores the exact order. Cover invalid pairs and make sure inspection and swap state track the current run.
+**Verify** Check the Slice 3 bucket action registered by this slice opens the requested bucket and rejects stale run IDs. Find seed 50,430 paying 150× in the baseline. Apply two swaps, then undo each. Check one stable picker entry, the Edited label until the last undo, exact order and fingerprint at each step, unchanged quotas and metrics, and original Playback. Reject invalid pairs without partial edits. Switch runs and verify inspection and swaps stay with their run.
 
 ### Slice 6: Check, export, and replay
 
 - **Status:** proposed
 - **Depends on:** Slice 5
-- **Gates:** Confirm the bundle format, schema and engine compatibility policy, canonical serialization and fingerprint rules, and whether isolated foreign imports are read-only.
 
-**Outcome** Checks shows observed values, targets, tolerances, and all five verdicts. Viewers can explicitly export a successful pool or a labeled diagnostic and reopen a validated run. Replay regenerates the run and checks its version, fingerprint, swaps, and ordered IDs before accepting it. An import for another game opens in isolation.
+**Outcome** Checks shows observed values, targets, tolerances, and all five verdicts. Viewers can explicitly export a successful pool or a labeled diagnostic and reopen a validated run. Follow decisions 10–12. Reuse the same Rust canonicalization and swap validation as Slice 5. Keep game metadata and the session run ID outside the math fingerprint.
 
-**Verify** Check both export types and the 90,000-draw diagnostic round trip. Reject altered odds, reordered or duplicate IDs, unsupported versions, truncated files, and oversized input. Confirm cancellation and failed imports preserve the active game and that title collisions do not grant access to the active game's runs.
+**Verify** Check both export types and the 90,000-draw diagnostic round trip. Reject altered odds, swaps, checks, reordered or duplicate IDs, unsupported versions, truncated files, and oversized input. Verify identical fingerprints across JSON key order and whitespace variations. Confirm cancellation and failed imports preserve the active game. Open a same-title, different-ID file, verify read-only inspection and blocked cross-game comparison, then return to the exact active state.
 
 ### Slice 7: Test changed odds
 
@@ -252,9 +254,8 @@ Picked for a build by the user on 2026-12-14.
 
 - **Status:** proposed
 - **Depends on:** Slice 5, Slice 7
-- **Gates:** Confirm how an edited run enters search. The design proposal keeps the edits and offers the original run as the source.
 
-**Outcome** Implement the confirmed edited-run entry in the workspace experiment action and enforce it at the service boundary. Preserve the edited run and never copy swaps into changed odds. Under the proposed original-source option, offer **Use original run for search** and require explicit selection before starting.
+**Outcome** Apply decision 13 in the workspace experiment action. Send only the original generation inputs to search. Reject swaps at the search service boundary and keep the new variant separate from its edited source.
 
 **Verify** Swap 48,293 ↔ 138,402 on the tight run and exercise the approved entry and cancellation. Confirm the edited IDs remain intact, the variant has no swaps, and Rust rejects that pair under the variant odds. Check the same rejection on replay once Slice 6 and this slice have both landed, with the later PR owning that check.
 
