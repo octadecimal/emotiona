@@ -24,6 +24,7 @@ export interface PaylineEditorProps {
   readonly canUndo?: boolean;
   readonly onAction: (action: PaylineAction) => void;
   readonly onUndo?: () => void;
+  readonly showResize?: boolean;
 }
 
 const directions: Record<PaylineDirection, string> = {
@@ -376,6 +377,7 @@ export function PaylineEditor({
   canUndo,
   onAction,
   onUndo,
+  showResize = true,
 }: PaylineEditorProps) {
   const headingId = useId();
   const previewId = useId();
@@ -442,16 +444,18 @@ export function PaylineEditor({
     <section className="payline-editor" aria-labelledby={headingId}>
       <header className="payline-header">
         <div>
-          <small>CONFIGURE SYMBOLS</small>
+          {showResize && <small>CONFIGURE SYMBOLS</small>}
           <h2 id={headingId}>Paylines</h2>
         </div>
-        <PaylineResizeControls
-          dimensions={draft.dimensions}
-          bounds={bounds}
-          onResize={(dimensions) =>
-            onAction({ type: "resize", dimensions, mode: "lines" })
-          }
-        />
+        {showResize && (
+          <PaylineResizeControls
+            dimensions={draft.dimensions}
+            bounds={bounds}
+            onResize={(dimensions) =>
+              onAction({ type: "resize", dimensions, mode: "lines" })
+            }
+          />
+        )}
         <div className="payline-tools">
           <label>
             Template

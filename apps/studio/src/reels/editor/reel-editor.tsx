@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent } from "react";
+import type { DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { wrapStop } from "./reel-edits";
 import type { ReelEdit, ReelStrips } from "./reel-edits";
 import "./reel-editor.css";
@@ -8,16 +8,21 @@ export interface ReelSymbol {
   id: string;
   label: string;
   tone?: "mint" | "rose";
+  art?: string;
 }
 
 interface ReelEditorProps {
-  /** Ordered reels containing at least one full visible window each. */
+  /** Proposed strips can temporarily be shorter than the visible window. */
   strips: ReelStrips;
   rows: number;
   symbols: readonly ReelSymbol[];
   onEdit: (edit: ReelEdit) => void;
   onUndo?: () => void;
   onRedo?: () => void;
+  heading?: string;
+  showToolbar?: boolean;
+  highlightedRows?: readonly (number | null)[];
+  previewDetails?: (tops: readonly number[]) => ReactNode;
 }
 
 interface StopPosition {
@@ -37,6 +42,10 @@ export function ReelEditor({
   onEdit,
   onUndo,
   onRedo,
+  heading = "Reel strips",
+  showToolbar = true,
+  highlightedRows,
+  previewDetails,
 }: ReelEditorProps) {
   const id = useId();
   const [selection, setSelection] = useState<StopPosition>({
@@ -47,14 +56,15 @@ export function ReelEditor({
   const [paletteId, setPaletteId] = useState<string>();
   const [notice, setNotice] = useState({ sequence: 0, text: "" });
   const activeStop = useRef<HTMLButtonElement>(null);
+  const previewPanel = useRef<HTMLElement>(null);
   const focusStop = useRef(false);
   const dragSource = useRef<StopPosition>(null);
   const reel = Math.min(selection.reel, strips.length - 1);
   const selectedStrip = strips[reel];
   const index = Math.min(selection.index, (selectedStrip?.length ?? 0) - 1);
   const current = selectedStrip?.[index];
-  const palette = paletteId ?? current;
   const symbolById = new Map(symbols.map((symbol) => [symbol.id, symbol]));
+  const palette = paletteId && symbolById.has(paletteId) ? paletteId : current;
   const label = (symbol: string) => symbolById.get(symbol)?.label ?? symbol;
   const windows = strips.map((strip, reelIndex) => {
     const top = wrapStop(tops[reelIndex] ?? 0, strip.length);
@@ -76,6 +86,23 @@ export function ReelEditor({
       list.scrollTop += bounds.top - viewport.top - 4;
     } else if (bounds.bottom > viewport.bottom - 4) {
       list.scrollTop += bounds.bottom - viewport.bottom + 4;
+    }
+    const preview = previewPanel.current;
+    const visible = button.getBoundingClientRect();
+    const previewBottom =
+      preview && getComputedStyle(preview).position === "sticky"
+        ? preview.getBoundingClientRect().bottom
+        : 0;
+    if (visible.height > 0 && visible.top < previewBottom + 6) {
+      window.scrollBy({
+        top: visible.top - previewBottom - 6,
+        behavior: "instant",
+      });
+    } else if (visible.bottom > window.innerHeight - 6) {
+      window.scrollBy({
+        top: visible.bottom - window.innerHeight + 6,
+        behavior: "instant",
+      });
     }
   }, [selection, strips]);
 
@@ -158,30 +185,37 @@ export function ReelEditor({
   }
 
   return (
-    <section className="reel-editor" aria-labelledby={`${id}-title`}>
-      <header className="reel-toolbar">
-        <h1 id={`${id}-title`}>Reel strips</h1>
-        <div className="reel-actions">
-          <button
-            type="button"
-            disabled={!onUndo}
-            onClick={() => {
-              if (onUndo) restore(onUndo, "Undid the reel edit.");
-            }}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            disabled={!onRedo}
-            onClick={() => {
-              if (onRedo) restore(onRedo, "Redid the reel edit.");
-            }}
-          >
-            Redo
-          </button>
-        </div>
-      </header>
+    <section
+      className="reel-editor"
+      data-rows={rows}
+      aria-label={showToolbar ? undefined : heading}
+      aria-labelledby={showToolbar ? `${id}-title` : undefined}
+    >
+      {showToolbar && (
+        <header className="reel-toolbar">
+          <h1 id={`${id}-title`}>{heading}</h1>
+          <div className="reel-actions">
+            <button
+              type="button"
+              disabled={!onUndo}
+              onClick={() => {
+                if (onUndo) restore(onUndo, "Undid the reel edit.");
+              }}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              disabled={!onRedo}
+              onClick={() => {
+                if (onRedo) restore(onRedo, "Redid the reel edit.");
+              }}
+            >
+              Redo
+            </button>
+          </div>
+        </header>
+      )}
 
       <ReelPreview
         strips={strips}
@@ -190,6 +224,9 @@ export function ReelEditor({
         selection={{ reel, index }}
         symbols={symbolById}
         onSelect={activate}
+        panel={previewPanel}
+        highlightedRows={highlightedRows}
+        details={previewDetails?.(windows.map(([top]) => top ?? 0))}
       />
       <label className="reel-selector">
         Edit reel
@@ -223,6 +260,7 @@ export function ReelEditor({
               className="reel-card reel-strip"
               aria-labelledby={title}
               data-active={reel === reelIndex}
+              data-short={strip.length < rows}
               key={reelIndex}
             >
               <h2 id={title}>Reel {reelIndex + 1}</h2>
@@ -309,6 +347,11 @@ export function ReelEditor({
                           className="reel-tile"
                           data-tone={symbolById.get(symbol)?.tone}
                         >
+                          {symbolById.get(symbol)?.art && (
+                            <span aria-hidden="true">
+                              {symbolById.get(symbol)?.art}{" "}
+                            </span>
+                          )}
                           {label(symbol)}
                         </span>
                       </button>
@@ -383,6 +426,7 @@ export function ReelEditor({
                 aria-pressed={symbol.id === palette}
                 onClick={() => setPaletteId(symbol.id)}
               >
+                {symbol.art && <span aria-hidden="true">{symbol.art} </span>}
                 {symbol.label}
               </button>
             ))}
@@ -390,7 +434,7 @@ export function ReelEditor({
           <div className="reel-actions">
             <button
               type="button"
-              disabled={palette === undefined}
+              disabled={palette === undefined || selectedStrip.length >= 256}
               onClick={() => {
                 if (palette !== undefined)
                   edit({ type: "insert", reel, index, symbol: palette });
@@ -432,6 +476,9 @@ function ReelPreview({
   selection,
   symbols,
   onSelect,
+  panel,
+  highlightedRows,
+  details,
 }: {
   strips: ReelStrips;
   rows: number;
@@ -439,9 +486,12 @@ function ReelPreview({
   selection: StopPosition;
   symbols: ReadonlyMap<string, ReelSymbol>;
   onSelect: (position: StopPosition) => void;
+  panel: RefObject<HTMLElement | null>;
+  highlightedRows: readonly (number | null)[] | undefined;
+  details: ReactNode;
 }) {
   return (
-    <section className="reel-card reel-preview">
+    <section className="reel-card reel-preview" ref={panel}>
       <table>
         <caption>Visible grid</caption>
         <thead>
@@ -472,6 +522,8 @@ function ReelPreview({
                         type="button"
                         className="reel-cell"
                         data-tone={display?.tone}
+                        data-highlight={highlightedRows?.[reelIndex] === row}
+                        title={label}
                         aria-label={`Row ${row + 1}, reel ${reelIndex + 1}, stop ${stop}, ${label}`}
                         aria-pressed={
                           selection.reel === reelIndex &&
@@ -491,6 +543,7 @@ function ReelPreview({
           ))}
         </tbody>
       </table>
+      {details}
     </section>
   );
 }

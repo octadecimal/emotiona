@@ -127,15 +127,17 @@ Rules:
 
 ### Slice 5: Connect the editor to a typed draft and forecast client
 
-- **Status:** in progress
+- **Status:** merged in #136
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
 
-Picked for a build by the user on 2026-12-15.
+The [isolated editor](../../apps/studio/src/reels/draft/index.html) combines reel, symbol, award, payline and quota edits in a reversible draft. It compares the current forecast with an applied or pinned baseline and stages resize repairs before the author applies them.
 
-**Outcome** Compose the strip controls with symbol, awards, payline and quota editing in a fixture-backed reel editor. Implement TypeScript wire validation, canonical identities and typed client integration from the contract. Cover resize, referenced symbols, raw invalid edits, baseline and preview state, and quota reconciliation. An injected client supplies deterministic results until service integration.
+Rules:
 
-**Verify** Match contract and starter fixtures, validate invalid and unknown wire values, handle obsolete responses after A → B → A, preserve draft state across close/reopen, and exercise focus and touch at phone widths. Check preview window changes make zero network calls. Compare the exact and sampled forecast presentation against fixtures. Resize 5×3 to 6×4 with a three-stop reel, repair it and paths before applying, then undo to the exact prior strips and paths. Cancel and repeated column shrink and grow preserve the expected active reel order.
+- Keep the last valid applied draft and forecast separate from the raw editor draft. Restore unfinished input through `initialEditor` and save it through `onDraftChange`. Apply geometry, paths and strips together.
+- Use `draftForecast` and `draftRunSpec` to validate the active inputs. Inject an abortable `ReelClient` and key the editor by session. A preview window or label change needs no forecast.
+- Reconcile changed return keys before applying. Preserve the first fit basis on presentation edits and require a fresh fit or reconciliation after a math edit. Keep fixture calculations out of the live client.
 
 ### Slice 6: Serve v3 generation, seed detail and verified replay
 
