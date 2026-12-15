@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Build the Linux release archive.
-# Usage: package.sh <binary> <web-dir> <sha> <output.tar.gz>
+# Usage: package.sh <binary> <web-dir> <sha> <output.tar.gz> <history.json> <preview|release>
 set -euo pipefail
 
-if [[ $# -ne 4 ]]; then
-  echo "usage: $0 <binary> <web-dir> <sha> <output.tar.gz>" >&2
+if [[ $# -ne 6 ]]; then
+  echo "usage: $0 <binary> <web-dir> <sha> <output.tar.gz> <history.json> <preview|release>" >&2
   exit 2
 fi
 binary="$1"
 web_dir="$2"
 sha="$3"
 output="$4"
+history="$5"
+kind="$6"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() {
   echo "package.sh: $*" >&2
@@ -24,6 +27,10 @@ die() {
 if [[ -n "$(find "$web_dir" -type l -print -quit)" ]]; then
   die "web dir contains symlinks: $(find "$web_dir" -type l -print -quit)"
 fi
+if [[ -n "$(find "$web_dir" ! -type f ! -type d -print -quit)" ]]; then
+  die "web dir contains a non-regular entry"
+fi
+node "$here/stamp.ts" validate "$history" "$sha" "$kind"
 
 case "$output" in
   /*) ;;
@@ -38,6 +45,7 @@ mkdir -p "$stage/bin" "$stage/web"
 cp "$binary" "$stage/bin/emotiona-api"
 cp -R "$web_dir/." "$stage/web/"
 printf '%s\n' "$sha" >"$stage/release.txt"
+node "$here/stamp.ts" stamp "$history" "$sha" "$kind" "$stage"
 
 find "$stage" -type d -exec chmod 0750 {} +
 find "$stage" -type f -exec chmod 0640 {} +

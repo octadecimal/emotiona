@@ -13,6 +13,7 @@ bin/emotiona-api
 release.txt
 web/
 web/index.html
+web/.vite/release-history.json
 web/...
 ```
 
@@ -21,13 +22,30 @@ web/...
 - Directories and `bin/emotiona-api` are mode 0750; all other files are 0640.
   Nothing is readable by others, so activation must give the service user's
   group read access to the extracted tree.
+- Signed-in `web/index.html` embeds the exact private snapshot as inert JSON.
+  The `data-build-kind` attribute marks a `preview` or `release`. Ordinary
+  Vite builds omit the stamp and Studio treats them as development builds.
+- `runtimeDigest` hashes a sorted JSON manifest of `[path, sha256]` pairs for
+  the API executable and browser files. Paths are relative to the archive.
+  The digest covers the original Studio HTML and the public sign-in page.
+  Archive metadata, `release.txt` and the private `web/.vite/` tree are excluded.
 
 ## CI
 
-The `release` job runs after `check` on code pull requests and on pushes to
-`main`. It is skipped for docs-only pull requests. It tests these scripts,
-builds the service and Studio, packages the archive, and smoke-tests the
-extracted copy.
+The `check` job generates history at the full event SHA and summarizes the
+predicted or final version, including for docs-only pull requests. On code
+pull requests and main pushes, it uploads the generated JSON. The `release`
+job downloads the exact artifact ID from `check` in the same workflow run
+and validates the history against the checkout before building. On a
+release-only rerun that ID still identifies the original successful check.
+If it has expired, rerun the full workflow to regenerate it.
+
+The jobs build the Linux release with Node, Rust and pnpm pinned by the
+repository, frozen dependency lockfiles, GCC 13 on Ubuntu 24.04, and remapped
+compiler paths. The release job compares the unstamped runtime bytes across
+two independent build directories and Git revisions. The second revision
+adds docs, workflow and test text. Release CI then packages the original
+build, recomputes the digest from its extracted archive, and smoke-tests it.
 
 Only pushes to `main` upload the archive, as the artifact
 `emotiona-release-<run attempt>`, kept for 7 days. The job outputs
@@ -35,13 +53,19 @@ Only pushes to `main` upload the archive, as the artifact
 
 ## Scripts
 
-Run these on Linux with bash, curl, tar and python3.
+Run these on Linux with Node, bash, curl, tar and python3. For the source
+build, also install the versions of Rust and pnpm specified in the repository,
+Corepack and GCC 13. Generate a SHA-bound `history.json` as described in
+[the history CLI guide](HISTORY.md). Use `preview` in place of `release` for a
+pull request test merge.
 
 ```
-bash scripts/release/package.sh <binary> <web-dir> <sha> <output.tar.gz>
+bash scripts/release/package.sh <binary> <web-dir> <sha> <output.tar.gz> <history.json> release
 mkdir extracted && tar -xzf <output.tar.gz> -C extracted
+node scripts/release/stamp.ts verify <history.json> <sha> release extracted
 bash scripts/release/smoke.sh extracted <sha>
 bash scripts/release/test-smoke.sh
+node --test scripts/release/history.test.ts scripts/release/stamp.test.ts
 ```
 
 `smoke.sh` starts the extracted binary with production-like settings and
@@ -54,6 +78,11 @@ sign-in, that the signed-in `/` is `web/index.html` with
 shutdown.
 `test-smoke.sh` tests both scripts against a python stub and needs no Rust
 build.
+
+To audit clean builds in a checkout with dependencies installed and no
+existing build outputs, run `bash scripts/release/build.sh .` followed by
+`bash scripts/release/reproducibility.sh .`. The audit builds a temporary
+copy of the committed sources at an independent Git revision.
 
 `smoke_plan_request` in `smoke.sh` signs in through `POST /api/auth/login`
 (with a same-origin `Origin` header) and sends the session cookie it gets back

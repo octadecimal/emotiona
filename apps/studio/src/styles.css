@@ -1,4 +1,10 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "./";
+@source "../index.html";
+@source "../sign-in.html";
+@source not "./**/*.test.ts";
+@source not "./**/*.test.tsx";
+@source not "./test-setup.ts";
 
 @theme {
   --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
