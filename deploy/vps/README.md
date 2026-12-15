@@ -41,7 +41,8 @@ If the unit changed while the service runs, restart the service to apply it.
 3. It sets root ownership with group `emotiona`, modes 0750 for directories and the binary, 0640 for files, and writes `release.env`.
 4. It moves the release to `/opt/emotiona/releases/<id>` and swaps `/opt/emotiona/current` atomically.
 5. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new sha; no request or sleep runs past that deadline.
-   Then it requires `/` to match the release's `web/index.html` byte for byte.
+   Then it requires a signed-out `/` to match the release's `web/sign-in.html` byte for byte; signed-out visitors get only the sign-in page.
+   The archive must therefore contain `web/sign-in.html` as well as `web/index.html`.
 6. On failure it points `current` back at the previous release, restarts, and checks that release.
    With no previous release it stops the service and removes `current`.
 7. On success it keeps the five newest releases, never removing the current or previous one.
@@ -70,9 +71,10 @@ The last line of stdout on success is:
 activated <id> release=<sha> index-sha256=<hex>
 ```
 
-The forced command accepts nothing else, so CI (hosting/4) cannot run its own health or `index.html` checks over SSH.
-Instead it parses the last stdout line of the activation, checks `release` equals the commit sha, and compares `index-sha256` with the SHA-256 of the archive's own `web/index.html`.
-The activation has already checked `/api/health` and the served `/` on the server, and rolled back if either failed, so a non-zero exit or a mismatch means the deploy failed.
+`index-sha256` is the SHA-256 of the signed-out `/`, which equals the release's `web/sign-in.html` (not `web/index.html`).
+The forced command accepts nothing else, so CI (hosting/4) cannot run its own health or page checks over SSH.
+Instead it parses the last stdout line of the activation, checks `release` equals the commit sha, and compares `index-sha256` with the SHA-256 of the archive's own `web/sign-in.html`.
+The activation has already checked `/api/health` and the signed-out `/` on the server, and rolled back if either failed, so a non-zero exit or a mismatch means the deploy failed.
 
 ## Tests
 

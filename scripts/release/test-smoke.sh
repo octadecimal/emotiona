@@ -70,10 +70,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, status, body, ctype, cache):
+    def send(self, status, body, ctype, cache, vary=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", cache)
+        if vary:
+            self.send_header("Vary", vary)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -87,12 +89,22 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.dumps({"status": "ok", "release": rel}, separators=(",", ":")).encode()
             self.send(cfg.get("health_status", 200), body, "application/json", "no-store")
         elif self.path == "/":
-            if "index_body" in cfg:
-                body = cfg["index_body"].encode()
+            # Signed out: the sign-in page. Signed in: the Studio.
+            if self.headers.get("Cookie") == f"{COOKIE}={TOKEN}":
+                page, cache = "index.html", cfg.get("signed_in_cache", "no-cache")
+                if "signed_in_body" in cfg:
+                    self.send(200, cfg["signed_in_body"].encode(), "text/html", cache, "Cookie")
+                    return
             else:
-                with open(os.path.join(static, "index.html"), "rb") as f:
-                    body = f.read()
-            self.send(200, body, "text/html", "no-cache")
+                page, cache = "sign-in.html", cfg.get("signed_out_cache", "no-store")
+                if cfg.get("signed_out_index"):
+                    page = "index.html"
+                if "index_body" in cfg:
+                    self.send(200, cfg["index_body"].encode(), "text/html", cache, "Cookie")
+                    return
+            with open(os.path.join(static, page), "rb") as f:
+                body = f.read()
+            self.send(200, body, "text/html", cache, "Cookie")
         else:
             self.send(404, b"{}", "application/json", "no-store")
 
@@ -160,6 +172,10 @@ make_release() {
   cp "$work/stub.py" "$dir/bin/emotiona-api"
   chmod 0750 "$dir/bin/emotiona-api"
   printf '<!doctype html><title>fake studio</title>\n' >"$dir/web/index.html"
+  printf '<!doctype html><title>fake sign-in</title>\n' >"$dir/web/sign-in.html"
+  mkdir -p "$dir/web/.vite"
+  printf '{"sign-in.html":{"file":"assets/sign-in.js","isEntry":true}}\n' >"$dir/web/.vite/manifest.json"
+  if [[ -n "${OMIT_FILE:-}" ]]; then rm -f "$dir/$OMIT_FILE"; fi
   printf 'body{}\n' >"$dir/web/assets/app.css"
   if [[ -n "${RAW_RELEASE_TXT+x}" ]]; then
     # shellcheck disable=SC2059 # the format carries the exact bytes under test
@@ -210,6 +226,12 @@ run_case "wrong release in health fails" fail '{"health_release":"deadbeef"}'
 run_case "health status 500 fails" fail '{"health_status":500}'
 run_case "health other JSON fails" fail '{"health_body":"{\"status\":\"ok\"}"}'
 run_case "index bytes differ fails" fail '{"index_body":"<html>other</html>\n"}'
+run_case "signed-out / serving index.html fails" fail '{"signed_out_index":true}'
+run_case "signed-out / cacheable fails" fail '{"signed_out_cache":"no-cache"}'
+run_case "signed-in / differs from index.html fails" fail '{"signed_in_body":"<html>other</html>\n"}'
+run_case "signed-in / with Cache-Control no-store fails" fail '{"signed_in_cache":"no-store"}'
+OMIT_FILE=web/sign-in.html run_case "missing sign-in.html fails" fail '{}'
+OMIT_FILE=web/.vite/manifest.json run_case "missing .vite/manifest.json fails" fail '{}'
 run_case "plan endpoint open without a session fails" fail '{"plan_open":true}'
 run_case "login failure fails" fail '{"login_fail":true}'
 run_case "create-root failure fails" fail '{"create_root_fail":true}'

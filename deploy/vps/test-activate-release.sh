@@ -82,6 +82,7 @@ import tarfile
 out, sha, flaw, binary_path = sys.argv[1:5]
 binary = open(binary_path, "rb").read()
 index = ("<html>%s %s</html>\n" % (sha, flaw)).encode()
+signin = ("<html>sign-in %s %s</html>\n" % (sha, flaw)).encode()
 release = (sha + "\n").encode()
 if flaw == "badrelease":
     release = ("1" * 40 + "\n").encode()
@@ -115,6 +116,8 @@ with tarfile.open(out, "w:gz") as tf:
         add(tf, prefix + "bin/emotiona-api", binary, mode=0o750)
     if flaw != "noindex":
         add(tf, prefix + "web/index.html", index)
+    if flaw != "nosignin":
+        add(tf, prefix + "web/sign-in.html", signin)
     add(tf, prefix + "release.txt", release)
     if flaw == "abs":
         add(tf, "/tmp/emotiona-evil", b"evil")
@@ -143,7 +146,7 @@ free_port() {
 }
 
 # build_release <out.tgz> <n> <mode>
-# mode: ok | bad-health | late-health | bad-index | crash. The unpacked tree stays in <out>.d.
+# mode: ok | bad-health | late-health | bad-index | serves-index | crash. The unpacked tree stays in <out>.d.
 build_release() {
   local out=$1 n=$2 mode=$3 dir sha
   sha=$(sha_for "$n")
@@ -152,6 +155,7 @@ build_release() {
   mkdir -p "$dir/bin" "$dir/web/assets"
   write_binary "$dir/bin/emotiona-api" "$mode"
   printf '<html>release %s %s</html>\n' "$sha" "$mode" >"$dir/web/index.html"
+  printf '<html>sign-in %s %s</html>\n' "$sha" "$mode" >"$dir/web/sign-in.html"
   printf 'asset %s\n' "$n" >"$dir/web/assets/app.js"
   printf '%s\n' "$sha" >"$dir/release.txt"
   chmod 0750 "$dir/bin/emotiona-api"
@@ -196,10 +200,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             shown = "0" * 40 if mode == "late-health" and time.time() - start < late else release
             body = ('{"status":"ok","release":"%s"}' % shown).encode()
         elif self.path == "/":
+            # Signed out, the real server serves the sign-in page here.
             if mode == "bad-index":
-                body = b"<html>not the release index</html>\n"
+                body = b"<html>not the release sign-in page</html>\n"
             else:
-                with open(os.path.join(static_dir, "index.html"), "rb") as f:
+                page = "index.html" if mode == "serves-index" else "sign-in.html"
+                with open(os.path.join(static_dir, page), "rb") as f:
                     body = f.read()
         else:
             self.send_error(404)
@@ -283,7 +289,7 @@ case_first_activation() {
   run_activate "$id" "$CASE/r1.tgz"
   check "exit 0 (got $RC: $ERR)" eq "$RC" 0
   check "last line" eq "$(tail -n1 <<<"$OUT")" \
-    "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/index.html")"
+    "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/sign-in.html")"
   check "health serves the release" eq "$(served_release)" "$sha"
   check "current symlink" eq "$(current_target)" "releases/$id"
   local rel=$EMOTIONA_ROOT/releases/$id
@@ -291,6 +297,7 @@ case_first_activation() {
   check "bin dir 750" eq "$(stat -c %a "$rel/bin")" 750
   check "binary 750" eq "$(stat -c %a "$rel/bin/emotiona-api")" 750
   check "index 640" eq "$(stat -c %a "$rel/web/index.html")" 640
+  check "sign-in 640" eq "$(stat -c %a "$rel/web/sign-in.html")" 640
   check "release.txt 640" eq "$(stat -c %a "$rel/release.txt")" 640
   check "release.env 640" eq "$(stat -c %a "$rel/release.env")" 640
   check "release.env content" eq "$(cat "$rel/release.env")" "EMOTIONA_RELEASE=$sha"
@@ -338,7 +345,7 @@ case_index_mismatch_rolls_back() {
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   run_activate "$(id_for 2)" "$CASE/r2.tgz"
   check "index mismatch exits 1 (got $RC: $ERR)" eq "$RC" 1
-  check "message mentions index" grep -q "index.html" <<<"$ERR"
+  check "message mentions sign-in.html" grep -q "sign-in.html" <<<"$ERR"
   check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
   check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
@@ -359,13 +366,25 @@ case_release_sha_mismatch() {
   check "no temp dirs left" no_dot_dirs
 }
 
+case_signed_out_index_rolls_back() {
+  setup serves-index
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 serves-index
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "signed-out / serving index.html exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message mentions sign-in.html" grep -q "sign-in.html" <<<"$ERR"
+  check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+}
+
 case_unsafe_archives() {
   setup unsafe
   build_release "$CASE/r1.tgz" 1 ok
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   local before flaw n=10
   before=$(snapshot)
-  for flaw in abs dotdot symlink hardlink toplevel nobin noindex dup ctrl backslash fifo belowfile badrelease nonl twonl extra nulnl dotslash; do
+  for flaw in abs dotdot symlink hardlink toplevel nobin noindex nosignin dup ctrl backslash fifo belowfile badrelease nonl twonl extra nulnl dotslash; do
     n=$((n + 1))
     build_bad "$CASE/bad-$flaw.tgz" "$n" "$flaw"
     run_activate "$(id_for "$n")" "$CASE/bad-$flaw.tgz"
@@ -656,6 +675,7 @@ CASES=(
   case_second_release_and_bad_health
   case_crashing_release_rolls_back
   case_index_mismatch_rolls_back
+  case_signed_out_index_rolls_back
   case_release_sha_mismatch
   case_unsafe_archives
   case_bad_arguments

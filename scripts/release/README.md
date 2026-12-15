@@ -46,8 +46,12 @@ bash scripts/release/test-smoke.sh
 
 `smoke.sh` starts the extracted binary with production-like settings and
 creates a root account (`smoke-root`) in a temporary `EMOTIONA_DATA_DIR`, then
-checks the layout, `/api/health`, `/`, that a plan request without a session
-gets 401, sign-in, the plan request with the session, and SIGTERM shutdown.
+checks the layout (including `web/sign-in.html` and `web/.vite/manifest.json`),
+`/api/health`, that a signed-out `/` is `web/sign-in.html` with
+`Cache-Control: no-store`, that a plan request without a session gets 401,
+sign-in, that the signed-in `/` is `web/index.html` with
+`Cache-Control: no-cache`, the plan request with the session, and SIGTERM
+shutdown.
 `test-smoke.sh` tests both scripts against a python stub and needs no Rust
 build.
 
