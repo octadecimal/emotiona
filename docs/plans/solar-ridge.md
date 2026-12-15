@@ -131,15 +131,17 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 7: Test changed odds
 
-- **Status:** in progress
+- **Status:** merged in #35
 - **Depends on:** Slice 3, Slice 12
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Studio shows the estimated draws and payout odds for each generation returned by [the search service](../solar-ridge/service/README.md#search-response). Viewers can pause, select a generation and generate a separate run to measure actual fill.
 
-**Outcome** Connect the Slice 12 search to the service and Studio for unedited runs. Register the Slice 3 experiment action only for eligible sources. Build search inputs from unchanged generation parameters and quotas only. Viewers can run the optional odds experiment, see its progress and estimated draw count, pause, select a generation, and explicitly generate a separate run. Quotas, seed, budget, pool size, and targets stay fixed. Reject edited sources until Slice 17 supplies the approved entry path.
+Rules:
 
-**Verify** Run the reference search independently and check that the selected generation is 32, the estimate is 100,348, and each threshold is within 1e-12 of the saved value. Use the saved thresholds for the reference run and verify actual fill at 101,960 over the full 110,000-draw budget. Check that a budget below pool size disables search and that only the allowed generation inputs reach the search service.
+- Offer `startExperiment(sourceRunId)` only for the selected unedited run when its budget covers the pool. Slice 17 handles the choice to use an edited run’s original inputs.
+- Send only the generation inputs to `POST /api/v1/search`. Freeze the source plan’s quota counts and change only the thresholds for the variant. Use the saved generation 32 thresholds for the reference study.
+- Keep the original run and store its `sourceRunId` on the variant for comparison. Measure fill by evaluating the full budget.
 
 ### Slice 8: Compare actual runs
 
