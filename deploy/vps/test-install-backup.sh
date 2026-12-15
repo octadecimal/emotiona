@@ -2,9 +2,10 @@
 # Tests for install-backup.sh, backup-prepare.sh and the shipped Litestream files.
 #
 # Needs bash, GNU coreutils and GNU tar. Runs as a normal user with stub curl,
-# id, uname, getent, useradd, systemctl, dd and mv, so it needs no root,
-# network or systemd. Full runs execute a copy of the installer whose DESTDIR,
-# ROOT_OWNER and pinned checksums point at a fixture.
+# apt-get, id, uname, getent, useradd, systemctl, dd and mv, so it needs no
+# root, network or systemd. Full runs execute a copy of the installer whose
+# DESTDIR, ROOT_OWNER, BACKUP_OWNER, SQLITE3_CMD and pinned checksums point at a
+# fixture.
 # The sourced script reuses names such as f and dest inside its functions.
 # shellcheck disable=SC2030,SC2031
 set -uo pipefail
@@ -30,6 +31,10 @@ REAL_ID=$(command -v id)
 REAL_MV=$(command -v mv)
 REAL_DD=$(command -v dd)
 export REAL_ID REAL_MV REAL_DD
+# The installer copy looks for this name instead of sqlite3, so the host's real
+# sqlite3 never decides a test.
+SQLITE3_FIXTURE=sqlite3-fixture
+export SQLITE3_FIXTURE
 
 # ---- stubs and fixtures -------------------------------------------------------
 
@@ -95,7 +100,7 @@ case " ${STUB_FAIL:-} " in
   *" $verb:$unit "*) exit 1 ;;
 esac
 case "$verb" in
-  daemon-reload) ;;
+  daemon-reload) touch "$state/reloaded" ;;
   is-enabled)
     if [ -f "$state/enabled-$unit" ]; then
       echo enabled
@@ -114,9 +119,34 @@ case "$verb" in
     touch "$state/active-$unit"
     echo "@$(date +%s)" >"$state/start-$unit"
     ;;
-  show) cat "$state/start-$unit" 2>/dev/null || echo "" ;;
+  show)
+    if [[ " $* " == *" NeedDaemonReload "* ]]; then
+      # yes while an installed unit file is newer than the last successful reload.
+      [[ " ${STUB_FAIL:-} " == *" show:NeedDaemonReload "* ]] && exit 1
+      for u in litestream.service litestream.path; do
+        if [ -f "$state/reloaded" ] && [ ! "$STUB_UNITS_DIR/$u" -nt "$state/reloaded" ]; then
+          echo no
+        else
+          echo yes
+        fi
+        echo
+      done
+      exit 0
+    fi
+    cat "$state/start-$unit" 2>/dev/null || echo ""
+    ;;
   *) exit 2 ;;
 esac
+STUB
+
+# Stub apt-get: logs its environment and arguments; STUB_APT_FAIL makes it fail.
+# On success it creates the sqlite3 fixture command.
+cat >"$TMP/bin/apt-get" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "${DEBIAN_FRONTEND:-}" "$*" >>"$STUB_STATE/apt-get"
+[ -z "${STUB_APT_FAIL:-}" ] || exit 100
+printf '#!/bin/sh\n' >"$STUB_STATE/sqlbin/$SQLITE3_FIXTURE"
+chmod +x "$STUB_STATE/sqlbin/$SQLITE3_FIXTURE"
 STUB
 
 # Stub dd: when STUB_DD_SWAP is set, replaces that path with a new regular file
@@ -175,7 +205,7 @@ setup() {
   CURL_LOG=$CASE/curl.log
   : >"$CURL_LOG"
   export CURL_LOG
-  unset STUB_FAIL STUB_SWAP_PENDING STUB_SWAP_TARGET STUB_DD_SWAP STUB_FAIL_MV_DEST STUB_STATE
+  unset STUB_FAIL STUB_SWAP_PENDING STUB_SWAP_TARGET STUB_DD_SWAP STUB_FAIL_MV_DEST STUB_STATE STUB_APT_FAIL STUB_UNITS_DIR
 }
 
 check() {
@@ -232,9 +262,15 @@ setup_full() {
   STUB_STATE=$CASE/state
   RUN_TMPDIR=$CASE/tmpdir
   export STUB_STATE
+  # No var/lib/emotiona-backup here: the installer must create it itself.
   mkdir -p "$ROOT/etc/systemd/system" "$ROOT/usr/local/bin" "$ROOT/usr/local/lib" \
-    "$ROOT/var/lib/emotiona/data" "$SRC" "$STUB_STATE" "$RUN_TMPDIR"
+    "$ROOT/var/lib/emotiona/data" "$SRC" "$STUB_STATE" "$STUB_STATE/sqlbin" "$RUN_TMPDIR"
   : >"$STUB_STATE/calls"
+  # sqlite3 is present unless a case removes it.
+  printf '#!/bin/sh\n' >"$STUB_STATE/sqlbin/$SQLITE3_FIXTURE"
+  chmod +x "$STUB_STATE/sqlbin/$SQLITE3_FIXTURE"
+  STATE_DIR=$ROOT/var/lib/emotiona-backup
+  export STUB_UNITS_DIR=$ROOT/etc/systemd/system
   ETC=$ROOT/etc/emotiona
   ENV_FILE=$ETC/litestream.env
   LIBDIR=$ROOT/usr/local/lib/emotiona
@@ -258,13 +294,17 @@ setup_full() {
   fi
   sed -e "s|^DESTDIR=\"\"\$|DESTDIR=\"$ROOT\"|" \
     -e "s|^ROOT_OWNER=root:root\$|ROOT_OWNER=$OWNER|" \
+    -e "s|^BACKUP_OWNER=.*\$|BACKUP_OWNER=$OWNER|" \
+    -e "s|^SQLITE3_CMD=sqlite3\$|SQLITE3_CMD=$SQLITE3_FIXTURE|" \
     -e "s|^LITESTREAM_TARBALL_SHA256=.*|LITESTREAM_TARBALL_SHA256=$FIX_TARBALL_SHA|" \
     -e "s|^LITESTREAM_BINARY_SHA256=.*|LITESTREAM_BINARY_SHA256=$FIX_BINARY_SHA|" \
     "$INSTALL_BACKUP" >"$SRC/install-backup.sh"
   # Never run a copy that would touch the real system paths.
   PATCHED=0
   if grep -qx "DESTDIR=\"$ROOT\"" "$SRC/install-backup.sh" &&
-    grep -qx "ROOT_OWNER=$OWNER" "$SRC/install-backup.sh"; then
+    grep -qx "ROOT_OWNER=$OWNER" "$SRC/install-backup.sh" &&
+    grep -qx "BACKUP_OWNER=$OWNER" "$SRC/install-backup.sh" &&
+    grep -qx "SQLITE3_CMD=$SQLITE3_FIXTURE" "$SRC/install-backup.sh"; then
     PATCHED=1
   fi
   check "installer copy is patched for the fixture" eq "$PATCHED" 1
@@ -283,7 +323,7 @@ run_full() {
     RC=99
     return
   fi
-  OUT=$(TMPDIR=$RUN_TMPDIR bash "$SRC/install-backup.sh" "$@" 2>&1)
+  OUT=$(PATH=$STUB_STATE/sqlbin:$PATH TMPDIR=$RUN_TMPDIR bash "$SRC/install-backup.sh" "$@" 2>&1)
   RC=$?
   printf '%s\n' "$OUT" >>"$ALL_OUTPUT"
   check "output leaks no credential" no_secrets_in "$OUT"
@@ -689,7 +729,7 @@ case_shipped_files() {
     "StateDirectory=emotiona-backup" \
     "StateDirectoryMode=0700" \
     "ConditionPathExists=/var/lib/emotiona/data/accounts.sqlite3" \
-    "ExecStartPre=+/usr/bin/setpriv --reuid=emotiona --regid=emotiona --clear-groups /usr/local/lib/emotiona/backup-prepare" \
+    "ExecStartPre=+/usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/setpriv --reuid=emotiona --regid=emotiona --clear-groups /usr/local/lib/emotiona/backup-prepare" \
     "EnvironmentFile=/etc/emotiona/litestream.env" \
     "Restart=always" \
     "RestartSec=5" \
@@ -700,6 +740,7 @@ case_shipped_files() {
     check "unit line: $line" grep -qxF "$line" "$svc"
   done
   check "unit does not run as emotiona" not grep -qx "User=emotiona" "$svc"
+  check "prepare step clears the environment first" grep -q '^ExecStartPre=+/usr/bin/env -i ' "$svc"
   check "unit exec" grep -qE "^ExecStart=/usr/local/bin/litestream .*/etc/emotiona/litestream.yml" "$svc"
 
   check "path unit description" grep -qE "^Description=." "$path_unit"
@@ -709,6 +750,8 @@ case_shipped_files() {
 
   check "installer keeps DESTDIR empty" grep -qx 'DESTDIR=""' "$script"
   check "installer owner is root" grep -qx 'ROOT_OWNER=root:root' "$script"
+  check "installer backup owner" grep -qx 'BACKUP_OWNER=emotiona-backup:emotiona-backup' "$script"
+  check "installer checks the real sqlite3" grep -qx 'SQLITE3_CMD=sqlite3' "$script"
   check "installer does not source install.sh" not grep -qE '^[^#]*source .*install\.sh' "$script"
 
   local hex_re='^[0-9a-f]{64}$' tar_sha bin_sha version url
@@ -720,6 +763,52 @@ case_shipped_files() {
   check "binary sha is 64 hex" grep -qE "$hex_re" <<<"$bin_sha"
   check "version is set" test -n "$version"
   check "url contains the version" grep -qF "v$version/litestream-$version-" <<<"$url"
+}
+
+# The prepare step runs as emotiona; the R2 credentials must not reach it.
+case_unit_credential_isolation() {
+  setup unit_isolation
+  local svc=$HERE/litestream.service stub=$CASE/setpriv line i out
+  local -a words control
+  # Stands in for setpriv: skips its --options and prints the environment
+  # instead of running the target.
+  cat >"$stub" <<'STUB'
+#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --*) shift ;;
+    *) break ;;
+  esac
+done
+exec /usr/bin/env
+STUB
+  chmod +x "$stub"
+  line=$(sed -n 's/^ExecStartPre=+//p' "$svc")
+  read -ra words <<<"$line"
+  control=()
+  for i in "${!words[@]}"; do
+    if [ "${words[$i]}" = /usr/bin/setpriv ]; then
+      words[i]=$stub
+      control=("$stub" "${words[@]:i+1}")
+    fi
+  done
+  check "the step runs setpriv" test "${#control[@]}" -gt 0
+
+  out=$(
+    export LITESTREAM_ACCESS_KEY_ID=dummy-id LITESTREAM_SECRET_ACCESS_KEY=dummy-secret \
+      LITESTREAM_R2_ENDPOINT=https://dummy.invalid AWS_ACCESS_KEY_ID=dummy-aws
+    "${words[@]}" 2>&1
+  )
+  check "the step's command ran" test -n "$out"
+  check "no LITESTREAM_ or AWS_ variable reaches the step" not grep -qE '^(LITESTREAM_|AWS_)' <<<"$out"
+
+  out=$(
+    export LITESTREAM_ACCESS_KEY_ID=dummy-id LITESTREAM_SECRET_ACCESS_KEY=dummy-secret \
+      LITESTREAM_R2_ENDPOINT=https://dummy.invalid AWS_ACCESS_KEY_ID=dummy-aws
+    "${control[@]}" 2>&1
+  )
+  check "control: without env -i the stub prints the credentials" grep -q '^LITESTREAM_SECRET_ACCESS_KEY=' <<<"$out"
+  check "control: and the AWS variable" grep -q '^AWS_ACCESS_KEY_ID=' <<<"$out"
 }
 
 case_main_arguments() {
@@ -964,6 +1053,126 @@ case_full_path_unit() {
   check "does not print done" not has_line "done"
 }
 
+case_full_state_dir() {
+  setup_full state_dir
+  check "fixture starts without the state dir" test ! -e "$STATE_DIR"
+  with_credentials
+  check "fresh install succeeds" eq "$RC" 0
+  check "state dir created" test -d "$STATE_DIR"
+  check "state dir is 0700" eq "$(mode "$STATE_DIR")" 700
+  check "state dir owner" eq "$(stat -c %U:%G "$STATE_DIR")" "$OWNER"
+  check "reports the state dir updated" has_line "$STATE_DIR: updated"
+
+  chmod 0755 "$STATE_DIR"
+  run_full
+  check "re-run succeeds" eq "$RC" 0
+  check "wrong mode fixed" eq "$(mode "$STATE_DIR")" 700
+  check "reports the fix" has_line "$STATE_DIR: updated"
+  run_full
+  check "correct dir is unchanged" has_line "$STATE_DIR: unchanged"
+
+  rm -rf "$STATE_DIR"
+  mkdir "$CASE/elsewhere"
+  chmod 0755 "$CASE/elsewhere"
+  ln -s "$CASE/elsewhere" "$STATE_DIR"
+  write_file "$PENDING" "$CREDENTIALS"
+  with_credentials
+  check "symlinked state dir refused" test "$RC" -ne 0
+  check "symlink target untouched" eq "$(mode "$CASE/elsewhere")" 755
+  check "pending credentials kept" holds_credentials "$PENDING"
+
+  rm -f "$STATE_DIR"
+  printf 'x' >"$STATE_DIR"
+  with_credentials
+  check "a regular file in place of the state dir refused" test "$RC" -ne 0
+  check "the file is left alone" eq "$(cat "$STATE_DIR")" x
+  check "pending credentials still kept" holds_credentials "$PENDING"
+}
+
+case_full_sqlite3() {
+  setup_full sqlite3_present
+  with_credentials
+  check "present: succeeds" eq "$RC" 0
+  check "present: reports unchanged" has_line "sqlite3: unchanged"
+  check "present: apt-get not called" test ! -e "$STUB_STATE/apt-get"
+
+  setup_full sqlite3_missing
+  rm -f "$STUB_STATE/sqlbin/$SQLITE3_FIXTURE"
+  with_credentials
+  check "missing: succeeds" eq "$RC" 0
+  check "missing: reports installed" has_line "sqlite3: installed"
+  check "missing: apt-get updates, then installs only sqlite3, non-interactively" eq \
+    "$(cat "$STUB_STATE/apt-get")" "noninteractive update -q
+noninteractive install -y --no-install-recommends sqlite3"
+  check "missing: credentials removed" test ! -e "$PENDING"
+
+  setup_full sqlite3_apt_fails
+  rm -f "$STUB_STATE/sqlbin/$SQLITE3_FIXTURE"
+  export STUB_APT_FAIL=1
+  with_credentials
+  unset STUB_APT_FAIL
+  check "apt-get failure fails the run" test "$RC" -ne 0
+  check "apt-get was tried" test -s "$STUB_STATE/apt-get"
+  check "does not print done" not has_line "done"
+  check "pending credentials kept" holds_credentials "$PENDING"
+  check "nothing installed yet" test ! -e "$ENV_FILE"
+  with_credentials
+  check "repeat succeeds once apt-get works" eq "$RC" 0
+  check "repeat removes the credentials" test ! -e "$PENDING"
+}
+
+# A reload that failed in an earlier run is not skipped because the files are
+# now unchanged.
+case_full_reload_retry() {
+  setup_full reload_retry
+  export STUB_FAIL=daemon-reload:daemon-reload
+  with_credentials
+  unset STUB_FAIL
+  check "failed reload fails the run" test "$RC" -ne 0
+  check "pending credentials kept" holds_credentials "$PENDING"
+  check "does not print done" not has_line "done"
+  check "service not restarted" eq "$(calls_of "restart litestream.service")" 0
+
+  with_credentials
+  check "retry succeeds" eq "$RC" 0
+  check "retry reloads again" eq "$(calls_of daemon-reload)" 2
+  check "retry reports the unit files unchanged" has_line "$UNITS/litestream.service: unchanged"
+  check "retry restarts the path unit" eq "$(calls_of "restart litestream.path")" 1
+  check "retry restarts the service" eq "$(calls_of "restart litestream.service")" 1
+  check "retry removes the credentials" test ! -e "$PENDING"
+
+  run_full
+  check "plain re-run succeeds" eq "$RC" 0
+  check "plain re-run does not reload" eq "$(calls_of daemon-reload)" 2
+  check "plain re-run does not restart the path unit" eq "$(calls_of "restart litestream.path")" 1
+  check "plain re-run does not restart the service" eq "$(calls_of "restart litestream.service")" 1
+
+  # systemd reports an unloaded change although every file is unchanged.
+  touch "$UNITS/litestream.service"
+  run_full
+  check "reported change succeeds" eq "$RC" 0
+  check "reported change reloads" eq "$(calls_of daemon-reload)" 3
+  check "reported change restarts the path unit" eq "$(calls_of "restart litestream.path")" 2
+  check "reported change restarts the service" eq "$(calls_of "restart litestream.service")" 2
+
+  # A changed config, backup-prepare or restore-backup restarts without a reload.
+  local f restarts=2
+  for f in "$ETC/litestream.yml" "$LIBDIR/backup-prepare" "$LIBDIR/restore-backup"; do
+    printf '# local edit\n' >>"$f"
+    run_full
+    restarts=$((restarts + 1))
+    check "reinstalls $f" has_line "$f: updated"
+    check "restart after a change to $f" eq "$(calls_of "restart litestream.service")" "$restarts"
+  done
+  check "no reload for file changes" eq "$(calls_of daemon-reload)" 3
+
+  export STUB_FAIL=show:NeedDaemonReload
+  run_full
+  unset STUB_FAIL
+  check "a failing NeedDaemonReload query fails the run" test "$RC" -ne 0
+  check "the failure is named" grep -q "NeedDaemonReload" <<<"$OUT"
+}
+
 # Runs last: every full run above appended its output.
 case_no_secret_in_any_output() {
   setup no_secret_output
@@ -987,6 +1196,7 @@ CASES=(
   case_install_litestream_symlink_dest
   case_backup_prepare
   case_shipped_files
+  case_unit_credential_isolation
   case_main_arguments
   case_full_first_install_and_rerun
   case_full_mv_failure
@@ -997,6 +1207,9 @@ CASES=(
   case_full_no_temp_leftovers
   case_full_no_database
   case_full_path_unit
+  case_full_state_dir
+  case_full_sqlite3
+  case_full_reload_retry
   case_no_secret_in_any_output
 )
 

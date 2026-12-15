@@ -149,7 +149,7 @@ Rules:
 - `install-backup.sh` owns `/usr/local/bin/litestream`, `/etc/emotiona/litestream.yml`, `/etc/emotiona/litestream.env`, `backup-prepare`, `restore-backup` and both units, and leaves `install.sh`'s files alone. Upgrade Litestream by changing its pinned version and both SHA-256 values together.
 - The service must keep the database in WAL mode in `/var/lib/emotiona/data`. New tables in `accounts.sqlite3` are backed up without changes.
 - `monitor-interval` and `sync-interval` are 10 s, so a lost server loses about 20 seconds of changes, and the worst case stays inside R2's free operations. Snapshots run every 24 h and are kept 720 h. Revisit these if usage approaches the free tier or the database nears a few hundred megabytes.
-- Restore only with `restore-backup preview` and then `apply`. `apply` holds `/run/lock/emotiona-activate.lock`, refuses while anything is running or holds the database, and keeps the replaced files.
+- Restore only with `restore-backup preview` and then `apply <path> <sha256>`. `apply` holds `/run/lock/emotiona-activate.lock`, installs only a root-staged copy with the previewed SHA-256, stops the app before Litestream, refuses while any unit or open descriptor still holds the database, keeps the replaced files with a journal, and rolls back on failure or interruption. On a fresh server, restore before the app first starts.
 
 ### Slice 8: Open emotiona.app
 

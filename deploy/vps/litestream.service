@@ -20,7 +20,10 @@ StateDirectory=emotiona-backup
 StateDirectoryMode=0700
 # "+" runs this step with full privileges; setpriv then drops to emotiona,
 # which owns the database, to make it and its -wal and -shm group-writable.
-ExecStartPre=+/usr/bin/setpriv --reuid=emotiona --regid=emotiona --clear-groups /usr/local/lib/emotiona/backup-prepare
+# EnvironmentFile also applies to ExecStartPre and setpriv keeps the environment,
+# so "env -i" clears it first: the R2 credentials (LITESTREAM_*) must never reach
+# a process running as emotiona, the same user as the API.
+ExecStartPre=+/usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/setpriv --reuid=emotiona --regid=emotiona --clear-groups /usr/local/lib/emotiona/backup-prepare
 EnvironmentFile=/etc/emotiona/litestream.env
 ExecStart=/usr/local/bin/litestream replicate -config /etc/emotiona/litestream.yml
 Restart=always

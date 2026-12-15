@@ -30,7 +30,13 @@ None of them belong in Git, GitHub, pull requests or logs.
   Before each start, `backup-prepare` runs as `emotiona` and sets the database, `-wal` and `-shm` to 0660.
   SQLite gives `-wal` and `-shm` files created later the database's mode, so they stay 0660 across API restarts and deploys.
   The data directory stays 0750, so Litestream can open the files but cannot create any; it waits for the API to create `-wal` and `-shm` if they are missing.
+- The prepare step runs through `env -i`, so it starts with an empty environment.
+  Without that, systemd would hand it the R2 credentials from the unit's `EnvironmentFile`, in a process running as the API's user.
+- **Accepted risk:** `backup-prepare` checks that each file is a regular file and not a symlink, then runs `chmod`, so in between a symlink could be swapped in.
+  Only `emotiona` can create entries in the 0750 data directory, and the chmod also runs as `emotiona`, so the race only lets `emotiona` change the mode of files it already owns.
+  It gains nothing it could not already do, so the race is left in place rather than adding a helper with `O_NOFOLLOW` and `fchmod`.
 - Litestream keeps its metadata in `/var/lib/emotiona-backup` (`meta-path`), outside the API's data directory.
+  The installer creates that directory (0700, `emotiona-backup`) itself, rather than leaving it to systemd.
 - `litestream.service` starts only when the database exists.
   On a new server, `litestream.path` starts it as soon as the API creates the file.
   To stop backups, stop `litestream.path` first and then `litestream.service`; otherwise the path unit starts the service again.
@@ -50,7 +56,10 @@ None of them belong in Git, GitHub, pull requests or logs.
 | Compaction levels          | defaults     | Change files are merged into 30-second, 5-minute and 1-hour files.                          |
 | `l0-retention`             | default `5m` | The individual change files are kept for five minutes after they are merged.                |
 
-**Data loss.** A crash or lost server loses at most the changes not yet uploaded: about one monitor interval plus one sync interval, so roughly 20 seconds, plus upload time.
+**Data loss.** These figures assume healthy operation, with R2 reachable and uploads succeeding.
+A crash or lost server then loses at most the changes not yet uploaded: about one monitor interval plus one sync interval, so roughly 20 seconds, plus upload time.
+If uploads stall or fail, the window grows for as long as the stall lasts. Causes include an R2 or network outage, a revoked token, or the service being stopped.
+Litestream keeps the changes on the server and retries, so watch the journal for upload errors (see [Check that backups run](#check-that-backups-run)).
 
 **Point-in-time restores.** Litestream restores whole change files, and one file can hold several transactions.
 A `-timestamp` restore therefore lands on the last file boundary at or before the time you ask for, never between two transactions in the same file.
@@ -63,11 +72,17 @@ Further back they follow the compacted files: 30 seconds while the 30-second fil
 R2's free tier allows 10 GB-month of storage, 1 million Class A operations (writes and listings) and 10 million Class B operations (reads) a month, with no egress fees.
 Deletes are free.
 
+These are estimates for healthy operation.
+Failed uploads are retried, and each retry is another request, so a long outage adds operations on top of them.
+A 30-day month has 2,592,000 seconds, which is 14,400 periods of 180 seconds.
+
 - **Storage:** 31 daily snapshots plus compacted files. This stays free while the database is under about 300 MB; today it is a few kilobytes.
-- **Writes, measured:** on a scratch copy at these intervals, Litestream made 28 PUTs in 180 seconds with a sign-in every 5 seconds (about 400,000 a month if that never stopped), and 4 PUTs in 180 seconds idle.
-- **Worst-case bound:** continuous writes produce at most one L0 upload every 10 seconds (259,200 a month), one 30-second file (86,400), one 5-minute file (8,640), one hourly file (720) and one snapshot (30): about 355,000 PUTs a month.
-  Listing for compaction and retention adds at most one call per compaction tick and per 15-second retention check: about 275,000 a month.
-  The total, about 630,000 Class A operations, is inside the free million.
+- **Writes, measured:** on a scratch copy at these intervals, Litestream made 28 PUTs in 180 seconds with a sign-in every 5 seconds, and 4 PUTs in 180 seconds idle.
+  If sign-ins never stopped, that is 28 × 14,400 = 403,200 PUTs a month; idle it is 4 × 14,400 = 57,600.
+- **Writes, counted by level:** one L0 upload every 10 seconds (259,200 a month), one 30-second file (86,400), one 5-minute file (8,640), one hourly file (720) and one daily snapshot (30) add up to 354,990.
+  The measured rate is higher than this count. The short scratch run likely included start-up uploads, but whatever the cause, the budget below uses the higher, measured 403,200.
+- **Listings:** compaction and retention list the bucket at most once per tick. That is the 30-second, 5-minute and hourly compactions (86,400 + 8,640 + 720) plus a retention check every 15 seconds (172,800), or 268,560 a month.
+- **Bound:** 403,200 PUTs + 268,560 listings = 671,760 Class A operations a month with nonstop writes, inside the free million.
 - **Reads:** compaction reads back change files it merges, well under the 10 million Class B allowance.
 - **Past the free tier:** Class A costs $4.50 per million. Even at a full extra million a month, the bill stays far below the $20 budget with the $5.35 VPS.
 
@@ -97,9 +112,11 @@ ssh emotiona 'cd /tmp/emotiona-vps && sudo ./install-backup.sh \
 The installer:
 
 - reads the credentials file once into a root-only work directory and checks its shape without printing it;
-- creates the `emotiona-backup` user if it is missing;
+- installs the `sqlite3` command-line tool with apt if it is missing, because `restore-backup` needs it;
+- creates the `emotiona-backup` user and its 0700 state directory `/var/lib/emotiona-backup` if they are missing;
 - installs Litestream 0.5.20 after checking both the release archive's and the binary's SHA-256;
 - writes `/etc/emotiona/litestream.env` and the other files, each printing `unchanged` or `updated`;
+- runs `systemctl daemon-reload` when it wrote a unit, or when systemd still reports an unloaded unit change from an earlier failed run;
 - restarts Litestream when anything changed, when credentials were given, or when the env file is newer than the running service, and checks that it is active (or that `litestream.path` is waiting when there is no database yet);
 - only then removes the credentials file you gave it, after checking it is still the same regular file.
 
@@ -129,30 +146,64 @@ A healthy log shows `replicating to` once, then `compaction complete` lines afte
    sudo /usr/local/lib/emotiona/restore-backup preview --txid 00000000000000a1
    ```
 
-   It restores into `/var/lib/emotiona-backup/restore/<stamp>/accounts.sqlite3` as `emotiona-backup`, runs `PRAGMA integrity_check`, and prints the path, each account's username, role and disabled flag, and the count.
+   It restores into `/var/lib/emotiona-backup/restore/<stamp>/accounts.sqlite3` as `emotiona-backup` and runs `PRAGMA integrity_check`.
+   It prints:
+   - the path and the file's SHA-256;
+   - each account's username, role and disabled flag, and the count;
+   - a last line with the exact `apply` command.
+
    Timestamps are UTC.
 
-2. Make that copy live:
+2. Make that copy live with the command `preview` printed:
 
    ```sh
-   sudo /usr/local/lib/emotiona/restore-backup apply /var/lib/emotiona-backup/restore/<stamp>/accounts.sqlite3
+   sudo /usr/local/lib/emotiona/restore-backup apply /var/lib/emotiona-backup/restore/<stamp>/accounts.sqlite3 <sha256>
    ```
 
-   `apply` checks the copy again, then:
+   Before it stops anything, `apply`:
 
    - takes the deploy lock (`/run/lock/emotiona-activate.lock`), so no activation can run during the swap, and exits 75 if one holds it;
-   - stops `litestream.path`, `litestream.service` and `emotiona.service`, and refuses unless all three are stopped and no process has the database open; on refusal it starts again whatever was running and moves nothing;
-   - moves the old database with its `-wal` and `-shm` files and Litestream's metadata to `/var/lib/emotiona-backup/replaced/<stamp>/`;
-   - installs the copy as `emotiona`, mode 0660, putting the old files back if that fails;
-   - starts Litestream, then the app if it was running, and checks they are active.
+   - copies the file, without following symlinks, into a new root-only directory `/var/lib/emotiona-restore/<stamp>/`;
+   - refuses unless the copy has the SHA-256 you gave it and passes the integrity check. From then on it uses only that copy, so `emotiona-backup` cannot change what gets installed after the preview;
+   - refuses unless `systemctl is-active` reports each unit as plainly `active`, `inactive` or `failed`.
+
+   Then it:
+
+   - stops `emotiona.service` first, then `litestream.path` and `litestream.service`, so Litestream's shutdown sync uploads the app's last writes;
+   - refuses unless every unit then reports `inactive` or `failed`, and no process holds the database, `-wal` or `-shm` open. It compares device and inode, so a hard link or other path counts, and an unreadable `/proc` entry also refuses;
+   - on refusal, starts again whatever was running and moves nothing;
+   - moves the old database with its `-wal` and `-shm` files and Litestream's metadata into `replaced/` in that directory, writing each step to its `journal`;
+   - installs the copy as `emotiona`, mode 0660;
+   - starts `litestream.service`, then `litestream.path`, then the app if it was running, and checks they are active.
+
+   If a step fails, or the run is interrupted with Ctrl-C, SIGTERM or a dropped SSH session before the new database is in place, `apply` puts the old files back and starts the previous units.
+   After the new database is in place, an interruption only finishes starting the units.
+   If it cannot put a file back, it starts nothing and prints the exact `mv` and `systemctl start` commands to finish by hand, with the journal's path.
+   It exits 0 when done, 1 on failure, 64 for bad usage, 75 when the lock is held, and 129, 130 or 143 after handling SIGHUP, SIGINT or SIGTERM.
 
    With its metadata moved aside, Litestream starts a fresh replication from the restored file.
-   The replaced database stays in `replaced/<stamp>` until you delete it.
+   The replaced database stays in `/var/lib/emotiona-restore/<stamp>/replaced` until you delete it.
 
-**On a fresh server**, rebuild it as `infra/README.md` describes, run `install.sh`, then `install-backup.sh` with new credentials.
-Then run `preview` and `apply` as above before the first deploy; `apply` works when no database exists yet.
+Delete old directories under `/var/lib/emotiona-backup/restore` and `/var/lib/emotiona-restore` when you no longer need them, because they hold password hashes.
 
-Delete old directories under `/var/lib/emotiona-backup/restore` and `replaced` when you no longer need them, because they hold password hashes.
+## Rebuild on a fresh server
+
+Restore before the app starts for the first time.
+Otherwise the API creates an empty database, `litestream.path` starts replicating it into the same bucket path, and you have to pick a `--timestamp` from before the rebuild.
+
+1. Make an Ubuntu x86_64 VPS with key-only SSH, and apply the security updates.
+2. Join the tailnet as `emotiona` with `sudo tailscale up --hostname=emotiona`, then allow SSH only there: `sudo ufw allow in on tailscale0 to any port 22 proto tcp`, `sudo ufw delete allow OpenSSH`, `sudo ufw enable`.
+3. Run `install.sh` as the [VPS deploy README](README.md#install) describes.
+   It creates the `emotiona` user and the data directory, and enables `emotiona.service` without starting it.
+4. Run `install-backup.sh` as in [Install](#install).
+   You can reuse the token if its values are at hand; otherwise make a new one and delete the old.
+   With no database yet, it ends with `litestream.service: waiting for …`.
+5. Run `restore-backup preview`, check the accounts, then run the `apply` command it printed.
+   `apply` works with no database and with the app stopped. It starts Litestream and leaves the app stopped.
+6. Point the Cloudflare Tunnel at the server: install `cloudflared`, run `cloudflared tunnel login`, `tunnel create` (or reuse the `emotiona` tunnel's credentials), `tunnel route dns` and `service install`, with the `emotiona.app` rule pointing at `http://localhost:8080`.
+   Then delete `/root/.cloudflared/cert.pem`.
+7. Deploy a release, which starts the app on the restored database.
+   Sign in to check it, then confirm `journalctl -u litestream.service` shows replication.
 
 ## Run other Litestream commands
 

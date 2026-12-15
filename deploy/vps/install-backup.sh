@@ -13,7 +13,8 @@
 # root-only work directory, and removed only after the service runs with the new
 # values and only if it is still the same regular file; a failed run keeps it so
 # the run can be repeated. Without them, the existing env file is checked and kept.
-# Safe to run again: every item prints "unchanged" or "updated".
+# Safe to run again: every item prints "unchanged" or "updated" (the sqlite3
+# command-line tool, which restore-backup needs, "unchanged" or "installed").
 #
 # Every step checks its own status and dies on failure, so a failure stops the
 # run even inside an if or ||, where bash ignores set -e.
@@ -25,6 +26,9 @@ umask 022
 # The tests run a copy with these two lines replaced to install into a fixture.
 DESTDIR=""
 ROOT_OWNER=root:root
+BACKUP_OWNER=emotiona-backup:emotiona-backup
+# The command whose presence is checked; the tests point it at a fixture name.
+SQLITE3_CMD=sqlite3
 
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 
@@ -97,6 +101,9 @@ ensure_dir() {
   local path=$1 mode=$2 owner=$3
   if [ -L "$path" ]; then
     die "$path is a symlink; refusing to follow it"
+  fi
+  if [ -e "$path" ] && [ ! -d "$path" ]; then
+    die "$path exists and is not a directory"
   fi
   if [ -d "$path" ]; then
     if has_mode_owner "$path" "$mode" "$owner"; then
@@ -313,6 +320,29 @@ ensure_backup_user() {
   echo "user emotiona-backup: updated"
 }
 
+# ensure_sqlite3: restore-backup needs the sqlite3 command-line tool.
+ensure_sqlite3() {
+  if command -v "$SQLITE3_CMD" >/dev/null 2>&1; then
+    echo "sqlite3: unchanged"
+    return 0
+  fi
+  # A fresh server may have a stale package index.
+  DEBIAN_FRONTEND=noninteractive apt-get update -q || die "apt-get update failed"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sqlite3 ||
+    die "could not install sqlite3 with apt-get"
+  command -v "$SQLITE3_CMD" >/dev/null 2>&1 || die "sqlite3 is still missing after apt-get install"
+  echo "sqlite3: installed"
+}
+
+# units_need_reload: true when systemd reports a changed unit file it has not
+# loaded yet, for example after an earlier run failed at daemon-reload.
+units_need_reload() {
+  local out
+  out=$(systemctl show -p NeedDaemonReload --value litestream.service litestream.path) ||
+    die "could not read NeedDaemonReload for the litestream units"
+  grep -qx yes <<<"$out"
+}
+
 # enable_unit <unit>
 enable_unit() {
   local unit=$1 state
@@ -362,6 +392,8 @@ main() {
   local libdir=$DESTDIR/usr/local/lib/emotiona
   local units=$DESTDIR/etc/systemd/system
   local data=$DESTDIR/var/lib/emotiona/data
+  local state=$DESTDIR/var/lib/emotiona-backup
+  local reload=0
   local db=$DESTDIR/var/lib/emotiona/data/accounts.sqlite3
 
   while [ "$#" -gt 0 ]; do
@@ -400,6 +432,9 @@ main() {
     [ -f "$here/$f" ] || die "missing $here/$f"
   done
 
+  # Before anything that removes pending credentials, so a failed run can be repeated.
+  ensure_sqlite3
+
   make_work_dir
 
   # ---- credentials, read once -------------------------------------------------
@@ -416,6 +451,10 @@ main() {
 
   ensure_backup_user
   if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
+
+  # Litestream's metadata and the restore script's working files live here; a
+  # fresh server must not depend on systemd creating it.
+  ensure_dir "$state" 0700 "$BACKUP_OWNER"
 
   ensure_dir "$etc" 0755 "$ROOT_OWNER"
 
@@ -447,8 +486,16 @@ main() {
 
   # ---- units --------------------------------------------------------------------
 
+  # Reload for a unit file written now, and also when systemd still reports an
+  # unloaded change: an earlier run may have written it and failed at the reload.
   if [ "$units_changed" -eq 1 ]; then
+    reload=1
+  elif units_need_reload; then
+    reload=1
+  fi
+  if [ "$reload" -eq 1 ]; then
     any_changed=1
+    needs_restart=1
     systemctl daemon-reload || die "systemctl daemon-reload failed"
     # A running path unit keeps its old watch until it is restarted.
     systemctl restart litestream.path ||
@@ -479,10 +526,10 @@ main() {
     fi
     systemctl is-active --quiet litestream.service ||
       die "litestream.service is not active; see journalctl -u litestream.service"
-    ensure_path_active "$units_changed"
+    ensure_path_active "$reload"
   else
     # litestream.path starts the service once emotiona-api creates the database.
-    ensure_path_active "$units_changed"
+    ensure_path_active "$reload"
     echo "litestream.service: waiting for $db"
   fi
 
