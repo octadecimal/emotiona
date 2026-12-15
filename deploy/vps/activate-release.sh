@@ -125,11 +125,13 @@ PREFLIGHT_CLEANUP_BUDGET=$((25 + 5 + 5 + 5 + 5 + 5 + 5))
 # stop_preflight: stop the unit and confirm it, escalating on our own unit only:
 # stop, then SIGKILL, then stop again, checking after each.
 stop_preflight() {
-  timeout 25 "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- || true
+  # Their stderr is dropped: a unit that already exited is unloaded (--collect), and
+  # systemctl complains "not loaded". What counts is the confirmation after each.
+  timeout 25 "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- 2>/dev/null || true
   if pf_confirmed 5; then return 0; fi
-  timeout 5 "$SYSTEMCTL" kill --signal=SIGKILL "$PREFLIGHT_UNIT" 9>&- || true
+  timeout 5 "$SYSTEMCTL" kill --signal=SIGKILL "$PREFLIGHT_UNIT" 9>&- 2>/dev/null || true
   if pf_confirmed 5; then return 0; fi
-  timeout 5 "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- || true
+  timeout 5 "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- 2>/dev/null || true
   pf_confirmed 5
 }
 
@@ -149,9 +151,9 @@ shut_down_preflight() {
 }
 
 PREFLIGHT_STARTED=false  # systemd-run succeeded and the unit is not yet confirmed stopped
-PREFLIGHT_ATTEMPTED=false
+PREFLIGHT_OURS=false     # the unit was started by this run, so its log is ours to show
 PREFLIGHT_STUCK=false    # the unit could not be confirmed stopped
-PREFLIGHT_INVOCATION=""
+PREFLIGHT_NONCE=""       # tags this run's journal lines (LogExtraFields)
 PREFLIGHT_DEADLINE=0
 PREFLIGHT_SIGNAL=""
 cleanup() {
@@ -489,31 +491,21 @@ PREFLIGHT_SANDBOX=(
 )
 
 # preflight_fail <reason>: stop the unit if systemd-run started it, show the end
-# of its log if systemd-run was tried, then say why as the very last line. Exits 1,
+# of its log if the unit was ours, then say why as the very last line. Exits 1,
 # also when the stop could not be confirmed (it says so first).
+# The log is found by this run's nonce, a journal field the unit was started with,
+# because a unit that crashed is unloaded (--collect) and has no invocation id left.
 preflight_fail() {
   local reason=$1
   shut_down_preflight || true
-  if [ "$PREFLIGHT_ATTEMPTED" = true ]; then
-    if [ -n "$PREFLIGHT_INVOCATION" ]; then
-      log "--- pre-flight log (last 20 lines) ---"
-      timeout 5 "$JOURNALCTL" "_SYSTEMD_INVOCATION_ID=$PREFLIGHT_INVOCATION" -n 20 --no-pager >&2 2>&1 9>&- || true
-      log "--- end of pre-flight log ---"
-    else
-      log "pre-flight log unavailable: no invocation id for $PREFLIGHT_UNIT"
-    fi
+  if [ "$PREFLIGHT_OURS" = true ]; then
+    log "--- pre-flight log (last 20 lines) ---"
+    timeout 5 "$JOURNALCTL" --sync 9>&- >/dev/null 2>&1 || true
+    timeout 5 "$JOURNALCTL" "EMOTIONA_PREFLIGHT_RUN=$PREFLIGHT_NONCE" -n 20 --no-pager -o cat >&2 2>&1 9>&- || true
+    log "--- end of pre-flight log ---"
   fi
   log "pre-flight of $id failed: $reason; nothing changed"
   exit 1
-}
-
-# read_invocation <seconds>: remember the invocation id of the unit, if systemd
-# gives one. Journal lines are fetched by invocation, so an older run's output
-# never shows.
-read_invocation() {
-  local id_out
-  id_out=$(timeout "$1" "$SYSTEMCTL" show -p InvocationID --value "$PREFLIGHT_UNIT" 9>&- 2>/dev/null) || id_out=""
-  if [[ $id_out =~ ^[0-9a-f]{32}$ ]]; then PREFLIGHT_INVOCATION=$id_out; fi
 }
 
 # Start the new binary on a side port and check it before it can take traffic.
@@ -532,8 +524,8 @@ preflight() {
   state=$(unit_state "$(pf_cap 5)")
   case $state in
     inactive | failed)
-      timeout "$(pf_cap 5)" "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- || true
-      timeout "$(pf_cap 5)" "$SYSTEMCTL" reset-failed "$PREFLIGHT_UNIT" 9>&- || true
+      timeout "$(pf_cap 5)" "$SYSTEMCTL" stop "$PREFLIGHT_UNIT" 9>&- 2>/dev/null || true
+      timeout "$(pf_cap 5)" "$SYSTEMCTL" reset-failed "$PREFLIGHT_UNIT" 9>&- 2>/dev/null || true
       ;;
     active | activating | reloading | deactivating)
       preflight_fail "a pre-flight unit $PREFLIGHT_UNIT is already running"
@@ -556,10 +548,18 @@ preflight() {
   printf 'EMOTIONA_ADDR=127.0.0.1:%s\nEMOTIONA_STATIC_DIR=%s\nEMOTIONA_RELEASE=%s\n' \
     "$PREFLIGHT_PORT" "$STAGING/web" "$sha" >"$WORK/preflight.env"
 
+  # A random tag on every journal line of this run, so the log can be found again
+  # even after the unit is gone.
+  if ! PREFLIGHT_NONCE=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') || ! [[ $PREFLIGHT_NONCE =~ ^[0-9a-f]{32}$ ]]; then
+    PREFLIGHT_NONCE=""
+    preflight_fail "could not generate a run id for the pre-flight log"
+  fi
+
   args=(--unit="$PREFLIGHT_UNIT" --quiet --collect --service-type=exec
     -p "User=$SERVICE_USER" -p "Group=$SERVICE_GROUP"
     -p "EnvironmentFile=$ENV_FILE" -p "EnvironmentFile=$WORK/preflight.env"
-    -p "RuntimeMaxSec=$PREFLIGHT_RUNTIME_MAX" -p TimeoutStopSec=20)
+    -p "RuntimeMaxSec=$PREFLIGHT_RUNTIME_MAX" -p TimeoutStopSec=20
+    -p "LogExtraFields=EMOTIONA_PREFLIGHT_RUN=$PREFLIGHT_NONCE")
   for property in "${PREFLIGHT_SANDBOX[@]}"; do
     args+=(-p "$property")
   done
@@ -570,31 +570,29 @@ preflight() {
   # created the unit already, and as the name was free or cleared just before,
   # under the lock, a unit with that name can only be ours. A signal that lands
   # as it returns is held until the flag is set, then handled.
-  PREFLIGHT_ATTEMPTED=true
   PREFLIGHT_SIGNAL=""
   trap 'PREFLIGHT_SIGNAL=130' INT
   trap 'PREFLIGHT_SIGNAL=143' TERM
   timeout "$(pf_cap "$PREFLIGHT_TIMEOUT")" "$SYSTEMD_RUN" "${args[@]}" -- "$STAGING/bin/emotiona-api" 9>&- || rc=$?
   if [ "$rc" -eq 0 ]; then
     PREFLIGHT_STARTED=true
+    PREFLIGHT_OURS=true
   elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
     state=$(unit_state 5)
-    if [ "$state" != inactive ]; then PREFLIGHT_STARTED=true; fi
+    if [ "$state" != inactive ]; then
+      PREFLIGHT_STARTED=true
+      PREFLIGHT_OURS=true
+    fi
   fi
   trap 'exit 130' INT
   trap 'exit 143' TERM
   if [ -n "$PREFLIGHT_SIGNAL" ]; then exit "$PREFLIGHT_SIGNAL"; fi
   if [ "$rc" -ne 0 ]; then
-    # Only a unit that is ours may be asked for its invocation (the deadline may
-    # be spent, so this uses its own 5 s); someone else's journal is never shown.
-    if [ "$PREFLIGHT_STARTED" = true ]; then read_invocation 5; fi
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
       preflight_fail "could not start the pre-flight unit $PREFLIGHT_UNIT (systemd-run timed out)"
     fi
     preflight_fail "could not start the pre-flight unit $PREFLIGHT_UNIT"
   fi
-
-  read_invocation "$(pf_cap 5)"
 
   if ! verify "http://127.0.0.1:$PREFLIGHT_PORT" "$sha" "$STAGING" "$PREFLIGHT_TIMEOUT" \
     "$PREFLIGHT_UNIT" "$PREFLIGHT_DEADLINE"; then

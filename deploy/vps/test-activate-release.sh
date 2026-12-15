@@ -59,7 +59,7 @@ kill_and_wait() { # <pid file>
   fi
 }
 if [ "${!#}" = "$preflight_unit" ]; then
-  # is-active and show are not logged: the wait loop asks over and over.
+  # is-active is not logged: the wait loop asks over and over.
   if [ "$1" = is-active ]; then
     # A failed query prints nothing and fails.
     if [ -f "$state/preflight-query-error" ]; then echo "Failed to connect to bus" >&2; exit 1; fi
@@ -78,16 +78,29 @@ if [ "${!#}" = "$preflight_unit" ]; then
     if [ -f "$state/preflight-failed" ]; then echo failed; else echo inactive; fi
     exit 3
   fi
-  if [ "$1" = show ]; then
-    [ -f "$state/preflight-no-invocation" ] || cat "$state/preflight-invocation" 2>/dev/null
-    exit 0
-  fi
   echo "$1-preflight" >>"$state/calls"
   case "$1" in
     # A leftover failed unit: clearing it removes the marker.
-    reset-failed) rm -f "$state/preflight-failed" ;;
+    # An unloaded unit is an error, as with real systemd.
+    reset-failed)
+      if [ -f "$state/preflight-failed" ]; then
+        rm -f "$state/preflight-failed"
+      else
+        echo "Failed to reset failed state of unit $preflight_unit: Unit $preflight_unit not loaded." >&2
+        exit 1
+      fi
+      ;;
     # With the marker, stop and kill do nothing: the process stays.
-    stop) [ -f "$state/preflight-stop-fails" ] || kill_and_wait "$state/preflight.pid" ;;
+    stop)
+      if [ -f "$state/preflight-stop-fails" ]; then exit 0; fi
+      if [ -f "$state/preflight.pid" ] && kill -0 "$(cat "$state/preflight.pid")" 2>/dev/null; then
+        kill_and_wait "$state/preflight.pid"
+      else
+        rm -f "$state/preflight.pid"
+        echo "Failed to stop $preflight_unit: Unit $preflight_unit not loaded." >&2
+        exit 5
+      fi
+      ;;
     kill) [ -f "$state/preflight-kill-fails" ] || kill_and_wait "$state/preflight.pid" ;;
     *) exit 2 ;;
   esac
@@ -128,13 +141,17 @@ cat >"$STUB_SYSTEMD_RUN" <<'EOF'
 state=$STUB_STATE
 printf '%s\n' "$@" >"$state/preflight-args"
 unit=""
+nonce=""
 env_files=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --unit=*) unit=${1#--unit=} ;;
     -p)
       shift
-      case "$1" in EnvironmentFile=*) env_files+=("${1#EnvironmentFile=}") ;; esac
+      case "$1" in
+        EnvironmentFile=*) env_files+=("${1#EnvironmentFile=}") ;;
+        LogExtraFields=EMOTIONA_PREFLIGHT_RUN=*) nonce=${1#LogExtraFields=EMOTIONA_PREFLIGHT_RUN=} ;;
+      esac
       ;;
     --)
       shift
@@ -154,11 +171,8 @@ if [ -f "$state/systemd-run-collision" ]; then
   exit 1
 fi
 echo "start $unit" >>"$state/calls"
-# Every start is a new invocation with its own 32-hex id and its own journal.
-n=$(($(cat "$state/invocations" 2>/dev/null || echo 0) + 1))
-echo "$n" >"$state/invocations"
-invocation=$(printf '%032x' "$n")
-echo "$invocation" >"$state/preflight-invocation"
+# Every start has its own run nonce (LogExtraFields) and so its own journal.
+echo "$nonce" >"$state/preflight-nonce"
 set -a
 for f in "${env_files[@]}"; do
   # shellcheck disable=SC1090
@@ -167,24 +181,28 @@ done
 set +a
 # setsid: the unit is systemd's child, not systemd-run's, so a timeout that kills
 # systemd-run's process group must not kill it.
-STUB_ROLE=preflight setsid "$@" >"$state/journal-$invocation" 2>&1 </dev/null 9>&- &
+STUB_ROLE=preflight setsid "$@" >"$state/journal-$nonce" 2>&1 </dev/null 9>&- &
 echo $! >"$state/preflight.pid"
 # Creates the unit, then hangs: the caller's timeout kills it.
 if [ -f "$state/systemd-run-hang" ]; then exec sleep 600 </dev/null >/dev/null 2>&1; fi
 EOF
 chmod +x "$STUB_SYSTEMD_RUN"
 
-# Stub journalctl: records its arguments and prints the last -n lines the binary
-# of the given _SYSTEMD_INVOCATION_ID wrote, like a journal does.
+# Stub journalctl: --sync is only noted. A query records its arguments and prints
+# the last -n lines of the run whose EMOTIONA_PREFLIGHT_RUN it matches, like a journal.
 STUB_JOURNALCTL=$TMP/journalctl
 cat >"$STUB_JOURNALCTL" <<'EOF'
 #!/usr/bin/env bash
+if [ "$1" = --sync ]; then
+  echo synced >>"$STUB_STATE/journalctl-sync"
+  exit 0
+fi
 printf '%s\n' "$@" >"$STUB_STATE/journalctl-args"
-invocation=""
+nonce=""
 lines=100000
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    _SYSTEMD_INVOCATION_ID=*) invocation=${1#_SYSTEMD_INVOCATION_ID=} ;;
+    EMOTIONA_PREFLIGHT_RUN=*) nonce=${1#EMOTIONA_PREFLIGHT_RUN=} ;;
     -n)
       shift
       lines=$1
@@ -192,7 +210,8 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-tail -n "$lines" "$STUB_STATE/journal-$invocation" 2>/dev/null || true
+[ -n "$nonce" ] && tail -n "$lines" "$STUB_STATE/journal-$nonce" 2>/dev/null
+exit 0
 EOF
 chmod +x "$STUB_JOURNALCTL"
 
@@ -237,6 +256,14 @@ fi
 exec /usr/bin/sha256sum "$@"
 EOF
 chmod +x "$TMP/bin/sha256sum"
+
+# An od that cannot read random bytes (the run nonce comes from it).
+cat >"$TMP/bin/od" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${STUB_FAIL_OD:-}" ]; then exit 1; fi
+exec /usr/bin/od "$@"
+EOF
+chmod +x "$TMP/bin/od"
 
 # An ss that cannot answer.
 STUB_SS_FAIL=$TMP/ss-fail
@@ -453,7 +480,7 @@ setup() {
     EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST \
     EMOTIONA_SYSTEMD_RUN EMOTIONA_JOURNALCTL EMOTIONA_PREFLIGHT_PORT EMOTIONA_PREFLIGHT_TIMEOUT EMOTIONA_ENV_FILE
   unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP STUB_LATE_SECONDS \
-    STUB_FAIL_SHA256 STUB_FAIL_SHA256_ONLY STUB_SHA256_GARBAGE EMOTIONA_SS
+    STUB_FAIL_SHA256 STUB_FAIL_SHA256_ONLY STUB_SHA256_GARBAGE STUB_FAIL_OD EMOTIONA_SS
   : >"$STUB_STATE/calls"
 }
 
@@ -1484,10 +1511,12 @@ case_preflight_sandbox_matches_unit() {
   # In file order, no sorting: the properties must come in the unit's order.
   unit_lines=$(awk '/^\[/ { s = ($0 == "[Service]"); next } s && NF && !/^#/' "$HERE/emotiona.service" |
     grep -Ev '^(Type|User|Group|EnvironmentFile|ExecStart|Restart|RestartSec|TimeoutStopSec)=')
-  props_lines=$(preflight_props | grep -Ev '^(User|Group|EnvironmentFile|RuntimeMaxSec|TimeoutStopSec)=')
+  props_lines=$(preflight_props | grep -Ev '^(User|Group|EnvironmentFile|RuntimeMaxSec|TimeoutStopSec|LogExtraFields)=')
   check "the unit file has sandboxing lines to compare" test "$(wc -l <<<"$unit_lines")" -ge 15
   check "the sandboxing handed to systemd-run equals the unit's, in order" diff <(printf '%s\n' "$unit_lines") <(printf '%s\n' "$props_lines")
   check "TimeoutStopSec equals the unit's" grep -qxF -- "$(grep '^TimeoutStopSec=' "$HERE/emotiona.service")" <<<"$(preflight_props)"
+  check "the run tag is a LogExtraFields property with a 32-hex nonce" grep -Eqx 'LogExtraFields=EMOTIONA_PREFLIGHT_RUN=[0-9a-f]{32}' <<<"$(preflight_props)"
+  check "it is the only extra property" eq "$(preflight_props | grep -c '^LogExtraFields=')" 1
 
   unit_user=$(grep '^User=' "$HERE/emotiona.service")
   unit_group=$(grep '^Group=' "$HERE/emotiona.service")
@@ -1535,8 +1564,11 @@ case_preflight_crash_fails_fast() {
   check "the log tail has the binary's own line" grep -qx 'stub-binary: cannot start, giving up' <<<"$ERR"
   check "the log tail ends before the verdict" eq "$(tail -n2 <<<"$ERR" | head -n1)" '--- end of pre-flight log ---'
   check "the verdict is the last line" grep -q "^pre-flight of $(id_for 2) failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
-  check "the log is fetched by invocation id, capped at 20 lines" eq "$(tr '\n' ' ' <"$STUB_STATE/journalctl-args")" \
-    "_SYSTEMD_INVOCATION_ID=$(cat "$STUB_STATE/preflight-invocation") -n 20 --no-pager "
+  check "the log is synced, then fetched by run nonce, capped at 20 lines" eq "$(tr '\n' ' ' <"$STUB_STATE/journalctl-args")" \
+    "EMOTIONA_PREFLIGHT_RUN=$(cat "$STUB_STATE/preflight-nonce") -n 20 --no-pager -o cat "
+  check "the journal was synced first" test -f "$STUB_STATE/journalctl-sync"
+  check "the nonce is 32 hex digits" grep -Eqx '[0-9a-f]{32}' "$STUB_STATE/preflight-nonce"
+  check "the harmless unloaded-unit errors are not shown" bash -c '! grep -q "not loaded" <<<"$1"' _ "$ERR"
   check_untouched "$(sha_for 1)"
 }
 
@@ -1621,7 +1653,7 @@ case_preflight_start_collision_stops_nothing() {
   check "no stop or kill followed the failed start" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
     "stop-preflight,reset-failed-preflight,"
   check "the other owner's process is still alive" kill -0 "$(cat "$STUB_STATE/preflight.pid")"
-  check "no journal is shown without an invocation id" grep -q "^pre-flight log unavailable" <<<"$ERR"
+  check "journalctl was never asked about someone else's unit" test ! -e "$STUB_STATE/journalctl-args"
   check "no log block" bash -c '! grep -q -- "--- pre-flight log" <<<"$1"' _ "$ERR"
   check "the failure line is the last one" grep -q "; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
   kill_preflight_process
@@ -1781,9 +1813,9 @@ case_preflight_side_port_check_fails_closed() {
   check_untouched "$(sha_for 1)"
 }
 
-# The journal is read by invocation: an earlier failed run's lines never show,
+# The journal is read by run nonce: an earlier failed run's lines never show,
 # and the tail is capped at 20 lines.
-case_preflight_journal_is_per_invocation() {
+case_preflight_journal_is_per_run() {
   setup pjournal
   build_release "$CASE/r1.tgz" 1 ok
   build_release "$CASE/r2.tgz" 2 crash
@@ -1800,17 +1832,21 @@ case_preflight_journal_is_per_invocation() {
   check "it is the last 20: line 30 is there" grep -qx 'stub-log line 30' <<<"$ERR"
   check "it is the last 20: line 11 is there" grep -qx 'stub-log line 11' <<<"$ERR"
   check "it is the last 20: line 10 is not" bash -c '! grep -qx "stub-log line 10" <<<"$1"' _ "$ERR"
-  check "journalctl asked for this invocation" eq "$(sed -n 1p "$STUB_STATE/journalctl-args")" \
-    "_SYSTEMD_INVOCATION_ID=$(cat "$STUB_STATE/preflight-invocation")"
+  check "journalctl asked for this run" eq "$(sed -n 1p "$STUB_STATE/journalctl-args")" \
+    "EMOTIONA_PREFLIGHT_RUN=$(cat "$STUB_STATE/preflight-nonce")"
+  check "every run has its own nonce" eq "$(cat "$STUB_STATE"/journal-* | grep -c 'giving up\|stub-log line 30')" 2
   check "journalctl was not scoped by time" bash -c '! grep -q -- "--since" "$1"' _ "$STUB_STATE/journalctl-args"
 
-  touch "$STUB_STATE/preflight-no-invocation"
-  rm -f "$STUB_STATE/journalctl-args"
+  # No run nonce: fail closed, before anything is started.
+  rm -f "$STUB_STATE/journalctl-args" "$STUB_STATE/preflight-args"
+  export STUB_FAIL_OD=1
   run_activate "$(id_for 4)" "$CASE/r4.tgz"
-  check "without an invocation id it says the log is unavailable" grep -q "^pre-flight log unavailable" <<<"$ERR"
+  unset STUB_FAIL_OD
+  check "without a nonce the pre-flight fails" eq "$RC" 1
+  check "and says why" grep -q "^pre-flight of $(id_for 4) failed: could not generate a run id for the pre-flight log; nothing changed$" <<<"$ERR"
+  check "and starts nothing" test ! -e "$STUB_STATE/preflight-args"
   check "and prints no block" bash -c '! grep -q -- "--- pre-flight log" <<<"$1"' _ "$ERR"
   check "and never calls journalctl" test ! -e "$STUB_STATE/journalctl-args"
-  check "the verdict is still last" grep -q "^pre-flight of $(id_for 4) failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
 }
 
 # A systemd-run that timeout kills may already have created the unit: the unit
@@ -1892,7 +1928,7 @@ CASES=(
   case_preflight_hash_failures
   case_hash_failure_after_switch_rolls_back
   case_preflight_side_port_check_fails_closed
-  case_preflight_journal_is_per_invocation
+  case_preflight_journal_is_per_run
 )
 
 for name in "${CASES[@]}"; do

@@ -82,8 +82,11 @@ It is printed before the arguments are checked and before the lock, so CI can te
    As a safety net for a script that is killed too hard to stop the unit, systemd ends the unit itself after `RuntimeMaxSec`.
    The script computes it as the pre-flight timeout plus the 55 second cleanup budget plus 60 seconds of margin, so 145 seconds by default.
    That exceeds everything the pre-flight can legitimately run, and stays well within the 300 second SSH limit of `deploy.sh`.
-   If the pre-flight fails after the unit was started, it prints the last 20 journal lines of that unit invocation (`journalctl _SYSTEMD_INVOCATION_ID=<id> -n 20 --no-pager`), between `--- pre-flight log (last 20 lines) ---` and `--- end of pre-flight log ---`.
-   The invocation id is read from systemd right after the start, so lines from an earlier run never show; without one the script says the log is unavailable.
+   If the pre-flight fails after the unit was started, it runs `journalctl --sync` and prints the last 20 journal lines of this run (`journalctl EMOTIONA_PREFLIGHT_RUN=<nonce> -n 20 --no-pager -o cat`), between `--- pre-flight log (last 20 lines) ---` and `--- end of pre-flight log ---`.
+   Every line of the unit carries the random `EMOTIONA_PREFLIGHT_RUN` field, set with `LogExtraFields` at the start, so lines from an earlier run never show.
+   The field is used instead of the invocation id because a crashed unit is unloaded at once (`--collect`) and no longer has one.
+   If no run id can be generated, the pre-flight fails before it starts anything.
+   When `systemd-run` fails without having started the unit, no log is printed, because the journal would belong to someone else.
    The API does not log its configuration or secrets, which is why the journal tail is printed unfiltered.
    Then it logs `pre-flight of <id> failed: <reason>; nothing changed` as the last line, removes the staged release, and exits 1.
    Here "nothing changed" means `current`, `ready-release`, and the live service are as they were.
