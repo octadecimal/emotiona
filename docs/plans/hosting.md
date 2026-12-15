@@ -112,7 +112,7 @@ Rules:
 - The session cookie is `__Host-emotiona_session` with `Path=/`, `HttpOnly`, `Secure` and `SameSite=Strict`. Sessions end after 12 idle hours or 7 days.
 - Sign-in failures are limited to 5 per username and 20 per client address in 15 minutes. `CF-Connecting-IP` counts only from a loopback peer. Unknown, wrong and disabled accounts get the same 401 `invalid_credentials`.
 - Studio builds two Vite entries with a manifest. Only `sign-in.html` and its manifest import closure are public, and the sign-in entry must not import Studio modules. A signed-out page request gets `sign-in.html` with `no-store`, a Studio asset gets 404, and `/.vite/` is never served.
-- Release and deploy checks compare a signed-out `/` with `web/sign-in.html`. `activate-release.sh` reports that hash as `index-sha256`.
+- Release and deploy checks compare a signed-out `/` with `web/sign-in.html`. `activate-release.sh` reports that hash as `index-sha256`, and the deploy job sets `EMOTIONA_INDEX_PAGE: web/sign-in.html`.
 - E2E runs through `apps/studio/e2e/run.ts`, which creates `studio-root`, `studio-member` and `studio-guest` with the password `test`. Specs run signed in through the `setup` project's saved state.
 
 ### Slice 6: Admin accounts
