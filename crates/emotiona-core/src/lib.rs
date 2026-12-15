@@ -13,6 +13,7 @@ const MIXER_RANGE: f64 = (1_u64 << u32::BITS) as f64;
 
 pub mod search;
 pub mod swaps;
+pub mod symbols;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Volatility {
