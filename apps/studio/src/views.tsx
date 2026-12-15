@@ -48,7 +48,7 @@ function SessionNote() {
   );
 }
 
-function PageHeading({ children }: { children: ReactNode }) {
+export function PageHeading({ children }: { children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -98,7 +98,9 @@ export function WorkspaceActions({
           Welcome
         </button>
       </nav>
-      <p className="current-game">
+      <p
+        className={`current-game${game.kind === "example" ? " current-example" : ""}`}
+      >
         <span className="sr-only">Current game</span>
         <span className="current-name">{game.name}</span>
         {game.kind === "example" && <ExampleBadge />}
@@ -159,59 +161,6 @@ export function Welcome({
           <SessionNote />
         </div>
       </section>
-    </main>
-  );
-}
-
-const exampleSettings = [
-  ["Target return to player (RTP)", "96%"],
-  ["Target hit rate", "30%"],
-  ["Volatility profile", "Medium"],
-  ["Retained pool target", "100,000"],
-  ["Initial draw budget", "500,000"],
-  ["Starting seed", "48,291"],
-];
-
-export function Workspace({ game }: { game: SessionGame }) {
-  return (
-    <main className="studio-container workspace">
-      <section className="landscape-frame workspace-frame">
-        <Landscape />
-        <div className="workspace-identity">
-          <div className="workspace-title">
-            <PageHeading>{game.name}</PageHeading>
-            {game.kind === "example" && <ExampleBadge />}
-          </div>
-          <p>
-            {game.kind === "example"
-              ? "Payout quota case study"
-              : "Personal game"}
-          </p>
-        </div>
-      </section>
-      {game.kind === "example" ? (
-        <section className="workspace-card">
-          <h2>Starting settings</h2>
-          <p>
-            Can 110,000 draws fill a pool of 100,000 outcomes without changing
-            the payout quotas? The Solar Ridge study starts with these settings
-            before tightening the draw budget.
-          </p>
-          <dl className="example-settings">
-            {exampleSettings.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ) : (
-        <section className="workspace-card">
-          <h2>Game session</h2>
-          <SessionNote />
-        </section>
-      )}
     </main>
   );
 }

@@ -21,15 +21,29 @@ lockfiles when dependencies change.
 
 ## Run Studio
 
-From the repository root, choose an unused port for this worktree.
+Use two terminals at the repository root. Start the Rust service in the first.
+
+```sh
+cargo run --locked --release -p emotiona-api
+```
+
+Once the service is listening, start Studio in the second.
 
 ```sh
 corepack pnpm exec nx run studio:dev --host 127.0.0.1 --port 5173
 ```
 
-Open the local URL printed by Vite. Create a personal game or explore the
-Solar Ridge example. Studio keeps one game in memory and clears it on reload.
-These entry flows use synthetic data and run without a backend.
+The service listens on `127.0.0.1:8080` by default. Vite forwards `/api`
+requests to `http://127.0.0.1:8080`. For a separate worktree, choose unused
+ports for both processes. For example, in PowerShell set
+`$env:EMOTIONA_ADDR = "127.0.0.1:43132"` before starting Cargo and
+`$env:EMOTIONA_API_ORIGIN = "http://127.0.0.1:43132"` before starting Vite.
+Use the same API port in both settings and a different port for Studio.
+
+Open the local URL printed by Vite. Welcome, game naming and the Solar Ridge
+example open without the service. Previewing a plan and generating a run
+require the service. Playback uses the returned draw history in memory.
+Reloading or closing the page clears the game and its runs.
 
 ## Checks
 

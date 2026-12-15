@@ -193,6 +193,47 @@ describe("Targets", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("shows service_busy and retries the same generation only on request", async () => {
+    const user = userEvent.setup();
+    const submitted: string[] = [];
+    const transport: ServiceTransport = (path, body, signal) => {
+      if (path === "/api/v1/runs") {
+        submitted.push(body);
+        if (submitted.length === 1) {
+          return Promise.resolve(
+            Response.json(
+              {
+                error: {
+                  code: "service_busy",
+                  message:
+                    "The service is busy with other runs. Retry after a short wait.",
+                  path: null,
+                },
+              },
+              { status: 503, headers: { "Retry-After": "1" } },
+            ),
+          );
+        }
+      }
+      return preview(path, body, signal);
+    };
+    const { generated } = renderSheet(transport);
+    await user.click(await readyToGenerate());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /service is busy with other runs/i,
+    );
+    expect(
+      screen.getByRole("spinbutton", { name: "Candidate budget" }),
+    ).toHaveValue(8);
+    expect(screen.getByRole("radio", { name: "Fitted" })).toBeChecked();
+    expect(generated).toEqual([]);
+    expect(submitted).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Retry generation" }));
+    await waitFor(() => expect(generated).toHaveLength(1));
+    expect(submitted).toEqual([submitted[0], submitted[0]]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it.each(["success", "error"] as const)(
     "ignores a delayed plan %s after an edit",
     async (outcome) => {

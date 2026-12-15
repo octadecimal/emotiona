@@ -279,6 +279,20 @@ describe("transport and error responses", () => {
     );
   });
 
+  it("accepts service_busy only with HTTP 503", () => {
+    const error = {
+      code: "service_busy",
+      message: "The service is busy with other runs. Retry after a short wait.",
+      path: null,
+    };
+    expect(decodeServiceError(503, { error })).toMatchObject({
+      details: error,
+    });
+    expect(() => decodeServiceError(500, { error })).toThrow(
+      InvalidResponseError,
+    );
+  });
+
   it("accepts a JSON response exactly at the byte limit", async () => {
     const serialized = JSON.stringify(completePlan);
     const body = serialized.padEnd(8_388_608);

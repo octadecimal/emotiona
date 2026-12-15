@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, Ref } from "react";
 import type { SessionGame } from "../session";
 import {
   createServiceClient,
@@ -28,9 +28,11 @@ export interface TargetsSheetProps {
   readonly initialSpec: RunSpec;
   readonly transport: ServiceTransport;
   readonly onGenerated: (spec: RunSpec, run: Run) => void;
+  readonly embedded?: boolean;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
 }
 
-const bucketLabels = [
+export const bucketLabels = [
   "0×",
   "<1×",
   "1–2×",
@@ -100,7 +102,9 @@ function issueFrom(error: unknown): Issue {
     return {
       message: error.message,
       path: error.details.path,
-      retryable: error.details.code === "internal_error",
+      retryable:
+        error.details.code === "internal_error" ||
+        error.details.code === "service_busy",
     };
   }
   if (error instanceof ServiceNetworkError) {
@@ -180,6 +184,8 @@ function TargetsEditor({
   initialSpec,
   transport,
   onGenerated,
+  embedded = false,
+  headingRef,
 }: TargetsSheetProps) {
   const id = useId();
   const [draft, setDraft] = useState(() => initialDraft(initialSpec));
@@ -338,22 +344,31 @@ function TargetsEditor({
   const displayedPool = draftNumber(draft.poolSize);
 
   return (
-    <section className="targets-sheet" aria-labelledby={`${id}-title`}>
-      <header className="targets-heading">
-        <div>
-          <h1 id={`${id}-title`}>Targets</h1>
-          <div className="targets-game">
-            <span>{game.name}</span>
-            {game.kind === "example" && (
-              <span className="example-badge">Example</span>
-            )}
+    <section
+      className={`targets-sheet${embedded ? " targets-embedded" : ""}`}
+      aria-labelledby={`${id}-title`}
+    >
+      <div className="targets-heading">
+        {embedded ? (
+          <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
+            Targets
+          </h2>
+        ) : (
+          <div>
+            <h1 id={`${id}-title`}>Targets</h1>
+            <div className="targets-game">
+              <span>{game.name}</span>
+              {game.kind === "example" && (
+                <span className="example-badge">Example</span>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <p className="targets-session" id={`${id}-session`}>
           Your game and runs live in this session. Reloading or closing this
           page clears your work.
         </p>
-      </header>
+      </div>
       <form className="targets-form" noValidate onSubmit={generate}>
         <section
           className="targets-panel targets-input-panel"
@@ -427,7 +442,7 @@ function TargetsEditor({
           className="targets-panel targets-mix-panel"
           aria-labelledby={`${id}-mix`}
         >
-          <header className="targets-mix-header">
+          <div className="targets-mix-header">
             <h2 id={`${id}-mix`}>Planned payout mix</h2>
             <fieldset className="targets-mode">
               <legend className="sr-only">Quota mode</legend>
@@ -450,7 +465,7 @@ function TargetsEditor({
                 <span>Explicit</span>
               </label>
             </fieldset>
-          </header>
+          </div>
           <table className="targets-table" aria-labelledby={`${id}-mix`}>
             <thead>
               <tr>

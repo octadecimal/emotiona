@@ -1,7 +1,59 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Studio } from "./studio";
+import examples from "../../../docs/solar-ridge/service/examples.json";
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function stubCompleteRun() {
+  const example = examples.find(({ name }) => name === "complete");
+  if (!example?.response.body.plan) throw new Error("Missing complete run");
+  const plan = {
+    ...example.response.body.plan,
+    // The same small trace can use the Studio's original thresholds. The
+    // limiting payout has quota 2 and probability 0.094, requiring 22 draws.
+    estimatedDraws: "22",
+    limitingBucket: 1,
+  };
+  const fetch = vi.fn((path: string, request: RequestInit) => {
+    if (typeof request.body !== "string") throw new Error("Missing JSON body");
+    if (!request.body.includes('"poolSize":4')) {
+      return new Promise<Response>(() => {});
+    }
+    return Promise.resolve(
+      Response.json(
+        path === "/api/v1/plan" ? plan : { ...example.response.body, plan },
+      ),
+    );
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+async function generateSmallExample(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: /explore solar ridge/i }),
+  );
+  for (const [label, value] of [
+    ["RTP (%)", "25"],
+    ["Hit rate (%)", "50"],
+    ["Candidate budget", "8"],
+    ["Starting seed", "0"],
+    ["Retained pool size", "4"],
+  ] as const) {
+    const field = screen.getByRole("spinbutton", { name: label });
+    await user.clear(field);
+    await user.type(field, value);
+  }
+  const generate = screen.getByRole("button", { name: "Generate" });
+  await waitFor(() => expect(generate).toBeEnabled());
+  await user.click(generate);
+}
 
 describe("Studio session", () => {
   it("starts on Welcome and creates a personal game with a trimmed name", async () => {
@@ -82,10 +134,144 @@ describe("Studio session", () => {
       await screen.findByRole("heading", { name: "Solar Ridge" }),
     ).toBeVisible();
     expect(screen.getByRole("banner")).toHaveTextContent("Example");
-    expect(screen.getByText("500,000")).toBeVisible();
+    expect(
+      screen.getByRole("spinbutton", { name: "Candidate budget" }),
+    ).toHaveValue(500000);
     expect(screen.getAllByText("Example")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "New game" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Game name" })).toHaveValue("");
+  });
+
+  it("posts the submitted targets and opens the resulting trace in Playback", async () => {
+    const user = userEvent.setup();
+    const fetch = stubCompleteRun();
+    render(<Studio />);
+    await generateSmallExample(user);
+    expect(
+      await screen.findByRole("heading", { name: "Selection playback" }),
+    ).toHaveFocus();
+    const request = fetch.mock.calls.find(
+      ([path]) => path === "/api/v1/runs",
+    )?.[1];
+    expect(request).toMatchObject({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: expect.any(AbortSignal) as unknown,
+    });
+    if (typeof request?.body !== "string") throw new Error("Missing run body");
+    expect(JSON.parse(request.body) as unknown).toEqual({
+      seed: 0,
+      budget: 8,
+      poolSize: 4,
+      rtpPercent: 25,
+      hitPercent: 50,
+      volatility: "medium",
+      quotas: { mode: "fitted" },
+      thresholds: [0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1],
+    });
+    await user.click(screen.getByRole("button", { name: "Skip to end" }));
+    expect(screen.getByRole("slider", { name: "Candidate draw" })).toHaveValue(
+      "8",
+    );
+    expect(screen.getByText(/Pool filled at draw 5/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /open bucket|start experiment/i }),
+    ).toBeNull();
+  });
+
+  it("opens the registered bucket and experiment for the selected run ID", async () => {
+    const user = userEvent.setup();
+    const openBucket = vi.fn<(runId: string, bucketId: number) => void>();
+    const startExperiment = vi.fn<(sourceRunId: string) => void>();
+    stubCompleteRun();
+    render(<Studio actions={{ openBucket, startExperiment }} />);
+    await screen.findByRole("heading", { name: "Welcome to Emotiona Studio" });
+    expect(
+      screen.queryByRole("button", { name: /open bucket|start experiment/i }),
+    ).toBeNull();
+
+    await generateSmallExample(user);
+    const picker = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const firstId = picker.value;
+    expect(firstId).not.toBe("");
+    await user.click(screen.getByRole("button", { name: "Open bucket <1×" }));
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
+    expect(openBucket).toHaveBeenLastCalledWith(firstId, 1);
+    expect(startExperiment).toHaveBeenLastCalledWith(firstId);
+
+    await user.click(screen.getByRole("button", { name: "Edit targets" }));
+    expect(screen.getByRole("heading", { name: "Targets" })).toHaveFocus();
+    expect(
+      screen.queryByRole("button", { name: /open bucket|start experiment/i }),
+    ).toBeNull();
+    const generate = screen.getByRole("button", { name: "Generate" });
+    await waitFor(() => expect(generate).toBeEnabled());
+    await user.click(generate);
+    await screen.findByRole("heading", { name: "Selection playback" });
+
+    const secondId = picker.value;
+    expect(secondId).not.toBe(firstId);
+    await user.click(screen.getByRole("button", { name: "Open bucket 1–2×" }));
+    expect(openBucket).toHaveBeenLastCalledWith(secondId, 2);
+    await user.selectOptions(picker, firstId);
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
+    expect(startExperiment).toHaveBeenLastCalledWith(firstId);
+  });
+
+  it("keeps the user in Targets after stale or failed responses and retries on request", async () => {
+    const user = userEvent.setup();
+    const success = stubCompleteRun();
+    let resolveStale!: (response: Response) => void;
+    const stale = new Promise<Response>((resolve) => {
+      resolveStale = resolve;
+    });
+    let firstRequest: RequestInit | undefined;
+    let runAttempts = 0;
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path === "/api/v1/runs") {
+        runAttempts++;
+        if (runAttempts === 1) {
+          firstRequest = request;
+          return stale;
+        }
+        if (runAttempts === 2) return Promise.reject(new Error("offline"));
+      }
+      return success(path, request);
+    });
+
+    render(<Studio />);
+    await generateSmallExample(user);
+    const budget = screen.getByRole("spinbutton", { name: "Candidate budget" });
+    await user.clear(budget);
+    await user.type(budget, "8");
+    if (!firstRequest) throw new Error("Missing the first run request");
+    expect(firstRequest.signal?.aborted).toBe(true);
+    const staleResponse = await success("/api/v1/runs", firstRequest);
+    await act(async () => {
+      resolveStale(staleResponse);
+      await stale;
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Selection playback" }),
+    ).toBeNull();
+
+    const generate = screen.getByRole("button", { name: "Generate" });
+    await waitFor(() => expect(generate).toBeEnabled());
+    await user.click(generate);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /connection and retry/i,
+    );
+    expect(budget).toHaveValue(8);
+    expect(screen.queryByRole("combobox", { name: "Run" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Retry generation" }));
+    expect(
+      await screen.findByRole("heading", { name: "Selection playback" }),
+    ).toHaveFocus();
+    expect(
+      screen.getAllByRole("option", { name: /Example · Run / }),
+    ).toHaveLength(1);
   });
 });

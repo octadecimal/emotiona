@@ -17,6 +17,6 @@
       "command": "vite --strictPort",
       "options": { "cwd": "apps/studio" }
     },
-    "e2e": { "command": "playwright test", "options": { "cwd": "apps/studio" } }
+    "e2e": { "command": "node e2e/run.ts", "options": { "cwd": "apps/studio" } }
   }
 }

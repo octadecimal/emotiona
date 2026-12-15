@@ -14,7 +14,9 @@ test("opens the labeled Solar Ridge example and returns to Welcome directly", as
     page.getByRole("heading", { name: "Solar Ridge" }),
   ).toBeFocused();
   await expect(page.getByText("Example", { exact: true })).toHaveCount(2);
-  await expect(page.getByText("48,291", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("spinbutton", { name: "Starting seed" }),
+  ).toHaveValue("48291");
   await expect(
     page.getByRole("button", { name: /playback|edit targets|tour/i }),
   ).toHaveCount(0);

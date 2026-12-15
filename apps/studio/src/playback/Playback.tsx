@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import type { Ref } from "react";
 import { createPlaybackHistory } from "./history";
 import type {
   PlaybackEvent,
@@ -22,6 +23,9 @@ export interface PlaybackProps {
   /** Supply an immutable run and key the component by run ID to start a fresh replay. */
   readonly run: PlaybackRun;
   readonly onRecover?: (shortage: PlaybackShortage) => void;
+  readonly recoveryLabel?: string;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
+  readonly onOpenBucket?: ((bucket: number) => void) | undefined;
 }
 
 const gapFormat = new Intl.NumberFormat("en-US", {
@@ -181,7 +185,13 @@ function DrawField({
   );
 }
 
-export function Playback({ run, onRecover }: PlaybackProps) {
+export function Playback({
+  run,
+  onRecover,
+  recoveryLabel = "Edit targets",
+  headingRef,
+  onOpenBucket,
+}: PlaybackProps) {
   const heading = useId();
   const bucketHeading = useId();
   const history = useMemo(() => createPlaybackHistory(run), [run]);
@@ -232,7 +242,13 @@ export function Playback({ run, onRecover }: PlaybackProps) {
       >
         <div className="playback-section-head">
           <div>
-            <h2 id={heading}>Selection playback</h2>
+            <h2
+              id={heading}
+              ref={headingRef}
+              tabIndex={headingRef ? -1 : undefined}
+            >
+              Selection playback
+            </h2>
             <p>Completed run in seed order</p>
           </div>
           <div className="playback-actions">
@@ -353,7 +369,7 @@ export function Playback({ run, onRecover }: PlaybackProps) {
                 className="button button-primary"
                 onClick={() => onRecover(shortage)}
               >
-                Edit targets
+                {recoveryLabel}
               </button>
             )}
           </div>
@@ -502,7 +518,18 @@ export function Playback({ run, onRecover }: PlaybackProps) {
               return (
                 <li key={bucket}>
                   <div className="playback-bucket-label">
-                    <span>{label}</span>
+                    {onOpenBucket ? (
+                      <button
+                        className="playback-link"
+                        type="button"
+                        aria-label={`Open bucket ${label}`}
+                        onClick={() => onOpenBucket(bucket)}
+                      >
+                        {label}
+                      </button>
+                    ) : (
+                      <span>{label}</span>
+                    )}
                     <span className={done ? "playback-ink-kept" : undefined}>
                       {count.format(retained)}{" "}
                       <span className={done ? undefined : "playback-muted"}>

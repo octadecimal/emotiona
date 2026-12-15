@@ -1,0 +1,191 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+async function openExample(page: Page) {
+  await page.goto("/");
+  const plan = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/plan" &&
+      response.request().method() === "POST",
+  );
+  await page
+    .getByRole("button", { name: /Explore Solar Ridge/ })
+    .press("Enter");
+  expect((await plan).status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { name: "Solar Ridge" }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "Generate", exact: true }),
+  ).toBeEnabled();
+}
+
+async function seek(page: Page, position: number) {
+  const draw = page.getByRole("textbox", { name: "Go to draw" });
+  await draw.fill(String(position));
+  await draw.press("Enter");
+  await expect(
+    page.getByRole("slider", { name: "Candidate draw" }),
+  ).toHaveValue(String(position));
+}
+
+test("plays the fitted Rust run and preserves the trace through reverse seeks and Skip", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await openExample(page);
+  await expect(page.getByText("20%", { exact: true })).toBeVisible();
+  await expect(page.getByText("196,667", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /0× 0× 70,000 0/ })).toBeVisible();
+  await expect(
+    page.getByRole("row", { name: /100×\+ 150× 59 8\.85/ }),
+  ).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Generate", exact: true })
+    .press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Selection playback" }),
+  ).toBeFocused();
+  const reduced = await page.evaluate(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  if (!reduced)
+    await page.getByRole("button", { name: "Pause" }).press("Enter");
+  const slider = page.getByRole("slider", { name: "Candidate draw" });
+  const status = page.getByRole("status");
+  await expect(slider).toHaveValue("0");
+  await expect(status).toContainText(/curves overlap/);
+  const nextEvent = page.getByRole("button", { name: "Next event" });
+  await nextEvent.press("Enter");
+  await expect(slider).toHaveValue("90095");
+  await expect(status).toContainText("0× is the first quota to fill");
+  await expect(page.locator(".playback-fill-streak")).toHaveCount(
+    reduced ? 0 : 1,
+  );
+  await nextEvent.press("Enter");
+  await expect(slider).toHaveValue("90096");
+  await expect(status).toContainText(
+    /discarding low payouts has lifted retained RTP/i,
+  );
+  await expect(
+    page.getByRole("button", { name: "Draw 90,096 RTP traces diverge" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Skip to end" }).press("Enter");
+  await expect(slider).toHaveValue("500000");
+  await expect(status).toContainText("Pool filled at draw 208,421");
+  const picker = page.getByRole("combobox", { name: "Run" });
+  const runId = await picker.inputValue();
+  await expect(picker.getByRole("option")).toHaveText(/Example.*Run 1/);
+
+  await seek(page, 132000);
+  await expect(page.getByText("98,377", { exact: true })).toBeVisible();
+  await expect(page.getByText("Raw 73.87%")).toBeVisible();
+  await expect(page.getByText("Kept 92.45%")).toBeVisible();
+  await expect(picker).toHaveValue(runId);
+  await page
+    .getByRole("button", { name: "Draw 90,095 0× fills first" })
+    .press("Enter");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveValue("90094");
+  await expect(status).toContainText(/the RTP curves overlap/i);
+
+  await seek(page, 0);
+  await page
+    .getByRole("combobox", { name: "Playback speed" })
+    .selectOption("2");
+  await page.getByRole("button", { name: "Resume" }).press("Enter");
+  await page.clock.runFor(200);
+  await page.getByRole("button", { name: "Pause" }).press("Enter");
+  const leadingDraws = Number(await slider.inputValue());
+  expect(leadingDraws).toBeGreaterThan(0);
+  await seek(page, 208421);
+  await page.getByRole("button", { name: "Resume" }).press("Enter");
+  await page.clock.runFor(200);
+  await page.getByRole("button", { name: "Pause" }).press("Enter");
+  const trailingDraws = Number(await slider.inputValue()) - 208421;
+  expect(trailingDraws).toBeGreaterThan(4 * leadingDraws);
+  await expect(status).toContainText("Remaining draws are discarded");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => window.innerWidth),
+  );
+});
+
+test("edits explicit quotas, explains impossible plans, and recovers a live shortage", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openExample(page);
+  const rtp = page.getByRole("spinbutton", { name: "RTP (%)" });
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await rtp.fill("0");
+  await expect(page.getByRole("alert")).toContainText(
+    "Revise the RTP and hit targets or pool size",
+  );
+  await expect(generate).toBeDisabled();
+  await rtp.fill("96");
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+  const picker = page.getByRole("combobox", { name: "Run" });
+  await expect(picker).toBeVisible();
+  const firstId = await picker.inputValue();
+
+  await page
+    .getByRole("button", { name: "Edit targets", exact: true })
+    .press("Enter");
+  await expect(page.getByRole("heading", { name: "Targets" })).toBeFocused();
+  const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
+  await budget.fill("90000");
+  await expect(
+    page.getByText(/each draw can add at most one retained seed/i),
+  ).toBeVisible();
+  await budget.fill("110000");
+  await expect(generate).toBeEnabled();
+  const explicit = page.getByRole("radio", { name: "Explicit" });
+  await explicit.check();
+  const firstQuota = page.getByRole("spinbutton", {
+    name: "0× quota",
+    exact: true,
+  });
+  const secondQuota = page.getByRole("spinbutton", {
+    name: "<1× quota",
+    exact: true,
+  });
+  await firstQuota.fill("69999");
+  await expect(page.getByRole("alert")).toContainText(/total.*pool size/i);
+  await expect(generate).toBeDisabled();
+  await secondQuota.fill("13870");
+  await expect(generate).toBeEnabled();
+  await firstQuota.fill("70000");
+  await secondQuota.fill("13869");
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+
+  const slider = page.getByRole("slider", { name: "Candidate draw" });
+  await expect(slider).toHaveValue("0");
+  await expect(page.getByText(/Seed 48,291 · Explicit quotas/)).toBeVisible();
+  expect(await picker.inputValue()).not.toBe(firstId);
+  await page.getByRole("button", { name: "Skip to end" }).press("Enter");
+  await expect(slider).toHaveValue("110000");
+  await expect(page.getByRole("status")).toContainText("5,442 seeds missing");
+  const deficits = page.getByRole("list", { name: "Bucket deficits" });
+  await expect(deficits.getByRole("listitem")).toHaveCount(7);
+  await expect(deficits.getByText("100×+ needs 24 more")).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Review shortfall and edit targets" })
+    .press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "5,442 seeds missing from this run" }),
+  ).toBeFocused();
+  await expect(deficits.getByRole("listitem")).toHaveCount(7);
+  await expect(budget).toHaveValue("110000");
+  await expect(explicit).toBeChecked();
+  await expect(firstQuota).toHaveValue("70000");
+  await picker.selectOption(firstId);
+  await expect(slider).toHaveValue("0");
+  await expect(slider).toHaveAttribute("max", "500000");
+  await expect(page.getByText(/Seed 48,291 · Fitted quotas/)).toBeVisible();
+});
