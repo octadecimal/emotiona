@@ -11,9 +11,9 @@ test("exports a diagnostic, reopens it in the session, and inspects it after rel
   await page
     .getByRole("spinbutton", { name: "Candidate budget" })
     .fill("90000");
-  await page
-    .getByRole("button", { name: "Generate", exact: true })
-    .press("Enter");
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
   await page
     .getByRole("button", { name: "Checks", exact: true })
     .press("Enter");
@@ -59,9 +59,9 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
   await page.getByRole("button", { name: "Create your game" }).press("Enter");
   await page.getByRole("textbox", { name: "Game name" }).fill("Solar Ridge");
   await page.getByRole("button", { name: "Create game" }).press("Enter");
-  await page
-    .getByRole("button", { name: "Generate", exact: true })
-    .press("Enter");
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
   await page
     .getByRole("button", { name: "Buckets", exact: true })
     .press("Enter");
