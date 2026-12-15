@@ -3,9 +3,11 @@ import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-const proxy = {
-  "/api": process.env.EMOTIONA_API_ORIGIN ?? "http://127.0.0.1:8080",
-};
+const apiOrigin = process.env.EMOTIONA_API_ORIGIN ?? "http://127.0.0.1:8080";
+
+// Keep the browser's Host: the string form of a proxy target rewrites Host to
+// the service, and the service then rejects the browser's Vite Origin on POST.
+const proxy = { "/api": { target: apiOrigin, changeOrigin: false } };
 
 // Serve the sign-in page for /sign-in in dev and preview, like the service does.
 function signInPage(): Plugin {

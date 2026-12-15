@@ -5,18 +5,34 @@ const apiPort = Number(process.env.EMOTIONA_E2E_API_PORT ?? 44178);
 const url = `http://127.0.0.1:${studioPort}`;
 const apiAddress = `127.0.0.1:${apiPort}`;
 
+const dataDir = process.env.EMOTIONA_DATA_DIR;
+const staticDir = process.env.EMOTIONA_E2E_STATIC_DIR;
+const apiBinary = process.env.EMOTIONA_E2E_API_BIN;
+if (!dataDir || !staticDir || !apiBinary) {
+  throw new Error(
+    "The Studio E2E needs a built API, Studio files and test accounts. Run it with `corepack pnpm nx run studio:e2e` (node e2e/run.ts), not Playwright directly.",
+  );
+}
+
+const member = "e2e/.auth/member.json";
+
 export default defineConfig({
   testDir: "./e2e",
   webServer: [
     {
       name: "Studio API",
-      command: "cargo run --locked --release -p emotiona-api",
+      command: JSON.stringify(apiBinary),
       cwd: "../..",
       // Desktop and phone live runs may overlap on two-core CI runners.
-      env: { EMOTIONA_ADDR: apiAddress, EMOTIONA_MAX_RUNS: "4" },
+      env: {
+        EMOTIONA_ADDR: apiAddress,
+        EMOTIONA_MAX_RUNS: "4",
+        EMOTIONA_DATA_DIR: dataDir,
+        EMOTIONA_STATIC_DIR: staticDir,
+      },
       // The API writes this line only after successfully binding the socket.
       wait: { stderr: /Emotiona API listening on 127\.0\.0\.1:\d+/ },
-      timeout: 600_000,
+      timeout: 60_000,
     },
     {
       name: "Studio Vite",
@@ -30,14 +46,23 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "setup", testMatch: /auth\.setup\.ts/ },
+    {
+      name: "desktop",
+      testIgnore: /auth\.setup\.ts/,
+      dependencies: ["setup"],
+      use: { ...devices["Desktop Chrome"], storageState: member },
+    },
     {
       name: "narrow-phone",
+      testIgnore: /auth\.setup\.ts/,
+      dependencies: ["setup"],
       use: {
         ...devices["iPhone SE"],
         defaultBrowserType: "chromium",
         reducedMotion: "reduce",
         viewport: { width: 320, height: 640 },
+        storageState: member,
       },
     },
   ],
