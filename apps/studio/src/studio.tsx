@@ -204,6 +204,7 @@ function StudioLayout() {
             game={game}
             actions={runActions}
             registerExport={registerExport}
+            active={onWorkspace}
           />
         </div>
       )}

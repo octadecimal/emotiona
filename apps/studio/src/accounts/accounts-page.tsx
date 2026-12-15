@@ -79,7 +79,10 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [forbidden, setForbidden] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  // Each row has at most one request in flight, so its answers cannot arrive
+  // out of order; other rows stay usable meanwhile.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const pending = useRef(new Set<string>());
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const inflight = useRef<AbortController | null>(null);
@@ -144,10 +147,13 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
     run: () => Promise<AdminResult<ManagedAccount>>,
     done: string,
   ): Promise<AdminError | null> {
-    setBusy(username);
+    if (pending.current.has(username)) return "failed";
+    pending.current.add(username);
+    setBusy(new Set(pending.current));
     setMessage(null);
     const result = await run();
-    setBusy(null);
+    pending.current.delete(username);
+    setBusy(new Set(pending.current));
     if (result.ok) {
       update(result.value);
       setMessage({ kind: "status", text: done });
@@ -231,7 +237,7 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
               <AccountRow
                 key={row.username}
                 account={row}
-                busy={busy === row.username}
+                busy={busy.has(row.username)}
                 onDisable={() =>
                   setConfirm({ kind: "disable", username: row.username })
                 }
@@ -283,8 +289,12 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
               () => resetPassword(username, password),
               `Reset the password for ${username}.`,
             );
-            if (error === null || error !== "invalid_password") {
-              setConfirm(null);
+            if (error !== "invalid_password") {
+              setConfirm((open) =>
+                open?.kind === "reset" && open.username === username
+                  ? null
+                  : open,
+              );
             }
             return error;
           }}
@@ -540,7 +550,8 @@ function ResetDialog({
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) onCancel();
+        // A reset in flight cannot be dismissed: its answer belongs here.
+        if (!open && !pending) onCancel();
       }}
     >
       <Dialog.Portal>
@@ -576,7 +587,11 @@ function ResetDialog({
             </div>
             <div className="dialog-actions">
               <Dialog.Close asChild>
-                <button className="button button-secondary" type="button">
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  disabled={pending}
+                >
                   Cancel
                 </button>
               </Dialog.Close>
@@ -585,7 +600,7 @@ function ResetDialog({
                 type="submit"
                 disabled={pending}
               >
-                Reset password
+                {pending ? "Resetting…" : "Reset password"}
               </button>
             </div>
           </form>

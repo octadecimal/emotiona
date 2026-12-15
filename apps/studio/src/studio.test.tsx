@@ -1170,3 +1170,128 @@ describe("Studio account pages keep the workspace", () => {
   it("keeps generated runs and the selected view through Accounts", () =>
     keepsRunsThrough("Accounts"));
 });
+
+describe("Studio hides a running workspace", () => {
+  const motion = ["requestAnimationFrame", "cancelAnimationFrame"] as const;
+  const root = { username: "ada", role: "root" } as const;
+
+  afterEach(() => vi.useRealTimers());
+
+  it("pauses playback while an account page is open", async () => {
+    vi.useFakeTimers({ toFake: [...motion] });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    stubCompleteRun();
+    render(<Studio account={root} onSignOut={vi.fn()} />);
+    await generateSmallExample(user);
+    const slider = await screen.findByRole<HTMLInputElement>("slider", {
+      name: "Candidate draw",
+    });
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    const before = slider.value;
+    expect(Number(before)).toBeGreaterThan(0);
+    expect(Number(before)).toBeLessThan(8);
+
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    await screen.findByRole("heading", { name: "Your account" });
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+    expect(
+      await screen.findByRole("slider", { name: "Candidate draw" }),
+    ).toHaveValue(before);
+  });
+
+  it("pauses a running Optimize generation while an account page is open", async () => {
+    vi.useFakeTimers({
+      toFake: [...motion, "setInterval", "clearInterval"],
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const runs = stubCompleteRun();
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path !== "/api/v1/search") return runs(path, request);
+      const spec = JSON.parse(
+        typeof request.body === "string" ? request.body : "{}",
+      ) as {
+        poolSize: number;
+        quotas: { counts: number[] };
+        thresholds: number[];
+      };
+      return Promise.resolve(Response.json(searchFor(spec)));
+    });
+    render(<Studio account={root} onSignOut={vi.fn()} />);
+    await generateSmallExample(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Start experiment" }),
+    );
+    await screen.findByRole("heading", { name: "Test changed odds" });
+    const generation = await screen.findByText(/^\d+ \/ 32$/u);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const before = generation.textContent;
+    expect(before).not.toBe("0 / 32");
+
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    await screen.findByRole("heading", { name: "Your account" });
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+    expect(await screen.findByText(/^\d+ \/ 32$/u)).toHaveTextContent(
+      before ?? "",
+    );
+  });
+});
+
+function searchFor(spec: {
+  poolSize: number;
+  quotas: { counts: number[] };
+  thresholds: number[];
+}) {
+  const { poolSize } = spec;
+  const counts = spec.quotas.counts;
+  const first = counts.findIndex((count) => count > 0);
+  const candidate = (thresholds: number[]) => {
+    let limitingBucket = first;
+    let score = Infinity;
+    for (const [bucket, quota] of counts.entries()) {
+      if (quota === 0) continue;
+      const probability =
+        (thresholds[bucket] ?? 0) - (thresholds[bucket - 1] ?? 0);
+      const bucketScore = (poolSize * probability) / quota;
+      if (bucketScore < score) {
+        score = bucketScore;
+        limitingBucket = bucket;
+      }
+    }
+    return {
+      score,
+      estimatedDraws: String(Math.ceil(poolSize / score)),
+      limitingBucket,
+      thresholds,
+    };
+  };
+  // Keep every originally drawable bucket drawable, but favour the quotas.
+  const tail = 0.0005;
+  const share = (1 - tail * (counts.length - 2)) / 2;
+  let cumulative = 0;
+  const improved = candidate(
+    counts.map((_, bucket) => {
+      cumulative += bucket < 2 ? share : tail;
+      return bucket === counts.length - 1 ? 1 : cumulative;
+    }),
+  );
+  let proportionalTotal = 0;
+  const proportional = {
+    score: 1,
+    estimatedDraws: String(poolSize),
+    limitingBucket: first,
+    thresholds: counts.map((count) => {
+      proportionalTotal += count;
+      return proportionalTotal / poolSize;
+    }),
+  };
+  return {
+    generations: Array.from({ length: 33 }, (_, generation) => ({
+      generation,
+      candidate: generation === 0 ? candidate(spec.thresholds) : improved,
+    })),
+    selected: { generation: 32, candidate: improved },
+    proportional,
+  };
+}

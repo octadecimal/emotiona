@@ -88,10 +88,12 @@ export function Workspace({
   game,
   actions,
   registerExport,
+  active = true,
 }: {
   game: SessionGame;
   actions: WorkspaceRunActions | undefined;
   registerExport?: (source: ReplaySource | null) => void;
+  active?: boolean;
 }) {
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -395,6 +397,7 @@ export function Workspace({
             restoreOverviewFocus.current = view === "Overview";
             setExperiment(false);
           }}
+          active={active}
           onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
         />
       )}
@@ -425,7 +428,7 @@ export function Workspace({
               run={visibleRun.playback}
               headingRef={heading}
               initialDraw={replay?.draw}
-              visible={view === "Playback"}
+              visible={active && view === "Playback"}
               edited={(visibleRun.swaps?.length ?? 0) > 0}
               recoveryLabel="Review shortfall and edit targets"
               onRecover={(shortage) => openEditor(visibleRun, shortage)}

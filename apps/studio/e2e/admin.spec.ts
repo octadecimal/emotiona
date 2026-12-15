@@ -28,6 +28,13 @@ async function expectNoOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+async function expectMemberCannotManage(page: Page) {
+  await expect(
+    page.getByRole("button", { name: "Accounts", exact: true }),
+  ).toHaveCount(0);
+  expect((await page.request.get("/api/admin/accounts")).status()).toBe(403);
+}
+
 async function addMember(page: Page, username: string, password: string) {
   await page.getByRole("button", { name: "Accounts", exact: true }).click();
   await expect(
@@ -72,10 +79,7 @@ test("root creates a member who changes their password and cannot manage account
   await expect(page).toHaveURL(/\/sign-in\?signed-out=1$/u);
   await signIn(page, member, "first-pass");
   await expect(welcome(page)).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Accounts", exact: true }),
-  ).toHaveCount(0);
-  expect((await page.request.get("/api/admin/accounts")).status()).toBe(403);
+  await expectMemberCannotManage(page);
 
   await page.getByRole("button", { name: "Your account" }).click();
   await expect(
@@ -89,11 +93,13 @@ test("root creates a member who changes their password and cannot manage account
     page.getByText("Password changed. Your other sessions were signed out."),
   ).toBeVisible();
   await expectNoOverflow(page);
+  await expectMemberCannotManage(page);
 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in\?signed-out=1$/u);
   await signIn(page, member, "second-pass");
   await expect(welcome(page)).toBeVisible();
+  await expectMemberCannotManage(page);
 });
 
 test("root disables a member, who is signed out on the next request", async ({

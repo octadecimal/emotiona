@@ -162,6 +162,107 @@ describe("AccountsPage", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(3);
   });
 
+  it("keeps a row blocked while its own request is pending", async () => {
+    const alice: ManagedAccount = { ...bob, username: "alice", sessions: 1 };
+    let releaseRevoke: (response: Response) => void = () => {};
+    stubApi(
+      (path) => {
+        if (path === "/api/admin/accounts/alice/sessions/revoke") {
+          return new Promise<Response>((resolve) => {
+            releaseRevoke = resolve;
+          }) as unknown as Response;
+        }
+        if (path === "/api/admin/accounts/bob/disable") {
+          return Response.json({ ...bob, disabled: true, sessions: 0 });
+        }
+        return undefined;
+      },
+      [root, alice, bob],
+    );
+    renderAccounts();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign out alice everywhere" }),
+    );
+    // Alice's row is blocked until her own request settles.
+    expect(
+      screen.getByRole("button", { name: "Disable alice" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Reset password for alice" }),
+    ).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Disable bob" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Disable account" }),
+    );
+    expect(await screen.findByText("Disabled bob.")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Disable alice" }),
+    ).toBeDisabled();
+
+    releaseRevoke(Response.json({ ...alice, sessions: 0 }));
+    expect(
+      await screen.findByText("Signed out alice everywhere."),
+    ).toBeVisible();
+    const aliceRow = screen.getByText("alice").closest("li");
+    const bobRow = screen.getByText("bob").closest("li");
+    if (!aliceRow || !bobRow) throw new Error("rows");
+    expect(within(aliceRow).getByText("Not signed in")).toBeVisible();
+    expect(within(aliceRow).getByText("Active")).toBeVisible();
+    expect(within(bobRow).getByText("Disabled")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Disable alice" })).toBeEnabled();
+  });
+
+  it("cannot dismiss a pending reset, so it never closes another member's dialog", async () => {
+    const alice: ManagedAccount = { ...bob, username: "alice", sessions: 1 };
+    let releaseReset: (response: Response) => void = () => {};
+    stubApi(
+      (path) =>
+        path === "/api/admin/accounts/alice/password"
+          ? (new Promise<Response>((resolve) => {
+              releaseReset = resolve;
+            }) as unknown as Response)
+          : undefined,
+      [root, alice, bob],
+    );
+    renderAccounts();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Reset password for alice" }),
+    );
+    let dialog = await screen.findByRole("dialog", {
+      name: "Reset password for alice",
+    });
+    await userEvent.type(within(dialog).getByLabelText("New password"), "pw");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Reset password" }),
+    );
+    expect(
+      await within(dialog).findByRole("button", { name: "Resetting…" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Reset password for alice" }),
+    ).toBeVisible();
+
+    releaseReset(Response.json({ ...alice, sessions: 0 }));
+    expect(
+      await screen.findByText("Reset the password for alice."),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset password for bob" }),
+    );
+    dialog = await screen.findByRole("dialog", {
+      name: "Reset password for bob",
+    });
+    await userEvent.type(within(dialog).getByLabelText("New password"), "keep");
+    expect(within(dialog).getByLabelText("New password")).toHaveValue("keep");
+  });
+
   it("shows a duplicate username error", async () => {
     stubApi((path, init) =>
       path === "/api/admin/accounts" && init.method === "POST"
