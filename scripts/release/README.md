@@ -9,6 +9,7 @@ Entries have no `./` prefix and no links:
 
 ```
 bin/
+bin/LICENSE
 bin/emotiona-api
 release.txt
 web/
@@ -18,6 +19,7 @@ web/...
 ```
 
 - `release.txt` is the 40-character lowercase commit SHA plus one newline.
+- `bin/LICENSE` contains the project's PolyForm Noncommercial 1.0.0 license.
 - Every entry is owned by uid 0 and gid 0 (numeric).
 - Directories and `bin/emotiona-api` are mode 0750; all other files are 0640.
   Nothing is readable by others, so activation must give the service user's

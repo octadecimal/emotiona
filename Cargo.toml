@@ -2,6 +2,9 @@
 members = ["crates/emotiona-core", "crates/emotiona-api"]
 resolver = "3"
 
+[workspace.package]
+license = "PolyForm-Noncommercial-1.0.0"
+
 # Debug test builds hash passwords with argon2id; optimize it so they stay fast.
 [profile.dev.package.argon2]
 opt-level = 3

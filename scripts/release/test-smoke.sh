@@ -265,13 +265,13 @@ else
 fi
 
 if bash "$here/package.sh" "$pk/emotiona-api" "$pk/web" "$sha" "$pk/out.tar.gz" "$pk/history.json" release >"$pk/out.txt" 2>&1; then
-  if python3 -I - "$pk/out.tar.gz" "$sha" <<'PYEOF'
+  if python3 -I - "$pk/out.tar.gz" "$sha" "$here/../../LICENSE" <<'PYEOF'
 import sys, tarfile
-path, sha = sys.argv[1:3]
+path, sha, license_path = sys.argv[1:4]
 with tarfile.open(path) as t:
     members = t.getmembers()
     names = sorted(m.name for m in members)
-    want = sorted(["bin", "bin/emotiona-api", "release.txt", "web", "web/.vite", "web/.vite/release-history.json", "web/assets", "web/assets/a.js", "web/index.html", "web/sign-in.html"])
+    want = sorted(["bin", "bin/LICENSE", "bin/emotiona-api", "release.txt", "web", "web/.vite", "web/.vite/release-history.json", "web/assets", "web/assets/a.js", "web/index.html", "web/sign-in.html"])
     assert names == want, names
     for m in members:
         assert m.uid == 0 and m.gid == 0, (m.name, m.uid, m.gid)
@@ -280,6 +280,8 @@ with tarfile.open(path) as t:
         want_mode = 0o750 if (m.isdir() or m.name == "bin/emotiona-api") else 0o640
         assert m.mode == want_mode, (m.name, oct(m.mode))
     assert t.extractfile("release.txt").read() == (sha + "\n").encode()
+    with open(license_path, "rb") as license_file:
+        assert t.extractfile("bin/LICENSE").read() == license_file.read()
 PYEOF
   then pass "package.sh layout, ownership and modes"; else fail "package.sh layout, ownership and modes"; fi
   mkdir "$pk/extracted"

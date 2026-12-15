@@ -43,6 +43,7 @@ trap 'rm -rf "$stage"' EXIT
 
 mkdir -p "$stage/bin" "$stage/web"
 cp "$binary" "$stage/bin/emotiona-api"
+cp "$here/../../LICENSE" "$stage/bin/LICENSE"
 cp -R "$web_dir/." "$stage/web/"
 printf '%s\n' "$sha" >"$stage/release.txt"
 node "$here/stamp.ts" stamp "$history" "$sha" "$kind" "$stage"
