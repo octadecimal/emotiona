@@ -107,8 +107,11 @@ Rules:
 
 ### Slice 5: Inspect, swap, and undo
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A viewer can open a payout bucket from the Buckets tab, filter candidates, look up a seed across buckets, and replay its draw. Apply decision 10 for swap validation, run identity, labeling and Undo. Register the bucket action from Slice 3. Keep edited runs out of search until Slice 17 connects them.
 
@@ -116,8 +119,11 @@ Rules:
 
 ### Slice 6: Check, export, and replay
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 5
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Checks shows observed values, targets, tolerances, and all five verdicts. Viewers can explicitly export a successful pool or a labeled diagnostic and reopen a validated run. Follow decisions 10–12. Reuse the same Rust canonicalization and swap validation as Slice 5. Keep game metadata and the session run ID outside the math fingerprint.
 
@@ -149,8 +155,11 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 9: Finish the isolated guided tour
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 6, Slice 8, Slice 16, Slice 17
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** The thirteen Joyride stops use the real controls in the isolated Midnight Valley sample. The sample uses the reference inputs for the demonstrated runs under its own game ID. Finish leaves the sample open with **Return to studio** and a reminder to export before leaving. Explain the in-memory session lifetime when closing the sample. Returning restores the prior workspace, focus, scroll, and paused state.
 
@@ -252,8 +261,11 @@ Picked for a build by the user on 2026-12-14.
 
 ### Slice 17: Connect edited runs to search
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 5, Slice 7
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Apply decision 13 in the workspace experiment action. Send only the original generation inputs to search. Reject swaps at the search service boundary and keep the new variant separate from its edited source.
 
