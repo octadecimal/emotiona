@@ -35,8 +35,11 @@ Rules:
 
 ### Slice 2: Share Nx results across trusted CI runs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Use an authenticated Emotiona-specific Nx cache. The identity provider and cache service enforce write access using verified GitHub OIDC claims for the repository, approved workflow, and push to protected `main`. PRs have no access by default. Any later PR access is read-only or isolated from the trusted cache, and forks receive no credentials. Cache errors fall back to running tasks, and a rejected upload leaves a passing task successful. Release and deployment builds run with `--skip-nx-cache`. Infrastructure deployment requires its own approval.
 
@@ -44,8 +47,11 @@ Rules:
 
 ### Slice 3: Shard browser journeys
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** solar-ridge/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Shard the integrated Studio browser suite in a GitHub Actions matrix with isolated synthetic data and failure traces unique to each shard. Choose the shard count from measured suite and runner startup times, and keep every shard nonempty. Move hygiene and the docs-only decision into their own job. Have the workspace and browser jobs depend on it, and run browser journeys once through the matrix. Keep the required `check` name on an aggregator with `if: always()` that requires successful hygiene and accepts skipped workspace or browser jobs only on the docs-only path. Browser sharding can ship before remote caching.
 
