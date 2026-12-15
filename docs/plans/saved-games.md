@@ -91,27 +91,19 @@ Rules:
 
 ### Slice 4: Open, resume and share games from Welcome
 
-- **Status:** in progress
+- **Status:** merged in #95
 - **Depends on:** Slice 3, solar-ridge/9, hosting/6
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+[Studio](../../apps/studio/src/studio.tsx) opens personal games at `/games/<uuid>`. Welcome shows up to three accessible recent games and lets members search their own games or browse other members’ public results. Owners can resume fixed-payout drafts across devices and readers can copy a completed run into an independent game.
 
-Mockup: [Welcome R2, Open game and New game](mockups/saved-games/4.html)
+Rules:
 
-**Outcome** Connect Studio to saved games and replace the personal discard flow with the approved return and sharing experience (decisions 1–7).
-
-**Changes for members** Reload reopens the game. Returning to Studio starts on Welcome with up to three recent games. New games are public to signed-in members by default. You can choose Private before creating one or change visibility later. Only completed runs are shared. Your draft stays yours.
-
-- Use the game UUID in a reloadable Studio route. A fresh visit to the root or ordinary sign-in opens Welcome. Respect a deliberate, authorized game link. On reload recheck access and restore the saved Targets draft or selected run, paused. With no runs open Targets. Keep the selected run available behind pending edits. Never resume an in-flight generation, search, animation or open dialog automatically. A manually picked comparison baseline is temporary. On returning to Compare use the variant's same-game source when available, otherwise ask for a baseline, following `solar-ridge/8`.
-- Show each member's three most recently opened accessible games across devices. A successful open moves a game to the top. Display owner, visibility, last opened time and relevant run or draft detail. For visitors show **View only** and only public details. Enable one-click resume. Show **Open game** with searchable **My games** and **Public games** for other members' work. Distinguish duplicate names with owner, dates and a short identifier when needed. For first use retain the existing introduction, creation, public browsing, labeled sample and replay actions. Omit an empty recent list. Preserve **Take the guided tour** on first-use and returning Welcome per the [product specification](../solar-ridge/product.md). R2 illustrates the saved-game controls and omits the tour entry planned in `solar-ridge/9`.
-- Explain the audience before creation. Save visibility with the game in one operation. The owner can change it from the game header with visible pending, success and failure states. Making a game public exposes all completed runs and subsequent saved runs, including diagnostics. Explain this before switching. Never show a failed privacy change as successful. Only the owner gets authoring, import-to-game or visibility controls. On a stale sharing request show the actual visibility and let the owner retry after review. Keep Make private available during a content conflict.
-- For a public reader open the last run they viewed, otherwise the latest completed run. Allow inspection, playback and **Copy run**. Show whose game this is. On lost access clear that view and its recent entry, including on focus revalidation. Suppress late responses. Keep public viewing separate from the owner's selected run, drafts, edit queue and comparisons.
-- Connect [Studio](../../apps/studio/src/studio.tsx), [AuthGate](../../apps/studio/src/auth/gate.tsx), Workspace and Targets to Slice 3. Keep the editor's reopening baseline and resume interrupted editor work explicitly. Replace the reset warnings on Welcome, creation and personal exits. Keep truthful unsaved warnings for failures and temporary work. Preserve keyboard focus, screen-reader status and narrow layouts.
-- If symbol authoring is available before Slice 5, label it **Session only** before editing and qualify the autosave message on Welcome and in the workspace. Exclude these temporary changes from persistence, sharing and Saved status. Warn before losing them. Verify both arrival orders with the symbol integration.
-- Solar Ridge, the Midnight Valley tour, fixture previews, Welcome file opens and foreign replays get no game writer and no recent entry. Returning in the same tab restores the previous workspace intact. Reload drops the temporary context. From a sample, tour or foreign replay over a saved game, reload that game's last acknowledged state after checking access. From Welcome, including a standalone sample or file, return to Welcome. Keep fixture previews on their isolated routes. Keep the tour's export reminder scoped to the sample. A verified same-ID replay deliberately opened from the owner's game appends a fresh run there. Explain that it will join that game's history and audience before adding it. Reject mismatches and ignore canceled work.
-
-**Verify** Run Playwright on desktop and phone with two accounts and two browser contexts for the owner. Create public and private games, edit without generating, generate twice, swap, select an older run, reload, close and reopen, then sign in elsewhere. Check exact drafts, order, active selection, edited run membership, comparison defaults and draft-only games. Open four games and find the oldest through search. Verify no draft data reaches the visitor over the network. Copy a run, change privacy and check search, recents, a direct link and the open reader. Exercise account switch, save and restore failures, both conflict exits, all replay paths, tour launch from both Welcome states, return and reload during each temporary context. Assert zero personal writes during temporary use.
+- Check access on every open. Reload the selected run paused and keep it available behind Targets. Resume interrupted payout edits explicitly. Page run summaries and hydrate results only for inspection or comparison. Only a variant’s same-game source is a default baseline.
+- Keep each reader’s position separate from owner selection. Revalidate on focus and visibility return. Clear revoked results and ignore late responses. Public games expose completed runs, including diagnostics and swaps, once the first result is saved. Drafts stay private.
+- Default creation and copies to Public. Show the current audience, review stale changes and keep Make private available during a content conflict. Offer a private copy of pending work or a confirmed reload. Lock pending changes on expiry and clear them on account change.
+- Keep samples, tours and foreign or standalone replays outside personal history. Restore the hidden workspace on return. Confirm the audience before appending a verified same-game replay. Defer required refreshes while any workspace or dialog is active.
+- Until Slice 5, keep symbol drafts and runs in this tab, preserve their order beside fixed runs and warn before losing them. Only fixed-payout work participates in autosave and sharing.
 
 ### Slice 5: Save symbol drafts and mixed histories
 
