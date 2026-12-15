@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { Ref } from "react";
+import { createPortal } from "react-dom";
 import { ExactReturns } from "../symbols/exact-returns";
 import { createPlaybackHistory } from "./history";
 import type {
@@ -32,9 +33,10 @@ export interface PlaybackProps {
   readonly visible?: boolean;
   readonly edited?: boolean;
   readonly guidedMilestone?: PlaybackMilestone | undefined;
+  readonly guidedControls?: HTMLElement | null | undefined;
 }
 
-export type PlaybackMilestone = "divergence" | "fill";
+export type PlaybackMilestone = number | "fill";
 
 const gapFormat = new Intl.NumberFormat("en-US", {
   signDisplay: "exceptZero",
@@ -210,6 +212,7 @@ export function Playback({
   visible = true,
   edited = false,
   guidedMilestone,
+  guidedControls,
 }: PlaybackProps) {
   const heading = useId();
   const bucketHeading = useId();
@@ -272,9 +275,53 @@ export function Playback({
         quota,
         retained: snapshot.buckets[bucket]!,
       }));
+  const playButton = (
+    <button
+      type="button"
+      className="button button-primary playback-toggle"
+      disabled={budget === 0}
+      data-tour-playing={active}
+      onClick={togglePlayback}
+    >
+      <ControlIcon kind={complete ? "replay" : active ? "pause" : "play"} />
+      {complete ? "Replay" : active ? "Pause" : "Resume"}
+    </button>
+  );
+  const drawScrubber = (
+    <input
+      type="range"
+      aria-label="Candidate draw"
+      aria-valuetext={`Draw ${count.format(cursor)} of ${count.format(budget)}`}
+      min={0}
+      max={budget}
+      step={1}
+      value={cursor}
+      disabled={budget === 0}
+      onFocus={pause}
+      onPointerDown={pause}
+      onChange={(event) => seek(event.currentTarget.valueAsNumber)}
+    />
+  );
 
   return (
     <div className="playback">
+      {guidedControls &&
+        createPortal(
+          <div
+            className="tour-playback-controls"
+            role="group"
+            aria-label="Playback controls"
+          >
+            {playButton}
+            <div>
+              <span>
+                Draw {count.format(cursor)} of {count.format(budget)}
+              </span>
+              {drawScrubber}
+            </div>
+          </div>,
+          guidedControls,
+        )}
       <section
         className="playback-panel playback-controls"
         aria-labelledby={heading}
@@ -315,17 +362,7 @@ export function Playback({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="button button-primary playback-toggle"
-              disabled={budget === 0}
-              onClick={togglePlayback}
-            >
-              <ControlIcon
-                kind={complete ? "replay" : active ? "pause" : "play"}
-              />
-              {complete ? "Replay" : active ? "Pause" : "Resume"}
-            </button>
+            {playButton}
           </div>
         </div>
         <div className="playback-timeline">
@@ -343,19 +380,7 @@ export function Playback({
                 />
               ))}
           </div>
-          <input
-            type="range"
-            aria-label="Candidate draw"
-            aria-valuetext={`Draw ${count.format(cursor)} of ${count.format(budget)}`}
-            min={0}
-            max={budget}
-            step={1}
-            value={cursor}
-            disabled={budget === 0}
-            onFocus={pause}
-            onPointerDown={pause}
-            onChange={(event) => seek(event.currentTarget.valueAsNumber)}
-          />
+          {drawScrubber}
         </div>
         <div className="playback-progress">
           <p>
@@ -575,7 +600,7 @@ export function Playback({
                     event.draw === cursor,
                 );
               return (
-                <li key={bucket}>
+                <li key={bucket} data-tour-playback-bucket={bucket}>
                   <div className="playback-bucket-label">
                     {onOpenBucket ? (
                       <button

@@ -121,6 +121,96 @@
   line-height: 1.45;
 }
 
+.tour-intro {
+  display: grid;
+  place-items: start center;
+  min-height: 54dvh;
+  margin-top: 24px;
+  padding: clamp(54px, 12dvh, 120px) 8px 24px;
+}
+
+.tour-concept {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 12px;
+  border: 1px solid #405766;
+  border-radius: 12px;
+  background: #1b2c3a;
+  list-style: none;
+  color: #f1f5fc;
+}
+
+.tour-concept li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-concept strong {
+  font-weight: 650;
+}
+
+.tour-concept li:last-of-type strong,
+.tour-concept[data-tour-concept="welcome"] li:nth-child(2) strong {
+  color: #68e5ca;
+}
+
+.tour-concept[data-tour-concept="seeds"] {
+  flex-direction: column;
+}
+
+.tour-concept .tour-spin-dots {
+  justify-content: center;
+  flex-basis: 100%;
+  gap: 6px;
+}
+
+.tour-spin-dots i {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #6b8292;
+  border-radius: 50%;
+}
+
+.tour-spin-dots [data-win="true"] {
+  border-color: #68e5ca;
+  background: #68e5ca;
+}
+
+.tour-extra {
+  margin-top: 12px;
+}
+
+.tour-playback-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tour-playback-controls > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.tour-playback-controls input {
+  width: 100%;
+  min-height: 32px;
+  accent-color: #68e5ca;
+}
+
+.tour-run-choice {
+  display: grid;
+  gap: 4px;
+}
+
 .tour-odds {
   margin-top: 12px;
   border: 1px solid #47796f;
@@ -309,6 +399,11 @@ html.tour-panning::view-transition-new(sample-workspace) {
 }
 
 @media (max-width: 640px) {
+  .tour-intro {
+    margin-top: 8px;
+    padding-top: 36px;
+  }
+
   .sample-header .brand span {
     display: none;
   }
@@ -336,15 +431,15 @@ html.tour-panning::view-transition-new(sample-workspace) {
 }
 
 @media (max-width: 360px) {
-  .tour-card[data-tour-stop="exercise"] {
+  .tour-card[data-tour-stop="plan"] {
     padding: 10px;
   }
 
-  .tour-card[data-tour-stop="exercise"] .tour-progress {
+  .tour-card[data-tour-stop="plan"] .tour-progress {
     margin-block: 8px 10px;
   }
 
-  .tour-card[data-tour-stop="exercise"] .tour-card-actions {
+  .tour-card[data-tour-stop="plan"] .tour-card-actions {
     margin-top: 8px;
   }
 }

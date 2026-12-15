@@ -5,13 +5,13 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { ACTIONS, EVENTS, Joyride, STATUS } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
-import type { RefObject } from "react";
-import type { PlaybackMilestone } from "../playback/Playback";
+import type { ReactNode, RefObject } from "react";
 import { useStudioNavigation } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
 import { PlannedMixExercise } from "./PlannedMixExercise";
@@ -22,156 +22,34 @@ import {
   spotlightPadding,
   targetGap,
 } from "./position";
+import type { SceneCard, TourScene } from "./scene";
 
-interface StopCard {
-  readonly view: string;
-  readonly title: string;
-  readonly text: string;
-  readonly next: string;
-  readonly target: string;
-  readonly placement?: Step["placement"];
+interface Section<Id extends string> {
+  readonly label: string;
+  readonly cards: readonly SceneCard<Id>[];
 }
 
-interface StopDefinition extends StopCard {
-  readonly id: string;
-  readonly exercise?: boolean;
-  readonly replay?: StopCard;
-  readonly milestone?: PlaybackMilestone;
-  readonly search?: "hold" | "best";
+function guideSteps<Id extends string>(sections: readonly Section<Id>[]) {
+  return sections.flatMap(({ label, cards }) =>
+    cards.flatMap((card, cardIndex) =>
+      card.targets.map((selector, targetIndex) => ({
+        id: card.id,
+        label,
+        selector,
+        targetIndex,
+        cardIndex,
+        cards,
+        detail: card.details?.[targetIndex] ?? card,
+      })),
+    ),
+  );
 }
-
-const stops = [
-  {
-    id: "welcome",
-    view: "Midnight Valley",
-    title: "Meet Midnight Valley",
-    text: "How often should a slot machine pay, and how much? Emotiona helps game designers build a set of spin results to match. Let’s explore a sample. Your work stays safe.",
-    next: "See the plan",
-    target: ".workspace-frame",
-  },
-  {
-    id: "plan",
-    view: "Targets",
-    title: "Plan the payouts",
-    text: "Our sample needs a pool of 100,000 spin results with set counts for each payout. Imagine we need two that pay triple. An extra 7× payout can’t replace a missing 3×.",
-    next: "Build the pool",
-    target: "[data-tour='planned-mix']",
-    placement: "left",
-  },
-  {
-    id: "first-fill",
-    view: "Playback",
-    title: "Can we waste fewer spins?",
-    text: "Each draw gives us one possible spin. We keep it if we still need that payout. By draw 208,421 the pool was full and we’d thrown away more spins than we’d kept. The run continued to all 500,000 draws.",
-    next: "Try 110,000 draws",
-    target: "[data-tour='playback-milestone']",
-    milestone: "fill",
-  },
-  {
-    id: "shortfall",
-    view: "Overview",
-    title: "See what’s missing",
-    text: "We’re missing 5,442 results. In this sample the 2–5× range pays 3×. We kept 4,154 of the 4,200 we planned, so 46 are missing. What if we keep the plan and change the odds, the chance of drawing each payout?",
-    next: "Find better odds",
-    target: ".overview-shortfall",
-  },
-  {
-    id: "search",
-    view: "Optimize",
-    title: "Find better odds",
-    text: "Without drawing any spins, Emotiona estimates which odds could fill the pool in fewer draws. Each round it mixes promising sets of odds and makes a few random changes. That’s a genetic algorithm.",
-    next: "See what it found",
-    target: ".optimize-chart",
-    search: "hold",
-  },
-  {
-    id: "estimate",
-    view: "Optimize",
-    title: "The best estimate",
-    text: "A new set might inherit the 3× odds from one set and the 7× odds from another. The best estimate after 32 rounds is 100,348 draws. We still need to test it.",
-    next: "Test the new odds",
-    target: ".optimize-metrics > :first-child",
-    search: "best",
-  },
-  {
-    id: "new-fill",
-    view: "Playback",
-    title: "The new odds fill the pool",
-    text: "The new odds gave us more of the missing payouts. This time the pool filled at draw 101,960. We kept drawing until the same 110,000-draw limit.",
-    next: "Compare the runs",
-    target: "[data-tour='playback-milestone']",
-    milestone: "fill",
-  },
-  {
-    id: "compare",
-    view: "Compare",
-    title: "Draws to fill the pool fell from 208,421 to 101,960",
-    text: "In the same 110,000 draws, we went from 5,442 empty spots to a full pool. The designer can replay the exact mix they planned. We drew more big payouts, so the average paid back rose from 74.01% to 108.72% across all draws, even discarded spins. The planned payouts stayed the same.",
-    next: "Explore the details",
-    target: ".compare-summary > :first-child",
-    placement: "bottom",
-  },
-  {
-    id: "exercise",
-    view: "Targets",
-    title: "Back to the original plan",
-    text: "Return to player (RTP) is the average share of credits paid back. Try 0.031% if you like. It resets when you leave.",
-    next: "Rewind the first run",
-    target: "[data-tour='planned-mix'] h2",
-    placement: "left",
-    exercise: true,
-  },
-  {
-    id: "divergence",
-    view: "Playback",
-    title: "See what we kept",
-    text: "At draw 149,259, Raw (candidate RTP) counts all draws and Kept (retained RTP) counts the results we kept. Once there are enough zero payouts, further zeroes count only toward Raw.",
-    next: "View distribution",
-    target: ".playback-chart",
-    milestone: "divergence",
-  },
-  {
-    id: "distribution",
-    view: "Overview",
-    title: "Compare the distributions",
-    text: "Violet shows all draws and mint shows the results we kept. Each uses its own total. The scale gives rare payouts enough room to be seen.",
-    next: "Inspect the 100×+ bucket",
-    target: ".overview-distribution",
-  },
-  {
-    id: "bucket",
-    view: "Buckets",
-    title: "Follow seed 50,430",
-    text: "A seed is a number that recreates a result with the same settings. We kept seed 50,430, which paid 150×. Replay it at draw 2,140.",
-    next: "Replay draw",
-    target: "tr:has([data-tour-replay='50430'])",
-    replay: {
-      view: "Playback",
-      title: "Replay draw 2,140",
-      text: "Playback returns to seed 50,430 in draw order. Its payout and kept status come from the original run.",
-      next: "Check the new pool",
-      target: "[data-tour='replayed-seed']",
-    },
-  },
-  {
-    id: "checks",
-    view: "Checks",
-    title: "Check the new pool",
-    text: "All five checks passed. After Finish, use Run to revisit a result or export this pool and reopen it to check it again.",
-    next: "Finish",
-    target: ".checks-header",
-  },
-] as const satisfies readonly StopDefinition[];
-
-export type TourStop = StopDefinition & {
-  readonly id: (typeof stops)[number]["id"];
-};
 
 const TooltipContext = createContext<{
   shown: boolean;
-  detail: StopCard | undefined;
-  stop: TourStop | undefined;
+  current: ReturnType<typeof guideSteps>[number] | undefined;
   exercise: PayoutDraft | null;
+  extra: ReactNode;
   controls: RefObject<ExerciseControls | null>;
   card: RefObject<HTMLDivElement | null>;
   stickyHeight: number;
@@ -179,7 +57,6 @@ const TooltipContext = createContext<{
 
 function GuidedTooltip({
   index,
-  size,
   step,
   tooltipProps,
   skipProps,
@@ -188,19 +65,22 @@ function GuidedTooltip({
 }: TooltipRenderProps) {
   const context = useContext(TooltipContext);
   const shown = context?.shown ?? false;
-  const exercise = context?.stop?.exercise ? context.exercise : null;
+  const current = context?.current;
+  const exercise = context?.exercise;
   const title = useId();
   const text = useId();
   const primary = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (shown) primary.current?.focus({ preventScroll: true });
-  }, [index, context?.detail, shown]);
+  }, [index, shown]);
+
   return (
     <div
       {...tooltipProps}
       ref={context?.card}
       className="tour-card"
-      data-tour-stop={context?.stop?.id}
+      data-tour-stop={current?.id}
+      data-tour-target={current?.targetIndex}
       aria-labelledby={title}
       aria-describedby={text}
       style={{
@@ -208,25 +88,30 @@ function GuidedTooltip({
         maxHeight: `calc(100dvh - ${(context?.stickyHeight ?? 0) + 32}px)`,
       }}
     >
-      <div className="tour-card-header">
-        <span>
-          <span aria-hidden="true">✧ </span>
-          {context?.detail?.view}
-        </span>
-        <span>
-          {index + 1} of {size}
-        </span>
-      </div>
-      <div className="tour-progress" aria-hidden="true">
-        {stops.map(({ id }, item) => (
-          <span key={id} data-reached={item <= index} />
-        ))}
-      </div>
+      {current && (
+        <>
+          <div className="tour-card-header">
+            <span>
+              <span aria-hidden="true">✧ </span>
+              {current.label}
+            </span>
+            <span>
+              {current.cardIndex + 1} of {current.cards.length}
+            </span>
+          </div>
+          <div className="tour-progress" aria-hidden="true">
+            {current.cards.map(({ id }, item) => (
+              <span key={id} data-reached={item <= current.cardIndex} />
+            ))}
+          </div>
+        </>
+      )}
       <h2 id={title}>{step.title}</h2>
       <p id={text}>{step.content}</p>
       {context && exercise && shown && (
         <PlannedMixExercise original={exercise} controls={context.controls} />
       )}
+      {shown && context?.extra}
       <div
         className="tour-card-actions"
         onClickCapture={() => context?.controls.current?.discard()}
@@ -254,32 +139,27 @@ function GuidedTooltip({
   );
 }
 
-interface GuideProps {
+interface GuideProps<Id extends string> {
+  readonly sections: readonly Section<Id>[];
+  readonly scene: TourScene<Id>;
   readonly exercise: PayoutDraft | null;
-  readonly prepare: (
-    stop: TourStop,
-    replaying: boolean,
-    signal: AbortSignal,
-    selector: string,
-    retrying: boolean,
-  ) => Promise<void>;
-  readonly ready: (stop: TourStop) => void;
-  readonly target: (selector: string) => HTMLElement | null;
+  readonly extra?: (id: Id, targetIndex: number) => ReactNode;
+  readonly ready?: (id: Id, targetIndex: number) => void;
   readonly onSkip: () => void;
   readonly onFinish: () => void;
 }
 
-export function Guide({
+export function Guide<Id extends string>({
+  sections,
+  scene,
   exercise,
-  prepare,
+  extra,
   ready,
-  target,
   onSkip,
   onFinish,
-}: GuideProps) {
+}: GuideProps<Id>) {
   const { stickyHeight } = useStudioNavigation();
   const [index, setIndex] = useState(0);
-  const [replaying, setReplaying] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
@@ -295,16 +175,33 @@ export function Guide({
   const retryButton = useRef<HTMLButtonElement>(null);
   const controls = useRef<ExerciseControls>(null);
   const card = useRef<HTMLDivElement>(null);
-  const currentStop: TourStop | undefined = stops[index];
-  const currentCard = (replaying && currentStop?.replay) || currentStop;
+  const sceneRef = useRef(scene);
+  const sequence = useMemo(() => guideSteps(sections), [sections]);
+  const current = sequence[index];
 
-  useEffect(
+  useLayoutEffect(() => {
+    sceneRef.current = scene;
+  }, [scene]);
+
+  useLayoutEffect(
     () => () => {
       pending.current?.abort();
       cancelAnimationFrame(readyFrame.current);
+      sceneRef.current.exit();
     },
     [],
   );
+
+  function leave() {
+    pending.current?.abort();
+    cancelAnimationFrame(readyFrame.current);
+    scene.exit();
+  }
+
+  function skip() {
+    leave();
+    onSkip();
+  }
 
   useEffect(() => {
     function dismiss(event: KeyboardEvent) {
@@ -314,18 +211,21 @@ export function Guide({
       event.stopPropagation();
       if (controls.current?.closeSlider()) return;
       controls.current?.discard();
+      pending.current?.abort();
+      cancelAnimationFrame(readyFrame.current);
+      scene.exit();
       onSkip();
     }
     document.addEventListener("keydown", dismiss, true);
     return () => document.removeEventListener("keydown", dismiss, true);
-  }, [error, onSkip, shown]);
+  }, [error, onSkip, scene, shown]);
 
   useLayoutEffect(() => {
-    if (!shown || !currentCard) return;
-    const selector = currentCard.target;
+    if (!shown || !current) return;
+    const selector = current.selector;
     let frame = 0;
     function place() {
-      const item = target(selector);
+      const item = scene.root()?.querySelector<HTMLElement>(selector);
       const narrow = matchMedia("(max-width: 640px)").matches;
       setPhone(narrow);
       if (item) {
@@ -345,19 +245,18 @@ export function Guide({
       window.removeEventListener("resize", resize);
       cancelAnimationFrame(frame);
     };
-  }, [currentCard, reduce, shown, stickyHeight, target]);
+  }, [current, reduce, shown, stickyHeight, scene]);
 
   const shiftOptions = {
     padding: { top: stickyHeight + 16, right: 16, bottom: 16, left: 16 },
     crossAxis: true,
   };
 
-  const steps: Step[] = stops.map((stop: TourStop) => {
-    const replay = replaying ? stop.replay : undefined;
-    const detail = replay ?? stop;
-    return {
-      target: () => target(detail.target),
-      placement: phone ? "bottom" : (detail.placement ?? "right"),
+  const steps: Step[] = sequence.map(
+    ({ id, targetIndex, detail, selector }) => ({
+      target: () => scene.root()?.querySelector<HTMLElement>(selector) ?? null,
+      placement:
+        phone || !detail.view || detail.view === "Compare" ? "bottom" : "right",
       title: detail.title,
       content: detail.text,
       locale: { next: detail.next, last: detail.next, skip: "Skip tour" },
@@ -368,16 +267,15 @@ export function Guide({
         pending.current = controller;
         const retry = retrying.current;
         retrying.current = false;
-        await prepare(
-          stop,
-          Boolean(replay),
-          controller.signal,
-          detail.target,
-          retry,
-        );
+        await scene.prepare(id, targetIndex, controller.signal, retry);
+        controller.signal.throwIfAborted();
+        if (reduce) {
+          const item = scene.root()?.querySelector<HTMLElement>(selector);
+          if (item) placeTourTarget(item, stickyHeight);
+        }
       },
-    };
-  });
+    }),
+  );
 
   if (error) {
     return (
@@ -401,7 +299,7 @@ export function Guide({
                   <button
                     className="button button-quiet"
                     type="button"
-                    onClick={onSkip}
+                    onClick={skip}
                   >
                     Skip tour
                   </button>
@@ -414,7 +312,7 @@ export function Guide({
                     onClick={() => {
                       retrying.current = true;
                       setError(null);
-                      setAttempt((current) => current + 1);
+                      setAttempt((value) => value + 1);
                     }}
                   >
                     Retry step
@@ -432,16 +330,16 @@ export function Guide({
     <TooltipContext.Provider
       value={{
         shown,
-        detail: currentCard,
-        stop: currentStop,
+        current,
         exercise,
+        extra: current && extra?.(current.id, current.targetIndex),
         controls,
         card,
         stickyHeight,
       }}
     >
       <Joyride
-        key={`${replaying}:${attempt}`}
+        key={attempt}
         continuous
         run
         scrollToFirstStep
@@ -470,43 +368,38 @@ export function Guide({
           tooltip: { width: "min(364px, calc(100vw - 32px))", padding: 0 },
         }}
         onEvent={(event) => {
-          if (event.status === STATUS.SKIPPED) onSkip();
+          if (event.status === STATUS.SKIPPED) skip();
           else if (event.type === EVENTS.STEP_AFTER) {
+            if (event.action !== ACTIONS.NEXT && event.action !== ACTIONS.PREV)
+              return;
+
             setShown(false);
-            if (
-              event.action === ACTIONS.NEXT &&
-              event.index === stops.length - 1
-            )
+            const next = event.index + (event.action === ACTIONS.PREV ? -1 : 1);
+            const entry = sequence[next];
+            if (!entry) {
+              leave();
               onFinish();
-            else if (
-              event.action === ACTIONS.NEXT &&
-              currentStop?.replay &&
-              !replaying
-            )
-              setReplaying(true);
-            else if (event.action === ACTIONS.PREV && replaying)
-              setReplaying(false);
-            else if (
-              event.action === ACTIONS.NEXT ||
-              event.action === ACTIONS.PREV
-            ) {
-              setReplaying(false);
-              setIndex(event.index + (event.action === ACTIONS.PREV ? -1 : 1));
+            } else {
+              if (entry.id !== current?.id) leave();
+              setIndex(next);
             }
           } else if (event.type === EVENTS.TOOLTIP) {
             setShown(true);
-            if (currentStop)
-              readyFrame.current = requestAnimationFrame(() =>
-                ready(currentStop),
-              );
+            if (current && ready)
+              readyFrame.current = requestAnimationFrame(() => {
+                if (!pending.current?.signal.aborted)
+                  ready(current.id, current.targetIndex);
+              });
           } else if (
             event.type === EVENTS.ERROR ||
             event.type === EVENTS.TARGET_NOT_FOUND
           ) {
-            if (!pending.current?.signal.aborted)
+            if (!pending.current?.signal.aborted) {
+              setShown(false);
               setError(
                 event.error?.message || "The sample did not open this step.",
               );
+            }
           }
         }}
       />

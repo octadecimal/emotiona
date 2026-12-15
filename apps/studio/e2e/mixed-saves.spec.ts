@@ -258,11 +258,17 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
   const tour = button(page, "Guided tour");
   await tour.click();
   const card = page.locator(".tour-card");
-  await expect(card.getByText("1 of 13")).toBeVisible();
-  await button(card, "See the plan").press("Enter");
-  await expect(card.getByText("2 of 13")).toBeVisible();
-  await button(card, "Build the pool").press("Enter");
-  await expect(card.getByText("3 of 13")).toBeVisible();
+  await expect(
+    card.getByRole("heading", { name: "Design how a slot pays" }),
+  ).toBeVisible();
+  await button(card, "What are we making?").press("Enter");
+  await expect(
+    card.getByRole("heading", { name: "Make a pool of results" }),
+  ).toBeVisible();
+  await button(card, "See the workflow").press("Enter");
+  await expect(
+    card.getByRole("heading", { name: "Plan, draw, and check" }),
+  ).toBeVisible();
   await expect(page).toHaveURL(url);
   await expect(
     page.getByRole("button", { name: /^Game settings/u }),
@@ -303,7 +309,9 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
     const readerTour = button(reader, "Guided tour");
     await readerTour.click();
     await expect(
-      reader.locator(".tour-card").getByText("1 of 13"),
+      reader
+        .locator(".tour-card")
+        .getByRole("heading", { name: "Design how a slot pays" }),
     ).toBeVisible();
     await reader.keyboard.press("Escape");
     await expect(readerTour).toBeFocused();

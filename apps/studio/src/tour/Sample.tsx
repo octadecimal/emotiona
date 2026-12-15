@@ -8,15 +8,17 @@ import {
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Brand } from "../brand";
+import { Landscape } from "../landscape";
 import type { PlaybackMilestone } from "../playback/Playback";
 import { createSessionGame } from "../session";
 import { StudioNavigationContext } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
 import { Workspace } from "../workspace";
-import type { GuidedWorkspace } from "../workspace";
+import type { GuidedRun, GuidedWorkspace } from "../workspace";
 import { Guide } from "./Guide";
-import type { TourStop } from "./Guide";
-import { placeTourTarget } from "./position";
+import { fixedCards, fixedSections } from "./fixed-cards";
+import type { FixedCardId } from "./fixed-cards";
+import type { TourScene } from "./scene";
 import "./motion.css";
 
 const tabOrder = [
@@ -122,13 +124,38 @@ function SampleNavigation({
   );
 }
 
+const concepts = {
+  welcome: ["10 spins", "3 pay"],
+  pool: ["1 credit played", "3 credits paid"],
+  workflow: ["Plan", "Draw", "Check"],
+  seeds: ["Seed 42 pays 3×", "Seed 42 pays 3× again"],
+  buckets: ["2–5× bucket", "3× + 3×", "Full"],
+  odds: ["1 in 10 draws", "1 in 100 draws"],
+  "genetic-search": ["Mix", "Vary", "Estimate", "Repeat"],
+} as const;
+
+type Concept = keyof typeof concepts;
+
+function isConcept(id: FixedCardId): id is Concept {
+  return Object.hasOwn(concepts, id);
+}
+
 export function Sample({ onReturn }: { onReturn: () => void }) {
   const [game] = useState(() => createSessionGame("sample", "Midnight Valley"));
+  const [concept, setConcept] = useState<Concept | null>("welcome");
   const [finished, setFinished] = useState(false);
   const [exercise, setExercise] = useState<PayoutDraft | null>(null);
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
+  const [playbackControls, setPlaybackControls] =
+    useState<HTMLDivElement | null>(null);
   const [searchPhase, setSearchPhase] = useState<"hold" | "play" | "best">(
     "hold",
+  );
+  const [bucketSeed, setBucketSeed] = useState<number>();
+  const [practicingSwap, setPracticingSwap] = useState(false);
+  const [swapControls, setSwapControls] = useState<HTMLDivElement | null>(null);
+  const [runChoice, setRunChoice] = useState<"short" | "optimized">(
+    "optimized",
   );
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -136,8 +163,9 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   const navigation = useRef<GuidedWorkspace>(null);
   const plannedPayoutDraft = useRef<() => PayoutDraft | null>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
-  const scene = useRef<Scene>("Targets");
+  const view = useRef<Scene>("Targets");
   const transition = useRef<ViewTransition | null>(null);
+  const preparing = useRef<AbortSignal>(null);
   const pendingRun = useRef<Promise<void> | null>(null);
   const target = useCallback(
     (selector: string) =>
@@ -173,11 +201,12 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     };
   }, [finished, target]);
 
-  function pan(destination: Scene, update: () => void) {
+  function pan(destination: Scene, update: () => void, signal: AbortSignal) {
+    signal.throwIfAborted();
     const from =
-      scene.current === "Targets" ? -1 : tabOrder.indexOf(scene.current);
+      view.current === "Targets" ? -1 : tabOrder.indexOf(view.current);
     const to = destination === "Targets" ? -1 : tabOrder.indexOf(destination);
-    scene.current = destination;
+    view.current = destination;
     if (
       from < 0 ||
       to < 0 ||
@@ -198,7 +227,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     html.style.setProperty("--tour-pan-in", to > from ? "100vw" : "-100vw");
     html.style.setProperty("--tour-pan-out", to > from ? "-100vw" : "100vw");
     const motion = document.startViewTransition(() => {
-      if (root.current) flushSync(update);
+      if (root.current && !signal.aborted) flushSync(update);
     });
     transition.current = motion;
     return motion.finished.finally(() => {
@@ -212,135 +241,181 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     });
   }
 
+  function pausePlayback() {
+    target(".playback-toggle[data-tour-playing='true']")?.click();
+  }
+
   async function prepare(
-    stop: TourStop,
-    replaying: boolean,
+    id: FixedCardId,
+    index: number,
     signal: AbortSignal,
-    selector: string,
     retrying: boolean,
   ) {
-    const workspace = navigation.current;
-    if (!workspace) throw new Error("The sample workspace is unavailable.");
-    const wait = (selector: string, stopOnError = false) =>
-      settledElement(root.current, selector, signal, stopOnError);
+    signal.throwIfAborted();
+    preparing.current = signal;
+    const selector = fixedCards.find((card) => card.id === id)?.targets[index];
+    if (!selector) throw new Error("The sample workspace is unavailable.");
+    function workspace() {
+      const handle = navigation.current;
+      if (!handle) throw new Error("The sample workspace is unavailable.");
+      return handle;
+    }
+
+    const wait = (query: string, stopOnError = false) =>
+      settledElement(root.current, query, signal, stopOnError);
     const action = (name: string) => `[data-tour-action='${name}']:enabled`;
-    const click = async (selector: string) => (await wait(selector)).click();
+    const click = async (query: string) => {
+      const button = await wait(query);
+      signal.throwIfAborted();
+      button.click();
+    };
     const retry = async (name: string) => {
-      const button = target(action(name));
-      if (retrying && button) await click(action(name));
+      if (retrying && target(action(name))) await click(action(name));
     };
     const select = (
-      run: number,
-      view: Exclude<Scene, "Optimize" | "Targets">,
-    ) => pan(view, () => workspace.show(run, view));
-    const generate = async (
-      run: number,
-      destination: "Playback" | "Overview",
-      button = "generate",
-    ) => {
-      if (workspace.hasRun(run)) await select(run, destination);
-      else {
-        await click(action(button));
-        await wait(selector, true);
-        await pendingRun.current;
-      }
+      run: GuidedRun,
+      destination: Exclude<Scene, "Optimize" | "Targets">,
+    ) => pan(destination, () => workspace().show(run, destination), signal);
+    const plan = async (run: "short" | "reference") => {
+      await pan("Targets", () => workspace().plan(run), signal);
+      await wait(
+        `[data-tour='budget'] input[value='${run === "short" ? 110_000 : 500_000}']`,
+      );
+      await retry("retry-plan");
+    };
+    const generate = async (run: GuidedRun) => {
+      if (workspace().hasRun(run)) return;
+      const button = run === "optimized" ? "generate-variant" : "generate";
+      if (run === "optimized") {
+        await pan("Optimize", () => workspace().resumeSearch(), signal);
+        await retry("retry-search");
+        await wait(".optimize-scrubber input[value='32']", !retrying);
+      } else await plan(run);
+      await wait(action(button), !retrying);
+      await click(action(button));
+      await wait(`[data-tour-run='${run}'] .playback`, true);
+      await pendingRun.current;
+      signal.throwIfAborted();
     };
 
+    setConcept(isConcept(id) ? id : null);
+    pausePlayback();
     setMilestone(undefined);
-    switch (stop.id) {
-      case "welcome":
-      case "plan":
-      case "exercise": {
-        scene.current = "Targets";
-        workspace.planInitial();
-        if (stop.id === "welcome") break;
-        await retry("retry-plan");
+
+    switch (id) {
+      case "goal":
+        await plan("short");
+        break;
+      case "plan": {
+        await plan("short");
         await wait(action("generate"), true);
-        if (stop.exercise) {
-          const original = plannedPayoutDraft.current?.();
-          if (!original) throw new Error("The sample plan is unavailable.");
-          setExercise(original);
-        }
+        const original = plannedPayoutDraft.current?.();
+        if (!original) throw new Error("The sample plan is unavailable.");
+        signal.throwIfAborted();
+        setExercise(original);
         break;
       }
       case "first-fill":
-        await generate(0, "Playback");
+        await generate("short");
+        await select("short", "Playback");
+        setMilestone([0, 90_095, 90_096][index]);
         break;
       case "shortfall":
-        if (
-          !workspace.hasRun(1) &&
-          (scene.current !== "Targets" ||
-            !target("[data-tour='budget'] input[value='110000']"))
-        ) {
-          await pan("Targets", () => workspace.planTight());
-          await wait("[data-tour='budget'] input[value='110000']");
-        }
-        await retry("retry-plan");
-        if (!workspace.hasRun(1)) await wait(action("generate"), true);
-        await generate(1, "Overview");
+        if (index === 0) await select("short", "Overview");
+        else
+          await pan(
+            "Buckets",
+            () => workspace().inspect("short", 3, "All"),
+            signal,
+          );
         break;
       case "search":
-      case "estimate":
-        setSearchPhase(stop.search ?? "hold");
-        if (scene.current !== "Optimize") {
-          const experiment = target(action("experiment"));
-          await pan("Optimize", () => {
-            if (experiment) experiment.click();
-            else workspace.resumeSearch();
-          });
-        }
+        setSearchPhase(index === 0 ? "hold" : "best");
+        await pan("Optimize", () => workspace().resumeSearch(), signal);
         await retry("retry-search");
-        await wait(
-          stop.search === "best"
-            ? ".optimize-scrubber input[value='32']"
-            : selector,
-          true,
-        );
-        break;
-      case "new-fill":
-        await generate(2, "Playback", "generate-variant");
+        if (index === 1)
+          await wait(".optimize-scrubber input[value='32']", true);
+        await wait(selector, true);
         break;
       case "compare":
-        await select(2, "Compare");
-        await retry("retry-compare");
-        await wait(".compare-summary", true);
-        break;
-      case "divergence":
-        await select(0, "Playback");
-        break;
-      case "distribution":
-        await select(0, "Overview");
-        break;
-      case "bucket":
-        if (replaying) {
-          if (scene.current === "Buckets") {
-            const replay = await wait("[data-tour-replay='50430']");
-            await pan("Playback", () => replay.click());
-          }
-        } else if (scene.current !== "Buckets") {
-          const bucket = target("[data-tour-bucket='8']");
-          await pan("Buckets", () => {
-            if (bucket) bucket.click();
-            else workspace.inspect();
-          });
-          await wait("[data-tour-replay='50430']");
+        if (index === 0) {
+          setSearchPhase("best");
+          await generate("optimized");
+          await select("optimized", "Playback");
+          setMilestone("fill");
+        } else if (index === 1) {
+          await select("optimized", "Compare");
+          await retry("retry-compare");
+          await wait(".compare-summary", true);
+        } else {
+          setRunChoice("optimized");
+          await select("optimized", "Playback");
+          setMilestone("fill");
         }
         break;
+      case "bucket":
+        await generate("reference");
+        if (index === 3) {
+          setBucketSeed(undefined);
+          await pan(
+            "Playback",
+            () => workspace().replayReference(50_430),
+            signal,
+          );
+        } else {
+          setBucketSeed(index === 2 ? 50_430 : undefined);
+          await pan(
+            "Buckets",
+            () =>
+              workspace().inspect(
+                "reference",
+                8,
+                index === 1 ? "Discarded" : index === 2 ? "Retained" : "All",
+              ),
+            signal,
+          );
+        }
+        break;
+      case "swap":
+        setPracticingSwap(true);
+        await pan(
+          "Buckets",
+          () => workspace().show("reference", "Buckets"),
+          signal,
+        );
+        break;
       case "checks":
-        await select(2, "Checks");
+        await select(index === 0 ? "short" : "optimized", "Checks");
         break;
     }
-    const item = await wait(selector);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      placeTourTarget(item, visibleObstruction(header.current));
-      await wait(selector);
+
+    signal.throwIfAborted();
+    await wait(selector);
+  }
+
+  function ready(id: FixedCardId, index: number) {
+    if (id === "search" && index === 0) setSearchPhase("play");
+    if (
+      id === "first-fill" &&
+      index === 0 &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      target(".playback-toggle[data-tour-playing='false']")?.click();
     }
   }
 
-  function ready(stop: TourStop) {
-    if (stop.milestone) setMilestone(stop.milestone);
-    if (stop.search === "hold") setSearchPhase("play");
-  }
+  const scene: TourScene<FixedCardId> = {
+    root: () => root.current,
+    prepare,
+    exit() {
+      transition.current?.skipTransition();
+      pausePlayback();
+      setExercise(null);
+      setBucketSeed(undefined);
+      setPracticingSwap(false);
+      setMilestone(undefined);
+    },
+  };
 
   return (
     <div
@@ -350,7 +425,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
       <header className="studio-header" ref={header}>
         <div className="studio-container header-content sample-header">
           <Brand />
-          <span className="sample-name">Midnight Valley</span>
+          {!concept && <span className="sample-name">Midnight Valley</span>}
           {finished && (
             <button
               type="button"
@@ -373,34 +448,102 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
           ref={setRunNavHost}
         />
       </header>
+      {concept && (
+        <section className="studio-container">
+          <div className="landscape-frame tour-intro">
+            <Landscape />
+            <ul
+              className="tour-concept"
+              aria-label="Example"
+              data-tour-concept={concept}
+            >
+              {concepts[concept].map((example, index) => (
+                <li key={example}>
+                  {index > 0 && concept !== "seeds" && (
+                    <span aria-hidden="true">→</span>
+                  )}
+                  <strong>{example}</strong>
+                </li>
+              ))}
+              {concept === "welcome" && (
+                <li className="tour-spin-dots" aria-hidden="true">
+                  {Array.from({ length: 10 }, (_, index) => (
+                    <i
+                      key={index}
+                      data-win={index === 1 || index === 4 || index === 8}
+                    />
+                  ))}
+                </li>
+              )}
+            </ul>
+          </div>
+        </section>
+      )}
       <SampleNavigation
         finished={finished}
         header={header}
         runNavHost={runNavHost}
       >
-        <Workspace
-          game={game}
-          actions={undefined}
-          guide={
-            finished
-              ? undefined
-              : {
-                  navigation,
-                  plannedPayoutDraft,
-                  milestone,
-                  searchPhase,
-                  commitRun(destination, commit) {
-                    pendingRun.current = pan(destination, commit);
-                  },
-                }
-          }
-        />
+        <div hidden={concept !== null}>
+          <Workspace
+            game={game}
+            actions={undefined}
+            guide={
+              finished
+                ? undefined
+                : {
+                    navigation,
+                    plannedPayoutDraft,
+                    milestone,
+                    playbackControls,
+                    searchPhase,
+                    bucketSeed,
+                    practicingSwap,
+                    swapControls,
+                    commitRun(destination, commit) {
+                      const signal = preparing.current;
+                      if (signal && !signal.aborted)
+                        pendingRun.current = pan(destination, commit, signal);
+                    },
+                  }
+            }
+          />
+        </div>
         {!finished && (
           <Guide
+            sections={fixedSections}
+            scene={scene}
             exercise={exercise}
-            prepare={prepare}
+            extra={(id, index) => {
+              if (id === "first-fill" && index === 0)
+                return <div className="tour-extra" ref={setPlaybackControls} />;
+              if (id === "swap")
+                return <div className="tour-extra" ref={setSwapControls} />;
+              if (id === "compare" && index === 2) {
+                return (
+                  <label className="tour-extra tour-run-choice">
+                    <span>Run</span>
+                    <select
+                      value={runChoice}
+                      onChange={(event) => {
+                        const run = event.currentTarget.value;
+                        if (run !== "short" && run !== "optimized") return;
+                        setRunChoice(run);
+                        navigation.current?.show(run, "Playback");
+                        setMilestone(run === "short" ? 110_000 : "fill");
+                      }}
+                    >
+                      <option value="optimized">
+                        Better odds · 110,000 draws
+                      </option>
+                      <option value="short">Short run · 110,000 draws</option>
+                    </select>
+                  </label>
+                );
+              }
+              return null;
+            }}
             ready={ready}
-            target={target}
             onSkip={onReturn}
             onFinish={() => setFinished(true)}
           />
