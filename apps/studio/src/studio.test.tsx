@@ -151,6 +151,71 @@ async function generateBudget(
 }
 
 describe("Studio session", () => {
+  it("offers Compare only when a second run of the active game exists", async () => {
+    const user = userEvent.setup();
+    const generateRun = stubCompleteRun();
+    const requests: RequestInit[] = [];
+    let resolveStale!: (response: Response) => void;
+    const stale = new Promise<Response>((resolve) => {
+      resolveStale = resolve;
+    });
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path !== "/api/v1/compare") return generateRun(path, request);
+      requests.push(request);
+      if (requests.length === 1)
+        return Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: "service_busy",
+                message: "Retry after a short wait.",
+                path: null,
+              },
+            },
+            { status: 503 },
+          ),
+        );
+      if (requests.length === 2) return stale;
+      return new Promise<Response>(() => {});
+    });
+    render(<Studio />);
+    await generateSmallExample(user);
+    await screen.findByRole("heading", { name: "Selection playback" });
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const first = picker.value;
+    await user.click(screen.getByRole("button", { name: "Edit targets" }));
+    await generateBudget(user, "8");
+    const second = picker.value;
+    expect(
+      within(screen.getByRole("navigation", { name: "Run views" }))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Overview", "Playback", "Buckets", "Compare"]);
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    expect(screen.getByRole("heading", { name: "Compare runs" })).toHaveFocus();
+    const baseline = screen.getByRole("combobox", { name: "Baseline run" });
+    expect(baseline).toHaveValue(first);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Retry after a short wait.",
+    );
+    await user.click(screen.getByRole("button", { name: "Retry comparison" }));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.body).toBe(requests[0]?.body);
+    await user.selectOptions(picker, first);
+    expect(screen.getByRole("combobox", { name: "Baseline run" })).toHaveValue(
+      second,
+    );
+    expect(requests[1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      resolveStale(Response.json({}));
+      await stale;
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("opens a bucket, finds a seed across buckets and replays its original draw", async () => {
     const user = userEvent.setup();
     stubCompleteRun();

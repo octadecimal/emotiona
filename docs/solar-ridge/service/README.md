@@ -8,6 +8,7 @@ Studio calls a stateless Rust service on the same origin. The browser owns game 
 | `POST /api/v1/runs` | `RunSpec` | `Run` |
 | `POST /api/v1/search` | `RunSpec` | `Search` |
 | `POST /api/v1/swaps` | `SwapRequest` | `SwapResult` |
+| `POST /api/v1/compare` | `CompareRequest` | `Comparison` |
 
 The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
 
@@ -87,6 +88,18 @@ Rust regenerates the pool and applies each edit to the selection left by the pre
 
 The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `fingerprint`. The [core encoding](../../../crates/emotiona-core/src/swaps.rs) hashes the typed generation inputs and ordered edits with SHA-256, independent of JSON field order, whitespace and session identity. To undo, omit the last pair and resubmit. An empty list gives the original order and fingerprint.
 
+## Compare
+
+Send each completed run under `active` or `baseline` with its original `spec`, its own `gameId`, and the complete ordered `swaps` list. Use `[]` for an unedited run. The service requires exact equality between the two nonempty game IDs before evaluating either run. Game titles play no part in the request. Generate and search share their computation limit with comparison.
+
+| Field | Meaning |
+| --- | --- |
+| `active`, `baseline` | Supply summary for each run. `estimatedDraws` is the decimal-string estimate. `lastFillAt` is the observed one-based fill draw or `null`. `shortage` is the number of missing retained seeds. `candidateSupply` subtracts each run's own quotas from its candidate bucket counts. Positive values indicate spare supply and negative values indicate deficits. |
+| `candidates`, `retained` | Signed active-minus-baseline changes in per-bucket `counts`, total `count`, `twicePayout`, `rtpPp`, `hitPp`, and `sigma`. Rate differences are in percentage points and volatility differences are in stake units. Each rate or statistic change is `null` when either corresponding metric is `null`. |
+| `sharedSeedCount`, `sharedSeedPercent` | The number of retained IDs present in both final selections after applying each run's edits, and the percentage they represent out of the active run's retained count. The percentage is `null` when the active retained count is zero. |
+
+Use the original run responses for each run's absolute metrics. Edits preserve bucket counts and payouts. Error paths for comparison inputs are prefixed by `/active` or `/baseline` where applicable.
+
 ## Errors
 
 Read `error.code` for branching and use `error.message` for human-readable recovery guidance. The message text may vary. `error.path` is a JSON Pointer to the affected request field, an empty string for the whole body, or `null` when a field location is unavailable. `unsupplied_quota` also carries `error.bucket`, the first affected bucket index in payout order. If a request has several problems, the client can fix the one reported and resubmit.
@@ -99,6 +112,7 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |
 | 422 | `invalid_run_spec` | Wrong shape, unknown fields, or a value outside the schema, except for the field cases below. Correct the reported field. |
 | 422 | `invalid_swap` | The pair at `/swaps/{index}` cannot be applied. Choose a retained seed and a discarded seed from the same bucket in the current selection. |
+| 422 | `mismatched_game_ids` | The comparison's two game IDs differ. Choose a baseline run from the same game as the active run. |
 | 422 | `empty_pool` | `poolSize` is zero. Request at least one retained seed. |
 | 422 | `invalid_thresholds` | A nine-number threshold array has an entry outside [0, 1], decreases, or ends below 1. Correct the cumulative probabilities. A wrong length or nonnumeric element is an invalid run spec. |
 | 422 | `seed_range_overflow` | The final draw seed would exceed 4,294,967,295. Lower the starting seed or budget. |

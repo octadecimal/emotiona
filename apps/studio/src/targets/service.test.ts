@@ -35,6 +35,93 @@ const completeRun = complete.response.body;
 const completePlan = completeRun.plan;
 if (!completePlan) throw new Error("Missing complete plan.");
 
+describe("v1 comparison validation", () => {
+  it("sends game IDs and full ordered swaps and rejects inconsistent results", async () => {
+    const run = decodeRun(completeRun, completeSpec);
+    const supply = {
+      estimatedDraws: "4",
+      lastFillAt: 5,
+      shortage: 0,
+      candidateSupply: [2, 2, 0, 0, 0, 0, 0, 0, 0],
+    };
+    const change = {
+      counts: Array<number>(9).fill(0),
+      count: 0,
+      twicePayout: 0,
+      rtpPp: 0,
+      hitPp: 0,
+      sigma: 0,
+    };
+    const comparison = {
+      active: supply,
+      baseline: supply,
+      candidates: change,
+      retained: change,
+      sharedSeedCount: 3,
+      sharedSeedPercent: 75,
+    };
+    const active = {
+      gameId: "solar-ridge",
+      spec: completeSpec,
+      swaps: [
+        { retainedSeed: 0, replacementSeed: 3 },
+        { retainedSeed: 3, replacementSeed: 5 },
+      ],
+    };
+    const baseline = { gameId: "solar-ridge", spec: completeSpec, swaps: [] };
+    const client = createServiceClient((path, body) => {
+      expect(path).toBe("/api/v1/compare");
+      expect(JSON.parse(body) as unknown).toEqual({ active, baseline });
+      return Promise.resolve(json(comparison));
+    });
+    const results = { active: run, baseline: run };
+    await expect(
+      client.compare(active, baseline, results, signal()),
+    ).resolves.toEqual(comparison);
+    for (const response of [
+      { ...comparison, sharedSeedPercent: 100 },
+      { ...comparison, active: { ...supply, estimatedDraws: 4 } },
+      {
+        ...comparison,
+        baseline: { ...supply, candidateSupply: [4, 2, 0, 0, 0, 0, 0, 0, 0] },
+      },
+      { ...comparison, candidates: { ...change, rtpPp: null } },
+      { ...comparison, extra: true },
+    ]) {
+      const wrong = createServiceClient(() => Promise.resolve(json(response)));
+      await expect(
+        wrong.compare(active, baseline, results, signal()),
+      ).rejects.toBeInstanceOf(InvalidResponseError);
+    }
+    const mismatched = createServiceClient((_, body) => {
+      expect(JSON.parse(body) as unknown).toMatchObject({
+        active: { gameId: "solar-ridge" },
+        baseline: { gameId: "other-game" },
+      });
+      return Promise.resolve(
+        json(
+          {
+            error: {
+              code: "mismatched_game_ids",
+              message: "Choose a baseline from the same game.",
+              path: "/baseline/gameId",
+            },
+          },
+          422,
+        ),
+      );
+    });
+    await expect(
+      mismatched.compare(
+        active,
+        { ...baseline, gameId: "other-game" },
+        results,
+        signal(),
+      ),
+    ).rejects.toMatchObject({ details: { code: "mismatched_game_ids" } });
+  });
+});
+
 describe("v1 swap validation", () => {
   const original = decodeRun(completeRun, completeSpec);
   const swaps = [{ retainedSeed: 0, replacementSeed: 3 }];

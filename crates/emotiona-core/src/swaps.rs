@@ -1,6 +1,6 @@
 //! Validate manual edits against a generated pool in sampling order.
 
-use crate::{Quotas, RunError, RunSpec, Volatility, bucket_for_seed, evaluate};
+use crate::{Quotas, RunError, RunResult, RunSpec, Volatility, bucket_for_seed, evaluate};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -29,7 +29,17 @@ pub enum SwapError {
 /// draw in the same bucket, keeping its sampling slot. A failure returns the
 /// first invalid pair's zero-based index and discards the staged result.
 pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapError> {
-    let mut shuffled_seeds = evaluate(spec).map_err(SwapError::Run)?.shuffled_seeds;
+    let run = evaluate_edited(spec, swaps)?;
+    Ok(SwapResult {
+        shuffled_seeds: run.shuffled_seeds,
+        fingerprint: fingerprint(spec, swaps),
+    })
+}
+
+/// Evaluate the run and apply its ordered edits, preserving pre-edit draw statistics.
+pub fn evaluate_edited(spec: &RunSpec, swaps: &[Swap]) -> Result<RunResult, SwapError> {
+    let mut run = evaluate(spec).map_err(SwapError::Run)?;
+    let shuffled_seeds = &mut run.shuffled_seeds;
     if !swaps.is_empty() {
         let mut slots: HashMap<_, _> = shuffled_seeds
             .iter()
@@ -55,10 +65,7 @@ pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapErr
             shuffled_seeds[slot] = pair.replacement_seed;
         }
     }
-    Ok(SwapResult {
-        shuffled_seeds,
-        fingerprint: fingerprint(spec, swaps),
-    })
+    Ok(run)
 }
 
 /// Lowercase SHA-256 of the typed generation inputs and ordered swaps.

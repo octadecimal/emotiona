@@ -10,9 +10,11 @@ use axum::{
     routing::{any, get, post},
 };
 use emotiona_core::{
-    RunError, evaluate_with_trace, plan,
+    RunError,
+    comparison::compare,
+    evaluate_with_trace, plan,
     search::{SearchError, search},
-    swaps::{SwapError, apply_swaps},
+    swaps::{SwapError, apply_swaps, evaluate_edited},
 };
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -165,6 +167,7 @@ pub fn app(config: Config) -> Router {
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
         .route("/api/v1/swaps", post(swap_request))
+        .route("/api/v1/compare", post(compare_request))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -306,20 +309,31 @@ async fn swap_request(
     request: Request,
 ) -> Result<Response, ApiError> {
     handle(request, Some(state.run_limit), state.run_gate, |body| {
-        let (spec, swaps) = request::decode_swaps(body)?;
-        let result = apply_swaps(&spec, &swaps).map_err(|error| match error {
-            SwapError::Run(error) => ApiError::from(error).under_spec(),
-            SwapError::InvalidPair { index } => ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "invalid_swap",
-                "Choose a retained seed and a discarded seed from the same payout bucket.",
-                Some(&format!("/swaps/{index}")),
-            ),
-        })?;
+        let request::EditedSpec { spec, swaps } = request::decode_swaps(body)?;
+        let result = apply_swaps(&spec, &swaps).map_err(|error| ApiError::from_swap(error, ""))?;
         encode(&response::Swaps {
             shuffled_seeds: result.shuffled_seeds,
             fingerprint: result.fingerprint,
         })
+    })
+    .await
+}
+
+async fn compare_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(request, Some(state.run_limit), state.run_gate, |body| {
+        let (active, baseline) = request::decode_compare(body)?;
+        let active = evaluate_edited(&active.spec, &active.swaps)
+            .map_err(|error| ApiError::from_swap(error, "/active"))?;
+        let baseline = evaluate_edited(&baseline.spec, &baseline.swaps)
+            .map_err(|error| ApiError::from_swap(error, "/baseline"))?;
+        encode(&response::Comparison::new(
+            compare(&active, &baseline),
+            &active,
+            &baseline,
+        ))
     })
     .await
 }
@@ -398,7 +412,7 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (Some(version), Some("plan" | "runs" | "search" | "swaps"), None) =
+    if let (Some(version), Some("plan" | "runs" | "search" | "swaps" | "compare"), None) =
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && version != "v1"
@@ -413,7 +427,7 @@ fn unknown_api(path: &str) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan, /api/v1/runs, /api/v1/search or /api/v1/swaps.",
+        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps or /api/v1/compare.",
         None,
     )
 }
@@ -471,9 +485,30 @@ impl ApiError {
         )
     }
 
-    fn under_spec(mut self) -> Self {
-        self.body.path = self.body.path.map(|path| format!("/spec{path}"));
+    fn under(mut self, prefix: &str) -> Self {
+        self.body.path = self.body.path.map(|path| format!("{prefix}{path}"));
         self
+    }
+
+    fn from_swap(error: SwapError, path: &str) -> Self {
+        match error {
+            SwapError::Run(error) => Self::from(error).under(&format!("{path}/spec")),
+            SwapError::InvalidPair { index } => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_swap",
+                "Choose a retained seed and a discarded seed from the same payout bucket.",
+                Some(&format!("{path}/swaps/{index}")),
+            ),
+        }
+    }
+
+    fn mismatched_game_ids() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "mismatched_game_ids",
+            "Choose a baseline run from the same game as the active run.",
+            Some("/baseline/gameId"),
+        )
     }
 
     fn busy() -> Self {
