@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emotiona Help · design preview 5</title>
+<style>
+:root{color-scheme:dark;background:#0b0f16;color:#f1f5fc;font:15px/1.5 Inter,system-ui,sans-serif;--mint:#68e5ca;--line:#2a3544;--text:#c4cede}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,ol,dl,dd{margin:0}
+body:has(dialog[open]) main{display:none}
+header{background:#111620;border-bottom:1px solid var(--line)}
+.bar,main{width:min(93%,1420px);margin:auto}
+.bar,.brand,nav,button,.session,.title{display:flex;align-items:center}
+.bar{justify-content:space-between;min-height:68px;gap:6px;flex-wrap:wrap;padding-block:9px}
+.brand{font-size:23px;letter-spacing:-.05em;font-weight:720;gap:10px}
+nav{font-size:14px;color:var(--text);font-weight:580;gap:4px;margin-left:auto}
+nav>span{padding-inline:12px}
+.session{gap:8px}
+.session svg,.brand svg,button svg{flex:none}
+nav .version{font-size:12px;padding-inline:5px}
+button{background:none;border:0;border-radius:9px;font:inherit;font-size:14px;font-weight:640;cursor:pointer;padding-inline:12px;min-height:44px;min-width:44px;justify-content:center;color:inherit}
+button:hover{background:#233443;color:white}
+button:focus-visible,article:focus-visible{outline:2px solid var(--mint);outline-offset:-3px}
+main{padding-top:clamp(24px,5vw,76px)}
+.welcome{background:radial-gradient(ellipse at 79% 90%,#33505a 0,transparent 52%),linear-gradient(130deg,#111a28,#233146 85%);border:1px solid var(--line);border-radius:18px;padding:clamp(22px,7vw,115px)}
+h1{font-size:clamp(33px,5vw,74px);line-height:1.03;letter-spacing:-.055em}
+.welcome p{max-width:420px;color:var(--text);font-size:18px;margin:18px 0 24px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.actions span{padding:11px 16px;border:1px solid #405766;border-radius:9px;color:#f1f5fc;font-weight:600;font-size:14px}
+.actions span:first-child{background:var(--mint);color:#092622;border-color:var(--mint)}
+aside{font-size:13px;text-align:center;color:#a3b4c9;margin:18px 0}
+dialog{position:relative;margin:16px auto;background:#131923;color:inherit;border:1px solid #405766;border-radius:15px;box-shadow:0 24px 90px #05090d99;width:min(664px,calc(100% - 28px));max-width:none;max-height:900px;padding:0;overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#071018bd}
+.title{flex:none;justify-content:space-between;gap:6px;padding:12px 14px 12px 26px;border-bottom:1px solid var(--line)}
+h2{font-size:22px;line-height:1.22;letter-spacing:-.035em;font-weight:670}
+article{padding:18px 26px 26px;overflow:auto;overscroll-behavior:contain;scrollbar-color:#44566b transparent;scrollbar-width:thin;color:var(--text)}
+h3{display:flex;gap:9px;align-items:center;color:#f1f5fc;letter-spacing:-.02em;font-size:17px;line-height:1.3;margin-bottom:8px}
+h3 svg{flex:none;color:#bcc7d8}section{margin-top:20px;border-top:1px solid var(--line);padding-top:17px}
+section:first-of-type{border:none;padding-top:0}
+b,strong{font-weight:650;color:#f1f5fc}
+p+p{margin-top:7px}
+ol{list-style:none;counter-reset:step;padding:0;margin-top:12px;display:grid;gap:9px}
+li{counter-increment:step;display:grid;grid-template-columns:24px auto;gap:10px}
+li::before{content:counter(step);display:grid;place-items:center;color:var(--mint);background:#1b393c;border-radius:50%;width:23px;height:23px;font-size:13px;font-weight:680}
+@media(max-width:570px){.session i,.session span{display:none}.session{padding-inline:8px}.bar{min-height:58px;padding-block:6px}.brand span{display:none}dialog{max-height:740px;width:calc(100% - 20px);margin:10px auto}.title{padding:9px 6px 9px 16px}h2{font-size:19px}article{padding:16px 16px 22px}}
+</style>
+<header>
+<div class="bar">
+<div class="brand"><svg width="32" height="32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <defs>
+    <ellipse id="petal" cx="20" cy="10" rx="4.3" ry="9" />
+    <mask id="center">
+      <path fill="white" d="M0 0h40v40H0z" />
+      <circle cx="20" cy="20" r="5.2" />
+    </mask>
+  </defs>
+  <g fill="#68e5ca" mask="url(#center)">
+    <use href="#petal" />
+    <use href="#petal" transform="rotate(36 20 20)" />
+    <use href="#petal" transform="rotate(72 20 20)" />
+    <use href="#petal" transform="rotate(108 20 20)" />
+    <use href="#petal" transform="rotate(144 20 20)" />
+    <use href="#petal" transform="rotate(180 20 20)" />
+    <use href="#petal" transform="rotate(216 20 20)" />
+    <use href="#petal" transform="rotate(252 20 20)" />
+    <use href="#petal" transform="rotate(288 20 20)" />
+    <use href="#petal" transform="rotate(324 20 20)" />
+  </g>
+</svg>
+<span>Emotiona</span></div>
+<nav aria-label="Account">
+<span class="version">v1.12.4</span>
+<button id="help" aria-label="Help" title="Help" aria-haspopup="dialog"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.1 9a2.9 2.9 0 1 1 4.5 2.45c-1 .66-1.6 1.03-1.6 2.12M12 17h.01"/></svg></button>
+<span class="session"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c0-9 15-9 15 0"/></svg><span>test</span></span>
+<span class="session"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/></svg><span>Sign out</span></span>
+</nav></div></header>
+<main><div class="welcome">
+<h1>Welcome to<br>Emotiona</h1>
+<p>Explore how payout targets and generator odds shape a pool of slot outcomes.</p>
+<div class="actions"><span>＋ Create your game</span><span>✧ Take the guided tour</span><span>Explore Solar Ridge</span></div>
+</div>
+<aside>Design preview 5 · Try the circled question mark and Close. Other controls are for context.</aside>
+</main>
+<dialog open aria-labelledby="heading">
+<div class="title"><h2 id="heading">How Emotiona builds slot math</h2><button id="dismiss" autofocus>Close</button></div>
+<article tabindex="0" aria-label="Emotiona help">
+<p>Slot math describes how often a spin pays and how much it pays. In a <b>fixed-payout</b> run, Emotiona builds a pool of possible spin results from a list of payout amounts.</p>
+<section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5"/></svg>What the targets mean</h3>
+<p><b>Return to player (RTP)</b> is the share of credits played that comes back as payouts. At 96% RTP, that’s 96 credits back per 100 played, on average.</p>
+<p><b>Hit rate</b> is how often a spin pays anything, even less than you put in.</p>
+<p><b>Volatility</b> describes how much payouts vary.</p>
+<p>Emotiona can turn these targets into quotas for the pool.</p>
+</section>
+<section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>How the pool fills</h3>
+<p>Each draw produces one possible spin result. It starts with a <b>seed</b>, a number that lets Emotiona recreate the same result with the same settings.</p>
+<p>The <b>odds</b> tell us how likely each payout is. A <b>quota</b> sets how many results to keep for that payout.</p>
+<p>For example, if the pool needs two 3× payouts, Emotiona keeps the first two. If only one turns up, even an extra 7× payout can’t fill that spot.</p>
+<p><b>Candidate RTP</b> counts every draw. <b>Retained RTP</b> counts only the results Emotiona kept. A third 3× payout would count toward candidate RTP, but it wouldn’t change retained RTP.</p>
+</section>
+<section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(45 12 12)" d="M6 2c0 11 12 9 12 20M18 2c0 11-12 9-12 20M6.4 4h11.2M7.8 8h8.4M7.8 16h8.4M6.4 20h11.2"/></svg>How the genetic algorithm works</h3>
+<p>One rare payout can hold up the whole pool. Emotiona’s <b>genetic algorithm</b> looks for odds that could fill the same quotas in fewer draws.</p>
+<p>It’s called genetic because new sets of odds inherit traits from their parents. One might start with the 3× odds from one parent and the 7× odds from another.</p>
+<ol>
+<li><span>Emotiona estimates how many draws each set of odds needs to fill every quota. Fewer estimated draws earn a higher <b>supply efficiency</b> score.</span></li>
+<li><span>The best set stays. Emotiona mixes odds from the top scorers and makes a few random changes. Later rounds make finer tweaks.</span></li>
+<li><span>Emotiona scores the new sets and repeats the process for 32 rounds, called <b>generations</b>.</span></li>
+</ol>
+</section>
+<section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8M10 3v6L3.7 19a1.35 1.35 0 0 0 1.2 2h14.2a1.35 1.35 0 0 0 1.2-2L14 9V3M7.2 14h9.6"/></svg>Why the test run matters</h3>
+<p>Even with better odds, that second 3× payout might arrive too late. A separate run tries the new odds with the same number of draws and shows whether the pool actually filled.</p>
+</section>
+</article></dialog>
+<script>
+const panel=document.querySelector('dialog'), trigger=document.getElementById('help');
+function openHelp(){if(!panel.open) panel.show();panel.querySelector('article').scrollTop=0}
+trigger.onclick=()=>{openHelp();document.getElementById("dismiss").focus()};
+document.getElementById('dismiss').onclick=()=>panel.close();
+panel.onclose=()=>trigger.focus({preventScroll:true});document.addEventListener("keydown",event=>{if(event.key==="Escape" && panel.open)panel.close()});
+panel.onclick=event=>{if(event.target===panel){const rect=panel.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)panel.close()}};
+openHelp();
+</script>
+</html>
