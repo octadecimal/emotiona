@@ -52,6 +52,7 @@ pub(crate) async fn context(
             version: VERSION,
             context,
             symbol_draft_version: protocol::SYMBOL_DRAFT_VERSION,
+            reel_draft_version: protocol::REEL_DRAFT_VERSION,
         })
     })
     .await
@@ -63,6 +64,7 @@ struct Context {
     version: u8,
     context: String,
     symbol_draft_version: u8,
+    reel_draft_version: u8,
 }
 
 pub(super) async fn operation(

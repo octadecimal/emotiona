@@ -1,11 +1,14 @@
 use super::{
     Failure, StoreError,
-    protocol::{Audience, SYMBOL_MODEL, View, Visibility, draft_limit, valid_key, valid_title},
+    protocol::{
+        Audience, REEL_MODEL, RunModel, SYMBOL_MODEL, View, Visibility, draft_limit,
+        reel_write_version, valid_draft, valid_key, valid_title,
+    },
 };
 use crate::{
     bundle,
     request::{self, Fields, valid_game_id},
-    v2,
+    v2, v3,
 };
 use emotiona_core::{RunSpec, swaps::Swap};
 use serde::Deserialize;
@@ -70,7 +73,7 @@ pub(super) enum RunChange<'a> {
     },
     Edit {
         run_id: String,
-        symbols: bool,
+        model: RunModel,
         swaps: Vec<Swap>,
     },
 }
@@ -79,6 +82,7 @@ pub(super) enum RunInputs<'a> {
     Generated(RunSpec),
     Replay(&'a RawValue),
     Symbols(&'a RawValue),
+    Reels(&'a RawValue),
 }
 
 impl RunChange<'_> {
@@ -189,9 +193,12 @@ fn pending<'a>(fields: &mut Fields<'a, '_>) -> Result<Vec<Pending<'a>>, Failure>
             let result = match kind.as_str() {
                 "saveDraft" => {
                     let model = key(&mut fields, "model")?;
+                    if !reel_write_version(&model, optional(&mut fields, "reelDraftVersion")?) {
+                        return Err(Failure::invalid());
+                    }
                     let draft = field(&mut fields, "draft")?;
                     let encoded: serde_json::Value = decode(draft)?;
-                    if !encoded.is_null() && !encoded.is_object() {
+                    if !valid_draft(&model, &encoded) {
                         return Err(Failure::invalid());
                     }
                     let draft = (!encoded.is_null())
@@ -208,6 +215,12 @@ fn pending<'a>(fields: &mut Fields<'a, '_>) -> Result<Vec<Pending<'a>>, Failure>
                 }
                 "setSelection" => {
                     let active_model = key(&mut fields, "activeModel")?;
+                    if !reel_write_version(
+                        &active_model,
+                        optional(&mut fields, "reelDraftVersion")?,
+                    ) {
+                        return Err(Failure::invalid());
+                    }
                     let view = take(&mut fields, "view")?;
                     let selected_run_id = optional_id(&mut fields, "selectedRunId")?;
                     if view == View::Run && selected_run_id.is_none() {
@@ -245,20 +258,21 @@ fn stage_limit() -> Failure {
 fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'a>, Failure> {
     let run_id = id(fields, "runId")?;
     let model: Option<String> = fields.take_optional("model").map(decode).transpose()?;
-    let symbols = match model.as_deref() {
-        None => false,
-        Some(SYMBOL_MODEL) => true,
+    let model = match model.as_deref() {
+        None => RunModel::Fixed,
+        Some(SYMBOL_MODEL) => RunModel::Symbols,
+        Some(REEL_MODEL) => RunModel::Reels,
         _ => return Err(Failure::invalid()),
     };
     if kind == "replaceSwaps" {
         let raw = field(fields, "swaps")?;
         return Ok(RunChange::Edit {
             run_id,
-            symbols,
-            swaps: if symbols {
-                v2::request::swaps(raw, "/swaps")?
-            } else {
-                request::swaps(raw, bundle::MAX_SWAPS)?
+            model,
+            swaps: match model {
+                RunModel::Fixed => request::swaps(raw, bundle::MAX_SWAPS)?,
+                RunModel::Symbols => v2::request::swaps(raw, "/swaps")?,
+                RunModel::Reels => v3::request::swaps(raw)?,
             },
         });
     }
@@ -268,9 +282,11 @@ fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'
         return Err(Failure::invalid());
     }
     let (origin, inputs) = match origin.as_str() {
-        "generated" if source_run_id.is_none() => ("generated", submitted_spec(fields, symbols)?),
-        "variant" if source_run_id.is_some() => ("variant", submitted_spec(fields, symbols)?),
-        "replay" if !symbols => ("replay", RunInputs::Replay(field(fields, "bundle")?)),
+        "generated" if source_run_id.is_none() => ("generated", submitted_spec(fields, model)?),
+        "variant" if source_run_id.is_some() => ("variant", submitted_spec(fields, model)?),
+        "replay" if model == RunModel::Fixed => {
+            ("replay", RunInputs::Replay(field(fields, "bundle")?))
+        }
         _ => return Err(Failure::invalid()),
     };
     Ok(RunChange::Append {
@@ -283,14 +299,16 @@ fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'
 
 fn submitted_spec<'a>(
     fields: &mut Fields<'a, '_>,
-    symbols: bool,
+    model: RunModel,
 ) -> Result<RunInputs<'a>, Failure> {
     let raw = field(fields, "spec")?;
-    if symbols {
-        return Ok(RunInputs::Symbols(raw));
-    }
-    let spec = request::run_spec(raw).map_err(crate::ApiError::under_spec)?;
-    Ok(RunInputs::Generated(spec))
+    Ok(match model {
+        RunModel::Fixed => {
+            RunInputs::Generated(request::run_spec(raw).map_err(crate::ApiError::under_spec)?)
+        }
+        RunModel::Symbols => RunInputs::Symbols(raw),
+        RunModel::Reels => RunInputs::Reels(raw),
+    })
 }
 
 fn field<'a>(fields: &mut Fields<'a, '_>, key: &str) -> Result<&'a RawValue, Failure> {

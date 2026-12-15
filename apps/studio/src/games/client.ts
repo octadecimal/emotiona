@@ -14,11 +14,20 @@ import {
 import type { Bundle, Checks, RunSpec, Swap } from "../targets/service";
 import { symbolSwapOrder } from "../symbols/edits";
 import { parseSymbolRunSpec } from "../symbols/model";
-import { decodeSymbolRun } from "../symbols/results";
+import { decodePackedBytes, decodeSymbolRun } from "../symbols/results";
 import type { SubmittedSymbolRun } from "../symbols/client";
 import type { SymbolRunSpec } from "../symbols/types";
 import type { SwapResult } from "../targets/service";
 
+import {
+  readReelPlan,
+  readReelRunSpec,
+  readReelShape,
+} from "../reels/draft/wire";
+import type { ReelRunSpec } from "../reels/draft/wire";
+
+export const REEL_MODEL = "reels";
+export const REEL_DRAFT_VERSION = 1;
 export const SYMBOL_MODEL = "symbols";
 export const SYMBOL_DRAFT_VERSION = 1;
 
@@ -70,6 +79,14 @@ type Game = OwnerGame | PublicGame;
 
 type Cursor = { readonly time: number; readonly gameId: string };
 
+type VersionedRunOrigin =
+  | { readonly origin: "generated" }
+  | { readonly origin: "variant"; readonly sourceRunId: string };
+
+type ModelRunSpec =
+  | { readonly model: typeof SYMBOL_MODEL; readonly spec: SymbolRunSpec }
+  | { readonly model: typeof REEL_MODEL; readonly spec: ReelRunSpec };
+
 export type AppendRun = {
   readonly type: "appendRun";
   readonly runId: string;
@@ -85,20 +102,14 @@ export type AppendRun = {
       readonly sourceRunId?: string;
       readonly bundle: Bundle;
     }
-  | ({
-      readonly model: typeof SYMBOL_MODEL;
-      readonly spec: SymbolRunSpec;
-    } & (
-      | { readonly origin: "generated" }
-      | { readonly origin: "variant"; readonly sourceRunId: string }
-    ))
+  | (ModelRunSpec & VersionedRunOrigin)
 );
 
 export interface ReplaceSwaps {
   readonly type: "replaceSwaps";
   readonly runId: string;
   readonly swaps: readonly Swap[];
-  readonly model?: typeof SYMBOL_MODEL;
+  readonly model?: typeof SYMBOL_MODEL | typeof REEL_MODEL;
 }
 
 export type Change =
@@ -150,6 +161,21 @@ export interface PreparedMutation {
   readonly body: string;
 }
 
+// The prior service rejects this field on both direct writes and recovery changes.
+// This protects an already prepared retry when the service rolls back mid-session.
+function reelDraftWrite(change: Mutation | Change): boolean {
+  return (
+    (change.type === "saveDraft" && change.model === REEL_MODEL) ||
+    (change.type === "setSelection" && change.activeModel === REEL_MODEL)
+  );
+}
+
+function versionReelDraftWrite<T extends Mutation | Change>(change: T) {
+  return reelDraftWrite(change)
+    ? { ...change, reelDraftVersion: REEL_DRAFT_VERSION }
+    : change;
+}
+
 type Origin = "generated" | "variant" | "replay" | "copied";
 interface RunIdentity {
   readonly runId: string;
@@ -162,7 +188,7 @@ interface RunSummary extends RunIdentity {
   readonly sourceRunId: string | null;
   readonly kind: "pool" | "diagnostic";
   readonly fingerprint: string;
-  readonly model?: typeof SYMBOL_MODEL;
+  readonly model?: typeof SYMBOL_MODEL | typeof REEL_MODEL;
   readonly summary: {
     readonly poolSize: number;
     readonly retained: number;
@@ -174,6 +200,14 @@ interface RunSummary extends RunIdentity {
 }
 type UnavailableRun = RunIdentity & { readonly availability: "unavailable" };
 export type RunEntry = RunSummary | UnavailableRun;
+export interface SavedReelSubmission {
+  readonly spec: ReelRunSpec;
+  readonly run: ReturnType<typeof readReelShape<"Run">>;
+  readonly runFingerprint: string;
+  readonly drawKeyIndices: Uint16Array;
+  readonly shuffledSeedIds: Uint32Array;
+}
+
 export type HydratedRun = (
   | (RunSummary & {
       readonly model?: undefined;
@@ -188,6 +222,12 @@ export type HydratedRun = (
   | (RunSummary & {
       readonly model: typeof SYMBOL_MODEL;
       readonly submitted: SubmittedSymbolRun;
+      readonly swaps: readonly Swap[];
+      readonly edit: SwapResult;
+    })
+  | (RunSummary & {
+      readonly model: typeof REEL_MODEL;
+      readonly submitted: SavedReelSubmission;
       readonly swaps: readonly Swap[];
       readonly edit: SwapResult;
     })
@@ -372,7 +412,7 @@ function runIdentity(raw: Record<string, unknown>): RunIdentity {
   return { runId: id(raw.runId), ordinal: integer(raw.ordinal, 1, 4096) };
 }
 
-function decodeRunEntry(value: unknown): RunEntry {
+function decodeRunEntry(value: unknown, supportsReels: boolean): RunEntry {
   const raw = readRecord(value);
   const identity = runIdentity(raw);
   const { origin, kind } = raw;
@@ -380,8 +420,14 @@ function decodeRunEntry(value: unknown): RunEntry {
     raw.model === SYMBOL_MODEL &&
     raw.schemaVersion === 2 &&
     raw.engineVersion === 2;
+  const reels =
+    supportsReels &&
+    raw.model === REEL_MODEL &&
+    raw.schemaVersion === 3 &&
+    raw.engineVersion === 3;
   if (
     !symbols &&
+    !reels &&
     (raw.model !== undefined ||
       raw.schemaVersion !== 1 ||
       raw.engineVersion !== 1)
@@ -420,7 +466,11 @@ function decodeRunEntry(value: unknown): RunEntry {
       kind,
       sourceRunId,
       fingerprint: readFingerprint(raw.fingerprint),
-      ...(symbols ? { model: SYMBOL_MODEL } : {}),
+      ...(symbols
+        ? { model: SYMBOL_MODEL }
+        : reels
+          ? { model: REEL_MODEL }
+          : {}),
       summary: {
         poolSize,
         retained,
@@ -449,6 +499,7 @@ function decodeHydrated(
   gameId: string,
   runId: string,
   revision: number,
+  supportsReels: boolean,
 ): HydratedRun {
   const raw = readRecord(value);
   checkRevision(raw, gameId, revision);
@@ -457,7 +508,7 @@ function decodeHydrated(
   if (raw.availability === "unavailable")
     return { ...identity, gameId, revision, availability: "unavailable" };
   if (raw.availability !== "available") return invalid();
-  const entry = decodeRunEntry(raw);
+  const entry = decodeRunEntry(raw, supportsReels);
   if (entry.availability === "unavailable")
     return { ...entry, gameId, revision };
   const swaps = decodeSwaps(raw.swaps);
@@ -501,6 +552,79 @@ function decodeHydrated(
       submitted,
       swaps,
       edit: symbolSwapOrder(submitted, swaps, entry.fingerprint),
+    };
+  }
+  if (model === REEL_MODEL) {
+    const spec = readReelRunSpec(raw.spec);
+    const run = readReelShape("Run", raw.run);
+    readReelPlan(run.plan, spec);
+    compareSummary(spec, run);
+    const drawKeys = decodePackedBytes(
+      run.drawKeys,
+      spec.budget * 2,
+      "/run/drawKeys",
+    );
+    const order = decodePackedBytes(
+      run.shuffledSeeds,
+      run.retained.count * 4,
+      "/run/shuffledSeeds",
+    );
+    const drawKeyIndices = Uint16Array.from(
+      { length: spec.budget },
+      (_, index) => drawKeys.getUint16(index * 2),
+    );
+    const shuffledSeedIds = Uint32Array.from(
+      { length: run.retained.count },
+      (_, index) => order.getUint32(index * 4),
+    );
+    if (
+      drawKeyIndices.some((key) => key >= run.keys.length) ||
+      new Set(shuffledSeedIds).size !== shuffledSeedIds.length ||
+      shuffledSeedIds.some(
+        (seed) => seed < spec.seed || seed - spec.seed >= spec.budget,
+      )
+    )
+      return invalid();
+    const runFingerprint = readFingerprint(raw.runFingerprint);
+    if (evidence.runFingerprint !== runFingerprint) return invalid();
+    readFingerprint(evidence.specDigest);
+    readFingerprint(evidence.planDigest);
+    const submitted = {
+      spec,
+      run,
+      runFingerprint,
+      drawKeyIndices,
+      shuffledSeedIds,
+    };
+    const edit = symbolSwapOrder(submitted, swaps, entry.fingerprint);
+    if (swaps.length === 0) {
+      if (
+        entry.fingerprint !== runFingerprint ||
+        raw.editedShuffledSeeds !== null
+      )
+        return invalid();
+    } else {
+      if (typeof raw.editedShuffledSeeds !== "string") return invalid();
+      const edited = decodePackedBytes(
+        raw.editedShuffledSeeds,
+        run.retained.count * 4,
+        "/editedShuffledSeeds",
+      );
+      if (
+        edit.shuffledSeeds.some(
+          (seed, index) => seed !== edited.getUint32(index * 4),
+        )
+      )
+        return invalid();
+    }
+    return {
+      ...entry,
+      gameId,
+      revision,
+      model: REEL_MODEL,
+      submitted,
+      swaps,
+      edit,
     };
   }
   const spec = parseRunSpec(raw.spec);
@@ -563,7 +687,10 @@ function retryAfterMs(response: Response): number {
   return Number.isNaN(date) ? 0 : Math.max(0, date - Date.now());
 }
 
-export function createGamesClient(transport: FetchGames = fetch) {
+export function createGamesClient(
+  transport: FetchGames = fetch,
+  options: { readonly reels?: boolean } = {},
+) {
   async function request(
     path: string,
     init: RequestInit,
@@ -645,7 +772,9 @@ export function createGamesClient(transport: FetchGames = fetch) {
   ) => post(envelope(context, operation), signal, size);
 
   const symbols = new Set<string>();
+  const reels = new Set<string>();
   return {
+    supportsReels: (context: string) => reels.has(context),
     supportsSymbols: (context: string) => symbols.has(context),
     async connect(username: string, signal?: AbortSignal): Promise<string> {
       const context = readRecord(
@@ -670,6 +799,9 @@ export function createGamesClient(transport: FetchGames = fetch) {
       if (context.symbolDraftVersion === SYMBOL_DRAFT_VERSION)
         symbols.add(context.context);
       else symbols.delete(context.context);
+      if (options.reels && context.reelDraftVersion === REEL_DRAFT_VERSION)
+        reels.add(context.context);
+      else reels.delete(context.context);
       return context.context;
     },
     async detail(
@@ -745,7 +877,9 @@ export function createGamesClient(transport: FetchGames = fetch) {
         ),
       );
       checkRevision(raw, gameId, revision);
-      const runs = boundedArray(raw.runs, 20, decodeRunEntry);
+      const runs = boundedArray(raw.runs, 20, (entry) =>
+        decodeRunEntry(entry, reels.has(context)),
+      );
       let previous = afterOrdinal ?? 0;
       const seen = new Set<string>();
       for (const run of runs) {
@@ -780,12 +914,37 @@ export function createGamesClient(transport: FetchGames = fetch) {
         gameId,
         runId,
         revision,
+        reels.has(context),
       );
     },
     prepare(context: string, operation: Mutation): PreparedMutation {
-      const body = envelope(context, operation);
       const changes =
         operation.type === "copyConflict" ? operation.changes : [operation];
+      if (
+        !reels.has(context) &&
+        changes.some(
+          (change) =>
+            reelDraftWrite(change) ||
+            ((change.type === "appendRun" || change.type === "replaceSwaps") &&
+              "model" in change &&
+              change.model === REEL_MODEL),
+        )
+      ) {
+        throw new GamesError(
+          "unsupported_reel_draft_version",
+          "This service does not support saving reel work.",
+          0,
+        );
+      }
+      const body = envelope(
+        context,
+        operation.type === "copyConflict"
+          ? {
+              ...operation,
+              changes: operation.changes.map(versionReelDraftWrite),
+            }
+          : versionReelDraftWrite(operation),
+      );
       const replayBytes = changes.reduce(
         (total, change) =>
           total +
@@ -837,13 +996,17 @@ export async function listRuns(
 export function validateAppend(input: AppendRun, gameId: string): AppendRun {
   id(input.runId);
   if ("model" in input) {
-    if (input.model !== SYMBOL_MODEL) return invalid();
-    const spec = parseSymbolRunSpec(JSON.stringify(input.spec));
+    const submitted =
+      input.model === REEL_MODEL
+        ? ({ model: REEL_MODEL, spec: readReelRunSpec(input.spec) } as const)
+        : ({
+            model: SYMBOL_MODEL,
+            spec: parseSymbolRunSpec(JSON.stringify(input.spec)),
+          } as const);
     const append = {
       type: "appendRun",
       runId: input.runId,
-      model: SYMBOL_MODEL,
-      spec,
+      ...submitted,
     } as const;
     if (input.origin === "generated") return { ...append, origin: "generated" };
     const sourceRunId = id(input.sourceRunId);

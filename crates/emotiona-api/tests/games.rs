@@ -1822,3 +1822,410 @@ async fn saved_run_inputs_keep_integer_tokens_and_reject_client_evidence() {
         json!([])
     );
 }
+
+#[tokio::test]
+async fn reel_run_keeps_original_playback_after_ordered_saved_edits() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "create-reels", "Reel fixture", "public")
+        .await;
+    let examples: Vec<Value> =
+        serde_json::from_str(include_str!("../../../docs/reel-strips/v3/examples.json")).unwrap();
+    let bundle = &examples
+        .iter()
+        .find(|example| example["name"] == "replay-ordered-edits")
+        .unwrap()["request"]["body"];
+    let spec = &bundle["spec"];
+    let mut write = append(&game, RUN, "append-reels", 1, spec.clone());
+    write["model"] = json!("reels");
+    let receipt = owner.ok(&router, write.clone()).await;
+    assert_eq!(owner.ok(&router, write).await, receipt);
+    let original = owner.ok(&router, load(&game, RUN, 2)).await;
+    let mut edited = edit(&game, RUN, "edit-reels", 2, bundle["swaps"].clone());
+    edited["model"] = json!("reels");
+    owner.ok(&router, edited).await;
+    let saved = owner.ok(&router, load(&game, RUN, 3)).await;
+    assert_eq!(saved["availability"], "available");
+    assert_eq!(saved["model"], "reels");
+    assert_eq!(saved["spec"], *spec);
+    assert_eq!(saved["swaps"], bundle["swaps"]);
+    assert_eq!(saved["fingerprint"], bundle["fingerprint"]);
+    assert_eq!(saved["runFingerprint"], original["fingerprint"]);
+    assert_eq!(saved["run"], original["run"]);
+    assert_eq!(saved["editedShuffledSeeds"], bundle["shuffledSeeds"]);
+    assert_eq!(saved["run"]["plan"], bundle["plan"]);
+}
+
+fn reel_examples() -> Vec<Value> {
+    serde_json::from_str(include_str!("../../../docs/reel-strips/v3/examples.json")).unwrap()
+}
+
+fn named<'a>(examples: &'a [Value], name: &str) -> &'a Value {
+    examples
+        .iter()
+        .find(|example| example["name"] == name)
+        .unwrap()
+}
+
+fn reel_session(pool_text: &str) -> Value {
+    let applied = json!({
+        "strips":[["A","A","B","B"],["A","A","B","B"],["A","A","B","B"]],
+        "symbols":[{"id":"A","name":"A","art":"cherry","tiers":[{"count":"3","award":"8"}]},
+                   {"id":"B","name":"B","art":"lemon","tiers":[]}],
+        "mode":"lines",
+        "lines":{"dimensions":{"columns":3,"rows":2},"direction":"left-to-right",
+                 "paths":[{"id":"line-1","rows":[0,0,0]},{"id":"line-2","rows":[1,1,1]}],
+                 "selectedId":"line-1","origin":null,"edited":false,"tiers":[],"nextPathId":3},
+        "seed":"17","budget":"20","poolSize":"4","rtp":"100","hit":"50",
+        "volatility":"medium","quotaMode":"fitted","quotas":[]
+    });
+    let mut editor = applied.clone();
+    editor["poolSize"] = json!(pool_text);
+    json!({"version":1,"applied":applied,"editor":editor,"modified":true})
+}
+
+fn reel_draft(id: &str, game: &str, revision: u32, session: Value) -> Value {
+    let mut change = draft(id, game, revision, "reels", session);
+    change["reelDraftVersion"] = json!(1);
+    change
+}
+
+#[tokio::test]
+async fn reel_sessions_survive_dormancy_retry_and_device_conflicts_without_public_leaks() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let device = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let (_, context) = send(&router, &owner.cookie, Method::GET, None).await;
+    assert_eq!(context["reelDraftVersion"], 1);
+    let game = owner
+        .create(&router, "mixed-create", "Mixed history", "private")
+        .await;
+    let detail = json!({"type":"detail","gameId":game});
+
+    owner
+        .ok(
+            &router,
+            draft(
+                "fixed-draft",
+                &game,
+                1,
+                "solar-ridge",
+                json!({"raw":"fixed"}),
+            ),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            draft(
+                "symbol-draft",
+                &game,
+                2,
+                "symbols",
+                json!({"raw":"symbols"}),
+            ),
+        )
+        .await;
+    let raw = reel_session("4e");
+    let first = reel_draft("reel-draft", &game, 3, raw.clone());
+    let first_receipt = owner.ok(&router, first.clone()).await;
+
+    let mut unguarded = reel_draft("unguarded", &game, 4, reel_session("-"));
+    unguarded
+        .as_object_mut()
+        .unwrap()
+        .remove("reelDraftVersion");
+    assert_eq!(
+        code(&owner.send(&router, unguarded).await),
+        "invalid_game_request"
+    );
+    let mut local_preview = raw.clone();
+    local_preview["editor"]["fixtureExplicitSupply"] = json!(true);
+    assert_eq!(
+        code(
+            &owner
+                .send(
+                    &router,
+                    reel_draft("preview-state", &game, 4, local_preview)
+                )
+                .await
+        ),
+        "invalid_game_request"
+    );
+
+    let restored = device.ok(&router, detail.clone()).await;
+    assert_eq!(restored["working"]["activeModel"], "solar-ridge");
+    assert_eq!(restored["working"]["drafts"]["reels"], raw);
+    assert_eq!(
+        device
+            .send(&router, reel_draft("stale", &game, 3, reel_session("3.")))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let latest = reel_session("6.");
+    device
+        .ok(
+            &router,
+            reel_draft("winning-device", &game, 4, latest.clone()),
+        )
+        .await;
+    assert_eq!(owner.ok(&router, first).await, first_receipt);
+
+    let recovery_session = reel_session("7.");
+    let recovery = json!({
+        "type":"copyConflict","operationId":"recovery","gameId":game,"baseContentRevision":4,
+        "changes":[
+            {"type":"saveDraft","model":"reels","reelDraftVersion":1,"draft":recovery_session},
+            {"type":"setSelection","activeModel":"reels","reelDraftVersion":1,"view":"targets","selectedRunId":null}
+        ]
+    });
+    let recovered = owner.ok(&router, recovery.clone()).await;
+    assert_eq!(owner.ok(&router, recovery).await, recovered);
+    let recovered_id = recovered["gameId"].as_str().unwrap();
+    assert_ne!(recovered_id, game);
+    assert_eq!(recovered["visibility"], "private");
+    let copy = owner
+        .ok(&router, json!({"type":"detail","gameId":recovered_id}))
+        .await;
+    assert_eq!(copy["working"]["activeModel"], "reels");
+    assert_eq!(
+        copy["working"]["drafts"],
+        json!({"reels":recovery_session,"solar-ridge":{"raw":"fixed"},"symbols":{"raw":"symbols"}})
+    );
+    assert_eq!(
+        device.ok(&router, detail.clone()).await["working"]["drafts"]["reels"],
+        latest
+    );
+
+    let examples = reel_examples();
+    let spec = named(&examples, "starter-recovery")["request"]["body"].clone();
+    let mut change = append(&game, RUN, "private-run", 5, spec);
+    change["model"] = json!("reels");
+    change["expectedAudience"]["visibility"] = json!("private");
+    owner.ok(&router, change).await;
+    assert_eq!(
+        reader.send(&router, load(&game, RUN, 6)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    owner
+        .ok(&router, visibility("publish", &game, 1, 6, "public"))
+        .await;
+
+    let public = reader.ok(&router, detail.clone()).await;
+    assert!(public.get("working").is_none());
+    assert!(public.get("contentRevision").is_none());
+    let public_revision = public["publicRevision"].as_i64().unwrap();
+    let saved = reader.ok(&router, load(&game, RUN, public_revision)).await;
+    assert_eq!(saved["run"]["shuffledSeeds"], "AAAAEQAAABMAAAASAAAAFA==");
+    let copy_run = json!({
+        "type":"copyRun","operationId":"public-copy","gameId":game,"runId":RUN,
+        "expectedRevision":public_revision,"visibility":"private"
+    });
+    let independent = reader.ok(&router, copy_run.clone()).await;
+    owner
+        .ok(&router, visibility("revoke", &game, 2, 6, "private"))
+        .await;
+    assert_eq!(reader.send(&router, detail).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        reader
+            .send(&router, load(&game, RUN, public_revision))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(reader.ok(&router, copy_run).await, independent);
+    let independent_id = independent["gameId"].as_str().unwrap();
+    let copied = reader
+        .ok(&router, json!({"type":"detail","gameId":independent_id}))
+        .await;
+    assert_eq!(copied["working"]["drafts"], json!({}));
+    let copied_run = copied["working"]["selectedRunId"].as_str().unwrap();
+    assert_ne!(copied_run, RUN);
+    let copied_result = reader
+        .ok(&router, load(independent_id, copied_run, 2))
+        .await;
+    assert_eq!(copied_result["run"], saved["run"]);
+    assert_eq!(copied_result["fingerprint"], saved["fingerprint"]);
+    assert!(copied_result["sourceRunId"].is_null());
+}
+
+#[tokio::test]
+async fn reel_variants_require_deliberate_same_model_links_and_keep_the_frozen_chain() {
+    const SYMBOL: &str = "22222222-2222-4222-8222-222222222222";
+    const FIRST: &str = "33333333-3333-4333-8333-333333333333";
+    const CHAIN: &str = "44444444-4444-4444-8444-444444444444";
+
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "frozen-create", "Frozen fixture", "public")
+        .await;
+    owner
+        .ok(&router, append(&game, UNKNOWN, "fixed-run", 1, solar(0)))
+        .await;
+    let symbols: Vec<Value> =
+        serde_json::from_str(include_str!("../../../docs/symbol-model/v2/examples.json")).unwrap();
+    let mut symbol = append(
+        &game,
+        SYMBOL,
+        "symbol-run",
+        2,
+        named(&symbols, "complete-with-later-discards")["request"]["body"].clone(),
+    );
+    symbol["model"] = json!("symbols");
+    owner.ok(&router, symbol).await;
+
+    let examples = reel_examples();
+    let source = &named(&examples, "arrangement-first")["request"]["body"]["spec"];
+    let first = &named(&examples, "arrangement-chain")["request"]["body"]["spec"];
+    let chained = &named(&examples, "arrangement-chained-run")["request"]["body"];
+    let mut original = append(&game, RUN, "reel-original", 3, source.clone());
+    original["model"] = json!("reels");
+    owner.ok(&router, original).await;
+    let mut linked = append(&game, FIRST, "variant-first", 4, first.clone());
+    linked["model"] = json!("reels");
+    linked["origin"] = json!("variant");
+    assert_eq!(
+        code(&owner.send(&router, linked.clone()).await),
+        "invalid_game_request"
+    );
+    linked["sourceRunId"] = json!(SYMBOL);
+    assert_eq!(
+        code(&owner.send(&router, linked.clone()).await),
+        "game_run_unavailable"
+    );
+    let other_game = owner.create(&router, "other", "Other game", "public").await;
+    let mut elsewhere = append(&other_game, CHAIN, "other-reel", 1, first.clone());
+    elsewhere["model"] = json!("reels");
+    owner.ok(&router, elsewhere).await;
+    linked["sourceRunId"] = json!(CHAIN);
+    assert_eq!(
+        code(&owner.send(&router, linked.clone()).await),
+        "game_not_found"
+    );
+    linked["sourceRunId"] = json!(RUN);
+    owner.ok(&router, linked).await;
+    let mut follow = append(&game, CHAIN, "variant-chain", 5, chained.clone());
+    follow["model"] = json!("reels");
+    follow["origin"] = json!("variant");
+    follow["sourceRunId"] = json!(FIRST);
+    owner.ok(&router, follow).await;
+
+    let page = owner
+        .ok(
+            &router,
+            json!({"type":"runs","gameId":game,"expectedRevision":6}),
+        )
+        .await;
+    let models = page["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["model"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        models,
+        [
+            Value::Null,
+            json!("symbols"),
+            json!("reels"),
+            json!("reels"),
+            json!("reels")
+        ]
+    );
+    let saved = owner.ok(&router, load(&game, CHAIN, 6)).await;
+    let bundle = &named(&examples, "replay-chained-variant")["request"]["body"];
+    assert_eq!(saved["sourceRunId"], FIRST);
+    assert_eq!(saved["spec"]["fitBasis"], first["fitBasis"]);
+    assert_eq!(saved["spec"]["fitBasis"], bundle["spec"]["fitBasis"]);
+    assert_eq!(saved["fingerprint"], bundle["fingerprint"]);
+    assert_eq!(
+        saved["run"],
+        named(&examples, "arrangement-chained-run")["response"]["body"]
+    );
+
+    let mut altered = chained.clone();
+    altered["fitBasis"]["strips"][0][0] = json!(1);
+    let mut rejected = append(
+        &game,
+        "55555555-5555-4555-8555-555555555555",
+        "changed-basis",
+        6,
+        altered,
+    );
+    rejected["model"] = json!("reels");
+    assert!(owner.send(&router, rejected).await.0.is_client_error());
+
+    let mut replay = append(
+        &game,
+        "55555555-5555-4555-8555-555555555555",
+        "replay-tab-only",
+        6,
+        Value::Null,
+    );
+    replay.as_object_mut().unwrap().remove("spec");
+    replay["origin"] = json!("replay");
+    replay["model"] = json!("reels");
+    replay["bundle"] = bundle.clone();
+    assert_eq!(
+        code(&owner.send(&router, replay).await),
+        "invalid_game_request"
+    );
+    assert_eq!(owner.ok(&router, load(&game, CHAIN, 6)).await, saved);
+
+    let copy = owner
+        .ok(
+            &router,
+            json!({
+                "type":"copyConflict","operationId":"copy-frozen","gameId":game,
+                "baseContentRevision":6,"changes":[]
+            }),
+        )
+        .await;
+    let copied_game = copy["gameId"].as_str().unwrap();
+    let copied_page = owner
+        .ok(
+            &router,
+            json!({"type":"runs","gameId":copied_game,"expectedRevision":2}),
+        )
+        .await;
+    let first_copy = &copied_page["runs"][3];
+    let chain_copy = &copied_page["runs"][4];
+    assert_ne!(chain_copy["runId"], CHAIN);
+    assert_eq!(chain_copy["sourceRunId"], first_copy["runId"]);
+    let restored = owner
+        .ok(
+            &router,
+            load(copied_game, chain_copy["runId"].as_str().unwrap(), 2),
+        )
+        .await;
+    assert_eq!(restored["spec"], saved["spec"]);
+    assert_eq!(restored["fingerprint"], saved["fingerprint"]);
+
+    raw(&site)
+        .execute(
+            "UPDATE workspace_runs SET evidence = '{}' WHERE game_id = ?1 AND id = ?2",
+            (&game, CHAIN),
+        )
+        .unwrap();
+    assert_eq!(
+        owner.ok(&router, load(&game, CHAIN, 6)).await["availability"],
+        "unavailable"
+    );
+    assert_eq!(
+        owner
+            .ok(
+                &router,
+                load(copied_game, chain_copy["runId"].as_str().unwrap(), 2)
+            )
+            .await,
+        restored
+    );
+}

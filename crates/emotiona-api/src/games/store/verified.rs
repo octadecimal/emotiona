@@ -185,9 +185,9 @@ impl Access<'_> {
                 &generate(game_id, inputs)?,
                 Some((origin, source_run_id)),
             )?,
-            RunChange::Edit { symbols, swaps, .. } => {
+            RunChange::Edit { model, swaps, .. } => {
                 let mut verified = existing.ok_or(StoreError::Missing)?.verify(false)?;
-                verified.replace_swaps(symbols, swaps)?;
+                verified.replace_swaps(model, swaps)?;
                 runs::Record::from_verified(&verified, None)?
             }
         };
@@ -283,7 +283,7 @@ impl Access<'_> {
                 }
                 Pending::Run(RunChange::Edit {
                     run_id,
-                    symbols,
+                    model,
                     swaps,
                 }) => {
                     let mapped_id = staged.mapped(&run_id)?.clone();
@@ -297,7 +297,7 @@ impl Access<'_> {
                             entry.insert(original.verify(false)?)
                         }
                     };
-                    result.replace_swaps(symbols, swaps)?;
+                    result.replace_swaps(model, swaps)?;
                     let record = runs::Record::from_verified(result, None)?;
                     staged.changes.push(Staged::Run(mapped_id, record));
                 }
@@ -395,6 +395,9 @@ fn generate(game_id: &str, inputs: RunInputs<'_>) -> JobResult<runs::Verified> {
         }
         RunInputs::Symbols(raw) => runs::Verified::Symbols(Box::new(
             crate::v2::bundle::Regenerated::new(raw, Vec::new())?,
+        )),
+        RunInputs::Reels(raw) => runs::Verified::Reels(Box::new(
+            crate::v3::bundle::Regenerated::new(raw, Vec::new())?,
         )),
     })
 }

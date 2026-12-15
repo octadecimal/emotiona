@@ -1,3 +1,4 @@
+import { REEL_MODEL, SYMBOL_MODEL } from "./client";
 import type { HydratedRun, RunEntry } from "./client";
 import type { SymbolWorkspaceRun, WorkspaceRun } from "../workspace";
 import { createSymbolDraft } from "../symbols";
@@ -25,7 +26,7 @@ export function storedChoice(entry: RunEntry): RunChoice {
         budget: entry.summary.drawBudget,
         swapCount: entry.summary.swapCount,
         variant: entry.origin === "variant",
-        ...(entry.model ? { symbol: true } : {}),
+        ...(entry.model === SYMBOL_MODEL ? { symbol: true } : {}),
         ...(entry.origin === "variant" && entry.sourceRunId
           ? { sourceRunId: entry.sourceRunId }
           : {}),
@@ -64,7 +65,8 @@ export function hydrateWorkspaceRun(
     response.origin === "variant" && response.sourceRunId
       ? { sourceRunId: response.sourceRunId }
       : {};
-  if (response.model) {
+  if (response.model === REEL_MODEL) return null;
+  if (response.model === SYMBOL_MODEL) {
     const { submitted, swaps, edit } = response;
     return {
       id: response.runId,
