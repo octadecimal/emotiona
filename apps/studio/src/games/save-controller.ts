@@ -246,6 +246,7 @@ export class SaveController {
   private loadAbort: AbortController | null = null;
   private loadFailure: string | null = null;
   private locked = false;
+  private sessionOnlyWork = false;
   private hidden = false;
   private signedOut = false;
   private epoch = 0;
@@ -1238,13 +1239,17 @@ export class SaveController {
     return this.workspace !== null && dirty(this.workspace);
   }
 
+  setSessionOnlyWork(present: boolean): void {
+    this.sessionOnlyWork = present;
+  }
+
   lock(): void {
     const work = this.workspace;
     const epoch = this.newAttempt();
     this.loadAbort = null;
     this.opening = null;
     this.loadFailure = null;
-    this.locked = work !== null && dirty(work);
+    this.locked = work !== null && (dirty(work) || this.sessionOnlyWork);
     this.signedOut = !this.locked;
     if (this.locked) this.update({ epoch, recovering: false });
     else {
@@ -1327,6 +1332,7 @@ export class SaveController {
     this.opening = null;
     this.loadFailure = null;
     this.locked = false;
+    this.sessionOnlyWork = false;
     this.signedOut = false;
     this.publish();
   }

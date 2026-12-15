@@ -251,7 +251,7 @@ export function Welcome({
           </PageHeading>
           <p className="welcome-purpose">
             {returning
-              ? "Your games save automatically. Only you can see unfinished drafts."
+              ? "Fixed-payout games save automatically. Only you can see unfinished drafts."
               : "Explore how payout targets and generator odds shape a pool of slot outcomes."}
           </p>
           <div className="welcome-actions">
@@ -289,8 +289,8 @@ export function Welcome({
           {onOpen ? (
             <p className="session-note">
               {!returning &&
-                "Your games save automatically. Only you can see unfinished drafts. "}
-              {sessionOnly && "Symbol edits are session only. "}
+                "Fixed-payout games save automatically. Only you can see unfinished drafts. "}
+              {sessionOnly && "Symbol drafts and runs are session only. "}
               {"Samples and replays live in this tab."}
             </p>
           ) : (

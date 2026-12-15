@@ -102,6 +102,7 @@ interface Editor {
   readonly spec: RunSpec;
   readonly submittedSpec?: RunSpec;
   readonly savedDraft?: FixedTargetsDraft;
+  readonly useDurableDraft?: boolean;
   readonly shortage?: PlaybackShortage;
   readonly focusField?: OverviewEdit["field"] | undefined;
 }
@@ -241,7 +242,10 @@ function GameWorkspace({
     saved?.selectedRunId ?? null,
   );
   const fixedSelection = useRef(saved?.selectedRunId ?? null);
-  const fixedView = useRef<Selection["view"]>(saved?.view === "run" ? "run" : "targets");
+  const fixedView = useRef<Selection["view"]>(
+    saved?.view === "run" ? "run" : "targets",
+  );
+  const fixedDraftEdited = useRef<boolean | undefined>(undefined);
   const [editor, setEditor] = useState<Editor | SymbolEditingState | null>(
     saved && (!saved.editable || saved.view === "run")
       ? null
@@ -250,7 +254,9 @@ function GameWorkspace({
   const [draft, setDraft] = useState<FixedDraft | undefined>(
     saved?.draft ?? undefined,
   );
-  const [catalog, setCatalog] = useState<readonly StoredRunEntry[] | null>(null);
+  const [catalog, setCatalog] = useState<readonly StoredRunEntry[] | null>(
+    null,
+  );
   const [readError, setReadError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
@@ -302,26 +308,31 @@ function GameWorkspace({
   const authoring = !saved || saved.editable;
   const reader = Boolean(saved?.onCopy);
   const hasSavedWorkspace = Boolean(saved);
+  const hydrated = useRef(new Set<string>());
   const loaded = new Map(fixedRuns.map((run) => [run.id, run]));
-  const storedIds = new Set(catalog?.map((entry) => entry.runId));
-  const storedChoices = catalog?.map((entry) => {
-    const run = loaded.get(entry.runId);
-    return run ? loadedChoice(run, entry.ordinal) : storedChoice(entry);
-  }) ?? [];
-  const localChoices = runs
-    .filter((run) => !storedIds.has(run.id))
-    .map((run, index) => {
-      const ordinal = (catalog?.at(-1)?.ordinal ?? 0) + index + 1;
-      return isFixedRun(run)
-        ? loadedChoice(run, ordinal)
-        : {
-            id: run.id,
-            ordinal,
-            budget: run.submitted.spec.budget,
-            swapCount: 0,
-            symbol: true,
-          };
-    });
+  const localRuns = runs.filter((run) => !hydrated.current.has(run.id));
+  const localIds = new Set(localRuns.map((run) => run.id));
+  // A retried catalog can contain a just-saved run. Preserve its place in
+  // the sequence of fixed and session-only runs added by this tab.
+  const storedChoices =
+    catalog
+      ?.filter((entry) => !localIds.has(entry.runId))
+      .map((entry) => {
+        const run = loaded.get(entry.runId);
+        return run ? loadedChoice(run, entry.ordinal) : storedChoice(entry);
+      }) ?? [];
+  const localChoices = localRuns.map((run, index) => {
+    const ordinal = (storedChoices.at(-1)?.ordinal ?? 0) + index + 1;
+    return isFixedRun(run)
+      ? loadedChoice(run, ordinal)
+      : {
+          id: run.id,
+          ordinal,
+          budget: run.submitted.spec.budget,
+          swapCount: 0,
+          symbol: true,
+        };
+  });
   const choices = [...storedChoices, ...localChoices];
   const fixedChoices = choices.filter((run) => !("symbol" in run));
   const rememberViewed = useEffectEvent((id: string) => saved?.onViewed?.(id));
@@ -338,7 +349,6 @@ function GameWorkspace({
       ? "Playback"
       : selectedView;
   const currentRun = useRef<WorkspaceRun | null | undefined>(null);
-  const hydrated = useRef(new Set<string>());
   const exportSource = useMemo<ReplaySource | null>(
     () =>
       activeRun
@@ -458,17 +468,30 @@ function GameWorkspace({
   }
 
   function updateDraft(next: FixedDraft, flush?: boolean) {
-    if (fixedView.current === "run" && !selectView("targets", fixedSelection.current)) return;
+    if (
+      fixedView.current === "run" &&
+      !selectView("targets", fixedSelection.current)
+    )
+      return;
     if (!accept(saved?.updateDraft?.(next))) return;
+    fixedDraftEdited.current = true;
     setDraft(next);
     if (flush) saved?.flush?.();
   }
 
   function selectView(view: Selection["view"], selectedRunId: string | null) {
     if (!saved) return true;
-    if (selectedRunId !== null && runs.some((run) => run.id === selectedRunId && !isFixedRun(run))) return false;
-    if (fixedView.current === view && fixedSelection.current === selectedRunId) return true;
-    if (!accept(saved.select({ activeModel: FIXED_MODEL, view, selectedRunId }))) return false;
+    if (
+      selectedRunId !== null &&
+      runs.some((run) => run.id === selectedRunId && !isFixedRun(run))
+    )
+      return false;
+    if (fixedView.current === view && fixedSelection.current === selectedRunId)
+      return true;
+    if (
+      !accept(saved.select({ activeModel: FIXED_MODEL, view, selectedRunId }))
+    )
+      return false;
     fixedView.current = view;
     fixedSelection.current = selectedRunId;
     return true;
@@ -499,15 +522,30 @@ function GameWorkspace({
     focusField?: Editor["focusField"],
   ) {
     if (!authoring || !selectView("targets", entry.id)) return;
-    if (saved && !draft) updateDraft(createFixedDraft(entry.spec), true);
+    const fromSubmittedRun =
+      fixedDraftEdited.current === false ||
+      (fixedDraftEdited.current === undefined &&
+        draft !== undefined &&
+        !draft.editor &&
+        fixedRuns.some((run) => {
+          const submitted = createFixedDraft(run.spec).targets;
+          return (
+            JSON.stringify(submitted) ===
+            JSON.stringify({ ...submitted, ...draft.targets })
+          );
+        }));
+    const useDurableDraft = Boolean(saved && draft && !fromSubmittedRun);
     setExperiment(false);
     setPendingExperiment(null);
-    setEditor({
+    const next = {
       spec: entry.spec,
       submittedSpec: entry.spec,
       ...(shortage ? { shortage } : {}),
       focusField,
-    });
+      useDurableDraft,
+    };
+    if (!useDurableDraft) fixedDraft.current = next;
+    setEditor(next);
   }
 
   function tightenBudget({ spec }: WorkspaceRun) {
@@ -516,7 +554,8 @@ function GameWorkspace({
         ? 110_000
         : spec.budget;
     setPendingExperiment(null);
-    if (!selectView("targets", saved ? fixedSelection.current : activeId)) return;
+    if (!selectView("targets", saved ? fixedSelection.current : activeId))
+      return;
     if (saved && !draft?.editor) {
       const pending = draft ?? createFixedDraft(spec);
       updateDraft(
@@ -557,7 +596,7 @@ function GameWorkspace({
           saved.appendRun?.({ type: "appendRun", runId: entry.id, ...origin }),
         )
       )
-        return;
+        return false;
       fixedSelection.current = entry.id;
       fixedView.current = "run";
     }
@@ -573,10 +612,13 @@ function GameWorkspace({
     };
     if (guide && destination !== "Checks") guide.commitRun(destination, commit);
     else commit();
+    return true;
   }
 
   function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
+    if (!addRun(spec, result, undefined, sourceRunId)) return;
     if (editor && !editor.model && game.kind === "personal") {
+      fixedDraftEdited.current = false;
       fixedDraft.current = {
         spec,
         submittedSpec: spec,
@@ -585,7 +627,6 @@ function GameWorkspace({
           : {}),
       };
     }
-    addRun(spec, result, undefined, sourceRunId);
   }
 
   function showRun(entry: RunEntry) {
@@ -649,6 +690,7 @@ function GameWorkspace({
     if (next === model) return;
     restoreSelector.current = true;
     if (next === "Symbols") {
+      setSessionOnly(true);
       if (!symbolsDraft.current) {
         const draft = createSymbolStarter();
         symbolsDraft.current = {
@@ -682,7 +724,6 @@ function GameWorkspace({
   }
 
   function generatedSymbol(submitted: SubmittedSymbolRun, draft: SymbolDraft) {
-    setSessionOnly(true);
     const entry: SymbolWorkspaceRun = {
       model: "Symbols",
       id: crypto.randomUUID(),
@@ -837,7 +878,11 @@ function GameWorkspace({
                       <option value={choice.id} key={choice.id}>
                         {game.kind === "example" ? "Example · " : ""}
                         Run {choice.ordinal}
-                        {"symbol" in choice ? " · Symbols" : choice.swapCount > 0 ? " · Edited" : ""}
+                        {"symbol" in choice
+                          ? " · Symbols"
+                          : choice.swapCount > 0
+                            ? " · Edited"
+                            : ""}
                         {choice.budget === null
                           ? " · Unavailable"
                           : ` · ${count.format(choice.budget)} draws`}
@@ -892,7 +937,7 @@ function GameWorkspace({
           </div>
           <p>
             {symbolRun
-              ? `Seed ${count.format(symbolRun.submitted.spec.seed)} · Symbols · ${symbolRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"}`
+              ? `Seed ${count.format(symbolRun.submitted.spec.seed)} · Symbols · ${symbolRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"} · Session only`
               : visibleRun
                 ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
                 : game.kind === "example"
@@ -1014,7 +1059,6 @@ function GameWorkspace({
               starter={editor.starter}
               modelSelector={modelSelector}
               onDraftChange={(draft) => {
-                setSessionOnly(true);
                 symbolsDraft.current = {
                   ...editor,
                   draft,
@@ -1024,14 +1068,24 @@ function GameWorkspace({
               onGenerated={generatedSymbol}
               headingRef={heading}
               focusField={editor.focusField}
+              active={active}
             />
           ) : (
             <TargetsSheet
               game={game}
               initialSpec={editor.spec}
-              submittedSpec={saved ? activeRun?.spec ?? loaded.get(fixedSelection.current ?? "")?.spec ?? editor.submittedSpec ?? editor.spec : editor.submittedSpec ?? editor.spec}
-              sessionDraft={saved ? fixedDraft.current.savedDraft : editor.savedDraft}
-              savedDraft={draft}
+              submittedSpec={
+                saved
+                  ? (activeRun?.spec ??
+                    loaded.get(fixedSelection.current ?? "")?.spec ??
+                    editor.submittedSpec ??
+                    editor.spec)
+                  : (editor.submittedSpec ?? editor.spec)
+              }
+              sessionDraft={
+                saved ? fixedDraft.current.savedDraft : editor.savedDraft
+              }
+              savedDraft={editor.useDurableDraft === false ? undefined : draft}
               onDraftChange={saved ? updateDraft : undefined}
               onDraftFlush={saved?.flush}
               active={active}

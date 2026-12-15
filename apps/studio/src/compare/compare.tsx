@@ -77,7 +77,9 @@ export function Compare({
   const choices =
     catalog ??
     runs.flatMap((run, index) =>
-      run.gameId === active.gameId ? [loadedChoice(run, runOrdinals?.get(run.id) ?? index + 1)] : [],
+      run.gameId === active.gameId
+        ? [loadedChoice(run, runOrdinals?.get(run.id) ?? index + 1)]
+        : [],
     );
   const alternatives = choices.filter(
     ({ id, budget }) => id !== active.id && budget !== null,

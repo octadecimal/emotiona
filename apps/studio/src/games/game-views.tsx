@@ -42,8 +42,8 @@ export function AudienceFields({
         <span>
           <strong>Public</strong>
           <small id={`${id}-public`}>
-            Signed-in members can view and copy completed runs. Your drafts stay
-            private.
+            Signed-in members can view and copy completed runs in the saved
+            history. Your drafts stay private.
           </small>
         </span>
       </label>
@@ -345,7 +345,9 @@ export function SaveStatus({
   actionTaken: () => void;
   sessionOnly: boolean;
 }) {
-  const [dialog, setDialog] = useState<"sharing" | "reload" | null>(null);
+  const [dialog, setDialog] = useState<"sharing" | "reload" | "copy" | null>(
+    null,
+  );
   const {
     issue,
     visibilityIssue,
@@ -360,6 +362,11 @@ export function SaveStatus({
       ? issue.current
       : null;
   const canPublish = state.editable && issue?.kind !== "content-conflict";
+  function copyConflict() {
+    void controller.copyConflict().then((ok) => {
+      if (ok) actionTaken();
+    });
+  }
   return (
     <aside className="saved-work-notice" aria-label="Game saving and sharing">
       <div className="saved-status-line">
@@ -407,9 +414,8 @@ export function SaveStatus({
                   className="button button-secondary"
                   disabled={recovering}
                   onClick={() => {
-                    void controller.copyConflict().then((ok) => {
-                      if (ok) actionTaken();
-                    });
+                    if (sessionOnly) setDialog("copy");
+                    else copyConflict();
                   }}
                 >
                   Save as private copy
@@ -459,14 +465,21 @@ export function SaveStatus({
               <Dialog.Title className="dialog-title">
                 {dialog === "reload"
                   ? "Discard pending changes?"
-                  : `Make game ${next}?`}
+                  : dialog === "copy"
+                    ? "Save fixed-payout changes as a private copy?"
+                    : `Make game ${next}?`}
               </Dialog.Title>
               <Dialog.Description className="dialog-description">
                 {dialog === "reload"
                   ? "Reloading replaces your pending changes with the latest saved version."
-                  : next === "public"
-                    ? "Signed-in members will be able to view and copy all completed runs and future saved runs, including diagnostics and swaps. Drafts stay private."
-                    : "Other members will lose access to this game. Copies they already made remain independent."}
+                  : dialog === "copy"
+                    ? "The copy includes pending fixed-payout changes and saved runs."
+                    : next === "public"
+                      ? "Signed-in members will be able to view and copy all completed runs and future saved runs, including diagnostics and swaps. Drafts stay private."
+                      : "Other members will lose access to this game. Copies they already made remain independent."}
+                {sessionOnly &&
+                  dialog !== "sharing" &&
+                  " Continuing clears your session-only Symbol drafts and runs."}
               </Dialog.Description>
               <div className="dialog-actions">
                 <Dialog.Close className="button button-secondary">
@@ -481,10 +494,15 @@ export function SaveStatus({
                       void controller.reloadLatest(true).then((ok) => {
                         if (ok) actionTaken();
                       });
+                    else if (dialog === "copy") copyConflict();
                     else controller.setVisibility(next);
                   }}
                 >
-                  {dialog === "reload" ? "Discard and reload" : `Make ${next}`}
+                  {dialog === "reload"
+                    ? "Discard and reload"
+                    : dialog === "copy"
+                      ? "Save private copy"
+                      : `Make ${next}`}
                 </button>
               </div>
             </Dialog.Content>

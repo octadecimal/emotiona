@@ -683,3 +683,147 @@ test("keeps samples and tours temporary across return and reload without game wr
   await expect(takeTour).toBeFocused();
   expect(writes).toEqual([]);
 });
+test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
+  page,
+}, testInfo) => {
+  await signInAtWelcome(page, user(testInfo, "saved"));
+  const url = await createGame(page, "Fixed and Symbol drafts", "Private");
+  await editSeed(page, "22941");
+  await expect(saved(page)).toBeVisible();
+
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const type = gameOperation(request);
+    if (
+      type &&
+      ["saveDraft", "setSelection", "appendRun", "replaceSwaps"].includes(type)
+    ) {
+      writes.push(type);
+    }
+  });
+  const model = page.getByRole("combobox", { name: "Generation model" });
+  await model.selectOption("Symbols");
+  await expect(page.getByText("Session only", { exact: true })).toBeVisible();
+  await editSeed(page, "917");
+  await page.getByRole("spinbutton", { name: "Candidate budget" }).fill("12");
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeEnabled({ timeout: 15_000 });
+  await generate.click();
+  await expect(
+    runPicker(page).getByRole("option", { name: "Run 1 · Symbols · 12 draws" }),
+  ).toBeAttached();
+  const symbolRun = await runPicker(page).inputValue();
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Fixed-payout game saved$/iu }),
+  ).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Explore Solar Ridge", exact: false })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Solar Ridge", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "New game", exact: true }).click();
+  const warning = page.getByRole("alertdialog", {
+    name: "Leave session-only changes?",
+  });
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Return to game", exact: true })
+    .click();
+  await expect(runPicker(page)).toHaveValue(symbolRun);
+  await page.getByRole("button", { name: "Edit targets", exact: true }).click();
+  await expect(seed(page)).toHaveValue("917");
+  await model.selectOption("Fixed payouts");
+  await expect(seed(page)).toHaveValue("22941");
+  await model.selectOption("Symbols");
+  await expect(seed(page)).toHaveValue("917");
+  expect(writes).toEqual([]);
+
+  const beforeUnload = page.waitForEvent("dialog");
+  const reload = page.reload();
+  const confirmation = await beforeUnload;
+  expect(confirmation.type()).toBe("beforeunload");
+  await confirmation.accept();
+  await reload;
+  await expect(page).toHaveURL(url);
+  await expect(model).toHaveValue("Fixed payouts");
+  await expect(seed(page)).toHaveValue("22941");
+  await expect(runPicker(page)).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+test("preserves mixed run order when a failed saved catalog is restored", async ({
+  page,
+}, testInfo) => {
+  await signInAtWelcome(page, user(testInfo, "saved"));
+  await createGame(page, "Delayed catalog", "Private");
+  const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
+  const generateRun = page.getByRole("button", {
+    name: "Generate",
+    exact: true,
+  });
+  await budget.fill("18");
+  await generate(page, 1);
+  await page.getByRole("button", { name: "Edit targets", exact: true }).click();
+  await editSeed(page, "2341");
+  await expect(saved(page)).toBeVisible();
+
+  let catalogAvailable = false;
+  await page.route("**/api/games", async (route) => {
+    if (gameOperation(route.request()) !== "runs" || catalogAvailable)
+      return route.continue();
+    await route.fulfill({
+      status: 500,
+      json: {
+        error: {
+          code: "internal_error",
+          message: "Catalog temporarily unavailable.",
+          path: null,
+        },
+      },
+    });
+  });
+  await page.reload();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Catalog temporarily unavailable." }),
+  ).toBeVisible();
+  const model = page.getByRole("combobox", { name: "Generation model" });
+  await model.selectOption("Symbols");
+  await budget.fill("12");
+  await expect(generateRun).toBeEnabled({ timeout: 15_000 });
+  await generateRun.click();
+  await expect(
+    runPicker(page).getByRole("option", { name: /Symbols.*12 draws/iu }),
+  ).toBeAttached();
+  await page.getByRole("button", { name: "Edit targets", exact: true }).click();
+  await model.selectOption("Fixed payouts");
+  await budget.fill("19");
+  await expect(generateRun).toBeEnabled();
+  await generateRun.click();
+  await expect(
+    runPicker(page).getByRole("option", { name: /19 draws/iu }),
+  ).toBeAttached();
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Fixed-payout game saved$/iu }),
+  ).toBeVisible();
+
+  catalogAvailable = true;
+  await page
+    .getByRole("button", { name: "Retry restore", exact: true })
+    .click();
+  await expect(runPicker(page).getByRole("option")).toHaveText([
+    "Run 1 · 18 draws",
+    "Run 2 · Symbols · 12 draws",
+    "Run 3 · 19 draws",
+  ]);
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Compare runs" }),
+  ).toContainText("Active run Run 3 · 19 draws");
+  await expect(
+    page.getByRole("combobox", { name: "Baseline run" }).getByRole("option"),
+  ).toHaveText(["Choose a baseline", "Run 1 · 18 draws"]);
+});

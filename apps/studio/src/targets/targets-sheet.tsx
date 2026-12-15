@@ -55,7 +55,8 @@ export interface TargetsSheetProps {
   readonly plannedPayoutDraft?: Ref<() => PayoutDraft | null> | undefined;
   readonly modelSelector?: ReactNode;
   readonly sessionDraft?: FixedTargetsDraft | undefined;
-  readonly onSessionDraftChange?: ((draft: FixedTargetsDraft) => void) | undefined;
+  readonly onSessionDraftChange?:
+    ((draft: FixedTargetsDraft) => void) | undefined;
   readonly savedDraft?: FixedDraft | undefined;
   readonly onDraftChange?:
     ((draft: FixedDraft, flush?: boolean) => void) | undefined;
@@ -204,7 +205,8 @@ function TargetsEditor({
 }: TargetsSheetProps) {
   const id = useId();
   const [draft, setDraft] = useState(
-    () => savedDraft?.targets ?? sessionDraft?.fields ?? initialDraft(initialSpec),
+    () =>
+      savedDraft?.targets ?? sessionDraft?.fields ?? initialDraft(initialSpec),
   );
   const [interruptedEditor, setInterruptedEditor] = useState(() =>
     savedDraft ? inspectEditor(savedDraft) : null,
@@ -513,7 +515,7 @@ function TargetsEditor({
         )}
         <p className="targets-session" id={`${id}-session`}>
           {onDraftChange
-            ? "Fixed-payout drafts save automatically. Only you can see unfinished work."
+            ? "Fixed-payout drafts save automatically. Only you can see unfinished work. Symbol drafts and runs are session only."
             : "Your game and runs live in this session. Reloading or closing this page clears your work."}
         </p>
       </div>

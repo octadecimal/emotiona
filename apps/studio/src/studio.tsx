@@ -159,6 +159,13 @@ function StudioLayout() {
     registerRecovery,
   );
   const game = temporary ?? saved.entry?.game ?? null;
+  const setSymbolWork = useCallback(
+    (dirty: boolean) => {
+      setSessionOnlyDirty(dirty);
+      saved.controller.setSessionOnlyWork(dirty);
+    },
+    [saved.controller],
+  );
 
   // Saving a draft does not recover open editors, comparisons, or playback.
   // Keep updates deferred while the workspace is open, even behind account pages.
@@ -213,7 +220,9 @@ function StudioLayout() {
     setModal(null);
     session.set(null);
     if (savedGames) {
-      window.history.replaceState(null, "", "/");
+      if (linkedGame(window.location.pathname)) {
+        window.history.replaceState(null, "", "/");
+      }
       setLinked(null);
       setSessionOnlyDirty(false);
     }
@@ -260,7 +269,7 @@ function StudioLayout() {
       !sessionOnlyDirty
     ) {
       void exitSaved(action);
-    } else if (game?.kind === "personal") {
+    } else if (game?.kind === "personal" || sessionOnlyDirty) {
       setDiscardExport(activeExport.current);
       setModal(
         action === "new"
@@ -470,6 +479,7 @@ function StudioLayout() {
             }
             game={saved.entry.game}
             saved={saved.workspace}
+            onSessionOnlyChange={owner ? setSymbolWork : undefined}
             actions={runActions}
             registerExport={temporary ? undefined : registerExport}
             active={ownerActive}
@@ -582,6 +592,7 @@ const welcomeRoute = createRoute({
         onReplayOpenChange={onReplayOpenChange}
         onOpen={welcome ? onBrowse : undefined}
         returning={Boolean(welcome?.recents.length)}
+        sessionOnly={Boolean(welcome)}
         recents={
           welcome && (
             <>
