@@ -51,23 +51,17 @@ Rules:
 
 ### Slice 2: Package and smoke-test a release in CI
 
-- **Status:** in progress
+- **Status:** merged in #31
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The `release` job in CI builds `emotiona-release.tar.gz` from source after `check` passes. It smoke-tests the extracted archive with [`scripts/release/smoke.sh`](../../scripts/release/smoke.sh), and on a push to `main` it uploads the archive for 7 days. The [release README](../../scripts/release/README.md) documents the layout and the scripts.
 
-**Outcome** A `release` job in `.github/workflows/ci.yml` builds a Linux x64 archive from source after `check` passes. It checks the extracted archive the way production runs it. On a push to `main`, the job uploads the archive for deployment.
+Rules:
 
-The slice covers:
-
-- **Build.** Build on `ubuntu-24.04` with `cargo build --release --locked` for the service binary and `nx run studio:build`. Never restore build output from a cache.
-- **Layout.** The archive holds `bin/<service>` and `web/` (the Studio build). It also holds `release.txt` with the commit SHA. Files have numeric root ownership and no world access.
-- **Smoke test.** Extract the archive and start the binary on a free port with production settings. Check that health reports the SHA, `/` matches the archived `index.html`, and one Slice 11 plan request succeeds.
-- **When it runs.** The job runs on code pull requests and on pushes to `main`, and skips docs-only changes. It uploads the archive only for pushes to `main`, with 7-day retention.
-- **CI layout.** `check` remains the required check. The job reads the existing docs-only result through a job output. Whichever of this slice and ci-performance/3 lands second updates the other's workflow changes.
-
-**Verify** On the pull request, the release job passes, and its log shows the smoke checks. A deliberately broken health response makes the job fail. A docs-only pull request skips the job and still passes `check`. Lint the workflow with `actionlint`.
+- The archive holds `bin/emotiona-api`, `web/` (the Studio build) and `release.txt`, which is the commit SHA plus one newline. Entries have no `./` prefix and no links. They have numeric owner 0:0, directories and the binary are 0750, and other files are 0640. Activation must give the service user's group read access.
+- Build releases with `scripts/release/package.sh` and check them with `scripts/release/smoke.sh <dir> <sha>`. The smoke test binds `127.0.0.1:0` and reads the port from the ready line. It always stops the binary. The plan-request check lives only in `smoke_plan_request`.
+- The `release` job uploads only on a push to `main`, as `emotiona-release-<run attempt>`. Deploy jobs read `needs.release.outputs.artifact-id` and `artifact-name`. `check` stays the only required check, and it exposes `docs_only` as a job output.
 
 ### Slice 3: Activate releases on the VPS with rollback
 
