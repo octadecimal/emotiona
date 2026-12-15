@@ -102,6 +102,8 @@ const errorStatuses = {
   unsupported_api_version: 404,
   request_too_large: 413,
   unsupported_media_type: 415,
+  unauthenticated: 401,
+  forbidden_origin: 403,
   invalid_run_spec: 422,
   invalid_swap: 422,
   empty_pool: 422,

@@ -582,3 +582,101 @@ h2[tabindex="-1"]:focus {
     clip-path: inset(50%);
   }
 }
+
+.sign-out {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.workspace-actions + .sign-out {
+  margin-inline-start: 0;
+}
+
+.sign-in {
+  width: min(24rem, calc(100% - 32px));
+  margin: clamp(24px, 8vh, 80px) auto;
+}
+
+.sign-in-card {
+  border: 1px solid #31404c;
+  border-radius: 15px;
+  background: linear-gradient(150deg, #1b2c3a, #15202d 65%);
+  padding: 23px;
+}
+
+.sign-in-card h1 {
+  font-size: 26px;
+  font-weight: 660;
+  letter-spacing: -0.05em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-lead {
+  margin-top: 8px;
+  color: var(--color-secondary);
+}
+
+.sign-in-notice {
+  margin-top: 14px;
+  border: 1px solid #356659;
+  border-radius: 9px;
+  background: #1b3637;
+  padding: 9px 12px;
+  color: #a8f2e2;
+}
+
+.sign-in-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.sign-in-form .name-field input[aria-invalid="true"] {
+  border-color: var(--color-warning);
+}
+
+.sign-in-error {
+  color: var(--color-warning);
+}
+
+.sign-in-form .button {
+  width: 100%;
+}
+
+.sign-in-form .button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.auth-banner {
+  background: var(--color-warning);
+  padding: 8px 14px;
+  color: #2e1c11;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (max-width: 800px) {
+  .workspace-actions {
+    order: 3;
+  }
+  .workspace-actions + .sign-out {
+    margin-inline-start: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .sign-out-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .sign-out {
+    padding-inline: 11px;
+  }
+  .sign-in-card {
+    padding: 18px;
+  }
+}

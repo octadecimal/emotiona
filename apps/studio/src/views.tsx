@@ -69,6 +69,29 @@ export function Brand() {
   );
 }
 
+export function SignOutButton({
+  username,
+  onClick,
+}: {
+  username?: string | undefined;
+  onClick: ButtonHandler;
+}) {
+  return (
+    <button
+      className="button button-quiet sign-out"
+      type="button"
+      aria-label="Sign out"
+      title={username ? `Signed in as ${username}` : undefined}
+      onClick={onClick}
+    >
+      <Icon>
+        <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />
+      </Icon>
+      <span className="sign-out-label">Sign out</span>
+    </button>
+  );
+}
+
 function ExampleBadge() {
   return <span className="example-badge">Example</span>;
 }
