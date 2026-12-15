@@ -199,15 +199,17 @@ Rules:
 
 ### Slice 14: Playback controls and draw history
 
-- **Status:** in progress
+- **Status:** merged in #21
 - **Depends on:** Slice 10
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The isolated Playback view reconstructs selection in draw order. Viewers can pause, change speed, seek to an exact draw, step through quota milestones or skip to the budget. The chart and data tables show what was known at the selected draw.
 
-**Outcome** Render the approved Playback layout in isolation against ordered draw events supplied by the host using decision 9. Own the cursor, controls, timing and accessible data equivalent. Slice 3 adapts the live response to these inputs.
+Rules:
 
-**Verify** Use small explicit histories for early coincidence, first fill, divergence, completion with trailing discards and a shortage. Pause, reverse seek, step to the next milestone and skip without mutating results. Check keyboard, phone and reduced-motion behavior.
+- Key `Playback` by run ID. Pass a stable, validated `PlaybackRun` with the pre-swap `drawBuckets` as `bucketIndices`, quotas, payouts, starting seed and target RTP in percent.
+- Sample only the SVG trace. Keep every draw available for seeking, including discards after the final fill. Moving the cursor leaves the run unchanged.
+- Reveal a shortage at the budget. Supply `onRecover` to open targets with the missing count and per-bucket deficits.
 
 ### Slice 15: Targets and validated service client
 
