@@ -313,6 +313,39 @@ The page is set once, as `EMOTIONA_INDEX_PAGE: web/sign-in.html` in the job.
 Signed-out visitors get only the sign-in page, so activation serves it at `/`
 and reports its hash as `index-sha256`.
 
+## Flaky failures on main
+
+A push to `main` deploys only if the whole `check` job passes, so one flaky
+test can leave the site on an older release until the next merge. Two things
+limit that:
+
+- **One automatic re-run.** [`rerun-main.yml`](../../.github/workflows/rerun-main.yml)
+  runs when a `CI` run for a push to `main` completes with `failure` in its
+  first attempt, and re-runs that run's failed jobs once
+  (`gh run rerun --failed`). It never re-runs a pull request, schedule or
+  manual run, a cancelled run, or any attempt after the first, so a real failure
+  fails twice and stays failed. It has `actions: write` and nothing else, and
+  uses no secrets and not the `production` environment.
+- **Playwright retries once in CI.** `apps/studio/playwright.config.ts` sets
+  `retries: 1` when `CI` is set. A test that fails and then passes is
+  "flaky" and the run still exits 0. A test that fails both attempts fails the
+  job.
+
+Flaky tests are still bugs. Playwright's `github` reporter shows each one as a
+warning annotation on the run, and `apps/studio/e2e/run.ts` adds a "Flaky
+browser tests" list to the job summary. Fix the test; the retries only keep a
+flake from blocking a release.
+
+A re-run is safe for deploys. The re-run runs `check`, `release` and `deploy`
+again as attempt 2. The release artifact is named for the attempt
+(`emotiona-release-2`), so its artifact id and the activation id
+`<sha>-<artifact id>` are new, and `deploy` downloads that attempt's artifact.
+Rules A and B above look at every attempt of every run, so a successful attempt 2
+counts as the activation, and an older commit that is re-run after newer ones
+deployed skips instead of replacing them. If only the `deploy` job is re-run
+(for example after a failed public check), it reuses the first attempt's
+artifact and activation id, which the server accepts as "already current".
+
 ## Tests
 
 ```sh
@@ -332,7 +365,8 @@ failure and malformed value (exit 5, never a skip), `activated=true` whenever th
 conflicting helper lines), the `public` subcommand (late propagation, mismatches,
 failing requests, the deadline in milliseconds), input validation including
 `PUBLIC_URL` and leading-zero numbers, key file permissions and removal, a contract test that parses `ci.yml` (the
-marker and public check steps, their `if:` and the `activate` id), and that the
+marker and public check steps, their `if:` and the `activate` id) and one for
+`rerun-main.yml` (trigger, one-attempt guard, permissions, no secrets), and that the
 key is never printed. CI runs them and `shellcheck deploy/ci/*.sh` in
 the `check` job.
 

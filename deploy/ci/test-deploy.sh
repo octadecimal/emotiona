@@ -1453,6 +1453,30 @@ start_case "workflow: Check emotiona.app comes after the marker with the same co
 expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check emotiona.app"
 expect "same condition" test "$(step_at $((activate_line + 2)) | cut -d'|' -f3)" = "$want_if"
 
+# ---- the re-run workflow contract --------------------------------------------------------------
+
+RERUN="$HERE/../../.github/workflows/rerun-main.yml"
+rerun_yml=$(tr -d '\r' <"$RERUN")
+
+start_case "rerun-main: reruns failed main push runs once"
+expect "the workflow file exists" test -n "$rerun_yml"
+expect "it follows the CI workflow, completed, on main" \
+  bash -c 'printf "%s\n" "$1" | grep -q "^    workflows: \[CI\]$" && printf "%s\n" "$1" | grep -q "^    types: \[completed\]$" && printf "%s\n" "$1" | grep -q "^    branches: \[main\]$"' _ "$rerun_yml"
+expect "the name it follows is the name in ci.yml" \
+  bash -c 'grep -q "^name: CI$" "$1"' _ "$HERE/../../.github/workflows/ci.yml"
+expect "it needs a push, a failure and the first attempt" \
+  bash -c 'for c in "workflow_run.event == .push." "workflow_run.conclusion == .failure." "workflow_run.run_attempt == 1"; do printf "%s\n" "$1" | grep -q "$c" || exit 1; done' _ "$rerun_yml"
+expect "it re-runs only the failed jobs" \
+  bash -c 'printf "%s\n" "$1" | grep -q "gh run rerun \"\$RUN_ID\" --failed"' _ "$rerun_yml"
+
+start_case "rerun-main: minimal permissions and no secrets"
+expect "actions: write is the only write permission" \
+  bash -c 'test "$(printf "%s\n" "$1" | grep -c "^  [a-z-]*: write$")" = 1 && printf "%s\n" "$1" | grep -q "^  actions: write$" && printf "%s\n" "$1" | grep -q "^  contents: read$"' _ "$rerun_yml"
+expect "no secrets and no environment" \
+  bash -c '! printf "%s\n" "$1" | grep -Eq "secrets\.|^ *environment:"' _ "$rerun_yml"
+expect "event values reach the script only through env" \
+  bash -c '! printf "%s\n" "$1" | grep -E "^ *run:" | grep -q "\$\{\{"' _ "$rerun_yml"
+
 # ---- the public deadline -------------------------------------------------------------------------
 
 start_case "public: a good answer that arrives after the deadline is a failure"
