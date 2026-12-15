@@ -154,7 +154,7 @@ Picked for a build by the user on 2026-12-14.
 
 - **Status:** in progress
 - **Depends on:** Slice 1
-- **Merge:** after testing
+- **Merge:** on green
 
 Picked for a build by the user on 2026-12-14.
 
