@@ -11,6 +11,8 @@ const BASE_WEIGHTS: [f64; POSITIVE_BUCKETS] =
 const VOLATILITY_BANDS: [f64; POSITIVE_BUCKETS] = [0.0, 0.0, -1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
 const MIXER_RANGE: f64 = (1_u64 << u32::BITS) as f64;
 
+pub mod search;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Volatility {
     Low,
