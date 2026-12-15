@@ -21,20 +21,16 @@ Both slices can start together. Slice 1 owns a new artwork module and its tests.
 
 ### Slice 1: Draw the skyline and dissolve
 
-- **Status:** in progress
+- **Status:** merged in #88
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The [SkylineArt renderer](../../apps/studio/src/skyline-art.tsx) draws C2, uninterrupted 03C-1b and plain particles in compact and tall frames. Studio keeps its existing scene until Slice 2 connects the renderer.
 
-Mockup: [C2 at header size and enlarged](mockups/studio-landscape/1.html)
+Rules:
 
-**Outcome** Contributors can render the three skyline variants in isolation. This slice leaves the live Studio default unchanged.
-
-Use the approved mockup as the visual reference for both slices. Preserve the three stepped layers, restrained blue palette and fading edges. Around the central trough, begin to mix small, unevenly tilted sevens, cherries, stars, diamonds, hearts and the Emotiona flower into the steps. Let them spread to the right as the contours fade. Keep the left side quiet. Use the reference's seed 731, random draw order and size and opacity ranges. The enlarged crop is for inspection only.
-
-For 03C-1b continue all three stepped lines through the right slope without symbols or particles. For plain particles keep the C2 dissolve but substitute one small dot at each accepted symbol position. Keep the art static, decorative and independent of game data. Reuse deterministic geometry across renders and avoid shared SVG ID collisions.
-
-**Verify** Use an isolated test fixture to render the SVG in a browser. Compare C2 against the compact reference at normal size and enlarged. Exercise all three modes with deterministic rendering tests, including repeated instances. Check that switching to plain particles removes all symbols and that 03C-1b has uninterrupted lines. When retiring the mockup, include the merged plan SHA in the handoff. Slice 2 can recover the reference with `git show <plan-sha>:docs/plans/mockups/studio-landscape/1.html`.
+- Pass both `variant` (`c2`, `skyline` or `particles`) and `layout` (`compact` or `tall`). Position the frame and let the renderer handle the fade and the size of each symbol.
+- Preserve seed 731 and the order of random draws. C2 and particles share all 174 accepted positions. The uninterrupted skyline fades only at the outer edges.
+- Keep the artwork static, decorative and independent of game data. Scope paint and symbol IDs to each instance.
 
 ### Slice 2: Apply C2 across Studio and retain the original scene
 
