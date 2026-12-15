@@ -13,7 +13,7 @@ The owner explicitly retired Unified Game Math on 15 December 2026. It entered h
 | A static grid with a limited evaluator | Deterministic whole rounds, composable rules, modes, triggers and state |
 | One plan covering schema, UI and cutover | Shared vision, focused plans and separately verified slices |
 
-The owner considered the current iteration worthy of 1.0.0. Confirm the precise release boundary when finalizing. Keep the [0.x tour prerequisite](../plans/interactive-tour.md) intact. Do not assume 1.0.0 belongs to a schema change or name this redesign 2.0 without a decision. Data formats and application release numbers evolve separately. No tag or deployment is part of this design.
+The current application remains on 0.x. The redesigned Studio introduces 1.x, starting with 1.0.0. Before the change that advances the major version, verify that all five [0.x tour slices](../plans/interactive-tour.md) have merged on main and the application is still on 0.x. Finishing the tour alone does not advance the major version. Follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
 
 ## Proposed seams
 
@@ -44,7 +44,6 @@ Build around useful vertical slices when planning. For example, one tiny determi
 
 All six workflow stages have been reviewed. Use the [study index](README.md#evidence-and-review-sequence) for approved interactions and the domain notes for the underlying rules.
 
-- **Release** — Confirm which iteration receives 1.0.0 after the tour prerequisite and which milestones belong to the redesign.
 - **Scope** — Agree the first end-to-end milestone and record dependencies between the ten areas. Keep implementation choices in their owning plans.
 
 Carry the agreed 1× total wager, exact probabilities, replay identity and preservation of original saves into Foundation. Specify tie breaking, recursion, execution limits and the initial feature catalog with Game configuration and Features. Targets and Optimization own infeasibility diagnostics, scoring and budgets. Generation and Experimentation must settle retention and reuse against saved-game access rules. Export and Foundation should share a consumer fixture from the outset.

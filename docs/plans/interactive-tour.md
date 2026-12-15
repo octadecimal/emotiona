@@ -24,7 +24,7 @@ Keep one story across three experiments. Better odds fill the fixed pool. A bett
 
 ## Release order
 
-Decision 5 still applies after retirement of the previous math plan. Before any change that would advance the version to 1.0.0, verify all five tour slices have merged on main and the version is still 0.x. The [Studio design checkpoint](../studio-design/roadmap.md) leaves the release milestone open. Use ordinary nonbreaking subjects for the tour. No tag or deployment is requested.
+Decision 5 still applies after retirement of the previous math plan. Before any change that would advance the version to 1.0.0, verify all five tour slices have merged on main and the version is still 0.x. The [Studio design checkpoint](../studio-design/roadmap.md) places the redesigned Studio in 1.x. Use ordinary nonbreaking subjects for the tour. No tag or deployment is requested.
 
 Use the current Fixed Payouts, Symbols and Reel Strips workflows throughout. The tour has no dependency on the future Studio plans. If main crosses 1.0.0 early, stop the 0.x rollout and report the conflict instead of silently retargeting it.
 
