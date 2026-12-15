@@ -11,7 +11,8 @@ import {
   keepingCards,
   useKeepingReplayControls,
 } from "./KeepingScene";
-import type { KeepingCardId, TourScene } from "./KeepingScene";
+import type { TourScene } from "../scene";
+import type { KeepingCardId } from "./KeepingScene";
 
 interface Position {
   card: number;

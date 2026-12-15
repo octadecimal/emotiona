@@ -1138,6 +1138,130 @@ test("keeps samples and tours temporary across return and reload without game wr
   await expect(takeTour).toBeFocused();
   expect(writes).toEqual([]);
 });
+
+test("Skip and Finish restore a paused saved game and its public reader", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(100_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInAtWelcome(page, user(testInfo, "saved"));
+  const url = await createGame(page, "Tour return workspace");
+  const firstId = await generate(page, 1);
+  await page.getByRole("button", { name: "Edit targets", exact: true }).click();
+  await editSeed(page, "48296");
+  const latestId = await generate(page, 2);
+  await page.getByRole("button", { name: "Edit targets", exact: true }).click();
+  await editSeed(page, "357159");
+  await requireSaved(page);
+  await runPicker(page).selectOption(firstId);
+  await requireSaved(page);
+
+  async function checkTourReturn(workspace: Page, runId: string, draw: string) {
+    const launch = workspace.getByRole("button", {
+      name: "Guided tour",
+      exact: true,
+    });
+    const goToDraw = workspace.getByRole("textbox", { name: "Go to draw" });
+    await goToDraw.fill(draw);
+    await goToDraw.press("Enter");
+    const position = workspace.getByRole("slider", { name: "Candidate draw" });
+    await expect(position).toHaveValue(draw);
+    await expect(runPicker(workspace)).toHaveValue(runId);
+    const originalHistory = await workspace.evaluate(() => history.length);
+    const writes: string[] = [];
+    workspace.on("request", (request) => {
+      const operation = gameOperation(request);
+      if (
+        operation &&
+        !["open", "detail", "list", "runs", "run"].includes(operation)
+      )
+        writes.push(operation);
+    });
+
+    async function enter() {
+      await launch.focus();
+      const scroll = await workspace.evaluate(() => {
+        window.scrollTo(0, 300);
+        return window.scrollY;
+      });
+      expect(scroll).toBeGreaterThan(0);
+      await workspace.keyboard.press("Enter");
+      await expect(tour).toHaveAttribute("data-tour-stop", "welcome");
+      await expect(tour).toBeVisible();
+      await expect(workspace).toHaveURL(url);
+      return scroll;
+    }
+
+    async function restored(scroll: number) {
+      await expect(launch).toBeFocused();
+      await expect(workspace).toHaveURL(url);
+      await expect(runPicker(workspace)).toHaveValue(runId);
+      await expect(position).toHaveValue(draw);
+      await expect(
+        workspace.getByRole("button", { name: "Resume", exact: true }),
+      ).toBeVisible();
+      await expect
+        .poll(() => workspace.evaluate(() => window.scrollY))
+        .toBe(scroll);
+      expect(await workspace.evaluate(() => history.length)).toBe(
+        originalHistory,
+      );
+      expect(writes).toEqual([]);
+    }
+
+    const tour = workspace.locator(".tour-card[data-tour-stop]:visible");
+    const primary = tour.locator(".tour-card-actions .button-primary");
+    const skipScroll = await enter();
+    await tour.getByRole("button", { name: "Skip tour" }).press("Enter");
+    await restored(skipScroll);
+
+    const finishScroll = await enter();
+    for (;;) {
+      await expect(primary).toBeFocused();
+      const id = await tour.getAttribute("data-tour-stop");
+      const target = await tour.getAttribute("data-tour-target");
+      const finishing = (await primary.textContent()) === "Finish";
+      await workspace.keyboard.press("Enter");
+      if (finishing) break;
+      await expect(
+        tour.and(
+          workspace.locator(
+            `[data-tour-stop='${id}'][data-tour-target='${target}']`,
+          ),
+        ),
+      ).toHaveCount(0);
+    }
+    const finished = workspace.getByRole("button", {
+      name: "Return to studio",
+    });
+    await expect(finished).toBeFocused();
+    await finished.press("Enter");
+    await restored(finishScroll);
+  }
+
+  await checkTourReturn(page, firstId, "123456");
+  await page.getByRole("button", { name: "Edit targets", exact: true }).click();
+  await expect(seed(page)).toHaveValue("357159");
+
+  const readerContext = await browser.newContext({
+    baseURL: new URL(url).origin,
+    viewport: page.viewportSize(),
+    reducedMotion: "reduce",
+  });
+  try {
+    const reader = await readerContext.newPage();
+    await signInAtWelcome(reader, user(testInfo, "reader"));
+    await reader.goto(url);
+    await expect(reader.getByText(/View only/u)).toBeVisible();
+    await checkTourReturn(reader, latestId, "234567");
+    await expect(settingsTrigger(reader)).toHaveCount(0);
+    await expect(seed(reader)).toHaveCount(0);
+  } finally {
+    await readerContext.close();
+  }
+});
+
 test("keeps Symbol work in the tab while Fixed payouts remain saved", async ({
   page,
 }, testInfo) => {

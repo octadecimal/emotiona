@@ -534,16 +534,17 @@ test("retries the original plan and can skip a failed search", async ({
   await show(page, "welcome");
 });
 
-test("walks the fixed example on the reference runs and opens only the deliberate export", async ({
+test("walks the full Midnight Valley tour and keeps file actions explicit", async ({
   page,
 }, info) => {
-  test.setTimeout(75_000);
+  test.setTimeout(95_000);
   const phone = info.project.name === "narrow-phone";
   await page.emulateMedia({ reducedMotion: "reduce" });
   if (!phone) await page.setViewportSize({ width: 1440, height: 970 });
-  const requests = { runs: 0, search: 0, export: 0 };
+  const requests = { runs: 0, search: 0, export: 0, replay: 0 };
   const runSpecs: unknown[] = [];
   const swapRequests: unknown[] = [];
+  const accountWrites: string[] = [];
   let downloads = 0;
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -553,13 +554,42 @@ test("walks the fixed example on the reference runs and opens only the deliberat
     }
     if (path === "/api/v1/search") requests.search++;
     if (path === "/api/v1/export") requests.export++;
+    if (path === "/api/v1/replay") requests.replay++;
     if (path === "/api/v1/swaps") swapRequests.push(request.postDataJSON());
+    if (path.startsWith("/api/games") && request.method() !== "GET")
+      accountWrites.push(`${request.method()} ${path}`);
   });
   page.on("download", () => downloads++);
   await page.goto("/");
   const launch = page.getByRole("button", { name: "Take the guided tour" });
   await launch.press("Enter");
-  await reach(page, "goal");
+  const welcomeUrl = page.url();
+  async function activate(action: Locator) {
+    if (phone) await action.tap();
+    else await action.press("Enter");
+  }
+  async function walk(id: string, target = 0, direction = "next") {
+    const action =
+      direction === "back"
+        ? card(page).getByRole("button", { name: "Back", exact: true })
+        : primary(page);
+    await activate(action);
+    await show(page, id, target);
+    await expect(primary(page)).toBeFocused();
+    await expect(primary(page)).toBeInViewport({ ratio: 1 });
+  }
+  await show(page, "welcome");
+  await walk("pool");
+  await walk("workflow");
+  await walk("seeds");
+  await walk("workflow", 0, "back");
+  await walk("seeds");
+  await walk("buckets");
+  await walk("odds");
+  await walk("genetic-search");
+  await walk("goal");
+  await walk("genetic-search", 0, "back");
+  await walk("goal");
   const sample = page.locator(".sample-workspace");
   await expect(
     sample.getByRole("spinbutton", { name: "Candidate budget" }),
@@ -567,12 +597,12 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await expect(
     sample.getByRole("spinbutton", { name: "Starting seed" }),
   ).toHaveValue("48291");
-  await next(page, "plan");
+  await walk("plan");
   await expect(sample.getByText("196,667", { exact: true })).toBeVisible();
   await expect(
     sample.getByRole("row", { name: /100×\+ 150× 59/ }),
   ).toBeVisible();
-  await next(page, "first-fill");
+  await walk("first-fill");
   const slider = sample.getByRole("slider", { name: "Candidate draw" });
   await expect(slider).toHaveAttribute("max", "110000");
   const playbackControls = card(page).getByRole("group", {
@@ -602,7 +632,7 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await scrub.press("Home");
   await scrub.press("ArrowRight");
   await expect(slider).toHaveValue("1");
-  await next(page, "first-fill", 1);
+  await walk("first-fill", 1);
   await expect(slider).toHaveValue("90095");
   await expect(
     sample.getByRole("button", { name: "Resume", exact: true }),
@@ -612,7 +642,7 @@ test("walks the fixed example on the reference runs and opens only the deliberat
     .filter({ hasText: "Retained" })
     .getByRole("definition");
   await expect(retained).toHaveText("90,095");
-  await next(page, "first-fill", 2);
+  await walk("first-fill", 2);
   await expect(slider).toHaveValue("90096");
   await expect(sample.locator(".playback-seed-current")).toContainText(
     "Discarded",
@@ -620,8 +650,8 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await expect(retained).toHaveText("90,095");
   await backTo(page, "first-fill", 1);
   await expect(slider).toHaveValue("90095");
-  await next(page, "first-fill", 2);
-  await next(page, "shortfall");
+  await walk("first-fill", 2);
+  await walk("shortfall");
   const shortage = sample.getByRole("region", {
     name: "5,442 seeds short across 7 buckets",
   });
@@ -632,30 +662,30 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await expect(
     sample.getByText("94,558", { exact: true }).first(),
   ).toBeVisible();
-  await next(page, "shortfall", 1);
+  await walk("shortfall", 1);
   const bucket = sample.getByRole("group", { name: "Selected bucket" });
   for (const value of ["3×", "4,154", "4,200"])
     await expect(bucket).toContainText(value);
 
-  await next(page, "search");
+  await walk("search");
   await expect(
     sample.getByRole("heading", { name: "Supply fitness" }),
   ).toBeVisible();
   await clearance(page, sample.locator(".optimize-chart"));
-  await next(page, "search", 1);
+  await walk("search", 1);
   await expect(
     sample.getByRole("slider", { name: "Select generation" }),
   ).toHaveValue("32");
   await expect(sample.getByText("100,348", { exact: true })).toBeVisible();
   await expect(card(page)).toContainText("estimated");
-  await next(page, "compare");
+  await walk("compare");
   await expect(sample.getByRole("status")).toContainText(
     "Pool filled at draw 101,960",
   );
   await backTo(page, "search", 1);
   await expect(sample.getByText("100,348", { exact: true })).toBeVisible();
-  await next(page, "compare");
-  await next(page, "compare", 1);
+  await walk("compare");
+  await walk("compare", 1);
   const comparison = sample.getByRole("group", { name: "Key results" });
   const activeFill = comparison.locator(":scope > :first-child");
   async function expectReferenceComparison() {
@@ -674,7 +704,7 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   }
   await expectReferenceComparison();
   await clearance(page, activeFill);
-  await next(page, "compare", 2);
+  await walk("compare", 2);
   const runGuide = card(page).getByRole("combobox", {
     name: "Run",
     exact: true,
@@ -685,10 +715,10 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await runGuide.selectOption("optimized");
   await expect(slider).toHaveValue("101960");
 
-  await next(page, "bucket");
+  await walk("bucket");
   await expect(bucket).toContainText("140 (0.028%)");
   await expect(bucket).toContainText("59 (0.059%)");
-  await next(page, "bucket", 1);
+  await walk("bucket", 1);
   const candidates = sample.getByRole("table", {
     name: /candidates in draw order/i,
   });
@@ -699,20 +729,20 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await expect(
     candidates.getByRole("cell", { name: "Retained", exact: true }),
   ).toHaveCount(0);
-  await next(page, "bucket", 2);
+  await walk("bucket", 2);
   await expect(
     filters.getByRole("button", { name: "Retained" }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
     candidates.getByRole("row", { name: /50,430 2,140 Retained/ }),
   ).toBeInViewport();
-  await next(page, "bucket", 3);
+  await walk("bucket", 3);
   await expect(slider).toHaveValue("2140");
   await expect(sample.locator(".playback-seed-current")).toContainText(
     "Seed #50,430 · 150×",
   );
 
-  await next(page, "swap");
+  await walk("swap");
   const swap = card(page).getByRole("button", {
     name: "Swap seeds",
     exact: true,
@@ -728,8 +758,8 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await expect(history).toHaveCount(0);
   await swap.press("Enter");
   await expect(history).toBeVisible();
-  await backTo(page, "bucket", 3);
-  await next(page, "swap");
+  await walk("bucket", 3, "back");
+  await walk("swap");
   await expect(
     sample.getByText("Swap history (0)", { exact: true }),
   ).toBeVisible();
@@ -744,23 +774,69 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   try {
     await swap.press("Enter");
     await pendingSwap;
-    await backTo(page, "bucket", 3);
+    await walk("bucket", 3, "back");
     expect((await abortedSwap).failure()?.errorText).toBe("net::ERR_ABORTED");
   } finally {
     await page.unroute(swapRoute);
   }
-  await next(page, "swap");
+  await walk("swap");
   await expect(
     sample.getByText("Swap history (0)", { exact: true }),
   ).toBeVisible();
   await swap.press("Enter");
   await expect(history).toBeVisible();
-  await next(page, "checks");
+  await walk("symbols-configure");
+  await expect(card(page)).toHaveAccessibleName(
+    "Give Midnight Valley a symbol grid",
+  );
+  await expect(sample).toBeHidden();
+  await walk("swap", 0, "back");
+  await expect(history).toHaveCount(0);
+  await walk("symbols-configure");
+  const symbols = page.locator(".symbols-tour-scene");
+  const symbolView = (target: string) =>
+    symbols.locator(`[data-symbol-tour-target='${target}']`);
+  await expect(symbolView("configure")).toBeVisible();
+  await clearance(page, symbolView("configure").locator("table"));
+  await walk("symbols-rules");
+  await expect(symbolView("lines")).toBeVisible();
+  await walk("symbols-rules", 1);
+  await expect(symbolView("any-pays")).toBeVisible();
+  await walk("symbols-forecast");
+  await expect(symbolView("forecast")).toBeVisible();
+  const estimate = symbolView("forecast").locator(
+    "div:has(> dt:text-is('Estimated draws'))",
+  );
+  await expect(estimate).toContainText("334");
+  await clearance(page, estimate);
+  await walk("symbols-forecast", 1);
+  const seedView = symbolView("seed");
+  await clearance(
+    page,
+    seedView.getByRole("heading", { name: "Seed 48,362 · 10×" }),
+  );
+  await clearance(
+    page,
+    seedView.getByRole("region", { name: "Draw grid", exact: true }),
+  );
+  await clearance(
+    page,
+    seedView.getByRole("list", { name: "Winning components" }),
+  );
+  await walk("symbols-compare");
+  await expect(symbolView("compare-symbols")).toBeVisible();
+  await walk("symbols-compare", 1);
+  await expect(symbolView("compare-fixed")).toBeVisible();
+  await walk("checks");
+  await expect(symbols).toBeHidden();
+  await walk("symbols-compare", 1, "back");
+  await expect(symbolView("compare-fixed")).toBeVisible();
+  await walk("checks");
   await expect(
     sample.getByRole("heading", { name: "Pool checks failed" }),
   ).toBeVisible();
   await expect(sample.getByText("5,442 seeds missing")).toBeVisible();
-  await next(page, "checks", 1);
+  await walk("checks", 1);
   await expect(
     sample.getByRole("heading", { name: "Targets met" }),
   ).toBeVisible();
@@ -768,7 +844,115 @@ test("walks the fixed example on the reference runs and opens only the deliberat
     sample.getByText("This pool passed all five checks."),
   ).toBeVisible();
   await clearance(page, sample.locator(".checks-header h2"));
-  await primary(page).press("Enter");
+  await walk("export-replay");
+  await expect(sample).toBeHidden();
+  await walk("checks", 1, "back");
+  await expect(
+    sample.getByText("This pool passed all five checks."),
+  ).toBeVisible();
+  await walk("export-replay");
+  const replayControls = card(page).getByRole("group", {
+    name: "Sample replay files",
+  });
+  const openReplay = replayControls.getByRole("button", {
+    name: "Open replay",
+  });
+  const poolFile = replayControls.getByRole("button", {
+    name: "Download pool",
+  });
+  const diagnosticFile = replayControls.getByRole("button", {
+    name: "Download diagnostic",
+  });
+  const verifyPool = replayControls.getByRole("button", {
+    name: "Verify pool example",
+  });
+  const verifyDiagnostic = replayControls.getByRole("button", {
+    name: "Verify diagnostic example",
+  });
+  const keeping = page.locator(".keeping-scene");
+  const keepingView = (target: string) =>
+    keeping.locator(`[data-keeping-target='${target}']`);
+  await expect(keepingView("export-replay")).toBeVisible();
+  expect(requests).toEqual({ runs: 3, search: 1, export: 0, replay: 0 });
+  expect(downloads).toBe(0);
+  await page.keyboard.press("Tab");
+  await expect(poolFile).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(diagnosticFile).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(openReplay).toBeFocused();
+  await activate(openReplay);
+  await expect(verifyPool).toBeVisible();
+  expect(requests).toEqual({ runs: 3, search: 1, export: 0, replay: 0 });
+  expect(downloads).toBe(0);
+
+  const replayRoute = "**/api/v1/replay";
+  await page.route(replayRoute, () => undefined);
+  const pendingReplay = page.waitForRequest(replayRoute);
+  const abortedReplay = page.waitForEvent("requestfailed", (request) =>
+    request.url().endsWith("/api/v1/replay"),
+  );
+  try {
+    await activate(verifyDiagnostic);
+    await pendingReplay;
+    await expect(replayControls.getByRole("status")).toHaveText(
+      "Verifying replay…",
+    );
+    await walk("open-game");
+    expect((await abortedReplay).failure()?.errorText).toBe("net::ERR_ABORTED");
+  } finally {
+    await page.unroute(replayRoute);
+  }
+  await walk("export-replay", 0, "back");
+  await expect(openReplay).toHaveAttribute("aria-expanded", "false");
+  await expect(replayControls.getByRole("status")).toHaveCount(0);
+
+  for (const [file, kind, firstSeed] of [
+    [poolFile, "pool", 137545],
+    [diagnosticFile, "diagnostic", 128505],
+  ] as const) {
+    const download = page.waitForEvent("download");
+    await activate(file);
+    const downloaded = await download;
+    expect(downloaded.suggestedFilename()).toBe(`midnight-valley-${kind}.json`);
+    const bundle: unknown = JSON.parse(
+      await readFile(await downloaded.path(), "utf8"),
+    );
+    expect(bundle).toMatchObject({
+      title: "Midnight Valley",
+      kind,
+      spec: { seed: 48_291, budget: 110_000, poolSize: 100_000 },
+    });
+    expect(bundle).toHaveProperty("shuffledSeeds.0", firstSeed);
+  }
+  await activate(openReplay);
+  await activate(verifyPool);
+  await expect(replayControls.getByRole("status")).toContainText(
+    "Pool filled at draw 101,960",
+  );
+  await activate(verifyDiagnostic);
+  await expect(replayControls.getByRole("status")).toContainText(
+    "5,442 results missing",
+  );
+  await walk("open-game");
+  await expect(replayControls).toHaveCount(0);
+  await expect(keeping.getByText("Signed-in owner example")).toBeVisible();
+  const sampleOpenGame = keeping
+    .locator("button")
+    .filter({ hasText: "Open game" });
+  await sampleOpenGame.evaluate((button) => button.focus());
+  await expect(primary(page)).toBeFocused();
+  await walk("open-game", 1);
+  await expect(keepingView("restored-draft")).toContainText("125,000");
+  await walk("share-result");
+  await walk("share-result", 1);
+  await expect(keepingView("sharing-audience")).toContainText(
+    "Confirmed audience",
+  );
+  await walk("share-result", 2);
+  await expect(keeping.getByText("Private copy example")).toBeVisible();
+  await expect(primary(page)).toHaveText("Finish");
+  await activate(primary(page));
   await expect(card(page)).toHaveCount(0);
   const returnButton = page.getByRole("button", { name: "Return to studio" });
   await expect(returnButton).toBeFocused();
@@ -779,6 +963,18 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   });
   const nav = sampleHeader.getByRole("navigation", { name: "Run views" });
   await expect(sampleHeader).toHaveCSS("position", "sticky");
+  await expect(sampleHeader).toContainText(/Help.*Explore Solar Ridge/u);
+  await expect
+    .poll(async () => {
+      const heading = await sample
+        .getByRole("heading", { name: "Midnight Valley", exact: true })
+        .boundingBox();
+      const header = await sampleHeader.boundingBox();
+      return Boolean(
+        heading && header && heading.y >= header.y + header.height,
+      );
+    })
+    .toBe(true);
   await expect(picker).toBeInViewport({ ratio: 1 });
   await expect(nav.getByRole("button", { name: "Checks" })).toHaveAttribute(
     "aria-current",
@@ -789,9 +985,10 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   await expectReferenceComparison();
   await nav.getByRole("button", { name: "Checks" }).press("Enter");
 
-  expect(requests).toEqual({ runs: 3, search: 1, export: 0 });
+  expect(requests).toEqual({ runs: 6, search: 1, export: 3, replay: 3 });
+  expect(accountWrites).toEqual([]);
   expect(swapRequests).toHaveLength(5);
-  expect(runSpecs).toEqual(
+  expect(runSpecs.slice(0, 3)).toEqual(
     ["tight", "variant-g32", "initial"].map((name) => {
       const run = reference.runs.find((item) => item.name === name);
       expect(run).toBeDefined();
@@ -810,7 +1007,7 @@ test("walks the fixed example on the reference runs and opens only the deliberat
       };
     }),
   );
-  expect(downloads).toBe(0);
+  expect(downloads).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => innerWidth),
   );
@@ -838,6 +1035,8 @@ test("walks the fixed example on the reference runs and opens only the deliberat
   ).toBeVisible();
   await returnButton.press("Enter");
   await expect(launch).toBeFocused();
+  await expect(page).toHaveURL(welcomeUrl);
+  expect(accountWrites).toEqual([]);
   await expect(sample).toHaveCount(0);
 });
 

@@ -2,10 +2,11 @@ import { act, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it } from "vitest";
 import { SymbolsScene } from "./SymbolsScene";
-import type { SymbolsTourScene } from "./cards";
+import type { TourScene } from "../scene";
+import type { SymbolCardId } from "./cards";
 
 it("clears a pending Symbols view when the Guide cancels preparation", async () => {
-  const ref = createRef<SymbolsTourScene>();
+  const ref = createRef<TourScene<SymbolCardId>>();
   render(<SymbolsScene ref={ref} />);
   const scene = ref.current!;
   const guide = new AbortController();
@@ -22,7 +23,7 @@ it("clears a pending Symbols view when the Guide cancels preparation", async () 
 });
 
 it("aborts pending work and clears the scene when it exits", async () => {
-  const ref = createRef<SymbolsTourScene>();
+  const ref = createRef<TourScene<SymbolCardId>>();
   render(<SymbolsScene ref={ref} />);
   const scene = ref.current!;
   const guide = new AbortController();

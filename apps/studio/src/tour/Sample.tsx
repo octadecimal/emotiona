@@ -16,9 +16,23 @@ import type { PayoutDraft } from "../targets/payout-draft";
 import { Workspace } from "../workspace";
 import type { GuidedRun, GuidedWorkspace } from "../workspace";
 import { Guide } from "./Guide";
-import { fixedCards, fixedSections } from "./fixed-cards";
+import {
+  checksCard,
+  conceptSections,
+  fixedCards,
+  fixedExample,
+} from "./fixed-cards";
 import type { FixedCardId } from "./fixed-cards";
+import {
+  KeepingScene,
+  keepingCards,
+  useKeepingReplayControls,
+} from "./keeping/KeepingScene";
+import type { KeepingCardId } from "./keeping/KeepingScene";
 import type { TourScene } from "./scene";
+import { SymbolsScene } from "./symbols/SymbolsScene";
+import { symbolCards } from "./symbols/cards";
+import type { SymbolCardId } from "./symbols/cards";
 import "./motion.css";
 
 const tabOrder = [
@@ -135,6 +149,24 @@ const concepts = {
 } as const;
 
 type Concept = keyof typeof concepts;
+type CardId = FixedCardId | SymbolCardId | KeepingCardId;
+type SampleScene = "fixed" | "symbols" | "keeping";
+
+const sections = [
+  ...conceptSections,
+  {
+    label: "Midnight Valley",
+    cards: [...fixedExample, ...symbolCards, checksCard, ...keepingCards],
+  },
+];
+
+function isSymbolCard(id: CardId): id is SymbolCardId {
+  return symbolCards.some((card) => card.id === id);
+}
+
+function isKeepingCard(id: CardId): id is KeepingCardId {
+  return keepingCards.some((card) => card.id === id);
+}
 
 function isConcept(id: FixedCardId): id is Concept {
   return Object.hasOwn(concepts, id);
@@ -144,6 +176,11 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
   const [game] = useState(() => createSessionGame("sample", "Midnight Valley"));
   const [concept, setConcept] = useState<Concept | null>("welcome");
   const [finished, setFinished] = useState(false);
+  const [visibleScene, setVisibleScene] = useState<SampleScene>("fixed");
+  const currentScene = useRef<SampleScene>("fixed");
+  const symbols = useRef<TourScene<SymbolCardId>>(null);
+  const keeping = useRef<TourScene<KeepingCardId>>(null);
+  const { host, extra } = useKeepingReplayControls();
   const [exercise, setExercise] = useState<PayoutDraft | null>(null);
   const [milestone, setMilestone] = useState<PlaybackMilestone>();
   const [playbackControls, setPlaybackControls] =
@@ -191,6 +228,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         window.scrollTo({ top: scrollY + top - offset, behavior: "instant" });
     }
     const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: "instant" });
       returnButton.current?.focus({ preventScroll: true });
       revealChecks();
     });
@@ -393,7 +431,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     await wait(selector);
   }
 
-  function ready(id: FixedCardId, index: number) {
+  function ready(id: CardId, index: number) {
     if (id === "search" && index === 0) setSearchPhase("play");
     if (
       id === "first-fill" &&
@@ -404,7 +442,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     }
   }
 
-  const scene: TourScene<FixedCardId> = {
+  const fixed: TourScene<FixedCardId> = {
     root: () => root.current,
     prepare,
     exit() {
@@ -417,12 +455,60 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
     },
   };
 
+  function activeScene() {
+    switch (currentScene.current) {
+      case "fixed":
+        return fixed;
+      case "symbols":
+        return symbols.current;
+      case "keeping":
+        return keeping.current;
+    }
+  }
+
+  const scene: TourScene<CardId> = {
+    root: () => activeScene()?.root() ?? null,
+    async prepare(id, index, signal, retrying) {
+      signal.throwIfAborted();
+      function show(next: SampleScene) {
+        currentScene.current = next;
+        setVisibleScene(next);
+      }
+      if (isSymbolCard(id)) {
+        const symbolScene = symbols.current;
+        if (!symbolScene) throw new Error("The Symbols sample is unavailable.");
+        show("symbols");
+        await symbolScene.prepare(id, index, signal, retrying);
+        signal.throwIfAborted();
+        // Keep the grid above the highlighted award after viewing the forecast.
+        if (id === "symbols-forecast" && index === 1)
+          symbolScene
+            .root()
+            ?.querySelector("[data-symbol-tour-target='seed']")
+            ?.scrollIntoView({ block: "start", behavior: "instant" });
+      } else if (isKeepingCard(id)) {
+        const keepingScene = keeping.current;
+        if (!keepingScene)
+          throw new Error("The keeping sample is unavailable.");
+        show("keeping");
+        await keepingScene.prepare(id, index, signal, retrying);
+      } else {
+        show("fixed");
+        await fixed.prepare(id, index, signal, retrying);
+      }
+    },
+    exit: () => activeScene()?.exit(),
+  };
+
+  function finish() {
+    navigation.current?.show("optimized", "Checks");
+    setVisibleScene("fixed");
+    setFinished(true);
+  }
+
   return (
-    <div
-      ref={root}
-      className={finished ? "guided-sample" : "guided-sample guiding"}
-    >
-      <header className="studio-header" ref={header}>
+    <div className={finished ? "guided-sample" : "guided-sample guiding"}>
+      <header className="studio-header" ref={header} inert={!finished}>
         <div className="studio-container header-content sample-header">
           <Brand />
           {!concept && <span className="sample-name">Midnight Valley</span>}
@@ -440,7 +526,8 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
         {finished && (
           <p className="studio-container sample-reminder">
             Export anything you want to keep before returning. The sample clears
-            when you return, reload or close this page.
+            when you return, reload or close this page. Look for Help or choose
+            Explore Solar Ridge on Welcome to keep practicing.
           </p>
         )}
         <div
@@ -448,73 +535,95 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
           ref={setRunNavHost}
         />
       </header>
-      {concept && (
-        <section className="studio-container">
-          <div className="landscape-frame tour-intro">
-            <Landscape />
-            <ul
-              className="tour-concept"
-              aria-label="Example"
-              data-tour-concept={concept}
-            >
-              {concepts[concept].map((example, index) => (
-                <li key={example}>
-                  {index > 0 && concept !== "seeds" && (
-                    <span aria-hidden="true">→</span>
-                  )}
-                  <strong>{example}</strong>
-                </li>
-              ))}
-              {concept === "welcome" && (
-                <li className="tour-spin-dots" aria-hidden="true">
-                  {Array.from({ length: 10 }, (_, index) => (
-                    <i
-                      key={index}
-                      data-win={index === 1 || index === 4 || index === 8}
-                    />
-                  ))}
-                </li>
-              )}
-            </ul>
-          </div>
-        </section>
-      )}
       <SampleNavigation
         finished={finished}
         header={header}
         runNavHost={runNavHost}
       >
-        <div hidden={concept !== null}>
-          <Workspace
-            game={game}
-            actions={undefined}
-            guide={
-              finished
-                ? undefined
-                : {
-                    navigation,
-                    plannedPayoutDraft,
-                    milestone,
-                    playbackControls,
-                    searchPhase,
-                    bucketSeed,
-                    practicingSwap,
-                    swapControls,
-                    commitRun(destination, commit) {
-                      const signal = preparing.current;
-                      if (signal && !signal.aborted)
-                        pendingRun.current = pan(destination, commit, signal);
-                    },
-                  }
-            }
-          />
+        <div ref={root} hidden={visibleScene !== "fixed"} inert={!finished}>
+          {concept && (
+            <section className="studio-container">
+              <div className="landscape-frame tour-intro">
+                <Landscape />
+                <ul
+                  className="tour-concept"
+                  aria-label="Example"
+                  data-tour-concept={concept}
+                >
+                  {concepts[concept].map((example, index) => (
+                    <li key={example}>
+                      {index > 0 && concept !== "seeds" && (
+                        <span aria-hidden="true">→</span>
+                      )}
+                      <strong>{example}</strong>
+                    </li>
+                  ))}
+                  {concept === "welcome" && (
+                    <li className="tour-spin-dots" aria-hidden="true">
+                      {Array.from({ length: 10 }, (_, index) => (
+                        <i
+                          key={index}
+                          data-win={index === 1 || index === 4 || index === 8}
+                        />
+                      ))}
+                    </li>
+                  )}
+                </ul>
+              </div>
+            </section>
+          )}
+          <div hidden={concept !== null}>
+            <Workspace
+              game={game}
+              actions={undefined}
+              guide={
+                finished
+                  ? undefined
+                  : {
+                      navigation,
+                      plannedPayoutDraft,
+                      milestone,
+                      playbackControls,
+                      searchPhase,
+                      bucketSeed,
+                      practicingSwap,
+                      swapControls,
+                      commitRun(destination, commit) {
+                        const signal = preparing.current;
+                        if (signal && !signal.aborted)
+                          pendingRun.current = pan(destination, commit, signal);
+                      },
+                    }
+              }
+            />
+          </div>
         </div>
         {!finished && (
-          <Guide
-            sections={fixedSections}
+          <>
+            <div
+              className="studio-container"
+              hidden={visibleScene !== "symbols"}
+              inert
+            >
+              <SymbolsScene ref={symbols} />
+            </div>
+            <div
+              className="studio-container"
+              hidden={visibleScene !== "keeping"}
+              inert
+            >
+              <KeepingScene ref={keeping} replayControlsHost={host} />
+            </div>
+          </>
+        )}
+        {!finished && (
+          <Guide<CardId>
+            sections={sections}
             scene={scene}
             exercise={exercise}
             extra={(id, index) => {
+              const replay = extra(id, index);
+              if (replay) return replay;
               if (id === "first-fill" && index === 0)
                 return <div className="tour-extra" ref={setPlaybackControls} />;
               if (id === "swap")
@@ -545,7 +654,7 @@ export function Sample({ onReturn }: { onReturn: () => void }) {
             }}
             ready={ready}
             onSkip={onReturn}
-            onFinish={() => setFinished(true)}
+            onFinish={finish}
           />
         )}
       </SampleNavigation>
