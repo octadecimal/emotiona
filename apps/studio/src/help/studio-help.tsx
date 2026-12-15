@@ -73,6 +73,12 @@ export function StudioHelp({
               a <strong>fixed-payout</strong> run, Emotiona builds a pool of
               possible spin results from a list of payout amounts.
             </p>
+            <p>
+              For a <strong>Symbols</strong> run, choose Symbols in Targets,
+              then Configure symbols. In Lines, matching symbols pay along a
+              path. Any Pays counts each symbol across the whole grid. Changing
+              weights or awards changes the payout odds.
+            </p>
             <section>
               <h3>
                 <HelpIcon>
@@ -136,9 +142,9 @@ export function StudioHelp({
                 How the genetic algorithm works
               </h3>
               <p>
-                One rare payout can hold up the whole pool. Emotiona’s{" "}
-                <strong>genetic algorithm</strong> looks for odds that could
-                fill the same quotas in fewer draws.
+                In a fixed-payout run, one rare payout can hold up the whole
+                pool. Emotiona’s <strong>genetic algorithm</strong> looks for
+                odds that could fill the same quotas in fewer draws.
               </p>
               <p>
                 It’s called genetic because new sets of odds inherit traits from
@@ -179,6 +185,11 @@ export function StudioHelp({
                 Even with better odds, that second 3× payout might arrive too
                 late. A separate run tries the new odds with the same number of
                 draws and shows whether the pool actually filled.
+              </p>
+              <p>
+                In a Symbols experiment, search changes symbol weights while
+                keeping the same quotas. Generate a separate variant and use
+                Compare to see which payouts still fall short.
               </p>
             </section>
           </article>
