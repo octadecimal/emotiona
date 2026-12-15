@@ -174,21 +174,17 @@ Rules:
 
 ### Slice 6: Fit, generate and check symbol pools
 
-- **Status:** in progress
+- **Status:** merged in #78
 - **Depends on:** Slice 3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [Rust symbol engine](../../crates/emotiona-core/src/symbols/mod.rs) fits quotas, estimates supply and generates reproducible pools. It reports projected and observed metrics and keeps the complete draw history even when a pool fills early or runs short.
 
-**Outcome** Implement the proposed fitter, explicit allocation, supply estimates, deterministic selection, shuffle, metrics and five checks in the core. Preserve the original plan alongside the run key table, full draw indices, per-key fills, observed totals and ordered retained IDs. Use checked wide arithmetic for products, squares and comparisons. Specify reproducible square-root comparisons at tolerance boundaries.
+Rules:
 
-**Verify** Include these rounding cases in addition to the ten-seed example.
-
-- For N = 100,000, 30% hits, 96% RTP and positive returns of 1×, 2× and 5,000× with forecast masses [0.2, 0.05, 0.00001], Medium initially rounds to 11,995, 17,995 and 10 hits respectively. Move 1,985 hits from 2× to 1×. Confirm 96% instead of 97.985% with identical hit count.
-- For N = 100, 30% hits, 60% RTP and payouts [0, 1, 2, 150], High initially rounds to 30 hits at 1×. Recover 30 at 2× and disclose coincident profiles. At N = 1,000 with 300 hits, 96% RTP and positive keys of 1×, 2× and 1,000×, no integer fit reaches tolerance. Report a miss and allow diagnostic generation.
-- At N = 1,000 with only 1× wins, 30.01% hits and 30.01% RTP, accept 300 hits and 700 losses when both keys have support. Each error is 0.01 percentage points.
-
-Also cover infeasible and sample-limited targets, zero hits, all hits, a single positive key, equal remainders, zero quota, unknown mass, unexpected real awards, tiny probabilities, missing fills and empty denominators. Confirm exact and just-outside checks, first qualifying selection, full history after fill, seed overflow and identical results across repeated runs.
+- Use `ValidatedModel::plan` and `ValidatedModel::run` with the same `symbols::RunSpec`. Explicit quotas change selection and projected metrics. The fitted counts still set the target variance.
+- Read `draw_keys`, fills and observed counts against `Run::keys`. Join the original plan by exact payout and give run-only amounts zero quota.
+- Preserve the distinction between unseen and impossible payouts. Use the five unrounded checks to classify the result. A miss still yields a diagnostic run.
 
 ### Slice 7: Author symbols, awards and quotas together
 
