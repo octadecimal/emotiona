@@ -460,6 +460,9 @@ test("authors, edits, compares and revisits a custom Lines study", async ({
     await expect(slider).toHaveValue(String(study.pausedDraw));
     await expect(resume).toBeVisible();
     await tour.press("Enter");
+    await page
+      .getByRole("menuitem", { name: "Take the full tour" })
+      .press("Enter");
     const card = page.locator(".tour-card");
     await expect(
       card.getByRole("heading", { name: "Design how a slot pays" }),

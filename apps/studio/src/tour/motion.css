@@ -5,6 +5,7 @@
 
 .workspace-tour-action {
   position: relative;
+  z-index: 1;
 }
 
 .workspace-tour-action > span {
@@ -23,8 +24,19 @@
   pointer-events: none;
 }
 
-.workspace-tour-action .tour-launch:is(:hover, :focus-visible) + span {
+.workspace-tour-action
+  .tour-launch[aria-expanded="false"]:is(:hover, :focus-visible)
+  + span {
   visibility: visible;
+}
+
+.tour-menu-divider {
+  border-top: 1px solid var(--color-line);
+  margin: 4px 8px;
+}
+
+.workspace-tour-action .workspace-menu-panel {
+  min-width: 13rem;
 }
 
 .guided-sample > .studio-header .sample-header {
@@ -63,7 +75,7 @@
 
 .tour-card {
   width: min(364px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - var(--tour-sticky-height, 0px) - 32px);
   overflow: auto;
   border: 1px solid #405766;
   border-radius: 16px;
@@ -85,8 +97,11 @@
 
 .tour-card-header > :first-child {
   color: #68e5ca;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.tour-card-header > :last-child {
+  flex: none;
 }
 
 .tour-progress {
@@ -119,6 +134,12 @@
   color: #bcc7d8;
   font-size: 14px;
   line-height: 1.45;
+}
+
+.tour-card .tour-evidence {
+  margin-top: 12px;
+  border-inline-start: 2px solid #68e5ca;
+  padding-inline-start: 8px;
 }
 
 .tour-intro {
@@ -202,7 +223,7 @@
 
 .tour-playback-controls input {
   width: 100%;
-  min-height: 32px;
+  min-height: 44px;
   accent-color: #68e5ca;
 }
 
@@ -233,7 +254,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 32px;
+  min-height: 44px;
   border: 1px solid #47796f;
   border-radius: 7px;
   padding: 0 6px;
@@ -325,6 +346,16 @@
   margin-top: 16px;
 }
 
+.tour-card .button,
+.tour-card select {
+  min-height: 44px;
+}
+
+.tour-card :focus-visible {
+  outline: 2px solid #68e5ca;
+  outline-offset: 2px;
+}
+
 .tour-card-actions .button {
   padding-inline: 8px;
   font-size: 12px;
@@ -341,6 +372,20 @@
   display: grid;
   place-items: center;
   background: rgb(6 10 17 / 68%);
+}
+
+.tour-loading-brief {
+  position: absolute;
+  inset-block-end: 16px;
+  inset-inline-start: 16px;
+}
+
+.tour-loading-brief .tour-card-actions {
+  margin: 0;
+}
+
+.tour-loading-brief .button {
+  background: var(--color-card);
 }
 
 html.tour-panning .sample-workspace {
@@ -414,6 +459,10 @@ html.tour-panning::view-transition-new(sample-workspace) {
   }
 
   .tour-card {
+    max-height: min(
+      68dvh,
+      calc(100dvh - var(--tour-sticky-height, 0px) - 84px)
+    );
     padding: 14px;
   }
 
@@ -431,12 +480,61 @@ html.tour-panning::view-transition-new(sample-workspace) {
 }
 
 @media (max-width: 360px) {
+  .tour-card[data-tour-stop] {
+    padding: 8px 10px;
+  }
+
+  .tour-card[data-tour-stop] .tour-progress {
+    margin-block: 6px;
+  }
+
+  .tour-card[data-tour-stop] h2 {
+    margin-bottom: 5px;
+  }
+
+  .tour-card[data-tour-stop]:not([data-tour-stop="plan"]) h2 {
+    font-size: 18px;
+    line-height: 1.1;
+  }
+
+  .tour-card[data-tour-stop]:not([data-tour-stop="plan"]) > p {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .tour-card[data-tour-stop] .tour-card-actions {
+    margin-top: 8px;
+  }
+}
+
+@media (max-width: 640px) {
   .tour-card[data-tour-stop="plan"] {
+    max-height: calc(100dvh - var(--tour-sticky-height, 0px) - 96px);
     padding: 10px;
   }
 
   .tour-card[data-tour-stop="plan"] .tour-progress {
     margin-block: 8px 10px;
+  }
+
+  .tour-card[data-tour-stop="plan"] > p {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .tour-card[data-tour-stop="plan"]
+    .tour-odds:has(.payout-slider)
+    .tour-odds-explanation {
+    display: none;
+  }
+
+  .tour-card[data-tour-stop="plan"] .tour-odds-heading {
+    gap: 2px 4px;
+  }
+
+  .tour-card[data-tour-stop="plan"] .tour-odds-trigger {
+    font-size: 11px;
+    padding-inline: 4px;
   }
 
   .tour-card[data-tour-stop="plan"] .tour-card-actions {

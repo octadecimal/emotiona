@@ -257,6 +257,7 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
   page.on("request", recordWrites);
   const tour = button(page, "Guided tour");
   await tour.click();
+  await page.getByRole("menuitem", { name: "Take the full tour" }).click();
   const card = page.locator(".tour-card");
   await expect(
     card.getByRole("heading", { name: "Design how a slot pays" }),
@@ -308,6 +309,7 @@ test("restores a mixed history and preserves symbol swaps, variants, copies and 
     await reader.emulateMedia({ reducedMotion: "reduce" });
     const readerTour = button(reader, "Guided tour");
     await readerTour.click();
+    await reader.getByRole("menuitem", { name: "Take the full tour" }).click();
     await expect(
       reader
         .locator(".tour-card")

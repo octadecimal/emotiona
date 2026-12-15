@@ -1,6 +1,13 @@
-import { useId, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Ref } from "react";
-import { percent } from "../overview/format";
+import { count, percent } from "../overview/format";
 import { sendStudioRequest } from "../service-transport";
 import {
   beginPayoutPlan,
@@ -18,6 +25,7 @@ import { PayoutSlider, SliderIcon } from "../targets/payout-slider";
 import type { OpenPayoutSlider } from "../targets/payout-slider";
 import { createServiceClient, serializeRunSpec } from "../targets/service";
 import { useTargetsPlan } from "../targets/use-targets-plan";
+import "./practice.css";
 
 const bucket = 8;
 const client = createServiceClient(sendStudioRequest);
@@ -30,15 +38,18 @@ export interface ExerciseControls {
 export function PlannedMixExercise({
   original,
   controls,
+  onComplete,
 }: {
   original: PayoutDraft;
   controls: Ref<ExerciseControls>;
+  onComplete?: (message: string) => void;
 }) {
   const id = useId();
   const [draft, setDraft] = useState(original);
   const [phase, setPhase] = useState<PayoutEditPhase>("settled");
   const [opening, setOpening] = useState<OpenPayoutSlider | null>(null);
-  const dragging = useRef(false);
+  const dragStart = useRef<PayoutDraft | null>(null);
+  const completed = useRef(false);
   const latest = useRef(original);
   const originalKey = useMemo(
     () => serializeRunSpec(original.opening),
@@ -57,6 +68,40 @@ export function PlannedMixExercise({
   const view = inspectPayoutDraft(projected);
   const odds = view.odds[bucket];
   const limiting = view.projection.supply.limitingBucket;
+  const openingView = useMemo(() => inspectPayoutDraft(original), [original]);
+  const openingRetained = openingView.projection.retained;
+
+  useEffect(() => {
+    if (
+      !onComplete ||
+      completed.current ||
+      dragStart.current ||
+      phase !== "settled" ||
+      !request ||
+      odds === openingView.odds[bucket] ||
+      view.planning.status !== "ready" ||
+      !openingRetained ||
+      view.planning.plan.quotas.some(
+        (quota, index) => quota !== openingRetained.counts[index],
+      ) ||
+      !planning.isCurrent()
+    )
+      return;
+
+    completed.current = true;
+    onComplete(
+      `100×+ odds moved from ${oddsText(openingView.odds[bucket])}% to ${oddsText(odds)}%. The estimate moved from ${drawEstimate(openingView)} to ${drawEstimate(view)} draws. Candidate RTP is ${percent(view.projection.candidateRtpPercent)}. The quotas stayed fixed with ${percent(view.projection.retained?.rtpPercent ?? null)} planned retained RTP.`,
+    );
+  }, [
+    odds,
+    onComplete,
+    openingRetained,
+    openingView,
+    phase,
+    planning,
+    request,
+    view,
+  ]);
 
   function update(next: PayoutDraft) {
     const spec = inspectPayoutDraft(next).spec;
@@ -64,13 +109,19 @@ export function PlannedMixExercise({
     planning.invalidate(key === originalKey ? null : key);
     latest.current = next;
     setDraft(next);
-    setPhase(dragging.current ? "editing" : "settled");
+    setPhase(dragStart.current ? "editing" : "settled");
+  }
+
+  function finishDrag(released: boolean) {
+    const snapshot = dragStart.current;
+    dragStart.current = null;
+    if (snapshot && !released) update(snapshot);
+    else setPhase("settled");
   }
 
   function closeSlider(restoreFocus: boolean) {
     if (!opening) return false;
-    dragging.current = false;
-    setPhase("settled");
+    finishDrag(false);
     setOpening(null);
     if (restoreFocus) opening.trigger.focus({ preventScroll: true });
     return true;
@@ -81,7 +132,8 @@ export function PlannedMixExercise({
     discard() {
       planning.invalidate(null, true);
       latest.current = original;
-      dragging.current = false;
+      dragStart.current = null;
+      completed.current = false;
       setPhase("settled");
       setOpening(null);
       setDraft(original);
@@ -114,6 +166,7 @@ export function PlannedMixExercise({
           aria-expanded={opening !== null}
           aria-controls={opening ? id : undefined}
           data-tour="tune-100-plus-odds"
+          data-tour-focus={opening ? undefined : ""}
           onClick={(event) => toggle(event.currentTarget)}
           onKeyDown={(event) => {
             if (event.altKey && event.key === "ArrowDown" && !opening) {
@@ -129,7 +182,7 @@ export function PlannedMixExercise({
         <span>Auto-balance {view.oddsBalance === "auto" ? "on" : "off"}</span>
       </div>
       <p className="tour-odds-explanation">
-        The odds affect how many draws we need for the same payout counts.
+        Same payout counts, different draw odds.
       </p>
       <dl className="tour-odds-readout" aria-live="polite">
         <div>
@@ -148,7 +201,12 @@ export function PlannedMixExercise({
         </div>
         <div>
           <dt>
-            Retained RTP <span>Kept results</span>
+            Retained RTP{" "}
+            <span>
+              {openingRetained
+                ? `${count(openingRetained.count)} kept results`
+                : "Kept results"}
+            </span>
           </dt>
           <dd>{percent(view.projection.retained?.rtpPercent ?? null)}</dd>
         </div>
@@ -163,12 +221,10 @@ export function PlannedMixExercise({
             update(editPayoutOdds(latest.current, bucket, value))
           }
           onDragStart={() => {
-            dragging.current = true;
+            dragStart.current = latest.current;
+            setPhase("editing");
           }}
-          onDragEnd={() => {
-            dragging.current = false;
-            setPhase("settled");
-          }}
+          onDragEnd={finishDrag}
           onUndo={() =>
             update(restorePayoutEdit(latest.current, opening.snapshot, "odds"))
           }

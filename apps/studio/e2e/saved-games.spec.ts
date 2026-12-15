@@ -1070,6 +1070,7 @@ test("keeps samples and tours temporary across return and reload without game wr
     exact: true,
   });
   await workspaceTour.click();
+  await page.getByRole("menuitem", { name: "Take the full tour" }).click();
   await expect(tour).toBeVisible();
   await expect(settingsTrigger(page)).toHaveCount(0);
   await expect(page).toHaveURL(gameUrl);
@@ -1077,6 +1078,7 @@ test("keeps samples and tours temporary across return and reload without game wr
   await expect(workspaceTour).toBeFocused();
   await expect(seed(page)).toHaveValue("21522");
   await workspaceTour.click();
+  await page.getByRole("menuitem", { name: "Take the full tour" }).click();
   await expect(tour).toBeVisible();
   await page.reload();
   await expect(seed(page)).toHaveValue("21522");
@@ -1094,6 +1096,7 @@ test("keeps samples and tours temporary across return and reload without game wr
     exact: true,
   });
   await exampleTour.click();
+  await page.getByRole("menuitem", { name: "Take the full tour" }).click();
   const card = page.locator(".tour-card");
   await expect(
     card.getByRole("heading", { name: "Design how a slot pays" }),
@@ -1187,6 +1190,10 @@ test("Skip and Finish restore a paused saved game and its public reader", async 
       });
       expect(scroll).toBeGreaterThan(0);
       await workspace.keyboard.press("Enter");
+      await expect(
+        workspace.getByRole("menuitem", { name: "Take the full tour" }),
+      ).toBeFocused();
+      await workspace.keyboard.press("Enter");
       await expect(tour).toHaveAttribute("data-tour-stop", "welcome");
       await expect(tour).toBeVisible();
       await expect(workspace).toHaveURL(url);
@@ -1218,12 +1225,20 @@ test("Skip and Finish restore a paused saved game and its public reader", async 
 
     const finishScroll = await enter();
     for (;;) {
-      await expect(primary).toBeFocused();
+      const skipExercise = tour.getByRole("button", {
+        name: "Skip this exercise",
+      });
+      await expect(primary.or(skipExercise)).toBeVisible();
       const id = await tour.getAttribute("data-tour-stop");
       const target = await tour.getAttribute("data-tour-target");
-      const finishing = (await primary.textContent()) === "Finish";
-      await workspace.keyboard.press("Enter");
-      if (finishing) break;
+      if (await skipExercise.isVisible()) {
+        await skipExercise.press("Enter");
+      } else {
+        await expect(primary).toBeFocused();
+        const finishing = (await primary.textContent()) === "Finish";
+        await workspace.keyboard.press("Enter");
+        if (finishing) break;
+      }
       await expect(
         tour.and(
           workspace.locator(

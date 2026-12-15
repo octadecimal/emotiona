@@ -1,4 +1,11 @@
-import { act, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -49,9 +56,15 @@ function deferredResponse() {
   return { promise, resolve };
 }
 
-function renderExercise() {
+function renderExercise(onComplete?: (message: string) => void) {
   const controls = createRef<ExerciseControls>();
-  render(<PlannedMixExercise original={original} controls={controls} />);
+  render(
+    <PlannedMixExercise
+      original={original}
+      controls={controls}
+      {...(onComplete && { onComplete })}
+    />,
+  );
 
   const exercise = screen.getByRole("group", { name: "Try the 100×+ odds" });
   const group = within(exercise);
@@ -78,7 +91,7 @@ it("explains the estimate and what each RTP counts within the exercise", () => {
 
   expect(trigger).toHaveAttribute("data-tour", "tune-100-plus-odds");
   const explanation = group.getByText(
-    "The odds affect how many draws we need for the same payout counts.",
+    "Same payout counts, different draw odds.",
   );
   expect(explanation).toBeVisible();
   expect(live).not.toContainElement(explanation);
@@ -87,9 +100,99 @@ it("explains the estimate and what each RTP counts within the exercise", () => {
     "All draws",
   );
   expect(readout.getByText("Retained RTP").closest("dt")).toHaveTextContent(
-    "Kept results",
+    "100,000 kept results",
   );
   expectProjection("0.030%", "196,667", "72.92%");
+});
+
+it("completes only after a changed odds projection validates and the pointer is released", async () => {
+  const user = userEvent.setup();
+  const response = deferredResponse();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockReturnValue(response.promise);
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  const complete = vi.fn();
+  const { group, trigger, expectProjection } = renderExercise(complete);
+  await user.click(trigger);
+  const slider = group.getByRole("slider", { name: "100×+ draw odds" });
+  fireEvent.pointerDown(slider, { button: 0 });
+  fireEvent.change(slider, { target: { value: "31000" } });
+  expectProjection("0.031%", "190,323", "73.07%");
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    response.resolve(
+      Response.json({ ...openingPlan, estimatedDraws: "190323" }),
+    );
+    await response.promise;
+  });
+  expect(complete).not.toHaveBeenCalled();
+  fireEvent.pointerUp(slider);
+  expect(complete).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(
+      /0\.030%.*0\.031%.*196,667.*190,323.*73\.07%.*96\.00%/,
+    ),
+  );
+});
+
+it("restores the odds if the pointer is cancelled before release", async () => {
+  const user = userEvent.setup();
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  const complete = vi.fn();
+  const { group, trigger, expectProjection } = renderExercise(complete);
+  await user.click(trigger);
+  const slider = group.getByRole("slider", { name: "100×+ draw odds" });
+  fireEvent.pointerDown(slider, { button: 0 });
+  fireEvent.change(slider, { target: { value: "31000" } });
+  expectProjection("0.031%", "190,323", "73.07%");
+  fireEvent.pointerCancel(slider);
+  expectProjection("0.030%", "196,667", "72.92%");
+  expect(complete).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("ignores a replaced odds projection and a mismatched result for the latest keyboard adjustment", async () => {
+  const user = userEvent.setup();
+  const first = deferredResponse();
+  const second = deferredResponse();
+  const final = deferredResponse();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(final.promise);
+  vi.stubGlobal("fetch", fetch);
+  const complete = vi.fn();
+  const { group, trigger } = renderExercise(complete);
+  await user.click(trigger);
+  const increase = group.getByRole("button", {
+    name: "Increase 100×+ draw odds",
+  });
+  act(() => increase.focus());
+  await user.keyboard(" ");
+  await user.keyboard(" ");
+  expect(fetch).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    first.resolve(Response.json({ ...openingPlan, estimatedDraws: "190323" }));
+    second.resolve(Response.json({ ...openingPlan, estimatedDraws: "190323" }));
+    await Promise.all([first.promise, second.promise]);
+  });
+  expect(complete).not.toHaveBeenCalled();
+
+  await user.click(
+    group.getByRole("button", { name: "Decrease 100×+ draw odds" }),
+  );
+  await act(async () => {
+    final.resolve(Response.json({ ...openingPlan, estimatedDraws: "190323" }));
+    await final.promise;
+  });
+  expect(complete).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("190,323"),
+  );
 });
 
 it("balances the small odds change, restores it on undo and discards late plans", async () => {

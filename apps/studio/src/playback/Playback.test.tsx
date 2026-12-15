@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Playback } from "./Playback";
@@ -31,6 +31,135 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("credits an explicit play and pause but leaves focus and natural completion uncredited", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.useFakeTimers({
+    toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+  });
+  try {
+    const host = document.createElement("div");
+    const finish = vi.fn();
+    render(
+      <Playback
+        run={run}
+        guidedControls={host}
+        guidedTask={{ action: "pause", complete: finish }}
+      />,
+    );
+    const controls = within(host);
+    const slider = controls.getByRole("slider", { name: "Candidate draw" });
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(slider).toHaveValue("0");
+    fireEvent.click(controls.getByRole("button", { name: "Resume" }));
+    fireEvent.focus(slider);
+    expect(finish).not.toHaveBeenCalled();
+    fireEvent.click(controls.getByRole("button", { name: "Resume" }));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(slider).toHaveValue("6");
+    expect(finish).not.toHaveBeenCalled();
+    fireEvent.click(controls.getByRole("button", { name: "Replay" }));
+    fireEvent.click(controls.getByRole("button", { name: "Pause" }));
+    expect(finish).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Paused at draw 0"),
+      0,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stops guided playback and withholds completion when the attempt is cancelled", async () => {
+  vi.useFakeTimers({
+    toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+  });
+  try {
+    const host = document.createElement("div");
+    const complete = vi.fn();
+    const attempt = new AbortController();
+    render(
+      <Playback
+        run={run}
+        guidedControls={host}
+        guidedTask={{ action: "pause", complete, signal: attempt.signal }}
+      />,
+    );
+    const controls = within(host);
+    fireEvent.click(controls.getByRole("button", { name: "Resume" }));
+    expect(controls.getByRole("button", { name: "Pause" })).toBeEnabled();
+    act(() => attempt.abort());
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(controls.getByRole("button", { name: "Resume" })).toBeEnabled();
+    expect(
+      controls.getByRole("slider", { name: "Candidate draw" }),
+    ).toHaveValue("0");
+    expect(complete).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([0, 6])(
+  "jumps to zero fill from draw %s and advances only from fill",
+  (initialDraw) => {
+    const zeroAfterFill = { ...run, bucketIndices: [0, 1, 1, 0, 0, 1] };
+    const host = document.createElement("div");
+    const jump = vi.fn();
+    const advance = vi.fn();
+    const { rerender } = render(
+      <Playback
+        run={zeroAfterFill}
+        initialDraw={initialDraw}
+        guidedControls={host}
+        guidedTask={{ action: "jump", complete: jump }}
+      />,
+    );
+    const controls = within(host);
+    const slider = controls.getByRole("slider", { name: "Candidate draw" });
+    const jumpButton = controls.getByRole("button", {
+      name: "Jump to 0× fill",
+    });
+    fireEvent.click(jumpButton);
+    expect(slider).toHaveValue("4");
+    expect(jump).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/draw 4.*2 zeros kept/i),
+      4,
+    );
+
+    rerender(
+      <Playback
+        run={zeroAfterFill}
+        initialDraw={initialDraw}
+        guidedControls={host}
+        guidedTask={{ action: "advance", complete: advance }}
+      />,
+    );
+    const step = controls.getByRole("button", { name: "+1 draw" });
+    fireEvent.change(slider, { target: { value: "5" } });
+    expect(step).toBeDisabled();
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(advance).not.toHaveBeenCalled();
+    fireEvent.click(jumpButton);
+    expect(slider).toHaveValue("4");
+    fireEvent.change(slider, { target: { value: "5" } });
+    expect(advance).not.toHaveBeenCalled();
+    fireEvent.click(jumpButton);
+    if (initialDraw === 0) fireEvent.click(step);
+    else fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(slider).toHaveValue("5");
+    expect(advance).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(
+        /draw 5.*discarded.*2 zeros kept.*3 total retained/i,
+      ),
+      5,
+    );
+  },
+);
 
 describe("Selection playback", () => {
   it("steps through the first fill and negative divergence, then seeks back without revealing the outcome", async () => {

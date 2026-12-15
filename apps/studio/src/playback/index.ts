@@ -1,5 +1,9 @@
 export { Playback } from "./Playback";
-export type { PlaybackProps, PlaybackShortage } from "./Playback";
+export type {
+  GuidedPlaybackTask,
+  PlaybackProps,
+  PlaybackShortage,
+} from "./Playback";
 export { createPlaybackHistory } from "./history";
 export type {
   PlaybackEvent,

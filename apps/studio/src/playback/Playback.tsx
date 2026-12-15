@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { ExactReturns } from "../symbols/exact-returns";
@@ -34,9 +34,16 @@ export interface PlaybackProps {
   readonly edited?: boolean;
   readonly guidedMilestone?: PlaybackMilestone | undefined;
   readonly guidedControls?: HTMLElement | null | undefined;
+  readonly guidedTask?: GuidedPlaybackTask | undefined;
 }
 
 export type PlaybackMilestone = number | "fill";
+
+export type GuidedPlaybackTask = {
+  readonly action: "pause" | "jump" | "advance";
+  readonly complete: (message: string, draw: number) => void;
+  readonly signal?: AbortSignal;
+};
 
 const gapFormat = new Intl.NumberFormat("en-US", {
   signDisplay: "exceptZero",
@@ -213,6 +220,7 @@ export function Playback({
   edited = false,
   guidedMilestone,
   guidedControls,
+  guidedTask,
 }: PlaybackProps) {
   const heading = useId();
   const bucketHeading = useId();
@@ -226,7 +234,25 @@ export function Playback({
     pause,
     setSpeed,
     togglePlayback,
-  } = usePlayback(history, initialDraw, visible, guidedMilestone);
+  } = usePlayback(
+    history,
+    guidedTask ? (initialDraw ?? 0) : initialDraw,
+    visible,
+    guidedMilestone,
+  );
+  const startedInGuide = useRef(false);
+  const taskSignal = guidedTask?.signal;
+  useEffect(() => {
+    if (!taskSignal) return;
+    function stopGuidedPlayback() {
+      startedInGuide.current = false;
+      pause();
+    }
+    if (taskSignal.aborted) stopGuidedPlayback();
+    else
+      taskSignal.addEventListener("abort", stopGuidedPlayback, { once: true });
+    return () => taskSignal.removeEventListener("abort", stopGuidedPlayback);
+  }, [pause, taskSignal]);
   const { budget, events } = history;
   const snapshot = history.snapshot(cursor);
   const points = history.series(cursor);
@@ -275,19 +301,81 @@ export function Playback({
         quota,
         retained: snapshot.buckets[bucket]!,
       }));
-  const playButton = (
+  const zeroFill =
+    guidedTask && guidedTask.action !== "pause"
+      ? events.find(
+          (event) => event.kind === "bucket-fill" && event.bucket === 0,
+        )
+      : undefined;
+  const canAdvance =
+    guidedTask?.action === "advance" &&
+    !active &&
+    cursor === zeroFill?.draw &&
+    cursor < budget;
+
+  function playFromGuide() {
+    if (taskSignal?.aborted) return;
+    if (guidedTask?.action !== "pause") {
+      togglePlayback();
+      return;
+    }
+    if (!active) {
+      startedInGuide.current = true;
+      togglePlayback();
+    } else {
+      const stopped = pause();
+      if (startedInGuide.current && stopped < budget) {
+        startedInGuide.current = false;
+        guidedTask.complete(
+          `Paused at draw ${count.format(stopped)}.`,
+          stopped,
+        );
+      }
+    }
+  }
+
+  function jumpToZeroFill() {
+    if (!zeroFill || taskSignal?.aborted) return;
+    const { draw, buckets } = history.snapshot(zeroFill.draw);
+    seek(draw);
+    if (guidedTask?.action === "jump") {
+      guidedTask.complete(
+        `Paused at draw ${count.format(draw)} with ${count.format(buckets[0]!)} zeros kept. The 0× quota is full.`,
+        draw,
+      );
+    }
+  }
+
+  function advanceOneDraw() {
+    if (!canAdvance || guidedTask?.action !== "advance" || taskSignal?.aborted)
+      return;
+    const nextDraw = cursor + 1;
+    const seed = history.latestSeeds(nextDraw).at(-1);
+    if (!seed) return;
+    const { draw, retained, buckets } = history.snapshot(nextDraw);
+    seek(draw);
+    guidedTask.complete(
+      `At draw ${count.format(draw)}, the ${payoutLabel(run, seed.bucket)} result was ${seed.kept ? "kept" : "discarded"}. There are ${count.format(buckets[0]!)} zeros kept and ${count.format(retained)} total retained.`,
+      draw,
+    );
+  }
+
+  const playButton = (guided: boolean) => (
     <button
       type="button"
       className="button button-primary playback-toggle"
       disabled={budget === 0}
       data-tour-playing={active}
-      onClick={togglePlayback}
+      data-tour-focus={
+        guided && guidedTask?.action === "pause" ? "" : undefined
+      }
+      onClick={guided ? playFromGuide : togglePlayback}
     >
       <ControlIcon kind={complete ? "replay" : active ? "pause" : "play"} />
       {complete ? "Replay" : active ? "Pause" : "Resume"}
     </button>
   );
-  const drawScrubber = (
+  const drawScrubber = (guided: boolean) => (
     <input
       type="range"
       aria-label="Candidate draw"
@@ -300,6 +388,12 @@ export function Playback({
       onFocus={pause}
       onPointerDown={pause}
       onChange={(event) => seek(event.currentTarget.valueAsNumber)}
+      onKeyDown={(event) => {
+        if (guided && canAdvance && event.key === "ArrowRight") {
+          event.preventDefault();
+          advanceOneDraw();
+        }
+      }}
     />
   );
 
@@ -312,13 +406,37 @@ export function Playback({
             role="group"
             aria-label="Playback controls"
           >
-            {playButton}
+            {playButton(true)}
             <div>
               <span>
                 Draw {count.format(cursor)} of {count.format(budget)}
               </span>
-              {drawScrubber}
+              {drawScrubber(true)}
             </div>
+            {guidedTask && guidedTask.action !== "pause" && (
+              <div className="tour-playback-task-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={!zeroFill}
+                  data-tour-focus={!canAdvance ? "" : undefined}
+                  onClick={jumpToZeroFill}
+                >
+                  Jump to 0× fill
+                </button>
+                {guidedTask.action === "advance" && (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={!canAdvance}
+                    data-tour-focus={canAdvance ? "" : undefined}
+                    onClick={advanceOneDraw}
+                  >
+                    +1 draw
+                  </button>
+                )}
+              </div>
+            )}
           </div>,
           guidedControls,
         )}
@@ -362,7 +480,7 @@ export function Playback({
                 </option>
               ))}
             </select>
-            {playButton}
+            {playButton(false)}
           </div>
         </div>
         <div className="playback-timeline">
@@ -380,7 +498,7 @@ export function Playback({
                 />
               ))}
           </div>
-          {drawScrubber}
+          {drawScrubber(false)}
         </div>
         <div className="playback-progress">
           <p>
