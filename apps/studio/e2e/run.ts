@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { flakySummary, flakyTests } from "./flaky.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const studioRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -100,6 +101,12 @@ try {
     }
   }
 
+  // In CI, Playwright also writes a JSON report so flaky tests can be listed.
+  const summaryFile = process.env.CI
+    ? process.env.GITHUB_STEP_SUMMARY
+    : undefined;
+  const jsonReport = summaryFile ? join(scratch, "report.json") : undefined;
+
   const [studioPort, apiPort] = await freePorts();
   const cli = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
   const tests = spawn(
@@ -114,13 +121,30 @@ try {
         EMOTIONA_E2E_API_BIN: binary,
         EMOTIONA_DATA_DIR: dataDir,
         EMOTIONA_E2E_STATIC_DIR: staticDir,
+        ...(jsonReport ? { EMOTIONA_E2E_JSON_REPORT: jsonReport } : {}),
       },
     },
   );
+  // Playwright exits 0 when every failed test passed on its retry and non-zero
+  // when any test failed every attempt; that exit code is the job's result.
   process.exitCode = await new Promise<number>((resolve, reject) => {
     tests.once("error", reject);
     tests.once("exit", (code) => resolve(code ?? 1));
   });
+  // The flaky list is only a report, so a missing or odd JSON file never
+  // changes the exit code.
+  if (summaryFile && jsonReport) {
+    try {
+      const summary = flakySummary(
+        flakyTests(await readFile(jsonReport, "utf8")),
+      );
+      if (summary) await appendFile(summaryFile, `${summary}\n`);
+    } catch (error) {
+      console.warn(
+        `Could not list flaky browser tests: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 } finally {
   // SQLite files can stay locked for a moment after the server exits on Windows.
   await rm(scratch, {
