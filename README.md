@@ -5,11 +5,6 @@
 
 <p align="center">A studio for exploring slot math.</p>
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#solar-ridge">Solar Ridge</a>
-</p>
-
 Set payout targets, generate synthetic slot outcomes, and replay draws in seed
 order.
 
@@ -51,13 +46,5 @@ ports for both processes. For example, in PowerShell set
 `$env:EMOTIONA_API_ORIGIN = "http://127.0.0.1:43132"` before starting Vite.
 Use the same API port in both settings and a different port for Studio.
 
-Open the local URL printed by Vite. Welcome, game naming, and the Solar Ridge
-example open without the service. Previewing a plan and generating a run require
-the service. Playback uses the returned draw history in memory. Reloading or
-closing the page clears the game and its runs.
-
-## Solar Ridge
-
-Explore the included [Solar Ridge example](docs/solar-ridge/README.md) in Studio.
-Its study compares candidate draws with the retained pool to investigate a
-5,442-seed shortfall.
+Open the local URL printed by Vite. Previewing a plan and generating a run
+require the service. Reloading or closing the page clears the game and its runs.
