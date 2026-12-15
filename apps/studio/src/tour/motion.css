@@ -162,6 +162,12 @@
   height: 16px;
 }
 
+.tour-odds .tour-odds-explanation {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .tour-odds-readout {
   display: grid;
   align-items: end;
@@ -171,6 +177,10 @@
   color: #bcc7d8;
   font-size: 11px;
   line-height: 1.25;
+}
+
+.tour-odds-readout dt span {
+  display: block;
 }
 
 .tour-odds-readout dd {
@@ -298,6 +308,10 @@ html.tour-panning::view-transition-new(sample-workspace) {
 
   .tour-card {
     padding: 14px;
+  }
+
+  .tour-odds-readout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
   }
 }
 
