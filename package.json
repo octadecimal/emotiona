@@ -1,0 +1,11 @@
+{
+  "name": "emotiona",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "check": "nx run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
+  },
+  "devDependencies": {
+    "nx": "24.1.1"
+  }
+}
