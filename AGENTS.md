@@ -6,6 +6,8 @@
 - Use the [planning index](docs/plans.md) to find active Upshot plans and build slices. To validate the plans, run `npx --yes "github:octadecimal/upshot#5383d5f366173161a96e79b7e3668b90ad536bc8" plans check` from the repository root.
 - Use Nx with pnpm through Corepack and Cargo for Rust backend code. Prefer React 19 when the frontend is added, with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
+- Design and compose React components to minimize unnecessary re-renders. Keep state close to where it is used and scope subscriptions so updates only re-render the components that depend on them. Use memoization when profiling shows that it helps.
+- Clean as you go. When you touch a file and spot a small improvement to readability, correctness, or maintainability, make it if it fits the scope of the task and you can verify it alongside the main change.
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
 - Start the demo from the feature worktree with its own ports and isolated demo or test data. Check the UI and backend before PR/CI, keep the preview running through CI, and check responsive changes at phone widths.
 - Keep credentials, operator data, and local previews out of Git.
