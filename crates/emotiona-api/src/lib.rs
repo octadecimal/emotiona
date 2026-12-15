@@ -1,23 +1,95 @@
 use axum::{
     Json, Router,
-    body::to_bytes,
-    extract::Request,
-    http::{StatusCode, header::CONTENT_TYPE},
+    body::{Body, to_bytes},
+    extract::{Request, State},
+    http::{
+        HeaderValue, StatusCode,
+        header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
+    },
     response::{IntoResponse, Response},
-    routing::{any, post},
+    routing::{any, get, post},
 };
 use emotiona_core::{RunError, evaluate_with_trace, plan};
 use serde::Serialize;
-use std::error::Error as _;
+use std::{
+    error::Error as _,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tokio::sync::Semaphore;
+use tower::ServiceExt as _;
+use tower_http::services::{ServeDir, ServeFile};
 
 mod request;
 mod response;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Seconds a client should wait before resending a request that got `service_busy`.
+pub const RETRY_AFTER_SECONDS: u32 = 1;
 
+/// How the service is assembled.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Directory holding the built Studio. `None` serves the API only.
+    pub static_dir: Option<PathBuf>,
+    /// Release label reported by `/api/health`.
+    pub release: String,
+    /// One permit per run that may compute at the same time.
+    pub run_limit: Arc<Semaphore>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            static_dir: None,
+            release: "dev".into(),
+            run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
+        }
+    }
+}
+
+/// One fewer than the available cores, but at least one.
+pub fn default_run_limit() -> u32 {
+    std::thread::available_parallelism()
+        .map_or(1, |cores| cores.get().saturating_sub(1).max(1))
+        .try_into()
+        .unwrap_or(u32::MAX)
+}
+
+#[derive(Clone)]
+struct AppState {
+    release: Arc<str>,
+    run_limit: Arc<Semaphore>,
+}
+
+/// The API alone, with the default release and run limit.
 pub fn router() -> Router {
-    Router::new()
+    app(Config::default())
+}
+
+pub fn app(config: Config) -> Router {
+    let state = AppState {
+        release: config.release.into(),
+        run_limit: config.run_limit,
+    };
+    let router = Router::new()
+        .route(
+            "/api/health",
+            get(health).fallback(|| async {
+                let mut response = ApiError::new(
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    "method_not_allowed",
+                    "Send a GET request to this endpoint.",
+                    None,
+                )
+                .into_response();
+                response
+                    .headers_mut()
+                    .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
+                response
+            }),
+        )
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api", any(unknown_api_route))
@@ -30,15 +102,93 @@ pub fn router() -> Router {
                 "Send a POST request to this endpoint.",
                 None,
             )
-        })
+        });
+    match config.static_dir {
+        Some(dir) => {
+            let files = Arc::new(StaticFiles::new(&dir));
+            router.fallback(move |request: Request| async move { files.serve(request).await })
+        }
+        None => router,
+    }
+    .with_state(state)
+}
+
+#[derive(Serialize)]
+struct Health<'a> {
+    status: &'static str,
+    release: &'a str,
+}
+
+async fn health(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let mut response = encode(&Health {
+        status: "ok",
+        release: &state.release,
+    })?;
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// The built Studio. Hashed assets are immutable, everything else is
+/// revalidated, and unknown client routes get the index page.
+struct StaticFiles {
+    assets: ServeDir,
+    pages: ServeDir<ServeFile>,
+}
+
+impl StaticFiles {
+    fn new(dir: &Path) -> Self {
+        Self {
+            assets: ServeDir::new(dir),
+            pages: ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html"))),
+        }
+    }
+
+    async fn serve(&self, request: Request) -> Response {
+        let is_asset = request.uri().path().starts_with("/assets/");
+        let served = if is_asset {
+            self.assets
+                .clone()
+                .oneshot(request)
+                .await
+                .map(|r| r.map(Body::new))
+        } else {
+            self.pages
+                .clone()
+                .oneshot(request)
+                .await
+                .map(|r| r.map(Body::new))
+        };
+        let Ok(mut response) = served; // `ServeDir` never fails.
+        let found = response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+        let cache_control = match (found, is_asset) {
+            (true, true) => Some("public, max-age=31536000, immutable"),
+            (true, false) => Some("no-cache"),
+            (false, true) => Some("no-store"),
+            (false, false) => None,
+        };
+        if let Some(value) = cache_control {
+            response
+                .headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static(value));
+        }
+        response
+    }
 }
 
 async fn plan_request(request: Request) -> Result<Response, ApiError> {
-    serve(request, |spec| encode(&response::Plan::from(plan(&spec)?))).await
+    serve(request, None, |spec| {
+        encode(&response::Plan::from(plan(&spec)?))
+    })
+    .await
 }
 
-async fn run_request(request: Request) -> Result<Response, ApiError> {
-    serve(request, |spec| {
+async fn run_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    serve(request, Some(state.run_limit), |spec| {
         let mut draw_buckets = Vec::with_capacity(spec.budget as usize);
         let run = evaluate_with_trace(&spec, |bucket| draw_buckets.push(bucket))?;
         encode(&response::Run::new(run, draw_buckets))
@@ -48,6 +198,7 @@ async fn run_request(request: Request) -> Result<Response, ApiError> {
 
 async fn serve(
     request: Request,
+    run_limit: Option<Arc<Semaphore>>,
     calculate: impl FnOnce(emotiona_core::RunSpec) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
     let mut content_types = request.headers().get_all(CONTENT_TYPE).iter();
@@ -83,9 +234,17 @@ async fn serve(
             }
         })?;
 
-    tokio::task::spawn_blocking(move || calculate(request::decode(&body)?))
-        .await
-        .map_err(|_| ApiError::internal())?
+    // The permit moves into the blocking task, so a run keeps its slot until it
+    // finishes even if the client disconnects and this future is dropped.
+    let permit = run_limit
+        .map(|limit| limit.try_acquire_owned().map_err(|_| ApiError::busy()))
+        .transpose()?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        calculate(request::decode(&body)?)
+    })
+    .await
+    .map_err(|_| ApiError::internal())?
 }
 
 fn encode(value: &impl Serialize) -> Result<Response, ApiError> {
@@ -127,6 +286,7 @@ async fn unknown_api_route(request: Request) -> ApiError {
 struct ApiError {
     status: StatusCode,
     body: ErrorBody,
+    retry_after: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,6 +313,7 @@ impl ApiError {
                 path: path.map(str::to_owned),
                 bucket: None,
             },
+            retry_after: None,
         }
     }
 
@@ -172,6 +333,17 @@ impl ApiError {
             "Correct the indicated field to match the v1 run specification.",
             Some(path.as_ref()),
         )
+    }
+
+    fn busy() -> Self {
+        let mut error = Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_busy",
+            "The service is busy with other runs. Retry after a short wait.",
+            None,
+        );
+        error.retry_after = Some(RETRY_AFTER_SECONDS);
+        error
     }
 
     fn internal() -> Self {
@@ -238,7 +410,11 @@ impl From<RunError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(ErrorEnvelope { error: self.body })).into_response()
+        let mut response = (self.status, Json(ErrorEnvelope { error: self.body })).into_response();
+        if let Some(seconds) = self.retry_after {
+            response.headers_mut().insert(RETRY_AFTER, seconds.into());
+        }
+        response
     }
 }
 
