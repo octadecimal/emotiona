@@ -156,14 +156,16 @@ Rules:
 
 ### Slice 11: Define service examples and validation rules
 
-- **Status:** in progress
+- **Status:** merged in #20
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [v1 service contract](../solar-ridge/service/README.md) defines the planning and generation requests, responses and recoverable errors. Its validator checks the [HTTP examples](../solar-ridge/service/examples.json) and [study summaries](../solar-ridge/service/study.json) against the schema and reference vectors.
 
-**Outcome** A versioned service specification and machine-readable examples under `docs/solar-ridge/service/` implement decision 8 so client and server can work independently. Cover planning, generation, compact pre-swap playback, incomplete supply and recoverable errors. Map exact integer totals and cumulative thresholds to the study. Keep game identity separate from math inputs. Leave swap, bundle and search extensions to their own decisions.
+Rules:
 
-**Verify** Validate examples against the agreed schema, including a small complete trace, a short run, an invalid request and an unsupported version. Cross-check summary fields against the reference data. The service and client must each consume these examples in their own tests.
+- Use the shared examples in both handler and client tests. Keep game identity in the browser.
+- Preserve the saved cumulative thresholds, exact half-stake totals and decimal-string draw estimates.
+- Record a zero-based bucket for every draw. Fill positions start at one. Zero and unfilled quotas have no fill event. A shortage returns HTTP 200 with `lastFillAt` set to `null`.
 
 ### Slice 12: Search generator odds in Rust
 
