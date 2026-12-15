@@ -3,6 +3,10 @@
 #
 # Needs only bash, coreutils, gzip and GNU tar. Stub gh and ssh programs stand
 # in for GitHub and the VPS, so nothing here touches a network.
+#
+# The bash -c snippets take their values as positional arguments, so their
+# single-quoted "$1" is meant to expand in the child shell, not here.
+# shellcheck disable=SC2016
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
