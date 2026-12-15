@@ -1,0 +1,350 @@
+import { describe, expect, it } from "vitest";
+import examples from "../../../../docs/solar-ridge/service/examples.json";
+import studies from "../../../../docs/solar-ridge/service/study.json";
+import reference from "../../../../docs/solar-ridge/reference/runs.json";
+import {
+  createServiceClient,
+  decodePlan,
+  decodeRun,
+  decodeServiceError,
+  InvalidResponseError,
+  parseRunSpec,
+  RunSpecError,
+  serializeRunSpec,
+  ServiceError,
+  ServiceNetworkError,
+} from "./service";
+
+const signal = () => new AbortController().signal;
+const json = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
+
+function example(name: string) {
+  const fixture = examples.find((entry) => entry.name === name);
+  if (!fixture) throw new Error(`Missing contract example ${name}`);
+  return fixture;
+}
+
+const complete = example("complete");
+const completeSpec = parseRunSpec(complete.request.body);
+const completeRun = complete.response.body;
+const completePlan = completeRun.plan;
+if (!completePlan) throw new Error("Missing complete plan.");
+
+describe("v1 example exchanges", () => {
+  it.each(examples)("$name", async (fixture) => {
+    const { status, body } = fixture.response;
+    if (status !== 200) {
+      const error = decodeServiceError(status, body);
+      expect(error).toBeInstanceOf(ServiceError);
+      expect(error).toMatchObject({ status, details: body.error });
+      return;
+    }
+    const spec = parseRunSpec(fixture.request.body);
+    const client = createServiceClient((path, submitted, abortSignal) => {
+      expect(path).toBe(fixture.request.path);
+      expect(JSON.parse(submitted)).toEqual(fixture.request.body);
+      expect(abortSignal.aborted).toBe(false);
+      return Promise.resolve(json(body, status));
+    });
+    const result =
+      fixture.request.path === "/api/v1/plan"
+        ? await client.plan(spec, signal())
+        : await client.generate(spec, signal());
+    expect(result).toEqual(body);
+  });
+
+  it.each(studies)(
+    "round-trips the $name study input against the reference thresholds",
+    ({ request, name }) => {
+      const saved = reference.runs.find((run) => run.name === name);
+      if (!saved) throw new Error(`Missing study vector ${name}`);
+      const parsed: unknown = JSON.parse(serializeRunSpec(request.body));
+      expect(parsed).toEqual(request.body);
+      expect(parsed).toMatchObject({
+        seed: reference.seed,
+        thresholds: saved.thresholds,
+      });
+    },
+  );
+
+  it("preserves adjacent binary64 percentages and the largest actual estimate below the u64 boundary", async () => {
+    const fixed = parseRunSpec(example("fixed-plan").request.body);
+    expect(fixed.rtpPercent).toBe(25.000000000000004);
+    expect(fixed.hitPercent).toBe(50.00000000000001);
+    const spec = parseRunSpec({
+      ...completeSpec,
+      seed: 4_294_967_295,
+      budget: 1,
+      poolSize: 1,
+      rtpPercent: 0,
+      hitPercent: 0,
+      thresholds: [5.421010862427523e-20, 1, 1, 1, 1, 1, 1, 1, 1],
+    });
+    const response = {
+      quotas: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+      targetSigma: 0,
+      keepPercent: 100,
+      estimatedDraws: "18446744073709547520",
+      limitingBucket: 0,
+      rtpContributionPoints: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    const client = createServiceClient((_, body) => {
+      expect(body).toContain('"seed":4294967295');
+      expect(body).toContain("5.421010862427523e-20");
+      return Promise.resolve(json(response));
+    });
+    await expect(client.plan(spec, signal())).resolves.toMatchObject({
+      estimatedDraws: "18446744073709547520",
+    });
+  });
+
+  it.each([
+    "unknown-field",
+    "empty-pool",
+    "budget-over-limit",
+    "decreasing-thresholds",
+    "wrong-quota-total",
+    "seed-range-overflow",
+  ])("rejects %s as bad input before serializing", (name) => {
+    const fixture = example(name);
+    expect(() => serializeRunSpec(fixture.request.body)).toThrow(RunSpecError);
+  });
+});
+
+describe("generation response", () => {
+  it("keeps the recorded shuffled IDs and detects a discarded seed substituted for a kept seed", () => {
+    expect(decodeRun(completeRun, completeSpec)).toMatchObject({
+      shuffledSeeds: [0, 4, 1, 2],
+      lastFillAt: 5,
+    });
+    expect(() =>
+      decodeRun({ ...completeRun, shuffledSeeds: [0, 5, 1, 2] }, completeSpec),
+    ).toThrow(InvalidResponseError);
+  });
+
+  it.each([
+    { shuffledSeeds: [0, 4, 0, 2] },
+    { shuffledSeeds: [0, 4, 99, 2] },
+    { shuffledSeeds: [0, 4, 1] },
+    { drawBuckets: [0, 0, 1, 0, 1, 0, 1, 9] },
+    { drawBuckets: [0, 0, 1, 0, 1, 0, 1, 2] },
+    { drawBuckets: [0, 0, 1, 0, 1, 0, 1] },
+    { bucketFillAt: [2, 4, null, null, null, null, null, null, null] },
+    { lastFillAt: null },
+    { lastFillAt: 0 },
+    { checks: { ...completeRun.checks, quotas: false } },
+    { retained: { ...completeRun.retained, rtpPercent: null } },
+    { candidates: { ...completeRun.candidates, twicePayout: 5 } },
+    { candidates: { ...completeRun.candidates, rtpPercent: 0 } },
+    { candidates: { ...completeRun.candidates, extra: true } },
+    { extra: true },
+  ])("rejects inconsistent data in %j", (override) => {
+    expect(() =>
+      decodeRun({ ...completeRun, ...override }, completeSpec),
+    ).toThrow(InvalidResponseError);
+  });
+});
+
+describe("planning response", () => {
+  it.each([
+    { estimatedDraws: "18446744073709551616" },
+    { estimatedDraws: "04" },
+    { estimatedDraws: 4 },
+    { estimatedDraws: "5" },
+    { limitingBucket: 1 },
+    { keepPercent: 0 },
+    { targetSigma: -0.25 },
+    { targetSigma: 0.5 },
+    { quotas: [2, 1, 0, 0, 0, 0, 0, 0, 0] },
+    { rtpContributionPoints: [0, 24, 0, 0, 0, 0, 0, 0, 0] },
+    { extra: true },
+  ])("rejects inconsistent data in %j", (override) => {
+    expect(() =>
+      decodePlan({ ...completePlan, ...override }, completeSpec),
+    ).toThrow(InvalidResponseError);
+  });
+
+  it("rejects a response that silently substitutes fitted quotas for a valid explicit request", () => {
+    const spec = parseRunSpec(example("fixed-plan").request.body);
+    expect(() => decodePlan(completePlan, spec)).toThrow(
+      /changed the explicit quotas/i,
+    );
+  });
+});
+
+describe("transport and error responses", () => {
+  it("gives an actionable typed service error from a valid 422 response", async () => {
+    const fixture = example("infeasible-targets");
+    const client = createServiceClient(() =>
+      Promise.resolve(json(fixture.response.body, 422)),
+    );
+    await expect(
+      client.plan(parseRunSpec(fixture.request.body), signal()),
+    ).rejects.toMatchObject({
+      status: 422,
+      details: { code: "infeasible_targets", path: null },
+      message: "Raise RTP or lower the hit target for this pool size.",
+    });
+  });
+
+  it.each([
+    {
+      status: 500,
+      error: {
+        code: "infeasible_targets",
+        message: "Change targets.",
+        path: null,
+      },
+    },
+    {
+      status: 422,
+      error: {
+        code: "infeasible_targets",
+        message: "Change targets.",
+        path: "/bad~2pointer",
+      },
+    },
+    {
+      status: 422,
+      error: { code: "infeasible_targets", message: "   ", path: null },
+    },
+    {
+      status: 422,
+      error: {
+        code: "infeasible_targets",
+        message: "Change targets.",
+        path: null,
+        bucket: 0,
+      },
+    },
+    {
+      status: 422,
+      error: {
+        code: "unsupplied_quota",
+        message: "Change odds.",
+        path: "/thresholds",
+      },
+    },
+    {
+      status: 422,
+      error: {
+        code: "unsupplied_quota",
+        message: "Change odds.",
+        path: "/thresholds",
+        bucket: 9,
+      },
+    },
+  ])("rejects malformed service error data in %j", ({ status, error }) => {
+    expect(() => decodeServiceError(status, { error })).toThrow(
+      InvalidResponseError,
+    );
+  });
+
+  it.each([
+    [
+      "malformed JSON",
+      () =>
+        new Response("{", { headers: { "content-type": "application/json" } }),
+    ],
+    [
+      "incorrect media type",
+      () =>
+        new Response(JSON.stringify(completePlan), {
+          headers: { "content-type": "text/plain" },
+        }),
+    ],
+    [
+      "invalid UTF-8",
+      () =>
+        new Response(new Uint8Array([0xc3, 0x28]), {
+          headers: { "content-type": "application/json" },
+        }),
+    ],
+    ["undocumented success status", () => json(completePlan, 201)],
+    [
+      "response beyond the byte limit",
+      () =>
+        new Response("é".repeat(4_194_305), {
+          headers: { "content-type": "application/json" },
+        }),
+    ],
+  ])("rejects %s", async (_, response) => {
+    const client = createServiceClient(() => Promise.resolve(response()));
+    await expect(client.plan(completeSpec, signal())).rejects.toBeInstanceOf(
+      InvalidResponseError,
+    );
+  });
+
+  it("accepts a JSON response exactly at the byte limit", async () => {
+    const serialized = JSON.stringify(completePlan);
+    const body = serialized.padEnd(8_388_608);
+    const client = createServiceClient(() =>
+      Promise.resolve(
+        new Response(body, {
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    await expect(client.plan(completeSpec, signal())).resolves.toEqual(
+      completePlan,
+    );
+  });
+
+  it("distinguishes a failed connection from an invalid response", async () => {
+    const client = createServiceClient(() =>
+      Promise.reject(new Error("offline")),
+    );
+    await expect(client.plan(completeSpec, signal())).rejects.toBeInstanceOf(
+      ServiceNetworkError,
+    );
+  });
+
+  it("propagates cancellation even if the transport returns a success", async () => {
+    const controller = new AbortController();
+    const client = createServiceClient(() => {
+      controller.abort();
+      return Promise.resolve(json(completePlan));
+    });
+    await expect(
+      client.plan(completeSpec, controller.signal),
+    ).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+  it("cancels a streaming response even when the transport ignores the abort signal", async () => {
+    const controller = new AbortController();
+    let startReading!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      startReading = resolve;
+    });
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull: startReading,
+        cancel: () => {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const client = createServiceClient(() =>
+      Promise.resolve(
+        new Response(stream, {
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const pending = client.plan(completeSpec, controller.signal);
+    const abortResult = expect(pending).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await reading;
+    controller.abort();
+    await abortResult;
+    expect(cancelled).toBe(true);
+  });
+});
