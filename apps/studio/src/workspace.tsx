@@ -19,7 +19,8 @@ import type { BucketView } from "./buckets/buckets";
 import { Compare } from "./compare/compare";
 import { FIXED_MODEL, createFixedDraft } from "./games/fixed-draft";
 import type { FixedDraft } from "./games/fixed-draft";
-import { SYMBOL_MODEL } from "./games/client";
+import { REEL_MODEL, SYMBOL_MODEL } from "./games/client";
+import type { SavedReelDraft } from "./games/reel-draft";
 import type { SavedSymbolDraft } from "./games/symbol-draft";
 import type {
   AppendRun,
@@ -81,6 +82,13 @@ import type {
 import { bucketLabels, TargetsSheet } from "./targets/targets-sheet";
 import { PageHeading } from "./views";
 import { RunDock } from "./workspace-run-dock";
+import { openReelDraft } from "./reels/draft/draft";
+import { createReelStarter } from "./reels/draft/starter";
+import { ReelRunView, reelClient } from "./reels/workspace/reel-run-view";
+import { ReelTargets } from "./reels/workspace/reel-targets";
+import type { SubmittedReelRun } from "./reels/workspace/run";
+import type { VerifiedReelReplay } from "./reels/workspace/service";
+import type { ArrangementVariant } from "./reels/search/arrangement-search";
 
 export interface WorkspaceRunActions {
   readonly openBucket?: (runId: string, bucketId: number) => void;
@@ -111,7 +119,42 @@ export interface SymbolWorkspaceRun {
   readonly edit?: SwapResult;
 }
 
-type RunEntry = WorkspaceRun | SymbolWorkspaceRun;
+export interface ReelWorkspaceRun {
+  readonly model: "Reel strips";
+  readonly id: string;
+  readonly gameId: string;
+  readonly sourceRunId?: string;
+  readonly submitted: SubmittedReelRun;
+  readonly swaps?: readonly Swap[];
+  readonly edit?: SwapResult;
+}
+
+type RunEntry = WorkspaceRun | SymbolWorkspaceRun | ReelWorkspaceRun;
+
+function isSymbolRun(entry: RunEntry): entry is SymbolWorkspaceRun {
+  return "model" in entry && entry.model === "Symbols";
+}
+
+interface ReelEditingState {
+  readonly model: "Reel strips";
+  readonly initial: SavedReelDraft;
+  readonly starter: boolean;
+  readonly recovery?: true;
+  readonly shortage?: undefined;
+  readonly focusField?: undefined;
+}
+
+function reelEditingState(saved?: SavedReelDraft | null): ReelEditingState {
+  return {
+    model: "Reel strips",
+    initial: saved ?? {
+      applied: createReelStarter(),
+      editor: null,
+      modified: false,
+    },
+    starter: !saved,
+  };
+}
 
 function isFixedRun(entry: RunEntry): entry is WorkspaceRun {
   return !("model" in entry);
@@ -222,6 +265,9 @@ export interface SavedWorkspace {
   readonly fixedDraftWritable?: boolean;
   readonly symbolDraftWritable?: boolean;
   readonly symbolsSupported?: boolean;
+  readonly reelsSupported?: boolean;
+  readonly reelDraft?: SavedReelDraft | null;
+  readonly reelDraftWritable?: boolean;
   readonly readRuns: (
     signal: AbortSignal,
   ) => Promise<readonly StoredRunEntry[] | null>;
@@ -231,6 +277,7 @@ export interface SavedWorkspace {
   ) => Promise<HydratedRun | null>;
   readonly select: (selection: Selection) => boolean;
   readonly updateDraft?: ((draft: FixedDraft) => boolean) | undefined;
+  readonly updateReelDraft?: ((draft: SavedReelDraft) => boolean) | undefined;
   readonly updateSymbolDraft?:
     ((draft: SavedSymbolDraft) => boolean) | undefined;
   readonly appendRun?: ((input: AppendRun) => boolean) | undefined;
@@ -321,7 +368,9 @@ function GameWorkspace({
     saved?.selectedRunId ?? null,
   );
   const fixedSelection = useRef(
-    saved?.activeModel === SYMBOL_MODEL ? null : (saved?.selectedRunId ?? null),
+    (saved?.activeModel ?? FIXED_MODEL) === FIXED_MODEL
+      ? (saved?.selectedRunId ?? null)
+      : null,
   );
   const workingSelection = useRef<Selection>({
     activeModel: saved?.activeModel ?? FIXED_MODEL,
@@ -329,12 +378,15 @@ function GameWorkspace({
     selectedRunId: saved?.selectedRunId ?? null,
   });
   const fixedDraftEdited = useRef<boolean | undefined>(undefined);
-  const [editor, setEditor] = useState<Editor | SymbolEditingState | null>(
-    () =>
-      saved && (!saved.editable || saved.view === "run")
-        ? null
-        : saved?.activeModel === SYMBOL_MODEL
-          ? symbolEditingState(saved.symbolDraft)
+  const [editor, setEditor] = useState<
+    Editor | SymbolEditingState | ReelEditingState | null
+  >(() =>
+    saved && (!saved.editable || saved.view === "run")
+      ? null
+      : saved?.activeModel === SYMBOL_MODEL
+        ? symbolEditingState(saved.symbolDraft)
+        : saved?.activeModel === REEL_MODEL
+          ? reelEditingState(saved.reelDraft)
           : { spec: guide ? shortSampleSpec : initialSpec },
   );
   const [draft, setDraft] = useState<FixedDraft | undefined>(
@@ -348,11 +400,20 @@ function GameWorkspace({
   const [readAttempt, setReadAttempt] = useState(0);
   const fixedDraft = useRef<Editor>({ spec: initialSpec });
   const symbolsDraft = useRef<SymbolEditingState | null>(null);
+  const reelDraft = useRef(saved?.reelDraft ?? null);
+  const [unwrittenReelDraft, setUnwrittenReelDraft] = useState(false);
   const [sessionOnly, setSessionOnly] = useState(false);
   const [unwrittenSymbolDraft, setUnwrittenSymbolDraft] = useState(false);
   useLayoutEffect(() => {
-    onSessionOnlyChange?.(sessionOnly || unwrittenSymbolDraft);
-  }, [onSessionOnlyChange, sessionOnly, unwrittenSymbolDraft]);
+    onSessionOnlyChange?.(
+      sessionOnly || unwrittenSymbolDraft || unwrittenReelDraft,
+    );
+  }, [
+    onSessionOnlyChange,
+    sessionOnly,
+    unwrittenSymbolDraft,
+    unwrittenReelDraft,
+  ]);
   useLayoutEffect(
     () => () => onSessionOnlyChange?.(false),
     [onSessionOnlyChange],
@@ -395,13 +456,21 @@ function GameWorkspace({
   const visibleEntry = editor ? null : activeEntry;
   const visibleRun = editor ? null : activeRun;
   const symbolRun =
-    visibleEntry && !isFixedRun(visibleEntry) ? visibleEntry : null;
+    visibleEntry && isSymbolRun(visibleEntry) ? visibleEntry : null;
+  const activeReel =
+    activeEntry && "model" in activeEntry && activeEntry.model === "Reel strips"
+      ? activeEntry
+      : null;
+  const reelRun = editor ? null : activeReel;
   const symbolClient = useMemo(() => createSymbolClient(sendStudioRequest), []);
   const fixedRuns = useMemo(() => runs.filter(isFixedRun), [runs]);
   const selectedEntry = catalog?.find((run) => run.runId === activeId);
   const authoring = !saved || saved.editable;
   const canEditFixed = authoring && saved?.fixedDraftWritable !== false;
   const canEditSymbols = authoring && saved?.symbolDraftWritable !== false;
+  const canEditReels = Boolean(
+    authoring && saved?.reelsSupported && saved.reelDraftWritable && !guide,
+  );
   const reader = Boolean(saved?.onCopy);
   const hasSavedWorkspace = Boolean(saved);
   const hydrated = useRef(new Set<string>());
@@ -449,9 +518,21 @@ function GameWorkspace({
         : null,
     [activeRun, game.name],
   );
+  const reelExport = useMemo(
+    () =>
+      activeReel
+        ? {
+            ...activeReel,
+            apiVersion: 3 as const,
+            gameTitle: game.name,
+            label: "Seed " + activeReel.submitted.spec.seed,
+          }
+        : null,
+    [activeReel, game.name],
+  );
   const symbolExport = useMemo<SymbolExportSource | null>(
     () =>
-      activeEntry && !isFixedRun(activeEntry)
+      activeEntry && isSymbolRun(activeEntry)
         ? {
             gameId: activeEntry.gameId,
             title: game.name,
@@ -463,13 +544,14 @@ function GameWorkspace({
     [activeEntry, game.name],
   );
   const canCheck = Boolean(
-    (visibleRun && exportSource) || (symbolRun && symbolExport),
+    (visibleRun && exportSource) || (symbolRun && symbolExport) || reelRun,
   );
   const view =
     (selectedView === "Compare" && !canCompare) ||
     (selectedView === "Checks" && !canCheck)
       ? "Playback"
       : selectedView;
+  const reelView = experiment ? "Optimize" : view === "Compare" ? null : view;
   const visibleRunId = visibleEntry?.id;
   const unavailableRun = Boolean(
     !editor &&
@@ -489,17 +571,17 @@ function GameWorkspace({
   );
 
   useLayoutEffect(() => {
-    registerExport?.(symbolExport ?? exportSource);
+    registerExport?.(reelExport ?? symbolExport ?? exportSource);
     return () => registerExport?.(null);
-  }, [exportSource, symbolExport, registerExport]);
+  }, [exportSource, symbolExport, reelExport, registerExport]);
 
   useLayoutEffect(() => {
     currentRun.current =
-      experiment || (symbolRun && !active) ? null : visibleEntry;
+      experiment || ((symbolRun || reelRun) && !active) ? null : visibleEntry;
     return () => {
       currentRun.current = null;
     };
-  }, [active, visibleEntry, experiment, symbolRun]);
+  }, [active, visibleEntry, experiment, symbolRun, reelRun]);
 
   const readCatalog = useEffectEvent((signal: AbortSignal) =>
     saved?.readRuns(signal),
@@ -826,16 +908,17 @@ function GameWorkspace({
     const choice = catalog?.find((entry) => entry.runId === id);
     if (
       local
-        ? isFixedRun(local) || local.durable
+        ? !isSymbolRun(local) || local.durable
         : choice?.availability === "available"
     ) {
-      const model = (
-        local
-          ? !isFixedRun(local)
-          : choice?.availability === "available" && choice.model
-      )
-        ? SYMBOL_MODEL
-        : FIXED_MODEL;
+      const model = local
+        ? isFixedRun(local)
+          ? FIXED_MODEL
+          : isSymbolRun(local)
+            ? SYMBOL_MODEL
+            : REEL_MODEL
+        : ((choice?.availability === "available" ? choice.model : undefined) ??
+          FIXED_MODEL);
       if (!selectView("run", id, model)) return;
     }
     setReplay(undefined);
@@ -897,7 +980,10 @@ function GameWorkspace({
 
   function switchModel(next: string) {
     if (next === model) return;
-    if (next === "Symbols") {
+    if (next === "Reel strips") {
+      if (!canEditReels || !selectView("targets", null, REEL_MODEL)) return;
+      setEditor(reelEditingState(reelDraft.current));
+    } else if (next === "Symbols") {
       if (!canEditSymbols) return;
       if (saved?.symbolsSupported) {
         if (!selectView("targets", null, SYMBOL_MODEL)) return;
@@ -980,7 +1066,9 @@ function GameWorkspace({
   ) {
     const durable = Boolean(
       saved?.symbolsSupported &&
-      (source ? source.durable : !editor?.model || !editor.sessionOnly),
+      (source
+        ? source.durable
+        : editor?.model !== "Symbols" || !editor.sessionOnly),
     );
     const sourceRunId = source?.id;
     const entry: SymbolWorkspaceRun = {
@@ -1046,6 +1134,101 @@ function GameWorkspace({
       })),
     };
     generatedSymbol(submitted, draft, source);
+  }
+
+  function saveReelDraft(next: SavedReelDraft) {
+    reelDraft.current = next;
+    const queued = accept(saved?.updateReelDraft?.(next));
+    setUnwrittenReelDraft(!queued);
+    return queued;
+  }
+
+  function openReelTargets(entry: ReelWorkspaceRun, recovery = false) {
+    if (!canEditReels || !selectView("targets", entry.id, REEL_MODEL)) return;
+    const remembered = reelDraft.current;
+    const draft =
+      remembered?.modified || remembered?.editor
+        ? remembered
+        : {
+            applied: openReelDraft(entry.submitted.spec),
+            editor: null,
+            modified: false,
+          };
+    // Save the editor's opening inputs as well, so reloading Targets opens the same run.
+    saveReelDraft(draft);
+    saved?.flush?.();
+    setExperiment(false);
+    setEditor({
+      ...reelEditingState(draft),
+      ...(recovery && { recovery: true }),
+    });
+  }
+
+  function addReelRun(
+    input: Extract<AppendRun, { model: typeof REEL_MODEL }>,
+    submitted: SubmittedReelRun,
+    replayed?: VerifiedReelReplay,
+  ) {
+    if (!accept(saved?.appendRun?.(input)))
+      throw new Error(
+        "The reel run could not be queued. Resolve the save issue and try again.",
+      );
+    const entry: ReelWorkspaceRun = {
+      id: input.runId,
+      gameId: game.id,
+      model: "Reel strips",
+      submitted,
+      ...(input.origin === "variant" && { sourceRunId: input.sourceRunId }),
+      ...(replayed && { swaps: replayed.swaps, edit: replayed.edit }),
+    };
+    workingSelection.current = {
+      activeModel: REEL_MODEL,
+      view: "run",
+      selectedRunId: entry.id,
+    };
+    setRuns((previous) => [...previous, entry]);
+    setView(replayed ? "Checks" : "Overview");
+    setViewActivation((revision) => revision + 1);
+    showRun(entry);
+  }
+
+  function generateReel(submitted: SubmittedReelRun, draft: SavedReelDraft) {
+    addReelRun(
+      {
+        type: "appendRun",
+        model: REEL_MODEL,
+        origin: "generated",
+        runId: crypto.randomUUID(),
+        spec: submitted.spec,
+      },
+      submitted,
+    );
+    saveReelDraft({ ...draft, modified: false });
+    saved?.flush?.();
+  }
+
+  async function generateReelVariant(
+    variant: ArrangementVariant,
+    signal: AbortSignal,
+  ) {
+    const submitted = await reelClient.generate(variant.spec, signal);
+    signal.throwIfAborted();
+    addReelRun(variant, submitted);
+  }
+
+  function importReel(replayed: VerifiedReelReplay) {
+    if (!canEditReels || !active || replayed.bundle.gameId !== game.id) return;
+    addReelRun(
+      {
+        type: "appendRun",
+        model: REEL_MODEL,
+        origin: "replay",
+        runId: crypto.randomUUID(),
+        bundle: replayed.bundle,
+      },
+      replayed.submitted,
+      replayed,
+    );
   }
 
   const canImportSymbols = authoring && game.kind === "personal" && !guide;
@@ -1126,13 +1309,15 @@ function GameWorkspace({
       return;
     if (
       saved &&
-      (isFixedRun(entry) || entry.durable) &&
+      (!isSymbolRun(entry) || entry.durable) &&
       !accept(
         saved.replaceSwaps?.({
           type: "replaceSwaps",
           runId: entry.id,
           swaps,
-          ...(!isFixedRun(entry) && { model: SYMBOL_MODEL }),
+          ...(!isFixedRun(entry) && {
+            model: isSymbolRun(entry) ? SYMBOL_MODEL : REEL_MODEL,
+          }),
         }),
       )
     ) {
@@ -1168,7 +1353,11 @@ function GameWorkspace({
   }
 
   const experimentAction =
-    authoring && visibleEntry && !experiment && canExperiment(visibleEntry)
+    authoring &&
+    visibleEntry &&
+    !reelRun &&
+    !experiment &&
+    canExperiment(visibleEntry)
       ? requestExperiment
       : undefined;
   const overview = useMemo(
@@ -1202,6 +1391,7 @@ function GameWorkspace({
         >
           <option disabled={!canEditFixed}>Fixed payouts</option>
           <option disabled={!canEditSymbols}>Symbols</option>
+          {canEditReels && <option>Reel strips</option>}
         </select>
       </label>
       {editor?.model === "Symbols" &&
@@ -1262,7 +1452,8 @@ function GameWorkspace({
           <option value={choice.id} key={choice.id}>
             {game.kind === "example" ? "Example · " : ""}
             Run {choice.ordinal}
-            {"symbol" in choice && " · Symbols"}
+            {choice.symbol && " · Symbols"}
+            {choice.reel && " · Reel strips"}
             {choice.swapCount > 0 && " · Edited"}
             {choice.budget === null
               ? " · Unavailable"
@@ -1347,6 +1538,27 @@ function GameWorkspace({
             </div>
             {choices.length > 0 && (
               <div className="workspace-run-actions">
+                {reelRun && canEditReels && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => openReelTargets(reelRun)}
+                  >
+                    Edit targets
+                  </button>
+                )}
+                {reelRun &&
+                  canEditReels &&
+                  !experiment &&
+                  canExperiment(reelRun) && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => setExperiment(true)}
+                    >
+                      Optimize strip order
+                    </button>
+                  )}
                 {symbolRun && canEditSymbols && (
                   <button
                     type="button"
@@ -1395,13 +1607,15 @@ function GameWorkspace({
           <p>
             {symbolRun
               ? `Seed ${count.format(symbolRun.submitted.spec.seed)} · Symbols · ${symbolRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"}${symbolRun.durable ? "" : " · Session only"}`
-              : visibleRun
-                ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
-                : game.kind === "example"
-                  ? "Payout quota case study"
-                  : sample
+              : reelRun
+                ? `Seed ${count.format(reelRun.submitted.spec.seed)} · Reel strips · ${reelRun.submitted.spec.model.rules.mode === "lines" ? "Lines" : "Any Pays"}`
+                : visibleRun
+                  ? `Seed ${count.format(visibleRun.spec.seed)} · ${visibleRun.spec.quotas.mode === "fixed" ? "Explicit quotas" : "Fitted quotas"}`
+                  : game.kind === "example"
                     ? "Payout quota case study"
-                    : "Personal game"}
+                    : sample
+                      ? "Payout quota case study"
+                      : "Personal game"}
           </p>
           {reader && <p>Owned by {saved?.owner} · Public · View only</p>}
         </div>
@@ -1477,14 +1691,32 @@ function GameWorkspace({
               <ul aria-label="Bucket deficits">
                 {editor.shortage.deficits.map(({ bucket, missing }) => (
                   <li key={bucket}>
-                    {(editor.model ? editor.labels : bucketLabels)?.[bucket]}{" "}
+                    {
+                      (editor.model === "Symbols"
+                        ? editor.labels
+                        : bucketLabels)?.[bucket]
+                    }{" "}
                     needs {count.format(missing)} more
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          {editor.model ? (
+          {editor.model === "Reel strips" ? (
+            active &&
+            canEditReels && (
+              <ReelTargets
+                initial={reelDraft.current ?? editor.initial}
+                starter={editor.starter}
+                recovery={Boolean(editor.recovery)}
+                client={reelClient}
+                modelSelector={modelSelector}
+                headingRef={heading}
+                onSave={saveReelDraft}
+                onGenerated={generateReel}
+              />
+            )
+          ) : editor.model === "Symbols" ? (
             <SymbolTargets
               initialDraft={editor.draft}
               submittedDraft={editor.submittedDraft}
@@ -1682,6 +1914,7 @@ function GameWorkspace({
                       onReplay={(replayed) =>
                         addRun(replayed.spec, replayed.run, replayed)
                       }
+                      onReelReplay={canEditReels ? importReel : undefined}
                       onSymbolReplay={
                         canImportSymbols ? importSymbol : undefined
                       }
@@ -1714,6 +1947,43 @@ function GameWorkspace({
           }
         />
       )}
+      {active && reelRun && reelExport && reelView && (
+        <ReelRunView
+          key={reelRun.id + "/" + reelView}
+          entry={reelExport}
+          view={reelView}
+          headingRef={
+            experiment || view === "Overview"
+              ? viewHeading
+              : view === "Buckets"
+                ? bucketHeading
+                : view === "Checks"
+                  ? checksHeading
+                  : heading
+          }
+          onRecover={
+            canEditReels ? () => openReelTargets(reelRun, true) : undefined
+          }
+          onSwaps={
+            canEditReels
+              ? (swaps, edit) => acceptSwaps(reelRun, swaps, edit)
+              : undefined
+          }
+          onVariant={generateReelVariant}
+          replay={
+            canEditReels
+              ? {
+                  gameId: game.id,
+                  audience: saved?.visibility,
+                  onReplay: (replayed) =>
+                    addRun(replayed.spec, replayed.run, replayed),
+                  onSymbolReplay: importSymbol,
+                  onReelReplay: importReel,
+                }
+              : undefined
+          }
+        />
+      )}
       {visibleEntry && view === "Compare" && !experiment && (
         <Compare
           key={visibleEntry.id}
@@ -1725,6 +1995,8 @@ function GameWorkspace({
           loadRun={saved ? loadRun : undefined}
           request={service.compare}
           crossModelRequest={compareCrossModel}
+          reelClient={reelClient}
+          gameTitle={game.name}
         />
       )}
       {visibleRun && view !== "Overview" && !experiment && (
@@ -1787,6 +2059,7 @@ function GameWorkspace({
                       onReplay={(replayed) =>
                         addRun(replayed.spec, replayed.run, replayed)
                       }
+                      onReelReplay={canEditReels ? importReel : undefined}
                       onSymbolReplay={
                         canImportSymbols ? importSymbol : undefined
                       }

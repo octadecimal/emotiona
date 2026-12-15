@@ -338,9 +338,7 @@ test("aligns exact mixed returns and clears pending results when changing models
   await expect(page.getByText("112.5%", { exact: true })).toBeVisible();
 });
 
-test("keeps the reel entry out of the release build and the ordinary model picker", async ({
-  page,
-}) => {
+test("keeps the isolated reel entry out of the release build", async () => {
   const releases = process.env.EMOTIONA_E2E_STATIC_DIR;
   if (!releases) throw new Error("The release build directory is required.");
   await expect(stat(join(releases, workspacePath))).rejects.toHaveProperty(
@@ -354,20 +352,6 @@ test("keeps the reel entry out of the release build and the ordinary model picke
   expect(
     Object.keys(JSON.parse(manifest) as Record<string, unknown>),
   ).not.toContain(workspacePath.slice(1));
-
-  await page.goto("/");
-  await button(page, "Create your game").click();
-  const name = page.getByRole("textbox", { name: "Game name" });
-  await name.fill("Release model options");
-  await name.press("Enter");
-  const picker = page.getByRole("combobox", { name: "Generation model" });
-  await expect(picker).toBeVisible();
-  await expect(picker.getByRole("option", { name: "Reel strips" })).toHaveCount(
-    0,
-  );
-  await expect(page.getByRole("button", { name: /reel strips/u })).toHaveCount(
-    0,
-  );
 });
 
 test("compares both reel fingerprints and shows only the submitted changes", async ({

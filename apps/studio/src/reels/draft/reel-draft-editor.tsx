@@ -34,6 +34,7 @@ export interface AppliedReelDraft {
 }
 
 interface ReelDraftEditorProps {
+  embedded?: boolean;
   initial: RawReelDraft;
   initialEditor?: RawReelDraft;
   initialForecast: ReelForecast;
@@ -46,6 +47,7 @@ interface ReelDraftEditorProps {
 }
 
 export function ReelDraftEditor({
+  embedded = false,
   initial,
   initialEditor = initial,
   initialForecast,
@@ -216,7 +218,7 @@ export function ReelDraftEditor({
     <div className="reel-draft">
       <header className="reel-draft-header">
         <div>
-          <h1>Reel strips</h1>
+          {embedded ? <h3>Reel strips</h3> : <h1>Reel strips</h1>}
           {scenarioControl}
         </div>
         <div className="reel-draft-actions">

@@ -33,41 +33,6 @@ export function Compare({
     () => choices.find((run) => run.id === active.sourceRunId)?.id ?? "",
   );
   const baseline = choices.find((run) => run.id === id);
-  const version = (run: HistoryRun) =>
-    run.apiVersion === 3
-      ? (run.edit?.fingerprint ?? run.submitted.runFingerprint)
-      : "";
-  const result = useReelRequest(
-    baseline &&
-      JSON.stringify([
-        active.id,
-        version(active),
-        baseline.id,
-        version(baseline),
-      ]),
-    (signal) => {
-      if (!baseline) throw new Error("Choose a baseline run.");
-      return client.compare(active, baseline, signal);
-    },
-  );
-  const compared = result.status === "ready" ? result.value : undefined;
-  const aSpec = specFor(active);
-  const bSpec = baseline && specFor(baseline);
-  const changes =
-    active.apiVersion === 3 && baseline?.apiVersion === 3
-      ? reelChanges(active.submitted.spec.model, baseline.submitted.spec.model)
-      : undefined;
-  const massByKey = (forecast: ReelForecast | null) =>
-    new Map(forecast?.entries.map(({ key, mass }) => [key, mass]));
-  const targets = (spec: ReturnType<typeof specFor>) =>
-    "rtpMicros" in spec
-      ? [
-          rate(exact(BigInt(spec.rtpMicros), 1_000_000n)),
-          rate(exact(BigInt(spec.hitMicros), 1_000_000n)),
-        ]
-      : [spec.rtpPercent + "%", spec.hitPercent + "%"];
-  const activeMass = massByKey(compared?.active.forecast ?? null);
-  const baselineMass = massByKey(compared?.baseline.forecast ?? null);
   return (
     <section className="reel-workspace-card">
       <h2>Compare</h2>
@@ -88,11 +53,62 @@ export function Compare({
           ))}
         </select>
       </label>
+      {baseline && (
+        <ReelComparison active={active} baseline={baseline} client={client} />
+      )}
+    </section>
+  );
+}
+
+export function ReelComparison({
+  active,
+  baseline,
+  client,
+}: {
+  active: HistoryRun;
+  baseline: HistoryRun;
+  client: ReelWorkspaceClient;
+}) {
+  const version = (run: HistoryRun) =>
+    run.apiVersion === 3
+      ? (run.edit?.fingerprint ?? run.submitted.runFingerprint)
+      : (run.swaps ?? []);
+  const result = useReelRequest(
+    JSON.stringify([
+      active.id,
+      version(active),
+      baseline.id,
+      version(baseline),
+    ]),
+    (signal) => {
+      return client.compare(active, baseline, signal);
+    },
+  );
+  const compared = result.status === "ready" ? result.value : undefined;
+  const aSpec = specFor(active);
+  const bSpec = specFor(baseline);
+  const changes =
+    active.apiVersion === 3 && baseline.apiVersion === 3
+      ? reelChanges(active.submitted.spec.model, baseline.submitted.spec.model)
+      : undefined;
+  const massByKey = (forecast: ReelForecast | null) =>
+    new Map(forecast?.entries.map(({ key, mass }) => [key, mass]));
+  const targets = (spec: ReturnType<typeof specFor>) =>
+    "rtpMicros" in spec
+      ? [
+          rate(exact(BigInt(spec.rtpMicros), 1_000_000n)),
+          rate(exact(BigInt(spec.hitMicros), 1_000_000n)),
+        ]
+      : [spec.rtpPercent + "%", spec.hitPercent + "%"];
+  const activeMass = massByKey(compared?.active.forecast ?? null);
+  const baselineMass = massByKey(compared?.baseline.forecast ?? null);
+  return (
+    <div className="reel-workspace-card">
       {result.status === "pending" && (
         <p role="status">Regenerating both runs…</p>
       )}
       {result.status === "error" && <p role="alert">{result.message}</p>}
-      {compared && baseline && bSpec && (
+      {compared && (
         <>
           {changes && (
             <section aria-label="Reel changes">
@@ -237,6 +253,6 @@ export function Compare({
           </p>
         </>
       )}
-    </section>
+    </div>
   );
 }

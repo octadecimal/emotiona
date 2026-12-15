@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { REEL_MODEL } from "../../games/client";
 import type { AppendRun } from "../../games/client";
@@ -32,7 +32,10 @@ export interface ArrangementSearchProps {
     request: ArrangementRequest,
     signal: AbortSignal,
   ) => Promise<ArrangementResult>;
-  readonly onGenerate: (append: ArrangementVariant) => Promise<void>;
+  readonly onGenerate: (
+    append: ArrangementVariant,
+    signal: AbortSignal,
+  ) => Promise<void>;
 }
 
 const number = new Intl.NumberFormat();
@@ -184,7 +187,7 @@ function SearchForSource({
   const busy = state.phase === "searching" || state.phase === "generating";
   const canSearch = feasible && (!edited || originals) && !busy;
 
-  useEffect(() => () => current.current?.abort(), []);
+  useLayoutEffect(() => () => current.current?.abort(), []);
 
   async function start() {
     if (!canSearch || current.current) return;
@@ -218,27 +221,41 @@ function SearchForSource({
   }
 
   async function generate() {
-    if (state.phase !== "result" || state.value.selected.index === 0) return;
+    if (
+      current.current ||
+      state.phase !== "result" ||
+      state.value.selected.index === 0
+    )
+      return;
     const { value, variantId } = state;
+    const controller = new AbortController();
+    current.current = controller;
     setState({ phase: "generating", value, variantId });
     try {
-      await onGenerate({
-        type: "appendRun",
-        model: REEL_MODEL,
-        origin: "variant",
-        runId: variantId,
-        sourceRunId: source.runId,
-        spec: value.selected.spec,
-      });
-      setState({ phase: "generated", value, variantId });
+      await onGenerate(
+        {
+          type: "appendRun",
+          model: REEL_MODEL,
+          origin: "variant",
+          runId: variantId,
+          sourceRunId: source.runId,
+          spec: value.selected.spec,
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted)
+        setState({ phase: "generated", value, variantId });
     } catch (error) {
-      setState({
-        phase: "result",
-        value,
-        variantId,
-        message:
-          error instanceof Error ? error.message : "Variant generation failed.",
-      });
+      if (!controller.signal.aborted)
+        setState({
+          phase: "result",
+          value,
+          variantId,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Variant generation failed.",
+        });
     }
   }
 

@@ -68,7 +68,7 @@ export function useSavedGames(
   registerRecovery: ((access: RecoveryAccess | null) => void) | undefined,
 ) {
   const [client] = useState(() =>
-    createGamesClient((path, init) => fetch(path, init)),
+    createGamesClient((path, init) => fetch(path, init), { reels: true }),
   );
   const [controller] = useState(
     () => new SaveController(client, { initialSpec }),
@@ -389,6 +389,9 @@ export function useSavedGames(
       symbolDraft: initial.symbolDraft,
       symbolDraftWritable: current.symbolDraftStatus === "ready",
       symbolsSupported: current.symbolsSupported,
+      reelsSupported: current.reelsSupported,
+      reelDraft: initial.reelDraft,
+      reelDraftWritable: current.reelDraftStatus === "ready",
       readRuns: (signal) => controller.readRuns(signal),
       readRun: async (id, signal) => {
         await controller.flush();
@@ -397,6 +400,7 @@ export function useSavedGames(
       select: (selection) => !current.editable || controller.select(selection),
       updateDraft: (draft) => controller.updateDraft(draft),
       updateSymbolDraft: (draft) => controller.updateSymbolDraft(draft),
+      updateReelDraft: (draft) => controller.updateReelDraft(draft),
       appendRun: (input) => controller.appendRun(input),
       replaceSwaps: (input) => controller.replaceSwaps(input),
       flush: () => {
