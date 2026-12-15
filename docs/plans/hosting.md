@@ -140,15 +140,16 @@ Rules:
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-`litestream.service` replicates `accounts.sqlite3` continuously to the private Cloudflare R2 bucket `emotiona-backups`, with a daily snapshot kept for 30 days. `deploy/vps/install-backup.sh` installs a pinned Litestream and its credentials. A scratch restore on the VPS matched its source row for row, a point-in-time restore returned the earlier state, and the R2 token reached only its own bucket. The [backup runbook](../../deploy/vps/BACKUP.md) covers installation, checks, rebuilding on a fresh server and point-in-time restores.
+`litestream.service` replicates `accounts.sqlite3` continuously to the private Cloudflare R2 bucket `emotiona-backups` as its own user, `emotiona-backup`, with a daily snapshot kept for 30 days. `deploy/vps/install-backup.sh` installs a pinned Litestream, its units and its credentials, and `restore-backup` restores a checked scratch copy and swaps it in under the deploy lock. On the VPS, restores matched their sources row for row, point-in-time restores returned the earlier state, the API kept signing in and writing with Litestream attached, and the R2 token reached only its own bucket. The [backup runbook](../../deploy/vps/BACKUP.md) covers installation, settings, cost and restores.
 
 Rules:
 
 - The R2 credentials live only in `/etc/emotiona/litestream.env` (0600, root). The token is Object Read & Write on `emotiona-backups` alone. Keep it out of Git, GitHub, pull requests and logs, and rotate it by rerunning the installer with `--credentials` and `--endpoint`.
-- `install-backup.sh` owns `/usr/local/bin/litestream`, `/etc/emotiona/litestream.yml`, `/etc/emotiona/litestream.env` and `litestream.service`, and leaves `install.sh`'s files alone. Upgrade Litestream by changing its pinned version and both SHA-256 values together.
-- Litestream runs as `emotiona` and may write only `/var/lib/emotiona/data`. The service must keep the database in WAL mode there, and new tables in `accounts.sqlite3` are backed up without changes.
-- Retention is `snapshot.interval: 24h` and `snapshot.retention: 720h`, with default compaction levels. Revisit them if the database approaches a few hundred megabytes, to stay inside R2's free tier.
-- Restore into `/var/lib/emotiona/restore` and inspect the copy first. Make a copy live only with both services stopped, and move the old database and `.accounts.sqlite3-litestream` aside, as the runbook says.
+- Litestream runs as `emotiona-backup` with the supplementary group `emotiona`, never as `emotiona`, so the API cannot read its environment. Its metadata lives in `/var/lib/emotiona-backup`. `backup-prepare` sets the database, `-wal` and `-shm` to 0660 as `emotiona` before each start, and `litestream.path` starts the service once the database exists. Keep `emotiona` as the only other member of that group.
+- `install-backup.sh` owns `/usr/local/bin/litestream`, `/etc/emotiona/litestream.yml`, `/etc/emotiona/litestream.env`, `backup-prepare`, `restore-backup` and both units, and leaves `install.sh`'s files alone. Upgrade Litestream by changing its pinned version and both SHA-256 values together.
+- The service must keep the database in WAL mode in `/var/lib/emotiona/data`. New tables in `accounts.sqlite3` are backed up without changes.
+- `monitor-interval` and `sync-interval` are 10 s, so a lost server loses about 20 seconds of changes, and the worst case stays inside R2's free operations. Snapshots run every 24 h and are kept 720 h. Revisit these if usage approaches the free tier or the database nears a few hundred megabytes.
+- Restore only with `restore-backup preview` and then `apply`. `apply` holds `/run/lock/emotiona-activate.lock`, refuses while anything is running or holds the database, and keeps the replaced files.
 
 ### Slice 8: Open emotiona.app
 

@@ -6,9 +6,13 @@ snapshot:
   retention: 720h  # keep 30 days of snapshots
 dbs:
   - path: /var/lib/emotiona/data/accounts.sqlite3
+    # Litestream's own state, in the emotiona-backup StateDirectory.
+    meta-path: /var/lib/emotiona-backup/accounts.sqlite3-litestream
+    monitor-interval: 10s  # batch new WAL frames into one change file at most every 10 s
     replica:
       type: s3
       bucket: emotiona-backups
       path: accounts
       endpoint: ${LITESTREAM_R2_ENDPOINT}
       region: auto
+      sync-interval: 10s  # upload pending change files at most every 10 s

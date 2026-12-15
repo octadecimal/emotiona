@@ -9,18 +9,24 @@
 #   LITESTREAM_ACCESS_KEY_ID=<32 lowercase hex>
 #   LITESTREAM_SECRET_ACCESS_KEY=<64 lowercase hex>
 # The endpoint is https://<32 hex>.r2.cloudflarestorage.com. Both are written to
-# /etc/emotiona/litestream.env (0600) and the credentials file is shredded after
-# a successful install. Without them, the existing env file is checked and kept.
+# /etc/emotiona/litestream.env (0600). The credentials file is read once, into a
+# root-only work directory, and removed only after the service runs with the new
+# values and only if it is still the same regular file; a failed run keeps it so
+# the run can be repeated. Without them, the existing env file is checked and kept.
 # Safe to run again: every item prints "unchanged" or "updated".
 #
+# Every step checks its own status and dies on failure, so a failure stops the
+# run even inside an if or ||, where bash ignores set -e.
 # The helpers live at top level so the test harness can source this file;
 # the installation itself runs only when the script is executed.
 set -euo pipefail
 umask 022
 
+# The tests run a copy with these two lines replaced to install into a fixture.
+DESTDIR=""
+ROOT_OWNER=root:root
+
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
-# shellcheck source=deploy/vps/install.sh
-source "$here/install.sh"
 
 die() {
   printf 'install-backup.sh: %s\n' "$*" >&2
@@ -39,15 +45,136 @@ SECRET_RE='^LITESTREAM_SECRET_ACCESS_KEY=([0-9a-f]{64})$'
 ENDPOINT_LINE_RE='^LITESTREAM_R2_ENDPOINT=(.*)$'
 CREDENTIALS_RULE="credentials file must hold LITESTREAM_ACCESS_KEY_ID=<32 hex> and LITESTREAM_SECRET_ACCESS_KEY=<64 hex>"
 
-# Global, not local: the EXIT trap runs after the function returns.
-work_dir=""
+# Globals, not locals: the EXIT trap runs after the functions return.
+CHANGED=0
+WORK=""
+INSTALL_TMP=""
+CREDENTIALS_ID=""
 
 usage() {
   echo "usage: install-backup.sh [--credentials <file> --endpoint <url>]" >&2
 }
 
+cleanup() {
+  if [ -n "$INSTALL_TMP" ]; then
+    rm -f -- "$INSTALL_TMP"
+  fi
+  if [ -n "$WORK" ]; then
+    local f
+    for f in "$WORK/credentials" "$WORK/env"; do
+      if [ -f "$f" ]; then
+        shred -u -- "$f" 2>/dev/null || true
+      fi
+    done
+    rm -rf -- "$WORK"
+  fi
+}
+
+# make_work_dir: one root-only (0700) directory for every temporary file,
+# removed on exit.
+make_work_dir() {
+  [ -z "$WORK" ] || return 0
+  WORK=$(mktemp -d) || die "could not create a work directory"
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  chmod 0700 "$WORK" || die "could not restrict $WORK"
+}
+
+mode_of() { printf '%d' "$((8#$1))"; }
+
+# has_mode_owner <path> <mode> <owner:group>: true when both match.
+has_mode_owner() {
+  local path=$1 mode=$2 owner=$3 cur_mode cur_owner
+  cur_mode=$(stat -c %a -- "$path") || die "could not stat $path"
+  cur_owner=$(stat -c %U:%G -- "$path") || die "could not stat $path"
+  [ "$(mode_of "$cur_mode")" -eq "$(mode_of "$mode")" ] && [ "$cur_owner" = "$owner" ]
+}
+
+# ensure_dir <path> <mode> <owner:group>
+# Refuses symlinks so a redirected path never receives a root chown or chmod.
+ensure_dir() {
+  local path=$1 mode=$2 owner=$3
+  if [ -L "$path" ]; then
+    die "$path is a symlink; refusing to follow it"
+  fi
+  if [ -d "$path" ]; then
+    if has_mode_owner "$path" "$mode" "$owner"; then
+      printf '%s: unchanged\n' "$path"
+      return 0
+    fi
+  else
+    mkdir -- "$path" || die "could not create $path"
+  fi
+  chown -h -- "$owner" "$path" || die "could not chown $path"
+  chmod -- "$mode" "$path" || die "could not chmod $path"
+  printf '%s: updated\n' "$path"
+}
+
+# install_abort <message>: removes install_file's temporary file and dies.
+install_abort() {
+  rm -f -- "$INSTALL_TMP"
+  INSTALL_TMP=""
+  die "$1"
+}
+
+# install_file <source file> <dest> <mode> <owner:group>
+# Sets CHANGED=1 when it replaced the destination, 0 when it left it alone.
+# Writes a temporary file next to dest (created 0600) and renames it over dest.
+install_file() {
+  local src=$1 dest=$2 mode=$3 owner=$4
+  if [ -L "$dest" ]; then
+    die "$dest is a symlink; refusing to replace it"
+  fi
+  if [ -f "$dest" ] && cmp -s -- "$src" "$dest" && has_mode_owner "$dest" "$mode" "$owner"; then
+    CHANGED=0
+    printf '%s: unchanged\n' "$dest"
+    return 0
+  fi
+  INSTALL_TMP=$(mktemp -- "$dest.XXXXXX") || {
+    INSTALL_TMP=""
+    die "could not create a temporary file next to $dest"
+  }
+  cat -- "$src" >"$INSTALL_TMP" || install_abort "could not copy $src for $dest"
+  chown -- "$owner" "$INSTALL_TMP" || install_abort "could not chown the new $dest"
+  chmod -- "$mode" "$INSTALL_TMP" || install_abort "could not chmod the new $dest"
+  mv -f -T -- "$INSTALL_TMP" "$dest" || install_abort "could not move the new $dest into place"
+  INSTALL_TMP=""
+  CHANGED=1
+  printf '%s: updated\n' "$dest"
+}
+
 validate_endpoint() {
   [[ $1 =~ $ENDPOINT_RE ]] || die "endpoint must look like https://<32 hex>.r2.cloudflarestorage.com"
+}
+
+# lstat_id <path>: prints "<file type>|<device>:<inode>" without following a symlink.
+lstat_id() { stat -c '%F|%d:%i' -- "$1"; }
+
+is_regular_id() {
+  case ${1%%|*} in
+    "regular file" | "regular empty file") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# take_credentials <file>
+# Copies the pending credentials file once into $WORK/credentials and records
+# its identity in CREDENTIALS_ID. It must be a regular file, not a symlink, and
+# must still be the same file after the copy.
+take_credentials() {
+  local file=$1 after
+  [ -n "$WORK" ] || die "no work directory"
+  CREDENTIALS_ID=$(lstat_id "$file" 2>/dev/null) || die "credentials file not found: $file"
+  is_regular_id "$CREDENTIALS_ID" || die "credentials file must be a regular file, not a symlink: $file"
+  # nofollow refuses a symlink swapped in since the check; nonblock keeps a
+  # swapped-in FIFO from hanging the run. Either way the identity check fails.
+  (umask 077 && dd if="$file" of="$WORK/credentials" iflag=nofollow,nonblock status=none) ||
+    die "could not read the credentials file: $file"
+  after=$(lstat_id "$file" 2>/dev/null) || die "credentials file vanished while it was read: $file"
+  if [ "$after" != "$CREDENTIALS_ID" ] || ! is_regular_id "$after"; then
+    die "credentials file changed while it was read; refusing it: $file"
+  fi
 }
 
 # read_credentials <file>
@@ -60,7 +187,7 @@ read_credentials() {
   if [ -L "$file" ] || [ ! -f "$file" ]; then
     die "credentials file must be a regular file, not a symlink: $file"
   fi
-  mapfile -t lines <"$file"
+  mapfile -t lines <"$file" || die "could not read $file"
   [ "${#lines[@]}" -eq 2 ] || die "$CREDENTIALS_RULE"
   for line in "${lines[@]}"; do
     if [[ $line =~ $KEY_ID_RE ]]; then
@@ -78,19 +205,41 @@ read_credentials() {
   LITESTREAM_SECRET_ACCESS_KEY=$secret
 }
 
+# remove_pending_credentials <file>
+# Removes the pending file only while it is the regular file take_credentials
+# read, then shreds the installer's own copy. rm never follows a symlink.
+remove_pending_credentials() {
+  local file=$1 now
+  now=$(lstat_id "$file" 2>/dev/null) ||
+    die "$file is gone since it was read; the pending file was not removed"
+  if ! is_regular_id "$now" || [ "${now#*|}" != "${CREDENTIALS_ID#*|}" ]; then
+    die "$file changed since it was read; refusing it, the pending file was not removed"
+  fi
+  rm -f -- "$file" || die "could not remove $file"
+  { [ ! -e "$file" ] && [ ! -L "$file" ]; } || die "could not remove $file"
+  printf '%s: removed\n' "$file"
+  if [ -f "$WORK/credentials" ]; then
+    shred -u -- "$WORK/credentials" || die "could not shred the installer's copy of the credentials"
+  fi
+}
+
 # write_env <dest> <owner>
 # Renders the three lines from the globals LITESTREAM_ACCESS_KEY_ID,
-# LITESTREAM_SECRET_ACCESS_KEY and LITESTREAM_R2_ENDPOINT.
+# LITESTREAM_SECRET_ACCESS_KEY and LITESTREAM_R2_ENDPOINT into the work
+# directory, then installs them 0600.
 write_env() {
-  local dest=$1 owner=$2 tmp
-  tmp=$(umask 077 && mktemp)
-  printf 'LITESTREAM_ACCESS_KEY_ID=%s\nLITESTREAM_SECRET_ACCESS_KEY=%s\nLITESTREAM_R2_ENDPOINT=%s\n' \
-    "$LITESTREAM_ACCESS_KEY_ID" "$LITESTREAM_SECRET_ACCESS_KEY" "$LITESTREAM_R2_ENDPOINT" >"$tmp"
-  install_file "$tmp" "$dest" 0600 "$owner" || {
-    rm -f "$tmp"
-    return 1
-  }
-  rm -f "$tmp"
+  local dest=$1 owner=$2
+  if [ -L "$dest" ]; then
+    die "$dest is a symlink; refusing to replace it"
+  fi
+  [ -n "$WORK" ] || die "no work directory"
+  (
+    umask 077
+    printf 'LITESTREAM_ACCESS_KEY_ID=%s\nLITESTREAM_SECRET_ACCESS_KEY=%s\nLITESTREAM_R2_ENDPOINT=%s\n' \
+      "$LITESTREAM_ACCESS_KEY_ID" "$LITESTREAM_SECRET_ACCESS_KEY" "$LITESTREAM_R2_ENDPOINT" >"$WORK/env"
+  ) || die "could not render $dest"
+  install_file "$WORK/env" "$dest" 0600 "$owner"
+  shred -u -- "$WORK/env" || die "could not shred the rendered $dest"
 }
 
 # check_existing_env <file> <owner>
@@ -102,11 +251,8 @@ check_existing_env() {
   if [ -L "$file" ] || [ ! -f "$file" ]; then
     die "$file must be a regular file, not a symlink; $hint"
   fi
-  if [ "$(mode_of "$(stat -c %a "$file")")" -ne "$(mode_of 0600)" ] ||
-    [ "$(stat -c %U:%G "$file")" != "$owner" ]; then
-    die "$file must be mode 0600 and owned by $owner; $hint"
-  fi
-  mapfile -t lines <"$file"
+  has_mode_owner "$file" 0600 "$owner" || die "$file must be mode 0600 and owned by $owner; $hint"
+  mapfile -t lines <"$file" || die "could not read $file"
   [ "${#lines[@]}" -eq 3 ] || die "$file must hold exactly the three litestream lines; $hint"
   for line in "${lines[@]}"; do
     if [[ $line =~ $KEY_ID_RE ]]; then
@@ -123,43 +269,100 @@ check_existing_env() {
     die "$file must hold exactly the three litestream lines; $hint"
 }
 
-remove_credentials_file() {
-  local file=$1
-  shred -u "$file"
-  [ ! -e "$file" ] || die "could not remove $file"
-  printf '%s: shredded\n' "$file"
-}
-
 # install_litestream <dest> <owner> <url> <tarball sha256> <binary sha256>
 # Sets CHANGED like install_file. Downloads nothing when dest already matches.
 install_litestream() {
-  local dest=$1 owner=$2 url=$3 tarball_sha=$4 binary_sha=$5 bin
+  local dest=$1 owner=$2 url=$3 tarball_sha=$4 binary_sha=$5 bin sum
   if [ -L "$dest" ]; then
     die "$dest is a symlink; refusing to replace it"
   fi
-  if [ -f "$dest" ] && [ "$(sha256sum "$dest" | cut -d' ' -f1)" = "$binary_sha" ]; then
-    CHANGED=0
-    printf '%s: unchanged\n' "$dest"
-    return 0
+  if [ -f "$dest" ]; then
+    sum=$(sha256sum -- "$dest") || die "could not hash $dest"
+    if [ "${sum%% *}" = "$binary_sha" ]; then
+      CHANGED=0
+      printf '%s: unchanged\n' "$dest"
+      return 0
+    fi
   fi
-  work_dir=$(mktemp -d)
-  trap 'rm -rf "$work_dir"' EXIT
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$work_dir/litestream.tar.gz" "$url" ||
+  [ -n "$WORK" ] || die "no work directory"
+  rm -rf -- "$WORK/litestream.tar.gz" "$WORK/extract" || die "could not clear $WORK"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK/litestream.tar.gz" "$url" ||
     die "download failed: $url"
-  [ "$(sha256sum "$work_dir/litestream.tar.gz" | cut -d' ' -f1)" = "$tarball_sha" ] ||
-    die "downloaded tarball does not match the pinned sha256"
-  mkdir "$work_dir/extract"
-  tar -xzf "$work_dir/litestream.tar.gz" --no-same-owner -C "$work_dir/extract" litestream ||
+  sum=$(sha256sum -- "$WORK/litestream.tar.gz") || die "could not hash the tarball"
+  [ "${sum%% *}" = "$tarball_sha" ] || die "downloaded tarball does not match the pinned sha256"
+  mkdir -- "$WORK/extract" || die "could not create $WORK/extract"
+  tar -xzf "$WORK/litestream.tar.gz" --no-same-owner -C "$WORK/extract" litestream ||
     die "could not extract litestream from the tarball"
-  bin=$work_dir/extract/litestream
+  bin=$WORK/extract/litestream
   { [ -f "$bin" ] && [ ! -L "$bin" ]; } || die "the litestream member is not a regular file"
-  [ "$(sha256sum "$bin" | cut -d' ' -f1)" = "$binary_sha" ] ||
-    die "the litestream binary does not match the pinned sha256"
+  sum=$(sha256sum -- "$bin") || die "could not hash the litestream binary"
+  [ "${sum%% *}" = "$binary_sha" ] || die "the litestream binary does not match the pinned sha256"
   install_file "$bin" "$dest" 0755 "$owner"
 }
 
+# ensure_backup_user: Litestream runs as its own system user. Sets CHANGED.
+ensure_backup_user() {
+  if getent passwd emotiona-backup >/dev/null; then
+    CHANGED=0
+    echo "user emotiona-backup: unchanged"
+    return 0
+  fi
+  useradd --system --user-group --no-create-home --home-dir /var/lib/emotiona-backup \
+    --shell /usr/sbin/nologin emotiona-backup || die "could not create user emotiona-backup"
+  CHANGED=1
+  echo "user emotiona-backup: updated"
+}
+
+# enable_unit <unit>
+enable_unit() {
+  local unit=$1 state
+  state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+  if [ "$state" = enabled ]; then
+    echo "$unit enable: unchanged"
+    return 0
+  fi
+  systemctl enable "$unit" >/dev/null 2>&1 || die "could not enable $unit"
+  echo "$unit enable: updated"
+}
+
+# ensure_path_active <restarted>: leaves litestream.path active, so the service
+# is started again whenever the database exists. <restarted> is 1 when this run
+# already restarted it and reported that.
+ensure_path_active() {
+  local restarted=$1
+  if systemctl is-active --quiet litestream.path; then
+    if [ "$restarted" -ne 1 ]; then
+      echo "litestream.path: unchanged"
+    fi
+  else
+    systemctl start litestream.path ||
+      die "could not start litestream.path; any pending credentials file was kept"
+    echo "litestream.path: started"
+  fi
+  systemctl is-active --quiet litestream.path || die "litestream.path is not active"
+}
+
+# env_newer_than_service <env file>: true when the env file changed after the
+# service's main process last started, for example when an earlier run wrote
+# new credentials but failed to restart.
+env_newer_than_service() {
+  local env_file=$1 started env_mtime
+  started=$(systemctl show litestream.service -p ExecMainStartTimestamp --timestamp=unix --value) ||
+    die "could not read the start time of litestream.service"
+  started=${started#@}
+  [[ $started =~ ^[0-9]+$ ]] || return 1
+  env_mtime=$(stat -c %Y -- "$env_file") || die "could not stat $env_file"
+  [ "$env_mtime" -gt "$started" ]
+}
+
 main() {
-  local credentials="" endpoint="" any_changed=0
+  local credentials="" endpoint="" any_changed=0 units_changed=0 needs_restart=0 f
+  local etc=$DESTDIR/etc/emotiona
+  local env_file=$DESTDIR/etc/emotiona/litestream.env
+  local libdir=$DESTDIR/usr/local/lib/emotiona
+  local units=$DESTDIR/etc/systemd/system
+  local data=$DESTDIR/var/lib/emotiona/data
+  local db=$DESTDIR/var/lib/emotiona/data/accounts.sqlite3
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -189,66 +392,103 @@ main() {
     die "--credentials and --endpoint must be given together"
   fi
 
-  [ "$(id -u)" -eq 0 ] || die "run as root"
+  [ "$(id -u)" = 0 ] || die "run as root"
   [ "$(uname -m)" = "x86_64" ] || die "this installer pins the x86_64 Litestream build"
   getent passwd emotiona >/dev/null || die "user emotiona is missing; run install.sh first"
-  [ -d /var/lib/emotiona/data ] || die "/var/lib/emotiona/data is missing; run install.sh first"
-  for f in litestream.yml litestream.service; do
+  [ -d "$data" ] || die "$data is missing; run install.sh first"
+  for f in litestream.yml litestream.service litestream.path backup-prepare.sh restore-backup.sh; do
     [ -f "$here/$f" ] || die "missing $here/$f"
   done
 
-  ensure_dir /etc/emotiona 0755 root:root
+  make_work_dir
 
-  # ---- credentials ----------------------------------------------------------
+  # ---- credentials, read once -------------------------------------------------
 
   if [ -n "$credentials" ]; then
     validate_endpoint "$endpoint"
-    read_credentials "$credentials"
+    take_credentials "$credentials"
+    read_credentials "$WORK/credentials"
     LITESTREAM_R2_ENDPOINT=$endpoint
-    write_env /etc/emotiona/litestream.env root:root
-    [ "$CHANGED" -eq 1 ] && any_changed=1
-  else
-    check_existing_env /etc/emotiona/litestream.env root:root
-    echo "/etc/emotiona/litestream.env: unchanged"
+    needs_restart=1
   fi
 
-  # ---- binary, config and unit ----------------------------------------------
+  # ---- user and files -----------------------------------------------------------
 
-  install_litestream /usr/local/bin/litestream root:root \
-    "$LITESTREAM_URL" "$LITESTREAM_TARBALL_SHA256" "$LITESTREAM_BINARY_SHA256"
-  [ "$CHANGED" -eq 1 ] && any_changed=1
+  ensure_backup_user
+  if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
 
-  install_file "$here/litestream.yml" /etc/emotiona/litestream.yml 0644 root:root
-  [ "$CHANGED" -eq 1 ] && any_changed=1
+  ensure_dir "$etc" 0755 "$ROOT_OWNER"
 
-  install_file "$here/litestream.service" /etc/systemd/system/litestream.service 0644 root:root
-  if [ "$CHANGED" -eq 1 ]; then
-    any_changed=1
-    systemctl daemon-reload
-  fi
-
-  # ---- service ----------------------------------------------------------------
-
-  if [ "$(systemctl is-enabled litestream.service 2>/dev/null || true)" = "enabled" ]; then
-    echo "litestream.service enable: unchanged"
-  else
-    systemctl enable litestream.service >/dev/null 2>&1
-    echo "litestream.service enable: updated"
-  fi
-
-  if [ "$any_changed" -eq 1 ]; then
-    systemctl restart litestream.service
-    echo "litestream.service: restarted"
-  elif ! systemctl is-active --quiet litestream.service; then
-    systemctl start litestream.service
-    echo "litestream.service: started"
-  else
-    echo "litestream.service: unchanged"
-  fi
-
-  # Only after everything above succeeded, so a failed run can be repeated.
   if [ -n "$credentials" ]; then
-    remove_credentials_file "$credentials"
+    write_env "$env_file" "$ROOT_OWNER"
+    if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
+  else
+    check_existing_env "$env_file" "$ROOT_OWNER"
+    echo "$env_file: unchanged"
+  fi
+
+  install_litestream "$DESTDIR/usr/local/bin/litestream" "$ROOT_OWNER" \
+    "$LITESTREAM_URL" "$LITESTREAM_TARBALL_SHA256" "$LITESTREAM_BINARY_SHA256"
+  if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
+
+  ensure_dir "$libdir" 0755 "$ROOT_OWNER"
+  install_file "$here/backup-prepare.sh" "$libdir/backup-prepare" 0755 "$ROOT_OWNER"
+  if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
+  install_file "$here/restore-backup.sh" "$libdir/restore-backup" 0755 "$ROOT_OWNER"
+  if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
+
+  install_file "$here/litestream.yml" "$etc/litestream.yml" 0644 "$ROOT_OWNER"
+  if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
+
+  for f in litestream.service litestream.path; do
+    install_file "$here/$f" "$units/$f" 0644 "$ROOT_OWNER"
+    if [ "$CHANGED" -eq 1 ]; then units_changed=1; fi
+  done
+
+  # ---- units --------------------------------------------------------------------
+
+  if [ "$units_changed" -eq 1 ]; then
+    any_changed=1
+    systemctl daemon-reload || die "systemctl daemon-reload failed"
+    # A running path unit keeps its old watch until it is restarted.
+    systemctl restart litestream.path ||
+      die "could not restart litestream.path; any pending credentials file was kept"
+    echo "litestream.path: restarted"
+  fi
+  enable_unit litestream.path
+  enable_unit litestream.service
+
+  # Restart for new credentials or files, and also when the env file is newer
+  # than the running service: an earlier run may have written it and then
+  # failed before the restart.
+  if [ "$any_changed" -eq 1 ] || { [ "$needs_restart" -eq 0 ] && env_newer_than_service "$env_file"; }; then
+    needs_restart=1
+  fi
+
+  if [ -e "$db" ]; then
+    if [ "$needs_restart" -eq 1 ]; then
+      systemctl restart litestream.service ||
+        die "could not restart litestream.service; any pending credentials file was kept"
+      echo "litestream.service: restarted"
+    elif ! systemctl is-active --quiet litestream.service; then
+      systemctl start litestream.service ||
+        die "could not start litestream.service; any pending credentials file was kept"
+      echo "litestream.service: started"
+    else
+      echo "litestream.service: unchanged"
+    fi
+    systemctl is-active --quiet litestream.service ||
+      die "litestream.service is not active; see journalctl -u litestream.service"
+    ensure_path_active "$units_changed"
+  else
+    # litestream.path starts the service once emotiona-api creates the database.
+    ensure_path_active "$units_changed"
+    echo "litestream.service: waiting for $db"
+  fi
+
+  # Only after the service is verified, so a failed run can be repeated.
+  if [ -n "$credentials" ]; then
+    remove_pending_credentials "$credentials"
   fi
 
   echo "done"

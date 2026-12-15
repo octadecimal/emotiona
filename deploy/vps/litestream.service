@@ -1,15 +1,26 @@
 [Unit]
 Description=Litestream backup of the Emotiona accounts database
-After=network-online.target
+# emotiona.service creates the database; until it exists the condition skips
+# this unit and litestream.path starts it once the file appears.
+After=network-online.target emotiona.service
 Wants=network-online.target
+ConditionPathExists=/var/lib/emotiona/data/accounts.sqlite3
 
 [Service]
 Type=exec
-# Runs as emotiona so the database, its -wal and -shm files and Litestream's
-# .accounts.sqlite3-litestream metadata directory keep the service's ownership.
+# Runs as its own user, not as emotiona: the API never sees the R2 credentials,
+# and Litestream reaches the database only through the group emotiona.
 # systemd reads the root-only EnvironmentFile before it drops privileges.
-User=emotiona
-Group=emotiona
+User=emotiona-backup
+Group=emotiona-backup
+SupplementaryGroups=emotiona
+# Litestream's metadata lives here (meta-path in litestream.yml), outside the
+# API's data directory.
+StateDirectory=emotiona-backup
+StateDirectoryMode=0700
+# "+" runs this step with full privileges; setpriv then drops to emotiona,
+# which owns the database, to make it and its -wal and -shm group-writable.
+ExecStartPre=+/usr/bin/setpriv --reuid=emotiona --regid=emotiona --clear-groups /usr/local/lib/emotiona/backup-prepare
 EnvironmentFile=/etc/emotiona/litestream.env
 ExecStart=/usr/local/bin/litestream replicate -config /etc/emotiona/litestream.yml
 Restart=always
