@@ -17,3 +17,4 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Release versions and Studio changelog](plans/release-history.md) | Deriving versions in CI, packaging release history, or showing changes and required updates in Studio |
 | [Emotiona help page](plans/studio-help.md) | Explaining how Emotiona builds a payout pool and searches for better odds |
 | [Guided tour introduction](plans/guided-tour.md) | Teaching the basics of Emotiona and walking through Midnight Valley from a payout plan to verified and shared results |
+| [Hands-on guided tour for 0.x](plans/interactive-tour.md) | Replaying one of six sections or guiding a visitor through exercises in the current Midnight Valley sample |
