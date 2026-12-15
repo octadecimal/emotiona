@@ -12,6 +12,8 @@
 
 ## Targets and fitting
 
+Apply valid Targets edits immediately. Update the charts and highlight all affected ranges live. Group one slider gesture or field edit and its automatic balancing into one undo action. Keep the last valid mix visible during an invalid edit and explain the conflict. The two-range balancing algorithm, fixed totals and sample feature allocation in the study are illustrative. Game-level reachability remains a separate check.
+
 Begin with broad disjoint payout ranges, then drill into exact total returns, award compositions or winning patterns, and individual outcomes. Explicit exact allocations consume the parent budget. Allocate only the residual to flexible siblings. Define interval endpoints, including 0×, 1× and the cap. Avoid double-counting overlapping symbol filters. Each outcome must have one unambiguous place in any probability partition.
 
 Set probabilities, diversity or population requirements and RTP contributions independently subject to feasibility. The expected return from a bucket equals its probability times its conditional mean. With probability in percent and mean in wager units, the product is RTP percentage points. A 2% slice at 5× contributes 10 points. Locking two determines the third when defined. Zero mass has no conditional mean. Validate reachable discrete returns, integer populations, bounds, locks and totals. A 30% hit rate with minimum 5× implies RTP at least 150%. Explain conflicts and show actionable adjustments without silently relaxing hard settings.

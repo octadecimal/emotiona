@@ -1,13 +1,13 @@
 # Emotiona Studio · master design in progress
 
-**Design checkpoint · 15 December 2026 · after Features, before the Targets review**
+**Design checkpoint · 15 December 2026 · after Targets, before the Optimize review**
 
 Use this as the entry point for continuing design. The owner approved one product vision, ten focused planning areas and independently deliverable slices. This is a record of the brainstorm. It makes no build, merge, deployment or release decision. No new slices have been picked.
 
 1. Read [Game and Studio](game.md) for authoring, the guided workflow and the Features boundary.
 2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
 3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and open questions.
-4. Start at the **Targets** review below. Preserve agreed decisions. Discuss a new choice only where a real tradeoff remains.
+4. Start at the **Optimize** review below. Preserve agreed decisions. Discuss a new choice only where a real tradeoff remains.
 
 ## Product direction
 
@@ -31,9 +31,10 @@ These are self-contained, local HTML studies. Open them in a browser. Use **Rese
 | [06 · Paytable](mockups/paytable.html) | Lock an award, bound another, preview a steep progression and undo. | Inspector editing. Suggestions preserve locks. No inline editing yet. |
 | [07 · Paylines and rules](mockups/paylines-rules.html) | Disable line 4 and test. Sample return changes from 29× to 4×. | Keep path authoring separate from rule evaluation. Test on a manual grid. |
 | [08 · Features](mockups/features.html) | Award two spins and step through the last-spin retrigger. | Flow, Rules and Test share one definition. Save freeform graph authoring for later. |
+| [09 · Targets](mockups/targets.html) | Edit 2× from 7% to 8%, inspect the amber changes and undo. | Valid edits apply immediately. One undo restores the entire gesture and rebalance. |
 
 ## Resume here
 
-The owner agreed to checkpoint now, then visually explore **Targets → Optimize → Generate → Analyze → Export**. Start Targets with a ranges-first editor, exact payout drill-down, separate chance and population, RTP contributions, synchronized charts, locks, balancing and explicit feasibility feedback. Compare whole-round and feature scopes. Preserve the current Studio identity and approved shell. The old Targets tab in these studies is a placeholder.
+Continue **Optimize → Generate → Analyze → Export**. For Optimize, compare candidate changes, pinning, tradeoffs and contextual fits. Explicit candidate acceptance remains the default. The immediate-edit decision applies to Targets.
 
 After those reviews, reconcile open items and finalize the master design. Then create focused plans with explicit slice dependencies and approved mockup references under the repository's [planning index](../plans.md). The detailed Flow canvas gets its own later brainstorm. No new thread is needed for this checkpoint.
