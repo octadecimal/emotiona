@@ -328,18 +328,20 @@ async fn saturated_run_limit_returns_service_busy() {
     let site = Site::new(2);
     let held = site.run_limit.clone().try_acquire_many_owned(2).unwrap();
 
-    let (response, body) = post(&site, "/api/v1/runs").await;
-    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(header(&response, RETRY_AFTER), "1");
-    assert_eq!(header(&response, CONTENT_TYPE), "application/json");
-    assert_eq!(
-        body,
-        json!({"error": {
-            "code": "service_busy",
-            "message": "The service is busy with other runs. Retry after a short wait.",
-            "path": null
-        }})
-    );
+    for path in ["/api/v1/runs", "/api/v1/search"] {
+        let (response, body) = post(&site, path).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+        assert_eq!(header(&response, RETRY_AFTER), "1");
+        assert_eq!(header(&response, CONTENT_TYPE), "application/json");
+        assert_eq!(
+            body,
+            json!({"error": {
+                "code": "service_busy",
+                "message": "The service is busy with other runs. Retry after a short wait.",
+                "path": null
+            }})
+        );
+    }
 
     // Plans and health never touch the run limit.
     let (response, _) = post(&site, "/api/v1/plan").await;

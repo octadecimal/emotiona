@@ -1,15 +1,16 @@
 # Emotiona Studio API v1
 
-Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses. Both endpoints take the same JSON request body.
+Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses. The three endpoints take the same JSON request body.
 
 | Method and path | Request | HTTP 200 response |
 | --- | --- | --- |
 | `POST /api/v1/plan` | `RunSpec` | `Plan` |
 | `POST /api/v1/runs` | `RunSpec` | `Run` |
+| `POST /api/v1/search` | `RunSpec` | `Search` |
 
-The URL carries the API version. An unsupported version on either operation returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
+The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
 
-[Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. Select `#/$defs/Plan`, `#/$defs/Run` or `#/$defs/ErrorResponse` for the respective response body. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
+[Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. Select `#/$defs/Plan`, `#/$defs/Run`, `#/$defs/Search` or `#/$defs/ErrorResponse` for the respective response body. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
 
 ## Request
 
@@ -19,7 +20,7 @@ All fields are required.
 | --- | --- |
 | `seed` | Unsigned 32-bit integer. For a positive budget, `seed + budget - 1` must fit in the same range. |
 | `poolSize` | Integer from 1 through 500,000. |
-| `budget` | Integer from 0 through 500,000. Values below `poolSize` are valid. |
+| `budget` | Integer from 0 through 500,000. Search requires at least `poolSize`. |
 | `rtpPercent` | Binary64 number from 0 through 15,000, in percent units. |
 | `hitPercent` | Binary64 number from 0 through 100, in percent units. |
 | `volatility` | `"low"`, `"medium"` or `"high"`. |
@@ -63,6 +64,20 @@ Each metrics object has `counts` (nine exact bucket counts), `count` (their sum)
 
 `checks.rtp` and `checks.hitRate` compare the retained percentages to the request targets within 0.10 percentage points each. `checks.volatility` compares retained sigma to `plan.targetSigma` within 0.05 stake units. These intervals are inclusive and a null metric fails its check. `checks.poolSize` compares the retained count to the requested pool size. `checks.quotas` compares every retained count to its corresponding quota. Evaluate all five with full precision.
 
+## Search response
+
+Search keeps the planned quotas fixed and returns the best odds for each of 32 generations, starting with the original odds at generation zero. Studio sends the source run's inputs and uses `quotas.mode: "fixed"` with the source plan's counts. The strict `RunSpec` boundary rejects extra fields, including source IDs, results, and swaps. Search and generation share the same service concurrency limit.
+
+| Field | Meaning |
+| --- | --- |
+| `generations` | 33 ordered records, each with the zero-based `generation` and its best `candidate`. Generation zero uses the supplied thresholds. |
+| `selected` | The same generation record as the last entry, generation 32. |
+| `proportional` | A candidate with thresholds proportional to the quotas, score `1`, and the pool size as the theoretical draw estimate. |
+
+Each candidate has `score` (pool size divided by the unrounded largest quota-to-probability ratio), `estimatedDraws` (its ceiling as an unsigned 64-bit decimal string), `limitingBucket` (the lowest bucket index attaining that ratio), and `thresholds` (nine cumulative probabilities). The search computes scores before accumulating the thresholds, so recovering probabilities from the returned thresholds can introduce binary64 rounding differences. The best score is nondecreasing through the history.
+
+To measure the actual fill, submit a separate run with that generation's thresholds and the same seed, budget, pool size, targets and fixed quotas. For the approved Solar Ridge study, use the saved generation 32 thresholds for exact replay. The estimated fill can differ from the actual fill, and a variant can still run short.
+
 ## Errors
 
 Read `error.code` for branching and use `error.message` for human-readable recovery guidance. The message text may vary. `error.path` is a JSON Pointer to the affected request field, an empty string for the whole body, or `null` when a field location is unavailable. `unsupplied_quota` also carries `error.bucket`, the first affected bucket index in payout order. If a request has several problems, the client can fix the one reported and resubmit.
@@ -70,7 +85,7 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | HTTP | Code | Condition and recovery |
 | --- | --- | --- |
 | 400 | `malformed_json` | Invalid UTF-8 or JSON syntax, or a duplicate property name. Send one valid JSON value with unique properties. |
-| 404 | `unsupported_api_version` | An unsupported version for the plan or run route. Use the corresponding `/api/v1/` route. |
+| 404 | `unsupported_api_version` | An unsupported version for the plan, run or search route. Use the corresponding `/api/v1/` route. |
 | 413 | `request_too_large` | Request body exceeds 64 KiB. Send only the run inputs. |
 | 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |
 | 422 | `invalid_run_spec` | Wrong shape, unknown fields, or a value outside the schema, except for the field cases below. Correct the reported field. |
@@ -81,6 +96,7 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | 422 | `infeasible_targets` | The core cannot fit the requested RTP and hit targets for the pool size. Revise the targets or pool size. |
 | 422 | `unsupplied_quota` | A bucket with positive quota has zero probability. Give it positive probability or remove the quota. |
 | 422 | `estimate_overflow` | The estimate exceeds the core's unsigned 64-bit capacity. Increase probability for the limiting bucket or reduce its quota. |
+| 422 | `budget_below_pool` | Search requires a budget of at least the pool size. Increase the draw budget or reduce the pool size. The path is `/budget`. |
 | 500 | `response_too_large` | Serialized output would exceed 8 MiB. Retry with a smaller budget or pool size. |
 | 500 | `internal_error` | The service could not complete the request. Retry or report the failure if it persists. |
 | 503 | `service_busy` | Every run slot is in use. Wait for the `Retry-After` seconds and resend the same request. |

@@ -9,7 +9,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
-use emotiona_core::{RunError, evaluate_with_trace, plan};
+use emotiona_core::{
+    RunError, evaluate_with_trace, plan,
+    search::{SearchError, search},
+};
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use std::{
@@ -159,6 +162,7 @@ pub fn app(config: Config) -> Router {
         )
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
+        .route("/api/v1/search", post(search_request))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -273,6 +277,25 @@ async fn run_request(
     .await
 }
 
+async fn search_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(request, Some(state.run_limit), state.run_gate, |spec| {
+        let result = search(&spec).map_err(|error| match error {
+            SearchError::InvalidRun(error) => ApiError::from(error),
+            SearchError::BudgetBelowPool { .. } => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "budget_below_pool",
+                "Raise the draw budget or reduce the retained pool size before testing changed odds.",
+                Some("/budget"),
+            ),
+        })?;
+        encode(&response::Search::from(result))
+    })
+    .await
+}
+
 async fn handle(
     request: Request,
     run_limit: Option<Arc<Semaphore>>,
@@ -347,7 +370,7 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (Some(version), Some("plan" | "runs"), None) =
+    if let (Some(version), Some("plan" | "runs" | "search"), None) =
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && version != "v1"
@@ -362,7 +385,7 @@ fn unknown_api(path: &str) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan or /api/v1/runs.",
+        "Use /api/v1/plan, /api/v1/runs or /api/v1/search.",
         None,
     )
 }

@@ -14,6 +14,7 @@ import {
   ServiceError,
   ServiceNetworkError,
 } from "./service";
+import type { SearchSpec } from "./service";
 
 const signal = () => new AbortController().signal;
 const json = (value: unknown, status = 200) =>
@@ -146,6 +147,78 @@ describe("generation response", () => {
     expect(() =>
       decodeRun({ ...completeRun, ...override }, completeSpec),
     ).toThrow(InvalidResponseError);
+  });
+});
+
+describe("search response", () => {
+  const spec: SearchSpec = {
+    ...completeSpec,
+    quotas: { mode: "fixed", counts: [2, 2, 0, 0, 0, 0, 0, 0, 0] },
+    thresholds: [0.25, 1, 1, 1, 1, 1, 1, 1, 1],
+  };
+  const original = {
+    score: 0.5,
+    estimatedDraws: "8",
+    limitingBucket: 0,
+    thresholds: spec.thresholds,
+  };
+  const optimum = {
+    score: 1,
+    estimatedDraws: "4",
+    limitingBucket: 0,
+    thresholds: [0.5, 1, 1, 1, 1, 1, 1, 1, 1],
+  };
+  const search = {
+    generations: Array.from({ length: 33 }, (_, generation) => ({
+      generation,
+      candidate: generation < 2 ? original : optimum,
+    })),
+    selected: { generation: 32, candidate: optimum },
+    proportional: optimum,
+  };
+
+  function withCandidate(
+    generation: number,
+    candidate: (typeof search.generations)[number]["candidate"],
+  ) {
+    return search.generations.map((entry) =>
+      entry.generation === generation ? { generation, candidate } : entry,
+    );
+  }
+
+  it("sends the frozen source spec and returns the validated generation history", async () => {
+    const client = createServiceClient((path, body) => {
+      expect(path).toBe("/api/v1/search");
+      expect(JSON.parse(body) as unknown).toEqual(spec);
+      return Promise.resolve(json(search));
+    });
+    await expect(client.search(spec, signal())).resolves.toEqual(search);
+  });
+
+  it.each([
+    { selected: { generation: 31, candidate: optimum } },
+    { selected: { generation: 32, candidate: original } },
+    { proportional: { ...optimum, thresholds: original.thresholds } },
+    { generations: search.generations.slice(1) },
+    {
+      generations: withCandidate(2, { ...optimum, estimatedDraws: "5" }),
+    },
+    {
+      generations: withCandidate(2, {
+        ...optimum,
+        thresholds: original.thresholds,
+      }),
+    },
+    {
+      generations: withCandidate(3, original),
+    },
+  ])("rejects inconsistent search data in %j", async (override) => {
+    const client = createServiceClient(() =>
+      Promise.resolve(json({ ...search, ...override })),
+    );
+    await expect(client.search(spec, signal())).rejects.toBeInstanceOf(
+      InvalidResponseError,
+    );
   });
 });
 

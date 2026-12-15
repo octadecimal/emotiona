@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Landscape } from "./landscape";
+import { Optimize } from "./optimize/optimize";
+import { ORIGINAL_THRESHOLDS } from "./optimize/study";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
 import type { SessionGame } from "./session";
@@ -15,6 +17,11 @@ export interface WorkspaceRunActions {
 
 interface WorkspaceRun {
   readonly id: string;
+  readonly sourceRunId?: string;
+  readonly swaps?: readonly {
+    readonly retainedSeed: number;
+    readonly replacementSeed: number;
+  }[];
   readonly spec: RunSpec;
   readonly result: Run;
   readonly playback: PlaybackRun;
@@ -33,7 +40,7 @@ const initialSpec = parseRunSpec({
   hitPercent: 30,
   volatility: "medium",
   quotas: { mode: "fitted" },
-  thresholds: [0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1],
+  thresholds: ORIGINAL_THRESHOLDS,
 });
 
 const send: ServiceTransport = (path, body, signal) =>
@@ -45,6 +52,10 @@ const send: ServiceTransport = (path, body, signal) =>
   });
 
 const count = new Intl.NumberFormat("en-US");
+
+function canExperiment(run: WorkspaceRun): boolean {
+  return run.spec.budget >= run.spec.poolSize && (run.swaps?.length ?? 0) === 0;
+}
 
 function shortageFor({
   spec,
@@ -71,20 +82,23 @@ export function Workspace({
   const [runs, setRuns] = useState<readonly WorkspaceRun[]>([]);
   const [activeRun, setActiveRun] = useState<WorkspaceRun | null>(null);
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
+  const [experiment, setExperiment] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (activeRun) (recoveryHeading.current ?? heading.current)?.focus();
-  }, [activeRun, editor]);
+  }, [activeRun, editor, experiment]);
 
   function openEditor(entry: WorkspaceRun, shortage = shortageFor(entry)) {
+    setExperiment(false);
     setEditor(shortage ? { spec: entry.spec, shortage } : { spec: entry.spec });
   }
 
-  function generated(spec: RunSpec, result: Run) {
+  function generated(spec: RunSpec, result: Run, sourceRunId?: string) {
     const entry: WorkspaceRun = {
       id: crypto.randomUUID(),
+      ...(sourceRunId === undefined ? {} : { sourceRunId }),
       spec,
       result,
       playback: {
@@ -103,10 +117,17 @@ export function Workspace({
   function showRun(entry: WorkspaceRun) {
     setActiveRun(entry);
     setEditor(null);
+    setExperiment(false);
   }
 
   const playback = editor ? null : activeRun;
-  const { openBucket, startExperiment } = actions ?? {};
+  const openBucket = actions?.openBucket;
+
+  function startExperiment(sourceRunId: string) {
+    if (playback?.id !== sourceRunId || !canExperiment(playback)) return;
+    if (actions?.startExperiment) actions.startExperiment(sourceRunId);
+    else setExperiment(true);
+  }
 
   return (
     <main className="studio-container workspace">
@@ -155,16 +176,15 @@ export function Workspace({
                     >
                       Edit targets
                     </button>
-                    {startExperiment &&
-                      playback.spec.budget >= playback.spec.poolSize && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          onClick={() => startExperiment(playback.id)}
-                        >
-                          Start experiment
-                        </button>
-                      )}
+                    {!experiment && canExperiment(playback) && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => startExperiment(playback.id)}
+                      >
+                        Start experiment
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -215,7 +235,17 @@ export function Workspace({
           />
         </>
       )}
-      {playback && (
+      {playback && experiment && (
+        <Optimize
+          key={playback.id}
+          spec={playback.spec}
+          result={playback.result}
+          transport={send}
+          onBack={() => showRun(playback)}
+          onGenerated={(spec, result) => generated(spec, result, playback.id)}
+        />
+      )}
+      {playback && !experiment && (
         <Playback
           key={playback.id}
           run={playback.playback}

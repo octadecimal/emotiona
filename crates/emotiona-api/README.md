@@ -44,9 +44,9 @@ These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
 ## Run limit
 
-At most `EMOTIONA_MAX_RUNS` calls to `POST /api/v1/runs` compute at once. When every slot is busy, the service answers 503 with `Retry-After: 1` and the `service_busy` error. The client should wait and resend the same request. Plans are not limited.
+At most `EMOTIONA_MAX_RUNS` calls to `POST /api/v1/runs` and `POST /api/v1/search` compute at once, sharing one limit. When every slot is busy, the service answers 503 with `Retry-After: 1` and the `service_busy` error. The client can wait and resend the same request. Plans bypass this limit.
 
-A run keeps its slot until it finishes, even if the client has gone.
+A run or search keeps its slot until it finishes, even if the client has gone.
 
 ## Shutdown
 

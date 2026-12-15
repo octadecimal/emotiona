@@ -63,6 +63,30 @@ export interface Run {
   readonly lastFillAt: number | null;
 }
 
+export const LAST_SEARCH_GENERATION = 32;
+
+export type SearchSpec = RunSpec & {
+  readonly quotas: Extract<QuotaSpec, { mode: "fixed" }>;
+};
+
+export interface SearchCandidate {
+  readonly score: number;
+  readonly estimatedDraws: string;
+  readonly limitingBucket: Bucket;
+  readonly thresholds: ByBucket<number>;
+}
+
+export interface SearchGeneration {
+  readonly generation: number;
+  readonly candidate: SearchCandidate;
+}
+
+export interface OddsSearch {
+  readonly generations: readonly SearchGeneration[];
+  readonly selected: SearchGeneration;
+  readonly proportional: SearchCandidate;
+}
+
 const errorStatuses = {
   malformed_json: 400,
   unsupported_api_version: 404,
@@ -75,6 +99,7 @@ const errorStatuses = {
   invalid_quota_total: 422,
   infeasible_targets: 422,
   unsupplied_quota: 422,
+  budget_below_pool: 422,
   estimate_overflow: 422,
   response_too_large: 500,
   internal_error: 500,
@@ -204,6 +229,17 @@ function readNumber(
 
 function readCount(value: unknown): number {
   return readNumber(value, 0, MAX_COUNT, true);
+}
+
+function readEstimate(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    !/^[1-9][0-9]{0,19}$/u.test(value) ||
+    BigInt(value) > MAX_ESTIMATE
+  ) {
+    return invalid("Expected a canonical unsigned 64-bit draw estimate.");
+  }
+  return value;
 }
 
 function readBucket(value: unknown): Bucket {
@@ -445,14 +481,7 @@ export function decodePlan(body: unknown, spec: RunSpec): Plan {
     plan.rtpContributionPoints,
     (value) => readNumber(value, 0, 15_000),
   );
-  const { estimatedDraws } = plan;
-  if (
-    typeof estimatedDraws !== "string" ||
-    !/^[1-9][0-9]{0,19}$/u.test(estimatedDraws) ||
-    BigInt(estimatedDraws) > MAX_ESTIMATE
-  ) {
-    return invalid("Expected a canonical unsigned 64-bit draw estimate.");
-  }
+  const estimatedDraws = readEstimate(plan.estimatedDraws);
 
   if (total(quotas) !== spec.poolSize)
     return invalid("Planned quotas must total the requested pool size.");
@@ -672,6 +701,155 @@ export function decodeRun(body: unknown, spec: RunSpec): Run {
   };
 }
 
+function decodeSearchCandidate(body: unknown): SearchCandidate {
+  const candidate = record(body, invalid);
+  exactKeys(candidate, [
+    "score",
+    "estimatedDraws",
+    "limitingBucket",
+    "thresholds",
+  ]);
+  const thresholds = readBuckets(candidate.thresholds, (value) =>
+    readNumber(value, 0, 1),
+  );
+  if (
+    thresholds[8] !== 1 ||
+    thresholds.some((value, index) => value < (thresholds[index - 1] ?? 0))
+  ) {
+    return invalid("Search thresholds must be nondecreasing and end at 1.");
+  }
+  return {
+    score: readNumber(
+      candidate.score,
+      Number.MIN_VALUE,
+      1 + 4 * Number.EPSILON,
+    ),
+    estimatedDraws: readEstimate(candidate.estimatedDraws),
+    limitingBucket: readBucket(candidate.limitingBucket),
+    thresholds,
+  };
+}
+
+function validateSearchCandidate(
+  candidate: SearchCandidate,
+  spec: SearchSpec,
+): void {
+  const draws = spec.poolSize / candidate.score;
+  const drawTolerance = 4 * Number.EPSILON * draws;
+  const estimate = BigInt(candidate.estimatedDraws);
+  if (
+    !Number.isFinite(draws) ||
+    (candidate.score === 1 && estimate !== BigInt(spec.poolSize)) ||
+    estimate < BigInt(Math.ceil(draws - drawTolerance)) ||
+    estimate > BigInt(Math.ceil(draws + drawTolerance)) ||
+    spec.quotas.counts[candidate.limitingBucket] === 0
+  ) {
+    return invalid("Search score, draw estimate and limiting bucket disagree.");
+  }
+
+  for (const [bucket, quota] of spec.quotas.counts.entries()) {
+    const threshold = candidate.thresholds[bucket] ?? 0;
+    const probability = threshold - (candidate.thresholds[bucket - 1] ?? 0);
+    const original =
+      (spec.thresholds[bucket] ?? 0) - (spec.thresholds[bucket - 1] ?? 0);
+    if (
+      (probability === 0) !== (original === 0) ||
+      (quota > 0 && probability === 0)
+    ) {
+      return invalid("Search thresholds changed which buckets can be drawn.");
+    }
+    if (quota === 0) continue;
+    const bucketScore = (spec.poolSize * probability) / quota;
+    // The core scores normalized probabilities before accumulating thresholds.
+    // Allow binary64 roundoff when subtracting their adjacent cumulative values.
+    const tolerance = (8 * Number.EPSILON * threshold * spec.poolSize) / quota;
+    if (
+      candidate.score > bucketScore + tolerance ||
+      (bucket === candidate.limitingBucket &&
+        Math.abs(candidate.score - bucketScore) > tolerance)
+    ) {
+      return invalid("Search odds disagree with the score or limiting bucket.");
+    }
+  }
+}
+
+function decodeSearchGeneration(
+  body: unknown,
+  expected: number,
+): SearchGeneration {
+  const generation = record(body, invalid);
+  exactKeys(generation, ["generation", "candidate"]);
+  if (generation.generation !== expected)
+    return invalid("Search generations are out of order.");
+  return {
+    generation: expected,
+    candidate: decodeSearchCandidate(generation.candidate),
+  };
+}
+
+function decodeSearch(body: unknown, spec: SearchSpec): OddsSearch {
+  const search = record(body, invalid);
+  exactKeys(search, ["generations", "selected", "proportional"]);
+  const rawHistory = search.generations;
+  if (
+    !Array.isArray(rawHistory) ||
+    rawHistory.length !== LAST_SEARCH_GENERATION + 1
+  ) {
+    return invalid("Expected best odds for every search generation.");
+  }
+  const generations = Array.from(rawHistory, (raw: unknown, index) =>
+    decodeSearchGeneration(raw, index),
+  );
+  for (const { generation, candidate } of generations) {
+    validateSearchCandidate(candidate, spec);
+    const previous = generations[generation - 1]?.candidate;
+    if (
+      previous &&
+      (candidate.score < previous.score ||
+        BigInt(candidate.estimatedDraws) > BigInt(previous.estimatedDraws))
+    ) {
+      return invalid("Best odds worsened between search generations.");
+    }
+  }
+
+  const baseline = generations[0]?.candidate;
+  const final = generations[LAST_SEARCH_GENERATION]?.candidate;
+  const selected = decodeSearchGeneration(
+    search.selected,
+    LAST_SEARCH_GENERATION,
+  );
+  if (
+    !baseline ||
+    !equalArrays(baseline.thresholds, spec.thresholds) ||
+    !final ||
+    selected.candidate.score !== final.score ||
+    selected.candidate.estimatedDraws !== final.estimatedDraws ||
+    selected.candidate.limitingBucket !== final.limitingBucket ||
+    !equalArrays(selected.candidate.thresholds, final.thresholds)
+  ) {
+    return invalid(
+      "Search baseline or final selection disagrees with the history.",
+    );
+  }
+
+  const proportional = decodeSearchCandidate(search.proportional);
+  let cumulative = 0;
+  const expectedProportional = spec.quotas.counts.map((quota) => {
+    cumulative += quota;
+    return cumulative / spec.poolSize;
+  });
+  if (
+    proportional.score !== 1 ||
+    proportional.estimatedDraws !== String(spec.poolSize) ||
+    proportional.limitingBucket !==
+      spec.quotas.counts.findIndex((count) => count > 0) ||
+    !equalArrays(proportional.thresholds, expectedProportional)
+  ) {
+    return invalid("The proportional odds disagree with the quotas.");
+  }
+  return { generations, selected, proportional };
+}
+
 function isErrorCode(value: unknown): value is ServiceErrorCode {
   return typeof value === "string" && Object.hasOwn(errorStatuses, value);
 }
@@ -707,7 +885,7 @@ export function decodeServiceError(
   return new ServiceError(status, { code, message, path });
 }
 
-export type ServicePath = "/api/v1/plan" | "/api/v1/runs";
+export type ServicePath = "/api/v1/plan" | "/api/v1/runs" | "/api/v1/search";
 
 export type ServiceTransport = (
   path: ServicePath,
@@ -789,5 +967,15 @@ export function createServiceClient(transport: ServiceTransport) {
       request("/api/v1/plan", spec, signal, decodePlan),
     generate: (spec: RunSpec, signal: AbortSignal) =>
       request("/api/v1/runs", spec, signal, decodeRun),
+    search: (spec: SearchSpec, signal: AbortSignal) =>
+      request("/api/v1/search", spec, signal, (body, validatedSpec) => {
+        if (validatedSpec.quotas.mode !== "fixed") {
+          return invalid("Search requires the source run's planned quotas.");
+        }
+        return decodeSearch(body, {
+          ...validatedSpec,
+          quotas: validatedSpec.quotas,
+        });
+      }),
   };
 }

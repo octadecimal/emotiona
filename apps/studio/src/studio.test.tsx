@@ -175,9 +175,7 @@ describe("Studio session", () => {
       "8",
     );
     expect(screen.getByText(/Pool filled at draw 5/)).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: /open bucket|start experiment/i }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /open bucket/i })).toBeNull();
   });
 
   it("opens the registered bucket and experiment for the selected run ID", async () => {
@@ -219,6 +217,63 @@ describe("Studio session", () => {
     await user.selectOptions(picker, firstId);
     await user.click(screen.getByRole("button", { name: "Start experiment" }));
     expect(startExperiment).toHaveBeenLastCalledWith(firstId);
+  });
+
+  it("opens the selected run's experiment and returns to its Playback", async () => {
+    const user = userEvent.setup();
+    const runTransport = stubCompleteRun();
+    const requests: RequestInit[] = [];
+    let finish!: (response: Response) => void;
+    const stale = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path !== "/api/v1/search") return runTransport(path, request);
+      requests.push(request);
+      if (requests.length > 1) return stale;
+      return Promise.resolve(
+        Response.json(
+          {
+            error: {
+              code: "service_busy",
+              message: "Retry after a short wait.",
+              path: null,
+            },
+          },
+          { status: 503 },
+        ),
+      );
+    });
+    render(<Studio />);
+    await generateSmallExample(user);
+    const picker = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const sourceId = picker.value;
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
+    expect(
+      screen.getByRole("heading", { name: "Test changed odds" }),
+    ).toHaveFocus();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Retry after a short wait.",
+    );
+    expect(requests).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Retry experiment" }));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.body).toBe(requests[0]?.body);
+    await user.click(
+      screen.getByRole("button", { name: "Back to source run" }),
+    );
+    expect(requests[1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      finish(Response.json({}));
+      await stale;
+    });
+    expect(picker).toHaveValue(sourceId);
+    expect(
+      screen.getByRole("heading", { name: "Selection playback" }),
+    ).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the user in Targets after stale or failed responses and retries on request", async () => {

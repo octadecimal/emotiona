@@ -1,5 +1,6 @@
 use emotiona_core::{
     BUCKETS, Checks as CoreChecks, Metrics as CoreMetrics, Plan as CorePlan, RunResult,
+    search::{GenerationResult, SearchCandidate, SearchResult},
 };
 use serde::Serialize;
 
@@ -99,6 +100,62 @@ impl From<CoreChecks> for Checks {
             volatility: checks.volatility,
             pool_size: checks.pool_size,
             quotas: checks.quotas,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct Search {
+    generations: Vec<Generation>,
+    selected: Generation,
+    proportional: Candidate,
+}
+
+impl From<SearchResult> for Search {
+    fn from(result: SearchResult) -> Self {
+        Self {
+            generations: result
+                .generations
+                .into_iter()
+                .map(Generation::from)
+                .collect(),
+            selected: result.selected.into(),
+            proportional: result.proportional.into(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Generation {
+    generation: usize,
+    candidate: Candidate,
+}
+
+impl From<GenerationResult> for Generation {
+    fn from(result: GenerationResult) -> Self {
+        Self {
+            generation: result.generation,
+            candidate: result.candidate.into(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Candidate {
+    score: f64,
+    estimated_draws: String,
+    limiting_bucket: usize,
+    thresholds: [f64; BUCKETS],
+}
+
+impl From<SearchCandidate> for Candidate {
+    fn from(candidate: SearchCandidate) -> Self {
+        Self {
+            score: candidate.score,
+            estimated_draws: candidate.estimated_draws.to_string(),
+            limiting_bucket: candidate.limiting_bucket,
+            thresholds: candidate.thresholds,
         }
     }
 }

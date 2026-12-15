@@ -138,6 +138,41 @@
         "lastFillAt": { "$ref": "#/$defs/NullableDrawNumber" }
       }
     },
+    "SearchCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "estimatedDraws", "limitingBucket", "thresholds"],
+      "properties": {
+        "score": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0000000000000009 },
+        "estimatedDraws": { "$ref": "#/$defs/DrawEstimate" },
+        "limitingBucket": { "$ref": "#/$defs/Bucket" },
+        "thresholds": { "$ref": "#/$defs/RunSpec/properties/thresholds" }
+      }
+    },
+    "SearchGeneration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generation", "candidate"],
+      "properties": {
+        "generation": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "candidate": { "$ref": "#/$defs/SearchCandidate" }
+      }
+    },
+    "Search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generations", "selected", "proportional"],
+      "properties": {
+        "generations": {
+          "type": "array",
+          "minItems": 33,
+          "maxItems": 33,
+          "items": { "$ref": "#/$defs/SearchGeneration" }
+        },
+        "selected": { "$ref": "#/$defs/SearchGeneration" },
+        "proportional": { "$ref": "#/$defs/SearchCandidate" }
+      }
+    },
     "ErrorResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -154,7 +189,7 @@
                 "invalid_quota_total", "invalid_thresholds", "unsupplied_quota",
                 "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
                 "request_too_large", "unsupported_media_type", "response_too_large", "internal_error",
-                "service_busy"
+                "service_busy", "budget_below_pool"
               ]
             },
             "message": { "type": "string", "minLength": 1 },
