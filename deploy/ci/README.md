@@ -131,50 +131,150 @@ It stays unset until hosting/8. Setting it to `true` makes the next push to
 The job runs only on pushes to `main`, after `release` succeeds, when
 `EMOTIONA_DEPLOY_ENABLED` is `true`. Runs share the `emotiona-production`
 concurrency group with `queue: max`, so they wait in order instead of
-cancelling each other. [`deploy.sh`](deploy.sh) does the work:
+cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
 
-1. `deploy.sh current` skips the run when `main` has moved past its commit.
-   It runs before the job downloads the release or joins the tailnet. A failed
-   GitHub API call fails the job; it never counts as superseded.
-2. The job downloads the `release` job's artifact and joins the tailnet.
-3. `deploy.sh activate` checks that the archive's `release.txt` is the commit
-   and hashes the archive's `web/sign-in.html`. It writes the key to a private
-   temporary directory that is deleted on exit, checks `main` once more, and
-   streams the archive to `activate <sha>-<artifact id>` with strict host key
-   checking and a 300-second limit.
+1. **Check deploy order** (`deploy.sh current`) decides whether this run may
+   deploy. It runs before the job downloads the release or joins the tailnet.
+2. **Download the release** and **Join the tailnet**.
+3. **Activate the release** (`deploy.sh activate`) checks that the archive's
+   `release.txt` is the commit and hashes the archive's `web/sign-in.html`. It
+   writes the key to a private temporary directory that is deleted on exit,
+   applies the ordering rules again, and streams the archive to
+   `activate <sha>-<artifact id>` with strict host key checking and a 300-second
+   limit.
 4. It fails on any non-zero activation status, naming it: 1 failed and rolled
    back or had no previous release, 2 rollback failed, 64 usage, 65 archive
    rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires the
    last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
-   hash of the archive's `web/sign-in.html`.
-5. It polls `$PUBLIC_URL` (`https://emotiona.app`) from the runner until the
-   site serves this release, for up to 90 seconds with a 5-second pause
-   (`PUBLIC_CHECK_TIMEOUT` and `PUBLIC_CHECK_INTERVAL` change both). Each attempt
-   needs `GET /api/health` to return exactly `{"status":"ok","release":"<sha>"}`
-   and a signed-out `GET /` to hash to the archive's `web/sign-in.html`, both
-   in the same attempt. Requests send `Cache-Control: no-cache`. No request or
-   pause runs past the deadline.
+   hash of the archive's `web/sign-in.html`. Only then does it write
+   `activated=true` to the step outputs.
+5. **Record the activation** runs only when `activated` is `true`. It does
+   nothing but succeed; its name is a contract (see rule B).
+6. **Check emotiona.app** (`deploy.sh public`) polls `$PUBLIC_URL`
+   (`https://emotiona.app`) from the runner until the site serves this release,
+   for up to 90 seconds with a 5-second pause (`PUBLIC_CHECK_TIMEOUT` and
+   `PUBLIC_CHECK_INTERVAL` change both; whole seconds without a leading zero).
+   Each attempt needs `GET /api/health` to return exactly
+   `{"status":"ok","release":"<sha>"}` and a signed-out `GET /` to hash to the
+   archive's `web/sign-in.html`, both in the same attempt. Requests send
+   `Cache-Control: no-cache`. Time left is read before every request and sleep,
+   each request is capped at it, and a success after the deadline counts as a
+   failure.
 
-Before step 4, the job checks the helper. The helper prints
-`helper activate-release sha256=<hash>` first. The job compares that hash with
-`deploy/vps/activate-release.sh` at the deploying commit. A missing line or a
-different hash fails the job with exit 3 and a message to re-run
-`deploy/vps/install.sh` as [`deploy/vps/README.md`](../vps/README.md) describes.
-The helper still activates and verifies on its own, so the release is either
-live and healthy or rolled back. If activation also failed, the job prints the
-helper error as an extra line and exits with the activation status.
+### Ordering rules
 
-Exit codes of `deploy.sh activate`, besides the activation statuses above:
+A run skips only when a newer main commit's run already has a pending deploy
+job, or when the active release is newer than this commit. Otherwise it deploys
+its own commit even when main has moved, so a stream of merges cannot starve
+deploys. An older release never replaces a newer active one. A skip exits 0,
+says why, and writes no `ok=true`. `current` applies rule A, then rule B;
+`activate` applies them again just before SSH. The concurrency group runs
+deploy jobs one at a time, so the check just before SSH is effectively atomic
+with the activation that follows it.
 
-| Code | Meaning                                                                      |
-| ---- | ---------------------------------------------------------------------------- |
-| 3    | The VPS helper differs from `deploy/vps/activate-release.sh` at this commit. |
-| 4    | `$PUBLIC_URL` did not serve this release before the deadline.                |
+**Rule A: a newer pending deploy.** Among the other recent push runs of this
+workflow on `main`, a run counts when its commit is ahead of ours (GitHub
+compare API says `ahead`) and its `deploy` job exists and has not completed
+(`queued`, `waiting`, `pending`, `requested`, `in_progress`). A newer run that is
+still in check or release has no deploy job yet and does not count. That is what
+guarantees progress: its deploy job would queue behind ours in the
+concurrency group. The skip message is
+`Skipping <sha>: run <id> for newer main commit <sha2> has a pending deploy job.`
 
-On a failed public check the error names what was last seen: the first 200
-characters of the health body, that the page hash differed, or that a request
-failed. The superseded skip before SSH makes no public check.
+**Documentation-only newer commits never cause a skip.** For each newer candidate
+whose deploy job is pending, the job reads the files changed between our commit
+and the candidate (the compare API, `per_page=100`). If every changed path
+(renames count both names) is non-runtime, the candidate is ignored and the job
+goes on to the next one. Non-runtime is exactly what the `docs_only` check in
+`.github/workflows/ci.yml` excludes: `**/*.md`, `docs/plans/mockups/*/*.html`
+and images under `docs/` (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `svg`).
+`deploy.sh` keeps the same list in `DOCS_ONLY_GLOBS`, and a test compares the
+two lists so they cannot drift. The check fails closed: a failed compare call, a
+missing or empty file list, or a list that may be cut short (100 or more
+files) counts as a runtime change, so the normal rule applies. The ignored
+commit still deploys afterwards as its own release; nothing folds commits
+together. Rule B does not look at paths: an active release that is ahead of
+ours skips whatever it changed.
+
+**Rule B: never replace a newer active release.** The active release is the
+`head_sha` of the run whose marker step finished last. The marker is a
+successful step named `Record the activation` in the job `deploy`, in any
+attempt of any run (`jobs?filter=all`). It only runs after `activate`
+verified the release on the server. The search looks at the last 100 runs,
+orders them by `updated_at`, keeps the latest `completed_at` it finds, and stops
+as soon as the next run was last updated before that time, because a run cannot
+hold a marker that completed after its own last update. A rerun that activated
+later wins by time, even when its run is older. If the latest-activated commit
+is not also the newest commit among the markers seen, the job prints a warning
+and still goes by activation time. With no marker at all (expected only before
+the first activation) the job deploys and says so.
+
+If the active commit is ahead of ours, the job skips with
+`Skipping <sha>: the active release <sha2> is newer.` Equal or behind: deploy.
+A commit that is diverged from ours, or unknown to the repository (compare
+answers 404), is not treated as newer: deploy with a `::warning::`.
+
+Why not the Deployments API? Every `deploy` job, including a skipped one, ends
+as a successful GitHub Deployment for `production`, so it cannot say which
+commit is actually live. The marker step can: it exists only when an activation
+verified. Activations move forward in commit order because of this very rule, so
+the marker with the latest time is the live release.
+
+**Health cross-check.** The job also reads `$PUBLIC_URL/api/health` once (10
+second limit, same user agent and no-cache header). If it returns exactly
+`{"status":"ok","release":"<sha>"}` and that commit is ahead of ours, the job
+skips with the same message. If it cannot be read the job only warns and goes by
+GitHub. If it disagrees with the recorded activation the job warns about the
+mismatch. A compare failure here is an API failure.
+
+**Manual changes are not seen.** An activation or rollback done by hand on the
+VPS (see `deploy/vps/README.md`, "Rolling back by hand") is not recorded in
+GitHub. The health cross-check catches a live commit that is ahead of ours. After
+a manual rollback to an older release, the guard still sees the older marker as
+the latest activation and may deploy forward past the rollback. That is
+accepted.
+
+### Exit codes
+
+Besides the activation statuses above:
+
+| Code | Meaning                                                                        |
+| ---- | ------------------------------------------------------------------------------ |
+| 3    | The VPS setup differs from `deploy/vps/` at this commit (see below).           |
+| 4    | `$PUBLIC_URL` did not serve this release before the deadline.                  |
+| 5    | A GitHub API call failed or returned an odd value while checking deploy order. |
+
+Exit 5 is never a skip and never a deploy: the job stops before SSH.
+
+### The setup check (exit 3)
+
+The helper's first output line is `helper deploy-vps sha256=<hash>`, the hash of
+the manifest `install.sh` wrote on the server for `activate-release.sh`,
+`deploy-command.sh`, `emotiona.service` and `install.sh`. `deploy.sh` builds the
+same manifest from `deploy/vps/` at the deploying commit. The first line must
+match exactly, and no further line may start with `helper `. The comparison
+happens after activation: a mismatch fails the job with exit 3 and the new
+release stays active. The fix is to re-run `deploy/vps/install.sh` from the PR
+head just before merging a PR that changes `deploy/vps/`, then re-run the
+deploy job. If activation also failed, the setup error is printed as an extra
+line and the job exits with the activation status.
+
+### When the public check fails
+
+Exit 4 means the release is live and verified on the server; nothing is rolled
+back. The step summary says `Activated <sha>, but public checks failed: <reason>`
+and never says "Deployed". The step is expected to fail until the Cloudflare
+Tunnel serves the app. Check these in order:
+
+1. The tunnel: `cloudflared` on the VPS and the Cloudflare dashboard (see
+   `deploy/vps/README.md`, "Cloudflare Tunnel").
+2. Whether the page at `/` and `/api/health` look right from your own browser.
+3. If the release itself is bad, revert the commit on `main`; the revert
+   deploys. For a faster rollback, activate the previous release by hand as
+   `deploy/vps/README.md` describes ("Rolling back by hand"). Re-running the
+   previous run's deploy job does not work: rule B refuses to replace a newer
+   active release.
 
 The page is set once, as `EMOTIONA_INDEX_PAGE: web/sign-in.html` in the job.
 Signed-out visitors get only the sign-in page, so activation serves it at `/`
@@ -187,14 +287,20 @@ bash deploy/ci/test-deploy.sh
 ```
 
 The tests run `deploy.sh` against stub `gh`, `ssh` and `curl` programs and need
-only bash, coreutils, gzip and GNU tar. They cover a `main` ref that moved before
-each check, API failures, every activation status, wrong result lines, the
-stale-helper check (missing line, wrong hash, with and without a failed
-activation), the public checks (success, a release that propagates late, health
-or page mismatches, failing requests, the deadline, no checks after a skip or a
-failed activation), input validation including `PUBLIC_URL`, key file
-permissions and removal, and that the key is never printed. CI runs them and
-`shellcheck deploy/ci/*.sh` in the `check` job.
+only bash, coreutils, gzip and GNU tar. There is no `jq`: the `gh` stub prints
+what each `--jq` filter would print, so the filters themselves are not run by
+the tests. They cover rule A (a stream of merges that all deploy, pending deploy
+jobs of each status, newer, older and diverged runs, documentation-only
+commits and the fail-closed cases, and that the pattern list matches `ci.yml`), rule B (newer, older, equal,
+diverged, unknown and absent markers, skipped marker steps, a rerun that wins by
+time, the early stop by `updated_at`), the health cross-check, every GitHub API
+failure and malformed value (exit 5, never a skip), `activated=true` only on a
+verified result, the setup check (missing, wrong, malformed, repeated and
+conflicting helper lines), the `public` subcommand (late propagation, mismatches,
+failing requests, the deadline in milliseconds), input validation including
+`PUBLIC_URL` and leading-zero numbers, key file permissions and removal, and
+that the key is never printed. CI runs them and `shellcheck deploy/ci/*.sh` in
+the `check` job.
 
 `actionlint` 1.7.12 does not know the `queue` concurrency key yet, so lint the
 workflow with `-ignore 'unexpected key "queue" for "concurrency" section'`.

@@ -3,6 +3,9 @@
 #
 # Needs bash, python3, curl, flock and GNU tar. Runs as a normal user with a
 # stub systemctl and a stub HTTP server, so it needs neither root nor systemd.
+# The bash -c snippets take their values as positional arguments, so their
+# single-quoted "$1" is meant to expand in the child shell, not here.
+# shellcheck disable=SC2016
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -261,8 +264,9 @@ setup() {
   EMOTIONA_HEALTH_TIMEOUT=6
   EMOTIONA_HEALTH_INTERVAL=0.2
   EMOTIONA_LOCK_FILE=$CASE/lock
+  EMOTIONA_MANIFEST=$CASE/installed.sha256
   export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
-    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE
+    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST
   unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP
   : >"$STUB_STATE/calls"
 }
@@ -753,15 +757,16 @@ case_helper_version_line() {
   local id sha want out_usage
   id=$(id_for 1)
   sha=$(sha_for 1)
-  want="helper activate-release sha256=$(sha256sum "$ACTIVATE" | cut -d' ' -f1)"
+  printf 'aaaa  activate-release.sh\nbbbb  install.sh\n' >"$EMOTIONA_MANIFEST"
+  want="helper deploy-vps sha256=$(sha256sum "$EMOTIONA_MANIFEST" | cut -d' ' -f1)"
   build_release "$CASE/r1.tgz" 1 ok
   run_activate "$id" "$CASE/r1.tgz"
   check "success exits 0 (got $RC: $ERR)" eq "$RC" 0
   check "first stdout line is the helper line" eq "$(head -n1 <<<"$OUT")" "$want"
-  check "helper line has a 64 hex hash" grep -Eq '^helper activate-release sha256=[0-9a-f]{64}$' <<<"$(head -n1 <<<"$OUT")"
+  check "helper line has a 64 hex hash" grep -Eq '^helper deploy-vps sha256=[0-9a-f]{64}$' <<<"$(head -n1 <<<"$OUT")"
   check "result line is still last" eq "$(tail -n1 <<<"$OUT")" \
     "activated $id release=$sha index-sha256=$(index_sha_of "$CASE/r1.tgz.d/web/sign-in.html")"
-  check "helper line appears once" eq "$(grep -c '^helper activate-release' <<<"$OUT")" 1
+  check "helper line appears once" eq "$(grep -c '^helper ' <<<"$OUT")" 1
 
   out_usage=$(bash "$ACTIVATE" not-an-id </dev/null 2>/dev/null)
   check "usage failure exits 64" eq "$?" 64
@@ -771,9 +776,118 @@ case_helper_version_line() {
   EMOTIONA_MAX_ARCHIVE_BYTES=100 run_activate "$id" "$CASE/r1.tgz"
   check "rejected archive exits 65" eq "$RC" 65
   check "rejected archive prints the helper line" eq "$(head -n1 <<<"$OUT")" "$want"
+
+  rm -f "$EMOTIONA_MANIFEST"
+  out_usage=$(bash "$ACTIVATE" </dev/null 2>/dev/null)
+  check "a missing manifest prints sha256=missing" eq "$out_usage" "helper deploy-vps sha256=missing"
+  run_activate "$id" "$CASE/r1.tgz"
+  check "activation still works without a manifest" eq "$RC" 0
+  check "first line says missing on success" eq "$(head -n1 <<<"$OUT")" "helper deploy-vps sha256=missing"
+}
+
+case_install_manifest() {
+  setup manifest
+  local want
+  want=$(cd "$HERE" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh)
+  (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    write_manifest "$HERE" "$CASE/out.sha256"
+  )
+  check "manifest is sha256sum of the four files in order" eq "$(cat "$CASE/out.sha256")" "$want"
+  check "manifest has four lines" eq "$(wc -l <"$CASE/out.sha256")" 4
+  # shellcheck disable=SC2016
+  check "manifest names carry no path" bash -c '! grep -q / "$1"' _ "$CASE/out.sha256"
+  local owner
+  owner=$(id -un):$(id -gn)
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    install_file "$CASE/out.sha256" "$CASE/installed.sha256" 0644 "$owner"
+    install_file "$CASE/out.sha256" "$CASE/installed.sha256" 0644 "$owner"
+  ) 2>&1)
+  check "manifest installs then reports unchanged" eq "$out" "$CASE/installed.sha256: updated
+$CASE/installed.sha256: unchanged"
+  check "helper line hashes the installed manifest" eq \
+    "$(bash "$ACTIVATE" </dev/null 2>/dev/null)" "helper deploy-vps sha256=$(sha256sum "$CASE/installed.sha256" | cut -d' ' -f1)"
+}
+
+case_install_helpers_fail_loudly() {
+  setup failing
+  local owner out rc d=$CASE/dest
+  owner=$(id -un):$(id -gn)
+  mkdir "$d"
+  printf 'old\n' >"$d/file"
+  printf 'new\n' >"$CASE/new"
+
+  # mv fails; the call sits in an errexit-suppressing context (|| rc=$?).
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    mv() { return 1; }
+    rc=0
+    install_file "$CASE/new" "$d/file" 0644 "$owner" || rc=$?
+    echo "after: $rc"
+  ) 2>&1)
+  rc=$?
+  check "install_file with a failing mv ends non-zero" test "$rc" -ne 0
+  check "install_file with a failing mv never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "install_file with a failing mv does not continue" bash -c '! grep -q "^after:" <<<"$1"' _ "$out"
+  check "install_file explains the failure" grep -q "cannot replace" <<<"$out"
+  check "destination unchanged after a failing mv" eq "$(cat "$d/file")" "old"
+  check "no temporary file left after a failing mv" eq "$(ls -A "$d")" "file"
+
+  # chmod of the temporary file fails.
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    chmod() { return 1; }
+    install_file "$CASE/new" "$d/file" 0600 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "install_file with a failing chmod ends non-zero" test "$rc" -ne 0
+  check "install_file with a failing chmod never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "destination unchanged after a failing chmod" eq "$(cat "$d/file")" "old"
+  check "no temporary file left after a failing chmod" eq "$(ls -A "$d")" "file"
+
+  # ensure_dir: chmod fails after mkdir.
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    chmod() { return 1; }
+    ensure_dir "$CASE/newdir" 0750 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "ensure_dir with a failing chmod ends non-zero" test "$rc" -ne 0
+  check "ensure_dir with a failing chmod never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+  check "ensure_dir explains the failure" grep -q "cannot chmod" <<<"$out"
+
+  # ensure_dir: chown fails.
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    chown() { return 1; }
+    ensure_dir "$CASE/otherdir" 0750 "$owner" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "ensure_dir with a failing chown ends non-zero" test "$rc" -ne 0
+  check "ensure_dir with a failing chown never reports updated" bash -c '! grep -q ": updated" <<<"$1"' _ "$out"
+
+  # The manifest writer fails when a listed file is missing.
+  mkdir "$CASE/empty"
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    write_manifest "$CASE/empty" "$CASE/manifest-out" || echo "after: $?"
+  ) 2>&1)
+  rc=$?
+  check "write_manifest with missing files ends non-zero" test "$rc" -ne 0
+  check "write_manifest leaves no output file" test ! -e "$CASE/manifest-out"
 }
 
 CASES=(
+  case_install_helpers_fail_loudly
+  case_install_manifest
   case_helper_version_line
   case_first_activation
   case_second_release_and_bad_health

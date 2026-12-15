@@ -40,17 +40,74 @@ KNOWN_HOSTS="$HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTestsOnly0
 
 cat >"$STUB_BIN/gh" <<'EOF'
 #!/usr/bin/env bash
+# Stub of `gh api <endpoint> --jq <filter>`. There is no jq here, so each endpoint
+# prints what its filter would print, taken from fixture variables:
+#   .../actions/runs/<GITHUB_RUN_ID>          STUB_WORKFLOW_ID
+#   .../actions/runs?branch=main...           STUB_RUNS ("id sha status updated_at" lines)
+#   .../compare/<ours>...<head>               STUB_COMPARE_<head> (a status, or 404)
+#   .../compare/<ours>...<head>?per_page=100  STUB_FILES_<head> (count line, then paths; FAIL fails)
+#   .../actions/runs/<id>/jobs?per_page=...   STUB_JOBS_<id> (deploy job statuses)
+#   .../actions/runs/<id>/jobs?filter=all...  STUB_MARKERS_<id> (marker completed_at times)
+# STUB_GH_FAIL=1 fails every call; STUB_FAIL_OWN, _RUNS, _COMPARE and _JOBS fail one kind.
 echo "gh" "$@" >>"$STUB_LOG/gh-calls"
-if [ "$1" != api ] || [ "$2" != "repos/$GITHUB_REPOSITORY/git/ref/heads/main" ]; then
-  echo "stub gh: unexpected arguments: $*" >&2
-  exit 2
-fi
-if [ "${STUB_GH_FAIL:-0}" = 1 ]; then
-  echo "gh: HTTP 502: Bad Gateway" >&2
-  exit 1
-fi
-printf '%s\n' "$STUB_MAIN_SHA"
+[ "$1" = api ] || { echo "stub gh: unexpected arguments: $*" >&2; exit 2; }
+endpoint=$2
+r=repos/$GITHUB_REPOSITORY
+bad() { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
+[ "${STUB_GH_FAIL:-0}" = 1 ] && bad
+case $endpoint in
+  "$r/actions/runs/$GITHUB_RUN_ID")
+    [ "${STUB_FAIL_OWN:-0}" = 1 ] && bad
+    printf '%s\n' "${STUB_WORKFLOW_ID-777}"
+    ;;
+  "$r/actions/runs?branch=main&event=push&per_page=100")
+    [ "${STUB_FAIL_RUNS:-0}" = 1 ] && bad
+    [ -z "${STUB_RUNS:-}" ] || printf '%s\n' "$STUB_RUNS"
+    ;;
+  "$r/compare/"*"?per_page=100")
+    head=${endpoint##*...}
+    head=${head%%\?*}
+    var=STUB_FILES_$head
+    value=${!var-}
+    if [ -z "$value" ] || [ "$value" = FAIL ]; then bad; fi
+    printf '%s\n' "$value"
+    ;;
+  "$r/compare/"*)
+    [ "${STUB_FAIL_COMPARE:-0}" = 1 ] && bad
+    head=${endpoint##*...}
+    var=STUB_COMPARE_$head
+    value=${!var-}
+    if [ -z "$value" ]; then
+      echo "stub gh: no compare fixture for $head" >&2
+      exit 2
+    fi
+    if [ "$value" = 404 ]; then
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+    fi
+    printf '%s\n' "$value"
+    ;;
+  "$r/actions/runs/"*/jobs\?filter=all\&per_page=100)
+    [ "${STUB_FAIL_JOBS:-0}" = 1 ] && bad
+    id=${endpoint#"$r/actions/runs/"}
+    id=${id%%/*}
+    var=STUB_MARKERS_$id
+    [ -z "${!var-}" ] || printf '%s\n' "${!var}"
+    ;;
+  "$r/actions/runs/"*/jobs\?per_page=100)
+    [ "${STUB_FAIL_JOBS:-0}" = 1 ] && bad
+    id=${endpoint#"$r/actions/runs/"}
+    id=${id%%/*}
+    var=STUB_JOBS_$id
+    [ -z "${!var-}" ] || printf '%s\n' "${!var}"
+    ;;
+  *)
+    echo "stub gh: unexpected endpoint: $endpoint" >&2
+    exit 2
+    ;;
+esac
 EOF
+
 
 cat >"$STUB_BIN/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -77,8 +134,12 @@ exit "${STUB_SSH_STATUS:-0}"
 EOF
 cat >"$STUB_BIN/curl" <<'EOF'
 #!/usr/bin/env bash
-# Stub of the public site. Health is the first URL ending in /api/health; any
-# other URL is the page. Every call's arguments are logged, one per line.
+# Stub of the public site. A call is the "active" read (before ssh ran, so no
+# ssh-args file yet) unless STUB_PHASE=public. The active read serves
+# STUB_ACTIVE_BODY and fails with STUB_ACTIVE_FAIL=1. The public phase serves
+# health (a stale release for the first STUB_HEALTH_STALE_ATTEMPTS calls, then
+# STUB_HEALTH_BODY) and the page, and fails with STUB_CURL_FAIL=1.
+# Every call's arguments are logged, one per line.
 printf '%s\n' "$@" >>"$STUB_LOG/curl-args"
 out=""
 url=""
@@ -89,6 +150,15 @@ for arg in "$@"; do
   prev=$arg
 done
 printf '%s\n' "$url" >>"$STUB_LOG/curl-urls"
+if [ "${STUB_PHASE:-}" != public ] && [ ! -e "$STUB_LOG/ssh-args" ]; then
+  printf '%s\n' "$url" >>"$STUB_LOG/curl-active-urls"
+  if [ "${STUB_ACTIVE_FAIL:-0}" = 1 ]; then
+    echo "curl: (7) Failed to connect" >&2
+    exit 7
+  fi
+  printf '%s' "${STUB_ACTIVE_BODY-$(printf '{"status":"ok","release":"%s"}' "$STUB_OLD_SHA")}"
+  exit 0
+fi
 if [ "${STUB_CURL_FAIL:-0}" = 1 ]; then
   echo "curl: (22) The requested URL returned error: 502" >&2
   exit 22
@@ -114,6 +184,7 @@ case $url in
 esac
 EOF
 chmod +x "$STUB_BIN/gh" "$STUB_BIN/ssh" "$STUB_BIN/curl"
+
 
 # ---- fixtures ---------------------------------------------------------------
 
@@ -153,10 +224,11 @@ result_line() { # <id> <release> <hash>
 GOOD_LINE=$(result_line "$SHA-$ARTIFACT" "$SHA" "$SIGNIN_HASH")
 
 # The stub ssh prints this helper line first, like the real helper does. It is
-# the hash of the real deploy/vps/activate-release.sh, which deploy.sh checks.
-HELPER_HASH=$(sha256sum "$HERE/../vps/activate-release.sh" | cut -d' ' -f1)
-GOOD_HELPER_LINE="helper activate-release sha256=$HELPER_HASH"
-WRONG_HELPER_LINE="helper activate-release sha256=$(printf '%064d' 7)"
+# the hash of the manifest install.sh writes for the real files in deploy/vps,
+# which deploy.sh recomputes from the checkout.
+HELPER_HASH=$(cd "$HERE/../vps" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh | sha256sum | cut -d' ' -f1)
+GOOD_HELPER_LINE="helper deploy-vps sha256=$HELPER_HASH"
+WRONG_HELPER_LINE="helper deploy-vps sha256=$(printf '%064d' 7)"
 
 # The page the stub public site serves: the archive's sign-in page, byte for byte.
 tar -xOzf "$ARCHIVE" web/sign-in.html >"$TMP/served-page"
@@ -254,7 +326,8 @@ run_deploy() {
     DEPLOY_KNOWN_HOSTS="$KNOWN_HOSTS" \
     DEPLOY_SSH_KEY="$KEY_TEXT" \
     EMOTIONA_INDEX_PAGE=web/sign-in.html \
-    STUB_MAIN_SHA="$SHA" \
+    GITHUB_RUN_ID=9000 \
+    STUB_COMPARE_$OTHER_SHA=behind \
     STUB_SSH_STDOUT="$GOOD_LINE" \
     STUB_HELPER_LINE="$GOOD_HELPER_LINE" \
     STUB_PAGE_FILE="$TMP/served-page" \
@@ -271,72 +344,6 @@ run_deploy() {
   fi
 }
 
-# ---- cases ------------------------------------------------------------------
-
-start_case "current: main is this revision"
-run_deploy -- current
-expect_status 0
-expect "ok=true written" output_has_ok
-
-start_case "current: main moved"
-run_deploy STUB_MAIN_SHA="$OTHER_SHA" -- current
-expect_status 0
-expect_out "Skipping superseded main revision $SHA; main is now $OTHER_SHA."
-expect "no ok line" bash -c '! grep -q "^ok=" "$1"' _ "$GITHUB_OUTPUT"
-
-start_case "current: gh fails"
-run_deploy STUB_GH_FAIL=1 -- current
-expect_nonzero
-expect "no ok line" bash -c '! grep -q "^ok=" "$1"' _ "$GITHUB_OUTPUT"
-expect "not reported as superseded" bash -c '! grep -q superseded "$1"' _ "$OUT"
-
-start_case "current: gh returns garbage"
-run_deploy STUB_MAIN_SHA=not-a-sha -- current
-expect_nonzero
-expect "no ok line" bash -c '! grep -q "^ok=" "$1"' _ "$GITHUB_OUTPUT"
-
-start_case "current: bad GITHUB_SHA"
-run_deploy GITHUB_SHA=ABC -- current
-expect_nonzero
-
-start_case "activate: success"
-fresh_tmpdir
-run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
-expect_status 0
-expect_tmpdir_empty
-expect_out "Deployed $SHA (artifact $ARTIFACT, index-sha256 $SIGNIN_HASH)."
-expect "ssh target" log_has "emotiona-deploy@$HOST"
-expect "ssh command" log_has "activate $SHA-$ARTIFACT"
-expect "strict host keys" log_has "StrictHostKeyChecking=yes"
-expect "batch mode" log_has "BatchMode=yes"
-expect "identities only" log_has "IdentitiesOnly=yes"
-if ssh_called; then
-  key_dir=$(dirname "$(cat "$STUB_LOG/key-path")")
-  expect "known hosts file in the key dir" log_has "UserKnownHostsFile=$key_dir/known_hosts"
-  expect "archive streamed byte for byte" cmp -s "$ARCHIVE" "$STUB_LOG/ssh-stdin"
-  expect "key dir removed" bash -c '! [ -e "$1" ]' _ "$key_dir"
-else
-  fail "ssh was not called"
-fi
-expect "key and dir modes" bash -c '! [ -e "$1" ]' _ "$STUB_LOG/key-mode-failure"
-expect "ssh stderr passes through" out_has "stub ssh: remote activation log line"
-expect "step summary written" bash -c 'grep -q "$1" "$2"' _ "$SHA" "$TMP/summary"
-rm -f "$TMP/summary"
-
-start_case "activate: main moved before ssh"
-fresh_tmpdir
-run_deploy TMPDIR="$TD" STUB_MAIN_SHA="$OTHER_SHA" -- activate "$ARCHIVE"
-expect_status 0
-expect_out "Skipping superseded main revision $SHA; main is now $OTHER_SHA."
-expect_no_ssh
-expect_tmpdir_empty
-
-start_case "activate: gh fails"
-fresh_tmpdir
-run_deploy TMPDIR="$TD" STUB_GH_FAIL=1 -- activate "$ARCHIVE"
-expect_nonzero
-expect_no_ssh
-expect_tmpdir_empty
 
 declare -A MEANING=(
   [1]="Activation failed; the server rolled back to the previous release or had none to return to. See the server log above."
@@ -468,49 +475,120 @@ start_case "usage: no subcommand"
 run_deploy --
 expect_status 64
 
+# ---- ordering rules and the public check -------------------------------------
+
+NEW1=1111111111111111111111111111111111111111
+NEW2=2222222222222222222222222222222222222222
+T1=2026-01-01T01:00:00Z
+T3=2026-01-01T03:00:00Z
+T4=2026-01-01T04:00:00Z
+T5=2026-01-01T05:00:00Z
+T6=2026-01-01T06:00:00Z
+T9=2026-01-01T09:00:00Z
+
 curl_urls() { cat "$STUB_LOG/curl-urls" 2>/dev/null || true; }
 curl_called() { [ -e "$STUB_LOG/curl-urls" ]; }
 expect_no_curl() { expect "curl was not called" bash -c '! [ -e "$1" ]' _ "$STUB_LOG/curl-urls"; }
 curl_arg() { grep -qxF -- "$1" "$STUB_LOG/curl-args" 2>/dev/null; }
+gh_asked() { grep -qF -- "$1" "$STUB_LOG/gh-calls" 2>/dev/null; }
+ok_written() { grep -qx 'ok=true' "$GITHUB_OUTPUT"; }
+activated_written() { grep -qx 'activated=true' "$GITHUB_OUTPUT"; }
+expect_ok_written() { expect "ok=true written" ok_written; }
+expect_no_ok() { expect "no ok=true" bash -c '! grep -q "^ok=" "$1"' _ "$GITHUB_OUTPUT"; }
+expect_activated() { expect "activated=true written" activated_written; }
+expect_not_activated() { expect "no activated=true" bash -c '! grep -q "^activated=" "$1"' _ "$GITHUB_OUTPUT"; }
+now_ms() { printf '%s' "$(($(date +%s%N) / 1000000))"; }
+
+run_public() { run_deploy STUB_PHASE=public "$@" -- public "$ARCHIVE"; }
+
+start_case "activate: success"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
+expect_status 0
+expect_tmpdir_empty
+expect_out "Activated $SHA (artifact $ARTIFACT, index-sha256 $SIGNIN_HASH)."
+expect "ssh target" log_has "emotiona-deploy@$HOST"
+expect "ssh command" log_has "activate $SHA-$ARTIFACT"
+expect "strict host keys" log_has "StrictHostKeyChecking=yes"
+expect "batch mode" log_has "BatchMode=yes"
+expect "identities only" log_has "IdentitiesOnly=yes"
+if ssh_called; then
+  key_dir=$(dirname "$(cat "$STUB_LOG/key-path")")
+  expect "known hosts file in the key dir" log_has "UserKnownHostsFile=$key_dir/known_hosts"
+  expect "archive streamed byte for byte" cmp -s "$ARCHIVE" "$STUB_LOG/ssh-stdin"
+  expect "key dir removed" bash -c '! [ -e "$1" ]' _ "$key_dir"
+else
+  fail "ssh was not called"
+fi
+expect "key and dir modes" bash -c '! [ -e "$1" ]' _ "$STUB_LOG/key-mode-failure"
+expect "ssh stderr passes through" out_has "stub ssh: remote activation log line"
+expect "step summary written" bash -c 'grep -q "$1" "$2"' _ "$SHA" "$TMP/summary"
+expect_activated
+expect "no public check during activation" bash -c '[ "$(wc -l <"$1")" = 1 ]' _ "$STUB_LOG/curl-urls"
+rm -f "$TMP/summary"
+
+# ---- helper check -------------------------------------------------------------
 
 start_case "helper: correct line"
 run_deploy -- activate "$ARCHIVE"
 expect_status 0
-expect "helper line not an error" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
+expect "no error" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
 
 start_case "helper: line missing on success"
 run_deploy STUB_HELPER_LINE= -- activate "$ARCHIVE"
 expect_status 3
 expect_out "::error::"
-expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "differs from the files in deploy/vps/"
 expect_out "deploy/vps/install.sh"
-expect_out "from the PR head just before merging a PR that changes deploy/vps/"
 expect_out "deploy/vps/README.md"
-expect_no_curl
+expect_out "from the PR head just before merging a PR that changes deploy/vps/"
+expect_out "stays active"
+expect_not_activated
 
 start_case "helper: wrong hash on success"
 run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 3
-expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "differs from the files in deploy/vps/"
 expect_out "from the PR head just before merging a PR that changes deploy/vps/"
-expect_no_curl
+expect_not_activated
 
-start_case "helper: malformed line on success"
-run_deploy STUB_HELPER_LINE="helper activate-release sha256=abc" -- activate "$ARCHIVE"
+start_case "helper: manifest missing on the server"
+run_deploy STUB_HELPER_LINE="helper deploy-vps sha256=missing" -- activate "$ARCHIVE"
 expect_status 3
-expect_no_curl
+expect_out "no installed manifest"
+
+start_case "helper: old-style or malformed line on success"
+run_deploy STUB_HELPER_LINE="helper deploy-vps sha256=abc" -- activate "$ARCHIVE"
+expect_status 3
+start_case "helper: line of the old format"
+run_deploy STUB_HELPER_LINE="helper activate-release sha256=$HELPER_HASH" -- activate "$ARCHIVE"
+expect_status 3
+
+start_case "helper: malformed first line followed by a valid line"
+run_deploy STUB_HELPER_LINE="garbage first line"$'\n'"$GOOD_HELPER_LINE" -- activate "$ARCHIVE"
+expect_status 3
+expect_not_activated
+
+start_case "helper: valid line preceded by a blank line"
+run_deploy STUB_HELPER_LINE=$'\n'"$GOOD_HELPER_LINE" -- activate "$ARCHIVE"
+expect_status 3
+
+start_case "helper: two helper lines with conflicting hashes"
+run_deploy STUB_HELPER_LINE="$GOOD_HELPER_LINE"$'\n'"$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
+expect_status 3
+expect_out "more than one helper line"
 
 start_case "helper: wrong hash with remote status 1"
 run_deploy STUB_HELPER_LINE="$WRONG_HELPER_LINE" STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
 expect_status 1
-expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "differs from the files in deploy/vps/"
 expect_out "Activation failed; the server rolled back"
-expect_no_curl
+expect_out "from the PR head just before merging a PR that changes deploy/vps/"
 
 start_case "helper: missing line with remote status 65"
 run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=65 -- activate "$ARCHIVE"
 expect_status 65
-expect_out "differs from deploy/vps/activate-release.sh"
+expect_out "differs from the files in deploy/vps/"
 expect_out "The server rejected the release archive."
 
 start_case "helper: no helper message when ssh itself failed"
@@ -518,11 +596,381 @@ run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=255 -- activate "$ARCHIVE"
 expect_status 255
 expect "no stale-helper claim" bash -c '! grep -q "activation helper" "$1"' _ "$OUT"
 
-start_case "public: success"
+# ---- rule A: a newer pending deploy -------------------------------------------
+
+start_case "current: nothing else running"
+run_deploy -- current
+expect_status 0
+expect_ok_written
+expect_out "No earlier activation found"
+
+start_case "current: bad GITHUB_SHA"
+run_deploy GITHUB_SHA=ABC -- current
+expect_nonzero
+
+start_case "stream of merges: newer runs still in check or release, no deploy job yet"
+run_deploy \
+  STUB_RUNS="103 $NEW2 queued $T6"$'\n'"102 $NEW1 in_progress $T5" \
+  STUB_COMPARE_$NEW1=ahead STUB_COMPARE_$NEW2=ahead -- current
+expect_status 0
+expect_ok_written
+start_case "stream of merges: activate deploys too"
+run_deploy \
+  STUB_RUNS="103 $NEW2 queued $T6"$'\n'"102 $NEW1 in_progress $T5" \
+  STUB_COMPARE_$NEW1=ahead STUB_COMPARE_$NEW2=ahead -- activate "$ARCHIVE"
+expect_status 0
+expect "ssh called" ssh_called
+expect_activated
+
+# Three runs, each of which sees the later ones still in check: every one deploys.
+SHAS=(x a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3)
+for i in 1 2 3; do
+  mine=${SHAS[$i]}
+  make_archive "$TMP/s$i.tar.gz" "$mine\n"
+  runs=""
+  compare=()
+  for j in 1 2 3; do
+    other=${SHAS[$j]}
+    if [ "$j" -gt "$i" ]; then
+      runs+="1$j $other in_progress $T5"$'\n'
+      compare+=("STUB_COMPARE_$other=ahead")
+    fi
+  done
+  start_case "stream of merges: run $i of 3 deploys"
+  run_deploy GITHUB_SHA="$mine" STUB_RUNS="${runs%$'\n'}" "${compare[@]}" \
+    STUB_SSH_STDOUT="$(result_line "$mine-$ARTIFACT" "$mine" "$SIGNIN_HASH")" \
+    -- activate "$TMP/s$i.tar.gz"
+  expect_status 0
+  expect "ssh called" ssh_called
+  expect_activated
+done
+
+for pending in queued waiting pending requested in_progress; do
+  start_case "pending: newer run with a $pending deploy job skips"
+  run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
+    STUB_JOBS_102="$pending" -- current
+  expect_status 0
+  expect_out "Skipping $SHA: run 102 for newer main commit $NEW1 has a pending deploy job."
+  expect_no_ok
+done
+
+start_case "pending: activate skips without ssh, curl or activation"
+run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
+  STUB_JOBS_102=waiting -- activate "$ARCHIVE"
+expect_status 0
+expect_out "Skipping $SHA: run 102 for newer main commit $NEW1 has a pending deploy job."
+expect_no_ssh
+expect_no_curl
+expect_not_activated
+
+start_case "pending: only the deploy job counts, one of several statuses"
+run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
+  STUB_JOBS_102=$'completed\nqueued' -- current
+expect_out "has a pending deploy job"
+expect_no_ok
+
+start_case "pending: newer run whose deploy job completed deploys"
+run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
+  STUB_JOBS_102=completed -- current
+expect_status 0
+expect_ok_written
+
+start_case "pending: older run (behind) with a pending deploy is ignored"
+run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=behind \
+  STUB_JOBS_102=waiting -- current
+expect_status 0
+expect_ok_written
+expect "its jobs were not asked for" bash -c '! grep -q "runs/102/jobs?per_page" "$1"' _ "$STUB_LOG/gh-calls"
+
+for rel in identical diverged; do
+  start_case "pending: $rel run with a pending deploy is ignored"
+  run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=$rel \
+    STUB_JOBS_102=waiting -- current
+  expect_status 0
+  expect_ok_written
+done
+
+# ---- rule A and documentation-only commits ------------------------------------
+
+files_out() { printf '%s\n' "$#" "$@"; }
+
+docs_case() { # <name> <deploy|skip> <STUB_FILES_<NEW1> value>
+  local name=$1 want=$2 files=$3 sub
+  for sub in current activate; do
+    start_case "docs: $name ($sub)"
+    if [ "$sub" = current ]; then
+      run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
+        STUB_JOBS_102=waiting STUB_FILES_$NEW1="$files" -- current
+    else
+      run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead \
+        STUB_JOBS_102=waiting STUB_FILES_$NEW1="$files" -- activate "$ARCHIVE"
+    fi
+    expect_status 0
+    if [ "$want" = deploy ]; then
+      if [ "$sub" = current ]; then expect_ok_written; else expect "ssh called" ssh_called; expect_activated; fi
+      expect_out "only changes documentation"
+    else
+      if [ "$sub" = current ]; then expect_no_ok; else expect_no_ssh; expect_not_activated; fi
+      expect_out "Skipping $SHA: run 102 for newer main commit $NEW1 has a pending deploy job."
+    fi
+  done
+}
+docs_case "AGENTS.md only" deploy "$(files_out AGENTS.md)"
+docs_case "markdown, docs image and plan mockup" deploy \
+  "$(files_out docs/a/b.md README.md docs/x/y.png docs/plans/mockups/01/page.html docs/deep/er/pic.svg)"
+docs_case "docs and runtime changed" skip "$(files_out AGENTS.md apps/api/main.rs)"
+docs_case "a rename from a runtime path to markdown" skip "$(files_out README.md apps/api/main.rs)"
+docs_case "an image under apps is runtime" skip "$(files_out apps/studio/public/a.png)"
+docs_case "json under docs is runtime" skip "$(files_out docs/data.json)"
+docs_case "a mockup page deeper than the mockup folder is runtime" skip "$(files_out docs/plans/mockups/01/sub/x.html)"
+docs_case "markdown-like extension is runtime" skip "$(files_out notes.mdx)"
+docs_case "compare for the file list fails" skip FAIL
+docs_case "the file list is missing" skip MISSING
+docs_case "the file list may be truncated (300 files)" skip "$(printf '300\nAGENTS.md')"
+docs_case "no files listed" skip "$(files_out)"
+
+start_case "docs: a docs-only candidate does not hide a runtime candidate"
+run_deploy STUB_RUNS="103 $NEW2 in_progress $T6"$'\n'"102 $NEW1 in_progress $T5" \
+  STUB_COMPARE_$NEW1=ahead STUB_COMPARE_$NEW2=ahead STUB_JOBS_102=waiting STUB_JOBS_103=queued \
+  STUB_FILES_$NEW1="$(files_out apps/api/main.rs)" STUB_FILES_$NEW2="$(files_out AGENTS.md)" -- current
+expect_status 0
+expect_out "Skipping $SHA: run 102 for newer main commit $NEW1 has a pending deploy job."
+expect_no_ok
+
+start_case "docs: the file list is not read without a pending deploy job"
+run_deploy STUB_RUNS="102 $NEW1 in_progress $T5" STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_ok_written
+expect "no file list requested" bash -c '! grep -q "per_page=100" <<<"$(grep compare "$1")"' _ "$STUB_LOG/gh-calls"
+
+for sub in current activate; do
+  start_case "docs: an activation that is already ahead skips even for a docs-only change ($sub)"
+  if [ "$sub" = current ]; then
+    run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T4" STUB_COMPARE_$NEW1=ahead \
+      STUB_FILES_$NEW1="$(files_out AGENTS.md)" -- current
+    expect_no_ok
+  else
+    run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T4" STUB_COMPARE_$NEW1=ahead \
+      STUB_FILES_$NEW1="$(files_out AGENTS.md)" -- activate "$ARCHIVE"
+    expect_no_ssh
+  fi
+  expect_status 0
+  expect_out "Skipping $SHA: the active release $NEW1 is newer."
+done
+
+start_case "docs: the pattern list matches the docs_only check in ci.yml"
+ci_globs=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | grep -o "(exclude,glob)[^']*" | sed 's/(exclude,glob)//')
+deploy_globs=$(sed -n "/^DOCS_ONLY_GLOBS=(/,/^)/p" "$DEPLOY" | grep "^  '" | tr -d " '")
+expect "ci.yml lists the docs-only globs" test -n "$ci_globs"
+expect "deploy.sh lists the same globs as ci.yml" test "$ci_globs" = "$deploy_globs"
+
+# ---- rule B: the active release -----------------------------------------------
+
+start_case "active: newer release (marker run ahead) skips"
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T4" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+expect_no_ok
+
+start_case "active: newer release skips activate without ssh"
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T4" \
+  STUB_COMPARE_$NEW1=ahead -- activate "$ARCHIVE"
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+expect_no_ssh
+expect_not_activated
+
+start_case "active: older release (behind) deploys"
+run_deploy STUB_RUNS="201 $OTHER_SHA completed $T5" STUB_MARKERS_201="$T4" -- current
+expect_status 0
+expect_ok_written
+
+start_case "active: the same release deploys"
+run_deploy STUB_RUNS="201 $SHA completed $T5" STUB_MARKERS_201="$T4" \
+  STUB_ACTIVE_BODY="{\"status\":\"ok\",\"release\":\"$SHA\"}" -- activate "$ARCHIVE"
+expect_status 0
+expect "ssh called" ssh_called
+expect "no compare for the same sha" bash -c '! grep -q "compare/" "$1"' _ "$STUB_LOG/gh-calls"
+
+start_case "active: no marker anywhere deploys with a notice"
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" -- current
+expect_status 0
+expect_ok_written
+expect_out "No earlier activation found"
+
+start_case "active: marker step skipped or failed in a newer run is ignored"
+run_deploy STUB_RUNS="301 $NEW1 completed $T9"$'\n'"302 $OTHER_SHA completed $T5" \
+  STUB_MARKERS_302="$T4" -- current
+expect_status 0
+expect_ok_written
+expect "walked past the run without a marker" bash -c 'grep -q "runs/301/jobs" "$1" && grep -q "runs/302/jobs" "$1"' _ "$STUB_LOG/gh-calls"
+expect "the ignored run did not become active" bash -c '! grep -q "compare/$1...$2" "$3"' _ "$SHA" "$NEW1" "$STUB_LOG/gh-calls"
+
+start_case "active: a rerun attempt that activated last wins, with a warning"
+# Run 401 is the newer commit and activated at T4. Run 402 is an older commit
+# whose rerun attempt activated at T9, so it is what is live.
+run_deploy STUB_RUNS="401 $NEW1 completed $T9"$'\n'"402 $OTHER_SHA completed $T9" \
+  STUB_MARKERS_401="$T4" STUB_MARKERS_402="$T1"$'\n'"$T9" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_ok_written
+expect_out "not the newest commit among the recorded activations"
+expect "compared with the rerun's commit" gh_asked "compare/$SHA...$OTHER_SHA"
+
+start_case "active: malformed marker timestamp is a GitHub API failure"
+run_deploy STUB_RUNS="402 $OTHER_SHA completed $T9" STUB_MARKERS_402=$'T0' -- current
+expect_status 5
+expect_no_ok
+
+start_case "active: early stop by updated_at does not miss a later marker"
+# The API lists runs by creation: 502 (newer commit, updated early) comes first,
+# 501 (older commit, updated late) second and holds the latest marker.
+run_deploy STUB_RUNS="502 $NEW1 completed $T5"$'\n'"501 $OTHER_SHA completed $T9" \
+  STUB_MARKERS_502="$T4" STUB_MARKERS_501="$T9" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_ok_written
+expect "the late-updated run was searched first" gh_asked "runs/501/jobs"
+expect "the early-updated run was not searched" bash -c '! grep -q "runs/502/jobs" "$1"' _ "$STUB_LOG/gh-calls"
+expect "the stale-looking marker did not win" bash -c '! grep -q "compare/$1...$2" "$3"' _ "$SHA" "$NEW1" "$STUB_LOG/gh-calls"
+
+start_case "active: the search continues while runs updated at or after the best marker remain"
+run_deploy STUB_RUNS="601 $OTHER_SHA completed $T5"$'\n'"602 $NEW1 completed $T6" \
+  STUB_MARKERS_601="$T4" STUB_MARKERS_602="$T5" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+
+start_case "active: diverged release deploys with a warning"
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T4" \
+  STUB_COMPARE_$NEW1=diverged -- current
+expect_status 0
+expect_ok_written
+expect_out "::warning::The active release $NEW1"
+
+start_case "active: release unknown to the repository (404) deploys with a warning"
+run_deploy STUB_RUNS="201 $NEW1 completed $T5" STUB_MARKERS_201="$T4" \
+  STUB_COMPARE_$NEW1=404 -- current
+expect_status 0
+expect_ok_written
+expect_out "::warning::The active release $NEW1"
+
+# ---- rule B: cross-check with the public health ------------------------------
+
+start_case "health: readable and newer skips"
+run_deploy STUB_ACTIVE_BODY="{\"status\":\"ok\",\"release\":\"$NEW1\"}" \
+  STUB_COMPARE_$NEW1=ahead -- current
+expect_status 0
+expect_out "Skipping $SHA: the active release $NEW1 is newer."
+expect_no_ok
+expect "health URL read once" test "$(wc -l <"$STUB_LOG/curl-active-urls")" = 1
+expect "health read with the check's flags" curl_arg 'Cache-Control: no-cache'
+expect "health read with a 10 s cap" curl_arg 10
+
+start_case "health: readable and older deploys"
+run_deploy -- current
+expect_status 0
+expect_ok_written
+
+start_case "health: the same release deploys"
+run_deploy STUB_ACTIVE_BODY="{\"status\":\"ok\",\"release\":\"$SHA\"}" -- current
+expect_status 0
+expect_ok_written
+
+start_case "health: unreachable warns and deploys"
+run_deploy STUB_ACTIVE_FAIL=1 -- activate "$ARCHIVE"
+expect_status 0
+expect "ssh called" ssh_called
+expect_out "::warning::Cannot read the release from $PUBLIC_URL/api/health"
+
+start_case "health: malformed body warns and deploys"
+run_deploy STUB_ACTIVE_BODY='{"status":"ok"}' -- current
+expect_status 0
+expect_ok_written
+expect_out "::warning::Cannot read the release"
+
+start_case "health: differs from the recorded activation, warns"
+run_deploy STUB_RUNS="201 $OTHER_SHA completed $T5" STUB_MARKERS_201="$T4" \
+  STUB_ACTIVE_BODY="{\"status\":\"ok\",\"release\":\"$NEW1\"}" STUB_COMPARE_$NEW1=behind -- current
+expect_status 0
+expect_ok_written
+expect_out "::warning::$PUBLIC_URL/api/health reports $NEW1 but the last recorded activation is $OTHER_SHA"
+
+start_case "health: compare failure during the cross-check is an API failure"
+run_deploy STUB_ACTIVE_BODY="{\"status\":\"ok\",\"release\":\"$NEW1\"}" STUB_FAIL_COMPARE=1 -- current
+expect_status 5
+expect_no_ok
+
+# ---- GitHub API failures and bad values ---------------------------------------
+
+api_fail() { # <case name> <VAR=value ...>
+  local name=$1
+  shift
+  start_case "api: $name (current)"
+  run_deploy STUB_RUNS="102 $NEW1 in_progress $T5"$'\n'"201 $OTHER_SHA completed $T4" \
+    STUB_MARKERS_201="$T3" STUB_COMPARE_$NEW1=ahead STUB_JOBS_102=completed "$@" -- current
+  expect_status 5
+  expect_out "GitHub API failed while checking deploy order"
+  expect_no_ok
+  expect "not reported as a skip" bash -c '! grep -q "Skipping" "$1"' _ "$OUT"
+  start_case "api: $name (activate)"
+  run_deploy STUB_RUNS="102 $NEW1 in_progress $T5"$'\n'"201 $OTHER_SHA completed $T4" \
+    STUB_MARKERS_201="$T3" STUB_COMPARE_$NEW1=ahead STUB_JOBS_102=completed "$@" -- activate "$ARCHIVE"
+  expect_status 5
+  expect_no_ssh
+  expect_not_activated
+}
+api_fail "every call fails" STUB_GH_FAIL=1
+api_fail "own run" STUB_FAIL_OWN=1
+api_fail "runs list" STUB_FAIL_RUNS=1
+api_fail "jobs" STUB_FAIL_JOBS=1
+api_fail "compare" STUB_FAIL_COMPARE=1
+api_fail "workflow id is not a number" STUB_WORKFLOW_ID=abc
+api_fail "workflow id empty" STUB_WORKFLOW_ID=
+api_fail "malformed run line" STUB_RUNS="not a run"
+api_fail "run with a bad sha" STUB_RUNS="102 XYZ in_progress $T5"
+api_fail "run with a bad timestamp" STUB_RUNS="102 $NEW1 in_progress yesterday"
+api_fail "unexpected compare status" STUB_COMPARE_$NEW1=sideways
+api_fail "unexpected job status" STUB_JOBS_102="Not Valid"
+
+start_case "api: bad GITHUB_RUN_ID"
+run_deploy GITHUB_RUN_ID=abc -- current
+expect_nonzero
+expect "gh was not called" bash -c '! [ -e "$1" ]' _ "$STUB_LOG/gh-calls"
+
+start_case "api: missing GITHUB_OUTPUT"
+run_deploy GITHUB_OUTPUT= -- current
+expect_nonzero
+
+# ---- activate output ------------------------------------------------------------
+
+start_case "activated: only after the result line verified"
+run_deploy -- activate "$ARCHIVE"
+expect_activated
+start_case "activated: not written on a bad result line"
+run_deploy STUB_SSH_STDOUT="something else" -- activate "$ARCHIVE"
+expect_nonzero
+expect_not_activated
+start_case "activated: not written on a failed activation"
+run_deploy STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
+expect_not_activated
+
+start_case "activate: summary says Activated, not Deployed"
+run_deploy GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
+expect_status 0
+expect "summary has Activated" bash -c 'grep -q "^Activated $1 (artifact" "$2"' _ "$SHA" "$TMP/summary"
+expect "summary never says Deployed" bash -c '! grep -q Deployed "$1"' _ "$TMP/summary"
+rm -f "$TMP/summary"
+
+# ---- the public subcommand ------------------------------------------------------
+
+start_case "public: success, standalone"
 fresh_tmpdir
-run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
+run_public TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary"
 expect_status 0
 expect_tmpdir_empty
+expect_no_ssh
 expect_out "Public check passed: $PUBLIC_URL serves $SHA."
 expect "health URL fetched" bash -c 'grep -qxF "$1/api/health" "$2"' _ "$PUBLIC_URL" "$STUB_LOG/curl-urls"
 expect "page URL fetched" bash -c 'grep -qxF "$1/" "$2"' _ "$PUBLIC_URL" "$STUB_LOG/curl-urls"
@@ -531,80 +979,127 @@ expect "curl has a request timeout" curl_arg --max-time
 expect "curl names itself" curl_arg emotiona-deploy-check
 expect "curl bypasses caches" curl_arg 'Cache-Control: no-cache'
 expect "summary has the public check" bash -c 'grep -q "Public check passed" "$1"' _ "$TMP/summary"
-expect "summary keeps the Deployed line" bash -c 'grep -q "^Deployed $1" "$2"' _ "$SHA" "$TMP/summary"
 rm -f "$TMP/summary"
 
 start_case "public: health reports the old release until it propagates"
-run_deploy PUBLIC_CHECK_TIMEOUT=10 PUBLIC_CHECK_INTERVAL=1 STUB_HEALTH_STALE_ATTEMPTS=2 -- activate "$ARCHIVE"
+run_public PUBLIC_CHECK_TIMEOUT=10 PUBLIC_CHECK_INTERVAL=1 STUB_HEALTH_STALE_ATTEMPTS=2
 expect_status 0
 expect_out "Public check passed: $PUBLIC_URL serves $SHA."
 expect "health polled three times" test "$(cat "$STUB_LOG/health-count")" = 3
 expect "page fetched only once health matched" test "$(grep -c '/$' "$STUB_LOG/curl-urls")" = 1
 
 start_case "public: health never matches"
-run_deploy STUB_HEALTH_BODY='{"status":"ok","release":"'"$OTHER_SHA"'"}' -- activate "$ARCHIVE"
+run_public GITHUB_STEP_SUMMARY="$TMP/summary" STUB_HEALTH_BODY='{"status":"ok","release":"'"$OTHER_SHA"'"}'
 expect_status 4
 expect_out "::error::"
 expect_out "$OTHER_SHA"
+expect_out "stays active"
 expect "more than one attempt" test "$(cat "$STUB_LOG/health-count")" -ge 2
+expect "summary says activated, public failed" bash -c 'grep -q "^Activated $1, but public checks failed:" "$2"' _ "$SHA" "$TMP/summary"
+expect "summary never says Deployed" bash -c '! grep -q Deployed "$1"' _ "$TMP/summary"
+rm -f "$TMP/summary"
 
 start_case "public: long health body is truncated"
-run_deploy STUB_HEALTH_BODY="$(printf 'x%.0s' $(seq 1 300))" -- activate "$ARCHIVE"
+run_public STUB_HEALTH_BODY="$(printf 'x%.0s' $(seq 1 300))"
 expect_status 4
 expect "no more than 200 chars of body" bash -c '! grep -q "x\{201\}" "$1"' _ "$OUT"
 expect "200 chars of body shown" bash -c 'grep -q "x\{200\}" "$1"' _ "$OUT"
 
 start_case "public: page hash differs"
-run_deploy STUB_PAGE_BODY="<html>something else</html>" -- activate "$ARCHIVE"
+run_public STUB_PAGE_BODY="<html>something else</html>"
 expect_status 4
 expect_out "::error::"
-expect_out "differ"
+expect_out "differs"
 
 start_case "public: curl fails throughout"
-run_deploy STUB_CURL_FAIL=1 -- activate "$ARCHIVE"
+run_public STUB_CURL_FAIL=1
 expect_status 4
 expect_out "::error::"
 expect_out "request failed"
 
 start_case "public: never sleeps past the deadline"
-began=$SECONDS
-run_deploy PUBLIC_CHECK_TIMEOUT=1 PUBLIC_CHECK_INTERVAL=30 STUB_CURL_FAIL=1 -- activate "$ARCHIVE"
+began=$(now_ms)
+run_public PUBLIC_CHECK_TIMEOUT=1 PUBLIC_CHECK_INTERVAL=30 STUB_CURL_FAIL=1
+elapsed=$(($(now_ms) - began))
 expect_status 4
-expect "finished well before one interval" test "$((SECONDS - began))" -lt 10
+expect "stopped at the deadline, not after an interval" test "$elapsed" -lt 2500
+expect "waited for the deadline" test "$elapsed" -ge 900
+
+start_case "public: a late match after the deadline is not a success"
+# One stale answer, then a sleep that ends at the deadline: no second attempt.
+began=$(now_ms)
+run_public PUBLIC_CHECK_TIMEOUT=1 PUBLIC_CHECK_INTERVAL=5 STUB_HEALTH_STALE_ATTEMPTS=1
+elapsed=$(($(now_ms) - began))
+expect_status 4
+expect "one health attempt only" test "$(cat "$STUB_LOG/health-count")" = 1
+expect "ended at the deadline" test "$elapsed" -lt 2500
+
+start_case "public: zero timeout makes no request and fails"
+run_public PUBLIC_CHECK_TIMEOUT=0 PUBLIC_CHECK_INTERVAL=0
+expect_status 4
+expect_no_curl
 
 start_case "public: tmpdir is clean after a public failure"
 fresh_tmpdir
-run_deploy TMPDIR="$TD" STUB_CURL_FAIL=1 -- activate "$ARCHIVE"
+run_public TMPDIR="$TD" STUB_CURL_FAIL=1
 expect_status 4
 expect_tmpdir_empty
 
-start_case "public: superseded run makes no public check"
-run_deploy STUB_MAIN_SHA="$OTHER_SHA" -- activate "$ARCHIVE"
-expect_status 0
-expect_no_curl
-
-start_case "public: failed activation makes no public check"
+start_case "public: activation failure makes no public check"
 run_deploy STUB_SSH_STATUS=1 -- activate "$ARCHIVE"
 expect_status 1
-expect_no_curl
+expect "only the pre-ssh health read" bash -c '[ "$(wc -l <"$1")" = 1 ]' _ "$STUB_LOG/curl-urls"
 
-start_case "public: bad result line makes no public check"
-run_deploy STUB_SSH_STDOUT="something else" -- activate "$ARCHIVE"
+start_case "public: wrong archive for the commit"
+run_public GITHUB_SHA="$OTHER_SHA"
 expect_nonzero
 expect_no_curl
 
-start_case "public: PUBLIC_CHECK_TIMEOUT and INTERVAL accept 0"
-run_deploy PUBLIC_CHECK_TIMEOUT=0 PUBLIC_CHECK_INTERVAL=0 -- activate "$ARCHIVE"
-expect_status 0
-expect "one attempt was made" curl_called
+start_case "public: missing archive"
+run_deploy STUB_PHASE=public -- public "$TMP/nope.tar.gz"
+expect_nonzero
+expect_no_curl
+
+start_case "public: usage without an archive"
+run_deploy -- public
+expect_status 64
 
 for bad in "http://emotiona.example" "https://emotiona.example/" "" "https://emotiona.example/app" \
   "https://emotiona.example:8443" "https://-bad.example" "https://emotiona.example?x=1" "emotiona.example"; do
   invalid "PUBLIC_URL '$bad'" "$ARCHIVE" "PUBLIC_URL=$bad"
   expect_no_curl
+  start_case "invalid input: PUBLIC_URL '$bad' (current)"
+  run_deploy "PUBLIC_URL=$bad" -- current
+  expect_nonzero
+  expect_no_ok
+  start_case "invalid input: PUBLIC_URL '$bad' (public)"
+  run_public "PUBLIC_URL=$bad"
+  expect_nonzero
+  expect_no_curl
 done
-invalid "PUBLIC_CHECK_TIMEOUT abc" "$ARCHIVE" PUBLIC_CHECK_TIMEOUT=abc
-invalid "PUBLIC_CHECK_INTERVAL -1" "$ARCHIVE" PUBLIC_CHECK_INTERVAL=-1
+
+# No octal: leading zeros and non-numbers are refused before any API call, ssh or activation.
+for var in DEPLOY_SSH_TIMEOUT PUBLIC_CHECK_TIMEOUT PUBLIC_CHECK_INTERVAL; do
+  for value in 08 007 abc -1 1.5 1000000; do
+    start_case "invalid input: $var=$value (activate)"
+    run_deploy "$var=$value" -- activate "$ARCHIVE"
+    expect_nonzero
+    expect_no_ssh
+    expect_not_activated
+    expect "no GitHub call" bash -c '! [ -e "$1" ]' _ "$STUB_LOG/gh-calls"
+    expect_out "whole number of seconds"
+  done
+done
+for var in PUBLIC_CHECK_TIMEOUT PUBLIC_CHECK_INTERVAL; do
+  start_case "invalid input: $var=08 (public)"
+  run_public "$var=08"
+  expect_nonzero
+  expect_no_curl
+  expect_out "without a leading zero"
+done
+start_case "valid numbers: 0 and 10 are accepted"
+run_public PUBLIC_CHECK_TIMEOUT=10 PUBLIC_CHECK_INTERVAL=0
+expect_status 0
 
 CASE="key secrecy"
 expect "the key never appeared in any output" test "$SENTINEL_LEAKED" = 0

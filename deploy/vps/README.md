@@ -13,6 +13,7 @@ The tunnel that carries `emotiona.app` to the API is described under [Cloudflare
 | `deploy-command.sh`        | `/usr/local/lib/emotiona/deploy-command`    | SSH forced command for `emotiona-deploy`.                        |
 | `emotiona.service`         | `/etc/systemd/system/emotiona.service`      | Hardened systemd unit for `emotiona-api`.                        |
 | `cloudflared.yml`          | `/etc/cloudflared/config.yml`               | Credential-free Cloudflare Tunnel config for `emotiona.app`.     |
+| (written by `install.sh`)  | `/usr/local/lib/emotiona/installed.sha256`  | Manifest of the four installed files that CI compares against.   |
 | `test-activate-release.sh` | not installed                               | Tests both scripts with a stub service.                          |
 
 ## Install
@@ -21,7 +22,7 @@ Copy this folder to the server and run the installer as root with the deploy pub
 The key file must hold one `ssh-ed25519 <base64> [comment]` line.
 
 ```sh
-scp -r deploy/vps emotiona:/tmp/emotiona-vps
+ssh emotiona 'rm -rf /tmp/emotiona-vps' && scp -r deploy/vps emotiona:/tmp/emotiona-vps
 ssh emotiona 'cd /tmp/emotiona-vps && sudo ./install.sh /path/to/deploy-key.pub'
 ```
 
@@ -44,8 +45,10 @@ Keep the one-year immutable cache for hashed assets under `/assets/`.
 ## Activation
 
 `activate-release <sha>-<artifact id>` reads the gzip tar archive on stdin.
-Its first stdout line is always `helper activate-release sha256=<64 hex>`, the SHA-256 of the installed script itself.
-It is printed before the arguments are checked and before the lock, so CI can tell which helper version ran.
+Its first stdout line is always `helper deploy-vps sha256=<64 hex>`.
+The hash is the SHA-256 of `/usr/local/lib/emotiona/installed.sha256`, the manifest `install.sh` writes last (see "Updating the server setup").
+Without a manifest the line reads `helper deploy-vps sha256=missing`.
+It is printed before the arguments are checked and before the lock, so CI can tell which setup the server runs.
 
 1. It takes a lock, so only one activation runs at a time.
    After the archive is read it ignores SIGHUP and SIGPIPE, and once the swap is about to happen it ignores SIGINT and SIGTERM too.
@@ -84,7 +87,7 @@ The `emotiona-deploy` key can only run `deploy-command`.
 It accepts exactly one command, `activate <40 lowercase hex>-<1 to 20 digit artifact id>`, and runs `sudo -n /usr/local/lib/emotiona/activate-release <id>` with stdin passed through.
 There is no environment override, so the command and paths are fixed.
 Anything else is refused with exit 126.
-The first line of stdout is the helper line, `helper activate-release sha256=<64 hex>`.
+The first line of stdout is the helper line, `helper deploy-vps sha256=<64 hex or missing>`.
 The last line of stdout on success is:
 
 ```text
@@ -100,32 +103,67 @@ The activation has already checked `/api/health` and the signed-out `/` on the s
 
 **Re-run install.sh from the PR head just before merging a PR that changes deploy/vps/.**
 
-The deploy job compares the helper's hash with `deploy/vps/activate-release.sh` at the deploying commit and fails with exit 3 until the server runs that helper.
-This covers `activate-release.sh`, `deploy-command.sh`, `emotiona.service`, and `install.sh` itself.
-Install from the PR head, then merge, so the helper is already current when the release deploys.
+The deploy job compares the server's setup hash with `deploy/vps/` at the deploying commit and fails with exit 3 until the server runs that setup.
 This agrees with "Before enabling release updates" above: that section names the first install, and this rule applies to every later change.
 
-The helper's first line is backward compatible.
-An older `deploy.sh` reads only the last line, so installing a newer helper early does not break deploys driven by an older `deploy.sh`.
+### What is compared
 
-If the hash differs, or the helper prints no line, the job fails with exit 3 and says the helper is stale.
-The helper still activates and verifies on its own, so the release is either live and healthy or rolled back.
-If a deploy already failed with the stale-helper error, install and then re-run the failed deploy job.
-
-To install again, reuse the deploy key already on the server, so nobody needs the public key file:
+`install.sh` writes a root-owned 0644 manifest, `/usr/local/lib/emotiona/installed.sha256`, as its last step.
+Its content is exactly the output of this command, run in the source directory:
 
 ```sh
-scp -r deploy/vps emotiona:/tmp/emotiona-vps
-ssh emotiona 'sudo sed -n "s/^restrict,command=\"[^\"]*\" //p" /var/lib/emotiona-deploy/.ssh/authorized_keys > /tmp/emotiona-deploy.pub && cd /tmp/emotiona-vps && sudo ./install.sh /tmp/emotiona-deploy.pub && rm -rf /tmp/emotiona-vps /tmp/emotiona-deploy.pub'
+sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh
 ```
 
-Then check that the installed helper is the one in Git.
+So the manifest covers `activate-release.sh`, `deploy-command.sh`, `emotiona.service`, and `install.sh`, in that order, without paths.
+The helper's first line carries the SHA-256 of the manifest file.
+`deploy.sh` builds the same manifest from the checkout and compares the two hashes.
+`.gitattributes` keeps every file in `deploy/vps/` on LF line endings, so a Windows checkout hashes the same as Linux.
+Do not edit the manifest by hand; run `install.sh` again instead.
+
+### When the comparison happens
+
+The comparison happens after activation.
+A mismatch, or a missing manifest, fails the job with exit 3, but the new release stays active: the helper still activates and verifies on its own, so the release is either live and healthy or rolled back.
+To fix it, re-run `install.sh` from the PR head, then re-run the failed deploy job.
+Installing a newer setup early is safe: the helper's first line is backward compatible, because an older `deploy.sh` reads only the last line.
+
+### Install again
+
+Reuse the deploy key already on the server, so nobody needs the public key file.
+Copy into a fresh directory: `scp -r` into an existing directory would nest `vps` inside it and run a stale installer.
+
+```sh
+ssh emotiona 'rm -rf /tmp/emotiona-vps /tmp/emotiona-deploy.pub' && scp -r deploy/vps emotiona:/tmp/emotiona-vps && ssh emotiona 'sudo sed -n "s/^restrict,command=\"[^\"]*\" //p" /var/lib/emotiona-deploy/.ssh/authorized_keys > /tmp/emotiona-deploy.pub && cd /tmp/emotiona-vps && sudo ./install.sh /tmp/emotiona-deploy.pub && rm -rf /tmp/emotiona-vps /tmp/emotiona-deploy.pub'
+```
+
+Then check the result.
 The two hashes must be equal:
 
 ```sh
-ssh emotiona 'sha256sum /usr/local/lib/emotiona/activate-release'
-sha256sum deploy/vps/activate-release.sh
+ssh emotiona 'sha256sum /usr/local/lib/emotiona/installed.sha256'
+(cd deploy/vps && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh) | sha256sum
 ```
+
+## Rolling back by hand
+
+CI rolls back by itself when the server's checks fail.
+If a release is live and verified on the server but is bad, the usual fix is to revert the commit on `main`, which deploys the revert.
+Re-running the previous run's deploy job does not work: the ordering rule refuses to replace a newer active release with an older one.
+
+To go back faster, activate the previous release yourself through the forced command, with the deploy key and the previous run's archive.
+Download the `release` artifact of the previous successful run, unpack nothing, then stream the archive:
+
+```sh
+gh run download <previous run id> --name <release artifact name> --dir /tmp/previous-release
+ssh -i ~/.ssh/emotiona_deploy_ed25519 -o IdentitiesOnly=yes emotiona-deploy@<server address> \
+  "activate <previous commit sha>-<artifact id>" < /tmp/previous-release/emotiona-release.tar.gz
+```
+
+The artifact id is the number of the previous run's artifact (`gh api repos/<owner>/<repo>/actions/runs/<run id>/artifacts`).
+The helper runs the same checks as in CI and keeps the current release as its fallback.
+Activation done this way is not recorded in GitHub, so the next merge may deploy forward past it.
+See the CI README (`deploy/ci/README.md`) for what the ordering rule can and cannot see.
 
 ## Cloudflare Tunnel
 

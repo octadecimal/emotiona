@@ -21,6 +21,17 @@ CHANGED=0
 
 mode_of() { printf '%d' "$((8#$1))"; }
 
+# The files whose hashes the manifest holds, in this order. deploy.sh in CI
+# computes the same manifest from the checkout.
+MANIFEST_FILES=(activate-release.sh deploy-command.sh emotiona.service install.sh)
+
+# write_manifest <source dir> <output file>: the sha256sum lines of MANIFEST_FILES.
+write_manifest() {
+  local sums
+  sums=$(cd "$1" && sha256sum "${MANIFEST_FILES[@]}") || die "cannot hash the files in $1"
+  printf '%s\n' "$sums" >"$2" || die "cannot write $2"
+}
+
 # ensure_dir <path> <mode> <owner:group>
 # Refuses symlinks: the service user owns some parents and must not be able to
 # redirect a root chown or chmod.
@@ -35,11 +46,13 @@ ensure_dir() {
     printf '%s: unchanged\n' "$path"
     return 0
   fi
+  # Every mutating command is checked by hand: set -e is off when a caller runs
+  # this in an if, || or && context.
   if [ ! -d "$path" ]; then
-    mkdir "$path"
+    mkdir "$path" || die "cannot create $path"
   fi
-  chown -h "$owner" "$path"
-  chmod "$mode" "$path"
+  chown -h "$owner" "$path" || die "cannot chown $path to $owner"
+  chmod "$mode" "$path" || die "cannot chmod $path to $mode"
   printf '%s: updated\n' "$path"
 }
 
@@ -57,11 +70,13 @@ install_file() {
     printf '%s: unchanged\n' "$dest"
     return 0
   fi
-  tmp=$(mktemp "$dest.XXXXXX")
-  cat "$src" >"$tmp"
-  chown "$owner" "$tmp"
-  chmod "$mode" "$tmp"
-  mv -f "$tmp" "$dest"
+  # Every mutating command is checked by hand: set -e is off when a caller runs
+  # this in an if, || or && context. A failed step removes the temporary file.
+  tmp=$(mktemp "$dest.XXXXXX") || die "cannot create a temporary file for $dest"
+  cat "$src" >"$tmp" || { rm -f "$tmp"; die "cannot copy $src to $dest"; }
+  chown "$owner" "$tmp" || { rm -f "$tmp"; die "cannot chown $dest to $owner"; }
+  chmod "$mode" "$tmp" || { rm -f "$tmp"; die "cannot chmod $dest to $mode"; }
+  mv -f "$tmp" "$dest" || { rm -f "$tmp"; die "cannot replace $dest"; }
   CHANGED=1
   printf '%s: updated\n' "$dest"
 }
@@ -209,6 +224,10 @@ EOF
     systemctl enable emotiona.service >/dev/null 2>&1
     echo "emotiona.service enable: updated"
   fi
+
+  # Last, so the manifest only exists once everything above succeeded.
+  write_manifest "$here" "$tmp_dir/installed.sha256"
+  install_file "$tmp_dir/installed.sha256" /usr/local/lib/emotiona/installed.sha256 0644 root:root
 
   echo "done. Activation starts the service; this script never does."
 }
