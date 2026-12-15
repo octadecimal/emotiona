@@ -1,0 +1,167 @@
+import { createContext, useContext, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { useHookstate } from "@hookstate/core";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { CreateGameDialog, DiscardDialog } from "./dialogs";
+import { createSessionGame } from "./session";
+import type { SessionGame } from "./session";
+import { Brand, Welcome, Workspace, WorkspaceActions } from "./views";
+
+type ExitAction = "new" | "welcome";
+type Modal = "create" | "discard-new" | "discard-welcome";
+
+interface StudioSession {
+  game: SessionGame | null;
+  create: (event: MouseEvent<HTMLButtonElement>) => void;
+  explore: () => void;
+}
+
+const StudioContext = createContext<StudioSession | null>(null);
+
+function useStudio() {
+  const studio = useContext(StudioContext);
+  if (!studio) throw new Error("Studio routes require the session layout");
+  return studio;
+}
+
+function StudioLayout() {
+  const session = useHookstate<SessionGame | null>(null);
+  const game = session.get({ noproxy: true });
+  const [modal, setModal] = useState<Modal | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const transitioning = useRef(false);
+  const navigate = rootRoute.useNavigate();
+
+  function openGame(kind: SessionGame["kind"], name: string) {
+    trigger.current = null;
+    session.set(createSessionGame(kind, name));
+    setModal(null);
+    void navigate({ to: "/workspace", replace: true });
+  }
+
+  function returnToWelcome() {
+    trigger.current = null;
+    setModal(null);
+    session.set(null);
+    void navigate({ to: "/", replace: true });
+  }
+
+  function requestExit(
+    action: ExitAction,
+    event: MouseEvent<HTMLButtonElement>,
+  ) {
+    trigger.current = event.currentTarget;
+    if (game?.kind === "personal") {
+      setModal(action === "new" ? "discard-new" : "discard-welcome");
+    } else if (action === "new") {
+      setModal("create");
+    } else {
+      returnToWelcome();
+    }
+  }
+
+  function confirmExit() {
+    if (modal === "discard-new") {
+      transitioning.current = true;
+      setModal("create");
+    } else {
+      returnToWelcome();
+    }
+  }
+
+  function restoreFocus(event: Event) {
+    event.preventDefault();
+    if (transitioning.current) {
+      transitioning.current = false;
+      return;
+    }
+    trigger.current?.focus();
+    trigger.current = null;
+  }
+
+  const studio = {
+    game,
+    create: (event: MouseEvent<HTMLButtonElement>) => requestExit("new", event),
+    explore: () => openGame("example", "Solar Ridge"),
+  };
+
+  return (
+    <StudioContext.Provider value={studio}>
+      <header className="studio-header">
+        <div className="studio-container header-content">
+          <Brand />
+          {game && (
+            <WorkspaceActions
+              game={game}
+              onWelcome={(event) => requestExit("welcome", event)}
+              onCreate={studio.create}
+            />
+          )}
+        </div>
+      </header>
+      <Outlet />
+      {modal === "create" && (
+        <CreateGameDialog
+          onCancel={() => setModal(null)}
+          onCreate={(name) => openGame("personal", name)}
+          onCloseAutoFocus={restoreFocus}
+        />
+      )}
+      {(modal === "discard-new" || modal === "discard-welcome") && (
+        <DiscardDialog
+          action={modal === "discard-new" ? "new" : "welcome"}
+          onCancel={() => setModal(null)}
+          onConfirm={confirmExit}
+          onCloseAutoFocus={restoreFocus}
+        />
+      )}
+    </StudioContext.Provider>
+  );
+}
+
+const rootRoute = createRootRoute({ component: StudioLayout });
+
+const welcomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: function WelcomeRoute() {
+    const { create, explore } = useStudio();
+    return <Welcome onCreate={create} onExplore={explore} />;
+  },
+});
+
+const workspaceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workspace",
+  component: function WorkspaceRoute() {
+    const { game } = useStudio();
+    return game ? <Workspace key={game.id} game={game} /> : null;
+  },
+});
+
+const routeTree = rootRoute.addChildren([welcomeRoute, workspaceRoute]);
+
+function createStudioRouter() {
+  return createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof createStudioRouter>;
+  }
+}
+
+export function Studio() {
+  const [router] = useState(createStudioRouter);
+  return <RouterProvider router={router} />;
+}
