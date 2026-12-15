@@ -41,8 +41,11 @@ Keep membership, titles and run IDs outside math identity. Names can repeat. Tre
 
 ### Slice 1: Store owned games and guard revisions
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** hosting/5, solar-ridge/6
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** The Rust service can create, find and reopen games for the signed-in member. Every write is conditional from the first save (decisions 1–5 and 7).
 
@@ -60,8 +63,11 @@ Keep membership, titles and run IDs outside math identity. Names can repeat. Tre
 
 ### Slice 2: Restore verified runs and make independent copies
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** A saved v1 game can reproduce every completed run, including diagnostics, variants and edited pools. A member can copy a public result without inheriting private state (decisions 1, 4 and 5).
 
@@ -75,8 +81,11 @@ Keep membership, titles and run IDs outside math identity. Names can repeat. Tre
 
 ### Slice 3: Autosave drafts and recover interrupted work
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, visual-configuration/3
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Studio has a tested client and save controller for owned games, ready to connect to Welcome. The controller can recover from stale, expired and interrupted requests without assigning work to another account (decisions 1, 2 and 5).
 
