@@ -99,6 +99,7 @@ describe("Overview", () => {
         gameName="Solar Ridge"
         run={shortRun}
         onRequestEdit={onRequestEdit}
+        onStartExperiment={vi.fn()}
       />,
     );
     const shortage = screen.getByRole("region", {
@@ -107,6 +108,9 @@ describe("Overview", () => {
     expect(shortage).toHaveTextContent(/each draw supplies at most one seed/i);
     expect(shortage).toHaveTextContent("0×: 74");
     expect(shortage).toHaveTextContent("100×+: 31");
+    expect(
+      within(shortage).queryByRole("button", { name: "Start experiment" }),
+    ).toBeNull();
     await user.click(
       within(shortage).getByRole("button", { name: "Increase budget" }),
     );

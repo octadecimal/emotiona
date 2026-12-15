@@ -71,6 +71,19 @@
   color: var(--overview-retained);
 }
 
+.overview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-block-end: 12px;
+}
+
+.overview-embedded .overview-metrics {
+  margin-block-end: var(--overview-gap);
+}
+
 .overview-metrics,
 .overview-panels {
   display: grid;
