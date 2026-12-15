@@ -1,13 +1,13 @@
 # Emotiona Studio · master design in progress
 
-**Design checkpoint · 15 December 2026 · after Optimize, before the Generate review**
+**Design checkpoint · 15 December 2026 · after Generate, before the Analyze review**
 
 Use this as the entry point for continuing design. The owner approved one product vision, ten focused planning areas and independently deliverable slices. This is a record of the brainstorm. It makes no build, merge, deployment or release decision. No new slices have been picked.
 
 1. Read [Game and Studio](game.md) for authoring, the guided workflow and the Features boundary.
 2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
 3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and open questions.
-4. Start at the **Generate** review below. Preserve agreed decisions. Discuss a new choice only where a real tradeoff remains.
+4. Start at the **Analyze** review below. Preserve agreed decisions. Discuss a new choice only where a real tradeoff remains.
 
 ## Product direction
 
@@ -34,11 +34,10 @@ These are self-contained, local HTML studies. Open them in a browser. Use **Rese
 | [09 · Targets](mockups/targets.html) | Edit 2× from 7% to 8%, inspect the amber changes and undo. | Valid edits apply immediately. One undo restores the entire gesture and rebalance. |
 | [10 · Optimize](mockups/optimize.html) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
 | [11 · Priorities](mockups/optimize-priorities.html) | Switch from Basic to Advanced, raise Fewer edits and return to Basic. | Presets and sliders share settings. Live ranking leaves the game untouched. |
-
-Current [Generate inspector study](mockups/bucket-inspector.html) for review. Select 10× to explore pattern weights. Playback has no sound control.
+| [12 · Generate inspector](mockups/bucket-inspector.html) | Select 10× to explore pattern weights. Review a shortfall and extend the search. | Keep advanced weighting inside each exact payout. Separate replay from the job checkpoint. No sound control here. |
 
 ## Resume here
 
-Continue **Generate → Analyze → Export**. Preserve the animated discovery study and distinguish job controls from replay. Explore budget shortfalls, targeted continuation and pool refinement.
+Continue **Analyze → Export**. Compare the natural, planned and final distributions, show attribution and uncertainty, inspect individual outcomes and explore session behavior.
 
 After those reviews, reconcile open items and finalize the master design. Then create focused plans with explicit slice dependencies and approved mockup references under the repository's [planning index](../plans.md). The detailed Flow canvas gets its own later brainstorm. No new thread is needed for this checkpoint.

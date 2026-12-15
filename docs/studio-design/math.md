@@ -55,6 +55,8 @@ Preserve filling buckets, live history, rates, missing counts, provisional retur
 
 ## Analyze, experiment and deliver
 
+Generate defaults to automatic pattern weighting. Keep manual fine-tuning inside the bucket inspector. Selecting an exact return opens its weight controls in place of the list. Keep the payout chance and RTP contribution visible, indicate customized shares and allow returning to the list. Weight changes within a payout must preserve its total probability. Distinguish incomplete seed quotas from missing payout probability and let the designer extend a targeted search without losing collected seeds.
+
 - Analyze exact or estimated distributions, contributions to RTP and variance, hit breakdown, mean, standard deviation, coefficient of variation, skew, percentiles, tail odds, maximums, feature frequencies, uncertainty and convergence. Define volatility units before comparing games.
 - Simulate independent rounds from natural math or the retained pool. Show cumulative return, drawdowns, streaks, features, largest wins, realized RTP and session percentiles. Replay representative and outlying sessions. Keep simulations descriptive.
 - Autosave drafts. Reuse identical immutable snapshots. Keep named revisions, forked experiments, diffs, selective adoption, side-by-side outcomes and parameter sweeps. Separate job, revision and result. Invalidate only where dependencies justify it. A paytable change can affect feature flow. Re-evaluate accordingly. Keep lightweight summaries and provenance. Make heavy pools and traces subject to explicit retention settings with bookmarked results protected.
