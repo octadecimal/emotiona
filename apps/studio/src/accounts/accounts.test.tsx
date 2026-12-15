@@ -1,0 +1,379 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AccountPage } from "./account-page";
+import { AccountsPage } from "./accounts-page";
+import type { ManagedAccount } from "./client";
+
+const root: ManagedAccount = {
+  username: "studio-root",
+  role: "root",
+  disabled: false,
+  createdAt: 1,
+  sessions: 1,
+};
+const bob: ManagedAccount = {
+  username: "bob",
+  role: "member",
+  disabled: false,
+  createdAt: 2,
+  sessions: 2,
+};
+
+type Handler = (path: string, init: RequestInit) => Response | undefined;
+
+function stubApi(handler: Handler, accounts: ManagedAccount[] = [root, bob]) {
+  const fetch = vi.fn((path: string, init: RequestInit = {}) => {
+    const answer = handler(path, init);
+    if (answer) return Promise.resolve(answer);
+    if (path === "/api/admin/accounts" && init.method === "GET") {
+      return Promise.resolve(Response.json({ accounts }));
+    }
+    return Promise.resolve(new Response("", { status: 500 }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+function apiError(code: string, status: number) {
+  return Response.json({ error: { code, message: "x" } }, { status });
+}
+
+function body(fetch: ReturnType<typeof stubApi>, path: string): unknown {
+  const call = fetch.mock.calls.find(
+    ([p, init]) => p === path && init?.method === "POST",
+  );
+  return JSON.parse(
+    typeof call?.[1]?.body === "string" ? call[1].body : "null",
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const renderAccounts = (role: "root" | "member" = "root") =>
+  render(
+    <AccountsPage
+      account={{ username: "studio-root", role }}
+      onBack={() => {}}
+    />,
+  );
+
+describe("AccountsPage", () => {
+  it("lists accounts and shows no actions on the root row", async () => {
+    stubApi(() => undefined);
+    renderAccounts();
+    const list = await screen.findByRole("list", { name: "Accounts" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const [rootRow, bobRow] = rows;
+    if (!rootRow || !bobRow) throw new Error("rows");
+    expect(within(rootRow).getByText("studio-root")).toBeVisible();
+    expect(within(rootRow).getByText("Root")).toBeVisible();
+    expect(within(rootRow).queryByRole("button")).toBeNull();
+    expect(
+      within(rootRow).getByText(
+        "Change this account's password from Your account.",
+      ),
+    ).toBeVisible();
+    expect(within(bobRow).getByText("Member")).toBeVisible();
+    expect(within(bobRow).getByText("Active")).toBeVisible();
+    expect(within(bobRow).getByText("Signed in on 2 devices")).toBeVisible();
+  });
+
+  it("shows only an alert and does not fetch for members", () => {
+    const fetch = stubApi(() => undefined);
+    renderAccounts("member");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Only the root account can manage accounts.",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("offers a retry when the list fails", async () => {
+    let calls = 0;
+    stubApi((path, init) => {
+      if (path === "/api/admin/accounts" && init.method === "GET") {
+        calls += 1;
+        return calls === 1
+          ? new Response("", { status: 500 })
+          : Response.json({ accounts: [root] });
+      }
+      return undefined;
+    });
+    renderAccounts();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Accounts could not be loaded.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("list", { name: "Accounts" })).toBeVisible();
+  });
+
+  it("adds a member and announces it", async () => {
+    const carol: ManagedAccount = { ...bob, username: "carol", sessions: 0 };
+    const fetch = stubApi((path, init) =>
+      path === "/api/admin/accounts" && init.method === "POST"
+        ? Response.json(carol, { status: 201 })
+        : undefined,
+    );
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+    await userEvent.type(screen.getByLabelText("Username"), "carol");
+    await userEvent.type(screen.getByLabelText("Initial password"), "secret");
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    expect(await screen.findByText("Added carol.")).toBeVisible();
+    expect(body(fetch, "/api/admin/accounts")).toEqual({
+      username: "carol",
+      password: "secret",
+    });
+    expect(screen.getByLabelText("Username")).toHaveValue("");
+    expect(screen.getByLabelText("Initial password")).toHaveValue("");
+    expect(screen.getByText("carol")).toBeVisible();
+    expect(screen.getByText("Not signed in")).toBeVisible();
+  });
+
+  it("shows a duplicate username error", async () => {
+    stubApi((path, init) =>
+      path === "/api/admin/accounts" && init.method === "POST"
+        ? apiError("username_taken", 409)
+        : undefined,
+    );
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+    await userEvent.type(screen.getByLabelText("Username"), "BOB");
+    await userEvent.type(screen.getByLabelText("Initial password"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That username is already taken.",
+    );
+  });
+
+  it("disables a member through the confirmation dialog", async () => {
+    const fetch = stubApi((path) =>
+      path === "/api/admin/accounts/bob/disable"
+        ? Response.json({ ...bob, disabled: true, sessions: 0 })
+        : undefined,
+    );
+    renderAccounts();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Disable bob" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Disable bob?",
+    });
+    expect(dialog).toHaveTextContent(
+      "bob is signed out everywhere and cannot sign in until you enable the account.",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Disable account" }),
+    );
+    expect(await screen.findByText("Disabled bob.")).toBeVisible();
+    expect(screen.getByText("Disabled")).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/admin/accounts/bob/disable",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(screen.getByRole("button", { name: "Enable bob" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Sign out bob everywhere" }),
+    ).toBeDisabled();
+  });
+
+  it("enables directly", async () => {
+    stubApi(
+      (path) =>
+        path === "/api/admin/accounts/bob/enable"
+          ? Response.json({ ...bob, sessions: 0 })
+          : undefined,
+      [root, { ...bob, disabled: true, sessions: 0 }],
+    );
+    renderAccounts();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Enable bob" }),
+    );
+    expect(await screen.findByText("Enabled bob.")).toBeVisible();
+    const bobRow = screen.getByText("bob").closest("li");
+    if (!bobRow) throw new Error("row");
+    expect(within(bobRow).getByText("Active")).toBeVisible();
+  });
+
+  it("resets a password from the dialog", async () => {
+    const fetch = stubApi((path) =>
+      path === "/api/admin/accounts/bob/password"
+        ? Response.json({ ...bob, sessions: 0 })
+        : undefined,
+    );
+    renderAccounts();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Reset password for bob" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Reset password for bob",
+    });
+    await userEvent.type(
+      within(dialog).getByLabelText("New password"),
+      "fresh",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Reset password" }),
+    );
+    expect(
+      await screen.findByText("Reset the password for bob."),
+    ).toBeVisible();
+    expect(body(fetch, "/api/admin/accounts/bob/password")).toEqual({
+      password: "fresh",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Not signed in")).toBeVisible();
+  });
+
+  it("signs a member out everywhere and disables the button at 0 sessions", async () => {
+    stubApi((path) =>
+      path === "/api/admin/accounts/bob/sessions/revoke"
+        ? Response.json({ ...bob, sessions: 0 })
+        : undefined,
+    );
+    renderAccounts();
+    const button = await screen.findByRole("button", {
+      name: "Sign out bob everywhere",
+    });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(await screen.findByText("Signed out bob everywhere.")).toBeVisible();
+    await waitFor(() => expect(button).toBeDisabled());
+  });
+
+  it("reports an action failure", async () => {
+    stubApi((path) =>
+      path === "/api/admin/accounts/bob/sessions/revoke"
+        ? new Response("", { status: 500 })
+        : undefined,
+    );
+    renderAccounts();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign out bob everywhere" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That change failed. Try again.",
+    );
+  });
+});
+
+describe("AccountPage", () => {
+  const renderPage = () =>
+    render(
+      <AccountPage
+        account={{ username: "bob", role: "member" }}
+        onBack={() => {}}
+      />,
+    );
+
+  async function fill(current: string, next: string, confirm: string) {
+    await userEvent.type(screen.getByLabelText("Current password"), current);
+    if (next) await userEvent.type(screen.getByLabelText("New password"), next);
+    if (confirm) {
+      await userEvent.type(
+        screen.getByLabelText("Confirm new password"),
+        confirm,
+      );
+    }
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change password" }),
+    );
+  }
+
+  it("shows who is signed in", () => {
+    renderPage();
+    expect(screen.getByText("bob")).toBeVisible();
+    expect(screen.getByText(/Member/u)).toBeVisible();
+  });
+
+  it("blocks a mismatched confirmation without calling the API", async () => {
+    const fetch = stubApi(() => undefined);
+    renderPage();
+    await fill("old", "one", "two");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The new passwords do not match.",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("blocks an empty new password", async () => {
+    const fetch = stubApi(() => undefined);
+    renderPage();
+    await fill("old", "", "");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter a new password.",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("blocks a new password over 1024 bytes", async () => {
+    const fetch = stubApi(() => undefined);
+    renderPage();
+    const long = "é".repeat(513);
+    await userEvent.type(screen.getByLabelText("Current password"), "old");
+    await userEvent.click(screen.getByLabelText("New password"));
+    await userEvent.paste(long);
+    await userEvent.click(screen.getByLabelText("Confirm new password"));
+    await userEvent.paste(long);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change password" }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Use at most 1024 bytes.",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows an alert for an incorrect current password", async () => {
+    stubApi((path) =>
+      path === "/api/auth/password"
+        ? apiError("incorrect_password", 403)
+        : undefined,
+    );
+    renderPage();
+    await fill("bad", "new", "new");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The current password is incorrect.",
+    );
+    expect(screen.getByLabelText("Current password")).toHaveFocus();
+  });
+
+  it("shows the limit in minutes", async () => {
+    stubApi((path) =>
+      path === "/api/auth/password"
+        ? new Response("{}", {
+            status: 429,
+            headers: { "Retry-After": "900" },
+          })
+        : undefined,
+    );
+    renderPage();
+    await fill("bad", "new", "new");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Too many attempts. Try again in 15 minutes.",
+    );
+  });
+
+  it("confirms success and clears the fields", async () => {
+    const fetch = stubApi((path) =>
+      path === "/api/auth/password"
+        ? new Response(null, { status: 204 })
+        : undefined,
+    );
+    renderPage();
+    await fill("old", "new", "new");
+    expect(
+      await screen.findByText(
+        "Password changed. Your other sessions were signed out.",
+      ),
+    ).toBeVisible();
+    expect(body(fetch, "/api/auth/password")).toEqual({
+      currentPassword: "old",
+      newPassword: "new",
+    });
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+    expect(screen.getByLabelText("New password")).toHaveValue("");
+    expect(screen.getByLabelText("Confirm new password")).toHaveValue("");
+  });
+});

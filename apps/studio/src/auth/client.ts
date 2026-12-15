@@ -45,7 +45,7 @@ export async function fetchAccount(
   return decodeAccount(await response.json());
 }
 
-function retryAfter(response: Response): number {
+export function retryAfter(response: Response): number {
   const header = response.headers.get("Retry-After")?.trim() ?? "";
   const seconds = /^[0-9]{1,7}$/u.test(header) ? Number(header) : 0;
   return seconds >= 1 ? seconds : DEFAULT_RETRY_SECONDS;

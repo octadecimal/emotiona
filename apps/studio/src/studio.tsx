@@ -21,7 +21,15 @@ import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
 import { Brand } from "./brand";
 import type { ReplaySource } from "./targets/service";
-import { SignOutButton, Welcome, WorkspaceActions } from "./views";
+import {
+  AccountButton,
+  AccountsButton,
+  SignOutButton,
+  Welcome,
+  WorkspaceActions,
+} from "./views";
+import { AccountPage } from "./accounts/account-page";
+import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 
@@ -148,11 +156,26 @@ function StudioLayout() {
               onCreate={studio.create}
             />
           )}
-          {onSignOut && (
-            <SignOutButton
-              username={account?.username}
-              onClick={(event) => requestExit("sign-out", event)}
-            />
+          {(account || onSignOut) && (
+            <nav aria-label="Account" className="account-nav">
+              {account?.role === "root" && (
+                <AccountsButton
+                  onClick={() => void navigate({ to: "/accounts" })}
+                />
+              )}
+              {account && (
+                <AccountButton
+                  username={account.username}
+                  onClick={() => void navigate({ to: "/account" })}
+                />
+              )}
+              {onSignOut && (
+                <SignOutButton
+                  username={account?.username}
+                  onClick={(event) => requestExit("sign-out", event)}
+                />
+              )}
+            </nav>
           )}
         </div>
       </header>
@@ -217,7 +240,38 @@ const workspaceRoute = createRoute({
   },
 });
 
-const routeTree = rootRoute.addChildren([welcomeRoute, workspaceRoute]);
+function useBackToStudio() {
+  const { game } = useStudio();
+  const navigate = rootRoute.useNavigate();
+  return () => void navigate({ to: game ? "/workspace" : "/" });
+}
+
+const accountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts",
+  component: function AccountsRoute() {
+    const { account } = useContext(AccountContext);
+    const back = useBackToStudio();
+    return account ? <AccountsPage account={account} onBack={back} /> : null;
+  },
+});
+
+const accountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/account",
+  component: function AccountRoute() {
+    const { account } = useContext(AccountContext);
+    const back = useBackToStudio();
+    return account ? <AccountPage account={account} onBack={back} /> : null;
+  },
+});
+
+const routeTree = rootRoute.addChildren([
+  welcomeRoute,
+  workspaceRoute,
+  accountsRoute,
+  accountRoute,
+]);
 
 function createStudioRouter() {
   return createRouter({

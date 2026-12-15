@@ -1070,3 +1070,64 @@ describe("Studio sign-out", () => {
     }
   });
 });
+
+describe("Studio account entries", () => {
+  it("shows Accounts and Your account to root", async () => {
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    const nav = await screen.findByRole("navigation", { name: "Account" });
+    expect(within(nav).getByRole("button", { name: "Accounts" })).toBeVisible();
+    expect(
+      within(nav).getByRole("button", { name: "Your account" }),
+    ).toBeVisible();
+    expect(within(nav).getByRole("button", { name: "Sign out" })).toBeVisible();
+  });
+
+  it("shows only Your account to members", async () => {
+    render(
+      <Studio
+        account={{ username: "bob", role: "member" }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await screen.findByRole("button", { name: "Your account" });
+    expect(screen.queryByRole("button", { name: "Accounts" })).toBeNull();
+  });
+
+  it("shows neither without an account", async () => {
+    render(<Studio />);
+    await screen.findByRole("heading", { name: /Welcome to/ });
+    expect(screen.queryByRole("button", { name: "Accounts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Your account" })).toBeNull();
+  });
+
+  it("keeps a personal game while visiting Accounts and Your account", async () => {
+    const user = userEvent.setup();
+    render(
+      <Studio
+        account={{ username: "ada", role: "root" }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Create your game" }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Game name" }),
+      "Cedar{Enter}",
+    );
+    await screen.findByRole("heading", { name: "Cedar" });
+    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    await screen.findByRole("heading", { name: "Your account" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+    expect(await screen.findByRole("heading", { name: "Cedar" })).toBeVisible();
+  });
+});
