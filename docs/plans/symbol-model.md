@@ -15,7 +15,7 @@ Today the Rust engine picks one of nine fixed payouts directly. The Targets clie
 ## Decisions
 
 1. Configure symbols, frequencies and matching rules. The engine derives the resulting payout distribution. Dylan chose the full mathematical model on 2026-12-14.
-2. Support Lines with left-to-right, right-to-left or Both evaluation. Let authors draw paths visually and start from templates, with 25 lines by default. The [5×3 editor study](mockups/symbol-model/5.html) shows the selected direction. Confirmed 2026-12-14.
+2. Support Lines with left-to-right, right-to-left or Both evaluation. Let authors draw paths visually and start from templates, with 25 lines by default. The [5×3 editor study](https://github.com/octadecimal/emotiona/blob/520458e829c814ac066192eae3cb2d33aefd9bcd/docs/plans/mockups/symbol-model/5.html) shows the selected direction. Confirmed 2026-12-14.
 3. Any Pays counts each symbol across the entire grid, up to 15 occurrences on 5×3, without paylines. Confirmed 2026-12-14.
 4. Bet per line. Each line independently pays for its highest qualifying match count. Confirmed 2026-12-14.
 5. Use one weight per symbol for independent cell draws. Authors set columns and rows for the game, defaulting to five columns and three rows. Confirmed 2026-12-14.
