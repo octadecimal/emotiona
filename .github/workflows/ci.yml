@@ -38,10 +38,11 @@ jobs:
           docs_only=false
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             diff_status=0
-            # Markdown and documentation images do not enter workspace checks.
+            # Markdown, plan mockups, and documentation images do not enter workspace checks.
             # Keep JSON and images under apps/ in the full-check path.
             git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
               ':(exclude,glob)**/*.md' \
+              ':(exclude,glob)docs/plans/mockups/*/*.html' \
               ':(exclude,glob)docs/**/*.png' \
               ':(exclude,glob)docs/**/*.jpg' \
               ':(exclude,glob)docs/**/*.jpeg' \
