@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
 import type { BucketView } from "./buckets/buckets";
 import { Landscape } from "./landscape";
+import { liveOverview } from "./overview/live-run";
+import { Overview } from "./overview/overview";
+import type { OverviewEdit } from "./overview/types";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
 import type { SessionGame } from "./session";
@@ -15,6 +18,7 @@ import type {
 } from "./targets/service";
 import { bucketLabels, TargetsSheet } from "./targets/targets-sheet";
 import { PageHeading } from "./views";
+import "./workspace-run-nav.css";
 
 export interface WorkspaceRunActions {
   readonly openBucket?: (runId: string, bucketId: number) => void;
@@ -33,7 +37,10 @@ export interface WorkspaceRun {
 interface Editor {
   readonly spec: RunSpec;
   readonly shortage?: PlaybackShortage;
+  readonly focusField?: OverviewEdit["field"] | undefined;
 }
+
+const runViews = ["Overview", "Playback", "Buckets"] as const;
 
 const initialSpec = parseRunSpec({
   seed: 48_291,
@@ -56,7 +63,6 @@ const send: ServiceTransport = (path, body, signal) =>
 
 const count = new Intl.NumberFormat("en-US");
 const service = createServiceClient(send);
-const runViews = ["Playback", "Buckets"] as const;
 const noSwaps: readonly Swap[] = [];
 
 function shortageFor({
@@ -104,17 +110,33 @@ export function Workspace({
   }, [visibleRun]);
 
   useEffect(() => {
-    if (activeId) {
-      const target =
-        !editor && view === "Buckets"
-          ? bucketHeading.current
-          : (recoveryHeading.current ?? heading.current);
-      target?.focus();
-    }
+    if (!activeId || editor?.focusField || (!editor && view === "Overview"))
+      return;
+    const target =
+      !editor && view === "Buckets"
+        ? bucketHeading.current
+        : (recoveryHeading.current ?? heading.current);
+    target?.focus();
   }, [activeId, editor, view]);
 
-  function openEditor(entry: WorkspaceRun, shortage = shortageFor(entry)) {
-    setEditor(shortage ? { spec: entry.spec, shortage } : { spec: entry.spec });
+  function openEditor(
+    entry: WorkspaceRun,
+    shortage = shortageFor(entry),
+    focusField?: Editor["focusField"],
+  ) {
+    setEditor(
+      shortage
+        ? { spec: entry.spec, shortage, focusField }
+        : { spec: entry.spec, focusField },
+    );
+  }
+
+  function tightenBudget({ spec }: WorkspaceRun) {
+    const budget =
+      spec.budget === 500_000 && spec.poolSize === 100_000
+        ? 110_000
+        : spec.budget;
+    setEditor({ spec: { ...spec, budget }, focusField: "budget" });
   }
 
   function generated(spec: RunSpec, result: Run) {
@@ -179,6 +201,21 @@ export function Workspace({
     actions?.startExperiment?.(source.id);
   }
 
+  const experimentAction =
+    actions?.startExperiment &&
+    visibleRun &&
+    visibleRun.spec.budget >= visibleRun.spec.poolSize &&
+    (visibleRun.swaps?.length ?? 0) === 0
+      ? runExperiment
+      : undefined;
+  const overview = useMemo(
+    () =>
+      view === "Overview" && visibleRun
+        ? liveOverview(visibleRun.id, visibleRun.spec, visibleRun.result)
+        : null,
+    [view, visibleRun],
+  );
+
   return (
     <main className="studio-container workspace">
       <section className="landscape-frame workspace-frame">
@@ -229,17 +266,15 @@ export function Workspace({
                     >
                       Edit targets
                     </button>
-                    {actions?.startExperiment &&
-                      (visibleRun.swaps?.length ?? 0) === 0 &&
-                      visibleRun.spec.budget >= visibleRun.spec.poolSize && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          onClick={() => runExperiment(visibleRun.id)}
-                        >
-                          Start experiment
-                        </button>
-                      )}
+                    {view === "Playback" && experimentAction && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => experimentAction(visibleRun.id)}
+                      >
+                        Start experiment
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -256,16 +291,15 @@ export function Workspace({
       </section>
 
       {visibleRun && (
-        <nav className="workspace-run-nav" aria-label="Run views">
-          {runViews.map((label) => (
+        <nav aria-label="Run views" className="workspace-run-nav">
+          {runViews.map((item) => (
             <button
-              key={label}
+              key={item}
               type="button"
-              className="button button-quiet"
-              aria-current={view === label ? "page" : undefined}
-              onClick={() => setView(label)}
+              aria-current={view === item ? "page" : undefined}
+              onClick={() => setView(item)}
             >
-              {label}
+              {item}
             </button>
           ))}
         </nav>
@@ -302,10 +336,30 @@ export function Workspace({
             onGenerated={generated}
             embedded
             headingRef={heading}
+            focusField={editor.focusField}
           />
         </>
       )}
-      {visibleRun && (
+      {visibleRun && overview && (
+        <Overview
+          embedded
+          run={overview.run}
+          history={overview.history}
+          onSelectBucket={({ runId, bucketId }) =>
+            openBucket(runId, Number(bucketId))
+          }
+          onRequestEdit={({ field }) =>
+            openEditor(visibleRun, undefined, field)
+          }
+          onStartExperiment={experimentAction}
+          onTightenBudget={
+            visibleRun.spec.budget > visibleRun.spec.poolSize
+              ? () => tightenBudget(visibleRun)
+              : undefined
+          }
+        />
+      )}
+      {visibleRun && view !== "Overview" && (
         <>
           <div hidden={view !== "Playback"}>
             <Playback

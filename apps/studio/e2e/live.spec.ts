@@ -189,3 +189,141 @@ test("edits explicit quotas, explains impossible plans, and recovers a live shor
   await expect(slider).toHaveAttribute("max", "500000");
   await expect(page.getByText(/Seed 48,291 · Fitted quotas/)).toBeVisible();
 });
+
+test("explains a live run, tightens the budget and preserves both short runs through recovery", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openExample(page);
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await generate.press("Enter");
+  const playbackHeading = page.getByRole("heading", {
+    name: "Selection playback",
+  });
+  await expect(playbackHeading).toBeFocused();
+  const picker = page.getByRole("combobox", { name: "Run" });
+  const initialId = await picker.inputValue();
+  const views = page.getByRole("navigation", { name: "Run views" });
+  const overview = views.getByRole("button", { name: "Overview" });
+  const playback = views.getByRole("button", { name: "Playback" });
+  await expect(playback).toHaveAttribute("aria-current", "page");
+  await overview.press("Enter");
+  await expect(overview).toBeFocused();
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Solar Ridge" })).toHaveCount(
+    1,
+  );
+  await expect(page.getByRole("main")).not.toContainText(initialId);
+
+  const verification = page.getByRole("region", { name: "Verification" });
+  await expect(verification).toContainText("Targets met");
+  await expect(
+    verification.getByText("196,667", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    verification.getByText("208,421", { exact: true }),
+  ).toBeVisible();
+  const distribution = page.getByRole("region", {
+    name: "Payout distribution",
+  });
+  await distribution
+    .getByRole("button", { name: /^100×\+ distribution/ })
+    .press("Enter");
+  const bucket = page.getByRole("group", { name: "Selected bucket" });
+  const buckets = views.getByRole("button", { name: "Buckets" });
+  await expect(buckets).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Buckets" })).toBeFocused();
+  await expect(bucket.getByText("100×+ bucket")).toBeVisible();
+  await expect(picker).toHaveValue(initialId);
+  for (const value of ["140 (0.028%)", "59 (0.059%)", "42.143%", "8.85 pp"])
+    await expect(bucket.getByText(value, { exact: true })).toBeVisible();
+  await overview.press("Enter");
+  await distribution
+    .locator("summary")
+    .filter({ hasText: "Bucket data" })
+    .press("Enter");
+  await distribution
+    .getByRole("button", { name: "Select 50–100× bucket" })
+    .press("Enter");
+  await expect(buckets).toHaveAttribute("aria-current", "page");
+  await expect(bucket.getByText("50–100× bucket")).toBeVisible();
+  await expect(picker).toHaveValue(initialId);
+  await overview.press("Enter");
+  const convergence = page.getByRole("region", { name: "RTP convergence" });
+  await expect(convergence).toContainText("Candidate draw order");
+  await expect(convergence).toContainText("Shuffled retained sampling order");
+  await convergence
+    .locator("summary")
+    .filter({ hasText: "Convergence data" })
+    .press("Enter");
+  await expect(
+    convergence.getByRole("row", { name: "8,334 72.66% 104.37%" }),
+  ).toBeVisible();
+
+  const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
+  const pool = page.getByRole("spinbutton", { name: "Retained pool size" });
+  await page.getByRole("button", { name: "Tighten budget" }).press("Enter");
+  await expect(budget).toBeFocused();
+  await expect(budget).toHaveValue("110000");
+  await expect(pool).toHaveValue("100000");
+  await expect(picker).toHaveValue("");
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+  await expect(playbackHeading).toBeFocused();
+  const tightId = await picker.inputValue();
+  expect(tightId).not.toBe(initialId);
+  await overview.press("Enter");
+  const tight = page.getByRole("region", {
+    name: "5,442 seeds short across 7 buckets",
+  });
+  await expect(tight.getByRole("listitem")).toHaveCount(7);
+  await expect(tight.getByText("100×+: 24")).toBeVisible();
+  await expect(verification.getByText("Never filled")).toBeVisible();
+
+  await tight.getByRole("button", { name: "Increase budget" }).press("Enter");
+  await expect(budget).toBeFocused();
+  await expect(budget).toHaveValue("110000");
+  const deficits = page.getByRole("list", { name: "Bucket deficits" });
+  await expect(deficits.getByRole("listitem")).toHaveCount(7);
+  await budget.fill("90000");
+  await expect(generate).toBeEnabled();
+  await generate.press("Enter");
+  await expect(playbackHeading).toBeFocused();
+  const belowPoolId = await picker.inputValue();
+  expect(belowPoolId).not.toBe(tightId);
+  await overview.press("Enter");
+  const belowPool = page.getByRole("region", {
+    name: "10,000 seeds short across 9 buckets",
+  });
+  await expect(belowPool).toContainText("Each draw supplies at most one seed.");
+  await expect(
+    page.getByRole("button", { name: /Start experiment|Optimize/i }),
+  ).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => window.innerWidth),
+  );
+
+  await belowPool
+    .getByRole("button", { name: "Increase budget" })
+    .press("Enter");
+  await expect(budget).toBeFocused();
+  await expect(budget).toHaveValue("90000");
+  await expect(deficits.getByRole("listitem")).toHaveCount(9);
+  await picker.selectOption(belowPoolId);
+  await belowPool
+    .getByRole("button", { name: "Reduce pool size" })
+    .press("Enter");
+  await expect(pool).toBeFocused();
+  await expect(pool).toHaveValue("100000");
+  await expect(budget).toHaveValue("90000");
+  await expect(deficits.getByRole("listitem")).toHaveCount(9);
+  await picker.selectOption(tightId);
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await expect(tight).toBeVisible();
+  await picker.selectOption(initialId);
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await expect(verification).toContainText("208,421");
+  await picker.selectOption(belowPoolId);
+  await expect(belowPool).toBeVisible();
+  await expect(picker.getByRole("option")).toHaveCount(3);
+});

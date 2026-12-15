@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Studio } from "./studio";
 import { Playback } from "./playback";
 import examples from "../../../docs/solar-ridge/service/examples.json";
+import { parseRunSpec } from "./targets/service";
 
 vi.mock("./playback", async (load) => {
   const playback = await load<typeof import("./playback")>();
@@ -17,7 +18,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function stubCompleteRun() {
+function stubCompleteRun(supportShortRuns = false) {
   const example = examples.find(({ name }) => name === "complete");
   if (!example?.response.body.plan) throw new Error("Missing complete run");
   const plan = {
@@ -32,9 +33,80 @@ function stubCompleteRun() {
     if (!request.body.includes('"poolSize":4')) {
       return new Promise<Response>(() => {});
     }
+    const { budget, seed } = parseRunSpec(JSON.parse(request.body));
+    if (supportShortRuns && [0, 3, 4].includes(budget)) {
+      const shortPlan = { ...plan, keepPercent: budget ? 400 / budget : null };
+      const empty = {
+        counts: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        count: 0,
+        twicePayout: 0,
+        rtpPercent: null,
+        hitPercent: null,
+        sigma: null,
+      };
+      const partial = {
+        counts: [2, 1, 0, 0, 0, 0, 0, 0, 0],
+        count: 3,
+        twicePayout: 1,
+        rtpPercent: 50 / 3,
+        hitPercent: 100 / 3,
+        sigma: Math.sqrt(1 / 18),
+      };
+      return Promise.resolve(
+        Response.json(
+          path === "/api/v1/plan"
+            ? shortPlan
+            : {
+                plan: shortPlan,
+                candidates:
+                  budget === 4
+                    ? {
+                        counts: [3, 1, 0, 0, 0, 0, 0, 0, 0],
+                        count: 4,
+                        twicePayout: 1,
+                        rtpPercent: 12.5,
+                        hitPercent: 25,
+                        sigma: Math.sqrt(3) / 8,
+                      }
+                    : budget === 3
+                      ? partial
+                      : empty,
+                retained: budget ? partial : empty,
+                checks: {
+                  rtp: false,
+                  hitRate: false,
+                  volatility: budget !== 0,
+                  poolSize: false,
+                  quotas: false,
+                },
+                drawBuckets: [0, 0, 1, 0].slice(0, budget),
+                shuffledSeeds: budget ? [seed + 2, seed, seed + 1] : [],
+                bucketFillAt: [
+                  budget ? 2 : null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                ],
+                lastFillAt: null,
+              },
+        ),
+      );
+    }
+    if (budget !== 8) return new Promise<Response>(() => {});
     return Promise.resolve(
       Response.json(
-        path === "/api/v1/plan" ? plan : { ...example.response.body, plan },
+        path === "/api/v1/plan"
+          ? plan
+          : {
+              ...example.response.body,
+              plan,
+              shuffledSeeds: [seed, seed + 4, seed + 1, seed + 2],
+            },
       ),
     );
   });
@@ -42,7 +114,10 @@ function stubCompleteRun() {
   return fetch;
 }
 
-async function generateSmallExample(user: ReturnType<typeof userEvent.setup>) {
+async function generateSmallExample(
+  user: ReturnType<typeof userEvent.setup>,
+  seed = "0",
+) {
   await user.click(
     await screen.findByRole("button", { name: /explore solar ridge/i }),
   );
@@ -50,7 +125,7 @@ async function generateSmallExample(user: ReturnType<typeof userEvent.setup>) {
     ["RTP (%)", "25"],
     ["Hit rate (%)", "50"],
     ["Candidate budget", "8"],
-    ["Starting seed", "0"],
+    ["Starting seed", seed],
     ["Retained pool size", "4"],
   ] as const) {
     const field = screen.getByRole("spinbutton", { name: label });
@@ -60,6 +135,19 @@ async function generateSmallExample(user: ReturnType<typeof userEvent.setup>) {
   const generate = screen.getByRole("button", { name: "Generate" });
   await waitFor(() => expect(generate).toBeEnabled());
   await user.click(generate);
+}
+
+async function generateBudget(
+  user: ReturnType<typeof userEvent.setup>,
+  value: string,
+) {
+  const budget = screen.getByRole("spinbutton", { name: "Candidate budget" });
+  await user.clear(budget);
+  await user.type(budget, value);
+  const generate = screen.getByRole("button", { name: "Generate" });
+  await waitFor(() => expect(generate).toBeEnabled());
+  await user.click(generate);
+  return screen.findByRole("heading", { name: "Selection playback" });
 }
 
 describe("Studio session", () => {
@@ -362,12 +450,201 @@ describe("Studio session", () => {
       await screen.findByRole("option", { name: /Run 1 · Edited/ }),
     ).toBeInTheDocument();
     expect(picker.value).toBe(firstId);
+    await user.click(screen.getByRole("button", { name: "Playback" }));
     expect(
       screen.queryByRole("button", { name: "Start experiment" }),
     ).toBeNull();
     await user.selectOptions(picker, secondId);
     await user.click(screen.getByRole("button", { name: "Start experiment" }));
     expect(startExperiment).toHaveBeenCalledExactlyOnceWith(secondId);
+  });
+
+  it("opens live Overview with exact fill and sampling history and dispatches selected bucket IDs", async () => {
+    const user = userEvent.setup();
+    const openBucket = vi.fn<(runId: string, bucketId: number) => void>();
+    stubCompleteRun();
+    render(<Studio actions={{ openBucket }} />);
+    await generateSmallExample(user, "17");
+    await screen.findByRole("heading", { name: "Selection playback" });
+    const navigation = screen.getByRole("navigation", { name: "Run views" });
+    const [overview, playback, buckets] =
+      within(navigation).getAllByRole("button");
+    expect(overview).toHaveAccessibleName("Overview");
+    expect(playback).toHaveAccessibleName("Playback");
+    expect(buckets).toHaveAccessibleName("Buckets");
+    expect(playback).toHaveAttribute("aria-current", "page");
+    overview?.focus();
+    await user.keyboard("{Enter}");
+    expect(overview).toHaveFocus();
+    expect(overview).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(
+      screen.getAllByRole("heading", { name: "Solar Ridge" }),
+    ).toHaveLength(1);
+    const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    expect(screen.getByRole("main")).not.toHaveTextContent(picker.value);
+    const verification = screen.getByRole("region", { name: "Verification" });
+    expect(verification).toHaveTextContent("Targets met");
+    expect(verification).toHaveTextContent("Estimated draws to fill22");
+    expect(verification).toHaveTextContent("Actual draw at last fill5");
+    const convergence = screen.getByRole("region", { name: "RTP convergence" });
+    expect(convergence).toHaveTextContent("Candidate draw order");
+    expect(convergence).toHaveTextContent("Shuffled retained sampling order");
+    await user.click(
+      within(convergence).getByText("Convergence data", {
+        selector: "summary",
+      }),
+    );
+    expect(
+      within(convergence).getByRole("row", { name: "2 0.00% 25.00%" }),
+    ).toBeVisible();
+    expect(
+      within(convergence).getByRole("row", { name: "8 25.00% —" }),
+    ).toBeVisible();
+
+    const distribution = screen.getByRole("region", {
+      name: "Payout distribution",
+    });
+    await user.click(
+      within(distribution).getByRole("button", { name: /^<1× distribution/ }),
+    );
+    await user.click(
+      within(distribution).getByText("Bucket data", { selector: "summary" }),
+    );
+    await user.click(
+      within(distribution).getByRole("button", { name: "Select 0× bucket" }),
+    );
+    expect(openBucket.mock.calls).toEqual([
+      [picker.value, 1],
+      [picker.value, 0],
+    ]);
+    await user.click(screen.getByRole("button", { name: "Tighten budget" }));
+    const budget = screen.getByRole("spinbutton", { name: "Candidate budget" });
+    expect(budget).toHaveValue(8);
+    expect(budget).toHaveFocus();
+  });
+
+  it("offers a single experiment for a feasible short run and edits both targets from below-pool history", async () => {
+    const user = userEvent.setup();
+    const startExperiment = vi.fn<(runId: string) => void>();
+    stubCompleteRun(true);
+    render(<Studio actions={{ startExperiment }} />);
+    await generateSmallExample(user);
+    await screen.findByRole("heading", { name: "Selection playback" });
+    const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const completeId = picker.value;
+
+    await user.click(screen.getByRole("button", { name: "Edit targets" }));
+    await generateBudget(user, "4");
+    const feasibleId = picker.value;
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    const feasible = screen.getByRole("region", {
+      name: "1 seed short across 1 bucket",
+    });
+    expect(
+      screen.getAllByRole("button", { name: "Start experiment" }),
+    ).toHaveLength(1);
+    await user.click(
+      within(feasible).getByRole("button", { name: "Start experiment" }),
+    );
+    expect(startExperiment.mock.calls).toEqual([[feasibleId]]);
+    await user.click(screen.getByRole("button", { name: /^<1× distribution/ }));
+    const detail = screen.getByRole("group", { name: "Selected bucket" });
+    expect(screen.getByRole("heading", { name: "Buckets" })).toHaveFocus();
+    expect(detail).toHaveTextContent("<1× bucket");
+    expect(detail).toHaveTextContent("1 (25%)");
+    expect(detail).toHaveTextContent("1 (33.333%)");
+    expect(picker.value).toBe(feasibleId);
+
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    const distribution = screen.getByRole("region", {
+      name: "Payout distribution",
+    });
+    await user.click(
+      within(distribution).getByText("Bucket data", { selector: "summary" }),
+    );
+    await user.click(
+      within(distribution).getByRole("button", { name: "Select 0× bucket" }),
+    );
+    expect(
+      screen.getByRole("group", { name: "Selected bucket" }),
+    ).toHaveTextContent("0× bucket");
+    expect(picker.value).toBe(feasibleId);
+
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    await user.click(screen.getByRole("button", { name: "Increase budget" }));
+    const budget = screen.getByRole("spinbutton", { name: "Candidate budget" });
+    expect(budget).toHaveFocus();
+    expect(budget).toHaveValue(4);
+    expect(
+      screen.getByRole("list", { name: "Bucket deficits" }),
+    ).toHaveTextContent("<1× needs 1 more");
+    await generateBudget(user, "3");
+    const belowPoolId = picker.value;
+    expect(screen.getByRole("button", { name: "Playback" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    await user.selectOptions(picker, feasibleId);
+    expect(screen.getByRole("button", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("button", { name: "Start experiment" }),
+    ).toBeVisible();
+    await user.selectOptions(picker, completeId);
+    expect(
+      screen.getByRole("button", { name: "Tighten budget" }),
+    ).toBeVisible();
+    await user.selectOptions(picker, belowPoolId);
+    expect(
+      screen.getByText(/each draw supplies at most one seed/i),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Start experiment" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Reduce pool size" }));
+    const pool = screen.getByRole("spinbutton", { name: "Retained pool size" });
+    expect(pool).toHaveFocus();
+    expect(pool).toHaveValue(4);
+    expect(
+      screen.getByRole("spinbutton", { name: "Candidate budget" }),
+    ).toHaveValue(3);
+    expect(
+      screen.getByRole("list", { name: "Bucket deficits" }),
+    ).toHaveTextContent("<1× needs 1 more");
+    expect(
+      within(picker).getAllByRole("option", { name: /Example · Run / }),
+    ).toHaveLength(3);
+  });
+
+  it("keeps missing rates and empty history unavailable without workspace handlers", async () => {
+    const user = userEvent.setup();
+    stubCompleteRun(true);
+    render(<Studio actions={{}} />);
+    await generateSmallExample(user);
+    await screen.findByRole("heading", { name: "Selection playback" });
+    await user.click(screen.getByRole("button", { name: "Edit targets" }));
+    await generateBudget(user, "4");
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    expect(
+      screen.queryByRole("button", { name: "Start experiment" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Increase budget" }));
+    await generateBudget(user, "0");
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    expect(screen.getByText("Sampling history unavailable.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^0× distribution/ }));
+    const detail = screen.getByRole("group", { name: "Selected bucket" });
+    expect(detail).toHaveTextContent("Candidates0 (Unavailable)");
+    expect(detail).toHaveTextContent("Retained0 (Unavailable)");
+    expect(detail).toHaveTextContent("Kept in bucketUnavailable");
   });
 
   it("keeps the user in Targets after stale or failed responses and retries on request", async () => {
