@@ -1,22 +1,23 @@
-# Studio help page
+# Emotiona help page
 
 **Status:** proposed
 
-This plan proposes one slice for a short guide inside Studio.
+This plan proposes one slice for a short guide inside Emotiona.
 
 [Planning index](../plans.md) · [Studio workflow](solar-ridge.md) · [Release history](release-history.md)
 
-**Goal** A first-time member can explain how Studio turns payout targets into a pool and how the genetic algorithm searches for better odds.
+**Goal** A first-time member can explain how Emotiona turns payout targets into a pool and how the genetic algorithm searches for better odds.
 
 ## Why
 
-Studio shows targets, draws, kept results and optimization scores across different views. A short guide gives members a place to connect those ideas and look up unfamiliar labels while they work.
+Emotiona shows targets, draws, kept results and optimization scores across different views. A short guide gives members a place to connect those ideas and look up unfamiliar labels while they work.
 
 ## Decisions
 
 1. Keep the guide in the app. Write short, friendly sections a 15-year-old can read, with particular attention to genetic algorithms and their role in Studio. Requested on 2026-12-15.
 2. Use restrained monochrome icons to break up the section headings. Keep the circled 1, 2 and 3 markers in the genetic algorithm example as the visual reference. The mockup's visual direction was approved on 2026-12-15.
-3. Explain how Studio works. Center the copy on what the app does and why, leaving click-by-click instructions to the guided sample. Confirmed on 2026-12-15.
+3. Explain how Emotiona works. Center the copy on what the app does and why, leaving click-by-click instructions to the guided sample. Confirmed on 2026-12-15.
+4. Use the name **Emotiona** in Help. Add a little more detail where it makes the explanation easier to follow. Confirmed on 2026-12-15.
 
 ## Slices
 
@@ -24,25 +25,25 @@ Studio shows targets, draws, kept results and optimization scores across differe
 
 - **Status:** proposed
 
-Mockup: [Studio Help](mockups/studio-help/1.html)
+Mockup: [Emotiona Help](mockups/studio-help/1.html)
 
 **Outcome** Open a short guide from the Studio header and return to the same work after closing it.
 
-**Changes for members** A circled question mark beside the version opens **Help** from the signed-in Studio header.
+**Changes for members** A circled question mark beside the version opens **Help** from the signed-in header.
 
 #### Where Help opens
 
 - Put the circled question mark immediately after the version and before the account actions. Keep it beside the version at phone widths and when the header shows **Development**.
 - Reuse the dialog pattern from Changelog. Give the trigger the accessible name **Help** and a touch target of at least 44 × 44 CSS pixels. Use an explicit **Close** button, support Escape, and return keyboard focus to the trigger. Let the guide scroll on small screens while keeping its title and Close button in view.
 - Show Help on Welcome, in the workspace and on Account and Accounts. Leave the guided sample's separate header alone. Opening or closing Help keeps the current view, draft and run in place. Block automatic release refresh while Help is open, and let Changelog continue to open separately.
-- Keep the explanation as static Studio content (decision 3). Say that it describes fixed-payout runs so members can tell at a glance which workflow it covers when symbol runs arrive.
+- Keep the explanation as static app content (decisions 3 and 4). Say that it describes fixed-payout runs so members can tell at a glance which workflow it covers when symbol runs arrive.
 - Put one small monochrome line icon next to each section heading and keep the dialog title plain (decision 2). Keep the genetic algorithm steps in a semantic ordered list and style their numbers as single-color circles.
 
 #### Draft guide
 
-**How Studio builds slot math**
+**How Emotiona builds slot math**
 
-Slot math describes how often a spin pays and how much it pays. In a **fixed-payout** run, Studio builds a pool of possible spin results from a list of payout amounts.
+Slot math describes how often a spin pays and how much it pays. In a **fixed-payout** run, Emotiona builds a pool of possible spin results from a list of payout amounts.
 
 **What the targets mean**
 
@@ -50,21 +51,24 @@ Slot math describes how often a spin pays and how much it pays. In a **fixed-pay
 - **Hit rate** is how often a spin pays anything, even less than you put in.
 - **Volatility** describes how much payouts vary.
 
-Studio can turn these targets into quotas for the pool.
+Emotiona can turn these targets into quotas for the pool.
 
 **How the pool fills**
 
-- Each draw produces one possible spin result. The **odds** tell us how likely each payout is. A **quota** sets how many results to keep for that payout.
-- For example, if the pool needs two 3× payouts, Studio keeps the first two. If only one turns up, even an extra 7× payout can't fill that spot.
-- **Candidate RTP** counts every draw. **Retained RTP** counts only the results Studio kept. That's why the two averages can differ.
+- Each draw produces one possible spin result. It starts with a **seed**, a number that lets Emotiona recreate the same result with the same settings.
+- The **odds** tell us how likely each payout is. A **quota** sets how many results to keep for that payout.
+- For example, if the pool needs two 3× payouts, Emotiona keeps the first two. If only one turns up, even an extra 7× payout can't fill that spot.
+- **Candidate RTP** counts every draw. **Retained RTP** counts only the results Emotiona kept. A third 3× payout would count toward candidate RTP, but it wouldn't change retained RTP.
 
 **How the genetic algorithm works**
 
-One rare payout can hold up the whole pool. Studio's **genetic algorithm** looks for odds that could fill the same quotas in fewer draws.
+One rare payout can hold up the whole pool. Emotiona's **genetic algorithm** looks for odds that could fill the same quotas in fewer draws.
 
-1. Studio estimates how many draws each set of odds needs to fill every quota. Fewer estimated draws earn a higher **supply efficiency** score.
-2. The best set stays. New sets inherit a mix of odds from the top scorers, with a few random changes. Later rounds make finer tweaks.
-3. Studio scores the new sets and repeats the process for 32 rounds, called **generations**.
+It's called genetic because new sets of odds inherit traits from their parents. One might start with the 3× odds from one parent and the 7× odds from another.
+
+1. Emotiona estimates how many draws each set of odds needs to fill every quota. Fewer estimated draws earn a higher **supply efficiency** score.
+2. The best set stays. Emotiona mixes odds from the top scorers and makes a few random changes. Later rounds make finer tweaks.
+3. Emotiona scores the new sets and repeats the process for 32 rounds, called **generations**.
 
 **Why the test run matters**
 

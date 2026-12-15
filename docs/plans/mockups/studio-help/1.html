@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Studio Help · design preview 4</title>
+<title>Emotiona Help · design preview 5</title>
 <style>
 :root{color-scheme:dark;background:#0b0f16;color:#f1f5fc;font:15px/1.5 Inter,system-ui,sans-serif;--mint:#68e5ca;--line:#2a3544;--text:#c4cede}
 *{box-sizing:border-box}
@@ -76,33 +76,35 @@ li::before{content:counter(step);display:grid;place-items:center;color:var(--min
 <span class="session"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/></svg><span>Sign out</span></span>
 </nav></div></header>
 <main><div class="welcome">
-<h1>Welcome to<br>Emotiona Studio</h1>
+<h1>Welcome to<br>Emotiona</h1>
 <p>Explore how payout targets and generator odds shape a pool of slot outcomes.</p>
 <div class="actions"><span>＋ Create your game</span><span>✧ Take the guided tour</span><span>Explore Solar Ridge</span></div>
 </div>
-<aside>Design preview 4 · Try the circled question mark and Close. Other controls are for context.</aside>
+<aside>Design preview 5 · Try the circled question mark and Close. Other controls are for context.</aside>
 </main>
 <dialog open aria-labelledby="heading">
-<div class="title"><h2 id="heading">How Studio builds slot math</h2><button id="dismiss" autofocus>Close</button></div>
-<article tabindex="0" aria-label="Studio help">
-<p>Slot math describes how often a spin pays and how much it pays. In a <b>fixed-payout</b> run, Studio builds a pool of possible spin results from a list of payout amounts.</p>
+<div class="title"><h2 id="heading">How Emotiona builds slot math</h2><button id="dismiss" autofocus>Close</button></div>
+<article tabindex="0" aria-label="Emotiona help">
+<p>Slot math describes how often a spin pays and how much it pays. In a <b>fixed-payout</b> run, Emotiona builds a pool of possible spin results from a list of payout amounts.</p>
 <section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5"/></svg>What the targets mean</h3>
 <p><b>Return to player (RTP)</b> is the share of credits played that comes back as payouts. At 96% RTP, that’s 96 credits back per 100 played, on average.</p>
 <p><b>Hit rate</b> is how often a spin pays anything, even less than you put in.</p>
 <p><b>Volatility</b> describes how much payouts vary.</p>
-<p>Studio can turn these targets into quotas for the pool.</p>
+<p>Emotiona can turn these targets into quotas for the pool.</p>
 </section>
 <section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>How the pool fills</h3>
-<p>Each draw produces one possible spin result. The <b>odds</b> tell us how likely each payout is. A <b>quota</b> sets how many results to keep for that payout.</p>
-<p>For example, if the pool needs two 3× payouts, Studio keeps the first two. If only one turns up, even an extra 7× payout can’t fill that spot.</p>
-<p><b>Candidate RTP</b> counts every draw. <b>Retained RTP</b> counts only the results Studio kept. That’s why the two averages can differ.</p>
+<p>Each draw produces one possible spin result. It starts with a <b>seed</b>, a number that lets Emotiona recreate the same result with the same settings.</p>
+<p>The <b>odds</b> tell us how likely each payout is. A <b>quota</b> sets how many results to keep for that payout.</p>
+<p>For example, if the pool needs two 3× payouts, Emotiona keeps the first two. If only one turns up, even an extra 7× payout can’t fill that spot.</p>
+<p><b>Candidate RTP</b> counts every draw. <b>Retained RTP</b> counts only the results Emotiona kept. A third 3× payout would count toward candidate RTP, but it wouldn’t change retained RTP.</p>
 </section>
 <section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(45 12 12)" d="M6 2c0 11 12 9 12 20M18 2c0 11-12 9-12 20M6.4 4h11.2M7.8 8h8.4M7.8 16h8.4M6.4 20h11.2"/></svg>How the genetic algorithm works</h3>
-<p>One rare payout can hold up the whole pool. Studio’s <b>genetic algorithm</b> looks for odds that could fill the same quotas in fewer draws.</p>
+<p>One rare payout can hold up the whole pool. Emotiona’s <b>genetic algorithm</b> looks for odds that could fill the same quotas in fewer draws.</p>
+<p>It’s called genetic because new sets of odds inherit traits from their parents. One might start with the 3× odds from one parent and the 7× odds from another.</p>
 <ol>
-<li><span>Studio estimates how many draws each set of odds needs to fill every quota. Fewer estimated draws earn a higher <b>supply efficiency</b> score.</span></li>
-<li><span>The best set stays. New sets inherit a mix of odds from the top scorers, with a few random changes. Later rounds make finer tweaks.</span></li>
-<li><span>Studio scores the new sets and repeats the process for 32 rounds, called <b>generations</b>.</span></li>
+<li><span>Emotiona estimates how many draws each set of odds needs to fill every quota. Fewer estimated draws earn a higher <b>supply efficiency</b> score.</span></li>
+<li><span>The best set stays. Emotiona mixes odds from the top scorers and makes a few random changes. Later rounds make finer tweaks.</span></li>
+<li><span>Emotiona scores the new sets and repeats the process for 32 rounds, called <b>generations</b>.</span></li>
 </ol>
 </section>
 <section><h3><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8M10 3v6L3.7 19a1.35 1.35 0 0 0 1.2 2h14.2a1.35 1.35 0 0 0 1.2-2L14 9V3M7.2 14h9.6"/></svg>Why the test run matters</h3>
