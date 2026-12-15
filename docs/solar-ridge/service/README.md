@@ -8,10 +8,11 @@ Studio calls a stateless Rust service on the same origin. Every v1 request needs
 | `POST /api/v1/runs` | `RunSpec` | `Run` |
 | `POST /api/v1/search` | `RunSpec` | `Search` |
 | `POST /api/v1/swaps` | `SwapRequest` | `SwapResult` |
+| `POST /api/v1/compare` | `CompareRequest` | `Comparison` |
 | `POST /api/v1/export` | `ExportRequest` | `Bundle` |
 | `POST /api/v1/replay` | `Bundle` as the raw file body | `ReplayResult` |
 
-The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for success and errors. Replay accepts files up to 8,388,608 bytes (8 MiB). All other request bodies, including export, have a 65,536-byte (64 KiB) limit. Every serialized response is capped at 8 MiB before HTTP compression. Limits are inclusive. The service checks request bytes before decoding and response bytes before sending a success. Runs, search, swaps, export and replay share the concurrent run limit.
+The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for success and errors. Replay accepts files up to 8,388,608 bytes (8 MiB). All other request bodies, including export, have a 65,536-byte (64 KiB) limit. Every serialized response is capped at 8 MiB before HTTP compression. Limits are inclusive. The service checks request bytes before decoding and response bytes before sending a success. Runs, search, swaps, comparison, export and replay share the concurrent run limit.
 
 [Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. The table names the definitions under `$defs` for each operation. Use `#/$defs/ErrorResponse` for errors. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
 
@@ -95,6 +96,18 @@ Rust regenerates the pool and applies each edit to the selection left by the pre
 
 The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `fingerprint`. The [core encoding](../../../crates/emotiona-core/src/swaps.rs) hashes the typed generation inputs and ordered edits with SHA-256, independent of JSON field order, whitespace and session identity. To undo, omit the last pair and resubmit. An empty list gives the original order and fingerprint.
 
+## Compare
+
+Send each completed run under `active` or `baseline` with its original `spec`, its own `gameId`, and the complete ordered `swaps` list. Each comparison swap is a two-element array `[retainedSeed, replacementSeed]` of unsigned 32-bit seed IDs. For example, `[[50430,256902]]` records one edit, and `[]` represents an unedited run. The compact encoding allows two histories of 1,000 edits each within the 64 KiB request limit. Both game IDs must be lowercase UUIDv4 strings and match exactly before the service evaluates either run. Generate and search share their computation limit with comparison.
+
+| Field | Meaning |
+| --- | --- |
+| `active`, `baseline` | Supply summary for each run. `estimatedDraws` is the decimal-string estimate. `lastFillAt` is the observed one-based fill draw or `null`. `shortage` is the number of missing retained seeds. `candidateSupply` subtracts each run's own quotas from its candidate bucket counts. Positive values indicate spare supply and negative values indicate deficits. |
+| `candidates`, `retained` | Signed active-minus-baseline changes in per-bucket `counts`, total `count`, `twicePayout`, `rtpPp`, `hitPp`, and `sigma`. Rate differences are in percentage points and volatility differences are in stake units. Each rate or statistic change is `null` when either corresponding metric is `null`. |
+| `sharedSeedCount`, `sharedSeedPercent` | The number of retained IDs present in both final selections after applying each run's edits, and the percentage they represent out of the active run's retained count. The percentage is `null` when the active retained count is zero. |
+
+Use the original run responses for each run's absolute metrics. Edits preserve bucket counts and payouts. Error paths for comparison inputs are prefixed by `/active` or `/baseline` where applicable. A malformed swap pair reports its index, such as `/baseline/swaps/0`. An invalid retained or replacement seed adds `/0` or `/1` to the pair's path.
+
 ## Export and replay
 
 Export takes `gameId`, `title`, the original `spec` and ordered `swaps`. Use a lowercase UUID v4 for `gameId` and a nonblank title of at most 512 UTF-16 code units. Bundles and Studio edits support up to 1,000 swaps so even the longest allowed title and maximum seed IDs fit in an export request. Game ID and title are outside the math fingerprint. Session run IDs never appear in files.
@@ -117,6 +130,7 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |
 | 422 | `invalid_run_spec` | Wrong shape, unknown fields, or a value outside the schema, except for the field cases below. Correct the reported field. |
 | 422 | `invalid_swap` | The pair at `/swaps/{index}` cannot be applied. Choose a retained seed and a discarded seed from the same bucket in the current selection. |
+| 422 | `mismatched_game_ids` | The comparison's two game IDs differ. Choose a baseline run from the same game as the active run. |
 | 422 | `unsupported_bundle_version` | The file uses a different schema or engine version. Open a compatible Emotiona file. |
 | 422 | `bundle_mismatch` | The fingerprint, kind, checks or seed order differs from regeneration. Open the original export. |
 | 422 | `empty_pool` | `poolSize` is zero. Request at least one retained seed. |

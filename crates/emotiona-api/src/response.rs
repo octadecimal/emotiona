@@ -1,5 +1,8 @@
 use emotiona_core::{
     BUCKETS, Checks as CoreChecks, Metrics as CoreMetrics, Plan as CorePlan, RunResult,
+    comparison::{
+        Comparison as CoreComparison, MetricsDelta as CoreMetricsDelta, RunSupply as CoreRunSupply,
+    },
     search::{GenerationResult, SearchCandidate, SearchResult},
 };
 use serde::Serialize;
@@ -165,4 +168,76 @@ impl From<SearchCandidate> for Candidate {
 pub(crate) struct Swaps {
     pub(crate) shuffled_seeds: Vec<u32>,
     pub(crate) fingerprint: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Comparison {
+    active: RunSupply,
+    baseline: RunSupply,
+    candidates: MetricsDelta,
+    retained: MetricsDelta,
+    shared_seed_count: usize,
+    shared_seed_percent: Option<f64>,
+}
+
+impl Comparison {
+    pub(crate) fn new(
+        comparison: CoreComparison,
+        active: &RunResult,
+        baseline: &RunResult,
+    ) -> Self {
+        Self {
+            active: RunSupply::new(comparison.active, active),
+            baseline: RunSupply::new(comparison.baseline, baseline),
+            candidates: comparison.candidates.into(),
+            retained: comparison.retained.into(),
+            shared_seed_count: comparison.shared_seed_count,
+            shared_seed_percent: comparison.shared_seed_percent,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RunSupply {
+    estimated_draws: String,
+    last_fill_at: Option<u32>,
+    shortage: u32,
+    candidate_supply: [i64; BUCKETS],
+}
+
+impl RunSupply {
+    fn new(supply: CoreRunSupply, run: &RunResult) -> Self {
+        Self {
+            estimated_draws: supply.estimated_draws.to_string(),
+            last_fill_at: supply.last_fill_at,
+            shortage: run.plan.quotas.iter().sum::<u32>() - run.retained.count,
+            candidate_supply: supply.candidate_supply,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MetricsDelta {
+    counts: [i64; BUCKETS],
+    count: i64,
+    twice_payout: i128,
+    rtp_pp: Option<f64>,
+    hit_pp: Option<f64>,
+    sigma: Option<f64>,
+}
+
+impl From<CoreMetricsDelta> for MetricsDelta {
+    fn from(delta: CoreMetricsDelta) -> Self {
+        Self {
+            counts: delta.counts,
+            count: delta.count,
+            twice_payout: delta.twice_payout,
+            rtp_pp: delta.rtp_pp,
+            hit_pp: delta.hit_pp,
+            sigma: delta.sigma,
+        }
+    }
 }

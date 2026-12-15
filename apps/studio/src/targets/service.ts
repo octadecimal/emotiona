@@ -99,6 +99,37 @@ export interface SwapResult {
   readonly fingerprint: string;
 }
 
+export interface CompareRunInput {
+  readonly gameId: string;
+  readonly spec: RunSpec;
+  readonly swaps: readonly Swap[];
+}
+
+interface RunSupply {
+  readonly estimatedDraws: string;
+  readonly lastFillAt: number | null;
+  readonly shortage: number;
+  readonly candidateSupply: ByBucket<number>;
+}
+
+export interface MetricsDelta {
+  readonly counts: ByBucket<number>;
+  readonly count: number;
+  readonly twicePayout: number;
+  readonly rtpPp: number | null;
+  readonly hitPp: number | null;
+  readonly sigma: number | null;
+}
+
+export interface RunComparison {
+  readonly active: RunSupply;
+  readonly baseline: RunSupply;
+  readonly candidates: MetricsDelta;
+  readonly retained: MetricsDelta;
+  readonly sharedSeedCount: number;
+  readonly sharedSeedPercent: number | null;
+}
+
 export interface ReplaySource {
   readonly gameId: string;
   readonly title: string;
@@ -155,6 +186,7 @@ const errorStatuses = {
   forbidden_origin: 403,
   invalid_run_spec: 422,
   invalid_swap: 422,
+  mismatched_game_ids: 422,
   bundle_mismatch: 422,
   unsupported_bundle_version: 422,
   empty_pool: 422,
@@ -1048,6 +1080,7 @@ export type ServicePath =
   | "/api/v1/runs"
   | "/api/v1/search"
   | "/api/v1/swaps"
+  | "/api/v1/compare"
   | "/api/v1/export"
   | "/api/v1/replay";
 
@@ -1155,6 +1188,54 @@ export function createServiceClient(transport: ServiceTransport) {
           quotas: validatedSpec.quotas,
         });
       }),
+    compare(
+      this: void,
+      active: CompareRunInput,
+      baseline: CompareRunInput,
+      results: { readonly active: Run; readonly baseline: Run },
+      signal: AbortSignal,
+    ) {
+      signal.throwIfAborted();
+      const serializeRun = (input: CompareRunInput, side: string) => {
+        if (!validGameId(input.gameId)) {
+          throw new RunSpecError(
+            "Choose a run with a game ID.",
+            `/${side}/gameId`,
+          );
+        }
+        const swaps = input.swaps.map(
+          ({ retainedSeed, replacementSeed }, index) => [
+            numericInput(
+              retainedSeed,
+              `/${side}/swaps/${index}/0`,
+              "retained seed",
+              0,
+              MAX_SEED,
+              true,
+            ),
+            numericInput(
+              replacementSeed,
+              `/${side}/swaps/${index}/1`,
+              "replacement seed",
+              0,
+              MAX_SEED,
+              true,
+            ),
+          ],
+        );
+        return { gameId: input.gameId, spec: parseRunSpec(input.spec), swaps };
+      };
+      const serialized = JSON.stringify({
+        active: serializeRun(active, "active"),
+        baseline: serializeRun(baseline, "baseline"),
+      });
+      if (encoder.encode(serialized).byteLength > MAX_REQUEST_BYTES) {
+        throw new RunSpecError("The comparison request exceeds 64 KiB.", "");
+      }
+      return request("/api/v1/compare", serialized, signal, (body) =>
+        decodeComparison(body, results.active, results.baseline),
+      );
+    },
     async exportBundle(
       source: ReplaySource,
       signal: AbortSignal,
@@ -1261,6 +1342,130 @@ export function createServiceClient(transport: ServiceTransport) {
       );
     },
   };
+}
+
+function decodeComparison(
+  body: unknown,
+  active: Run,
+  baseline: Run,
+): RunComparison {
+  const comparison = record(body, invalid);
+  exactKeys(comparison, [
+    "active",
+    "baseline",
+    "candidates",
+    "retained",
+    "sharedSeedCount",
+    "sharedSeedPercent",
+  ]);
+  const sharedSeedCount = readNumber(
+    comparison.sharedSeedCount,
+    0,
+    Math.min(active.retained.count, baseline.retained.count),
+    true,
+  );
+  const sharedSeedPercent = readNullable(comparison.sharedSeedPercent, 0, 100);
+  const expectedShare =
+    active.retained.count === 0
+      ? null
+      : (100 * sharedSeedCount) / active.retained.count;
+  if (!sameMetric(sharedSeedPercent, expectedShare)) {
+    return invalid(
+      "The shared seed percentage disagrees with the active retained count.",
+    );
+  }
+  return {
+    active: decodeSupply(comparison.active, active),
+    baseline: decodeSupply(comparison.baseline, baseline),
+    candidates: decodeMetricsDelta(
+      comparison.candidates,
+      active.candidates,
+      baseline.candidates,
+    ),
+    retained: decodeMetricsDelta(
+      comparison.retained,
+      active.retained,
+      baseline.retained,
+    ),
+    sharedSeedCount,
+    sharedSeedPercent,
+  };
+}
+
+function decodeSupply(body: unknown, run: Run): RunSupply {
+  const supply = record(body, invalid);
+  exactKeys(supply, [
+    "estimatedDraws",
+    "lastFillAt",
+    "shortage",
+    "candidateSupply",
+  ]);
+  const estimatedDraws = readEstimate(supply.estimatedDraws);
+  const lastFillAt = readNullable(
+    supply.lastFillAt,
+    1,
+    run.candidates.count,
+    true,
+  );
+  const shortage = readCount(supply.shortage);
+  const candidateSupply = readBuckets(supply.candidateSupply, (value) =>
+    readNumber(value, -MAX_COUNT, MAX_COUNT, true),
+  );
+  if (
+    estimatedDraws !== run.plan.estimatedDraws ||
+    lastFillAt !== run.lastFillAt ||
+    shortage !== total(run.plan.quotas) - run.retained.count ||
+    !candidateSupply.every(
+      (value, index) =>
+        value === run.candidates.counts[index]! - run.plan.quotas[index]!,
+    )
+  )
+    return invalid("The comparison supply disagrees with the completed run.");
+  return { estimatedDraws, lastFillAt, shortage, candidateSupply };
+}
+
+function decodeMetricsDelta(
+  body: unknown,
+  active: Metrics,
+  baseline: Metrics,
+): MetricsDelta {
+  const metrics = record(body, invalid);
+  exactKeys(metrics, [
+    "counts",
+    "count",
+    "twicePayout",
+    "rtpPp",
+    "hitPp",
+    "sigma",
+  ]);
+  const counts = readBuckets(metrics.counts, (value) =>
+    readNumber(value, -MAX_COUNT, MAX_COUNT, true),
+  );
+  const count = readNumber(metrics.count, -MAX_COUNT, MAX_COUNT, true);
+  const twicePayout = readNumber(
+    metrics.twicePayout,
+    -150_000_000,
+    150_000_000,
+    true,
+  );
+  const rtpPp = readNullable(metrics.rtpPp, -15_000, 15_000);
+  const hitPp = readNullable(metrics.hitPp, -100, 100);
+  const sigma = readNullable(metrics.sigma, -75, 75);
+  const delta = (left: number | null, right: number | null) =>
+    left === null || right === null ? null : left - right;
+  if (
+    count !== active.count - baseline.count ||
+    twicePayout !== active.twicePayout - baseline.twicePayout ||
+    !counts.every(
+      (value, index) =>
+        value === active.counts[index]! - baseline.counts[index]!,
+    ) ||
+    !sameMetric(rtpPp, delta(active.rtpPercent, baseline.rtpPercent)) ||
+    !sameMetric(hitPp, delta(active.hitPercent, baseline.hitPercent)) ||
+    !sameMetric(sigma, delta(active.sigma, baseline.sigma))
+  )
+    return invalid("The comparison changes disagree with the completed runs.");
+  return { counts, count, twicePayout, rtpPp, hitPp, sigma };
 }
 
 function swappedOrder(spec: RunSpec, original: Run, swaps: readonly Swap[]) {

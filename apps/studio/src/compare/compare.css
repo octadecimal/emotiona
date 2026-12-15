@@ -1,0 +1,231 @@
+.compare-view,
+.compare-pair,
+.compare-summary {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.compare-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.compare-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.compare-panel {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 15px;
+  background: var(--color-card);
+  padding: 20px 23px;
+}
+
+.compare-header,
+.compare-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.compare-header h2 {
+  font-size: 22px;
+  font-weight: 660;
+  letter-spacing: -0.025em;
+  margin-bottom: 4px;
+}
+
+.compare-header p,
+.compare-stat dd,
+.compare-table-panel p {
+  color: var(--color-secondary);
+}
+
+.compare-header p span {
+  color: var(--color-muted);
+  margin-inline-end: 8px;
+}
+
+.compare-header .compare-direction {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.compare-picker {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--color-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.compare-picker select {
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 0 10px;
+  background: var(--color-input);
+  color: var(--color-foreground);
+  font-size: 14px;
+}
+
+.compare-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  --compare-accent: var(--color-foreground);
+}
+
+.compare-stat dt {
+  color: var(--color-secondary);
+  font-size: 13px;
+  font-weight: 580;
+}
+
+.compare-stat .compare-stat-value {
+  color: var(--compare-accent);
+  font-size: clamp(19px, 2.2vw, 28px);
+  font-weight: 660;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+
+.compare-stat .compare-estimate {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.compare-estimate strong {
+  color: var(--color-secondary);
+  margin-inline-start: 0.4em;
+}
+
+.compare-retained {
+  --compare-accent: #60e4c7;
+}
+
+.compare-candidates {
+  --compare-accent: #a18aff;
+}
+
+.compare-shortage,
+.compare-error {
+  --compare-accent: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.compare-table-panel h3 {
+  color: var(--compare-accent, var(--color-foreground));
+  font-size: 17px;
+  font-weight: 660;
+}
+
+.compare-table-panel p {
+  margin-block: 4px;
+  font-size: 13px;
+}
+
+.compare-scroll {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.compare-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.compare-scroll th,
+.compare-scroll td {
+  padding: 8px 0 8px 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.compare-scroll th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+
+.compare-scroll thead th {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 580;
+}
+
+.compare-scroll tbody tr {
+  border-top: 1px solid var(--color-line);
+}
+
+.compare-scroll tbody th {
+  color: var(--color-secondary);
+  font-weight: 580;
+}
+
+@media (max-width: 930px) {
+  .compare-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .compare-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .compare-view,
+  .compare-pair,
+  .compare-summary {
+    gap: 12px;
+  }
+
+  .compare-panel {
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .compare-header + .compare-summary {
+    font-size: 13px;
+  }
+
+  .compare-scroll {
+    outline-offset: 1px;
+    font-size: 12px;
+  }
+
+  .compare-scroll th,
+  .compare-scroll td {
+    padding-inline-start: 6px;
+  }
+
+  .compare-scroll thead th {
+    white-space: normal;
+  }
+
+  .compare-scroll th:first-child {
+    position: sticky;
+    z-index: 1;
+    left: 0;
+    padding-inline-end: 6px;
+    background: var(--color-card);
+  }
+}
+
+@media (max-width: 375px) {
+  .compare-panel {
+    padding: 12px;
+  }
+}

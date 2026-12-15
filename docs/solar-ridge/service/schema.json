@@ -205,6 +205,80 @@
         "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64 }
       }
     },
+    "CompareRunInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gameId", "spec", "swaps"],
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "spec": { "$ref": "#/$defs/RunSpec" },
+        "swaps": { "type": "array", "items": { "$ref": "#/$defs/CompareSwap" } }
+      }
+    },
+    "CompareSwap": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [{ "$ref": "#/$defs/Seed" }, { "$ref": "#/$defs/Seed" }]
+    },
+    "CompareRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active", "baseline"],
+      "properties": {
+        "active": { "$ref": "#/$defs/CompareRunInput" },
+        "baseline": { "$ref": "#/$defs/CompareRunInput" }
+      }
+    },
+    "SignedCount": { "type": "integer", "minimum": -500000, "maximum": 500000 },
+    "SignedBucketCounts": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": { "$ref": "#/$defs/SignedCount" }
+    },
+    "RunSupply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimatedDraws", "lastFillAt", "shortage", "candidateSupply"],
+      "properties": {
+        "estimatedDraws": { "$ref": "#/$defs/DrawEstimate" },
+        "lastFillAt": { "$ref": "#/$defs/NullableDrawNumber" },
+        "shortage": { "$ref": "#/$defs/Count" },
+        "candidateSupply": { "$ref": "#/$defs/SignedBucketCounts" }
+      }
+    },
+    "MetricsDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["counts", "count", "twicePayout", "rtpPp", "hitPp", "sigma"],
+      "properties": {
+        "counts": { "$ref": "#/$defs/SignedBucketCounts" },
+        "count": { "$ref": "#/$defs/SignedCount" },
+        "twicePayout": { "type": "integer", "minimum": -150000000, "maximum": 150000000 },
+        "rtpPp": { "type": ["number", "null"], "minimum": -15000, "maximum": 15000 },
+        "hitPp": { "type": ["number", "null"], "minimum": -100, "maximum": 100 },
+        "sigma": { "type": ["number", "null"], "minimum": -75, "maximum": 75 }
+      }
+    },
+    "Comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active", "baseline", "candidates", "retained", "sharedSeedCount", "sharedSeedPercent"],
+      "properties": {
+        "active": { "$ref": "#/$defs/RunSupply" },
+        "baseline": { "$ref": "#/$defs/RunSupply" },
+        "candidates": { "$ref": "#/$defs/MetricsDelta" },
+        "retained": { "$ref": "#/$defs/MetricsDelta" },
+        "sharedSeedCount": { "$ref": "#/$defs/Count" },
+        "sharedSeedPercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 }
+      }
+    },
     "ReplayInputs": {
       "type": "object",
       "required": ["gameId", "title", "spec", "swaps"],
@@ -291,7 +365,7 @@
                 "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
                 "request_too_large", "unsupported_media_type", "response_too_large", "internal_error",
                 "service_busy", "budget_below_pool", "unauthenticated", "forbidden_origin",
-                "bundle_mismatch", "unsupported_bundle_version"
+                "mismatched_game_ids", "bundle_mismatch", "unsupported_bundle_version"
               ]
             },
             "message": { "type": "string", "minLength": 1 },

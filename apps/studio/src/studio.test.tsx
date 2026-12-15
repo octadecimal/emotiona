@@ -159,6 +159,82 @@ async function generateBudget(
 }
 
 describe("Studio session", () => {
+  it("waits for a baseline selection, retries on request and resets when the active run changes", async () => {
+    const user = userEvent.setup();
+    const generateRun = stubCompleteRun();
+    const requests: RequestInit[] = [];
+    let resolveStale!: (response: Response) => void;
+    const stale = new Promise<Response>((resolve) => {
+      resolveStale = resolve;
+    });
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path !== "/api/v1/compare") return generateRun(path, request);
+      requests.push(request);
+      if (requests.length === 1)
+        return Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: "service_busy",
+                message: "Retry after a short wait.",
+                path: null,
+              },
+            },
+            { status: 503 },
+          ),
+        );
+      if (requests.length === 2) return stale;
+      return new Promise<Response>(() => {});
+    });
+    render(<Studio />);
+    await generateSmallExample(user);
+    await screen.findByRole("heading", { name: "Selection playback" });
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const first = picker.value;
+    await user.click(screen.getByRole("button", { name: "Edit targets" }));
+    await generateBudget(user, "8");
+    const second = picker.value;
+    expect(
+      within(screen.getByRole("navigation", { name: "Run views" }))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Overview", "Playback", "Buckets", "Compare", "Checks"]);
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    expect(screen.getByRole("heading", { name: "Compare runs" })).toHaveFocus();
+    const baseline = screen.getByRole("combobox", { name: "Baseline run" });
+    expect(baseline).toHaveValue("");
+    expect(
+      within(baseline).getByRole("option", { name: "Choose a baseline" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Choose another run from this game to start comparing."),
+    ).toBeVisible();
+    expect(requests).toHaveLength(0);
+    expect(screen.queryByRole("status")).toBeNull();
+    await user.selectOptions(baseline, first);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Retry after a short wait.",
+    );
+    await user.click(screen.getByRole("button", { name: "Retry comparison" }));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.body).toBe(requests[0]?.body);
+    await user.selectOptions(picker, first);
+    const newBaseline = screen.getByRole("combobox", { name: "Baseline run" });
+    expect(newBaseline).toHaveValue("");
+    expect(requests[1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      resolveStale(Response.json({}));
+      await stale;
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(requests).toHaveLength(2);
+    await user.selectOptions(newBaseline, second);
+    expect(requests).toHaveLength(3);
+  });
+
   it("offers an explicit replay entry on Welcome", async () => {
     const user = userEvent.setup();
     render(<Studio />);
@@ -632,11 +708,13 @@ describe("Studio session", () => {
     await generateSmallExample(user, "17");
     await screen.findByRole("heading", { name: "Selection playback" });
     const navigation = screen.getByRole("navigation", { name: "Run views" });
-    const [overview, playback, buckets] =
+    const [overview, playback, buckets, checks] =
       within(navigation).getAllByRole("button");
     expect(overview).toHaveAccessibleName("Overview");
     expect(playback).toHaveAccessibleName("Playback");
     expect(buckets).toHaveAccessibleName("Buckets");
+    expect(checks).toHaveAccessibleName("Checks");
+    expect(within(navigation).getAllByRole("button")).toHaveLength(4);
     expect(playback).toHaveAttribute("aria-current", "page");
     overview?.focus();
     await user.keyboard("{Enter}");
@@ -962,6 +1040,52 @@ describe("Studio sign-out", () => {
     );
     await waitFor(() => expect(listener).toHaveBeenCalled());
     off();
+  });
+
+  it("reports an expired Compare session through the shared auth listener", async () => {
+    const user = userEvent.setup();
+    const expired = vi.fn();
+    const unsubscribe = onUnauthenticated(expired);
+    const runTransport = stubCompleteRun();
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) =>
+      path === "/api/v1/compare"
+        ? Promise.resolve(
+            Response.json(
+              {
+                error: {
+                  code: "unauthenticated",
+                  message: "Sign in again.",
+                  path: null,
+                },
+              },
+              { status: 401 },
+            ),
+          )
+        : runTransport(path, request),
+    );
+    try {
+      render(<Studio />);
+      await generateSmallExample(user);
+      await screen.findByRole("heading", { name: "Selection playback" });
+      const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+        name: "Run",
+      });
+      const first = picker.value;
+      await user.click(screen.getByRole("button", { name: "Edit targets" }));
+      await generateBudget(user, "8");
+      await user.click(screen.getByRole("button", { name: "Compare" }));
+      expect(expired).not.toHaveBeenCalled();
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Baseline run" }),
+        first,
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Sign in again.",
+      );
+      expect(expired).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("offers export before personal sign-out and reports an expired export session", async () => {

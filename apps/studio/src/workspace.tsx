@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Buckets, initialBucketView, selectBucket } from "./buckets/buckets";
 import type { BucketView } from "./buckets/buckets";
+import { Compare } from "./compare/compare";
 import { Landscape } from "./landscape";
 import { Optimize } from "./optimize/optimize";
 import { ORIGINAL_THRESHOLDS } from "./optimize/study";
@@ -48,7 +49,13 @@ interface Editor {
   readonly focusField?: OverviewEdit["field"] | undefined;
 }
 
-const runViews = ["Overview", "Playback", "Buckets", "Checks"] as const;
+const runViews = [
+  "Overview",
+  "Playback",
+  "Buckets",
+  "Compare",
+  "Checks",
+] as const;
 
 const initialSpec = parseRunSpec({
   seed: 48_291,
@@ -97,7 +104,8 @@ export function Workspace({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>({ spec: initialSpec });
   const [experiment, setExperiment] = useState(false);
-  const [view, setView] = useState<(typeof runViews)[number]>("Playback");
+  const [selectedView, setView] =
+    useState<(typeof runViews)[number]>("Playback");
   const [bucketViews, setBucketViews] = useState<
     Readonly<Record<string, BucketView>>
   >({});
@@ -110,6 +118,13 @@ export function Workspace({
   const restoreOverviewFocus = useRef(false);
   const activeRun = runs.find(({ id }) => id === activeId);
   const visibleRun = editor ? null : activeRun;
+  const canCompare =
+    visibleRun &&
+    runs.some(
+      (run) => run.id !== visibleRun.id && run.gameId === visibleRun.gameId,
+    );
+  const view =
+    selectedView === "Compare" && !canCompare ? "Playback" : selectedView;
   const currentRun = useRef<WorkspaceRun | null | undefined>(null);
   const exportSource = useMemo<ReplaySource | null>(
     () =>
@@ -145,7 +160,7 @@ export function Workspace({
       overviewTab.current?.focus();
       return;
     }
-    if (!editor && view === "Overview") return;
+    if (!editor && (view === "Overview" || view === "Compare")) return;
     const target =
       !editor && view === "Checks"
         ? checksHeading.current
@@ -336,17 +351,19 @@ export function Workspace({
 
       {visibleRun && !experiment && (
         <nav aria-label="Run views" className="workspace-run-nav">
-          {runViews.map((item) => (
-            <button
-              key={item}
-              type="button"
-              ref={item === "Overview" ? overviewTab : undefined}
-              aria-current={view === item ? "page" : undefined}
-              onClick={() => setView(item)}
-            >
-              {item}
-            </button>
-          ))}
+          {runViews
+            .filter((item) => item !== "Compare" || canCompare)
+            .map((item) => (
+              <button
+                key={item}
+                type="button"
+                ref={item === "Overview" ? overviewTab : undefined}
+                aria-current={view === item ? "page" : undefined}
+                onClick={() => setView(item)}
+              >
+                {item}
+              </button>
+            ))}
         </nav>
       )}
       {editor && (
@@ -415,6 +432,14 @@ export function Workspace({
               ? () => tightenBudget(visibleRun)
               : undefined
           }
+        />
+      )}
+      {visibleRun && view === "Compare" && !experiment && (
+        <Compare
+          key={visibleRun.id}
+          active={visibleRun}
+          runs={runs}
+          request={service.compare}
         />
       )}
       {visibleRun && view !== "Overview" && !experiment && (

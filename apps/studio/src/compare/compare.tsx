@@ -1,0 +1,450 @@
+import { useEffect, useRef, useState } from "react";
+import { count, percent, shareLabel, times } from "../overview/format";
+import type {
+  CompareRunInput,
+  Metrics,
+  MetricsDelta,
+  Run,
+  RunComparison,
+} from "../targets/service";
+import { bucketLabels } from "../targets/targets-sheet";
+import type { WorkspaceRun } from "../workspace";
+import "./compare.css";
+
+const signedInteger = new Intl.NumberFormat("en-US", {
+  signDisplay: "exceptZero",
+});
+const signedDecimal = new Intl.NumberFormat("en-US", {
+  signDisplay: "exceptZero",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const overlapRate = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+});
+
+const signedCount = (value: number) => signedInteger.format(value);
+const delta = (value: number | null, unit: string) =>
+  value === null ? "Unavailable" : `${signedDecimal.format(value)}${unit}`;
+
+interface RunChoice {
+  readonly run: WorkspaceRun;
+  readonly ordinal: number;
+}
+
+interface CompareProps {
+  readonly active: WorkspaceRun;
+  readonly runs: readonly WorkspaceRun[];
+  readonly request: (
+    active: CompareRunInput,
+    baseline: CompareRunInput,
+    results: { readonly active: Run; readonly baseline: Run },
+    signal: AbortSignal,
+  ) => Promise<RunComparison>;
+}
+
+function label({ run, ordinal }: RunChoice, source = false): string {
+  const labels = [`Run ${ordinal}`, `${count(run.spec.budget)} draws`];
+  if (run.swaps?.length) labels.push("Edited");
+  if (source) labels.push("Source run");
+  else if (run.sourceRunId) labels.push("Odds variant");
+  return labels.join(" · ");
+}
+
+export function Compare({ active, runs, request }: CompareProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [selected, setSelected] = useState<string>();
+  const alternatives = runs.flatMap((run, index) =>
+    run.id !== active.id && run.gameId === active.gameId
+      ? [{ run, ordinal: index + 1 }]
+      : [],
+  );
+  const source = alternatives.find(({ run }) => run.id === active.sourceRunId);
+  const baseline =
+    alternatives.find(({ run }) => run.id === selected) ?? source;
+
+  useEffect(() => heading.current?.focus(), []);
+
+  if (alternatives.length === 0) return null;
+
+  return (
+    <section className="compare-view" aria-labelledby="compare-title">
+      <header className="compare-panel compare-header">
+        <div>
+          <h2 id="compare-title" tabIndex={-1} ref={heading}>
+            Compare runs
+          </h2>
+          <p>
+            <span>Active run</span>{" "}
+            {label({ run: active, ordinal: runs.indexOf(active) + 1 })}
+          </p>
+          <p className="compare-direction">Change = active − baseline</p>
+        </div>
+        <label className="compare-picker">
+          <span>Baseline run</span>
+          <select
+            value={baseline?.run.id ?? ""}
+            aria-describedby={baseline ? undefined : "compare-baseline-hint"}
+            onChange={(event) => setSelected(event.currentTarget.value)}
+          >
+            {!source && (
+              <option value="" disabled>
+                Choose a baseline
+              </option>
+            )}
+            {alternatives.map((choice) => (
+              <option key={choice.run.id} value={choice.run.id}>
+                {label(choice, choice.run.id === active.sourceRunId)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+      {baseline ? (
+        <ComparisonResult
+          key={baseline.run.id}
+          active={active}
+          baseline={baseline.run}
+          request={request}
+        />
+      ) : (
+        <p className="compare-panel" id="compare-baseline-hint">
+          Choose another run from this game to start comparing.
+        </p>
+      )}
+    </section>
+  );
+}
+
+type ResultState =
+  | { readonly status: "pending" }
+  | { readonly status: "ready"; readonly result: RunComparison }
+  | { readonly status: "failed"; readonly message: string };
+
+function ComparisonResult({
+  active,
+  baseline,
+  request,
+}: {
+  active: WorkspaceRun;
+  baseline: WorkspaceRun;
+  request: CompareProps["request"];
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<ResultState>({ status: "pending" });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const input = ({ gameId, spec, swaps }: WorkspaceRun) => ({
+      gameId,
+      spec,
+      swaps: swaps ?? [],
+    });
+    async function load() {
+      try {
+        const result = await request(
+          input(active),
+          input(baseline),
+          { active: active.result, baseline: baseline.result },
+          controller.signal,
+        );
+        if (!controller.signal.aborted) setState({ status: "ready", result });
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setState({
+            status: "failed",
+            message:
+              error instanceof Error
+                ? error.message
+                : "The comparison failed. Try again.",
+          });
+      }
+    }
+    // Strict Mode's initial effect cleanup can abort before the request starts.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load();
+    });
+    return () => controller.abort();
+  }, [active, baseline, request, attempt]);
+
+  if (state.status === "pending")
+    return (
+      <p role="status" className="compare-panel">
+        Comparing runs…
+      </p>
+    );
+  if (state.status === "failed")
+    return (
+      <div className="compare-panel compare-error">
+        <p role="alert">{state.message}</p>
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => {
+            setState({ status: "pending" });
+            setAttempt(attempt + 1);
+          }}
+        >
+          Retry comparison
+        </button>
+      </div>
+    );
+
+  const { result } = state;
+  return (
+    <>
+      <div className="compare-summary" role="group" aria-label="Key results">
+        <FillSummary name="Active" supply={result.active} />
+        <FillSummary name="Baseline" supply={result.baseline} />
+        <dl className="compare-panel compare-stat compare-retained">
+          <dt>Shared retained seeds</dt>
+          <dd className="compare-stat-value">
+            {result.sharedSeedPercent === null
+              ? "Unavailable"
+              : `${overlapRate.format(result.sharedSeedPercent)}%`}
+          </dd>
+          <dd>
+            {count(result.sharedSeedCount)} of{" "}
+            {count(active.result.retained.count)} active retained seeds
+          </dd>
+        </dl>
+        <dl className="compare-panel compare-stat compare-candidates">
+          <dt>Candidate RTP change</dt>
+          <dd className="compare-stat-value">
+            {delta(result.candidates.rtpPp, " pp")}
+          </dd>
+          <dd>
+            {percent(baseline.result.candidates.rtpPercent)} →{" "}
+            {percent(active.result.candidates.rtpPercent)}
+          </dd>
+        </dl>
+      </div>
+      <div className="compare-pair">
+        <MetricsTable
+          title="Candidates"
+          active={active.result.candidates}
+          baseline={baseline.result.candidates}
+          change={result.candidates}
+        />
+        <MetricsTable
+          title="Retained"
+          active={active.result.retained}
+          baseline={baseline.result.retained}
+          change={result.retained}
+        />
+      </div>
+      <InputComparison active={active} baseline={baseline} />
+      <div className="compare-pair">
+        <TablePanel
+          title="Generator odds"
+          columns={["Bucket", "Active", "Baseline", "Change"]}
+          rows={bucketLabels.map((bucket, index) => {
+            const probability = (run: WorkspaceRun) =>
+              100 *
+              (run.spec.thresholds[index]! -
+                (run.spec.thresholds[index - 1] ?? 0));
+            const current = probability(active);
+            const previous = probability(baseline);
+            return [
+              bucket,
+              shareLabel(current),
+              shareLabel(previous),
+              delta(current - previous, " pp"),
+            ];
+          })}
+        />
+        <TablePanel
+          title="Quotas and supply"
+          columns={[
+            "Bucket",
+            "Active quota",
+            "Baseline quota",
+            "Active supply",
+            "Baseline supply",
+          ]}
+          description="Supply is the number of candidates above (+) or below (−) each run’s own quota."
+          rows={bucketLabels.map((bucket, index) => [
+            bucket,
+            count(active.result.plan.quotas[index]!),
+            count(baseline.result.plan.quotas[index]!),
+            signedCount(result.active.candidateSupply[index]!),
+            signedCount(result.baseline.candidateSupply[index]!),
+          ])}
+        />
+      </div>
+    </>
+  );
+}
+
+function FillSummary({
+  name,
+  supply,
+}: {
+  name: string;
+  supply: RunComparison["active"];
+}) {
+  return (
+    <dl className="compare-panel compare-stat">
+      <dt>{name} observed fill</dt>
+      <dd
+        className={`compare-stat-value ${supply.shortage ? "compare-shortage" : "compare-retained"}`}
+      >
+        {supply.lastFillAt === null
+          ? "Never filled"
+          : `Draw ${count(supply.lastFillAt)}`}
+      </dd>
+      <dd>
+        {supply.shortage === 0
+          ? "All quotas filled"
+          : `${count(supply.shortage)} ${supply.shortage === 1 ? "seed" : "seeds"} short`}
+      </dd>
+      <dd className="compare-estimate">
+        Estimated draws <strong>{count(BigInt(supply.estimatedDraws))}</strong>
+      </dd>
+    </dl>
+  );
+}
+
+function MetricsTable({
+  title,
+  active,
+  baseline,
+  change,
+}: {
+  title: "Candidates" | "Retained";
+  active: Metrics;
+  baseline: Metrics;
+  change: MetricsDelta;
+}) {
+  return (
+    <TablePanel
+      title={title}
+      columns={["Metric", "Active", "Baseline", "Change"]}
+      className={
+        title === "Candidates" ? "compare-candidates" : "compare-retained"
+      }
+      rows={[
+        [
+          "Count",
+          count(active.count),
+          count(baseline.count),
+          signedCount(change.count),
+        ],
+        [
+          "RTP",
+          percent(active.rtpPercent),
+          percent(baseline.rtpPercent),
+          delta(change.rtpPp, " pp"),
+        ],
+        [
+          "Hit rate",
+          percent(active.hitPercent),
+          percent(baseline.hitPercent),
+          delta(change.hitPp, " pp"),
+        ],
+        [
+          "Volatility (σ)",
+          times(active.sigma),
+          times(baseline.sigma),
+          delta(change.sigma, "×"),
+        ],
+      ]}
+    />
+  );
+}
+
+function InputComparison({
+  active,
+  baseline,
+}: {
+  active: WorkspaceRun;
+  baseline: WorkspaceRun;
+}) {
+  const current = active.spec;
+  const previous = baseline.spec;
+  const descriptions: readonly [string, string, string][] = [
+    ["Starting seed", count(current.seed), count(previous.seed)],
+    ["Candidate budget", count(current.budget), count(previous.budget)],
+    ["Retained pool size", count(current.poolSize), count(previous.poolSize)],
+    ["Target RTP", `${current.rtpPercent}%`, `${previous.rtpPercent}%`],
+    ["Target hit rate", `${current.hitPercent}%`, `${previous.hitPercent}%`],
+    [
+      "Volatility profile",
+      profile(current.volatility),
+      profile(previous.volatility),
+    ],
+    [
+      "Quota method",
+      current.quotas.mode === "fixed" ? "Explicit" : "Fitted",
+      previous.quotas.mode === "fixed" ? "Explicit" : "Fitted",
+    ],
+  ];
+  const changed = descriptions.filter(
+    ([, value, baselineValue]) => value !== baselineValue,
+  );
+  return changed.length ? (
+    <TablePanel
+      title="Changed settings"
+      columns={["Setting", "Active", "Baseline"]}
+      rows={changed}
+    />
+  ) : null;
+}
+
+function profile(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function TablePanel({
+  title,
+  columns,
+  rows,
+  className = "",
+  description,
+}: {
+  title: string;
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
+  className?: string;
+  description?: string;
+}) {
+  const headingId = `compare-${title.toLowerCase().replaceAll(" ", "-")}`;
+  return (
+    <section
+      className={`compare-panel compare-table-panel ${className}`}
+      aria-labelledby={headingId}
+    >
+      <h3 id={headingId}>{title}</h3>
+      {description && <p>{description}</p>}
+      <div
+        className="compare-scroll"
+        role="group"
+        aria-labelledby={headingId}
+        tabIndex={0}
+      >
+        <table aria-labelledby={headingId}>
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th scope="col" key={column}>
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([name, ...values]) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                {values.map((value, index) => (
+                  <td key={columns[index + 1]}>{value}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

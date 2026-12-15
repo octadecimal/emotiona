@@ -16,6 +16,11 @@ pub(super) fn valid_game_id(value: &str) -> bool {
         })
 }
 
+pub(crate) struct EditedSpec {
+    pub(crate) spec: RunSpec,
+    pub(crate) swaps: Vec<Swap>,
+}
+
 pub(crate) fn decode(body: &[u8]) -> Result<RunSpec, ApiError> {
     run_spec(json_body(body)?)
 }
@@ -26,6 +31,49 @@ pub(crate) fn decode_swaps(body: &[u8]) -> Result<(RunSpec, Vec<Swap>), ApiError
     let pairs = fields.take("swaps")?;
     fields.finish()?;
     Ok((spec, swaps(pairs, usize::MAX)?))
+}
+
+pub(crate) fn decode_compare(body: &[u8]) -> Result<(EditedSpec, EditedSpec), ApiError> {
+    let mut fields = Fields::new(json_body(body)?, "")?;
+    let mut active = Fields::new(fields.take("active")?, "/active")?;
+    let mut baseline = Fields::new(fields.take("baseline")?, "/baseline")?;
+    fields.finish()?;
+    if game_id(&mut active)? != game_id(&mut baseline)? {
+        return Err(ApiError::mismatched_game_ids());
+    }
+    Ok((compare_run(active)?, compare_run(baseline)?))
+}
+
+fn game_id(fields: &mut Fields<'_, '_>) -> Result<String, ApiError> {
+    let id = serde_json::from_str::<String>(fields.take("gameId")?.get())
+        .map_err(|_| ApiError::invalid_spec(fields.pointer("gameId")))?;
+    if !valid_game_id(&id) {
+        return Err(ApiError::invalid_spec(fields.pointer("gameId")));
+    }
+    Ok(id)
+}
+
+fn compare_run(mut fields: Fields<'_, '_>) -> Result<EditedSpec, ApiError> {
+    let spec_path = fields.pointer("spec");
+    let spec = run_spec(fields.take("spec")?).map_err(|error| error.under(&spec_path))?;
+    let swaps_path = fields.pointer("swaps");
+    let pairs: Vec<&RawValue> = serde_json::from_str(fields.take("swaps")?.get())
+        .map_err(|_| ApiError::invalid_spec(&swaps_path))?;
+    fields.finish()?;
+    let swaps = pairs
+        .into_iter()
+        .enumerate()
+        .map(|(index, pair)| {
+            let path = format!("{swaps_path}/{index}");
+            let [retained, replacement]: [&RawValue; 2] =
+                serde_json::from_str(pair.get()).map_err(|_| ApiError::invalid_spec(&path))?;
+            Ok(Swap {
+                retained_seed: integer(retained, u32::MAX, &format!("{path}/0"))?,
+                replacement_seed: integer(replacement, u32::MAX, &format!("{path}/1"))?,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok(EditedSpec { spec, swaps })
 }
 
 pub(super) fn swaps(raw: &RawValue, limit: usize) -> Result<Vec<Swap>, ApiError> {
