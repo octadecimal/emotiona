@@ -20,7 +20,7 @@ CASE_FAILS=0
 
 stop_servers() {
   local pid_file pid
-  for pid_file in "$TMP"/*/state/pid "$TMP"/*/lock-holder.pid; do
+  for pid_file in "$TMP"/*/state/pid "$TMP"/*/state/preflight.pid "$TMP"/*/lock-holder.pid "$TMP"/*/listener.pid; do
     [ -f "$pid_file" ] || continue
     pid=$(cat "$pid_file")
     # KILL: activate-release ignores TERM after the swap and the stub inherits that.
@@ -40,33 +40,89 @@ trap 'exit 143' TERM
 # ---- stubs ------------------------------------------------------------------
 
 # Stub systemctl: restart/stop manage a stub server that runs current/bin/emotiona-api.
+# Calls for the pre-flight unit are logged with a "-preflight" suffix (stop-preflight,
+# reset-failed-preflight), so the calls for the main service keep their plain names.
 cat >"$STUB_SYSTEMCTL" <<'EOF'
 #!/usr/bin/env bash
 state=$STUB_STATE
-echo "$1" >>"$state/calls"
-stop_server() {
-  if [ -f "$state/pid" ]; then
-    pid=$(cat "$state/pid")
+preflight_unit=emotiona-preflight.service
+kill_and_wait() { # <pid file>
+  if [ -f "$1" ]; then
+    pid=$(cat "$1")
     # KILL: activate-release ignores TERM after the swap and the stub inherits that.
     kill -KILL "$pid" 2>/dev/null || true
     for _ in $(seq 1 50); do
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.1
     done
-    rm -f "$state/pid"
+    rm -f "$1"
   fi
 }
+if [ "${!#}" = "$preflight_unit" ]; then
+  # is-active is not logged: the wait loop asks over and over.
+  if [ "$1" = is-active ]; then
+    # A failed query prints nothing and fails.
+    if [ -f "$state/preflight-query-error" ]; then echo "Failed to connect to bus" >&2; exit 1; fi
+    # A test can make a leftover report any word; an empty marker means active.
+    if [ -f "$state/preflight-active" ]; then
+      word=$(cat "$state/preflight-active")
+      echo "${word:-active}"
+      [ -z "$word" ] || [ "$word" = active ] || [ "$word" = reloading ]
+      exit $(($? * 3))
+    fi
+    if [ -f "$state/preflight.pid" ] && kill -0 "$(cat "$state/preflight.pid")" 2>/dev/null; then
+      echo active
+      exit 0
+    fi
+    # A leftover failed unit says so until it is reset.
+    if [ -f "$state/preflight-failed" ]; then echo failed; else echo inactive; fi
+    exit 3
+  fi
+  echo "$1-preflight" >>"$state/calls"
+  case "$1" in
+    # A leftover failed unit: clearing it removes the marker.
+    # An unloaded unit is an error, as with real systemd.
+    reset-failed)
+      if [ -f "$state/preflight-failed" ]; then
+        rm -f "$state/preflight-failed"
+      else
+        echo "Failed to reset failed state of unit $preflight_unit: Unit $preflight_unit not loaded." >&2
+        exit 1
+      fi
+      ;;
+    # With the marker, stop and kill do nothing: the process stays.
+    stop)
+      if [ -f "$state/preflight-stop-fails" ]; then exit 0; fi
+      if [ -f "$state/preflight.pid" ] && kill -0 "$(cat "$state/preflight.pid")" 2>/dev/null; then
+        kill_and_wait "$state/preflight.pid"
+      else
+        rm -f "$state/preflight.pid"
+        echo "Failed to stop $preflight_unit: Unit $preflight_unit not loaded." >&2
+        exit 5
+      fi
+      ;;
+    kill) [ -f "$state/preflight-kill-fails" ] || kill_and_wait "$state/preflight.pid" ;;
+    *) exit 2 ;;
+  esac
+  exit 0
+fi
+echo "$1" >>"$state/calls"
 case "$1" in
   reset-failed) ;;
-  stop) stop_server ;;
+  stop) kill_and_wait "$state/pid" ;;
   restart)
-    stop_server
+    # The pre-flight process must be gone before the switch.
+    if [ -f "$state/preflight.pid" ] && kill -0 "$(cat "$state/preflight.pid")" 2>/dev/null; then
+      echo "pre-flight process alive at restart" >>"$state/errors"
+    fi
+    kill_and_wait "$state/pid"
     [ -d "$EMOTIONA_ROOT/current" ] || exit 1
     set -a
     # shellcheck disable=SC1091
     . "$EMOTIONA_ROOT/current/release.env"
     set +a
-    EMOTIONA_STATIC_DIR=$EMOTIONA_ROOT/current/web \
+    STUB_ROLE=live \
+      EMOTIONA_STATIC_DIR=$EMOTIONA_ROOT/current/web \
       EMOTIONA_ADDR=127.0.0.1:$STUB_PORT \
       "$EMOTIONA_ROOT/current/bin/emotiona-api" >"$state/server.log" 2>&1 </dev/null &
     echo $! >"$state/pid"
@@ -75,6 +131,89 @@ case "$1" in
 esac
 EOF
 chmod +x "$STUB_SYSTEMCTL"
+
+# Stub systemd-run: records its argv (one argument per line), loads the
+# EnvironmentFile= properties in order like systemd does, and starts the binary
+# after "--" in the background with STUB_ROLE=preflight.
+STUB_SYSTEMD_RUN=$TMP/systemd-run
+cat >"$STUB_SYSTEMD_RUN" <<'EOF'
+#!/usr/bin/env bash
+state=$STUB_STATE
+printf '%s\n' "$@" >"$state/preflight-args"
+unit=""
+nonce=""
+env_files=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --unit=*) unit=${1#--unit=} ;;
+    -p)
+      shift
+      case "$1" in
+        EnvironmentFile=*) env_files+=("${1#EnvironmentFile=}") ;;
+        LogExtraFields=EMOTIONA_PREFLIGHT_RUN=*) nonce=${1#LogExtraFields=EMOTIONA_PREFLIGHT_RUN=} ;;
+      esac
+      ;;
+    --)
+      shift
+      break
+      ;;
+  esac
+  shift
+done
+# Someone else already owns the unit name: fail and start nothing. The stub leaves
+# their process behind in preflight.pid, so a wrongful stop would kill it.
+# Hangs before it creates anything: the caller's timeout kills it.
+if [ -f "$state/systemd-run-hang-early" ]; then exec sleep 600 </dev/null >/dev/null 2>&1; fi
+if [ -f "$state/systemd-run-collision" ]; then
+  sleep 600 >/dev/null 2>&1 </dev/null &
+  echo $! >"$state/preflight.pid"
+  echo "Failed to start transient service unit: Unit $unit already exists." >&2
+  exit 1
+fi
+echo "start $unit" >>"$state/calls"
+# Every start has its own run nonce (LogExtraFields) and so its own journal.
+echo "$nonce" >"$state/preflight-nonce"
+set -a
+for f in "${env_files[@]}"; do
+  # shellcheck disable=SC1090
+  . "$f"
+done
+set +a
+# setsid: the unit is systemd's child, not systemd-run's, so a timeout that kills
+# systemd-run's process group must not kill it.
+STUB_ROLE=preflight setsid "$@" >"$state/journal-$nonce" 2>&1 </dev/null 9>&- &
+echo $! >"$state/preflight.pid"
+# Creates the unit, then hangs: the caller's timeout kills it.
+if [ -f "$state/systemd-run-hang" ]; then exec sleep 600 </dev/null >/dev/null 2>&1; fi
+EOF
+chmod +x "$STUB_SYSTEMD_RUN"
+
+# Stub journalctl: --sync is only noted. A query records its arguments and prints
+# the last -n lines of the run whose EMOTIONA_PREFLIGHT_RUN it matches, like a journal.
+STUB_JOURNALCTL=$TMP/journalctl
+cat >"$STUB_JOURNALCTL" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = --sync ]; then
+  echo synced >>"$STUB_STATE/journalctl-sync"
+  exit 0
+fi
+printf '%s\n' "$@" >"$STUB_STATE/journalctl-args"
+nonce=""
+lines=100000
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    EMOTIONA_PREFLIGHT_RUN=*) nonce=${1#EMOTIONA_PREFLIGHT_RUN=} ;;
+    -n)
+      shift
+      lines=$1
+      ;;
+  esac
+  shift
+done
+[ -n "$nonce" ] && tail -n "$lines" "$STUB_STATE/journal-$nonce" 2>/dev/null
+exit 0
+EOF
+chmod +x "$STUB_JOURNALCTL"
 
 # Inject failures at the atomic rename for current or the marker.
 mkdir "$TMP/bin"
@@ -92,6 +231,44 @@ fi
 exec /usr/bin/mv "$@"
 EOF
 chmod +x "$TMP/bin/mv"
+
+# Make sha256sum fail for files that match the glob STUB_FAIL_SHA256, every time or
+# only for the STUB_FAIL_SHA256_ONLY-th match.
+cat >"$TMP/bin/sha256sum" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${STUB_FAIL_SHA256:-}" ]; then
+  for arg in "$@"; do
+    # shellcheck disable=SC2254
+    case "$arg" in
+      $STUB_FAIL_SHA256)
+        count=$(($(cat "$STUB_STATE/sha-matches" 2>/dev/null || echo 0) + 1))
+        echo "$count" >"$STUB_STATE/sha-matches"
+        if [ -z "${STUB_FAIL_SHA256_ONLY:-}" ] || [ "$count" -eq "$STUB_FAIL_SHA256_ONLY" ]; then
+          # Garbage mode: succeed, but print something that is not a digest.
+          if [ -n "${STUB_SHA256_GARBAGE:-}" ]; then echo "not-a-digest  $arg"; exit 0; fi
+          echo "sha256sum: injected failure" >&2
+          exit 1
+        fi
+        ;;
+    esac
+  done
+fi
+exec /usr/bin/sha256sum "$@"
+EOF
+chmod +x "$TMP/bin/sha256sum"
+
+# An od that cannot read random bytes (the run nonce comes from it).
+cat >"$TMP/bin/od" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${STUB_FAIL_OD:-}" ]; then exit 1; fi
+exec /usr/bin/od "$@"
+EOF
+chmod +x "$TMP/bin/od"
+
+# An ss that cannot answer.
+STUB_SS_FAIL=$TMP/ss-fail
+printf '#!/usr/bin/env bash\necho "ss: cannot open netlink socket" >&2\nexit 1\n' >"$STUB_SS_FAIL"
+chmod +x "$STUB_SS_FAIL"
 
 # Archive builder for malformed archives.
 cat >"$TMP/bad_archive.py" <<'EOF'
@@ -166,7 +343,11 @@ free_port() {
 }
 
 # build_release <out.tgz> <n> <mode>
-# mode: ok | bad-health | late-health | bad-index | serves-index | crash. The unpacked tree stays in <out>.d.
+# mode: ok | bad-health | late-health | bad-index | serves-index | crash | chatty-crash (30 log
+# lines, then exits) | short-health (health body cut short) | hang (never answers).
+# A "-live" suffix (bad-health-live, crash-live, ...) makes the binary misbehave only when the
+# main service runs it, so it passes the pre-flight and fails after the switch.
+# The unpacked tree stays in <out>.d.
 build_release() {
   local out=$1 n=$2 mode=$3 dir sha
   sha=$(sha_for "$n")
@@ -197,7 +378,18 @@ write_binary() {
   {
     printf '#!/usr/bin/env bash\nMODE=%s\n' "$mode"
     cat <<'EOF'
-if [ "$MODE" = crash ]; then exit 1; fi
+ROLE=${STUB_ROLE:-live}
+printf "ADDR=%s\nSTATIC_DIR=%s\nRELEASE=%s\nDATA_DIR=%s\n" "${EMOTIONA_ADDR:-}" "${EMOTIONA_STATIC_DIR:-}" \
+  "${EMOTIONA_RELEASE:-}" "${EMOTIONA_DATA_DIR:-}" >"$STUB_STATE/$ROLE-env"
+if [[ $MODE == *-live ]]; then
+  if [ "$ROLE" = live ]; then MODE=${MODE%-live}; else MODE=ok; fi
+fi
+if [ "$MODE" = chatty-crash ]; then
+  for i in $(seq 1 30); do echo "stub-log line $i" >&2; done
+  exit 1
+fi
+if [ "$MODE" = crash ]; then echo "stub-binary: cannot start, giving up" >&2; exit 1; fi
+if [ "$MODE" = hang ]; then exec sleep 600; fi
 PY=$(cat <<'PYEOF'
 import http.server
 import time
@@ -216,6 +408,16 @@ late = float(os.environ.get("STUB_LATE_SECONDS", "0"))
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/api/health" and mode == "short-health":
+            # A prefix that looks right, then a connection that closes early.
+            body = ('{"status":"ok","release":"%s"}' % release).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body) + 10))
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            self.close_connection = True
+            return
         if self.path == "/api/health":
             shown = "0" * 40 if mode == "late-health" and time.time() - start < late else release
             body = ('{"status":"ok","release":"%s"}' % shown).encode()
@@ -265,9 +467,20 @@ setup() {
   EMOTIONA_HEALTH_INTERVAL=0.2
   EMOTIONA_LOCK_FILE=$CASE/lock
   EMOTIONA_MANIFEST=$CASE/installed.sha256
+  EMOTIONA_SYSTEMD_RUN=$STUB_SYSTEMD_RUN
+  EMOTIONA_JOURNALCTL=$STUB_JOURNALCTL
+  EMOTIONA_PREFLIGHT_PORT=$(free_port)
+  while [ "$EMOTIONA_PREFLIGHT_PORT" = "$STUB_PORT" ]; do EMOTIONA_PREFLIGHT_PORT=$(free_port); done
+  EMOTIONA_PREFLIGHT_TIMEOUT=6
+  EMOTIONA_ENV_FILE=$CASE/env
+  # The ADDR and STATIC_DIR here must lose against the pre-flight's own override.
+  printf 'EMOTIONA_ADDR=127.0.0.1:%s\nEMOTIONA_STATIC_DIR=/nonexistent\nEMOTIONA_DATA_DIR=%s\n' \
+    "$STUB_PORT" "$CASE/data" >"$EMOTIONA_ENV_FILE"
   export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
-    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST
-  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP
+    EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST \
+    EMOTIONA_SYSTEMD_RUN EMOTIONA_JOURNALCTL EMOTIONA_PREFLIGHT_PORT EMOTIONA_PREFLIGHT_TIMEOUT EMOTIONA_ENV_FILE
+  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP STUB_LATE_SECONDS \
+    STUB_FAIL_SHA256 STUB_FAIL_SHA256_ONLY STUB_SHA256_GARBAGE STUB_FAIL_OD EMOTIONA_SS
   : >"$STUB_STATE/calls"
 }
 
@@ -300,6 +513,69 @@ no_dot_dirs() { [ -z "$(find "$EMOTIONA_ROOT/releases" -mindepth 1 -maxdepth 1 -
 ready_marker() { cat "$EMOTIONA_ROOT/ready-release" 2>/dev/null; }
 snapshot() { printf '%s|%s|%s' "$(current_target)" "$(release_dirs)" "$(count_calls restart)"; }
 
+# ---- pre-flight helpers -------------------------------------------------------
+
+# Calls for the main service only: the pre-flight unit and systemd-run are left out.
+main_calls() { grep -Ev -- '-preflight$|^start ' "$STUB_STATE/calls" || true; }
+# True when no pre-flight process is running.
+preflight_dead() {
+  [ ! -f "$STUB_STATE/preflight.pid" ] || ! kill -0 "$(cat "$STUB_STATE/preflight.pid")" 2>/dev/null
+}
+preflight_alive() { ! preflight_dead; }
+# True when nothing accepts connections on 127.0.0.1:<port>.
+port_free() { ! timeout 2 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$1" 2>/dev/null; }
+port_busy() { ! port_free "$1"; }
+# The properties handed to systemd-run: every argument that follows a -p.
+preflight_props() { awk 'prev == "-p" { print } { prev = $0 }' "$STUB_STATE/preflight-args"; }
+
+# Kill whatever the pre-flight pid file points at (a stuck or foreign stub process)
+# and wait until it is gone.
+kill_preflight_process() {
+  local pid
+  [ -f "$STUB_STATE/preflight.pid" ] || return 0
+  pid=$(cat "$STUB_STATE/preflight.pid")
+  kill -KILL "$pid" 2>/dev/null || true
+  for _ in $(seq 1 50); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  rm -f "$STUB_STATE/preflight.pid"
+}
+
+# capture_state: remember what a failed pre-flight must leave exactly as it is.
+capture_state() {
+  BEFORE_SNAPSHOT=$(snapshot)
+  BEFORE_CALLS=$(main_calls)
+  BEFORE_READY=$(ready_marker)
+}
+
+# check_untouched [<sha of the release that must still be served>]: the checks
+# every failed pre-flight shares. Without a sha, the main service never ran.
+check_untouched() {
+  check "nothing changed (current, releases, restarts)" eq "$(snapshot)" "$BEFORE_SNAPSHOT"
+  check "readiness marker unchanged" eq "$(ready_marker)" "$BEFORE_READY"
+  check "the main service saw no stop, restart or reset-failed" eq "$(main_calls)" "$BEFORE_CALLS"
+  check "pre-flight process is dead" preflight_dead
+  check "side port is free" port_free "$EMOTIONA_PREFLIGHT_PORT"
+  check "no temp dirs left" no_dot_dirs
+  check "lock is free" flock -n "$EMOTIONA_LOCK_FILE" true
+  if [ -n "${1:-}" ]; then
+    check "main service still serves the previous release" eq "$(served_release)" "$1"
+  else
+    check "main service never started" test ! -e "$STUB_STATE/pid"
+  fi
+}
+
+# start_activate <id> <archive>: run activate-release in the background with INT
+# not ignored (a background job of a script ignores it, and it cannot be trapped).
+# Sets ACT_PID; output goes to $CASE/out2 and $CASE/err2.
+start_activate() {
+  python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp("bash", ["bash"] + sys.argv[1:])' "$ACTIVATE" "$1" <"$2" >"$CASE/out2" 2>"$CASE/err2" &
+  ACT_PID=$!
+}
+
 # ---- cases --------------------------------------------------------------------
 
 case_first_activation() {
@@ -330,13 +606,15 @@ case_first_activation() {
   check "group" eq "$(stat -c %G "$rel/web/index.html")" "$EMOTIONA_SERVICE_GROUP"
   check "no temp dirs left" no_dot_dirs
   check "lock is free after activation" flock -n "$EMOTIONA_LOCK_FILE" true
+  check "no pre-flight process is left" preflight_dead
+  check "side port is free" port_free "$EMOTIONA_PREFLIGHT_PORT"
 }
 
 case_second_release_and_bad_health() {
   setup second
   build_release "$CASE/r1.tgz" 1 ok
   build_release "$CASE/r2.tgz" 2 ok
-  build_release "$CASE/r3.tgz" 3 bad-health
+  build_release "$CASE/r3.tgz" 3 bad-health-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   check "release 1 activates" eq "$RC" 0
   run_activate "$(id_for 2)" "$CASE/r2.tgz"
@@ -350,13 +628,14 @@ case_second_release_and_bad_health() {
   check "stub serves release 2" eq "$(served_release)" "$(sha_for 2)"
   check "verified rollback restores readiness for release 2" eq "$(ready_marker)" "$(id_for 2)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 3)"
+  check "no pre-flight process is left" preflight_dead
   check "no temp dirs left" no_dot_dirs
 }
 
 case_crashing_release_rolls_back() {
   setup crash
   build_release "$CASE/r1.tgz" 1 ok
-  build_release "$CASE/r2.tgz" 2 crash
+  build_release "$CASE/r2.tgz" 2 crash-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   EMOTIONA_HEALTH_TIMEOUT=2
   run_activate "$(id_for 2)" "$CASE/r2.tgz"
@@ -368,7 +647,7 @@ case_crashing_release_rolls_back() {
 case_index_mismatch_rolls_back() {
   setup index
   build_release "$CASE/r1.tgz" 1 ok
-  build_release "$CASE/r2.tgz" 2 bad-index
+  build_release "$CASE/r2.tgz" 2 bad-index-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   run_activate "$(id_for 2)" "$CASE/r2.tgz"
   check "index mismatch exits 1 (got $RC: $ERR)" eq "$RC" 1
@@ -376,6 +655,7 @@ case_index_mismatch_rolls_back() {
   check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
   check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no pre-flight process is left" preflight_dead
 }
 
 case_release_sha_mismatch() {
@@ -396,13 +676,14 @@ case_release_sha_mismatch() {
 case_signed_out_index_rolls_back() {
   setup serves-index
   build_release "$CASE/r1.tgz" 1 ok
-  build_release "$CASE/r2.tgz" 2 serves-index
+  build_release "$CASE/r2.tgz" 2 serves-index-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   run_activate "$(id_for 2)" "$CASE/r2.tgz"
   check "signed-out / serving index.html exits 1 (got $RC: $ERR)" eq "$RC" 1
   check "message mentions sign-in.html" grep -q "sign-in.html" <<<"$ERR"
   check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no pre-flight process is left" preflight_dead
 }
 
 case_unsafe_archives() {
@@ -559,7 +840,7 @@ case_swap_failure_restores_readiness() {
 case_closed_output_still_rolls_back() {
   setup closed
   build_release "$CASE/r1.tgz" 1 ok
-  build_release "$CASE/r2.tgz" 2 bad-health
+  build_release "$CASE/r2.tgz" 2 bad-health-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   EMOTIONA_HEALTH_TIMEOUT=2
   # Stdout and stderr go to a pipe whose reader has already exited.
@@ -569,12 +850,13 @@ case_closed_output_still_rolls_back() {
   check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
   check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no pre-flight process is left" preflight_dead
   check "no temp dirs left" no_dot_dirs
 }
 
 case_first_activation_fails() {
   setup firstfail
-  build_release "$CASE/r1.tgz" 1 bad-health
+  build_release "$CASE/r1.tgz" 1 bad-health-live
   EMOTIONA_HEALTH_TIMEOUT=2
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   check "exit 1 (got $RC: $ERR)" eq "$RC" 1
@@ -639,7 +921,7 @@ EOF
 case_health_deadline_is_hard() {
   setup late
   build_release "$CASE/r1.tgz" 1 ok
-  build_release "$CASE/r2.tgz" 2 late-health
+  build_release "$CASE/r2.tgz" 2 late-health-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   EMOTIONA_HEALTH_TIMEOUT=2
   # Reports a wrong release until HEALTH_TIMEOUT + 1 seconds after it starts.
@@ -651,17 +933,18 @@ case_health_deadline_is_hard() {
   check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
   check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no pre-flight process is left" preflight_dead
 }
 
 case_signals_after_swap_still_roll_back() {
   setup signals
   build_release "$CASE/r1.tgz" 1 ok
-  build_release "$CASE/r2.tgz" 2 bad-health
+  build_release "$CASE/r2.tgz" 2 bad-health-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   EMOTIONA_HEALTH_TIMEOUT=3
   bash "$ACTIVATE" "$(id_for 2)" <"$CASE/r2.tgz" >"$CASE/out2" 2>"$CASE/err2" &
   local pid=$! _
-  for _ in $(seq 1 100); do
+  for _ in $(seq 1 200); do
     if [ "$(current_target)" = "releases/$(id_for 2)" ]; then break; fi
     sleep 0.05
   done
@@ -676,6 +959,7 @@ case_signals_after_swap_still_roll_back() {
   check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
   check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
   check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no pre-flight process is left" preflight_dead
   check "no temp dirs left" no_dot_dirs
 }
 
@@ -1028,6 +1312,575 @@ case_install_file_uses_no_target_directory() {
   check "no temporary file is left" eq "$(ls -A "$d")" "file"
 }
 
+# ---- pre-flight cases ---------------------------------------------------------
+
+# A release that cannot start, or serves the wrong thing, fails the pre-flight:
+# exit 1, nothing changed, and the previous release never stops serving.
+case_preflight_failure_changes_nothing() {
+  setup pfail
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+  local n=2 spec mode reason
+  for spec in bad-health:"did not report release" crash:"the release exited during pre-flight" \
+    short-health:"did not report release" bad-index:"sign-in.html" serves-index:"sign-in.html"; do
+    mode=${spec%%:*}
+    reason=${spec#*:}
+    build_release "$CASE/r$n.tgz" "$n" "$mode"
+    capture_state
+    # Short, so the modes that never get healthy do not wait long.
+    EMOTIONA_PREFLIGHT_TIMEOUT=2
+    run_activate "$(id_for "$n")" "$CASE/r$n.tgz"
+    EMOTIONA_PREFLIGHT_TIMEOUT=6
+    check "$mode: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$mode: one clear line" grep -q "^pre-flight of $(id_for "$n") failed: .*$reason.*; nothing changed$" <<<"$ERR"
+    check "$mode: the log tail is shown" grep -qx -- '--- pre-flight log (last 20 lines) ---' <<<"$ERR"
+    check "$mode: the log tail is closed" grep -qx -- '--- end of pre-flight log ---' <<<"$ERR"
+    check "$mode: the failure line is the last one" grep -q "^pre-flight of $(id_for "$n") failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+    check "$mode: no rollback talk" bash -c '! grep -q "rolling back\|rolled back" <<<"$1"' _ "$ERR"
+    check "$mode: no result line on stdout" bash -c '! grep -q "^activated " <<<"$1"' _ "$OUT"
+    check "$mode: dir was never installed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for "$n")"
+    check_untouched "$(sha_for 1)"
+    check "$mode: current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
+    n=$((n + 1))
+  done
+  check "the pre-flight unit started for every attempt" eq "$(count_calls "start emotiona-preflight.service")" 6
+}
+
+case_preflight_failure_on_first_activation() {
+  setup pfirst
+  build_release "$CASE/r1.tgz" 1 crash
+  capture_state
+  EMOTIONA_PREFLIGHT_TIMEOUT=2
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message" grep -q "^pre-flight of $(id_for 1) failed: .*; nothing changed$" <<<"$ERR"
+  check "no current link" test ! -e "$EMOTIONA_ROOT/current" -a ! -L "$EMOTIONA_ROOT/current"
+  check "the main service was not stopped" eq "$(count_calls stop)" 0
+  check "the main service was not restarted" eq "$(count_calls restart)" 0
+  check "no release dir" eq "$(release_dirs)" ""
+  check_untouched
+}
+
+# A release that never reports healthy is cut off at the pre-flight deadline.
+case_preflight_timeout() {
+  setup ptimeout
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 late-health
+  build_release "$CASE/r3.tgz" 3 hang
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_PREFLIGHT_TIMEOUT=2
+  local n started elapsed
+  for n in 2 3; do
+    capture_state
+    # Reports a wrong release for much longer than the pre-flight deadline.
+    export STUB_LATE_SECONDS=30
+    started=$SECONDS
+    run_activate "$(id_for "$n")" "$CASE/r$n.tgz"
+    elapsed=$((SECONDS - started))
+    unset STUB_LATE_SECONDS
+    check "release $n: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "release $n: the reason names the timeout" \
+      grep -q "^pre-flight of $(id_for "$n") failed: .* within 2s; nothing changed$" <<<"$ERR"
+    check "release $n: gave up near the deadline (took ${elapsed}s)" test "$elapsed" -lt 7
+    check_untouched "$(sha_for 1)"
+  done
+}
+
+# TERM or INT while the pre-flight waits: exit 143 or 130, and the cleanup still
+# stops the side process.
+case_preflight_signals_clean_up() {
+  setup psignal
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 hang
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_PREFLIGHT_TIMEOUT=30
+  local signal want
+  for signal in TERM:143 INT:130; do
+    want=${signal#*:}
+    signal=${signal%%:*}
+    rm -f "$STUB_STATE/preflight.pid"
+    capture_state
+    start_activate "$(id_for 2)" "$CASE/r2.tgz"
+    for _ in $(seq 1 100); do
+      [ -f "$STUB_STATE/preflight.pid" ] && break
+      sleep 0.05
+    done
+    check "$signal: the pre-flight started" test -f "$STUB_STATE/preflight.pid"
+    sleep 0.5
+    kill -"$signal" "$ACT_PID" 2>/dev/null
+    wait "$ACT_PID"
+    RC=$?
+    check "$signal: exit $want (got $RC: $(cat "$CASE/err2"))" eq "$RC" "$want"
+    check_untouched "$(sha_for 1)"
+  done
+}
+
+case_preflight_side_port_in_use() {
+  setup pport
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  python3 -I -c 'import socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(5)
+time.sleep(120)' "$EMOTIONA_PREFLIGHT_PORT" &
+  echo $! >"$CASE/listener.pid"
+  for _ in $(seq 1 100); do
+    port_free "$EMOTIONA_PREFLIGHT_PORT" || break
+    sleep 0.05
+  done
+  rm -f "$STUB_STATE/preflight-args"
+  capture_state
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "the reason names the port" grep -q \
+    "^pre-flight of $(id_for 2) failed: side port 127.0.0.1:$EMOTIONA_PREFLIGHT_PORT is already in use; nothing changed$" <<<"$ERR"
+  check "systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
+  check "no log tail without a started unit" bash -c '! grep -q "pre-flight log" <<<"$1"' _ "$ERR"
+  check "the failure line is the last one" grep -q "; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+  check "no new pre-flight unit was started" eq "$(count_calls "start emotiona-preflight.service")" 1
+  check "the listener is still alive" kill -0 "$(cat "$CASE/listener.pid")"
+  check "the listener still holds the port" port_busy "$EMOTIONA_PREFLIGHT_PORT"
+  kill "$(cat "$CASE/listener.pid")" 2>/dev/null
+  wait "$(cat "$CASE/listener.pid")" 2>/dev/null
+  rm -f "$CASE/listener.pid"
+  check_untouched "$(sha_for 1)"
+}
+
+# A release that passes: the side process runs first and is gone before the switch.
+case_preflight_pass_then_switch() {
+  setup ppass
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  : >"$STUB_STATE/calls"
+  rm -f "$STUB_STATE/preflight-args" "$STUB_STATE/preflight-env" "$STUB_STATE/live-env"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "result line unchanged" eq "$(tail -n1 <<<"$OUT")" \
+    "activated $(id_for 2) release=$(sha_for 2) index-sha256=$(index_sha_of "$CASE/r2.tgz.d/web/sign-in.html")"
+  check "the log says the pre-flight passed" grep -q \
+    "^pre-flight of $(id_for 2) passed on 127.0.0.1:$EMOTIONA_PREFLIGHT_PORT$" <<<"$ERR"
+  check "calls: pre-flight start, its stop, then the main restart" eq \
+    "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+    "stop-preflight,reset-failed-preflight,start emotiona-preflight.service,stop-preflight,reset-failed,restart,"
+  check "the pre-flight process was gone at the restart" test ! -e "$STUB_STATE/errors"
+  check "no pre-flight process is left" preflight_dead
+  check "side port is free" port_free "$EMOTIONA_PREFLIGHT_PORT"
+  check "current is release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  check "main service serves release 2" eq "$(served_release)" "$(sha_for 2)"
+  check "readiness published" eq "$(ready_marker)" "$(id_for 2)"
+  check "no temp dirs left" no_dot_dirs
+
+  local env=$STUB_STATE/preflight-env
+  check "pre-flight ADDR is the side port" eq "$(grep '^ADDR=' "$env")" "ADDR=127.0.0.1:$EMOTIONA_PREFLIGHT_PORT"
+  check "pre-flight STATIC_DIR is the staged web dir" grep -Eq "^STATIC_DIR=$EMOTIONA_ROOT/releases/\.staging\.[^/]+/web$" "$env"
+  check "pre-flight RELEASE is the sha" eq "$(grep '^RELEASE=' "$env")" "RELEASE=$(sha_for 2)"
+  check "pre-flight DATA_DIR comes from the env file" eq "$(grep '^DATA_DIR=' "$env")" "DATA_DIR=$CASE/data"
+  check "the live service runs on the production address" eq "$(grep '^ADDR=' "$STUB_STATE/live-env")" "ADDR=127.0.0.1:$STUB_PORT"
+
+  local args=$STUB_STATE/preflight-args props first second
+  props=$(preflight_props)
+  check "argv names the unit" grep -qx -- '--unit=emotiona-preflight.service' "$args"
+  check "argv is a one-off exec unit" grep -qx -- '--service-type=exec' "$args"
+  check "argv runs as the service user" grep -qx 'User=emotiona' <<<"$props"
+  check "argv runs as the service group" grep -qx "Group=$EMOTIONA_SERVICE_GROUP" <<<"$props"
+  first=$(grep '^EnvironmentFile=' <<<"$props" | sed -n 1p)
+  second=$(grep '^EnvironmentFile=' <<<"$props" | sed -n 2p)
+  check "the production env file comes first" eq "$first" "EnvironmentFile=$EMOTIONA_ENV_FILE"
+  check "the override file comes second" grep -Eq "^EnvironmentFile=$EMOTIONA_ROOT/releases/\.incoming\.[^/]+/preflight\.env$" <<<"$second"
+  check "exactly two env files" eq "$(grep -c '^EnvironmentFile=' <<<"$props")" 2
+  check "the runtime cap is the deadline plus the cleanup budget plus 60 s" \
+    grep -qx "RuntimeMaxSec=$((6 + 55 + 60))" <<<"$props"
+  check "the unit stop timeout matches the service" grep -qx 'TimeoutStopSec=20' <<<"$props"
+  check "argv ends with -- and the staged binary" bash -c \
+    '[ "$(tail -n2 "$1" | head -n1)" = -- ] && tail -n1 "$1" | grep -Eq "^$2/releases/\.staging\.[^/]+/bin/emotiona-api$"' _ "$args" "$EMOTIONA_ROOT"
+}
+
+# The pre-flight runs under the sandboxing of emotiona.service: every sandboxing
+# line of the unit must be handed to systemd-run, and nothing else may be added.
+case_preflight_sandbox_matches_unit() {
+  setup psandbox
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+  local unit_lines props_lines unit_user unit_group
+  # In file order, no sorting: the properties must come in the unit's order.
+  unit_lines=$(awk '/^\[/ { s = ($0 == "[Service]"); next } s && NF && !/^#/' "$HERE/emotiona.service" |
+    grep -Ev '^(Type|User|Group|EnvironmentFile|ExecStart|Restart|RestartSec|TimeoutStopSec)=')
+  props_lines=$(preflight_props | grep -Ev '^(User|Group|EnvironmentFile|RuntimeMaxSec|TimeoutStopSec|LogExtraFields)=')
+  check "the unit file has sandboxing lines to compare" test "$(wc -l <<<"$unit_lines")" -ge 15
+  check "the sandboxing handed to systemd-run equals the unit's, in order" diff <(printf '%s\n' "$unit_lines") <(printf '%s\n' "$props_lines")
+  check "TimeoutStopSec equals the unit's" grep -qxF -- "$(grep '^TimeoutStopSec=' "$HERE/emotiona.service")" <<<"$(preflight_props)"
+  check "the run tag is a LogExtraFields property with a 32-hex nonce" grep -Eqx 'LogExtraFields=EMOTIONA_PREFLIGHT_RUN=[0-9a-f]{32}' <<<"$(preflight_props)"
+  check "it is the only extra property" eq "$(preflight_props | grep -c '^LogExtraFields=')" 1
+
+  unit_user=$(grep '^User=' "$HERE/emotiona.service")
+  unit_group=$(grep '^Group=' "$HERE/emotiona.service")
+  check "the user handed to systemd-run is the unit's" grep -qxF -- "$unit_user" <<<"$(preflight_props)"
+  check "the group handed to systemd-run is the configured one" grep -qxF -- "Group=$EMOTIONA_SERVICE_GROUP" <<<"$(preflight_props)"
+  check "the script's default user is the unit's" grep -qF -- "SERVICE_USER=\${EMOTIONA_SERVICE_USER:-${unit_user#User=}}" "$ACTIVATE"
+  check "the script's default group is the unit's" grep -qF -- "SERVICE_GROUP=\${EMOTIONA_SERVICE_GROUP:-${unit_group#Group=}}" "$ACTIVATE"
+  check "the user and group come first" eq "$(preflight_props | head -n2 | tr '\n' ' ')" "$unit_user Group=$EMOTIONA_SERVICE_GROUP "
+  # Pre-flight timeout 6, cleanup budget 25+5+5+5+5+5+5 = 55, margin 60.
+  check "the exact runtime cap" grep -qx 'RuntimeMaxSec=121' <<<"$(preflight_props)"
+}
+
+# Re-activating the running release re-checks it; it has no use for a pre-flight.
+case_reactivate_current_runs_no_preflight() {
+  setup pagain
+  build_release "$CASE/r1.tgz" 1 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+  rm -f "$STUB_STATE/preflight-args"
+  : >"$STUB_STATE/calls"
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
+  check "no systemctl call at all, so no restart either" eq "$(cat "$STUB_STATE/calls")" ""
+  check "no pre-flight message" bash -c '! grep -q "pre-flight" <<<"$1"' _ "$ERR"
+}
+
+# A release that dies during the pre-flight fails at once, not at the deadline,
+# and the end of its log is shown above the one-line verdict.
+case_preflight_crash_fails_fast() {
+  setup pcrash
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 crash
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  capture_state
+  local started=$SECONDS elapsed
+  # EMOTIONA_PREFLIGHT_TIMEOUT stays 6.
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  elapsed=$((SECONDS - started))
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "failed well before the 6 s deadline (took ${elapsed}s)" test "$elapsed" -lt 3
+  check "the reason says the release exited" grep -q \
+    "^pre-flight of $(id_for 2) failed: the release exited during pre-flight; nothing changed$" <<<"$ERR"
+  check "the log tail has the delimiters" grep -qx -- '--- pre-flight log (last 20 lines) ---' <<<"$ERR"
+  check "the log tail has the binary's own line" grep -qx 'stub-binary: cannot start, giving up' <<<"$ERR"
+  check "the log tail ends before the verdict" eq "$(tail -n2 <<<"$ERR" | head -n1)" '--- end of pre-flight log ---'
+  check "the verdict is the last line" grep -q "^pre-flight of $(id_for 2) failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+  check "the log is synced, then fetched by run nonce, capped at 20 lines" eq "$(tr '\n' ' ' <"$STUB_STATE/journalctl-args")" \
+    "EMOTIONA_PREFLIGHT_RUN=$(cat "$STUB_STATE/preflight-nonce") -n 20 --no-pager -o cat "
+  check "the journal was synced first" test -f "$STUB_STATE/journalctl-sync"
+  check "the nonce is 32 hex digits" grep -Eqx '[0-9a-f]{32}' "$STUB_STATE/preflight-nonce"
+  check "the harmless unloaded-unit errors are not shown" bash -c '! grep -q "not loaded" <<<"$1"' _ "$ERR"
+  check_untouched "$(sha_for 1)"
+}
+
+# A leftover failed or inactive unit is cleared and the activation goes on.
+case_preflight_clears_leftover_unit() {
+  setup pleft
+  build_release "$CASE/r1.tgz" 1 ok
+  touch "$STUB_STATE/preflight-failed"
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "the leftover was reset" test ! -e "$STUB_STATE/preflight-failed"
+  check "it was stopped and reset before the start" eq "$(head -n3 "$STUB_STATE/calls" | tr '\n' ',')" \
+    "stop-preflight,reset-failed-preflight,start emotiona-preflight.service,"
+  check "release 1 is current" eq "$(current_target)" "releases/$(id_for 1)"
+  check "no pre-flight process is left" preflight_dead
+}
+
+# A leftover unit that is really running is left alone and the activation stops.
+case_preflight_refuses_running_leftover() {
+  setup prunning
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  rm -f "$STUB_STATE/preflight-args"
+  : >"$STUB_STATE/calls"
+  touch "$STUB_STATE/preflight-active"
+  capture_state
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "the reason names the running unit" grep -q \
+    "^pre-flight of $(id_for 2) failed: a pre-flight unit emotiona-preflight.service is already running; nothing changed$" <<<"$ERR"
+  check "systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
+  check "the leftover was not stopped or reset" eq "$(cat "$STUB_STATE/calls")" ""
+  check "no log tail without a started unit" bash -c '! grep -q "pre-flight log" <<<"$1"' _ "$ERR"
+  check "the failure line is the last one" grep -q "; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+  check_untouched "$(sha_for 1)"
+}
+
+# A leftover unit is only cleared when is-active says exactly inactive or failed.
+# Anything else, including a failed query, is refused and nothing is stopped.
+case_preflight_unconfirmed_leftover_states() {
+  setup pstates
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local state
+  for state in activating deactivating reloading weird query-error; do
+    rm -f "$STUB_STATE/preflight-active" "$STUB_STATE/preflight-query-error" "$STUB_STATE/preflight-args"
+    : >"$STUB_STATE/calls"
+    if [ "$state" = query-error ]; then
+      touch "$STUB_STATE/preflight-query-error"
+    else
+      printf '%s' "$state" >"$STUB_STATE/preflight-active"
+    fi
+    capture_state
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    check "$state: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$state: reason" grep -Eq \
+      "^pre-flight of $(id_for 2) failed: (a pre-flight unit .* is already running|could not tell whether .*); nothing changed$" <<<"$ERR"
+    check "$state: nothing was stopped, killed or reset" eq "$(cat "$STUB_STATE/calls")" ""
+    check "$state: systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
+    check "$state: no log block" bash -c '! grep -q "pre-flight log" <<<"$1"' _ "$ERR"
+    check_untouched "$(sha_for 1)"
+  done
+}
+
+# systemd-run failing, for example because someone else owns the unit name, never
+# makes the activation stop that unit.
+case_preflight_start_collision_stops_nothing() {
+  setup pcollide
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  : >"$STUB_STATE/calls"
+  touch "$STUB_STATE/systemd-run-collision"
+  capture_state
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "the reason is the failed start" grep -q \
+    "^pre-flight of $(id_for 2) failed: could not start the pre-flight unit emotiona-preflight.service; nothing changed$" <<<"$ERR"
+  check "systemd-run was tried" test -f "$STUB_STATE/preflight-args"
+  check "no stop or kill followed the failed start" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+    "stop-preflight,reset-failed-preflight,"
+  check "the other owner's process is still alive" kill -0 "$(cat "$STUB_STATE/preflight.pid")"
+  check "journalctl was never asked about someone else's unit" test ! -e "$STUB_STATE/journalctl-args"
+  check "no log block" bash -c '! grep -q -- "--- pre-flight log" <<<"$1"' _ "$ERR"
+  check "the failure line is the last one" grep -q "; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+  kill_preflight_process
+  check_untouched "$(sha_for 1)"
+}
+
+# Stop does nothing, so the cleanup escalates to SIGKILL on its own unit.
+case_preflight_cleanup_escalates() {
+  setup pescalate
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  build_release "$CASE/r3.tgz" 3 bad-index
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  touch "$STUB_STATE/preflight-stop-fails"
+  : >"$STUB_STATE/calls"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "after a pass, the escalation lets the switch go ahead (got $RC: $ERR)" eq "$RC" 0
+  check "calls: stop, SIGKILL, then the switch" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+    "stop-preflight,reset-failed-preflight,start emotiona-preflight.service,stop-preflight,kill-preflight,reset-failed,restart,"
+  check "the pre-flight process was gone at the restart" test ! -e "$STUB_STATE/errors"
+  check "the pre-flight process is gone" preflight_dead
+  check "release 2 is current" eq "$(current_target)" "releases/$(id_for 2)"
+
+  : >"$STUB_STATE/calls"
+  capture_state
+  run_activate "$(id_for 3)" "$CASE/r3.tgz"
+  check "after a failure, the escalation still cleans up (got $RC: $ERR)" eq "$RC" 1
+  check "the SIGKILL ran once" eq "$(count_calls kill-preflight)" 1
+  check "the verdict is the last line" grep -q "^pre-flight of $(id_for 3) failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+  check_untouched "$(sha_for 2)"
+}
+
+# Neither stop nor SIGKILL works: say so, never switch, never retry forever.
+case_preflight_cleanup_failure_never_switches() {
+  setup pstuck
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  build_release "$CASE/r3.tgz" 3 hang
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local n
+  for n in 2 3; do
+    touch "$STUB_STATE/preflight-stop-fails" "$STUB_STATE/preflight-kill-fails"
+    : >"$STUB_STATE/calls"
+    capture_state
+    EMOTIONA_PREFLIGHT_TIMEOUT=1
+    run_activate "$(id_for "$n")" "$CASE/r$n.tgz"
+    EMOTIONA_PREFLIGHT_TIMEOUT=6
+    check "release $n: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "release $n: the cleanup failure is logged" grep -qx \
+      "pre-flight cleanup failed: emotiona-preflight.service is still running" <<<"$ERR"
+    check "release $n: logged once" eq "$(grep -c '^pre-flight cleanup failed' <<<"$ERR")" 1
+    check "release $n: the verdict is the last line" grep -q \
+      "^pre-flight of $(id_for "$n") failed: .*; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+    check "release $n: stop, SIGKILL and stop again, once" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+      "stop-preflight,reset-failed-preflight,start emotiona-preflight.service,stop-preflight,kill-preflight,stop-preflight,"
+    check "release $n: the stuck process is still there" preflight_alive
+    check "release $n: no switch" eq "$(snapshot)" "$BEFORE_SNAPSHOT"
+    check "release $n: readiness unchanged" eq "$(ready_marker)" "$BEFORE_READY"
+    check "release $n: no main service call" eq "$(main_calls)" "$BEFORE_CALLS"
+    check "release $n: main service still serves release 1" eq "$(served_release)" "$(sha_for 1)"
+    check "release $n: no temp dirs left" no_dot_dirs
+    check "release $n: lock is free" flock -n "$EMOTIONA_LOCK_FILE" true
+    kill_preflight_process
+    rm -f "$STUB_STATE/preflight-stop-fails" "$STUB_STATE/preflight-kill-fails"
+  done
+}
+
+# One deadline covers the whole pre-flight, whatever the release does.
+case_preflight_has_one_deadline() {
+  setup pdeadline
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 hang
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  capture_state
+  EMOTIONA_PREFLIGHT_TIMEOUT=1
+  local started=$SECONDS elapsed
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  elapsed=$((SECONDS - started))
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "the reason names the 1 s deadline" grep -q "within 1s; nothing changed$" <<<"$ERR"
+  check "it took about the deadline plus the cleanup (took ${elapsed}s)" test "$elapsed" -lt 4
+  check_untouched "$(sha_for 1)"
+}
+
+# A failing sha256sum is a pre-flight failure, never a match.
+case_preflight_hash_failures() {
+  setup phash
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local spec name pattern reason
+  for spec in 'served:*/served-signed-out.html:could not hash the served' \
+    'signin:*/.staging.*/web/sign-in.html:could not hash the release' \
+    'garbage:*/served-signed-out.html:could not hash the served'; do
+    name=${spec%%:*}
+    pattern=${spec#*:}
+    reason=${pattern#*:}
+    pattern=${pattern%%:*}
+    rm -f "$STUB_STATE/sha-matches"
+    capture_state
+    export STUB_FAIL_SHA256=$pattern
+    # A sha256sum that exits 0 but prints no digest must not count either.
+    if [ "$name" = garbage ]; then export STUB_SHA256_GARBAGE=1; fi
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    unset STUB_FAIL_SHA256 STUB_SHA256_GARBAGE
+    check "$name: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$name: reason" grep -q "^pre-flight of $(id_for 2) failed: $reason.*; nothing changed$" <<<"$ERR"
+    check_untouched "$(sha_for 1)"
+  done
+}
+
+# After the switch a failing sha256sum means a rollback, never a success.
+case_hash_failure_after_switch_rolls_back() {
+  setup phashlive
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local spec name pattern only reason
+  for spec in "release:*/releases/$(id_for 2)/web/sign-in.html::could not hash the release" \
+    "served:*/served-signed-out.html:2:could not hash the served"; do
+    name=${spec%%:*}
+    spec=${spec#*:}
+    pattern=${spec%%:*}
+    spec=${spec#*:}
+    only=${spec%%:*}
+    reason=${spec#*:}
+    rm -f "$STUB_STATE/sha-matches"
+    export STUB_FAIL_SHA256=$pattern STUB_FAIL_SHA256_ONLY=$only
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    unset STUB_FAIL_SHA256 STUB_FAIL_SHA256_ONLY
+    check "$name: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$name: the pre-flight passed" grep -q "^pre-flight of $(id_for 2) passed" <<<"$ERR"
+    check "$name: the reason is the hashing failure" grep -q "$reason" <<<"$ERR"
+    check "$name: rolled back" grep -q "rolled back to $(id_for 1)" <<<"$ERR"
+    check "$name: current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
+    check "$name: release 1 is served" eq "$(served_release)" "$(sha_for 1)"
+    check "$name: readiness is release 1" eq "$(ready_marker)" "$(id_for 1)"
+    check "$name: failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  done
+}
+
+# If the listener check itself fails, the pre-flight fails closed.
+case_preflight_side_port_check_fails_closed() {
+  setup pss
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  rm -f "$STUB_STATE/preflight-args"
+  capture_state
+  export EMOTIONA_SS=$STUB_SS_FAIL
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "the reason" grep -q \
+    "^pre-flight of $(id_for 2) failed: could not check side port 127.0.0.1:$EMOTIONA_PREFLIGHT_PORT; nothing changed$" <<<"$ERR"
+  check "systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
+  check "no log block" bash -c '! grep -q "pre-flight log" <<<"$1"' _ "$ERR"
+  check_untouched "$(sha_for 1)"
+}
+
+# The journal is read by run nonce: an earlier failed run's lines never show,
+# and the tail is capped at 20 lines.
+case_preflight_journal_is_per_run() {
+  setup pjournal
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 crash
+  build_release "$CASE/r3.tgz" 3 chatty-crash
+  build_release "$CASE/r4.tgz" 4 crash
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "the first failure shows its own line" grep -qx 'stub-binary: cannot start, giving up' <<<"$ERR"
+
+  run_activate "$(id_for 3)" "$CASE/r3.tgz"
+  check "the second failure exits 1" eq "$RC" 1
+  check "an earlier run's line is not shown" bash -c '! grep -q "cannot start" <<<"$1"' _ "$ERR"
+  check "the tail is capped at 20 lines" eq "$(grep -c '^stub-log line' <<<"$ERR")" 20
+  check "it is the last 20: line 30 is there" grep -qx 'stub-log line 30' <<<"$ERR"
+  check "it is the last 20: line 11 is there" grep -qx 'stub-log line 11' <<<"$ERR"
+  check "it is the last 20: line 10 is not" bash -c '! grep -qx "stub-log line 10" <<<"$1"' _ "$ERR"
+  check "journalctl asked for this run" eq "$(sed -n 1p "$STUB_STATE/journalctl-args")" \
+    "EMOTIONA_PREFLIGHT_RUN=$(cat "$STUB_STATE/preflight-nonce")"
+  check "every run has its own nonce" eq "$(cat "$STUB_STATE"/journal-* | grep -c 'giving up\|stub-log line 30')" 2
+  check "journalctl was not scoped by time" bash -c '! grep -q -- "--since" "$1"' _ "$STUB_STATE/journalctl-args"
+
+  # No run nonce: fail closed, before anything is started.
+  rm -f "$STUB_STATE/journalctl-args" "$STUB_STATE/preflight-args"
+  export STUB_FAIL_OD=1
+  run_activate "$(id_for 4)" "$CASE/r4.tgz"
+  unset STUB_FAIL_OD
+  check "without a nonce the pre-flight fails" eq "$RC" 1
+  check "and says why" grep -q "^pre-flight of $(id_for 4) failed: could not generate a run id for the pre-flight log; nothing changed$" <<<"$ERR"
+  check "and starts nothing" test ! -e "$STUB_STATE/preflight-args"
+  check "and prints no block" bash -c '! grep -q -- "--- pre-flight log" <<<"$1"' _ "$ERR"
+  check "and never calls journalctl" test ! -e "$STUB_STATE/journalctl-args"
+}
+
+# A systemd-run that timeout kills may already have created the unit: the unit
+# is then ours to stop. If it was not created, nothing is stopped.
+case_preflight_start_timeout_cleans_up() {
+  setup pstart
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local marker
+  for marker in systemd-run-hang systemd-run-hang-early; do
+    rm -f "$STUB_STATE"/systemd-run-hang*
+    touch "$STUB_STATE/$marker"
+    : >"$STUB_STATE/calls"
+    capture_state
+    EMOTIONA_PREFLIGHT_TIMEOUT=1
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    EMOTIONA_PREFLIGHT_TIMEOUT=6
+    check "$marker: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$marker: the reason says the start timed out" grep -q \
+      "^pre-flight of $(id_for 2) failed: could not start the pre-flight unit emotiona-preflight.service (systemd-run timed out); nothing changed$" <<<"$ERR"
+    check "$marker: the verdict is the last line" grep -q "; nothing changed$" <<<"$(tail -n1 <<<"$ERR")"
+    if [ "$marker" = systemd-run-hang ]; then
+      check "$marker: the unit that was created is stopped" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+        "stop-preflight,reset-failed-preflight,start emotiona-preflight.service,stop-preflight,"
+      check "$marker: its log tail is shown" grep -qx -- '--- pre-flight log (last 20 lines) ---' <<<"$ERR"
+    else
+      check "$marker: a unit that was never created is not stopped" eq "$(tr '\n' ',' <"$STUB_STATE/calls")" \
+        "stop-preflight,reset-failed-preflight,"
+    fi
+    check_untouched "$(sha_for 1)"
+  done
+}
+
 CASES=(
   case_installer_manifest_is_last
   case_installer_refuses_odd_destinations
@@ -1055,6 +1908,27 @@ CASES=(
   case_signals_after_swap_still_roll_back
   case_term_before_swap_changes_nothing
   case_install_helpers_refuse_symlinks
+  case_preflight_failure_changes_nothing
+  case_preflight_failure_on_first_activation
+  case_preflight_timeout
+  case_preflight_signals_clean_up
+  case_preflight_side_port_in_use
+  case_preflight_pass_then_switch
+  case_preflight_sandbox_matches_unit
+  case_reactivate_current_runs_no_preflight
+  case_preflight_crash_fails_fast
+  case_preflight_clears_leftover_unit
+  case_preflight_refuses_running_leftover
+  case_preflight_unconfirmed_leftover_states
+  case_preflight_start_collision_stops_nothing
+  case_preflight_start_timeout_cleans_up
+  case_preflight_cleanup_escalates
+  case_preflight_cleanup_failure_never_switches
+  case_preflight_has_one_deadline
+  case_preflight_hash_failures
+  case_hash_failure_after_switch_rolls_back
+  case_preflight_side_port_check_fails_closed
+  case_preflight_journal_is_per_run
 )
 
 for name in "${CASES[@]}"; do
