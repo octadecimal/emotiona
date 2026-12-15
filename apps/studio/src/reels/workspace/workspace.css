@@ -1,0 +1,216 @@
+.reel-workspace {
+  overflow-wrap: anywhere;
+}
+
+.reel-workspace-header,
+.reel-workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  min-width: 0;
+}
+
+.reel-workspace-header {
+  padding-block: 0.85rem;
+}
+
+.reel-workspace h1,
+.reel-workspace h2,
+.reel-workspace h3 {
+  font-weight: 650;
+}
+
+.reel-workspace h1 {
+  font-size: 1.45rem;
+}
+
+.reel-workspace h2 {
+  font-size: 1.2rem;
+}
+
+.reel-workspace h3 {
+  margin-block: 0.5rem 0.25rem;
+}
+
+.reel-workspace-header p,
+.reel-workspace-metrics dt {
+  color: var(--color-secondary);
+}
+
+.reel-workspace-main {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  padding-block: 0.65rem 1.5rem;
+}
+
+.reel-workspace-main > *,
+.reel-workspace-card > * {
+  min-width: 0;
+}
+
+.reel-workspace-card {
+  display: grid;
+  gap: 0.8rem;
+  margin-block: 0.35rem;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 1rem;
+  background: var(--color-card);
+}
+
+.reel-workspace label:not(.reel-draft label) {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reel-workspace
+  :is(select, input, button):not(.reel-draft *, .workspace-run-track *) {
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-input);
+}
+
+.reel-workspace
+  button:not(.reel-draft *, .workspace-run-track *):hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.reel-workspace button.reel-primary:not(.reel-draft *, .workspace-run-track *) {
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  font-weight: 650;
+}
+
+.reel-workspace button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.reel-workspace .workspace-run-dock {
+  height: auto;
+}
+
+.reel-workspace-history {
+  flex: 0 1 13rem;
+}
+
+.reel-workspace-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.8rem;
+}
+
+.reel-workspace-metrics dd {
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.reel-workspace-notice {
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--color-line);
+  border-inline-start: 3px solid var(--color-warning);
+  border-radius: 6px;
+}
+
+.reel-workspace-warning {
+  color: var(--color-warning);
+}
+
+.reel-table-scroll {
+  overflow: auto;
+  max-width: 100%;
+  max-height: 26rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+}
+
+.reel-workspace-table {
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.reel-workspace-table :is(th, td) {
+  min-width: 4rem;
+  max-width: 17rem;
+  border-bottom: 1px solid var(--color-line);
+  padding: 0.4rem 0.65rem;
+  vertical-align: top;
+}
+
+.reel-workspace-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--color-input);
+}
+
+.reel-seed-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  padding-inline-start: 1.25rem;
+  list-style-type: decimal;
+}
+
+.reel-seed-order li {
+  margin-inline-end: 0.5rem;
+}
+
+.reel-detail-strips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.55rem;
+}
+
+.reel-detail-strips section {
+  min-width: 0;
+}
+
+.reel-detail-strips ol {
+  max-height: 14rem;
+  overflow: auto;
+  border-radius: 6px;
+  border-block: 2px dashed var(--color-line);
+}
+
+.reel-detail-strips li {
+  padding: 0.2rem 0.45rem;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.reel-detail-strips li span {
+  color: var(--color-secondary);
+  margin-inline-end: 0.3rem;
+}
+
+.reel-detail-strips li[data-window],
+.reel-workspace-table td[data-winning] {
+  background: var(--color-hover);
+  color: var(--color-action);
+}
+
+.reel-detail-strips li[aria-current="true"] {
+  box-shadow: inset 3px 0 var(--color-action);
+}
+
+@media (max-width: 550px) {
+  .reel-workspace .workspace-run-dock {
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .reel-workspace-card {
+    padding: 0.7rem;
+  }
+}
