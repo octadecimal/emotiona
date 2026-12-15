@@ -97,22 +97,17 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 3: Compare symbol rules and weights
 
-- **Status:** in progress
+- **Status:** merged in #159
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Visitors can compare Lines and Any Pays on seed 48,362, inspect its winning cells and change Cherry’s weight from 10 to 11. The estimate drops from 334 draws to 265, but both Symbols runs keep 17 results and the Fixed Payouts baseline keeps all 20.
 
-**Outcome** Use slice 1's standalone start and guide controls to run section 4 without a personal game or earlier runs (Decisions 1–3).
+Rules:
 
-**Changes for members** Try two scoring rules on the same grid, inspect a kept seed and test a different Cherry weight.
-
-1. Introduce the recorded 20-result, 100-draw study. Switch seed 48,362 from Lines to Any Pays. Show three line lemons versus four anywhere. The same 20 credits return 10× on a two-credit stake and 20× on one credit.
-2. Restore Lines. Show the 334-draw estimate. Generate the recorded sample and confirm 17 kept. Open kept seed 48,362 and reveal the winning cells, threshold and award.
-3. Raise Cherry from 10 to 11. Confirm the estimate falls to 265 with unchanged quotas. Generate the recorded variant and show both tests kept 17.
-4. Switch the baseline to the same study's Fixed Payouts run. Confirm it kept all 20. Keep this comparison separate from the larger section 3 pool.
-
-**Verify** Restrict controls to recorded inputs. Check grid identity, stakes, award cells, quotas, baseline selection, skip and reset in the full guide. Reproduce results in the [Symbols service journey](../../apps/studio/e2e/tour-symbols-service.spec.ts).
+- Offer only recorded inputs. Reproduce the study through the [Symbols service journey](../../apps/studio/e2e/tour-symbols-service.spec.ts) when changing the recordings.
+- Keep the same payout quotas for both Symbols runs. Use the 20-result, 100-draw study’s own Fixed Payouts run for the final comparison.
+- Show the recorded result on Back and restore the original inputs on Try again.
 
 ### Slice 4: Move a reel stop and test the prediction
 

@@ -1,5 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
+import type { SubmittedSymbolRun } from "../../symbols/client";
 import { CrossModelComparison } from "../../symbols/compare/cross-model-comparison";
 import { symbolArt } from "../../symbols/editor/authoring";
 import {
@@ -9,24 +10,28 @@ import {
 } from "../../symbols/editor/forecast-panel";
 import { sandboxProjection } from "../../symbols/editor/sandbox-projection";
 import { SymbolEditor } from "../../symbols/editor/symbol-editor";
+import type { SymbolDraft } from "../../symbols/draft";
 import { SymbolSeedInspection } from "../../symbols/symbol-buckets";
 import "../../compare/compare.css";
 import { symbolCards } from "./cards";
-import { completeSymbolsExercise } from "./SymbolsExercise";
-import type { TourScene } from "../scene";
+import {
+  applyStudyAction,
+  cherryWeight,
+  studyChoice,
+  studyInput,
+} from "./exercise-study";
+import type { Stage } from "./exercise-study";
+import type { SceneCard, TourScene } from "../scene";
 import type { SymbolCardId } from "./cards";
 import {
   examples,
   fixedComparison,
-  source,
-  sourceComparison,
   studyClient,
   studyComparison,
   studyDraft,
   studyForecast,
   studyPlan,
   variantPlan,
-  variantComparison,
   weightChange,
 } from "./study";
 import { exampleSeed, sourceSpec } from "./study-inputs";
@@ -34,7 +39,7 @@ import "./scene.css";
 
 const ignore = () => undefined;
 
-function Configuration() {
+function Configuration({ sandbox }: { sandbox: boolean }) {
   const [draft, setDraft] = useState(studyDraft);
   const [open, setOpen] = useState(false);
   const { columns, rows, rules, symbols } = sourceSpec.model;
@@ -69,41 +74,44 @@ function Configuration() {
           ))}
         </tbody>
       </table>
-      <details
-        className="symbols-tour-editor"
-        onToggle={(event) => setOpen(event.currentTarget.open)}
-      >
-        <summary>Explore editor controls</summary>
-        {open && (
-          <>
-            <p>Edits reset when you leave this card.</p>
-            <SymbolEditor
-              draft={draft}
-              onChange={setDraft}
-              onApply={ignore}
-              onCancel={() => setDraft(studyDraft)}
-              projection={sandboxProjection}
-              sandbox
-            />
-          </>
-        )}
-      </details>
+      {sandbox && (
+        <details
+          className="symbols-tour-editor"
+          onToggle={(event) => setOpen(event.currentTarget.open)}
+        >
+          <summary>Explore editor controls</summary>
+          {open && (
+            <>
+              <p>Edits reset when you leave this card.</p>
+              <SymbolEditor
+                draft={draft}
+                onChange={setDraft}
+                onApply={ignore}
+                onCancel={() => setDraft(studyDraft)}
+                projection={sandboxProjection}
+                sandbox
+              />
+            </>
+          )}
+        </details>
+      )}
     </section>
   );
 }
 
-function Rules({ mode }: { mode: keyof typeof examples }) {
+function Rules({ draft }: { draft: SymbolDraft }) {
+  const mode = draft.mode === "lines" ? "lines" : "any-pays";
   return (
     <div data-symbol-tour-target={mode}>
       <ExampleGrid
         forecast={{ ...studyForecast, example: examples[mode] }}
-        draft={{ ...studyDraft, mode }}
+        draft={draft}
       />
     </div>
   );
 }
 
-function Forecast() {
+function Forecast({ draft }: { draft: SymbolDraft }) {
   return (
     <div
       className="symbol-card symbols-tour-forecast"
@@ -115,7 +123,7 @@ function Forecast() {
         baseline={undefined}
         plan={studyPlan}
         initialPlan={undefined}
-        draft={studyDraft}
+        draft={draft}
         added={[]}
         removed={[]}
         duplicate={false}
@@ -129,28 +137,29 @@ function Forecast() {
   );
 }
 
-function GeneratedSeed() {
-  const bucket = source.drawKeyIndices[exampleSeed - source.spec.seed];
-  const key = bucket === undefined ? undefined : source.run.keys[bucket];
+function GeneratedSeed({ run, seed, draft }: Extract<Stage, { kind: "seed" }>) {
+  const bucket = run.drawKeyIndices[seed - run.spec.seed];
+  const key = bucket === undefined ? undefined : run.run.keys[bucket];
   if (!key) throw new Error("The tour seed must be part of its source run.");
   return (
     <div className="symbol-card" data-symbol-tour-target="seed">
+      <p>Cherry weight {cherryWeight(draft)}</p>
       <SymbolSeedInspection
-        seed={exampleSeed}
+        seed={seed}
         payout={payoutLabel(key)}
         disposition={
-          source.shuffledSeedIds.includes(exampleSeed)
+          run.shuffledSeedIds.includes(seed)
             ? "Retained in the current pool."
             : "Discarded from the pool."
         }
-        submitted={source}
+        submitted={run}
         client={studyClient}
       />
     </div>
   );
 }
 
-function GeneratedRun() {
+function GeneratedRun({ run }: { run: SubmittedSymbolRun }) {
   return (
     <section
       className="symbol-card"
@@ -159,15 +168,15 @@ function GeneratedRun() {
     >
       <h3>Generated Lines run</h3>
       <p>
-        {source.run.retained.count} of {source.spec.poolSize} kept in{" "}
-        {source.spec.budget} draws
+        {run.run.retained.count} of {run.spec.poolSize} kept in{" "}
+        {run.spec.budget} draws
       </p>
       <p>Kept seed {exampleSeed.toLocaleString("en-US")}</p>
     </section>
   );
 }
 
-function VariantForecast() {
+function VariantForecast({ draft }: { draft: SymbolDraft }) {
   return (
     <section
       className="symbol-card"
@@ -175,7 +184,7 @@ function VariantForecast() {
       aria-label="Variant forecast"
     >
       <h3>Variant forecast</h3>
-      <p>Cherry weight {weightChange.variant}</p>
+      <p>Cherry weight {cherryWeight(draft)}</p>
       <dl>
         <div className="symbol-estimated-draws">
           <dt>Estimated draws</dt>
@@ -196,8 +205,8 @@ function VariantForecast() {
   );
 }
 
-function Comparison({ fixed }: { fixed: boolean }) {
-  const baseline = fixed ? fixedComparison : sourceComparison;
+function Comparison({ active, baseline }: Extract<Stage, { kind: "compare" }>) {
+  const fixed = baseline.id === fixedComparison.id;
   const title = fixed
     ? "Variant vs. fixed payouts"
     : "Variant vs. source Symbols";
@@ -205,7 +214,7 @@ function Comparison({ fixed }: { fixed: boolean }) {
     <section
       className="compare-view"
       data-symbol-tour-target={fixed ? "compare-fixed" : "compare-symbols"}
-      data-tour-active-run-id={variantComparison.id}
+      data-tour-active-run-id={active.id}
       data-tour-baseline-run-id={baseline.id}
       aria-label={title}
     >
@@ -219,13 +228,13 @@ function Comparison({ fixed }: { fixed: boolean }) {
             </p>
             <p>
               Estimated draws {studyPlan.estimatedDraws} →{" "}
-              {variantComparison.submitted.run.plan.estimatedDraws}
+              {active.submitted.run.plan.estimatedDraws}
             </p>
           </>
         )}
       </div>
       <CrossModelComparison
-        active={variantComparison}
+        active={active}
         baseline={baseline}
         request={studyComparison}
       />
@@ -234,23 +243,26 @@ function Comparison({ fixed }: { fixed: boolean }) {
 }
 
 type View = {
-  readonly id: SymbolCardId;
-  readonly targetIndex: number;
+  readonly stage: Stage;
   readonly revision: number;
 };
 
-function SceneView({ id, targetIndex }: Omit<View, "revision">) {
-  switch (id) {
-    case "symbols-configure":
-      return <Configuration />;
-    case "symbols-rules":
-      return <Rules mode={targetIndex === 0 ? "lines" : "any-pays"} />;
-    case "symbols-forecast":
-      return targetIndex === 0 ? <Forecast /> : <GeneratedRun />;
-    case "symbols-weight":
-      return targetIndex === 0 ? <GeneratedSeed /> : <VariantForecast />;
-    case "symbols-compare":
-      return <Comparison fixed={targetIndex === 1} />;
+function SceneView({ stage, sandbox }: { stage: Stage; sandbox: boolean }) {
+  switch (stage.kind) {
+    case "configure":
+      return <Configuration sandbox={sandbox} />;
+    case "rules":
+      return <Rules draft={stage.draft} />;
+    case "forecast":
+      return <Forecast draft={stage.draft} />;
+    case "generated":
+      return <GeneratedRun run={stage.run} />;
+    case "seed":
+      return <GeneratedSeed {...stage} />;
+    case "variant-forecast":
+      return <VariantForecast draft={stage.draft} />;
+    case "compare":
+      return <Comparison {...stage} />;
   }
 }
 
@@ -305,9 +317,50 @@ function waitForTarget(
   });
 }
 
-export function SymbolsScene({ ref }: { ref: Ref<TourScene<SymbolCardId>> }) {
+const cards: readonly SceneCard<SymbolCardId>[] = symbolCards;
+const prompts = cards.flatMap((card) =>
+  card.targets.map((target, index) => ({
+    id: card.id,
+    index,
+    target,
+    exercise: card.details?.[index]?.exercise === true,
+  })),
+);
+
+function promptPosition(id: SymbolCardId, index: number) {
+  const position = prompts.findIndex(
+    (prompt) => prompt.id === id && prompt.index === index,
+  );
+  if (position < 0) throw new Error("Unknown Symbols prompt.");
+  return position;
+}
+
+export interface SymbolsSceneHandle extends TourScene<SymbolCardId> {
+  choice: () => ReturnType<typeof studyChoice>;
+  exercise: (
+    id: SymbolCardId,
+    index: number,
+    signal: AbortSignal,
+    value?: string,
+  ) => Promise<string>;
+}
+
+export function SymbolsScene({
+  ref,
+  sandbox = false,
+}: {
+  ref: Ref<SymbolsSceneHandle>;
+  sandbox?: boolean;
+}) {
   const root = useRef<HTMLElement>(null);
   const pending = useRef<AbortController>(null);
+  const active = useRef<{
+    position: number;
+    signal: AbortSignal;
+    stage: Stage;
+    ready: boolean;
+  }>(null);
+  const inputs = useRef(new Map<number, Stage>());
   const revision = useRef(0);
   const [view, setView] = useState<View | null>(null);
 
@@ -316,53 +369,96 @@ export function SymbolsScene({ ref }: { ref: Ref<TourScene<SymbolCardId>> }) {
     ref,
     () => ({
       root: () => root.current,
-      async prepare(id, targetIndex, signal, _retrying, outcome) {
+      choice: () =>
+        active.current?.ready && !active.current.signal.aborted
+          ? studyChoice(active.current.stage)
+          : undefined,
+      async exercise(id, index, signal, value) {
+        const position = promptPosition(id, index);
         signal.throwIfAborted();
-        const cardIndex = symbolCards.findIndex((card) => card.id === id);
-        const card = symbolCards[cardIndex];
-        const target = card?.targets[targetIndex];
-        if (!target) throw new Error(`Unknown Symbols tour target for ${id}.`);
+        const current = active.current;
+        if (
+          !prompts[position]?.exercise ||
+          !current?.ready ||
+          current?.position !== position ||
+          current.signal !== signal
+        )
+          throw new Error("The Symbols exercise is no longer active.");
+        const result = await applyStudyAction(current.stage, signal, value);
+        signal.throwIfAborted();
+        if (active.current !== current)
+          throw new Error("The Symbols exercise is no longer active.");
+        inputs.current.set(position + 1, result.stage);
+        active.current = { ...current, stage: result.stage, ready: false };
+        setView({ stage: result.stage, revision: ++revision.current });
+        return result.message;
+      },
+      async prepare(id, index, signal, retrying, outcome) {
+        signal.throwIfAborted();
+        const position = promptPosition(id, index);
+        const prompt = prompts[position]!;
         pending.current?.abort();
         const controller = new AbortController();
         pending.current = controller;
         const operation = AbortSignal.any([signal, controller.signal]);
-        const revisionId = ++revision.current;
-        const followingCard = symbolCards[cardIndex + 1];
-        const requested =
-          outcome && card && targetIndex + 1 < card.targets.length
-            ? { id, targetIndex: targetIndex + 1, revision: revisionId }
-            : outcome && followingCard
-              ? { id: followingCard.id, targetIndex: 0, revision: revisionId }
-              : { id, targetIndex, revision: revisionId };
-        setView((current) => (operation.aborted ? current : requested));
+        if (retrying) {
+          for (const later of inputs.current.keys()) {
+            if (later > position) inputs.current.delete(later);
+          }
+        }
+        const initial = inputs.current.get(position) ?? studyInput(id, index);
         try {
+          const stage =
+            outcome === undefined
+              ? initial
+              : (inputs.current.get(position + 1) ??
+                (await applyStudyAction(initial, operation)).stage);
+          operation.throwIfAborted();
+          const requested = { stage, revision: ++revision.current };
+          const promptView = { position, signal, stage, ready: false };
+          active.current = promptView;
+          setView((current) => (operation.aborted ? current : requested));
           await waitForTarget(
             () =>
               root.current?.querySelector(
                 `[data-symbol-tour-view="${requested.revision}"]`,
               ) ?? null,
-            target,
+            prompt.target,
             operation,
           );
           operation.throwIfAborted();
+          if (active.current === promptView && outcome === undefined)
+            active.current = { ...promptView, ready: true };
         } catch (reason) {
-          if (operation.aborted) {
-            setView((current) => (current === requested ? null : current));
+          if (active.current?.signal === signal) {
+            active.current = null;
+            setView(null);
           }
           throw reason;
         } finally {
           if (pending.current === controller) pending.current = null;
         }
       },
-      skip: completeSymbolsExercise,
+      async skip(id, index, signal) {
+        const position = promptPosition(id, index);
+        if (!prompts[position]?.exercise)
+          throw new Error("Unknown Symbols exercise.");
+        const result = await applyStudyAction(
+          inputs.current.get(position) ?? studyInput(id, index),
+          signal,
+        );
+        signal.throwIfAborted();
+        inputs.current.set(position + 1, result.stage);
+        return result.message;
+      },
       exit() {
         pending.current?.abort();
+        active.current = null;
         setView(null);
       },
     }),
     [],
   );
-
   return (
     <section
       className="symbol-editor symbols-tour-scene"
@@ -371,7 +467,7 @@ export function SymbolsScene({ ref }: { ref: Ref<TourScene<SymbolCardId>> }) {
     >
       {view && (
         <div key={view.revision} data-symbol-tour-view={view.revision}>
-          <SceneView {...view} />
+          <SceneView stage={view.stage} sandbox={sandbox} />
         </div>
       )}
     </section>

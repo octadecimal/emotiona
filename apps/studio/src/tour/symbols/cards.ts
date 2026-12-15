@@ -64,7 +64,7 @@ export const symbolCards = [
     ...forecast,
     targets: [
       ":is([data-symbol-tour-target='forecast'] .symbol-estimated-draws, [data-symbol-tour-target='source-run'])",
-      ":is([data-symbol-tour-target='source-run'], .symbol-seed-inspection:has([aria-label='Winning components']))",
+      ":is([data-symbol-tour-target='source-run'], [data-symbol-tour-target='seed']:has([aria-label='Winning components']))",
     ],
     details: [
       forecast,
@@ -81,7 +81,7 @@ export const symbolCards = [
     id: "symbols-weight",
     ...weight,
     targets: [
-      ":is(.symbol-seed-inspection:has([aria-label='Winning components']), [data-symbol-tour-target='variant-forecast'])",
+      ":is([data-symbol-tour-target='seed']:has([aria-label='Winning components']), [data-symbol-tour-target='variant-forecast'])",
       ":is([data-symbol-tour-target='variant-forecast'], [data-symbol-tour-target='compare-symbols'] [aria-label='Key results'])",
     ],
     details: [

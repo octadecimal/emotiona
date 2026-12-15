@@ -35,6 +35,7 @@ import { ReelsScene } from "./reels/ReelsScene";
 import type { ReelCardId } from "./reels/cards";
 import type { SceneCard, TourScene } from "./scene";
 import { SymbolsScene } from "./symbols/SymbolsScene";
+import type { SymbolsSceneHandle } from "./symbols/SymbolsScene";
 import { SymbolsExercise } from "./symbols/SymbolsExercise";
 import type { SymbolCardId } from "./symbols/cards";
 import "./motion.css";
@@ -192,7 +193,7 @@ export function Sample({
   const [finished, setFinished] = useState(false);
   const [visibleScene, setVisibleScene] = useState<SampleScene>("fixed");
   const currentScene = useRef<SampleScene>("fixed");
-  const symbols = useRef<TourScene<SymbolCardId>>(null);
+  const symbols = useRef<SymbolsSceneHandle>(null);
   const reels = useRef<TourScene<ReelCardId>>(null);
   const keeping = useRef<TourScene<KeepingCardId>>(null);
   const { host, extra } = useKeepingReplayControls();
@@ -690,13 +691,14 @@ export function Sample({
               const replay = extra(id, index);
               if (replay) return replay;
               if (id === "reels-reorder") return <div ref={setReelControls} />;
-              if (isSymbolCard(id))
+              if (isSymbolCard(id) && symbols.current)
                 return (
                   <SymbolsExercise
                     key={`${id}:${index}`}
                     id={id}
                     index={index}
                     attempt={attempt}
+                    scene={symbols.current}
                   />
                 );
               if (id === "swap")

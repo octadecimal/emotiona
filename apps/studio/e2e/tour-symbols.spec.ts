@@ -361,4 +361,29 @@ test("guides the recorded Symbols actions and restores inputs on retry and exit"
   await next(page, "symbols-rules");
   await expect(scoring).toHaveValue("Lines");
   await expect(card(page)).not.toContainText("Example.");
+  await scoring.selectOption("Any Pays");
+  await show(page, "symbols-rules", 1);
+  await scoring.selectOption("Lines");
+  await show(page, "symbols-forecast");
+  await act("Generate Lines run");
+  await show(page, "symbols-forecast", 1);
+  await act("Open seed 48,362");
+  await show(page, "symbols-weight");
+  await expect(cherry).toHaveValue("10");
+  await expect(scene.locator("[data-symbol-tour-target='seed']")).toContainText(
+    "Cherry weight 10",
+  );
+  await expect(
+    scene.locator("[data-symbol-tour-target='variant-forecast']"),
+  ).toHaveCount(0);
+  await expect(stepButton(page, "Try again")).toHaveCount(0);
+  await expect(card(page)).not.toContainText("Example.");
+  await cherry.selectOption("11");
+  await show(page, "symbols-weight", 1);
+  await act("Generate variant");
+  await show(page, "symbols-compare");
+  await expect(baseline).toHaveValue("Source Lines run");
+  await expect(sourceCompare).toBeVisible();
+  await expect(fixedCompare).toHaveCount(0);
+  await expect(stepButton(page, "Try again")).toHaveCount(0);
 });
