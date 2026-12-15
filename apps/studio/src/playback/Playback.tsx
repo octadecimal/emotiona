@@ -26,6 +26,9 @@ export interface PlaybackProps {
   readonly recoveryLabel?: string;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly onOpenBucket?: ((bucket: number) => void) | undefined;
+  readonly initialDraw?: number | undefined;
+  readonly visible?: boolean;
+  readonly edited?: boolean;
 }
 
 const gapFormat = new Intl.NumberFormat("en-US", {
@@ -191,6 +194,9 @@ export function Playback({
   recoveryLabel = "Edit targets",
   headingRef,
   onOpenBucket,
+  initialDraw,
+  visible = true,
+  edited = false,
 }: PlaybackProps) {
   const heading = useId();
   const bucketHeading = useId();
@@ -204,7 +210,7 @@ export function Playback({
     pause,
     setSpeed,
     togglePlayback,
-  } = usePlayback(history);
+  } = usePlayback(history, initialDraw, visible);
   const { budget, events } = history;
   const snapshot = history.snapshot(cursor);
   const points = history.series(cursor);
@@ -249,7 +255,11 @@ export function Playback({
             >
               Selection playback
             </h2>
-            <p>Completed run in seed order</p>
+            <p>
+              {edited
+                ? "Pre-swap playback · Original selection in seed order"
+                : "Completed run in seed order"}
+            </p>
           </div>
           <div className="playback-actions">
             <button

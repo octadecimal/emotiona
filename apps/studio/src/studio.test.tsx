@@ -2,11 +2,18 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Studio } from "./studio";
+import { Playback } from "./playback";
 import examples from "../../../docs/solar-ridge/service/examples.json";
 import { parseRunSpec } from "./targets/service";
 
+vi.mock("./playback", async (load) => {
+  const playback = await load<typeof import("./playback")>();
+  return { ...playback, Playback: vi.fn(playback.Playback) };
+});
+
 beforeEach(() => {
   vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  vi.mocked(Playback).mockClear();
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -144,6 +151,33 @@ async function generateBudget(
 }
 
 describe("Studio session", () => {
+  it("opens a bucket, finds a seed across buckets and replays its original draw", async () => {
+    const user = userEvent.setup();
+    stubCompleteRun();
+    render(<Studio />);
+    await generateSmallExample(user);
+    await user.click(await screen.findByRole("button", { name: "Buckets" }));
+    const lookup = screen.getByRole("textbox", { name: "Find seed" });
+    lookup.focus();
+    await user.keyboard("6{Enter}");
+    expect(screen.getByRole("combobox", { name: "Payout bucket" })).toHaveValue(
+      "1",
+    );
+    expect(
+      screen.getByRole("button", { name: "Replay draw for seed 6" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Replay draw for seed 6" }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Selection playback" }),
+    ).toHaveFocus();
+    expect(screen.getByRole("slider", { name: "Candidate draw" })).toHaveValue(
+      "7",
+    );
+    expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+  });
+
   it("starts on Welcome and creates a personal game with a trimmed name", async () => {
     const user = userEvent.setup();
     render(<Studio />);
@@ -263,8 +297,13 @@ describe("Studio session", () => {
       "8",
     );
     expect(screen.getByText(/Pool filled at draw 5/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open bucket <1×" }));
+    expect(screen.getByRole("heading", { name: "Buckets" })).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "Payout bucket" })).toHaveValue(
+      "1",
+    );
     expect(
-      screen.queryByRole("button", { name: /open bucket|start experiment/i }),
+      screen.queryByRole("button", { name: "Start experiment" }),
     ).toBeNull();
   });
 
@@ -285,6 +324,8 @@ describe("Studio session", () => {
     });
     const firstId = picker.value;
     expect(firstId).not.toBe("");
+    const firstOpen = vi.mocked(Playback).mock.lastCall?.[0].onOpenBucket;
+    if (!firstOpen) throw new Error("Missing the first run bucket action");
     await user.click(screen.getByRole("button", { name: "Open bucket <1×" }));
     await user.click(screen.getByRole("button", { name: "Start experiment" }));
     expect(openBucket).toHaveBeenLastCalledWith(firstId, 1);
@@ -302,11 +343,120 @@ describe("Studio session", () => {
 
     const secondId = picker.value;
     expect(secondId).not.toBe(firstId);
+    act(() => firstOpen(0));
+    expect(openBucket).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "Open bucket 1–2×" }));
     expect(openBucket).toHaveBeenLastCalledWith(secondId, 2);
     await user.selectOptions(picker, firstId);
     await user.click(screen.getByRole("button", { name: "Start experiment" }));
     expect(startExperiment).toHaveBeenLastCalledWith(firstId);
+  });
+
+  it("retries swaps manually and keeps each run's edits and pending requests separate", async () => {
+    const user = userEvent.setup();
+    const startExperiment = vi.fn<(sourceRunId: string) => void>();
+    const generateRun = stubCompleteRun();
+    const swapped = () =>
+      Response.json({
+        shuffledSeeds: [3, 4, 1, 2],
+        fingerprint:
+          "91053d5a2b7a918689a78ea9302c7628530587c4278539703404d54207d18061",
+      });
+    let resolveStale!: (response: Response) => void;
+    const stale = new Promise<Response>((resolve) => {
+      resolveStale = resolve;
+    });
+    let pendingSignal: AbortSignal | null | undefined;
+    let attempts = 0;
+    vi.stubGlobal("fetch", (path: string, request: RequestInit) => {
+      if (path !== "/api/v1/swaps") return generateRun(path, request);
+      if (typeof request.body !== "string")
+        throw new Error("Missing JSON swap body");
+      expect(JSON.parse(request.body) as unknown).toMatchObject({
+        spec: { seed: 0, budget: 8 },
+        swaps: [{ retainedSeed: 0, replacementSeed: 3 }],
+      });
+      attempts++;
+      if (attempts === 1) {
+        return Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: "service_busy",
+                message: "Retry after a short wait.",
+                path: null,
+              },
+            },
+            { status: 503 },
+          ),
+        );
+      }
+      if (attempts === 2) {
+        pendingSignal = request.signal;
+        return stale;
+      }
+      return Promise.resolve(swapped());
+    });
+
+    render(<Studio actions={{ startExperiment }} />);
+    await generateSmallExample(user);
+    const picker = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Run",
+    });
+    const firstId = picker.value;
+    await user.click(screen.getByRole("button", { name: "Edit targets" }));
+    const generate = screen.getByRole("button", { name: "Generate" });
+    await waitFor(() => expect(generate).toBeEnabled());
+    await user.click(generate);
+    await screen.findByRole("heading", { name: "Selection playback" });
+    const secondId = picker.value;
+    await user.selectOptions(picker, firstId);
+    await user.click(screen.getByRole("button", { name: "Buckets" }));
+    await user.click(screen.getByRole("button", { name: "Retained" }));
+    await user.click(
+      screen.getByRole("button", { name: "Select retained seed 0" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Discarded" }));
+    await user.click(
+      screen.getByRole("button", { name: "Select discarded seed 3" }),
+    );
+    const swap = screen.getByRole("button", { name: "Swap seeds" });
+    await user.click(swap);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Retry after a short wait",
+    );
+    expect(swap).toHaveFocus();
+    expect(attempts).toBe(1);
+    await user.keyboard("{Enter}");
+    expect(swap).toHaveAttribute("aria-disabled", "true");
+    await user.selectOptions(picker, secondId);
+    expect(pendingSignal?.aborted).toBe(true);
+    await act(async () => {
+      resolveStale(swapped());
+      await stale;
+    });
+    expect(screen.queryByRole("option", { name: /Edited/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.selectOptions(picker, firstId);
+    expect(screen.getByRole("button", { name: "Discarded" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Swap seeds" }));
+    expect(
+      await screen.findByRole("option", { name: /Run 1 · Edited/ }),
+    ).toBeInTheDocument();
+    expect(picker.value).toBe(firstId);
+    await user.click(screen.getByRole("button", { name: "Playback" }));
+    expect(
+      screen.queryByRole("button", { name: "Start experiment" }),
+    ).toBeNull();
+    await user.selectOptions(picker, secondId);
+    await user.click(screen.getByRole("button", { name: "Start experiment" }));
+    expect(startExperiment).toHaveBeenCalledExactlyOnceWith(secondId);
   });
 
   it("opens live Overview with exact fill and sampling history and dispatches selected bucket IDs", async () => {
@@ -317,9 +467,11 @@ describe("Studio session", () => {
     await generateSmallExample(user, "17");
     await screen.findByRole("heading", { name: "Selection playback" });
     const navigation = screen.getByRole("navigation", { name: "Run views" });
-    const [overview, playback] = within(navigation).getAllByRole("button");
+    const [overview, playback, buckets] =
+      within(navigation).getAllByRole("button");
     expect(overview).toHaveAccessibleName("Overview");
     expect(playback).toHaveAccessibleName("Playback");
+    expect(buckets).toHaveAccessibleName("Buckets");
     expect(playback).toHaveAttribute("aria-current", "page");
     overview?.focus();
     await user.keyboard("{Enter}");
@@ -402,12 +554,29 @@ describe("Studio session", () => {
     expect(startExperiment.mock.calls).toEqual([[feasibleId]]);
     await user.click(screen.getByRole("button", { name: /^<1× distribution/ }));
     const detail = screen.getByRole("group", { name: "Selected bucket" });
+    expect(screen.getByRole("heading", { name: "Buckets" })).toHaveFocus();
+    expect(detail).toHaveTextContent("<1× bucket");
     expect(detail).toHaveTextContent("1 (25%)");
     expect(detail).toHaveTextContent("1 (33.333%)");
+    expect(picker.value).toBe(feasibleId);
 
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    const distribution = screen.getByRole("region", {
+      name: "Payout distribution",
+    });
     await user.click(
-      within(feasible).getByRole("button", { name: "Increase budget" }),
+      within(distribution).getByText("Bucket data", { selector: "summary" }),
     );
+    await user.click(
+      within(distribution).getByRole("button", { name: "Select 0× bucket" }),
+    );
+    expect(
+      screen.getByRole("group", { name: "Selected bucket" }),
+    ).toHaveTextContent("0× bucket");
+    expect(picker.value).toBe(feasibleId);
+
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+    await user.click(screen.getByRole("button", { name: "Increase budget" }));
     const budget = screen.getByRole("spinbutton", { name: "Candidate budget" });
     expect(budget).toHaveFocus();
     expect(budget).toHaveValue(4);
