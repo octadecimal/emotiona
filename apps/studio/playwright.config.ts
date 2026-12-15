@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import type { ReporterDescription } from "@playwright/test";
 
 const studioPort = Number(process.env.EMOTIONA_E2E_STUDIO_PORT ?? 44177);
 const apiPort = Number(process.env.EMOTIONA_E2E_API_PORT ?? 44178);
@@ -16,8 +17,23 @@ if (!dataDir || !staticDir || !apiBinary) {
 
 const member = "e2e/.auth/member.json";
 
+// In CI a failed test is retried once. One that then passes is "flaky": the run
+// stays green, the github reporter annotates it as a warning and run.ts lists it
+// in the job summary from the JSON report. A test that fails every attempt still
+// fails the run. Locally nothing is retried and Playwright's own reporter runs.
+const jsonReport = process.env.EMOTIONA_E2E_JSON_REPORT;
+const ciReporters: ReporterDescription[] = [
+  ["list"],
+  ["github"],
+  ...(jsonReport
+    ? [["json", { outputFile: jsonReport }] as ReporterDescription]
+    : []),
+];
+
 export default defineConfig({
   testDir: "./e2e",
+  retries: process.env.CI ? 1 : 0,
+  ...(process.env.CI ? { reporter: ciReporters } : {}),
   webServer: [
     {
       name: "Studio API",

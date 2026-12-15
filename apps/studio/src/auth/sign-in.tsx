@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Brand } from "../brand";
 import { fetchAccount, safeNext, signIn } from "./client";
+import type { Account } from "./client";
 
 type Notice = "expired" | "signed-out";
 type Problem = "invalid" | "limited" | "failed" | "unreachable" | "cookies";
@@ -34,12 +35,22 @@ function noticeFromLocation(): Notice | undefined {
   return undefined;
 }
 
-export function SignIn() {
+export function SignIn({
+  onRecovery,
+  onAbandon,
+  recoveryFailed = false,
+}: {
+  onRecovery?: (account: Account) => Promise<void>;
+  onAbandon?: () => void;
+  recoveryFailed?: boolean;
+} = {}) {
   const heading = useRef<HTMLHeadingElement>(null);
   const username = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const errorId = useId();
-  const [notice] = useState(noticeFromLocation);
+  const [notice] = useState(() =>
+    onRecovery ? "expired" : noticeFromLocation(),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [retryAfter, setRetryAfter] = useState(60);
@@ -49,6 +60,7 @@ export function SignIn() {
   }, [notice]);
 
   useEffect(() => {
+    if (onRecovery) return;
     const controller = new AbortController();
     fetchAccount(controller.signal).then(
       (account) => {
@@ -61,7 +73,7 @@ export function SignIn() {
       },
     );
     return () => controller.abort();
-  }, []);
+  }, [onRecovery]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,6 +87,11 @@ export function SignIn() {
       // Navigate only when the browser really keeps the session cookie.
       const confirmed = await fetchAccount().catch(() => null);
       if (confirmed) {
+        if (onRecovery) {
+          await onRecovery(confirmed);
+          setSubmitting(false);
+          return;
+        }
         window.location.replace(destination());
         return;
       }
@@ -125,6 +142,18 @@ export function SignIn() {
               {notices[notice]}
             </p>
           )}
+          {onRecovery && (
+            <p>
+              Pending work is locked in this tab. Sign in to the same account to
+              recover it.
+            </p>
+          )}
+          {recoveryFailed && (
+            <p role="alert">
+              Pending work could not be recovered. Check the connection and try
+              again.
+            </p>
+          )}
           <form className="sign-in-form" onSubmit={(e) => void submit(e)}>
             <div className="name-field">
               <label htmlFor="sign-in-username">Username</label>
@@ -163,6 +192,15 @@ export function SignIn() {
             >
               {submitting ? "Signing in…" : "Sign in"}
             </button>
+            {onAbandon && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={onAbandon}
+              >
+                Discard pending work
+              </button>
+            )}
           </form>
         </section>
       </main>

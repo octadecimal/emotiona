@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectStaticLandscape } from "./landscape-assertions";
 
 test("selects the same payout bucket from the chart and data row using the keyboard", async ({
   page,
@@ -7,6 +8,7 @@ test("selects the same payout bucket from the chart and data row using the keybo
   await expect(
     page.getByRole("heading", { name: "Solar Ridge" }),
   ).toBeVisible();
+  await expectStaticLandscape(page.locator(".overview-hero"));
   await expect(page.getByRole("combobox", { name: "Example run" })).toHaveValue(
     "initial",
   );

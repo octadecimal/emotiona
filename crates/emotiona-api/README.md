@@ -265,7 +265,11 @@ These stateless routes use the same [session and origin checks](#sign-in) as v1.
 | `/api/v2/forecast` | Just `versions` and `model` | Exact or sampled odds and exact expected RTP, even while the draft targets or quotas need repair |
 | `/api/v2/plan` | A complete `RunSpec` | Forecast, resolved quotas, supply estimate and projected checks |
 | `/api/v2/runs` | The same `RunSpec` | The same plan, full draw history, shuffled retained seeds and observed checks |
+| `/api/v2/detail` | The original `spec` and one in-budget `seed` | Row-major symbol IDs, winning cells and tiers, component awards, stake count and exact return |
+| `/api/v2/swaps` | The original `spec` and the complete ordered `swaps` list | Edited shuffled seed IDs and the v2 fingerprint |
 | `/api/v2/search` | An unedited `RunSpec` with at least as many draws as pool places | Trial weights, the source and rechecked finalists, and a selected spec for separate generation |
+
+Each swap replaces a currently retained seed with a discarded seed of the same exact return in the same slot. An invalid pair rejects the entire request and points to the first bad pair. Omit the last pair to undo it or send an empty list to recover the original order and fingerprint. Playback still uses the original draw history.
 
 To check a signed-in session, send the [example bodies](../../docs/symbol-model/v2/examples.json) for `fair-line-forecast`, `fair-line-plan` and `complete-with-later-discards` to their listed routes. Expect a 25% candidate hit rate, then a four-seed plan and a run that fills at draw 30 and records all 36 draws. A shortage also returns HTTP 200, with `lastFillAt` set to null.
 

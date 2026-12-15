@@ -39,6 +39,7 @@ interface SymbolTargetsProps {
   onGenerated: (result: SubmittedSymbolRun, draft: SymbolDraft) => void;
   headingRef: Ref<HTMLHeadingElement>;
   focusField?: "budget" | "poolSize" | undefined;
+  active?: boolean;
 }
 
 export function SymbolTargets({
@@ -50,6 +51,7 @@ export function SymbolTargets({
   onGenerated,
   headingRef,
   focusField,
+  active = true,
 }: SymbolTargetsProps) {
   const id = useId();
   const [draft, setDraft] = useState(initialDraft);
@@ -97,7 +99,7 @@ export function SymbolTargets({
       ? applied.plan
       : null;
   const planning = useProjection(
-    spec && editor === null && !appliedPlan
+    active && spec && editor === null && !appliedPlan
       ? JSON.stringify([revision, spec])
       : null,
     client,
@@ -143,12 +145,16 @@ export function SymbolTargets({
     }
   }, [focusField, frozen]);
 
+  useLayoutEffect(() => {
+    if (!active) setGenerating(false);
+  }, [active]);
+
   useLayoutEffect(
     () => () => {
       activeRun.current?.abort();
       activeRun.current = null;
     },
-    [client],
+    [client, active],
   );
 
   function update(next: SymbolDraft, forcePlan = false) {
@@ -166,6 +172,7 @@ export function SymbolTargets({
 
   function generate() {
     if (
+      !active ||
       !submission ||
       editor ||
       planning.pending ||
@@ -210,8 +217,8 @@ export function SymbolTargets({
           Targets
         </h2>
         <p className="targets-session" id={id + "-session"}>
-          Your game and runs live in this session. Reloading or closing this
-          page clears your work.
+          Symbol drafts and runs live in this tab. Reloading or closing the tab
+          clears them.
         </p>
       </div>
       {modelSelector}
@@ -445,7 +452,7 @@ export function SymbolTargets({
           </div>
         </section>
       </form>
-      {editor && (
+      {active && editor && (
         <Dialog.Root
           open
           onOpenChange={(open) => {

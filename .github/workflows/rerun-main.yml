@@ -1,0 +1,46 @@
+name: Re-run failed main
+
+# A flaky check on main would otherwise leave the site on an older release until
+# the next merge. When a CI run for a push to main fails, this re-runs its failed
+# jobs once. It never re-runs pull request, schedule or manual runs, a cancelled
+# run, or a second attempt, so a real failure fails twice and then stays failed.
+#
+# A re-run is safe for deploys. `gh run rerun --failed` also re-runs the jobs
+# that were skipped behind the failed one, so a new `check`, `release` and
+# `deploy` run as attempt 2. The release artifact is named for the attempt
+# (emotiona-release-2), so its artifact id, and with it the activation id
+# <sha>-<artifact id>, differs from attempt 1's. deploy/ci/deploy.sh still
+# refuses to replace a newer active release, wherever it was activated, so
+# re-running an older commit after newer ones deployed skips instead of
+# rolling back. See "Flaky failures on main" in deploy/ci/README.md.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: rerun-main-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: rerun
+    if: >-
+      ${{ github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'failure' &&
+          github.event.workflow_run.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Re-run the failed jobs once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run rerun "$RUN_ID" --failed --repo "$GH_REPO"

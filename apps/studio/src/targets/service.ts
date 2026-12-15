@@ -143,6 +143,10 @@ export interface ReplayedRun extends ReplaySource {
   readonly edit: SwapResult;
 }
 
+export interface VerifiedReplay extends ReplayedRun {
+  readonly bundle: Bundle;
+}
+
 export interface Bundle extends SwapResult {
   readonly schemaVersion: 1;
   readonly engineVersion: 1;
@@ -1257,7 +1261,7 @@ export function createServiceClient(transport: ServiceTransport) {
         return bundle;
       });
     },
-    async replayFile(file: Blob, signal: AbortSignal): Promise<ReplayedRun> {
+    async replayFile(file: Blob, signal: AbortSignal): Promise<VerifiedReplay> {
       signal.throwIfAborted();
       if (file.size > MAX_REPLAY_BYTES)
         throw new RunSpecError(
@@ -1297,7 +1301,7 @@ export function createServiceClient(transport: ServiceTransport) {
         const replayed = { ...inputs, run, edit };
         const bundle = decodeBundle(JSON.parse(raw) as unknown);
         checkBundle(bundle, replayed, shuffledSeeds);
-        return replayed;
+        return { ...replayed, bundle };
       });
     },
     async swap(
@@ -1471,7 +1475,11 @@ function decodeMetricsDelta(
   return { counts, count, twicePayout, rtpPp, hitPp, sigma };
 }
 
-function swappedOrder(spec: RunSpec, original: Run, swaps: readonly Swap[]) {
+export function swappedOrder(
+  spec: RunSpec,
+  original: Run,
+  swaps: readonly Swap[],
+) {
   if (swaps.length === 0) return original.shuffledSeeds;
   const order = [...original.shuffledSeeds];
   const slots = new Map(order.map((seed, slot) => [seed, slot]));

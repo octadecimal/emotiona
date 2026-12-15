@@ -156,7 +156,7 @@ test("closes the slider on the first Escape and survives an aborted plan complet
     };
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Create your game" }).press("Enter");
+  await page.getByRole("button", { name: /Create your game/i }).press("Enter");
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Personal Payouts");
   await name.press("Enter");
@@ -352,7 +352,9 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
   test.setTimeout(70_000);
   await page.goto("/");
   if (phone) {
-    await page.getByRole("button", { name: "Create your game" }).press("Enter");
+    await page
+      .getByRole("button", { name: /Create your game/i })
+      .press("Enter");
     const name = page.getByRole("textbox", { name: "Game name" });
     await name.fill("Midnight Valley");
     await name.press("Enter");
@@ -675,7 +677,7 @@ test("skips by keyboard on a reduced-motion phone and preserves a personal draft
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Create your game" }).press("Enter");
+  await page.getByRole("button", { name: /Create your game/i }).press("Enter");
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Midnight Valley");
   await name.press("Enter");

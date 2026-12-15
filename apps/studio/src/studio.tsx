@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
 import { Brand } from "./brand";
+import { StudioHelp } from "./help/studio-help";
 import { ReleaseVersion } from "./release-history/release-version";
 import { ReleaseUpdate } from "./release-history/release-update";
 import type { ReplaySource } from "./targets/service";
@@ -38,9 +40,20 @@ import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 import { Sample } from "./tour/Sample";
+import {
+  CopyRunDialog,
+  GameBrowser,
+  RecentGames,
+  SaveStatus,
+} from "./games/game-views";
+import type { Visibility } from "./games/client";
+import { linkedGame, useSavedGames } from "./games/use-saved-games";
+import type { RecoveryAccess } from "./games/use-saved-games";
+import "./games/saved-games.css";
 
 type ExitAction = "new" | "welcome" | "sign-out";
-type Modal = "create" | "discard-new" | "discard-welcome" | "discard-sign-out";
+type Modal =
+  "create" | "open" | "discard-new" | "discard-welcome" | "discard-sign-out";
 
 interface StudioSession {
   game: SessionGame | null;
@@ -49,6 +62,8 @@ interface StudioSession {
   tour: (event: MouseEvent<HTMLButtonElement>) => void;
   registerExport: (source: ReplaySource | null) => void;
   onReplayOpenChange: (open: boolean) => void;
+  welcome: ReturnType<typeof useSavedGames> | null;
+  onBrowse: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 const StudioContext = createContext<StudioSession | null>(null);
@@ -56,12 +71,18 @@ interface AccountSession {
   account: Account | undefined;
   onSignOut: (() => void) | undefined;
   signingOut: boolean;
+  savedGames: boolean;
+  suspended: boolean;
+  registerRecovery: ((access: RecoveryAccess | null) => void) | undefined;
 }
 
 const AccountContext = createContext<AccountSession>({
   account: undefined,
   onSignOut: undefined,
   signingOut: false,
+  savedGames: false,
+  suspended: false,
+  registerRecovery: undefined,
 });
 const RunActionsContext = createContext<WorkspaceRunActions | undefined>(
   undefined,
@@ -74,12 +95,26 @@ function useStudio() {
 }
 
 function StudioLayout() {
-  const { account, onSignOut, signingOut } = useContext(AccountContext);
+  const {
+    account,
+    onSignOut,
+    signingOut,
+    savedGames,
+    suspended,
+    registerRecovery,
+  } = useContext(AccountContext);
   const session = useHookstate<SessionGame | null>(null);
-  const game = session.get({ noproxy: true });
+  const temporary = session.get({ noproxy: true });
   const [modal, setModal] = useState<Modal | null>(null);
+  const [sessionOnlyDirty, setSessionOnlyDirty] = useState(false);
+  const [createAttempted, setCreateAttempted] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [linked, setLinked] = useState(() =>
+    savedGames ? linkedGame(window.location.pathname) : null,
+  );
   const [touring, setTouring] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
   const tourReturn = useRef<{
     trigger: HTMLButtonElement;
@@ -88,6 +123,7 @@ function StudioLayout() {
   } | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const transitioning = useRef(false);
+  const returningFromExample = useRef(false);
   const activeExport = useRef<ReplaySource | null>(null);
   const [discardExport, setDiscardExport] = useState<ReplaySource | null>(null);
   const registerExport = useCallback((source: ReplaySource | null) => {
@@ -102,14 +138,49 @@ function StudioLayout() {
     select: ({ location, status }) =>
       location.pathname === "/" && status === "idle",
   });
-  // Games, including the sample's free-play session, have no exact recovery.
+  const saved = useSavedGames(
+    account?.username,
+    savedGames,
+    onWelcome && linked === null,
+    (id) => {
+      window.history.replaceState(null, "", `/games/${id}`);
+      trigger.current = null;
+      session.set(null);
+      setLinked(null);
+      setSessionOnlyDirty(false);
+      setModal(null);
+      void navigate({ to: "/workspace", replace: true });
+    },
+    () => {
+      window.history.replaceState(null, "", "/");
+      setLinked(null);
+      if (!temporary) void navigate({ to: "/", replace: true });
+    },
+    registerRecovery,
+  );
+  const game = temporary ?? saved.entry?.game ?? null;
+  const setSymbolWork = useCallback(
+    (dirty: boolean) => {
+      setSessionOnlyDirty(dirty);
+      saved.controller.setSessionOnlyWork(dirty);
+    },
+    [saved.controller],
+  );
+
+  // Saving a draft does not recover open editors, comparisons, or playback.
+  // Keep updates deferred while the workspace is open, even behind account pages.
   const refreshSafe =
     onWelcome &&
     !game &&
     !touring &&
     !modal &&
     !changelogOpen &&
+    !helpOpen &&
     !replayOpen &&
+    !linked &&
+    !saved.pending &&
+    !suspended &&
+    !leaving &&
     !signingOut;
   const workspace = useRef<HTMLDivElement>(null);
   const wasOnWorkspace = useRef(onWorkspace);
@@ -131,6 +202,12 @@ function StudioLayout() {
     window.scrollTo({ left: previous.x, top: previous.y, behavior: "instant" });
   }, [touring]);
 
+  useLayoutEffect(() => {
+    if (temporary || !returningFromExample.current) return;
+    returningFromExample.current = false;
+    workspace.current?.querySelector<HTMLHeadingElement>("h1")?.focus();
+  }, [temporary]);
+
   function openGame(kind: SessionGame["kind"], name: string) {
     trigger.current = null;
     session.set(createSessionGame(kind, name));
@@ -142,7 +219,38 @@ function StudioLayout() {
     trigger.current = null;
     setModal(null);
     session.set(null);
+    if (savedGames) {
+      if (linkedGame(window.location.pathname)) {
+        window.history.replaceState(null, "", "/");
+      }
+      setLinked(null);
+      setSessionOnlyDirty(false);
+    }
     void navigate({ to: "/", replace: true });
+  }
+
+  async function exitSaved(action: ExitAction, discard = false) {
+    if (leaving || saved.pending || signingOut) return;
+    setLeaving(true);
+    try {
+      const ready =
+        discard ||
+        (saved.controller.getSnapshot().phase !== "locked" &&
+          (await saved.controller.flush()));
+      if (!ready) return;
+      if (action === "new") {
+        setCreateAttempted(false);
+        saved.clearError();
+        setModal("create");
+      } else if (action === "sign-out") {
+        setModal(null);
+        onSignOut?.();
+      } else if (await saved.leave(discard)) {
+        returnToWelcome();
+      }
+    } finally {
+      setLeaving(false);
+    }
   }
 
   function requestExit(
@@ -150,7 +258,18 @@ function StudioLayout() {
     event: MouseEvent<HTMLButtonElement>,
   ) {
     trigger.current = event.currentTarget;
-    if (game?.kind === "personal") {
+    if (temporary && action === "welcome" && saved.entry) {
+      returningFromExample.current = true;
+      session.set(null);
+      return;
+    }
+    if (
+      savedGames &&
+      (saved.entry || action === "sign-out") &&
+      !sessionOnlyDirty
+    ) {
+      void exitSaved(action);
+    } else if (game?.kind === "personal" || sessionOnlyDirty) {
       setDiscardExport(activeExport.current);
       setModal(
         action === "new"
@@ -162,6 +281,8 @@ function StudioLayout() {
     } else if (action === "sign-out") {
       onSignOut?.();
     } else if (action === "new") {
+      setCreateAttempted(false);
+      saved.clearError();
       setModal("create");
     } else {
       returnToWelcome();
@@ -170,7 +291,17 @@ function StudioLayout() {
 
   function confirmExit() {
     setDiscardExport(null);
-    if (modal === "discard-sign-out") {
+    if (savedGames && sessionOnlyDirty) {
+      const action =
+        modal === "discard-sign-out"
+          ? "sign-out"
+          : modal === "discard-new"
+            ? "new"
+            : "welcome";
+      if (action === "new") transitioning.current = true;
+      setModal(null);
+      void exitSaved(action);
+    } else if (modal === "discard-sign-out") {
       setModal(null);
       onSignOut?.();
     } else if (modal === "discard-new") {
@@ -205,24 +336,56 @@ function StudioLayout() {
     },
     registerExport,
     onReplayOpenChange: setReplayOpen,
+    welcome: savedGames && !linked ? saved : null,
+    onBrowse: (event: MouseEvent<HTMLButtonElement>) => {
+      trigger.current = event.currentTarget;
+      saved.clearError();
+      setModal("open");
+    },
   };
+  const owner = saved.entry?.kind === "owner" ? saved.entry : null;
+  const copyRunId = saved.copyRunId;
+  const reader = saved.reader;
+  const ownerActive =
+    onWorkspace && !touring && !temporary && !suspended && !signingOut;
+  const recheckSignOut = useEffectEvent((event: BeforeUnloadEvent) => {
+    if (sessionOnlyDirty && !signingOut) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
+  useEffect(() => {
+    if (!sessionOnlyDirty) return;
+    const listener = (event: BeforeUnloadEvent) => recheckSignOut(event);
+    window.addEventListener("beforeunload", listener);
+    return () => window.removeEventListener("beforeunload", listener);
+  }, [sessionOnlyDirty]);
 
   return (
     <StudioContext.Provider value={studio}>
       <header className="studio-header" hidden={touring} inert={touring}>
         <div className="studio-container header-content">
-          <Brand />
+          <Brand onClick={(event) => requestExit("welcome", event)} />
           {game && (
             <WorkspaceActions
               game={game}
               onWelcome={(event) => requestExit("welcome", event)}
               onCreate={studio.create}
               onTour={studio.tour}
+              showCreate={!saved.reader || Boolean(temporary)}
+              {...(temporary && saved.entry
+                ? { returnLabel: "Return to game" }
+                : {})}
             />
           )}
           {(account || onSignOut) && (
             <nav aria-label="Account" className="account-nav">
-              {account && <ReleaseVersion onOpenChange={setChangelogOpen} />}
+              {account && !suspended && (
+                <ReleaseVersion onOpenChange={setChangelogOpen} />
+              )}
+              {account && !suspended && (
+                <StudioHelp onOpenChange={setHelpOpen} />
+              )}
               {account?.role === "root" && (
                 <AccountsButton
                   onClick={() => void navigate({ to: "/accounts" })}
@@ -246,48 +409,169 @@ function StudioLayout() {
       </header>
       {account && <ReleaseUpdate safe={refreshSafe} />}
       <div hidden={touring} inert={touring}>
-        <Outlet />
+        {linked && onWelcome ? (
+          <main className="studio-container">
+            <h1>Open game</h1>
+            {saved.failure ? (
+              <div className="saved-work-notice">
+                <p role="alert">{saved.failure}</p>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => void saved.open(linked)}
+                >
+                  Retry open
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={returnToWelcome}
+                >
+                  Return to Welcome
+                </button>
+              </div>
+            ) : (
+              <p role="status">Opening saved game…</p>
+            )}
+          </main>
+        ) : (
+          <Outlet />
+        )}
       </div>
-      {game && (
-        <div ref={workspace} hidden={!onWorkspace || touring} inert={touring}>
+      {saved.entry && (
+        <div
+          ref={temporary ? null : workspace}
+          hidden={!ownerActive}
+          inert={!ownerActive}
+        >
+          {owner && saved.state.phase === "open" && !suspended && (
+            <div className="studio-container">
+              <SaveStatus
+                state={saved.state}
+                controller={saved.controller}
+                actionTaken={saved.installOwner}
+                sessionOnly={sessionOnlyDirty}
+              />
+            </div>
+          )}
+          {ownerActive && (
+            <div className="studio-container saved-sample-action">
+              <button
+                type="button"
+                className="button button-quiet"
+                onClick={studio.explore}
+              >
+                Explore Solar Ridge{" "}
+                <span className="example-badge">Example</span>
+              </button>
+            </div>
+          )}
+          {saved.failure && !modal && (
+            <p className="auth-banner" role="alert">
+              {saved.failure}
+            </p>
+          )}
           <Workspace
-            key={game.id}
-            game={game}
+            key={
+              owner
+                ? owner.initial.epoch
+                : `${saved.entry.game.id}:${reader?.detail.publicRevision}`
+            }
+            game={saved.entry.game}
+            saved={saved.workspace}
+            onSessionOnlyChange={owner ? setSymbolWork : undefined}
             actions={runActions}
-            registerExport={registerExport}
-            active={onWorkspace && !touring}
+            registerExport={temporary ? undefined : registerExport}
+            active={ownerActive}
           />
         </div>
       )}
-      {touring && <Sample onReturn={() => setTouring(false)} />}
-      {modal === "create" && (
+      {temporary && (
+        <div
+          ref={workspace}
+          hidden={!onWorkspace || touring}
+          inert={!onWorkspace || touring}
+        >
+          <Workspace
+            key={temporary.id}
+            game={temporary}
+            actions={runActions}
+            registerExport={registerExport}
+            active={onWorkspace && !touring && !suspended && !signingOut}
+          />
+        </div>
+      )}
+      {touring && !suspended && <Sample onReturn={() => setTouring(false)} />}
+      {modal === "create" && !suspended && (
         <CreateGameDialog
           onCancel={() => setModal(null)}
-          onCreate={(name) => openGame("personal", name)}
-          onCloseAutoFocus={restoreFocus}
-        />
-      )}
-      {(modal === "discard-new" ||
-        modal === "discard-welcome" ||
-        modal === "discard-sign-out") && (
-        <DiscardDialog
-          action={
-            modal === "discard-new"
-              ? "new"
-              : modal === "discard-welcome"
-                ? "welcome"
-                : "sign-out"
-          }
-          gameName={game?.name}
-          onCancel={() => {
-            setModal(null);
-            setDiscardExport(null);
+          onCreate={(name, visibility: Visibility) => {
+            if (savedGames) {
+              setCreateAttempted(true);
+              void saved.create(name, visibility);
+            } else openGame("personal", name);
           }}
-          onConfirm={confirmExit}
-          exportSource={discardExport}
           onCloseAutoFocus={restoreFocus}
+          saved={savedGames}
+          busy={saved.pending}
+          failure={createAttempted ? saved.failure : null}
+          onRetry={
+            createAttempted && saved.failure
+              ? () => void saved.retryOpen()
+              : undefined
+          }
         />
       )}
+      {modal === "open" && !suspended && (
+        <GameBrowser
+          client={saved.client}
+          connect={saved.connect}
+          onOpen={(id) => void saved.open(id)}
+          onClose={() => setModal(null)}
+          onCloseAutoFocus={restoreFocus}
+          busy={saved.pending}
+          failure={saved.failure}
+        />
+      )}
+      {reader && copyRunId && !suspended && (
+        <CopyRunDialog
+          prepare={(visibility) =>
+            saved.client.prepare(reader.context, {
+              type: "copyRun",
+              operationId: crypto.randomUUID(),
+              gameId: reader.game.id,
+              expectedRevision: reader.detail.publicRevision,
+              runId: copyRunId,
+              visibility,
+            })
+          }
+          send={saved.copy}
+          onClose={saved.closeCopy}
+        />
+      )}
+      {!suspended &&
+        (modal === "discard-new" ||
+          modal === "discard-welcome" ||
+          modal === "discard-sign-out") && (
+          <DiscardDialog
+            action={
+              modal === "discard-new"
+                ? "new"
+                : modal === "discard-welcome"
+                  ? "welcome"
+                  : "sign-out"
+            }
+            gameName={game?.name}
+            onCancel={() => {
+              setModal(null);
+              setDiscardExport(null);
+            }}
+            onConfirm={confirmExit}
+            exportSource={discardExport}
+            temporaryChanges={sessionOnlyDirty}
+            onCloseAutoFocus={restoreFocus}
+          />
+        )}
     </StudioContext.Provider>
   );
 }
@@ -298,13 +582,43 @@ const welcomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: function WelcomeRoute() {
-    const { create, explore, tour, onReplayOpenChange } = useStudio();
+    const { create, explore, tour, welcome, onBrowse, onReplayOpenChange } =
+      useStudio();
     return (
       <Welcome
         onCreate={create}
         onExplore={explore}
         onTour={tour}
         onReplayOpenChange={onReplayOpenChange}
+        onOpen={welcome ? onBrowse : undefined}
+        returning={Boolean(welcome?.recents.length)}
+        sessionOnly={Boolean(welcome)}
+        recents={
+          welcome && (
+            <>
+              {welcome.failure && !welcome.pending && (
+                <p role="alert">{welcome.failure}</p>
+              )}
+              {welcome.recentError && (
+                <p role="status">
+                  Recent games could not be loaded.{" "}
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={welcome.retryRecents}
+                  >
+                    Retry
+                  </button>
+                </p>
+              )}
+              <RecentGames
+                games={welcome.recents}
+                busy={welcome.pending}
+                onOpen={(id) => void welcome.open(id)}
+              />
+            </>
+          )
+        }
       />
     );
   },
@@ -367,15 +681,30 @@ export function Studio({
   account,
   onSignOut,
   signingOut = false,
+  savedGames = false,
+  suspended = false,
+  registerRecovery,
 }: {
   actions?: WorkspaceRunActions;
   account?: Account;
   onSignOut?: () => void;
   signingOut?: boolean;
+  savedGames?: boolean;
+  suspended?: boolean;
+  registerRecovery?: (access: RecoveryAccess | null) => void;
 } = {}) {
   const [router] = useState(createStudioRouter);
   return (
-    <AccountContext.Provider value={{ account, onSignOut, signingOut }}>
+    <AccountContext.Provider
+      value={{
+        account,
+        onSignOut,
+        signingOut,
+        savedGames,
+        suspended,
+        registerRecovery,
+      }}
+    >
       <RunActionsContext.Provider value={actions}>
         <RouterProvider router={router} />
       </RunActionsContext.Provider>

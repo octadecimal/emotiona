@@ -8,7 +8,12 @@ import {
   MAX_SEED,
   PAYOUTS,
 } from "../targets/service";
-import type { ReplaySource, ReplayedRun } from "../targets/service";
+import type {
+  ReplaySource,
+  ReplayedRun,
+  VerifiedReplay,
+} from "../targets/service";
+import type { Visibility } from "../games/client";
 import { CheckResults } from "./checks";
 
 const service = createServiceClient(sendStudioRequest);
@@ -74,15 +79,18 @@ export function ReplayLauncher({
   gameId,
   onReplay,
   onOpenChange,
+  audience,
 }: {
   gameId?: string;
-  onReplay?: (replayed: ReplayedRun) => void;
+  onReplay?: (replayed: VerifiedReplay) => void;
   onOpenChange?: (open: boolean) => void;
+  audience?: Visibility | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [foreign, setForeign] = useState<ReplayedRun>();
+  const [sameGame, setSameGame] = useState<VerifiedReplay>();
   const pending = useRef<AbortController | null>(null);
   const imported = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -91,8 +99,9 @@ export function ReplayLauncher({
 
   useLayoutEffect(() => () => pending.current?.abort(), []);
   useLayoutEffect(() => {
-    if (foreign) replayTitle.current?.focus({ preventScroll: true });
-  }, [foreign]);
+    if (foreign || sameGame)
+      replayTitle.current?.focus({ preventScroll: true });
+  }, [foreign, sameGame]);
 
   function changeOpen(next: boolean) {
     if (!next) {
@@ -101,6 +110,7 @@ export function ReplayLauncher({
       setBusy(false);
       setError(undefined);
       setForeign(undefined);
+      setSameGame(undefined);
     } else {
       imported.current = false;
     }
@@ -116,10 +126,10 @@ export function ReplayLauncher({
     setError(undefined);
     try {
       const replayed = await service.replayFile(file, controller.signal);
+      if (controller.signal.aborted || pending.current !== controller) return;
       if (gameId === replayed.gameId && onReplay) {
-        imported.current = true;
-        changeOpen(false);
-        onReplay(replayed);
+        if (audience) setSameGame(replayed);
+        else commit(replayed);
       } else {
         setForeign(replayed);
       }
@@ -136,6 +146,13 @@ export function ReplayLauncher({
         setBusy(false);
       }
     }
+  }
+
+  function commit(replayed: VerifiedReplay) {
+    if (replayed.gameId !== gameId || !onReplay) return;
+    imported.current = true;
+    changeOpen(false);
+    onReplay(replayed);
   }
 
   return (
@@ -155,7 +172,36 @@ export function ReplayLauncher({
               trigger.current?.focus({ preventScroll: true });
           }}
         >
-          {foreign ? (
+          {sameGame ? (
+            <>
+              <Dialog.Title
+                className="dialog-title"
+                ref={replayTitle}
+                tabIndex={-1}
+              >
+                Add replay to game?
+              </Dialog.Title>
+              <Dialog.Description className="dialog-description">
+                This verified replay will become a new run in this game’s
+                history.{" "}
+                {audience === "public"
+                  ? "Signed-in members can view and copy the run, including its diagnostics and swaps."
+                  : "Only you can open this private game."}
+              </Dialog.Description>
+              <div className="dialog-actions">
+                <Dialog.Close className="button button-secondary">
+                  Cancel
+                </Dialog.Close>
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => commit(sameGame)}
+                >
+                  Add replay
+                </button>
+              </div>
+            </>
+          ) : foreign ? (
             <>
               <Dialog.Title
                 className="dialog-title"

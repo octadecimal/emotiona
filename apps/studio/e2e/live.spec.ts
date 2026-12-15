@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expectStaticLandscape } from "./landscape-assertions";
 
 async function openExample(page: Page) {
   await page.goto("/");
@@ -131,10 +132,21 @@ test("edits explicit quotas, explains impossible plans, and recovers a live shor
   const picker = page.getByRole("combobox", { name: "Run" });
   await expect(picker).toBeVisible();
   const firstId = await picker.inputValue();
+  const frame = page.locator(".workspace-frame");
+  const art = await expectStaticLandscape(frame);
+  const initialArt = await art.innerHTML();
+  const editTargets = frame.getByRole("button", { name: "Edit targets" });
+  await frame.scrollIntoViewIfNeeded();
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await expect(editTargets).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => window.innerWidth),
+  );
 
-  await page
-    .getByRole("button", { name: "Edit targets", exact: true })
-    .press("Enter");
+  await picker.focus();
+  await page.keyboard.press("Tab");
+  await expect(editTargets).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Targets" })).toBeFocused();
   const budget = page.getByRole("spinbutton", { name: "Candidate budget" });
   await budget.fill("90000");
@@ -167,6 +179,7 @@ test("edits explicit quotas, explains impossible plans, and recovers a live shor
   await expect(slider).toHaveValue("0");
   await expect(page.getByText(/Seed 48,291 · Explicit quotas/)).toBeVisible();
   expect(await picker.inputValue()).not.toBe(firstId);
+  expect(await art.innerHTML()).toBe(initialArt);
   await page.getByRole("button", { name: "Skip to end" }).press("Enter");
   await expect(slider).toHaveValue("110000");
   await expect(page.getByRole("status")).toContainText("5,442 seeds missing");
@@ -188,6 +201,8 @@ test("edits explicit quotas, explains impossible plans, and recovers a live shor
   await expect(slider).toHaveValue("0");
   await expect(slider).toHaveAttribute("max", "500000");
   await expect(page.getByText(/Seed 48,291 · Fitted quotas/)).toBeVisible();
+  await expectStaticLandscape(frame);
+  expect(await art.innerHTML()).toBe(initialArt);
 });
 
 test("explains a live run, tightens the budget and preserves both short runs through recovery", async ({

@@ -14,7 +14,7 @@ const odds = (page: Page) =>
 const generate = (page: Page) =>
   page.getByRole("button", { name: "Generate", exact: true });
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Welcome to Emotiona Studio" });
+  page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u });
 
 async function openExample(page: Page) {
   await page.goto("/");
@@ -118,7 +118,7 @@ test("keeps a personal game's applied and canceled drafts separate from Solar Ri
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create your game" }).click();
+  await page.getByRole("button", { name: /Create your game/i }).click();
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Personal payout test");
   await name.press("Enter");

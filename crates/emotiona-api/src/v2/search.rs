@@ -47,10 +47,7 @@ pub(crate) async fn search(
         let Quotas::Frozen { weights: original, counts } = search.selected_quotas else {
             return Err(ApiError::internal());
         };
-        let counts: Vec<_> = counts.iter().map(|quota| json!({
-            "key": quota.key.to_string(),
-            "count": quota.count,
-        })).collect();
+        let counts = response::quotas(&counts);
         variant["fitBasis"] = json!({ "weights": weights(&original), "quotas": counts });
         variant["quotas"] = json!({ "mode": "explicit", "counts": counts });
         response::encode(&json!({

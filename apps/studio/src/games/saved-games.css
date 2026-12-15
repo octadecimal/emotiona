@@ -1,0 +1,138 @@
+.recent-games,
+.saved-work-notice {
+  background: var(--surface, #101e26);
+  border: 1px solid var(--line, #34505a);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-block: 16px;
+}
+
+.saved-games-title,
+.saved-status-line,
+.saved-game-scopes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-games-title {
+  justify-content: space-between;
+}
+
+.saved-games-title h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.saved-game-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 13px 6px;
+  border-top: 1px solid var(--line, #34505a);
+  margin-top: 8px;
+}
+
+.saved-game-row:is(:hover, :focus-visible) {
+  background: #ffffff0d;
+}
+
+.saved-game-info,
+.saved-game-date {
+  display: grid;
+  gap: 3px;
+}
+
+.saved-game-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.saved-visibility {
+  border: 1px solid var(--line, #34505a);
+  border-radius: 1rem;
+  padding: 1px 8px;
+  font-size: 0.75rem;
+}
+
+.saved-game-lead {
+  background: #ffffff08;
+}
+
+.saved-game-lead .saved-game-date > span {
+  color: #acddcc;
+  font-weight: 650;
+}
+
+.welcome-tools {
+  margin-block: 12px;
+}
+
+.saved-game-info small,
+.saved-game-date time,
+.saved-audience small {
+  color: var(--muted, #afc1c9);
+}
+
+.saved-game-date {
+  text-align: right;
+  font-size: 0.8rem;
+}
+
+.saved-audience {
+  display: grid;
+  gap: 10px;
+  margin-block: 8px;
+}
+
+.saved-audience label {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.saved-audience small {
+  display: block;
+}
+
+.game-browser {
+  max-height: 90dvh;
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+}
+
+.game-browser input[type="search"] {
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line, #34505a);
+  width: 100%;
+}
+
+.game-browser [aria-pressed="true"] {
+  border-color: currentColor;
+}
+
+.saved-work-notice p {
+  margin-block: 6px;
+}
+
+@media (max-width: 420px) {
+  .saved-game-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .saved-game-date {
+    display: flex;
+    justify-content: space-between;
+    text-align: left;
+  }
+}

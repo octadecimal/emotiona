@@ -4,6 +4,8 @@ import {
   SymbolServiceError,
 } from "./errors";
 import { parseFraction } from "./exact";
+import { decodeSymbolDetail, decodeSymbolSwap } from "./edits";
+import type { Swap } from "../targets/service";
 import { parseSymbolForecastRequest, parseSymbolRunSpec } from "./model";
 import {
   decodeSymbolForecast,
@@ -19,13 +21,19 @@ import type {
   SymbolRunSpec,
 } from "./types";
 import {
+  MAX_SYMBOL_REQUEST_BYTES,
   MAX_SYMBOL_RESPONSE_BYTES,
   parseSymbolJson,
   readSymbolShape,
 } from "./wire";
 
 export type SymbolServicePath =
-  "/api/v2/forecast" | "/api/v2/plan" | "/api/v2/runs" | "/api/v2/search";
+  | "/api/v2/forecast"
+  | "/api/v2/plan"
+  | "/api/v2/runs"
+  | "/api/v2/detail"
+  | "/api/v2/swaps"
+  | "/api/v2/search";
 
 export type SymbolTransport = (
   path: SymbolServicePath,
@@ -231,6 +239,36 @@ export function createSymbolClient(transport: SymbolTransport) {
       );
       const body = await request("/api/v2/search", serialized, signal);
       return frozenJson(decodeSymbolSearch(body, spec, plan));
+    },
+    async detail(
+      submitted: SubmittedSymbolRun,
+      seed: number,
+      signal: AbortSignal,
+    ) {
+      signal.throwIfAborted();
+      const serialized = JSON.stringify({ spec: submitted.spec, seed });
+      readSymbolShape(
+        "DetailRequest",
+        parseSymbolJson(serialized, MAX_SYMBOL_REQUEST_BYTES),
+        "invalid_run_spec",
+      );
+      const body = await request("/api/v2/detail", serialized, signal);
+      return frozenJson(decodeSymbolDetail(body, submitted, seed));
+    },
+    async swap(
+      submitted: SubmittedSymbolRun,
+      swaps: readonly Swap[],
+      signal: AbortSignal,
+    ) {
+      signal.throwIfAborted();
+      const serialized = JSON.stringify({ spec: submitted.spec, swaps });
+      const { swaps: history } = readSymbolShape(
+        "SwapRequest",
+        parseSymbolJson(serialized, MAX_SYMBOL_REQUEST_BYTES),
+        "invalid_run_spec",
+      );
+      const body = await request("/api/v2/swaps", serialized, signal);
+      return decodeSymbolSwap(body, submitted, history);
     },
   };
 }

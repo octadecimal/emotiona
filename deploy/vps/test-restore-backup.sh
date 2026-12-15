@@ -1,0 +1,1302 @@
+#!/usr/bin/env bash
+# Tests for restore-backup.sh.
+#
+# Needs bash, python3, flock and GNU coreutils. Runs as a normal user with stub
+# id, systemctl, systemd-run, litestream and chown, so it needs no root,
+# systemd or network. Uses the real sqlite3 CLI when it is installed and a
+# python3 stand-in otherwise.
+set -uo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+RESTORE=$HERE/restore-backup.sh
+
+TMP=$(mktemp -d)
+FAILED_CASES=0
+CASE_FAILS=0
+
+stop_holders() {
+  local pid_file
+  for pid_file in "$TMP"/*/lock-holder.pid; do
+    [ -f "$pid_file" ] || continue
+    kill "$(cat "$pid_file")" 2>/dev/null || true
+    rm -f "$pid_file"
+  done
+}
+
+cleanup() {
+  stop_holders
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# ---- stubs --------------------------------------------------------------------
+
+mkdir "$TMP/bin"
+
+cat >"$TMP/bin/id" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = "-u" ]; then
+  echo "${STUB_UID:-0}"
+  exit 0
+fi
+exec /usr/bin/id "$@"
+STUB
+
+# Units are active while $STUB_STATE/units/<unit> exists.
+cat >"$TMP/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+verb=$1
+unit=${!#}
+echo "$verb $unit" >>"$STUB_STATE/calls"
+case "$verb" in
+  is-active)
+    # A file in report/ makes the unit print its content (and fail), whatever it is doing.
+    if [ -e "$STUB_STATE/report/$unit" ]; then
+      cat "$STUB_STATE/report/$unit"
+      exit 3
+    fi
+    if [ -e "$STUB_STATE/units/$unit" ]; then
+      [ "$2" = --quiet ] || echo active
+      exit 0
+    fi
+    [ "$2" = --quiet ] || echo inactive
+    exit 3
+    ;;
+  stop)
+    if [ "${STUB_FAIL_STOP:-}" = "$unit" ]; then exit 1; fi
+    if [ "${STUB_STILL_ACTIVE:-}" = "$unit" ]; then exit 0; fi
+    rm -f "$STUB_STATE/units/$unit"
+    # STUB_STOP_REPORT=<unit>=<text>: after stopping, is-active reports <text>.
+    if [ "${STUB_STOP_REPORT%%=*}" = "$unit" ]; then echo "${STUB_STOP_REPORT#*=}" >"$STUB_STATE/report/$unit"; fi
+    # STUB_STOP_HOOK: a program run with the unit name after each stop.
+    if [ -n "${STUB_STOP_HOOK:-}" ]; then "$STUB_STOP_HOOK" "$unit" || true; fi
+    ;;
+  start)
+    if [ "${STUB_FAIL_START:-}" = "$unit" ]; then exit 1; fi
+    rm -f "$STUB_STATE/report/$unit"
+    touch "$STUB_STATE/units/$unit"
+    ;;
+  *) exit 2 ;;
+esac
+STUB
+
+# Runs the trailing command directly; records the -p properties.
+cat >"$TMP/bin/systemd-run" <<'STUB'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --quiet | --pipe | --wait | --collect) shift ;;
+    -p)
+      echo "$2" >>"$STUB_STATE/systemd-run"
+      shift 2
+      ;;
+    *) break ;;
+  esac
+done
+exec "$@"
+STUB
+
+# litestream restore ... -o X: copies $STUB_FIXTURE to X, refusing an existing X.
+cat >"$TMP/bin/litestream" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_STATE/litestream"
+[ "$1" = restore ] || exit 2
+out=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -o ]; then
+    out=$2
+    shift
+  fi
+  shift
+done
+[ -n "$out" ] || exit 2
+if [ -e "$out" ]; then
+  echo "output file already exists: $out" >&2
+  exit 1
+fi
+cp "$STUB_FIXTURE" "$out"
+STUB
+
+cat >"$TMP/bin/chown" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_STATE/chown"
+STUB
+
+# STUB_FAIL_MV_T: fails the rename of the previewed file onto the database.
+# STUB_FAIL_MV_BACK: fails every `mv -T` out of a replaced/ dir (the undo).
+# STUB_SIGNAL_AT=N [STUB_SIGNAL="TERM INT"]: after the Nth `mv -T` completes, sends
+# the signal(s) to the script (this stub's parent).
+cat >"$TMP/bin/mv" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = -T ]; then
+  if [ -n "${STUB_FAIL_MV_T:-}" ] && [ "${4:-}" = "$EMOTIONA_DATA_DIR/accounts.sqlite3" ] && [[ ${3:-} != */replaced/* ]]; then
+    exit 1
+  fi
+  if [ -n "${STUB_FAIL_MV_BACK:-}" ] && [[ ${3:-} == */replaced/* ]]; then exit 1; fi
+  if [ -n "${STUB_SIGNAL_AT:-}" ]; then
+    n=$(($(cat "$STUB_STATE/mvcount" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$STUB_STATE/mvcount"
+    /usr/bin/mv "$@"
+    rc=$?
+    if [ "$n" = "$STUB_SIGNAL_AT" ]; then
+      for sig in ${STUB_SIGNAL:-TERM}; do kill -"$sig" "$PPID"; done
+    fi
+    exit "$rc"
+  fi
+fi
+exec /usr/bin/mv "$@"
+STUB
+
+# STUB_STAT_FAIL=<path>: stat fails for that path. STUB_STAT_VANISH=<path>: the
+# path is removed and stat fails, like an fd that closed during the scan.
+# STUB_STAT_DEV=<path>: `stat -c %d <path>` reports another device.
+cat >"$TMP/bin/stat" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${STUB_STAT_DEV:-}" ] && [ "$1" = -c ] && [ "$2" = %d ] && [ "${!#}" = "$STUB_STAT_DEV" ]; then
+  echo 4242424
+  exit 0
+fi
+for arg in "$@"; do
+  if [ -n "${STUB_STAT_FAIL:-}" ] && [ "$arg" = "$STUB_STAT_FAIL" ]; then exit 1; fi
+  if [ -n "${STUB_STAT_VANISH:-}" ] && [ "$arg" = "$STUB_STAT_VANISH" ]; then
+    rm -f -- "$arg"
+    exit 1
+  fi
+done
+exec /usr/bin/stat "$@"
+STUB
+
+# STUB_FAIL_SHA: sha256sum fails.
+cat >"$TMP/bin/sha256sum" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${STUB_FAIL_SHA:-}" ] || exit 1
+exec /usr/bin/sha256sum "$@"
+STUB
+
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  cat >"$TMP/bin/sqlite3" <<'STUB'
+#!/usr/bin/env bash
+# Minimal stand-in for: sqlite3 [-readonly] <db or file: URI> <sql>
+[ "$1" = -readonly ] && shift
+exec python3 -I -c '
+import sqlite3
+import sys
+
+db, sql = sys.argv[1:3]
+uri = db if db.startswith("file:") else "file:" + db + "?mode=ro"
+try:
+    con = sqlite3.connect(uri, uri=True)
+    rows = con.execute(sql).fetchall()
+except sqlite3.Error as exc:
+    print("Error: %s" % exc, file=sys.stderr)
+    sys.exit(1)
+for row in rows:
+    print("|".join("" if v is None else str(v) for v in row))
+' "$@"
+STUB
+fi
+chmod +x "$TMP/bin"/*
+export PATH="$TMP/bin:$PATH"
+
+# ---- fixtures -----------------------------------------------------------------
+
+# make_db <path> <tag>: an accounts database with two accounts.
+make_db() {
+  python3 -I - "$1" "$2" <<'PY'
+import sqlite3
+import sys
+
+path, tag = sys.argv[1:3]
+con = sqlite3.connect(path)
+con.execute(
+    "CREATE TABLE accounts (id INTEGER PRIMARY KEY, username TEXT NOT NULL,"
+    " password_hash TEXT NOT NULL, role TEXT NOT NULL, disabled INTEGER NOT NULL,"
+    " created_at TEXT NOT NULL)"
+)
+con.execute(
+    "INSERT INTO accounts VALUES (1, ?, ?, 'admin', 0, '2026-01-01T00:00:00Z')",
+    ("alice-" + tag, "$argon2id$v=19$m=19456,t=2,p=1$SECRETHASHONE" + tag),
+)
+con.execute(
+    "INSERT INTO accounts VALUES (2, ?, ?, 'member', 1, '2026-01-02T00:00:00Z')",
+    ("bob-" + tag, "$argon2id$v=19$m=19456,t=2,p=1$SECRETHASHTWO" + tag),
+)
+con.commit()
+con.close()
+PY
+}
+
+FIXTURE=$TMP/fixture.sqlite3
+make_db "$FIXTURE" new
+printf 'this is not a sqlite database at all, just some bytes\n%.0s' $(seq 1 100) >"$TMP/corrupt.sqlite3"
+python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE other (x)"); c.commit()' "$TMP/noaccounts.sqlite3"
+
+# ---- case plumbing ------------------------------------------------------------
+
+STOP_ALL="stop emotiona.service;stop litestream.path;stop litestream.service;"
+START_ALL="start litestream.service;start litestream.path;start emotiona.service;"
+UNIT_LIST=(litestream.service litestream.path emotiona.service)
+
+# setup <name>: a clean case. The backup state dir is deliberately not created
+# (a fresh server has none; preview makes it); cases that need it make it.
+setup() {
+  stop_holders
+  CASE=$TMP/$1
+  rm -rf "$CASE"
+  mkdir -p "$CASE/state/units" "$CASE/state/report" "$CASE/data" "$CASE/proc/1/fd" "$CASE/etc"
+  ln -s /dev/null "$CASE/proc/1/fd/0" # the proc listing must not be empty
+  STUB_STATE=$CASE/state
+  STUB_FIXTURE=$FIXTURE
+  EMOTIONA_DATA_DIR=$CASE/data
+  EMOTIONA_BACKUP_STATE=$CASE/backup
+  EMOTIONA_RESTORE_ROOT=$CASE/restore-root
+  EMOTIONA_LOCK_FILE=$CASE/lock
+  EMOTIONA_PROC_ROOT=$CASE/proc
+  LITESTREAM_CONFIG=$CASE/etc/litestream.yml
+  LITESTREAM_ENV=$CASE/etc/litestream.env
+  LITESTREAM_BIN=$TMP/bin/litestream
+  EMOTIONA_USER=app-fixture
+  export EMOTIONA_USER STUB_STATE STUB_FIXTURE EMOTIONA_DATA_DIR EMOTIONA_BACKUP_STATE EMOTIONA_RESTORE_ROOT \
+    EMOTIONA_LOCK_FILE EMOTIONA_PROC_ROOT LITESTREAM_CONFIG LITESTREAM_ENV LITESTREAM_BIN
+  unset STUB_FAIL_STOP STUB_STILL_ACTIVE STUB_FAIL_START STUB_FAIL_MV_T STUB_UID \
+    STUB_STOP_REPORT STUB_STOP_HOOK STUB_FAIL_MV_BACK STUB_SIGNAL_AT STUB_SIGNAL STUB_STAT_FAIL STUB_STAT_VANISH STUB_STAT_DEV STUB_FAIL_SHA
+  : >"$STUB_STATE/calls"
+  touch "$STUB_STATE/units/litestream.service" "$STUB_STATE/units/litestream.path" \
+    "$STUB_STATE/units/emotiona.service"
+}
+
+# live_db: an old database, -wal, -shm and Litestream metadata dir in place.
+live_db() {
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" old
+  printf 'old wal bytes\n' >"$EMOTIONA_DATA_DIR/accounts.sqlite3-wal"
+  printf 'old shm bytes\n' >"$EMOTIONA_DATA_DIR/accounts.sqlite3-shm"
+  mkdir -m 0700 "$EMOTIONA_BACKUP_STATE"
+  mkdir "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream"
+  printf 'meta\n' >"$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream/position"
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  cp -a "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream" "$CASE/meta-before"
+}
+
+# run_restore <args...>: sets OUT, ERR, RC.
+run_restore() {
+  OUT=$(bash "$RESTORE" "$@" 2>"$CASE/stderr")
+  RC=$?
+  ERR=$(cat "$CASE/stderr")
+}
+
+# candidate: runs a preview and sets CAND and SHA to what it printed.
+candidate() {
+  run_restore preview
+  CAND=$(sed -n 's/^restored: //p' <<<"$OUT")
+  SHA=$(sed -n 's/^sha256: //p' <<<"$OUT")
+  : >"$STUB_STATE/calls"
+}
+
+# run_apply: applies CAND with SHA.
+run_apply() { run_restore apply "$CAND" "$SHA"; }
+
+check() {
+  local description=$1
+  shift
+  if ! "$@"; then
+    echo "    FAIL: $description"
+    CASE_FAILS=$((CASE_FAILS + 1))
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+no_line() { ! grep -qx -- "$1" "$2"; }
+calls() { tr '\n' ';' <"$STUB_STATE/calls"; }
+stops() { grep '^stop' "$STUB_STATE/calls" | tr '\n' ';'; }
+starts() { grep '^start' "$STUB_STATE/calls" | tr '\n' ';'; }
+no_calls_matching() { ! grep -q "$1" "$STUB_STATE/calls"; }
+replaced_dirs() { find "$EMOTIONA_RESTORE_ROOT" -mindepth 2 -maxdepth 2 -name replaced 2>/dev/null; }
+journal_file() { find "$EMOTIONA_RESTORE_ROOT" -mindepth 2 -maxdepth 2 -name journal 2>/dev/null; }
+files_intact() {
+  diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR" >/dev/null &&
+    diff -r "$CASE/meta-before" "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream" >/dev/null
+}
+nothing_moved() { files_intact && [ -z "$(replaced_dirs)" ]; }
+# Apply leaves no journal or replaced dir behind when it refuses.
+nothing_left() {
+  [ -z "$(find "$EMOTIONA_RESTORE_ROOT" -mindepth 2 \( -name journal -o -name replaced \) 2>/dev/null)" ]
+}
+unit_active() { [ -e "$STUB_STATE/units/$1" ]; }
+all_units_active() {
+  local u
+  for u in "${UNIT_LIST[@]}"; do unit_active "$u" || return 1; done
+}
+# ordered <text>...: each text is on a stderr line, later than the one before.
+ordered() {
+  local prev=0 n pat
+  for pat in "$@"; do
+    n=$(grep -n -F -- "$pat" <<<"$ERR" | head -n1 | cut -d: -f1)
+    if [ -z "$n" ] || [ "$n" -le "$prev" ]; then return 1; fi
+    prev=$n
+  done
+}
+# A refused apply: stopped nothing, moved nothing, left nothing, kept the file.
+refused_cleanly() {
+  no_calls_matching '^stop' && nothing_moved && nothing_left
+}
+
+ACCOUNT_LINES="alice-new|admin|0
+bob-new|member|1
+accounts: 2"
+
+# ---- preview cases ------------------------------------------------------------
+
+case_preview_happy_path() {
+  setup preview
+  check "no state dir (fresh server)" test ! -e "$EMOTIONA_BACKUP_STATE"
+  check "no live database (fresh server)" test ! -e "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  run_restore preview --timestamp 2026-12-01T10:20:30Z
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  local path dir sha
+  path=$(sed -n 's/^restored: //p' <<<"$OUT")
+  sha=$(sed -n 's/^sha256: //p' <<<"$OUT")
+  dir=${path%/accounts.sqlite3}
+  check "restored into a stamped run dir under the restore root ($path)" \
+    grep -Eq "^$EMOTIONA_RESTORE_ROOT/[0-9]{8}T[0-9]{6}Z/accounts\.sqlite3\$" <<<"$path"
+  check "restored file exists" test -f "$path"
+  check "restored file is the fixture" cmp -s "$path" "$FIXTURE"
+  check "sha256 is 64 lowercase hex" grep -Eq '^[0-9a-f]{64}$' <<<"$sha"
+  check "sha256 is the restored file's" eq "$sha" "$(sha256sum "$path" | cut -d' ' -f1)"
+  check "run dir mode 700" eq "$(stat -c %a "$dir" 2>/dev/null)" 700
+  check "restore root mode 700" eq "$(stat -c %a "$EMOTIONA_RESTORE_ROOT")" 700
+  check "restore root created by the preview" test -d "$EMOTIONA_RESTORE_ROOT"
+  check "the backup state dir is not used" test ! -e "$EMOTIONA_BACKUP_STATE"
+  check "output lists accounts and count" eq "$(sed '1,2d;$d' <<<"$OUT")" "$ACCOUNT_LINES"
+  check "first lines are restored and sha256" eq "$(head -n2 <<<"$OUT" | cut -d: -f1 | tr '\n' ' ')" "restored sha256 "
+  check "last line is the exact apply command" eq "$(tail -n1 <<<"$OUT")" \
+    "apply with: sudo /usr/local/lib/emotiona/restore-backup apply $path $sha"
+  check "no password hashes printed" test -z "$(grep -i 'SECRETHASH\|argon' <<<"$OUT$ERR")"
+  check "nothing chowned (root keeps everything)" test ! -e "$STUB_STATE/chown"
+  check "litestream args" eq "$(cat "$STUB_STATE/litestream")" \
+    "restore -config $LITESTREAM_CONFIG -timestamp 2026-12-01T10:20:30Z -o $path $EMOTIONA_DATA_DIR/accounts.sqlite3"
+  check "runs as root with only the credentials file added" eq "$(tr '\n' ' ' <"$STUB_STATE/systemd-run")" \
+    "UMask=0077 EnvironmentFile=$LITESTREAM_ENV "
+  check "no services touched" eq "$(calls)" ""
+
+  sleep 1.1
+  run_restore preview --txid 00000000000000ab
+  check "txid preview exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "txid passed through" grep -q -- "-txid 00000000000000ab -o" "$STUB_STATE/litestream"
+  check "second preview uses a new dir" eq "$(find "$EMOTIONA_RESTORE_ROOT" -mindepth 1 -maxdepth 1 | wc -l)" 2
+}
+
+case_preview_bad_arguments() {
+  setup preview-args
+  local -a bad
+  local args
+  for args in "--timestamp 2026-12-01" "--timestamp 2026-12-01T10:20:30" "--timestamp 2026-12-01T10:20:30+00:00" \
+    "--txid 00AB000000000000" "--txid 0123" "--timestamp" "--txid" "--other" \
+    "--timestamp 2026-12-01T10:20:30Z --txid 0000000000000001" "--timestamp 2026-12-01T10:20:30Z extra"; do
+    read -r -a bad <<<"$args"
+    run_restore preview "${bad[@]}"
+    check "preview $args exits 64 (got $RC)" eq "$RC" 64
+  done
+  check "nothing created" test ! -e "$EMOTIONA_RESTORE_ROOT"
+  check "litestream not run" test ! -e "$STUB_STATE/litestream"
+}
+
+case_preview_corrupt() {
+  setup preview-corrupt
+  STUB_FIXTURE=$TMP/corrupt.sqlite3
+  run_restore preview
+  check "corrupt exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message names the integrity check" grep -qi "integrity" <<<"$ERR"
+  check "no account lines" test -z "$OUT"
+  check "run dir removed" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+  STUB_FIXTURE=$TMP/noaccounts.sqlite3
+  sleep 1.1
+  run_restore preview
+  check "no accounts table exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message names the accounts table" grep -q "accounts table" <<<"$ERR"
+  check "run dir removed again" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+}
+
+# Any failure of a preview removes its run dir.
+case_preview_failures_clean_up() {
+  setup preview-cleanup
+  STUB_FIXTURE=$CASE/missing.sqlite3
+  run_restore preview
+  check "litestream fails: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "litestream fails: run dir removed" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  STUB_FIXTURE=$FIXTURE
+  export STUB_FAIL_SHA=1
+  run_restore preview
+  unset STUB_FAIL_SHA
+  check "sha256sum fails: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "sha256sum fails: says so" grep -q "could not hash" <<<"$ERR"
+  check "sha256sum fails: no output" test -z "$OUT"
+  check "sha256sum fails: run dir removed" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+}
+
+case_preview_refuses_bad_restore_root() {
+  setup preview-root
+  mkdir "$CASE/elsewhere"
+  ln -s "$CASE/elsewhere" "$EMOTIONA_RESTORE_ROOT"
+  run_restore preview
+  check "symlink: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "symlink: message mentions symlink" grep -q symlink <<<"$ERR"
+  check "symlink: nothing written through the link" test -z "$(ls -A "$CASE/elsewhere")"
+  rm "$EMOTIONA_RESTORE_ROOT"
+
+  mkdir -m 0755 "$EMOTIONA_RESTORE_ROOT"
+  chmod 755 "$EMOTIONA_RESTORE_ROOT"
+  run_restore preview
+  check "mode 755: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "mode 755: message" grep -q "mode 700" <<<"$ERR"
+  check "mode 755: nothing written" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+  rmdir "$EMOTIONA_RESTORE_ROOT"
+
+  : >"$EMOTIONA_RESTORE_ROOT"
+  run_restore preview
+  check "a file: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  rm "$EMOTIONA_RESTORE_ROOT"
+
+  if [ "$(/usr/bin/id -u)" != 0 ] && [ -d /root ]; then
+    export EMOTIONA_RESTORE_ROOT=/root
+    run_restore preview
+    check "owned by someone else: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "owned by someone else: message" grep -q "not owned" <<<"$ERR"
+  fi
+
+  setup preview-root-ok
+  mkdir -m 0700 "$EMOTIONA_RESTORE_ROOT"
+  run_restore preview
+  check "an existing 700 root is used (got $RC: $ERR)" eq "$RC" 0
+}
+
+case_requires_root() {
+  setup root
+  export STUB_UID=1000
+  run_restore preview
+  check "non-root exits 1 (got $RC)" eq "$RC" 1
+  check "message" grep -q root <<<"$ERR"
+  check "nothing created" test ! -e "$EMOTIONA_RESTORE_ROOT"
+}
+
+case_usage() {
+  setup usage
+  local zeros
+  zeros=$(printf '0%.0s' $(seq 1 64))
+  run_restore
+  check "no command exits 64" eq "$RC" 64
+  run_restore bogus
+  check "unknown command exits 64" eq "$RC" 64
+  run_restore apply
+  check "apply without a path exits 64" eq "$RC" 64
+  run_restore apply a
+  check "apply without a digest exits 64" eq "$RC" 64
+  run_restore apply a b
+  check "apply with a non-hex digest exits 64" eq "$RC" 64
+  run_restore apply a "${zeros:1}"
+  check "apply with a 63-digit digest exits 64" eq "$RC" 64
+  run_restore apply a "${zeros}0"
+  check "apply with a 65-digit digest exits 64" eq "$RC" 64
+  run_restore apply a "$(tr 0 A <<<"$zeros")"
+  check "apply with an uppercase digest exits 64" eq "$RC" 64
+  run_restore apply a "$zeros" extra
+  check "apply with three arguments exits 64" eq "$RC" 64
+  check "usage message" grep -q "usage" <<<"$ERR"
+  check "no services touched" eq "$(calls)" ""
+  check "nothing created" test ! -e "$EMOTIONA_RESTORE_ROOT"
+}
+
+# ---- apply cases --------------------------------------------------------------
+
+case_apply_happy_path() {
+  setup apply
+  live_db
+  candidate
+  run_apply
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  local rep run f
+  rep=$(replaced_dirs)
+  run=${rep%/replaced}
+  check "one replaced dir" eq "$(wc -l <<<"$rep")" 1
+  check "replaced dir is in a stamped staging dir" grep -Eq "/restore-root/[0-9]{8}T[0-9]{6}Z/replaced\$" <<<"$rep"
+  check "replaced dir mode 700" eq "$(stat -c %a "$rep" 2>/dev/null)" 700
+  check "restore root mode 700" eq "$(stat -c %a "$EMOTIONA_RESTORE_ROOT")" 700
+  check "run dir mode 700" eq "$(stat -c %a "$run")" 700
+  check "the previewed file was renamed into place" test ! -e "$CAND"
+  check "no copy left in the run dir" eq "$(find "$run" -mindepth 1 -maxdepth 1 -printf "%f\n" | sort | tr "\n" " ")" "journal replaced "
+  check "nothing replaced under the backup state" test ! -e "$EMOTIONA_BACKUP_STATE/replaced"
+  check "exact chown of the run file" grep -qx "app-fixture:app-fixture $CAND" "$STUB_STATE/chown"
+  check "chown only that file" eq "$(wc -l <"$STUB_STATE/chown")" 1
+  for f in accounts.sqlite3 accounts.sqlite3-wal accounts.sqlite3-shm; do
+    check "$f moved byte-identical" cmp -s "$CASE/data-before/$f" "$rep/$f"
+  done
+  check "metadata dir moved intact" diff -r "$CASE/meta-before" "$rep/accounts.sqlite3-litestream"
+  check "metadata dir gone from state" test ! -e "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream"
+  check "new database in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+  check "new database mode 660" eq "$(stat -c %a "$EMOTIONA_DATA_DIR/accounts.sqlite3")" 660
+  check "no -wal or -shm left" test ! -e "$EMOTIONA_DATA_DIR/accounts.sqlite3-wal" -a ! -e "$EMOTIONA_DATA_DIR/accounts.sqlite3-shm"
+  check "systemctl order" eq "$(calls)" "is-active litestream.service;is-active litestream.path;is-active emotiona.service;\
+stop emotiona.service;stop litestream.path;stop litestream.service;\
+is-active emotiona.service;is-active litestream.path;is-active litestream.service;\
+start litestream.service;start litestream.path;start emotiona.service;\
+is-active litestream.service;is-active litestream.path;is-active emotiona.service;"
+  check "exact stop sequence" eq "$(stops)" "$STOP_ALL"
+  check "exact start sequence" eq "$(starts)" "$START_ALL"
+  check "summary names the replaced dir" grep -qx "replaced: $rep" <<<"$OUT"
+  check "summary lists accounts" grep -qx "bob-new|member|1" <<<"$OUT"
+  check "summary count" grep -qx "accounts: 2" <<<"$OUT"
+  check "ends with done" eq "$(tail -n1 <<<"$OUT")" "done"
+  check "no hashes printed" test -z "$(grep -i 'SECRETHASH\|argon' <<<"$OUT$ERR")"
+  check "lock released" flock -n "$EMOTIONA_LOCK_FILE" true
+  local j
+  j=$(journal_file)
+  check "journal has four moved lines" eq "$(grep -c '^moved ' "$j")" 4
+  check "journal names a move" grep -qx "moved accounts.sqlite3 $EMOTIONA_DATA_DIR/accounts.sqlite3 $rep/accounts.sqlite3" "$j"
+  check "journal names the meta move" grep -qx \
+    "moved accounts.sqlite3-litestream $EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream $rep/accounts.sqlite3-litestream" "$j"
+  check "journal has installed" grep -qx installed "$j"
+  check "journal ends with started" eq "$(tail -n1 "$j")" started
+  check "journal order" eq "$(cut -d' ' -f1 "$j" | tr '\n' ' ')" "moved moved moved moved installed started "
+}
+
+case_apply_emotiona_was_stopped() {
+  setup apply-stopped
+  live_db
+  rm "$STUB_STATE/units/emotiona.service"
+  candidate
+  run_apply
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "emotiona not started" no_calls_matching "start emotiona.service"
+  check "litestream started first, then the path" eq "$(starts)" "start litestream.service;start litestream.path;"
+  check "emotiona still inactive" test ! -e "$STUB_STATE/units/emotiona.service"
+}
+
+# A fresh server: no state dir, no database, nothing running. Preview, then apply
+# with the printed path and digest.
+case_apply_fresh_server() {
+  setup apply-fresh
+  rm -f "$STUB_STATE"/units/*
+  check "no state dir" test ! -e "$EMOTIONA_BACKUP_STATE"
+  check "no live database" test ! -e "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  run_restore preview
+  check "preview exits 0 (got $RC: $ERR)" eq "$RC" 0
+  local path sha cmd
+  path=$(sed -n 's/^restored: //p' <<<"$OUT")
+  sha=$(sed -n 's/^sha256: //p' <<<"$OUT")
+  cmd=$(sed -n 's|^apply with: sudo /usr/local/lib/emotiona/restore-backup ||p' <<<"$OUT")
+  : >"$STUB_STATE/calls"
+  check "preview did not create a state dir" test ! -e "$EMOTIONA_BACKUP_STATE"
+  check "printed command is apply <path> <sha>" eq "$cmd" "apply $path $sha"
+  # shellcheck disable=SC2086 # the printed command is two plain words
+  run_restore $cmd
+  check "exit 0 with no previous database (got $RC: $ERR)" eq "$RC" 0
+  check "new database in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+  check "no -wal or -shm" test ! -e "$EMOTIONA_DATA_DIR/accounts.sqlite3-wal" -a ! -e "$EMOTIONA_DATA_DIR/accounts.sqlite3-shm"
+  check "no metadata dir" test ! -e "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream"
+  check "apply did not create a state dir" test ! -e "$EMOTIONA_BACKUP_STATE"
+  check "litestream.service and .path started, emotiona not" eq "$(starts)" "start litestream.service;start litestream.path;"
+  check "litestream.service active" unit_active litestream.service
+  check "litestream.path active" unit_active litestream.path
+  check "emotiona.service still inactive" test ! -e "$STUB_STATE/units/emotiona.service"
+  check "nothing was moved aside" eq "$(ls -A "$(replaced_dirs)")" ""
+  check "ends with done" eq "$(tail -n1 <<<"$OUT")" "done"
+  check "journal has no moves" eq "$(grep -c '^moved ' "$(journal_file)")" 0
+
+  # The same, with the app and Litestream running before.
+  setup apply-fresh-running
+  candidate
+  run_apply
+  check "running: exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "running: all three started in order" eq "$(starts)" "$START_ALL"
+  check "running: new database in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+}
+
+case_apply_lock_held() {
+  setup apply-lock
+  live_db
+  candidate
+  flock "$EMOTIONA_LOCK_FILE" sleep 30 &
+  echo $! >"$CASE/lock-holder.pid"
+  for _ in $(seq 1 50); do
+    flock -n "$EMOTIONA_LOCK_FILE" true 2>/dev/null || break
+    sleep 0.1
+  done
+  run_apply
+  check "exit 75 (got $RC: $ERR)" eq "$RC" 75
+  check "message" grep -q "an activation or restore is in progress" <<<"$ERR"
+  check "nothing moved" nothing_moved
+  check "no stop calls" no_calls_matching "^stop"
+  check "nothing left behind" nothing_left
+  stop_holders
+}
+
+case_apply_stop_fails() {
+  local mode unit
+  local -a stop_order=(emotiona.service litestream.path litestream.service)
+  for mode in fail still; do
+    for unit in "${stop_order[@]}"; do
+      setup "apply-stop-$mode-$unit"
+      live_db
+      candidate
+      if [ "$mode" = fail ]; then export STUB_FAIL_STOP=$unit; else export STUB_STILL_ACTIVE=$unit; fi
+      run_apply
+      check "$mode $unit: exit 1 (got $RC: $ERR)" eq "$RC" 1
+      check "$mode $unit: names the unit" grep -q "$unit" <<<"$ERR"
+      check "$mode $unit: nothing moved" nothing_moved
+      check "$mode $unit: says nothing was moved" grep -q "nothing was moved" <<<"$ERR"
+      # Units stopped before the failure (or all others when stop "succeeded") start again.
+      local u want="" stopped=" " stopped_before=1 want_stops=""
+      for u in "${stop_order[@]}"; do
+        if [ "$u" = "$unit" ]; then stopped_before=0; fi
+        if [ "$u" != "$unit" ] && { [ "$mode" = still ] || [ "$stopped_before" = 1 ]; }; then stopped+="$u "; fi
+        if [ "$mode" = still ] || [ "$stopped_before" = 1 ] || [ "$u" = "$unit" ]; then want_stops+="stop $u;"; fi
+      done
+      for u in "${UNIT_LIST[@]}"; do
+        if [[ $stopped == *" $u "* ]]; then want+="start $u;"; fi
+      done
+      check "$mode $unit: stops in order, up to the failure (got $(stops))" eq "$(stops)" "$want_stops"
+      check "$mode $unit: restarts exactly the stopped units, in start order (got $(starts))" eq "$(starts)" "$want"
+      for u in "${UNIT_LIST[@]}"; do
+        check "$mode $unit: $u active again" unit_active "$u"
+        check "$mode $unit: reports $u state" grep -q "$u is active now (was active)" <<<"$ERR"
+      done
+      check "$mode $unit: nothing left behind" nothing_left
+      check "$mode $unit: the previewed file is still there" cmp -s "$CAND" "$FIXTURE"
+      check "$mode $unit: the previewed file is not handed to the app, so a retry works" test ! -e "$STUB_STATE/chown"
+    done
+  done
+
+  setup apply-stop-emotiona-inactive
+  live_db
+  rm "$STUB_STATE/units/emotiona.service"
+  candidate
+  export STUB_STILL_ACTIVE=litestream.service
+  run_apply
+  check "inactive emotiona: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "inactive emotiona: nothing moved" nothing_moved
+  check "inactive emotiona: only litestream.path restarted" eq "$(starts)" "start litestream.path;"
+  check "inactive emotiona: emotiona stays stopped" test ! -e "$STUB_STATE/units/emotiona.service"
+  check "inactive emotiona: reports emotiona" grep -q "emotiona.service is inactive now (was inactive)" <<<"$ERR"
+  check "inactive emotiona: reports litestream.path" grep -q "litestream.path is active now (was active)" <<<"$ERR"
+
+  setup apply-stop-restart-fails
+  live_db
+  candidate
+  export STUB_FAIL_STOP=litestream.service STUB_FAIL_START=litestream.path
+  run_apply
+  check "restart fails: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "restart fails: nothing moved" nothing_moved
+  check "restart fails: reports the start failure" grep -q "could not start litestream.path" <<<"$ERR"
+  check "restart fails: reports the state" grep -q "litestream.path is inactive now (was active)" <<<"$ERR"
+  check "restart fails: litestream.service never stopped" unit_active litestream.service
+  check "restart fails: still starts emotiona" unit_active emotiona.service
+}
+
+# Guards fail closed: only an explicit active/inactive/failed is believed.
+case_apply_unit_state_unknown_at_record() {
+  local content unit
+  setup apply-record-state
+  live_db
+  candidate
+  for content in "" unknown activating deactivating; do
+    for unit in "${UNIT_LIST[@]}"; do
+      rm -f "$STUB_STATE"/report/*
+      printf '%s' "$content" >"$STUB_STATE/report/$unit"
+      : >"$STUB_STATE/calls"
+      run_apply
+      check "'$content' for $unit: exit 1 (got $RC: $ERR)" eq "$RC" 1
+      check "'$content' for $unit: nothing stopped" no_calls_matching '^stop'
+      check "'$content' for $unit: nothing started" no_calls_matching '^start'
+      check "'$content' for $unit: names the unit" grep -q "cannot tell whether $unit is running" <<<"$ERR"
+      check "'$content' for $unit: nothing moved, nothing staged" refused_cleanly
+    done
+  done
+
+  # failed counts as stopped.
+  setup apply-record-failed
+  live_db
+  candidate
+  printf 'failed\n' >"$STUB_STATE/report/emotiona.service"
+  run_apply
+  check "failed emotiona: exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "failed emotiona: not started" no_calls_matching "start emotiona.service"
+  check "failed emotiona: litestream started" eq "$(starts)" "start litestream.service;start litestream.path;"
+}
+
+case_apply_unit_state_unknown_after_stop() {
+  local rep
+  for rep in activating unknown deactivating; do
+    setup "apply-after-stop-$rep"
+    live_db
+    candidate
+    export STUB_STOP_REPORT="litestream.path=$rep"
+    run_apply
+    check "$rep: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$rep: names the unit and state" grep -q "litestream.path is $rep after stop" <<<"$ERR"
+    check "$rep: nothing moved" nothing_moved
+    check "$rep: says nothing was moved" grep -q "nothing was moved" <<<"$ERR"
+    check "$rep: exact stop sequence" eq "$(stops)" "$STOP_ALL"
+    check "$rep: units start again in start order" eq "$(starts)" "$START_ALL"
+    check "$rep: all units active" all_units_active
+  done
+}
+
+case_apply_open_file() {
+  setup apply-open
+  live_db
+  rm "$STUB_STATE/units/litestream.path"
+  candidate
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd" "$EMOTIONA_PROC_ROOT/77/fd" "$EMOTIONA_PROC_ROOT/self/fd"
+  ln -s "$EMOTIONA_DATA_DIR/accounts.sqlite3-wal" "$EMOTIONA_PROC_ROOT/4242/fd/3"
+  ln -s /dev/null "$EMOTIONA_PROC_ROOT/77/fd/0"
+  run_apply
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "names the pid" grep -q 4242 <<<"$ERR"
+  check "does not name an unrelated pid" test -z "$(grep -w 77 <<<"$ERR")"
+  check "nothing moved" nothing_moved
+  check "stops in order" eq "$(stops)" "$STOP_ALL"
+  check "units restart in start order, litestream.path stays off" eq "$(starts)" \
+    "start litestream.service;start emotiona.service;"
+  check "emotiona restarted" unit_active emotiona.service
+  check "litestream restarted" unit_active litestream.service
+  check "litestream.path not started (was inactive)" no_calls_matching "start litestream.path"
+  check "nothing left behind" nothing_left
+}
+
+# The holder check compares device and inode, so another path to the same file counts.
+case_apply_open_file_by_inode() {
+  setup apply-open-inode
+  live_db
+  candidate
+  ln "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$CASE/alias.sqlite3"
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd" "$EMOTIONA_PROC_ROOT/77/fd"
+  ln -s "$CASE/alias.sqlite3" "$EMOTIONA_PROC_ROOT/4242/fd/3"
+  ln -s /dev/null "$EMOTIONA_PROC_ROOT/77/fd/0"
+  run_apply
+  check "hard link: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "hard link: names the pid" grep -q 4242 <<<"$ERR"
+  check "hard link: does not name an unrelated pid" test -z "$(grep -w 77 <<<"$ERR")"
+  check "hard link: nothing moved" nothing_moved
+  check "hard link: units restart in start order" eq "$(starts)" "$START_ALL"
+
+  # Same inode through a symlink to the -shm.
+  setup apply-open-inode-shm
+  live_db
+  candidate
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd"
+  ln "$EMOTIONA_DATA_DIR/accounts.sqlite3-shm" "$CASE/alias-shm"
+  ln -s "$CASE/alias-shm" "$EMOTIONA_PROC_ROOT/4242/fd/9"
+  run_apply
+  check "shm hard link: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "shm hard link: names the pid" grep -q 4242 <<<"$ERR"
+  check "shm hard link: nothing moved" nothing_moved
+}
+
+# An fd entry that exists but cannot be read means "cannot tell": refuse.
+case_apply_unreadable_fd_refuses() {
+  setup apply-fd-broken
+  live_db
+  candidate
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd"
+  ln -s /nonexistent/target "$EMOTIONA_PROC_ROOT/4242/fd/3"
+  run_apply
+  check "dangling fd: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "dangling fd: says it cannot tell" grep -q "cannot tell whether the database is open" <<<"$ERR"
+  check "dangling fd: nothing moved" nothing_moved
+  check "dangling fd: units restart in start order" eq "$(starts)" "$START_ALL"
+  check "dangling fd: all units active" all_units_active
+
+  setup apply-fd-stat-fails
+  live_db
+  candidate
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd"
+  ln -s /dev/null "$EMOTIONA_PROC_ROOT/4242/fd/3"
+  export STUB_STAT_FAIL="$EMOTIONA_PROC_ROOT/4242/fd/3"
+  run_apply
+  check "stat fails: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "stat fails: names the entry" grep -q "$EMOTIONA_PROC_ROOT/4242/fd/3" <<<"$ERR"
+  check "stat fails: nothing moved" nothing_moved
+  check "stat fails: units restart in start order" eq "$(starts)" "$START_ALL"
+
+  # An entry that is gone by the time stat fails is not a problem.
+  setup apply-fd-vanishes
+  live_db
+  candidate
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd"
+  ln -s /dev/null "$EMOTIONA_PROC_ROOT/4242/fd/3"
+  export STUB_STAT_VANISH="$EMOTIONA_PROC_ROOT/4242/fd/3"
+  run_apply
+  check "fd vanishes: exit 0 (got $RC: $ERR)" eq "$RC" 0
+  check "fd vanishes: new database in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+
+  # A pid whose fd dir cannot be listed while the pid still exists.
+  if [ "$(/usr/bin/id -u)" != 0 ]; then
+    setup apply-fd-unlistable
+    live_db
+    candidate
+    mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd"
+    chmod 000 "$EMOTIONA_PROC_ROOT/4242/fd"
+    run_apply
+    chmod 700 "$EMOTIONA_PROC_ROOT/4242/fd"
+    check "unlistable fd dir: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "unlistable fd dir: says it cannot tell" grep -q "could not list" <<<"$ERR"
+    check "unlistable fd dir: nothing moved" nothing_moved
+    check "unlistable fd dir: units restart in start order" eq "$(starts)" "$START_ALL"
+  fi
+}
+
+# Each link of the chain RESTORE_ROOT / <stamp> / accounts.sqlite3 must be
+# private, ours and not a symlink; a failure stops nothing.
+case_apply_path_chain() {
+  setup apply-chain
+  live_db
+  candidate
+  local root=$EMOTIONA_RESTORE_ROOT stamp_dir=${CAND%/accounts.sqlite3}
+  mkdir -p "$CASE/outside/20260101T000000Z"
+  chmod 700 "$CASE/outside/20260101T000000Z"
+  cp "$FIXTURE" "$CASE/outside/20260101T000000Z/accounts.sqlite3"
+  mkdir -m 0700 "$root/notastamp"
+  cp "$FIXTURE" "$root/notastamp/accounts.sqlite3"
+  cp "$FIXTURE" "$stamp_dir/other.sqlite3"
+  ln -s "$stamp_dir" "$root/20260101T000002Z"
+  mkdir "$root/20260101T000003Z"
+  chmod 755 "$root/20260101T000003Z"
+  cp "$FIXTURE" "$root/20260101T000003Z/accounts.sqlite3"
+  mkdir -m 0700 "$root/20260101T000001Z"
+  ln -s "$CAND" "$root/20260101T000001Z/accounts.sqlite3"
+  mkdir -p "$root/20260101T000004Z/accounts.sqlite3"
+  chmod 700 "$root/20260101T000004Z"
+  mkdir -m 0700 "$root/20260101T000005Z"
+  mkfifo "$root/20260101T000005Z/accounts.sqlite3"
+  mkdir -m 0700 "$root/20260101T000006Z"
+  local path desc
+  for desc in \
+    "outside the restore root|$CASE/outside/20260101T000000Z/accounts.sqlite3" \
+    "not a stamp|$root/notastamp/accounts.sqlite3" \
+    "another file name|$stamp_dir/other.sqlite3" \
+    "stamp dir is a symlink|$root/20260101T000002Z/accounts.sqlite3" \
+    "stamp dir mode 755|$root/20260101T000003Z/accounts.sqlite3" \
+    "file is a symlink|$root/20260101T000001Z/accounts.sqlite3" \
+    "file is a directory|$root/20260101T000004Z/accounts.sqlite3" \
+    "file is a fifo|$root/20260101T000005Z/accounts.sqlite3" \
+    "file is missing|$root/20260101T000006Z/accounts.sqlite3" \
+    "unknown stamp|$root/20260101T000009Z/accounts.sqlite3" \
+    "dot-dot|$root/../restore-root/${stamp_dir##*/}/accounts.sqlite3" \
+    "relative|${CAND#/}"; do
+    path=${desc#*|}
+    timeout 20 bash "$RESTORE" apply "$path" "$SHA" >"$CASE/out" 2>"$CASE/stderr"
+    RC=$?
+    ERR=$(cat "$CASE/stderr")
+    check "${desc%%|*}: refused (got $RC: $ERR)" eq "$RC" 1
+    check "${desc%%|*}: nothing stopped, moved or left" refused_cleanly
+  done
+  check "the previewed file is untouched" cmp -s "$CAND" "$FIXTURE"
+
+  run_restore apply "$root/20260101T000002Z/accounts.sqlite3" "$SHA"
+  check "stamp symlink says symlink" grep -q symlink <<<"$ERR"
+  run_restore apply "$root/20260101T000003Z/accounts.sqlite3" "$SHA"
+  check "stamp mode says mode 700" grep -q "mode 700" <<<"$ERR"
+  run_restore apply "$root/20260101T000001Z/accounts.sqlite3" "$SHA"
+  check "file symlink says symlink" grep -q symlink <<<"$ERR"
+  run_restore apply "$root/20260101T000005Z/accounts.sqlite3" "$SHA"
+  check "fifo says not a regular file" grep -q "not a regular file" <<<"$ERR"
+}
+
+# The restore root itself: symlink, wrong mode, not ours, not a directory.
+case_apply_root_chain() {
+  setup apply-root
+  live_db
+  candidate
+  local real=$EMOTIONA_RESTORE_ROOT stamp=${CAND#"$EMOTIONA_RESTORE_ROOT"/}
+
+  ln -s "$real" "$CASE/rr-link"
+  export EMOTIONA_RESTORE_ROOT=$CASE/rr-link
+  run_restore apply "$CASE/rr-link/$stamp" "$SHA"
+  check "symlinked root: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "symlinked root: message" grep -q symlink <<<"$ERR"
+  check "symlinked root: nothing stopped" no_calls_matching '^stop'
+  export EMOTIONA_RESTORE_ROOT=$real
+
+  chmod 755 "$real"
+  run_apply
+  chmod 700 "$real"
+  check "mode 755 root: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "mode 755 root: message" grep -q "mode 700" <<<"$ERR"
+  check "mode 755 root: nothing stopped" no_calls_matching '^stop'
+  check "mode 755 root: nothing left" nothing_left
+
+  if [ "$(/usr/bin/id -u)" != 0 ] && [ -d /root ]; then
+    export EMOTIONA_RESTORE_ROOT=/root
+    run_restore apply "/root/${stamp}" "$SHA"
+    check "root owned by someone else: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "root owned by someone else: message" grep -q "not owned" <<<"$ERR"
+    check "root owned by someone else: nothing stopped" no_calls_matching '^stop'
+    export EMOTIONA_RESTORE_ROOT=$real
+  fi
+
+  # The file or its run dir owned by someone else cannot be tested without root;
+  # the dir chain above shares the same check.
+  run_apply
+  check "the untouched chain succeeds (got $RC: $ERR)" eq "$RC" 0
+}
+
+# RESTORE_ROOT and the data dir must be on one device so the install is a rename.
+case_apply_different_device() {
+  setup apply-device
+  live_db
+  candidate
+  export STUB_STAT_DEV=$EMOTIONA_DATA_DIR
+  run_apply
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message names the devices" grep -q "different devices" <<<"$ERR"
+  check "nothing stopped, moved or left" refused_cleanly
+  check "the previewed file is untouched" cmp -s "$CAND" "$FIXTURE"
+  unset STUB_STAT_DEV
+  run_apply
+  check "the same device succeeds (got $RC: $ERR)" eq "$RC" 0
+}
+
+case_apply_bad_digest() {
+  setup apply-digest
+  live_db
+  candidate
+  local zeros
+  zeros=$(printf '0%.0s' $(seq 1 64))
+  run_restore apply "$CAND" "$zeros"
+  check "wrong digest: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "wrong digest: names both digests" grep -q "$SHA" <<<"$ERR"
+  check "wrong digest: nothing stopped, moved or left" refused_cleanly
+  check "wrong digest: the file is untouched" cmp -s "$CAND" "$FIXTURE"
+  check "wrong digest: lock released" flock -n "$EMOTIONA_LOCK_FILE" true
+  check "wrong digest: nothing chowned" test ! -e "$STUB_STATE/chown"
+
+  # The file is modified after preview.
+  printf 'tampered' >>"$CAND"
+  run_apply
+  check "modified file: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "modified file: digest refusal" grep -q "sha256" <<<"$ERR"
+  check "modified file: nothing stopped, moved or left" refused_cleanly
+  check "modified file: nothing chowned" test ! -e "$STUB_STATE/chown"
+
+  setup apply-digest-ok
+  live_db
+  candidate
+  run_apply
+  check "right digest succeeds (got $RC: $ERR)" eq "$RC" 0
+}
+
+# A failing sha256sum refuses, stops nothing, leaves the previewed file and
+# nothing new behind.
+case_apply_sha256sum_fails() {
+  setup apply-sha-fails
+  live_db
+  candidate
+  export STUB_FAIL_SHA=1
+  run_apply
+  unset STUB_FAIL_SHA
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "says it could not hash" grep -q "could not hash" <<<"$ERR"
+  check "nothing stopped" no_calls_matching '^stop'
+  check "nothing started" no_calls_matching '^start'
+  check "the previewed file is still there, unchanged" cmp -s "$CAND" "$FIXTURE"
+  check "no journal or replaced dir left" nothing_left
+  check "the run dir holds only the previewed file" eq "$(ls -A "${CAND%/*}")" accounts.sqlite3
+  check "live files untouched" nothing_moved
+  check "lock released" flock -n "$EMOTIONA_LOCK_FILE" true
+}
+
+case_apply_install_fails() {
+  setup apply-install
+  live_db
+  candidate
+  export STUB_FAIL_MV_T=true
+  run_apply
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "old files back in place, byte-identical" diff -r "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "metadata dir back" diff -r "$CASE/meta-before" "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream"
+  check "the previewed file is still in the run dir" test -e "$CAND"
+  check "journal says rolled back" grep -qx rolled-back "$(journal_file)"
+  check "exact stop sequence" eq "$(stops)" "$STOP_ALL"
+  check "units restart in start order" eq "$(starts)" "$START_ALL"
+  check "emotiona restarted" unit_active emotiona.service
+  check "litestream restarted" unit_active litestream.service
+  check "litestream.path restarted" unit_active litestream.path
+  check "message says the old database is back" grep -qi "put back" <<<"$ERR"
+}
+
+case_apply_start_fails() {
+  setup apply-start
+  live_db
+  candidate
+  export STUB_FAIL_START=litestream.service
+  run_apply
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "restore not undone" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+  check "names the failed unit" grep -q "litestream.service" <<<"$ERR"
+  check "names the replaced copy" grep -q "$EMOTIONA_RESTORE_ROOT/.*/replaced" <<<"$ERR"
+  check "emotiona still started" unit_active emotiona.service
+  check "started the rest in order" eq "$(starts)" "$START_ALL"
+  check "journal records the failed unit" grep -qx "start-failed litestream.service" "$(journal_file)"
+  check "journal has no started line" no_line started "$(journal_file)"
+  check "journal has installed" grep -qx installed "$(journal_file)"
+}
+
+case_apply_refuses_symlinked_db_files() {
+  setup apply-symlink
+  live_db
+  candidate
+  printf 'elsewhere\n' >"$CASE/elsewhere"
+  rm "$EMOTIONA_DATA_DIR/accounts.sqlite3-shm"
+  ln -s "$CASE/elsewhere" "$EMOTIONA_DATA_DIR/accounts.sqlite3-shm"
+  rm -rf "$CASE/data-before"
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  run_apply
+  check "exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "message mentions symlink" grep -q symlink <<<"$ERR"
+  check "data dir unchanged" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "metadata dir in place" diff -r "$CASE/meta-before" "$EMOTIONA_BACKUP_STATE/accounts.sqlite3-litestream"
+  check "units restart in start order" eq "$(starts)" "$START_ALL"
+  check "emotiona restarted" unit_active emotiona.service
+}
+
+# ---- interruption cases -------------------------------------------------------
+
+# A TERM right after each move-aside (db, -wal, -shm, meta dir) is undone.
+case_apply_signal_undo() {
+  local n
+  for n in 1 2 3 4; do
+    setup "apply-signal-$n"
+    live_db
+    candidate
+    export STUB_SIGNAL_AT=$n
+    run_apply
+    check "after move $n: exit 143 (got $RC: $ERR)" eq "$RC" 143
+    check "after move $n: says it was interrupted" grep -q "interrupted by SIGTERM" <<<"$ERR"
+    check "after move $n: live files and metadata byte-identical" files_intact
+    check "after move $n: exact stop sequence" eq "$(stops)" "$STOP_ALL"
+    check "after move $n: units restart in start order" eq "$(starts)" "$START_ALL"
+    check "after move $n: all units active" all_units_active
+    check "after move $n: journal lists $n moves" eq "$(grep -c '^moved ' "$(journal_file)")" "$n"
+    check "after move $n: journal has no installed" no_line installed "$(journal_file)"
+    check "after move $n: journal says rolled back" grep -qx rolled-back "$(journal_file)"
+    check "after move $n: the previewed file is still in the run dir" test -e "$CAND"
+    check "after move $n: lock released" flock -n "$EMOTIONA_LOCK_FILE" true
+    check "after move $n: says the old database is back" grep -qi "put back" <<<"$ERR"
+  done
+
+  setup apply-signal-int
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=2 STUB_SIGNAL=INT
+  run_apply
+  check "INT: exit 130 (got $RC: $ERR)" eq "$RC" 130
+  check "INT: files intact" files_intact
+  check "INT: units restart in start order" eq "$(starts)" "$START_ALL"
+
+  setup apply-signal-hup
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=2 STUB_SIGNAL=HUP
+  run_apply
+  check "HUP: exit 129 (got $RC: $ERR)" eq "$RC" 129
+  check "HUP: files intact" files_intact
+  check "HUP: units restart in start order" eq "$(starts)" "$START_ALL"
+
+  setup apply-signal-repeated
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=3 STUB_SIGNAL="TERM INT HUP TERM"
+  run_apply
+  check "repeated: exits non-zero once (got $RC: $ERR)" test "$RC" -ge 129 -a "$RC" -le 143
+  check "repeated: files intact" files_intact
+  check "repeated: units start once, in order" eq "$(starts)" "$START_ALL"
+}
+
+# A TERM right after the install finishes by starting the units.
+case_apply_signal_after_install() {
+  setup apply-signal-installed
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=5
+  run_apply
+  check "exit 143 (got $RC: $ERR)" eq "$RC" 143
+  check "new database stays in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+  check "units start in start order" eq "$(starts)" "$START_ALL"
+  check "all units active" all_units_active
+  check "journal has installed" grep -qx installed "$(journal_file)"
+  check "journal says it finished after the interruption" grep -qx finished-after-interruption "$(journal_file)"
+  check "journal has all four moves" eq "$(grep -c '^moved ' "$(journal_file)")" 4
+  check "old database kept in the replaced dir" cmp -s "$CASE/data-before/accounts.sqlite3" "$(replaced_dirs)/accounts.sqlite3"
+  check "message says the new database is in place" grep -q "already in place" <<<"$ERR"
+
+  # A fresh server: the install is the first and only move.
+  setup apply-signal-installed-fresh
+  rm -f "$STUB_STATE/units/emotiona.service"
+  candidate
+  export STUB_SIGNAL_AT=1
+  run_apply
+  check "fresh: exit 143 (got $RC: $ERR)" eq "$RC" 143
+  check "fresh: new database in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+  check "fresh: litestream starts, the app stays off" eq "$(starts)" "start litestream.service;start litestream.path;"
+}
+
+# When the undo cannot put a file back, the manual steps are printed.
+case_apply_signal_undo_fails() {
+  setup apply-signal-undo-fails
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=3 STUB_FAIL_MV_BACK=1
+  run_apply
+  local rep d=$EMOTIONA_DATA_DIR
+  rep=$(replaced_dirs)
+  check "exit 143 (got $RC: $ERR)" eq "$RC" 143
+  check "says it could not put the files back" grep -q "could not be put back completely" <<<"$ERR"
+  check "manual steps, in reverse order, then the starts, then the journal" ordered \
+    "mv -T -- $rep/accounts.sqlite3-shm $d/accounts.sqlite3-shm" \
+    "mv -T -- $rep/accounts.sqlite3-wal $d/accounts.sqlite3-wal" \
+    "mv -T -- $rep/accounts.sqlite3 $d/accounts.sqlite3" \
+    "systemctl start litestream.service" \
+    "systemctl start litestream.path" \
+    "systemctl start emotiona.service" \
+    "progress journal: $(journal_file)"
+  check "nothing started" eq "$(starts)" ""
+  check "journal says the rollback was incomplete" grep -qx \
+    "rollback-incomplete accounts.sqlite3-shm accounts.sqlite3-wal accounts.sqlite3" "$(journal_file)"
+  check "the previewed file is still in the run dir" test -e "$CAND"
+  check "the moved files are still in the replaced dir" test -e "$rep/accounts.sqlite3" -a -e "$rep/accounts.sqlite3-wal" -a -e "$rep/accounts.sqlite3-shm"
+}
+
+# ---- /proc must be readable and non-empty -------------------------------------
+
+case_apply_proc_unavailable() {
+  setup apply-proc-absent
+  live_db
+  candidate
+  rm -rf "$EMOTIONA_PROC_ROOT"
+  run_apply
+  check "absent: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "absent: says it cannot tell" grep -q "cannot tell whether the database is open" <<<"$ERR"
+  check "absent: nothing moved" nothing_moved
+  check "absent: units restart in start order" eq "$(starts)" "$START_ALL"
+  check "absent: all units active" all_units_active
+  check "absent: nothing left" nothing_left
+
+  setup apply-proc-empty
+  live_db
+  candidate
+  rm -rf "$EMOTIONA_PROC_ROOT"
+  mkdir "$EMOTIONA_PROC_ROOT"
+  run_apply
+  check "empty: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "empty: says it lists no processes" grep -q "lists no processes" <<<"$ERR"
+  check "empty: nothing moved" nothing_moved
+  check "empty: units restart in start order" eq "$(starts)" "$START_ALL"
+
+  if [ "$(/usr/bin/id -u)" != 0 ]; then
+    setup apply-proc-unreadable
+    live_db
+    candidate
+    chmod 000 "$EMOTIONA_PROC_ROOT"
+    run_apply
+    chmod 700 "$EMOTIONA_PROC_ROOT"
+    check "unreadable: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "unreadable: says it cannot tell" grep -q "could not read" <<<"$ERR"
+    check "unreadable: nothing moved" nothing_moved
+    check "unreadable: units restart in start order" eq "$(starts)" "$START_ALL"
+  fi
+}
+
+# ---- recovery survives a closed stdout and stderr -----------------------------
+
+# run_closed_pipe: apply with stdout and stderr on a pipe whose reader is gone.
+# SIGPIPE is restored to its default for the child, as in a real shell.
+run_closed_pipe() {
+  python3 -I -c '
+import os
+import subprocess
+import sys
+
+r, w = os.pipe()
+os.close(r)
+sys.exit(subprocess.run(sys.argv[1:], stdout=w, stderr=w).returncode)
+' bash "$RESTORE" apply "$CAND" "$SHA"
+  RC=$?
+}
+
+case_apply_signal_with_closed_pipe() {
+  setup apply-pipe-undo
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=2 STUB_SIGNAL=HUP
+  run_closed_pipe
+  check "undo: exit 129, not killed by SIGPIPE (got $RC)" eq "$RC" 129
+  check "undo: live files and metadata byte-identical" files_intact
+  check "undo: exact stop sequence" eq "$(stops)" "$STOP_ALL"
+  check "undo: units restart in start order" eq "$(starts)" "$START_ALL"
+  check "undo: all units active" all_units_active
+  check "undo: journal says rolled back" grep -qx rolled-back "$(journal_file)"
+  check "undo: the previewed file is still there" cmp -s "$CAND" "$FIXTURE"
+
+  setup apply-pipe-installed
+  live_db
+  candidate
+  export STUB_SIGNAL_AT=5 STUB_SIGNAL=HUP
+  run_closed_pipe
+  check "installed: exit 129, not killed by SIGPIPE (got $RC)" eq "$RC" 129
+  check "installed: new database in place" cmp -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$FIXTURE"
+  check "installed: units start in start order" eq "$(starts)" "$START_ALL"
+  check "installed: all units active" all_units_active
+  check "installed: journal says it finished" grep -qx finished-after-interruption "$(journal_file)"
+}
+
+CASES=(
+  case_usage
+  case_requires_root
+  case_preview_happy_path
+  case_preview_bad_arguments
+  case_preview_corrupt
+  case_preview_failures_clean_up
+  case_preview_refuses_bad_restore_root
+  case_apply_happy_path
+  case_apply_emotiona_was_stopped
+  case_apply_fresh_server
+  case_apply_lock_held
+  case_apply_stop_fails
+  case_apply_unit_state_unknown_at_record
+  case_apply_unit_state_unknown_after_stop
+  case_apply_open_file
+  case_apply_open_file_by_inode
+  case_apply_unreadable_fd_refuses
+  case_apply_proc_unavailable
+  case_apply_path_chain
+  case_apply_root_chain
+  case_apply_different_device
+  case_apply_bad_digest
+  case_apply_sha256sum_fails
+  case_apply_install_fails
+  case_apply_start_fails
+  case_apply_refuses_symlinked_db_files
+  case_apply_signal_undo
+  case_apply_signal_after_install
+  case_apply_signal_undo_fails
+  case_apply_signal_with_closed_pipe
+)
+
+for name in "${CASES[@]}"; do
+  CASE_FAILS=0
+  "$name"
+  if [ "$CASE_FAILS" -eq 0 ]; then
+    echo "PASS $name"
+  else
+    echo "FAIL $name ($CASE_FAILS checks)"
+    FAILED_CASES=$((FAILED_CASES + 1))
+  fi
+done
+
+if [ "$FAILED_CASES" -ne 0 ]; then
+  echo "$FAILED_CASES of ${#CASES[@]} cases failed"
+  exit 1
+fi
+echo "all ${#CASES[@]} cases passed"
