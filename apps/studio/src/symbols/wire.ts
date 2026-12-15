@@ -7,6 +7,11 @@ import type { Swap } from "../targets/service";
 import type { SymbolDetail } from "./edits";
 import type { SymbolSearchResult } from "./search/types";
 import type {
+  SymbolBundle,
+  SymbolExportRequest,
+  SymbolReplayResult,
+} from "./files";
+import type {
   SymbolForecast,
   SymbolForecastRequest,
   SymbolPlan,
@@ -20,6 +25,14 @@ export const MAX_SYMBOL_BUNDLE_BYTES = 16_777_216;
 
 const ajv = new Ajv2020({ strict: true, ownProperties: true });
 ajv.addSchema(v1Schema).addSchema(v2Schema);
+
+export function frozenJson<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) frozenJson(child);
+    Object.freeze(value);
+  }
+  return value;
+}
 
 interface SymbolDefinitions {
   ForecastRequest: SymbolForecastRequest;
@@ -35,6 +48,9 @@ interface SymbolDefinitions {
   };
   SwapResult: { readonly shuffledSeeds: string; readonly fingerprint: string };
   Search: SymbolSearchResult;
+  ExportRequest: SymbolExportRequest;
+  Bundle: SymbolBundle;
+  ReplayResult: SymbolReplayResult;
   ErrorResponse: { readonly error: SymbolServiceProblem };
 }
 

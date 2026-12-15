@@ -8,13 +8,15 @@ use emotiona_core::symbols::{
 };
 use serde::Serialize;
 
-use crate::{ApiError, AppState, UnsupportedQuota, handle};
+use crate::{ApiError, AppState, MAX_REQUEST_BYTES, UnsupportedQuota, handle_with_limit};
 
+mod bundle;
 mod edits;
 mod request;
 mod response;
 mod search;
 
+pub(super) use bundle::{export, replay};
 pub(super) use edits::{detail, swaps};
 pub(super) use search::search;
 
@@ -92,16 +94,31 @@ async fn calculate(
     request: Request,
     kernel: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, kernel)
-        .await
-        .map_err(|mut error| {
-            if let Some(path) = &mut error.body.path {
-                while path.chars().count() > 1024 {
-                    path.truncate(path.rfind('/').unwrap_or_default());
-                }
+    calculate_with_limit(state, request, MAX_REQUEST_BYTES, kernel).await
+}
+
+async fn calculate_with_limit(
+    state: AppState,
+    request: Request,
+    limit: usize,
+    kernel: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
+) -> Result<Response, ApiError> {
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        limit,
+        kernel,
+    )
+    .await
+    .map_err(|mut error| {
+        if let Some(path) = &mut error.body.path {
+            while path.chars().count() > 1024 {
+                path.truncate(path.rfind('/').unwrap_or_default());
             }
-            error
-        })
+        }
+        error
+    })
 }
 
 fn generation(body: &[u8]) -> Result<(ValidatedModel, RunSpec), ApiError> {

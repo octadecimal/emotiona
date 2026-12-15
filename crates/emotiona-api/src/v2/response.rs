@@ -9,7 +9,7 @@ use emotiona_core::symbols::{Admission, Checks, Forecast, ForecastMethod, Metric
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{ApiError, MAX_RESPONSE_BYTES};
+use crate::{ApiError, MAX_RESPONSE_BYTES, MAX_SYMBOL_FILE_BYTES};
 
 use super::VERSIONS;
 
@@ -39,15 +39,15 @@ fn too_large() -> ApiError {
     )
 }
 
-#[derive(Default)]
 struct BoundedResponse {
     bytes: Vec<u8>,
     overflow: bool,
+    limit: usize,
 }
 
 impl Write for BoundedResponse {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > MAX_RESPONSE_BYTES - self.bytes.len() {
+        if bytes.len() > self.limit - self.bytes.len() {
             self.overflow = true;
             return Err(io::Error::other(
                 "serialized symbol response exceeds its byte limit",
@@ -63,7 +63,19 @@ impl Write for BoundedResponse {
 }
 
 pub(super) fn encode(value: &impl Serialize) -> Result<Response, ApiError> {
-    let mut output = BoundedResponse::default();
+    encode_with_limit(value, MAX_RESPONSE_BYTES)
+}
+
+pub(super) fn encode_file(value: &impl Serialize) -> Result<Response, ApiError> {
+    encode_with_limit(value, MAX_SYMBOL_FILE_BYTES)
+}
+
+fn encode_with_limit(value: &impl Serialize, limit: usize) -> Result<Response, ApiError> {
+    let mut output = BoundedResponse {
+        bytes: Vec::new(),
+        overflow: false,
+        limit,
+    };
     serde_json::to_writer(&mut output, value).map_err(|_| {
         if output.overflow {
             too_large()
@@ -174,7 +186,7 @@ fn metrics(metrics: &Metrics) -> Value {
     })
 }
 
-fn checks(checks: Checks) -> Value {
+pub(super) fn checks(checks: Checks) -> Value {
     json!({
         "rtp": checks.rtp,
         "hitRate": checks.hit_rate,
