@@ -31,20 +31,16 @@ Use the same newest-first history in the bundled and live views. Each entry cont
 
 ### Slice 1: Derive and audit release history
 
-- **Status:** in progress
+- **Status:** merged in #59
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [release history CLI](../../scripts/release/HISTORY.md) derives one version per integration from a full Git checkout and GitHub's merged PRs. Its [shared snapshot](../../scripts/release/fixtures/release-history.json) covers the root through #48 at 0.19.0.
 
-**Outcome** A dependency-free TypeScript CLI running under the repository's Node version produces deterministic version and history JSON for an explicit revision (decisions 1 and 3).
+Rules:
 
-- Walk full first-parent ancestry from `df01c60a851f1d7dfe1898c0db484e25236be76c` at `0.0.0` to the target SHA in integration order. Reject shallow or divergent history. Never order by PR number, timestamp or workflow completion.
-- Increment once per squash or merge. Use the squash subject and real breaking footers, ignoring body bullets. For a merge, take the strongest change across newly introduced non-merge commits. A Conventional Commit breaking bang or `BREAKING CHANGE` or `BREAKING-CHANGE` footer bumps major, including before 1.0. Scoped or plain `feat` bumps minor. Everything else bumps patch, including docs, tests and CI. Reset lower components.
-- Reconcile squash suffixes and merge headers against paginated GitHub merged PRs targeting `main`, keyed by integration SHA. Match #1 to `74f783d37b555cb3034e1a385a5ef70022eaad77` and #2 to `971d0faca70eb05560ce7ea3a7ea8cf3dab1d957`. Ignore integrations outside the target prefix. Link the root and verified direct commits to GitHub commits.
-- Read each PR's complete original commit list in PR order, including all pages. Keep non-merge subjects for expansion. Use the landed subject for a squash summary and the merged PR title for a standard merge. Strip the redundant PR suffix. Original subjects enrich the display and never create extra bumps.
-- Retry transient errors and metadata lag with bounded backoff. Fail the release with the offending SHA or PR if mapping is incomplete, duplicated or ambiguous. Prefer squash merges. Require a reviewed mapping for exceptional history such as grouping a rebased range at its final SHA before publishing. Cache only complete immutable results keyed by repository, integration SHA and generator format. A cold run must reproduce the mapping.
-
-**Verify** Test a fixture repository with ties, out-of-order numbers, multiple commits, scoped features, breaking footers, squash bullets, direct commits, rebases, pagination and missing metadata. Compare repeated runs and all 49 historical mappings through `c86955d`. Assert #1 → 0.0.1, #2 → 0.0.2, #9 → 0.0.6, #8 → 0.1.0, #49 → 0.18.1 and #48 → 0.19.0. Confirm #46 has two original commits and #38 has thirteen.
+- Walk first parents from `df01c60` at 0.0.0 to the exact requested SHA. Breaking changes bump major even before 1.0, features bump minor and all other changes bump patch. Use the landed squash message or the strongest new non-merge commit in a merge.
+- Match merged PRs to integration SHAs on `main`. Prefer squash merges. Stop for missing or ambiguous metadata and review exceptional direct commits or rebase ranges before publishing.
+- Read `entries` newest first. The first SHA identifies the build. Original non-merge subjects stay in PR order for display only. Omit `pr` for commit links. Packaging supplies the snapshot's `runtimeDigest`.
 
 ### Slice 2: Generate previews and stamp release archives
 
