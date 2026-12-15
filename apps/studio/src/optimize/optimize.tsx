@@ -22,7 +22,7 @@ import type {
   ServiceTransport,
 } from "../targets/service";
 import { FitnessChart } from "./fitness-chart";
-import { variantThresholds } from "./study";
+import { searchRunSpec, variantRunSpec } from "./study";
 import "./optimize.css";
 
 const count = new Intl.NumberFormat("en-US");
@@ -50,13 +50,7 @@ interface OptimizeProps {
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly onGenerated: (spec: RunSpec, result: Run) => void;
   readonly active?: boolean;
-  readonly guide?: SearchGuide | undefined;
-}
-
-interface SearchGuide {
-  readonly phase: "hold" | "play" | "best";
-  readonly cached: OddsSearch | null;
-  readonly cache: (result: OddsSearch) => void;
+  readonly guidedSearch?: OddsSearch | undefined;
 }
 
 function messageFor(error: unknown, fallback: string) {
@@ -73,35 +67,26 @@ export function Optimize({
   headingRef,
   onGenerated,
   active = true,
-  guide,
+  guidedSearch,
 }: OptimizeProps) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [cached] = useState(guide?.cached);
   const [request, setRequest] = useState<RequestState<OddsSearch>>(
-    cached ? { status: "ready", data: cached } : { status: "pending" },
-  );
-  const storeSearch = useEffectEvent((result: OddsSearch) =>
-    guide?.cache(result),
+    guidedSearch
+      ? { status: "ready", data: guidedSearch }
+      : { status: "pending" },
   );
   const [attempt, setAttempt] = useState(0);
-  const quotas = result.plan.quotas;
   const missing = spec.poolSize - result.retained.count;
-  const searchSpec = useMemo<SearchSpec>(
-    () => ({
-      ...spec,
-      quotas: { mode: "fixed", counts: quotas },
-    }),
-    [quotas, spec],
-  );
+  const searchSpec = useMemo(() => searchRunSpec(spec, result), [result, spec]);
 
   const focusHeading = useEffectEvent(() => {
-    if (!guide && active && !headingRef) heading.current?.focus();
+    if (!guidedSearch && active && !headingRef) heading.current?.focus();
   });
   useEffect(() => focusHeading(), []);
 
   useEffect(() => {
-    if (cached) return;
+    if (guidedSearch) return;
     const controller = new AbortController();
     const { signal } = controller;
     // Let an immediate unmount (including the Strict Mode effect check) cancel
@@ -112,10 +97,7 @@ export function Optimize({
         .search(searchSpec, signal)
         .then(
           (data) => {
-            if (!signal.aborted) {
-              storeSearch(data);
-              setRequest({ status: "ready", data });
-            }
+            if (!signal.aborted) setRequest({ status: "ready", data });
           },
           (error: unknown) => {
             if (!signal.aborted)
@@ -130,7 +112,7 @@ export function Optimize({
         );
     });
     return () => controller.abort();
-  }, [attempt, cached, searchSpec, transport]);
+  }, [attempt, guidedSearch, searchSpec, transport]);
 
   return (
     <section className="optimize-view" aria-labelledby={title}>
@@ -211,7 +193,7 @@ export function Optimize({
           transport={transport}
           onGenerated={onGenerated}
           active={active}
-          guidedPhase={guide?.phase}
+          guided={Boolean(guidedSearch)}
         />
       )}
     </section>
@@ -225,7 +207,7 @@ function SearchResults({
   transport,
   onGenerated,
   active,
-  guidedPhase,
+  guided,
 }: {
   search: OddsSearch;
   spec: SearchSpec;
@@ -233,7 +215,7 @@ function SearchResults({
   transport: ServiceTransport;
   onGenerated: OptimizeProps["onGenerated"];
   active: boolean;
-  guidedPhase: SearchGuide["phase"] | undefined;
+  guided: boolean;
 }) {
   const fitnessTitle = useId();
   const oddsTitle = useId();
@@ -242,9 +224,7 @@ function SearchResults({
     () =>
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
   );
-  const [index, setIndex] = useState(
-    reduced || guidedPhase === "best" ? lastGeneration : 0,
-  );
+  const [index, setIndex] = useState(reduced || guided ? lastGeneration : 0);
   const [playing, setPlaying] = useState(!reduced);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -253,11 +233,7 @@ function SearchResults({
   const { candidate } = selected;
   // While the workspace is hidden behind another page, the generation
   // interval pauses and resumes where it stopped.
-  const advancing =
-    active &&
-    playing &&
-    index < lastGeneration &&
-    (guidedPhase === undefined || guidedPhase === "play");
+  const advancing = active && playing && index < lastGeneration && !guided;
   const atBest = index === lastGeneration;
   const originalEstimate = BigInt(result.plan.estimatedDraws);
   const estimate = BigInt(candidate.estimatedDraws);
@@ -272,9 +248,8 @@ function SearchResults({
   }, [advancing, lastGeneration]);
 
   useEffect(() => {
-    if (guidedPhase === "best" || reduced) setIndex(lastGeneration);
-    else if (guidedPhase === "hold") setIndex(0);
-  }, [guidedPhase, lastGeneration, reduced]);
+    if (guided || reduced) setIndex(lastGeneration);
+  }, [guided, lastGeneration, reduced]);
 
   useLayoutEffect(() => () => request.current?.abort(), []);
 
@@ -291,7 +266,7 @@ function SearchResults({
     setPlaying(false);
     setGenerating(true);
     setGenerationError(null);
-    const variant = { ...spec, thresholds: variantThresholds(spec, selected) };
+    const variant = variantRunSpec(spec, selected);
     try {
       const run = await createServiceClient(transport).generate(
         variant,

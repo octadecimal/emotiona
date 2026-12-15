@@ -39,13 +39,20 @@ import {
 import { Landscape } from "./landscape";
 import { Optimize } from "./optimize/optimize";
 import { OriginalRunDialog } from "./optimize/original-run-dialog";
-import { ORIGINAL_THRESHOLDS } from "./optimize/study";
+import {
+  ORIGINAL_THRESHOLDS,
+  searchRunSpec,
+  variantRunSpec,
+} from "./optimize/study";
 import { liveOverview } from "./overview/live-run";
 import { Overview } from "./overview/overview";
 import type { OverviewEdit } from "./overview/types";
 import { Playback } from "./playback";
 import type { PlaybackRun, PlaybackShortage } from "./playback";
-import type { PlaybackMilestone } from "./playback/Playback";
+import type {
+  GuidedPlaybackTask,
+  PlaybackMilestone,
+} from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import type { FileExportSource } from "./replay/replay";
@@ -89,6 +96,7 @@ import { ReelTargets } from "./reels/workspace/reel-targets";
 import type { SubmittedReelRun } from "./reels/workspace/run";
 import type { VerifiedReelReplay } from "./reels/workspace/service";
 import type { ArrangementVariant } from "./reels/search/arrangement-search";
+import { checkReference, prepareCheckRuns } from "./tour/keeping/files";
 
 export interface WorkspaceRunActions {
   readonly openBucket?: (runId: string, bucketId: number) => void;
@@ -208,12 +216,17 @@ const runViews = [
 export type GuidedRun = "short" | "optimized" | "reference";
 
 export interface GuidedWorkspace {
-  hasRun(run: GuidedRun): boolean;
+  generate(run: GuidedRun, signal: AbortSignal): Promise<Run>;
+  search(signal: AbortSignal): Promise<OddsSearch>;
+  prepareChecks(signal: AbortSignal): Promise<void>;
+  deficits(): readonly { bucket: number; label: string; missing: number }[];
+  openDeficit(bucket: number): void;
+  startShortPlayback(draw: number): void;
   show(run: GuidedRun, view: (typeof runViews)[number]): void;
   plan(run: Exclude<GuidedRun, "optimized">): void;
   inspect(run: GuidedRun, bucket: number, filter: BucketView["filter"]): void;
   replayReference(seed: number): void;
-  resumeSearch(): void;
+  showSearch(): void;
 }
 
 interface WorkspaceGuide {
@@ -221,14 +234,12 @@ interface WorkspaceGuide {
   readonly plannedPayoutDraft: Ref<() => PayoutDraft | null>;
   readonly milestone: PlaybackMilestone | undefined;
   readonly playbackControls: HTMLElement | null;
-  readonly searchPhase: "hold" | "play" | "best";
+  readonly playbackTask: GuidedPlaybackTask | undefined;
+  readonly comparison:
+    { readonly signal: AbortSignal; readonly revision: number } | undefined;
   readonly bucketSeed: number | undefined;
   readonly practicingSwap: boolean;
   readonly swapControls: HTMLElement | null;
-  readonly commitRun: (
-    destination: "Overview" | "Playback",
-    commit: () => void,
-  ) => void;
 }
 
 export const initialSpec = parseRunSpec({
@@ -362,7 +373,22 @@ function GameWorkspace({
     suspendedRef.current = !active || Boolean(guide);
   }, [active, guide]);
   const shortageTitle = useId();
+  const comparisonSignal = guide?.comparison?.signal;
+  const compareFixed = useMemo<typeof service.compare>(
+    () =>
+      comparisonSignal
+        ? (active, baseline, results, signal) =>
+            service.compare(
+              active,
+              baseline,
+              results,
+              AbortSignal.any([signal, comparisonSignal]),
+            )
+        : service.compare,
+    [comparisonSignal],
+  );
   const guidedSearch = useRef<OddsSearch | null>(null);
+  const guidedRuns = useRef(new Map<GuidedRun, WorkspaceRun>());
   const [runs, setRuns] = useState<readonly RunEntry[]>([]);
   const [activeId, setActiveId] = useState<string | null>(
     saved?.selectedRunId ?? null,
@@ -836,13 +862,13 @@ function GameWorkspace({
     });
   }
 
-  function addRun(
+  function fixedEntry(
     spec: RunSpec,
     result: Run,
     replayed?: VerifiedReplay,
     sourceRunId?: string,
-  ) {
-    const entry: WorkspaceRun = {
+  ): WorkspaceRun {
+    return {
       id: crypto.randomUUID(),
       gameId: game.id,
       ...(sourceRunId === undefined ? {} : { sourceRunId }),
@@ -851,6 +877,15 @@ function GameWorkspace({
       ...(replayed ? { swaps: replayed.swaps, edit: replayed.edit } : {}),
       playback: playbackRun(spec, result),
     };
+  }
+
+  function addRun(
+    spec: RunSpec,
+    result: Run,
+    replayed?: VerifiedReplay,
+    sourceRunId?: string,
+  ) {
+    const entry = fixedEntry(spec, result, replayed, sourceRunId);
     if (saved) {
       const origin = replayed
         ? { origin: "replay" as const, bundle: replayed.bundle }
@@ -870,14 +905,9 @@ function GameWorkspace({
         selectedRunId: entry.id,
       };
     }
-    const destination = replayed ? "Checks" : "Playback";
-    const commit = () => {
-      setRuns((previous) => [...previous, entry]);
-      setView(destination);
-      showRun(entry);
-    };
-    if (guide && destination !== "Checks") guide.commitRun(destination, commit);
-    else commit();
+    setRuns((previous) => [...previous, entry]);
+    setView(replayed ? "Checks" : "Playback");
+    showRun(entry);
     return true;
   }
 
@@ -930,11 +960,96 @@ function GameWorkspace({
   }
 
   function sampleRun(kind: GuidedRun) {
-    return fixedRuns.find((run) => guidedRunKind(run) === kind);
+    return guidedRuns.current.get(kind);
+  }
+
+  function installSampleRun(
+    kind: GuidedRun,
+    spec: RunSpec,
+    result: Run,
+    sourceRunId?: string,
+  ) {
+    const existing = sampleRun(kind);
+    if (existing) return existing;
+    const entry = fixedEntry(spec, result, undefined, sourceRunId);
+    guidedRuns.current.set(kind, entry);
+    setRuns((previous) => [...previous, entry]);
+    return entry;
+  }
+
+  function shortSample() {
+    const run = sampleRun("short");
+    if (!run)
+      throw new Error("Generate the short run before starting the experiment.");
+    return run;
+  }
+
+  async function searchSample(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (guidedSearch.current) return guidedSearch.current;
+    const { spec, result } = shortSample();
+    const search = await service.search(searchRunSpec(spec, result), signal);
+    signal.throwIfAborted();
+    if (search.selected.candidate.estimatedDraws !== "100348")
+      throw new Error("The search differs from the Midnight Valley example.");
+    guidedSearch.current = search;
+    return search;
+  }
+
+  async function generateSample(kind: GuidedRun, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const existing = sampleRun(kind);
+    if (existing) return existing.result;
+    const source = kind === "optimized" ? shortSample() : undefined;
+    const search = source ? await searchSample(signal) : undefined;
+    const spec =
+      source && search
+        ? variantRunSpec(
+            searchRunSpec(source.spec, source.result),
+            search.selected,
+          )
+        : kind === "reference"
+          ? initialSpec
+          : shortSampleSpec;
+    const result = await service.generate(spec, signal);
+    signal.throwIfAborted();
+    if (kind !== "reference")
+      checkReference(result, kind === "short" ? "diagnostic" : "pool");
+    return installSampleRun(kind, spec, result, source?.id).result;
   }
 
   useImperativeHandle(guide?.navigation, () => ({
-    hasRun: (kind) => Boolean(sampleRun(kind)),
+    generate: generateSample,
+    search: searchSample,
+    prepareChecks: (signal) =>
+      prepareCheckRuns(
+        {
+          generate: service.generate,
+          find: sampleRun,
+          install: installSampleRun,
+        },
+        signal,
+      ),
+    deficits() {
+      const shortage = shortageFor(shortSample());
+      return (shortage?.deficits ?? []).map(({ bucket, missing }) => ({
+        bucket,
+        label: bucketLabels[bucket]!,
+        missing,
+      }));
+    },
+    openDeficit(bucket) {
+      openBucket(shortSample().id, bucket);
+    },
+    startShortPlayback(draw) {
+      const run = shortSample();
+      if (run !== visibleRun || experiment) showRun(run);
+      setReplay((previous) => ({
+        draw,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
+      setView("Playback");
+    },
     show(kind, destination) {
       const run = sampleRun(kind);
       if (!run) return;
@@ -970,7 +1085,7 @@ function GameWorkspace({
       }));
       setView("Playback");
     },
-    resumeSearch() {
+    showSearch() {
       const run = sampleRun("short");
       if (!run || (experiment && run === visibleRun)) return;
       showRun(run);
@@ -1413,6 +1528,7 @@ function GameWorkspace({
       visible={active && view === "Playback"}
       guidedMilestone={guide?.milestone}
       guidedControls={guide?.playbackControls}
+      guidedTask={guide?.playbackTask}
       edited={(visibleRun.swaps?.length ?? 0) > 0}
       recoveryLabel="Review shortfall and edit targets"
       {...(canEditFixed && {
@@ -1478,8 +1594,10 @@ function GameWorkspace({
     <main
       className={`studio-container workspace${sample ? " sample-workspace" : ""}`}
       data-tour-run={
-        guide && visibleRun ? guidedRunKind(visibleRun) : undefined
+        sample && visibleRun ? guidedRunKind(visibleRun) : undefined
       }
+      data-tour-run-id={sample ? visibleRun?.id : undefined}
+      data-tour-source-run-id={sample ? visibleRun?.sourceRunId : undefined}
       ref={workspaceRoot}
     >
       {active && !guide && (
@@ -1793,17 +1911,7 @@ function GameWorkspace({
           transport={sendStudioRequest}
           active={active}
           headingRef={viewHeading}
-          guide={
-            guide
-              ? {
-                  phase: guide.searchPhase,
-                  cached: guidedSearch.current,
-                  cache: (result) => {
-                    guidedSearch.current = result;
-                  },
-                }
-              : undefined
-          }
+          guidedSearch={guide ? (guidedSearch.current ?? undefined) : undefined}
           onGenerated={(spec, result) => generated(spec, result, visibleRun.id)}
         />
       )}
@@ -1986,14 +2094,14 @@ function GameWorkspace({
       )}
       {visibleEntry && view === "Compare" && !experiment && (
         <Compare
-          key={visibleEntry.id}
+          key={`${visibleEntry.id}:${guide?.comparison?.revision ?? 0}`}
           active={visibleEntry}
           focusOnMount={false}
           headingRef={viewHeading}
           runs={runs}
           catalog={choices}
           loadRun={saved ? loadRun : undefined}
-          request={service.compare}
+          request={compareFixed}
           crossModelRequest={compareCrossModel}
           reelClient={reelClient}
           gameTitle={game.name}

@@ -64,35 +64,17 @@ Slice 1 owns the launch and exercise contract and supplies the first working exp
 
 ### Slice 1: Choose a section and improve the first pool
 
-- **Status:** in progress
+- **Status:** merged in #154
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Visitors can start the full tour from Welcome or choose any of six sections from the workspace. In Fixed Payouts they adjust the practice odds, control playback, investigate the shortfall and compare two runs with the same budget.
 
-**Outcome** Both launch paths, all six standalone starts and the shared exercise behavior work in Studio. A visitor completes the first experiment from Targets through Compare (Decisions 1–5).
+Rules:
 
-**Changes for members** Pick a lesson from the workspace, see progress within it and operate the sample by keyboard or touch. Two new guided playback buttons let visitors find the full bucket and advance one draw. The first experiment ends with two independently selectable runs.
-
-Implement the tour contract in the Studio shell, guide, sample and scene interfaces. Keep the original workspace mounted and inactive during the tour. Use the following prompts in order.
-
-| Prompt | Action and evidence |
-| --- | --- |
-| Set the goal | Read the 100,000-result goal and 110,000-draw budget. Explain hit rate, return to player (RTP) and volatility beside the targets. |
-| Change the 100×+ odds | Adjust the practice slider. Require a changed, valid value and its matching settled projection after pointer release or keyboard adjustment. Show the estimate and candidate RTP alongside fixed quotas and planned retained RTP. Skipping shows 0.030% → 0.031%, 196,667 → 190,323 estimated draws and 96% retained RTP. |
-| Generate | State that the practice change resets. Generate with the original settings. Wait for the completed short run. Playback begins paused. |
-| Control playback | Play, then pause. Require the learner's pause action. Focus, autoplay ending or a programmatic pause cannot qualify. Offer Replay if the run ends first. |
-| Find the full bucket | Press **Jump to 0× fill**. Find the 0× bucket-fill event in the full run history, even if playback has already passed it. Seek to that event and confirm paused at 90,095 with 70,000 zeros kept. |
-| Advance one draw | Press **+1 draw** or use ArrowRight on the Candidate draw slider from 90,095. At 90,096 the extra zero is discarded. Zeros kept stay at 70,000 and total retained stays at 90,095. |
-| Investigate | Show Overview with 94,558 kept and 5,442 missing. Select 2–5× from the deficits. Confirm the 3× bucket shows 4,154 of 4,200, leaving 46 missing. |
-| Start experiment | Start the search on the short run. Wait for the validated result and selected generation 32. Read the 100,348-draw prediction before testing. |
-| Generate variant | Generate a separate run under the same budget. Confirm actual fill at 101,960. Read Compare with the same planned counts and the baseline shortfall. Distinguish all-draw RTP from kept-result RTP. |
-| Revisit | Select Short run in Run. Confirm its 110,000-draw endpoint and 5,442 missing spots. Keep the improved run accessible. |
-
-Add both buttons only to the guided [playback controls](../../apps/studio/src/playback/Playback.tsx). Use the existing seek operation for both, with the event's draw or the paused cursor plus one. Leave Studio's general Next event behavior unchanged. If a visitor scrubs past the requested draw, keep the jump available to restore the starting position.
-
-**Verify** Exercise each menu choice, direct Welcome entry, full and standalone boundaries, cancellation during section 6 setup and focus restoration after the menu item unmounts. Test wrong selections, dragging, stale projections, duplicate activation, natural playback end, jumps from either side of 90,095, failed generation, search and comparison, then Retry. Back across the search and runs must issue no duplicate generation or search requests. Confirm the unchanged remainder still reaches Finish.
-
-Count generation requests during Checks setup only, before file actions. Expect zero on the full path, on standalone 3 → 4 → 5 → 6 and on Back into Checks. Expect two on a fresh 4 → 5 → 6, 5 → 6 or direct 6. Retry after only the variant failed sends one. Assert the short and improved run IDs stay distinct and stable and the source link survives every transition.
+- Pass the current attempt’s abort signal to scene work. Record an outcome only while that attempt is active.
+- Keep recorded answers separate from reusable runs and searches. Retrying a prompt clears dependent answers and preserves matching results for the visit.
+- Use the ordered section catalog and count every prompt. Continue starts a new standalone Back boundary without clearing the sample.
+- Prepare missing Checks examples in order. Keep the short run’s ID and link the improved run to it with `sourceRunId`.
 
 ### Slice 2: Find, replay and swap a rare result
 

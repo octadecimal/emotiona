@@ -17,6 +17,8 @@ import {
 } from "./release-history/release-version";
 import type { SessionGame } from "./session";
 import { StudioNavigationContext } from "./studio-navigation";
+import { sections } from "./tour/catalog";
+import type { TourLaunch } from "./tour/catalog";
 import { Icon, TourIcon, WorkspaceActions } from "./views";
 
 type FocusTarget = () => HTMLButtonElement | null;
@@ -29,7 +31,7 @@ interface HeaderProps {
   onHome: MouseEventHandler<HTMLButtonElement>;
   onReturn?: MouseEventHandler<HTMLButtonElement> | undefined;
   onNewGame?: ((trigger: FocusTarget) => void) | undefined;
-  onTour: MouseEventHandler<HTMLButtonElement>;
+  onTour: (launch: TourLaunch, trigger: HTMLButtonElement) => void;
   account?: Account | undefined;
   suspended: boolean;
   onAccount: () => void;
@@ -43,6 +45,146 @@ interface HeaderProps {
 function menuItems(menu: HTMLDivElement | null) {
   return Array.from(
     menu?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [],
+  );
+}
+
+function handleMenuKeys(
+  event: KeyboardEvent,
+  menu: HTMLDivElement | null,
+  close: () => void,
+  focus: (item: HTMLButtonElement) => void,
+) {
+  if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape") event.preventDefault();
+    close();
+    return;
+  }
+  const items = menuItems(menu);
+  const current = items.findIndex((item) => item === document.activeElement);
+  const indices: Record<string, number> = {
+    ArrowDown: (current + 1) % items.length,
+    ArrowUp: (current - 1 + items.length) % items.length,
+    Home: 0,
+    End: items.length - 1,
+  };
+  const next = indices[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const item = items[next];
+  if (item) focus(item);
+}
+
+function focusTourItem(item: HTMLButtonElement) {
+  item.focus({ preventScroll: true });
+  const panel = item.parentElement;
+  if (!panel) return;
+  const bounds = panel.getBoundingClientRect();
+  const rect = item.getBoundingClientRect();
+  panel.scrollTop +=
+    rect.top < bounds.top
+      ? rect.top - bounds.top
+      : Math.max(0, rect.bottom - bounds.bottom);
+}
+
+function TourLauncher({ onTour }: Pick<HeaderProps, "onTour">) {
+  const [open, setOpen] = useState(false);
+  const first = useRef<"first" | "last">("first");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const items = menuItems(menu.current);
+    const item = first.current === "last" ? items.at(-1) : items[0];
+    if (item) focusTourItem(item);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !area.current?.contains(event.target))
+        setOpen(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  function close() {
+    trigger.current?.focus({ preventScroll: true });
+    setOpen(false);
+  }
+
+  function choice(launch: TourLaunch, label: string) {
+    return (
+      <button
+        key={launch}
+        className="button button-quiet"
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        onClick={() => {
+          const button = trigger.current;
+          if (button) onTour(launch, button);
+          close();
+        }}
+      >
+        {label}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className="workspace-tour-action"
+      ref={area}
+      onKeyDown={(event) => {
+        if (open) handleMenuKeys(event, menu.current, close, focusTourItem);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button
+        className="button button-quiet tour-launch"
+        ref={trigger}
+        type="button"
+        aria-label="Guided tour"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => {
+          first.current = "first";
+          setOpen(!open);
+        }}
+        onKeyDown={(event) => {
+          if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp"))
+            return;
+          event.preventDefault();
+          first.current = event.key === "ArrowUp" ? "last" : "first";
+          setOpen(true);
+        }}
+      >
+        <TourIcon />
+      </button>
+      <span aria-hidden="true">Guided tour</span>
+      {open && (
+        <div
+          className="workspace-menu-panel"
+          role="menu"
+          aria-label="Guided tour"
+          ref={menu}
+          id={menuId}
+        >
+          {choice("full", "Take the full tour")}
+          <div className="tour-menu-divider" role="separator" />
+          {sections.map(({ id, label }, index) =>
+            choice(id, `${index + 1}. ${label}`),
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -255,29 +397,6 @@ export function WorkspaceHeader({
     setMenuOpen(false);
   }
 
-  function handleMenuKeys(event: KeyboardEvent) {
-    if (!menuOpen) return;
-    if (event.key === "Escape" || event.key === "Tab") {
-      if (event.key === "Escape") event.preventDefault();
-      closeMenu(true);
-      return;
-    }
-    const items = menuItems(menu.current);
-    const current = items.findIndex((item) => item === document.activeElement);
-    const step = event.key === "ArrowDown" ? 1 : -1;
-    const adjacent = (current + step + items.length) % items.length;
-    const indices: Record<string, number> = {
-      ArrowDown: adjacent,
-      ArrowUp: adjacent,
-      Home: 0,
-      End: items.length - 1,
-    };
-    const next = indices[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    items[next]?.focus();
-  }
-
   function openChangelog(trigger: FocusTarget) {
     changelogTrigger.current = trigger;
     changeChangelog(true);
@@ -383,22 +502,20 @@ export function WorkspaceHeader({
                   onExplore={onExplore}
                 />
               )}
-              <div className="workspace-tour-action">
-                <button
-                  className="button button-quiet tour-launch"
-                  type="button"
-                  aria-label="Guided tour"
-                  onClick={onTour}
-                >
-                  <TourIcon />
-                </button>
-                <span aria-hidden="true">Guided tour</span>
-              </div>
+              <TourLauncher onTour={onTour} />
               {hasMenu && (
                 <div
                   className="workspace-account-menu"
                   ref={menuArea}
-                  onKeyDown={handleMenuKeys}
+                  onKeyDown={(event) => {
+                    if (menuOpen)
+                      handleMenuKeys(
+                        event,
+                        menu.current,
+                        () => closeMenu(true),
+                        (item) => item.focus(),
+                      );
+                  }}
                   onBlur={(event) => {
                     if (
                       !event.relatedTarget ||

@@ -35,6 +35,7 @@ import { AccountsPage } from "./accounts/accounts-page";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
 import { Sample } from "./tour/Sample";
+import type { TourLaunch } from "./tour/catalog";
 import { CopyRunDialog, GameBrowser } from "./games/game-views";
 import { GameSettings } from "./games/game-settings";
 import type { Visibility } from "./games/client";
@@ -108,7 +109,8 @@ function StudioLayout() {
   const [linked, setLinked] = useState(() =>
     savedGames ? linkedGame(window.location.pathname) : null,
   );
-  const [touring, setTouring] = useState(false);
+  const [tourLaunch, setTourLaunch] = useState<TourLaunch | null>(null);
+  const touring = tourLaunch !== null;
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
@@ -327,19 +329,22 @@ function StudioLayout() {
     trigger.current = null;
   }
 
+  function startTour(launch: TourLaunch, button: HTMLButtonElement) {
+    tourReturn.current = {
+      trigger: button,
+      x: window.scrollX,
+      y: window.scrollY,
+    };
+    setTourLaunch(launch);
+  }
+
   const studio = {
     game,
     create: (event: MouseEvent<HTMLButtonElement>) =>
       requestExit("new", event.currentTarget),
     explore: () => openGame("example", "Solar Ridge"),
-    tour: (event: MouseEvent<HTMLButtonElement>) => {
-      tourReturn.current = {
-        trigger: event.currentTarget,
-        x: window.scrollX,
-        y: window.scrollY,
-      };
-      setTouring(true);
-    },
+    tour: (event: MouseEvent<HTMLButtonElement>) =>
+      startTour("full", event.currentTarget),
     registerExport,
     onReplayOpenChange: setReplayOpen,
     welcome: savedGames && !linked ? saved : null,
@@ -539,7 +544,9 @@ function StudioLayout() {
           />
         </div>
       )}
-      {touring && !suspended && <Sample onReturn={() => setTouring(false)} />}
+      {tourLaunch && !suspended && (
+        <Sample launch={tourLaunch} onReturn={() => setTourLaunch(null)} />
+      )}
       {modal === "create" && !suspended && (
         <CreateGameDialog
           onCancel={() => setModal(null)}
@@ -625,7 +632,7 @@ function StudioLayout() {
             ? (source) => requestExit("new", source)
             : undefined
         }
-        onTour={studio.tour}
+        onTour={startTour}
         account={account}
         suspended={suspended}
         onAccount={goToAccount}
