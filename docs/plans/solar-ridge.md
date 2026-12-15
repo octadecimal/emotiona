@@ -121,15 +121,17 @@ Rules:
 
 ### Slice 6: Check, export, and replay
 
-- **Status:** in progress
+- **Status:** merged in #46
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+Checks shows each observed value, target, tolerance and verdict. Save a passing pool or a diagnostic as [Emotiona JSON](../solar-ridge/service/README.md#export-and-replay) and reopen it from Checks or Welcome.
 
-**Outcome** Checks shows observed values, targets, tolerances, and all five verdicts. Viewers can explicitly export a successful pool or a labeled diagnostic and reopen a validated run. Follow decisions 10–12. Reuse the same Rust canonicalization and swap validation as Slice 5. Keep game metadata and the session run ID outside the math fingerprint.
+Rules:
 
-**Verify** Check both export types and the 90,000-draw diagnostic round trip. Reject altered odds, swaps, checks, reordered or duplicate IDs, unsupported versions, truncated files, and oversized input. Verify identical fingerprints across JSON key order and whitespace variations. Confirm cancellation and failed imports preserve the active game. Open a same-title, different-ID file, verify read-only inspection and blocked cross-game comparison, then return to the exact active state.
+- Only `POST /api/v1/replay` accepts a JSON file up to 8 MiB. Keep the 64 KiB request limit for other v1 operations, including export, and the 8 MiB response limit for all operations.
+- Regenerate the original run in Rust, apply swaps in order and verify both versions, the fingerprint, file type, checks and exact sampling order before opening a file. Keep game metadata and session run IDs outside the fingerprint.
+- Match games by lowercase UUIDv4. Give same-game imports a fresh run ID. Keep other games read-only and out of comparisons. Preserve the active workspace on return, cancellation or error.
 
 ### Slice 7: Test changed odds
 

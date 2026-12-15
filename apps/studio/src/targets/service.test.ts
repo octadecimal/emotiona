@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import examples from "../../../../docs/solar-ridge/service/examples.json";
 import studies from "../../../../docs/solar-ridge/service/study.json";
 import reference from "../../../../docs/solar-ridge/reference/runs.json";
@@ -8,11 +8,13 @@ import {
   decodeRun,
   decodeServiceError,
   InvalidResponseError,
+  MAX_REPLAY_BYTES,
   parseRunSpec,
   RunSpecError,
   serializeRunSpec,
   ServiceError,
   ServiceNetworkError,
+  validGameId,
 } from "./service";
 import type { SearchSpec } from "./service";
 
@@ -34,6 +36,77 @@ const completeSpec = parseRunSpec(complete.request.body);
 const completeRun = complete.response.body;
 const completePlan = completeRun.plan;
 if (!completePlan) throw new Error("Missing complete plan.");
+
+describe("v1 replay validation", () => {
+  const gameId = "abcd0000-0000-4000-8000-000000000001";
+  const swaps = [
+    { retainedSeed: 0, replacementSeed: 3 },
+    { retainedSeed: 2, replacementSeed: 6 },
+  ];
+  const metadata = {
+    gameId,
+    title: "Solar Ridge",
+    spec: completeSpec,
+    swaps,
+    fingerprint: "a".repeat(64),
+  };
+  const replayed = { ...metadata, run: completeRun };
+  const raw = JSON.stringify(
+    {
+      schemaVersion: 1,
+      engineVersion: 1,
+      kind: "pool",
+      ...metadata,
+      checks: completeRun.checks,
+      shuffledSeeds: [3, 4, 1, 6],
+    },
+    null,
+    2,
+  );
+
+  it("requires a lowercase UUID with version 4 and an RFC variant", () => {
+    expect(validGameId(gameId)).toBe(true);
+    for (const invalid of [
+      gameId.toUpperCase(),
+      gameId.replace("-4000-", "-7000-"),
+      gameId.replace("-8000-", "-7000-"),
+      gameId + "\n",
+      { gameId },
+    ]) {
+      expect(validGameId(invalid)).toBe(false);
+    }
+  });
+
+  it("rejects an oversized file before reading any bytes or posting it", async () => {
+    const file = new Blob([new Uint8Array(MAX_REPLAY_BYTES + 1)]);
+    const read = vi.spyOn(file, "arrayBuffer");
+    const transport = vi.fn(() => Promise.resolve(json(replayed)));
+    await expect(
+      createServiceClient(transport).replayFile(file, signal()),
+    ).rejects.toThrow(/at most 8 MiB/);
+    expect(read).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("rejects reordered edits even when both orders produce the same retained seeds", async () => {
+    const file = new Blob([raw], { type: "application/json" });
+    const transport = createServiceClient((path, submitted) => {
+      expect(path).toBe("/api/v1/replay");
+      expect(submitted).toBe(raw);
+      return Promise.resolve(json(replayed));
+    });
+    await expect(transport.replayFile(file, signal())).resolves.toMatchObject({
+      swaps,
+      edit: { shuffledSeeds: [3, 4, 1, 6] },
+    });
+    const reordered = createServiceClient(() =>
+      Promise.resolve(json({ ...replayed, swaps: [...swaps].reverse() })),
+    );
+    await expect(reordered.replayFile(file, signal())).rejects.toBeInstanceOf(
+      InvalidResponseError,
+    );
+  });
+});
 
 describe("v1 swap validation", () => {
   const original = decodeRun(completeRun, completeSpec);

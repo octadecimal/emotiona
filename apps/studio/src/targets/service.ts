@@ -1,8 +1,10 @@
 export const PAYOUTS = [0, 0.5, 1.5, 3, 7, 14, 32, 65, 150] as const;
 export const MAX_COUNT = 500_000;
 export const MAX_SEED = 4_294_967_295;
+export const MAX_GAME_TITLE_UNITS = 512;
+export const MAX_REPLAY_BYTES = 8_388_608;
+const MAX_BUNDLE_SWAPS = 1_000;
 const MAX_REQUEST_BYTES = 65_536;
-const MAX_RESPONSE_BYTES = 8_388_608;
 const MAX_ESTIMATE = 18_446_744_073_709_551_615n;
 const encoder = new TextEncoder();
 
@@ -97,6 +99,53 @@ export interface SwapResult {
   readonly fingerprint: string;
 }
 
+export interface ReplaySource {
+  readonly gameId: string;
+  readonly title: string;
+  readonly spec: RunSpec;
+  readonly swaps: readonly Swap[];
+  readonly run: Run;
+  readonly edit?: SwapResult | undefined;
+}
+
+export interface ReplayedRun extends ReplaySource {
+  readonly edit: SwapResult;
+}
+
+interface Bundle extends SwapResult {
+  readonly schemaVersion: 1;
+  readonly engineVersion: 1;
+  readonly kind: "pool" | "diagnostic";
+  readonly gameId: string;
+  readonly title: string;
+  readonly spec: RunSpec;
+  readonly swaps: readonly Swap[];
+  readonly checks: Checks;
+}
+
+export function bundleKind(checks: Checks): Bundle["kind"] {
+  return Object.values(checks).every(Boolean) ? "pool" : "diagnostic";
+}
+
+export function validGameTitle(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= MAX_GAME_TITLE_UNITS &&
+    !/[\uD800-\uDFFF]/u.test(value)
+  );
+}
+
+export function validGameId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length === 36 &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+      value,
+    )
+  );
+}
+
 const errorStatuses = {
   malformed_json: 400,
   unsupported_api_version: 404,
@@ -106,6 +155,8 @@ const errorStatuses = {
   forbidden_origin: 403,
   invalid_run_spec: 422,
   invalid_swap: 422,
+  bundle_mismatch: 422,
+  unsupported_bundle_version: 422,
   empty_pool: 422,
   invalid_thresholds: 422,
   seed_range_overflow: 422,
@@ -682,15 +733,7 @@ export function decodeRun(body: unknown, spec: RunSpec): Run {
     return invalid("Reported fill positions disagree with the draw trace.");
   }
 
-  const rawChecks = record(run.checks, invalid);
-  exactKeys(rawChecks, ["rtp", "hitRate", "volatility", "poolSize", "quotas"]);
-  const checks = {
-    rtp: readBoolean(rawChecks.rtp),
-    hitRate: readBoolean(rawChecks.hitRate),
-    volatility: readBoolean(rawChecks.volatility),
-    poolSize: readBoolean(rawChecks.poolSize),
-    quotas: readBoolean(rawChecks.quotas),
-  };
+  const checks = decodeChecks(run.checks);
   if (
     checks.rtp !== within(retained.rtpPercent, spec.rtpPercent, 0.1) ||
     checks.hitRate !== within(retained.hitPercent, spec.hitPercent, 0.1) ||
@@ -863,6 +906,108 @@ function decodeSearch(body: unknown, spec: SearchSpec): OddsSearch {
   return { generations, selected, proportional };
 }
 
+function decodeChecks(value: unknown): Checks {
+  const checks = record(value, invalid);
+  exactKeys(checks, ["rtp", "hitRate", "volatility", "poolSize", "quotas"]);
+  return {
+    rtp: readBoolean(checks.rtp),
+    hitRate: readBoolean(checks.hitRate),
+    volatility: readBoolean(checks.volatility),
+    poolSize: readBoolean(checks.poolSize),
+    quotas: readBoolean(checks.quotas),
+  };
+}
+
+function readFingerprint(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    value.length !== 64 ||
+    !/^[0-9a-f]{64}$/u.test(value)
+  )
+    return invalid("Expected a lowercase SHA-256 fingerprint.");
+  return value;
+}
+
+function readReplayInputs(value: Record<string, unknown>) {
+  const { gameId, title, swaps } = value;
+  if (!validGameId(gameId) || !validGameTitle(title)) {
+    return invalid("Invalid Emotiona game identity or title.");
+  }
+  if (!Array.isArray(swaps) || swaps.length > MAX_BUNDLE_SWAPS)
+    return invalid("Invalid Emotiona swap list.");
+  const spec = parseRunSpec(value.spec);
+  return {
+    gameId,
+    title,
+    spec,
+    swaps: swaps.map((value: unknown): Swap => {
+      const pair = record(value, invalid);
+      exactKeys(pair, ["retainedSeed", "replacementSeed"]);
+      return {
+        retainedSeed: readNumber(pair.retainedSeed, 0, MAX_SEED, true),
+        replacementSeed: readNumber(pair.replacementSeed, 0, MAX_SEED, true),
+      };
+    }),
+  };
+}
+
+function decodeBundle(body: unknown): Bundle {
+  const bundle = record(body, invalid);
+  exactKeys(bundle, [
+    "schemaVersion",
+    "engineVersion",
+    "kind",
+    "gameId",
+    "title",
+    "spec",
+    "swaps",
+    "fingerprint",
+    "shuffledSeeds",
+    "checks",
+  ]);
+  if (bundle.schemaVersion !== 1 || bundle.engineVersion !== 1)
+    return invalid("Unsupported Emotiona schema or engine version.");
+  const inputs = readReplayInputs(bundle);
+  const checks = decodeChecks(bundle.checks);
+  const kind = bundleKind(checks);
+  const rawSeeds = bundle.shuffledSeeds;
+  if (
+    bundle.kind !== kind ||
+    !Array.isArray(rawSeeds) ||
+    rawSeeds.length > Math.min(inputs.spec.budget, inputs.spec.poolSize)
+  )
+    return invalid("Invalid Emotiona bundle kind or sampling order.");
+  return {
+    schemaVersion: 1,
+    engineVersion: 1,
+    kind,
+    ...inputs,
+    fingerprint: readFingerprint(bundle.fingerprint),
+    shuffledSeeds: rawSeeds.map((seed: unknown) =>
+      readNumber(seed, 0, MAX_SEED, true),
+    ),
+    checks,
+  };
+}
+
+function checkBundle(
+  bundle: Bundle,
+  source: ReplaySource,
+  order: readonly number[],
+) {
+  if (
+    bundle.gameId !== source.gameId ||
+    bundle.title !== source.title ||
+    serializeRunSpec(bundle.spec) !== serializeRunSpec(source.spec) ||
+    JSON.stringify(bundle.swaps) !== JSON.stringify(source.swaps) ||
+    JSON.stringify(bundle.checks) !== JSON.stringify(source.run.checks) ||
+    (source.edit && bundle.fingerprint !== source.edit.fingerprint) ||
+    !equalArrays(bundle.shuffledSeeds, order)
+  ) {
+    return invalid("The bundle does not match the verified run.");
+  }
+}
+
 function isErrorCode(value: unknown): value is ServiceErrorCode {
   return typeof value === "string" && Object.hasOwn(errorStatuses, value);
 }
@@ -899,7 +1044,12 @@ export function decodeServiceError(
 }
 
 export type ServicePath =
-  "/api/v1/plan" | "/api/v1/runs" | "/api/v1/search" | "/api/v1/swaps";
+  | "/api/v1/plan"
+  | "/api/v1/runs"
+  | "/api/v1/search"
+  | "/api/v1/swaps"
+  | "/api/v1/export"
+  | "/api/v1/replay";
 
 export type ServiceTransport = (
   path: ServicePath,
@@ -932,7 +1082,7 @@ async function responseText(
       const { value, done } = await reader.read();
       if (done) return text + decoder.decode();
       size += value.byteLength;
-      if (size > MAX_RESPONSE_BYTES)
+      if (size > MAX_REPLAY_BYTES)
         return invalid("The service response exceeds 8 MiB.");
       text += decoder.decode(value, { stream: true });
     }
@@ -975,7 +1125,7 @@ export function createServiceClient(transport: ServiceTransport) {
   }
 
   async function readRun<T>(
-    path: Exclude<ServicePath, "/api/v1/swaps">,
+    path: "/api/v1/plan" | "/api/v1/runs" | "/api/v1/search",
     spec: RunSpec,
     signal: AbortSignal,
     decode: (body: unknown, spec: RunSpec) => T,
@@ -1005,6 +1155,67 @@ export function createServiceClient(transport: ServiceTransport) {
           quotas: validatedSpec.quotas,
         });
       }),
+    async exportBundle(
+      source: ReplaySource,
+      signal: AbortSignal,
+    ): Promise<Bundle> {
+      const { gameId, title, spec, swaps } = readReplayInputs({ ...source });
+      const serialized = JSON.stringify({ gameId, title, spec, swaps });
+      if (encoder.encode(serialized).byteLength > MAX_REQUEST_BYTES)
+        throw new RunSpecError("The export request exceeds 64 KiB.", "/swaps");
+      return request("/api/v1/export", serialized, signal, (body) => {
+        const bundle = decodeBundle(body);
+        checkBundle(
+          bundle,
+          source,
+          source.edit?.shuffledSeeds ?? source.run.shuffledSeeds,
+        );
+        return bundle;
+      });
+    },
+    async replayFile(file: Blob, signal: AbortSignal): Promise<ReplayedRun> {
+      signal.throwIfAborted();
+      if (file.size > MAX_REPLAY_BYTES)
+        throw new RunSpecError(
+          "Open an Emotiona JSON file of at most 8 MiB.",
+          "",
+        );
+      let raw: string;
+      try {
+        // Preserve the file text, including a BOM if present, for Rust's strict decoder.
+        raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+          await file.arrayBuffer(),
+        );
+      } catch {
+        signal.throwIfAborted();
+        throw new RunSpecError(
+          "Open an Emotiona JSON file encoded as UTF-8.",
+          "",
+        );
+      }
+      return request("/api/v1/replay", raw, signal, (body) => {
+        const response = record(body, invalid);
+        exactKeys(response, [
+          "gameId",
+          "title",
+          "spec",
+          "swaps",
+          "fingerprint",
+          "run",
+        ]);
+        const inputs = readReplayInputs(response);
+        const run = decodeRun(response.run, inputs.spec);
+        const shuffledSeeds = swappedOrder(inputs.spec, run, inputs.swaps);
+        const edit = {
+          shuffledSeeds,
+          fingerprint: readFingerprint(response.fingerprint),
+        };
+        const replayed = { ...inputs, run, edit };
+        const bundle = decodeBundle(JSON.parse(raw) as unknown);
+        checkBundle(bundle, replayed, shuffledSeeds);
+        return replayed;
+      });
+    },
     async swap(
       spec: RunSpec,
       original: Run,
@@ -1012,6 +1223,11 @@ export function createServiceClient(transport: ServiceTransport) {
       signal: AbortSignal,
     ) {
       signal.throwIfAborted();
+      if (swaps.length > MAX_BUNDLE_SWAPS)
+        throw new RunSpecError(
+          "A run can record at most 1,000 swaps. Undo a swap before making another.",
+          "/swaps",
+        );
       const validatedSpec = parseRunSpec(spec);
       const pairs = swaps.map(({ retainedSeed, replacementSeed }) => ({
         retainedSeed,
@@ -1029,14 +1245,8 @@ export function createServiceClient(transport: ServiceTransport) {
         (body): SwapResult => {
           const result = record(body, invalid);
           exactKeys(result, ["shuffledSeeds", "fingerprint"]);
-          const { fingerprint, shuffledSeeds } = result;
-          if (
-            typeof fingerprint !== "string" ||
-            fingerprint.length !== 64 ||
-            !/^[0-9a-f]{64}$/u.test(fingerprint)
-          ) {
-            return invalid("The service returned an invalid fingerprint.");
-          }
+          const fingerprint = readFingerprint(result.fingerprint);
+          const { shuffledSeeds } = result;
           if (
             !Array.isArray(shuffledSeeds) ||
             shuffledSeeds.length !== expected.length ||

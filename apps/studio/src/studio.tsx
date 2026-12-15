@@ -1,4 +1,10 @@
-import { createContext, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 import type { MouseEvent } from "react";
 import { useHookstate } from "@hookstate/core";
 import {
@@ -14,6 +20,7 @@ import { createSessionGame } from "./session";
 import type { SessionGame } from "./session";
 import type { Account } from "./auth/client";
 import { Brand } from "./brand";
+import type { ReplaySource } from "./targets/service";
 import { SignOutButton, Welcome, WorkspaceActions } from "./views";
 import { Workspace } from "./workspace";
 import type { WorkspaceRunActions } from "./workspace";
@@ -25,6 +32,7 @@ interface StudioSession {
   game: SessionGame | null;
   create: (event: MouseEvent<HTMLButtonElement>) => void;
   explore: () => void;
+  registerExport: (source: ReplaySource | null) => void;
 }
 
 const StudioContext = createContext<StudioSession | null>(null);
@@ -54,6 +62,11 @@ function StudioLayout() {
   const [modal, setModal] = useState<Modal | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const transitioning = useRef(false);
+  const activeExport = useRef<ReplaySource | null>(null);
+  const [discardExport, setDiscardExport] = useState<ReplaySource | null>(null);
+  const registerExport = useCallback((source: ReplaySource | null) => {
+    activeExport.current = source;
+  }, []);
   const navigate = rootRoute.useNavigate();
 
   function openGame(kind: SessionGame["kind"], name: string) {
@@ -76,6 +89,7 @@ function StudioLayout() {
   ) {
     trigger.current = event.currentTarget;
     if (game?.kind === "personal") {
+      setDiscardExport(activeExport.current);
       setModal(
         action === "new"
           ? "discard-new"
@@ -93,6 +107,7 @@ function StudioLayout() {
   }
 
   function confirmExit() {
+    setDiscardExport(null);
     if (modal === "discard-sign-out") {
       setModal(null);
       onSignOut?.();
@@ -118,6 +133,7 @@ function StudioLayout() {
     game,
     create: (event: MouseEvent<HTMLButtonElement>) => requestExit("new", event),
     explore: () => openGame("example", "Solar Ridge"),
+    registerExport,
   };
 
   return (
@@ -160,8 +176,12 @@ function StudioLayout() {
                 : "sign-out"
           }
           gameName={game?.name}
-          onCancel={() => setModal(null)}
+          onCancel={() => {
+            setModal(null);
+            setDiscardExport(null);
+          }}
           onConfirm={confirmExit}
+          exportSource={discardExport}
           onCloseAutoFocus={restoreFocus}
         />
       )}
@@ -184,10 +204,15 @@ const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workspace",
   component: function WorkspaceRoute() {
-    const { game } = useStudio();
+    const { game, registerExport } = useStudio();
     const runActions = useContext(RunActionsContext);
     return game ? (
-      <Workspace key={game.id} game={game} actions={runActions} />
+      <Workspace
+        key={game.id}
+        game={game}
+        actions={runActions}
+        registerExport={registerExport}
+      />
     ) : null;
   },
 });
