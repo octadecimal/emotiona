@@ -42,7 +42,7 @@ async function expectCompactAccountRow(page: Page) {
   const bounds = await header.boundingBox();
   const account = header.getByRole("navigation", { name: "Account" });
   const version = account.getByRole("button", { name: /changelog/ });
-  const help = account.getByRole("button", { name: "Help" });
+  const help = account.getByRole("button", { name: "Help", exact: true });
   await expect(help).toBeInViewport({ ratio: 1 });
   const [versionBox, helpBox] = await Promise.all([
     version.boundingBox(),
@@ -108,12 +108,19 @@ test("opens the running build's compact changelog from both signed-in views", as
   } else {
     await page.goto("/");
   }
-  const trigger = page.getByRole("button", {
+  const account = page.getByRole("navigation", {
+    name: "Account",
+    exact: true,
+  });
+  const trigger = account.getByRole("button", {
     name: "Preview v0.18.1 changelog",
+    exact: true,
   });
   await expect(trigger).toHaveText("Preview v0.18.1");
   await expect(trigger).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport();
+  await expect(
+    account.getByRole("button", { name: "Sign out", exact: true }),
+  ).toBeInViewport();
   await expect(
     page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
   ).toBeVisible();
@@ -207,7 +214,7 @@ test("opens the running build's compact changelog from both signed-in views", as
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Tab");
-    const help = page.getByRole("button", { name: "Help" });
+    const help = account.getByRole("button", { name: "Help", exact: true });
     await expect(help).toBeFocused();
     await page.keyboard.press("Enter");
     const guide = page.getByRole("dialog", {
@@ -236,18 +243,20 @@ test("opens the running build's compact changelog from both signed-in views", as
     await page.setViewportSize({ width: 320, height: 640 });
   }
   await trigger.click();
+  const changelog = page.getByRole("dialog", {
+    name: "Changelog",
+    exact: true,
+  });
+  await expect(changelog.getByText("New deployment")).toHaveCount(0);
   await expect(
-    page.getByRole("dialog").getByText("New deployment"),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: /v0\.18\.0 .* 2 commits/i }),
+    changelog.getByRole("button", { name: /v0\.18\.0 .* 2 commits/i }),
   ).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("button", { name: "Close" }).click();
+  await changelog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(trigger).toBeFocused();
 
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
+    account.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
   ).toHaveText("v0.19.0");
   if (narrow) await expectCompactAccountRow(page);
 });
@@ -332,7 +341,9 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   documentStamp = activated;
   await refresh.click();
   await expect(
-    page.getByRole("button", { name: "v0.18.1 changelog" }),
+    page
+      .getByRole("navigation", { name: "Account", exact: true })
+      .getByRole("button", { name: "v0.18.1 changelog", exact: true }),
   ).toBeVisible();
   await expect(update).toHaveCount(0);
   await expect(page).toHaveURL(new URL(originalPath, baseURL).href);
