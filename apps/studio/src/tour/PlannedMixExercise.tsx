@@ -128,21 +128,28 @@ export function PlannedMixExercise({
         </button>
         <span>Auto-balance {view.oddsBalance === "auto" ? "on" : "off"}</span>
       </div>
+      <p className="tour-odds-explanation">
+        Higher odds for rare payouts can help us fill the same mix in fewer
+        draws.
+      </p>
       <dl className="tour-odds-readout" aria-live="polite">
         <div>
           <dt>
-            {limiting === null
-              ? "Draw estimate"
-              : `${bucketLabels[limiting]} draw estimate`}
+            Estimated draws
+            {limiting !== null && <span>To fill {bucketLabels[limiting]}</span>}
           </dt>
           <dd>{drawEstimate(view)}</dd>
         </div>
         <div>
-          <dt>Candidate RTP</dt>
+          <dt>
+            Candidate RTP <span>All draws</span>
+          </dt>
           <dd>{percent(view.projection.candidateRtpPercent)}</dd>
         </div>
         <div>
-          <dt>Retained RTP</dt>
+          <dt>
+            Retained RTP <span>Kept results</span>
+          </dt>
           <dd>{percent(view.projection.retained?.rtpPercent ?? null)}</dd>
         </div>
       </dl>
