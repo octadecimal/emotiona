@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for activate-release.sh and deploy-command.sh.
+# Tests for activate-release.sh, deploy-command.sh and the install.sh helpers.
 #
 # Needs bash, python3, curl, flock and GNU tar. Runs as a normal user with a
 # stub systemctl and a stub HTTP server, so it needs neither root nor systemd.
@@ -8,6 +8,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ACTIVATE=$HERE/activate-release.sh
 DEPLOY_COMMAND=$HERE/deploy-command.sh
+INSTALL=$HERE/install.sh
 
 TMP=$(mktemp -d)
 STUB_SYSTEMCTL=$TMP/systemctl
@@ -19,7 +20,8 @@ stop_servers() {
   for pid_file in "$TMP"/*/state/pid "$TMP"/*/lock-holder.pid; do
     [ -f "$pid_file" ] || continue
     pid=$(cat "$pid_file")
-    kill "$pid" 2>/dev/null || true
+    # KILL: activate-release ignores TERM after the swap and the stub inherits that.
+    kill -KILL "$pid" 2>/dev/null || true
     rm -f "$pid_file"
   done
 }
@@ -42,7 +44,8 @@ echo "$1" >>"$state/calls"
 stop_server() {
   if [ -f "$state/pid" ]; then
     pid=$(cat "$state/pid")
-    kill "$pid" 2>/dev/null || true
+    # KILL: activate-release ignores TERM after the swap and the stub inherits that.
+    kill -KILL "$pid" 2>/dev/null || true
     for _ in $(seq 1 50); do
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.1
@@ -82,6 +85,14 @@ index = ("<html>%s %s</html>\n" % (sha, flaw)).encode()
 release = (sha + "\n").encode()
 if flaw == "badrelease":
     release = ("1" * 40 + "\n").encode()
+elif flaw == "nonl":
+    release = sha.encode()
+elif flaw == "twonl":
+    release = (sha + "\n\n").encode()
+elif flaw == "extra":
+    release = (sha + "\nextra\n").encode()
+elif flaw == "nulnl":
+    release = (sha + "\x00\n").encode()
 prefix = "./" if flaw == "dotslash" else ""
 
 
@@ -132,7 +143,7 @@ free_port() {
 }
 
 # build_release <out.tgz> <n> <mode>
-# mode: ok | bad-health | bad-index | crash. The unpacked tree stays in <out>.d.
+# mode: ok | bad-health | late-health | bad-index | crash. The unpacked tree stays in <out>.d.
 build_release() {
   local out=$1 n=$2 mode=$3 dir sha
   sha=$(sha_for "$n")
@@ -165,6 +176,7 @@ write_binary() {
 if [ "$MODE" = crash ]; then exit 1; fi
 PY=$(cat <<'PYEOF'
 import http.server
+import time
 import os
 import sys
 
@@ -174,12 +186,15 @@ release = os.environ["EMOTIONA_RELEASE"]
 if mode == "bad-health":
     release = "0" * 40
 static_dir = os.environ["EMOTIONA_STATIC_DIR"]
+start = time.time()
+late = float(os.environ.get("STUB_LATE_SECONDS", "0"))
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/health":
-            body = ('{"status":"ok","release":"%s"}' % release).encode()
+            shown = "0" * 40 if mode == "late-health" and time.time() - start < late else release
+            body = ('{"status":"ok","release":"%s"}' % shown).encode()
         elif self.path == "/":
             if mode == "bad-index":
                 body = b"<html>not the release index</html>\n"
@@ -350,7 +365,7 @@ case_unsafe_archives() {
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   local before flaw n=10
   before=$(snapshot)
-  for flaw in abs dotdot symlink hardlink toplevel nobin noindex dup ctrl backslash fifo belowfile badrelease dotslash; do
+  for flaw in abs dotdot symlink hardlink toplevel nobin noindex dup ctrl backslash fifo belowfile badrelease nonl twonl extra nulnl dotslash; do
     n=$((n + 1))
     build_bad "$CASE/bad-$flaw.tgz" "$n" "$flaw"
     run_activate "$(id_for "$n")" "$CASE/bad-$flaw.tgz"
@@ -521,6 +536,121 @@ EOF
   check "sudo not run without a command" test ! -e "$CASE/args"
 }
 
+case_health_deadline_is_hard() {
+  setup late
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 late-health
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_HEALTH_TIMEOUT=2
+  # Reports a wrong release until HEALTH_TIMEOUT + 1 seconds after it starts.
+  STUB_LATE_SECONDS=3
+  export STUB_LATE_SECONDS
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  unset STUB_LATE_SECONDS
+  check "late health exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+}
+
+case_signals_after_swap_still_roll_back() {
+  setup signals
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 bad-health
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  EMOTIONA_HEALTH_TIMEOUT=3
+  bash "$ACTIVATE" "$(id_for 2)" <"$CASE/r2.tgz" >"$CASE/out2" 2>"$CASE/err2" &
+  local pid=$! _
+  for _ in $(seq 1 100); do
+    if [ "$(current_target)" = "releases/$(id_for 2)" ]; then break; fi
+    sleep 0.05
+  done
+  check "swap happened" eq "$(current_target)" "releases/$(id_for 2)"
+  kill -TERM "$pid" 2>/dev/null
+  sleep 0.3
+  kill -INT "$pid" 2>/dev/null
+  wait "$pid"
+  RC=$?
+  check "exit 1 after TERM and INT (got $RC: $(cat "$CASE/err2"))" eq "$RC" 1
+  check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "failed dir removed" test ! -e "$EMOTIONA_ROOT/releases/$(id_for 2)"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_term_before_swap_changes_nothing() {
+  setup preswap
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  local before pid
+  before=$(snapshot)
+  # The archive arrives slowly, so TERM lands while the script is still reading it.
+  (
+    sleep 1
+    cat "$CASE/r2.tgz"
+  ) | bash "$ACTIVATE" "$(id_for 2)" >"$CASE/out2" 2>"$CASE/err2" &
+  pid=$!
+  sleep 0.4
+  kill -TERM "$pid" 2>/dev/null
+  wait "$pid"
+  RC=$?
+  check "exit 143 (got $RC)" eq "$RC" 143
+  check "nothing changed" eq "$(snapshot)" "$before"
+  check "no temp dirs left" no_dot_dirs
+}
+
+case_install_helpers_refuse_symlinks() {
+  setup install
+  local owner out rc before real=$CASE/real
+  owner=$(id -un):$(id -gn)
+  mkdir "$real"
+  chmod 0711 "$real"
+  ln -s "$real" "$CASE/link"
+  before=$(stat -c '%a %U:%G' "$real")
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    ensure_dir "$CASE/link" 0750 "$owner"
+  ) 2>&1)
+  rc=$?
+  check "ensure_dir refuses a symlink" test "$rc" -ne 0
+  check "ensure_dir explains" grep -q "symlink" <<<"$out"
+  check "ensure_dir left the target alone" eq "$(stat -c '%a %U:%G' "$real")" "$before"
+
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    ensure_dir "$CASE/fresh" 0750 "$owner"
+    ensure_dir "$CASE/fresh" 0750 "$owner"
+  ) 2>&1)
+  check "ensure_dir creates then reports unchanged" eq "$out" "$CASE/fresh: updated
+$CASE/fresh: unchanged"
+
+  printf 'original\n' >"$CASE/target"
+  ln -s target "$CASE/dest-link"
+  printf 'replacement\n' >"$CASE/src"
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    install_file "$CASE/src" "$CASE/dest-link" 0644 "$owner"
+  ) 2>&1)
+  rc=$?
+  check "install_file refuses a symlinked destination" test "$rc" -ne 0
+  check "install_file explains" grep -q "symlink" <<<"$out"
+  check "link target unchanged" eq "$(cat "$CASE/target")" "original"
+  check "link still a symlink" test -L "$CASE/dest-link"
+
+  out=$( (
+    # shellcheck source=deploy/vps/install.sh
+    source "$INSTALL"
+    install_file "$CASE/src" "$CASE/plain" 0644 "$owner"
+    install_file "$CASE/src" "$CASE/plain" 0644 "$owner"
+  ) 2>&1)
+  check "install_file installs then reports unchanged" eq "$out" "$CASE/plain: updated
+$CASE/plain: unchanged"
+}
+
 CASES=(
   case_first_activation
   case_second_release_and_bad_health
@@ -535,6 +665,10 @@ CASES=(
   case_closed_output_still_rolls_back
   case_first_activation_fails
   case_deploy_command
+  case_health_deadline_is_hard
+  case_signals_after_swap_still_roll_back
+  case_term_before_swap_changes_nothing
+  case_install_helpers_refuse_symlinks
 )
 
 for name in "${CASES[@]}"; do

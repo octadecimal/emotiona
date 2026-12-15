@@ -153,9 +153,8 @@ def inspect():
     for name in REQUIRED:
         if name not in files:
             reject("missing regular file %s" % name)
-    first_line = release_txt.split(b"\n", 1)[0]
-    if first_line != sha.encode("ascii"):
-        reject("release.txt does not match %s" % sha)
+    if release_txt != sha.encode("ascii") + b"\n":
+        reject("release.txt does not match %s followed by one newline" % sha)
 
 
 def main():
@@ -185,20 +184,35 @@ chmod 0750 "$STAGING/bin/emotiona-api"
 
 sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
+now_ns() { date +%s%N; }
+
+# ms_to_seconds <milliseconds>: decimal seconds for curl --max-time and sleep.
+ms_to_seconds() { printf '%d.%03d' "$(($1 / 1000))" "$(($1 % 1000))"; }
+
+# Poll /api/health until it reports <sha>. Never returns success after the
+# deadline: every request is capped at the time left, and so is every sleep.
 wait_for_health() {
   local want=$1
-  local expected body deadline
+  local expected body deadline remaining_ms cap_ms interval_ms sleep_ms
   expected=$(printf '{"status":"ok","release":"%s"}' "$want")
-  deadline=$((SECONDS + HEALTH_TIMEOUT))
+  interval_ms=$(awk -v s="$HEALTH_INTERVAL" 'BEGIN { printf "%d", s * 1000 }')
+  deadline=$(($(now_ns) + HEALTH_TIMEOUT * 1000000000))
   while :; do
-    body=$(curl -fsS --max-time 2 "$BASE_URL/api/health" 2>/dev/null || true)
-    if [ "$body" = "$expected" ]; then
-      return 0
-    fi
-    if [ "$SECONDS" -ge "$deadline" ]; then
+    remaining_ms=$(((deadline - $(now_ns)) / 1000000))
+    if [ "$remaining_ms" -le 0 ]; then
       return 1
     fi
-    sleep "$HEALTH_INTERVAL"
+    cap_ms=$((remaining_ms < 2000 ? remaining_ms : 2000))
+    body=$(curl -fsS --max-time "$(ms_to_seconds "$cap_ms")" "$BASE_URL/api/health" 2>/dev/null || true)
+    if [ "$body" = "$expected" ] && [ "$(now_ns)" -le "$deadline" ]; then
+      return 0
+    fi
+    remaining_ms=$(((deadline - $(now_ns)) / 1000000))
+    if [ "$remaining_ms" -le 0 ]; then
+      return 1
+    fi
+    sleep_ms=$((remaining_ms < interval_ms ? remaining_ms : interval_ms))
+    sleep "$(ms_to_seconds "$sleep_ms")"
   done
 }
 
@@ -262,6 +276,10 @@ if [ -n "$cur_target" ]; then
     prev_id=$candidate
   fi
 fi
+
+# Point of no return: from here INT and TERM are ignored too, so verification
+# and a rollback always finish and an unverified release is never left current.
+trap '' INT TERM
 
 if [ -e "$RELEASES/$id" ] || [ -L "$RELEASES/$id" ]; then
   rm -rf "${RELEASES:?}/$id"

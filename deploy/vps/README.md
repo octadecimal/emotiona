@@ -33,13 +33,14 @@ If the unit changed while the service runs, restart the service to apply it.
 `activate-release <sha>-<artifact id>` reads the gzip tar archive on stdin.
 
 1. It takes a lock, so only one activation runs at a time.
-   After the archive is read it ignores SIGHUP and SIGPIPE, so a dropped SSH connection cannot stop a rollback halfway.
+   After the archive is read it ignores SIGHUP and SIGPIPE, and once the swap is about to happen it ignores SIGINT and SIGTERM too.
+   A dropped SSH connection or a cancelled job therefore cannot leave an unverified release current.
 2. It rejects archives over 256 MiB, then validates and extracts them with one Python `tarfile` parser.
    Only regular files and directories under `bin`, `web`, and `release.txt` are allowed.
-   Absolute paths, `..`, links, duplicates, and a `release.txt` that differs from the sha are rejected.
+   Absolute paths, `..`, links, duplicates, and a `release.txt` that is not exactly the sha plus one newline are rejected.
 3. It sets root ownership with group `emotiona`, modes 0750 for directories and the binary, 0640 for files, and writes `release.env`.
 4. It moves the release to `/opt/emotiona/releases/<id>` and swaps `/opt/emotiona/current` atomically.
-5. It restarts the service and waits up to 30 seconds for `/api/health` to report the new sha.
+5. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new sha; no request or sleep runs past that deadline.
    Then it requires `/` to match the release's `web/index.html` byte for byte.
 6. On failure it points `current` back at the previous release, restarts, and checks that release.
    With no previous release it stops the service and removes `current`.

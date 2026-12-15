@@ -80,7 +80,7 @@ The slice covers:
 Rules:
 
 - The deploy key's only command is `activate <40 lowercase hex>-<digits>` with a gzip tar archive on stdin. Its sudo rule allows only `/usr/local/lib/emotiona/activate-release`, which validates its own argument because sudo-rs cannot match arguments.
-- Archives hold only `bin/`, `web/` and `release.txt`, with no links. The first line of `release.txt` must equal the SHA in the ID.
+- Archives hold only `bin/`, `web/` and `release.txt`, with no links. `release.txt` must be exactly the SHA in the ID plus one newline.
 - Activation exits 0 on success, 1 when it rolled back, 2 when the rollback failed too, 64 on bad usage, 65 on a rejected archive and 75 when the lock is held. On success, its last stdout line is `activated <id> release=<sha> index-sha256=<hex>`. A deploy job checks that line against the commit and the archive's `web/index.html`, because the forced command allows no separate checks.
 - `install.sh` is idempotent and owns `/etc/emotiona/env`. Add new service variables there, as it already does for `EMOTIONA_DATA_DIR`. `EMOTIONA_RELEASE` comes from each release's `release.env`.
 - The unit's `TimeoutStopSec` (20) stays above `EMOTIONA_DRAIN_SECONDS` (10). The service may write only under `/var/lib/emotiona`.
