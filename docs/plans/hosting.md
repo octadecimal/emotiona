@@ -119,8 +119,11 @@ The slice covers:
 
 ### Slice 5: Accounts and sign-in
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, solar-ridge/3
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Under decision 3, every Studio page and API route except health, the sign-in page and its assets requires a signed-in account.
 
@@ -138,8 +141,11 @@ The slice covers:
 
 ### Slice 6: Admin accounts
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 5
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** The root account manages accounts from an admin section, and every account can change its own password.
 
