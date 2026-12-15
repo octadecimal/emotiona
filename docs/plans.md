@@ -4,6 +4,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 
 | Plan | Read when |
 | --- | --- |
+| [Unified game math](plans/unified-math.md) | Defining one game, planning payout shares, finding seeds and weighting outcomes within each payout |
 | [Emotiona Studio](plans/solar-ridge.md) | Planning or implementing the synthetic math, Studio workflow, export and replay, or guided demo |
 | [Emotiona navigation and game settings](plans/studio-navigation.md) | Changing sticky workspace navigation, game saving and sharing controls, or access to examples and the tour |
 | [Studio landscape](plans/studio-landscape.md) | Changing the decorative skyline, symbol dissolve or alternate artwork in Studio |
