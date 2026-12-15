@@ -1,0 +1,27 @@
+.tour-reference-controls button,
+.tour-reference-controls input {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.tour-reference-controls .bucket-lookup {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.tour-reference-controls .bucket-lookup > div {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.tour-reference-controls .bucket-lookup input {
+  width: 100%;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+}
+
+.tour-reference-controls :focus-visible {
+  outline: 2px solid #68e5ca;
+  outline-offset: 2px;
+}

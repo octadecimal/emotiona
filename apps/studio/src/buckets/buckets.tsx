@@ -14,11 +14,28 @@ import type { Run, RunSpec, Swap, SwapResult } from "../targets/service";
 import { bucketLabels } from "../targets/targets-sheet";
 import { points, share, shareLabel } from "../overview/format";
 import { useRetryReady } from "../symbols/editor/retry-calculation";
+import type { TourAttempt } from "../tour/scene";
 import "./buckets.css";
 
 const count = new Intl.NumberFormat("en-US");
 const pageSize = 20;
 const filters = ["All", "Retained", "Discarded"] as const;
+export const referenceBucket = 8;
+export const referenceSeed = 50_430;
+export const referenceDraw = 2_140;
+export const referenceReplacementSeed = 256_902;
+
+export interface GuidedBucketAction {
+  readonly action: "Discarded" | "Retained" | "find" | "replay";
+  readonly controls: HTMLElement | null;
+  readonly attempt: TourAttempt;
+}
+
+export interface GuidedSwap {
+  readonly controls: HTMLElement | null;
+  readonly signal: AbortSignal;
+  complete(message: string): void;
+}
 
 export interface BucketView {
   readonly bucket: number;
@@ -80,10 +97,12 @@ interface InspectorProps {
   readonly view: BucketView;
   readonly headingRef: Ref<HTMLHeadingElement>;
   readonly guidedSeed?: number | undefined;
-  readonly guidedSwap?: { readonly controls: HTMLElement | null };
+  readonly guidedBucket?: GuidedBucketAction | undefined;
+  readonly guidedSwap?: GuidedSwap | undefined;
+  readonly practice?: boolean;
   readonly readOnly?: boolean;
   readonly onChange: (change: (view: BucketView) => BucketView) => void;
-  readonly onReplay: (draw: number) => void;
+  readonly onReplay: (draw: number) => boolean | void;
   readonly requestSwaps: (
     swaps: readonly Swap[],
     signal: AbortSignal,
@@ -124,18 +143,18 @@ export function BucketSwapPractice({
   spec,
   original,
   headingRef,
-  controls,
+  guidedSwap,
   requestSwaps,
 }: Pick<InspectorProps, "headingRef" | "requestSwaps"> & {
   readonly spec: RunSpec;
   readonly original: Run;
-  readonly controls: HTMLElement | null;
+  readonly guidedSwap: GuidedSwap | undefined;
 }) {
   const [view, setView] = useState<BucketView>({
     ...initialBucketView,
-    bucket: 8,
-    retainedSeed: 50_430,
-    replacementSeed: 256_902,
+    bucket: referenceBucket,
+    retainedSeed: referenceSeed,
+    replacementSeed: referenceReplacementSeed,
   });
   const [practice, setPractice] = useState<{
     readonly swaps: readonly Swap[];
@@ -150,7 +169,8 @@ export function BucketSwapPractice({
       swaps={practice.swaps}
       edit={practice.edit}
       view={view}
-      guidedSwap={{ controls }}
+      guidedSwap={guidedSwap}
+      practice
       requestSwaps={requestSwaps}
       onSwaps={(swaps, edit) => setPractice({ swaps, edit })}
       onChange={setView}
@@ -169,7 +189,9 @@ export function BucketInspector({
   view,
   headingRef,
   guidedSeed,
+  guidedBucket,
   guidedSwap,
+  practice = Boolean(guidedSwap),
   readOnly = false,
   onChange,
   onReplay,
@@ -260,20 +282,40 @@ export function BucketInspector({
     const seed = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/u.test(text)
       ? Number(text.replaceAll(",", ""))
       : NaN;
-    findSeed(seed);
-  }
-
-  function findSeed(seed: number, focus = true) {
-    const targetBucket = drawBuckets[seed - startSeed];
-    if (targetBucket === undefined) {
-      setLookupError(
-        budget === 0
-          ? "This run contains no draws."
-          : `Enter a drawn seed from ${count.format(startSeed)} through ${count.format(startSeed + budget - 1)}.`,
+    if (guidedBucket?.action === "find") {
+      if (guidedBucket.attempt.signal.aborted) return;
+      if (seed !== referenceSeed) {
+        setLookupError("Enter seed 50,430.");
+        return;
+      }
+      const located = locateSeed(seed);
+      if (located?.filter !== "Retained" || !matchesReferenceRow(seed)) {
+        setLookupError("Seed 50,430 must be in the Retained list.");
+        return;
+      }
+      showSeed(located, false);
+      guidedBucket.attempt.complete(
+        "Found retained seed 50,430 in the 100×+ bucket.",
       );
       return;
     }
-    setLookupError("");
+    findSeed(seed);
+  }
+
+  function matchesReferenceRow(seed: number) {
+    return (
+      budget === 500_000 &&
+      bucket === referenceBucket &&
+      payout === 150 &&
+      seed - startSeed + 1 === referenceDraw &&
+      drawBuckets[seed - startSeed] === bucket &&
+      retained.has(seed)
+    );
+  }
+
+  function locateSeed(seed: number) {
+    const targetBucket = drawBuckets[seed - startSeed];
+    if (targetBucket === undefined) return;
     const keepFilter =
       filter === "All" || retained.has(seed) === (filter === "Retained");
     const targetFilter = keepFilter ? filter : "All";
@@ -287,15 +329,43 @@ export function BucketInspector({
                 retained.has(candidate) === (targetFilter === "Retained"),
             )
             .indexOf(seed);
+    if (position >= 0)
+      return {
+        bucket: targetBucket,
+        filter: targetFilter,
+        page: Math.floor(position / pageSize),
+        found: seed,
+      };
+  }
+
+  function showSeed(
+    located: NonNullable<ReturnType<typeof locateSeed>>,
+    focus: boolean,
+  ) {
+    setLookupError("");
     focusResult.current = focus;
     onChange((previous) => ({
-      ...selectBucket(previous, targetBucket),
-      filter: targetFilter,
-      page: Math.floor(position / pageSize),
-      found: seed,
-      query: count.format(seed),
+      ...selectBucket(previous, located.bucket),
+      ...located,
+      query: count.format(located.found),
     }));
   }
+
+  function findSeed(seed: number, focus = true) {
+    const located = locateSeed(seed);
+    if (located) showSeed(located, focus);
+    else
+      setLookupError(
+        budget === 0
+          ? "This run contains no draws."
+          : `Enter a drawn seed from ${count.format(startSeed)} through ${count.format(startSeed + budget - 1)}.`,
+      );
+  }
+
+  const guidedSignal = guidedBucket?.attempt.signal;
+  useLayoutEffect(() => {
+    if (guidedSignal) setLookupError("");
+  }, [guidedSignal]);
 
   const findGuidedSeed = useEffectEvent((seed: number) =>
     findSeed(seed, false),
@@ -309,8 +379,18 @@ export function BucketInspector({
     message: string,
     clearPair: boolean,
   ) {
-    if (readOnly || pending.current || !retryReady) return;
+    if (
+      readOnly ||
+      pending.current ||
+      !retryReady ||
+      guidedSwap?.signal.aborted
+    )
+      return;
     const controller = new AbortController();
+    function abort() {
+      controller.abort();
+    }
+    guidedSwap?.signal.addEventListener("abort", abort, { once: true });
     pending.current = controller;
     setBusy(true);
     setError("");
@@ -327,6 +407,11 @@ export function BucketInspector({
         }));
       }
       setFeedback(message);
+      const undone = swaps.at(-1);
+      if (guidedSwap && next.length === 0 && undone)
+        guidedSwap.complete(
+          `Swapped ${count.format(undone.retainedSeed)} → ${count.format(undone.replacementSeed)} with ${count.format(retainedCount)} still kept. Undo restored the original selection and cleared the practice history.`,
+        );
     } catch (failure) {
       if (controller.signal.aborted) return;
       const seconds = retryAfter?.(failure);
@@ -337,6 +422,7 @@ export function BucketInspector({
           : "The edit could not be verified. Retry the request.",
       );
     } finally {
+      guidedSwap?.signal.removeEventListener("abort", abort);
       if (!controller.signal.aborted) {
         pending.current = null;
         setBusy(false);
@@ -344,25 +430,45 @@ export function BucketInspector({
     }
   }
 
+  const undoing = swaps.length > 0;
+  const guidedSwapAction = (
+    <>
+      <button
+        type="button"
+        className="button button-primary"
+        data-tour-focus=""
+        aria-disabled={editBlocked || (!undoing && !canSwap)}
+        onClick={() => {
+          if (editBlocked) return;
+          if (undoing) void apply([], "Last swap undone.", false);
+          else if (canSwap) {
+            void apply(
+              [{ retainedSeed, replacementSeed }],
+              `${count.format(retainedCount)} results are still kept. Undo last swap to restore seed ${count.format(retainedSeed)}.`,
+              false,
+            );
+          }
+        }}
+      >
+        {undoing ? "Undo last swap" : "Swap seeds"}
+      </button>
+      <p role="status">{busy ? "Verifying the sampling order…" : feedback}</p>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
   const swapActions = (
     <>
       <div className="bucket-swap-actions">
         <button
           type="button"
           className="button button-primary"
-          aria-disabled={
-            !canSwap || editBlocked || (Boolean(guidedSwap) && swaps.length > 0)
-          }
+          aria-disabled={!canSwap || editBlocked}
           onClick={() => {
-            if (
-              canSwap &&
-              !editBlocked &&
-              (!guidedSwap || swaps.length === 0)
-            ) {
+            if (canSwap && !editBlocked) {
               void apply(
                 [...swaps, { retainedSeed, replacementSeed }],
                 "Seeds swapped.",
-                !guidedSwap,
+                true,
               );
             }
           }}
@@ -375,7 +481,7 @@ export function BucketInspector({
           aria-disabled={swaps.length === 0 || editBlocked}
           onClick={() => {
             if (swaps.length > 0 && !editBlocked)
-              void apply(swaps.slice(0, -1), "Last swap undone.", !guidedSwap);
+              void apply(swaps.slice(0, -1), "Last swap undone.", true);
           }}
         >
           Undo last swap
@@ -390,6 +496,74 @@ export function BucketInspector({
       </p>
       {error && <p role="alert">{error}</p>}
     </>
+  );
+  const lookupForm = (
+    <form className="bucket-lookup" onSubmit={lookup}>
+      <label htmlFor={lookupId}>Find seed</label>
+      <div>
+        <input
+          id={lookupId}
+          type="text"
+          inputMode="numeric"
+          placeholder="e.g. 50,430"
+          value={query}
+          data-tour-focus={guidedBucket?.action === "find" ? "" : undefined}
+          aria-invalid={lookupError ? true : undefined}
+          aria-describedby={lookupError ? statusId : undefined}
+          onChange={(event) => {
+            const query = event.currentTarget.value;
+            onChange((previous) => ({ ...previous, query }));
+            setLookupError("");
+          }}
+        />
+        <button type="submit" className="button button-secondary">
+          Find
+        </button>
+      </div>
+      {lookupError && (
+        <p id={statusId} role="alert">
+          {lookupError}
+        </p>
+      )}
+    </form>
+  );
+  const filterActions = (
+    <div
+      className="bucket-filters"
+      aria-label="Filter candidates"
+      role="group"
+      data-tour="bucket-seed-filter"
+    >
+      {filters.map((value) => {
+        const guided =
+          guidedBucket?.action === value ? guidedBucket : undefined;
+        return (
+          <button
+            key={value}
+            type="button"
+            className="button button-secondary"
+            aria-pressed={filter === value}
+            data-tour-focus={guided ? "" : undefined}
+            onClick={() => {
+              if (guidedBucket?.attempt.signal.aborted) return;
+              onChange((previous) =>
+                previous.filter === value
+                  ? previous
+                  : { ...previous, filter: value, page: 0 },
+              );
+              if (guided)
+                guided.attempt.complete(
+                  value === "Discarded"
+                    ? "Discarded shows the 81 extra 150× candidates."
+                    : "Retained shows the 59 candidates that made it into the pool.",
+                );
+            }}
+          >
+            {value}
+          </button>
+        );
+      })}
+    </div>
   );
 
   return (
@@ -417,33 +591,10 @@ export function BucketInspector({
                 ))}
               </select>
             </label>
-            <form className="bucket-lookup" onSubmit={lookup}>
-              <label htmlFor={lookupId}>Find seed</label>
-              <div>
-                <input
-                  id={lookupId}
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="e.g. 50,430"
-                  value={query}
-                  aria-invalid={lookupError ? true : undefined}
-                  aria-describedby={lookupError ? statusId : undefined}
-                  onChange={(event) => {
-                    const query = event.currentTarget.value;
-                    onChange((previous) => ({ ...previous, query }));
-                    setLookupError("");
-                  }}
-                />
-                <button type="submit" className="button button-secondary">
-                  Find
-                </button>
-              </div>
-              {lookupError && (
-                <p id={statusId} role="alert">
-                  {lookupError}
-                </p>
-              )}
-            </form>
+            {guidedBucket?.action === "find"
+              ? guidedBucket.controls &&
+                createPortal(lookupForm, guidedBucket.controls)
+              : lookupForm}
           </div>
         </div>
         <div className="bucket-stats" role="group" aria-label="Selected bucket">
@@ -512,13 +663,13 @@ export function BucketInspector({
                   </dd>
                 </div>
               </dl>
-              {guidedSwap
-                ? guidedSwap.controls &&
-                  createPortal(swapActions, guidedSwap.controls)
+              {practice
+                ? guidedSwap?.controls &&
+                  createPortal(guidedSwapAction, guidedSwap.controls)
                 : swapActions}
             </>
           )}
-          <details open={guidedSwap ? true : undefined}>
+          <details open={practice ? true : undefined}>
             <summary>Swap history ({count.format(swaps.length)})</summary>
             {swaps.length !== 0 && (
               <ol aria-label="Applied swaps">
@@ -534,7 +685,7 @@ export function BucketInspector({
               <p>
                 Current fingerprint <code>{edit.fingerprint}</code>
               </p>
-            ) : !readOnly ? (
+            ) : !readOnly && !practice ? (
               <button
                 type="button"
                 className="button button-secondary"
@@ -556,30 +707,11 @@ export function BucketInspector({
         >
           <div className="bucket-toolbar">
             <h3>Candidate seeds</h3>
-            <div
-              className="bucket-filters"
-              aria-label="Filter candidates"
-              role="group"
-              data-tour="bucket-seed-filter"
-            >
-              {filters.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="button button-secondary"
-                  aria-pressed={filter === value}
-                  onClick={() =>
-                    onChange((previous) =>
-                      previous.filter === value
-                        ? previous
-                        : { ...previous, filter: value, page: 0 },
-                    )
-                  }
-                >
-                  {value}
-                </button>
-              ))}
-            </div>
+            {guidedBucket?.action === "Retained" ||
+            guidedBucket?.action === "Discarded"
+              ? guidedBucket.controls &&
+                createPortal(filterActions, guidedBucket.controls)
+              : filterActions}
           </div>
           {renderInspection && inspected !== undefined && (
             <div id={inspectionId} ref={inspection} tabIndex={-1}>
@@ -615,6 +747,36 @@ export function BucketInspector({
                   const selected = kept
                     ? retainedSeed === seed
                     : replacementSeed === seed;
+                  const guidedReplay =
+                    guidedBucket?.action === "replay" &&
+                    seed === referenceSeed &&
+                    filter === "Retained" &&
+                    found === seed &&
+                    matchesReferenceRow(seed)
+                      ? guidedBucket
+                      : undefined;
+                  const replay = (
+                    <button
+                      type="button"
+                      className={
+                        guidedReplay
+                          ? "button button-primary"
+                          : "button button-quiet"
+                      }
+                      aria-label={`Replay draw for seed ${seedLabel}`}
+                      data-tour-focus={guidedReplay ? "" : undefined}
+                      onClick={() => {
+                        if (guidedReplay?.attempt.signal.aborted) return;
+                        if (onReplay(draw) === false) return;
+                        guidedReplay?.attempt.complete(
+                          "Replayed retained seed 50,430 at draw 2,140. It paid 150×.",
+                        );
+                      }}
+                      data-tour-replay={seed}
+                    >
+                      Replay draw
+                    </button>
+                  );
                   return (
                     <tr
                       role="row"
@@ -622,6 +784,7 @@ export function BucketInspector({
                       ref={found === seed ? foundRow : undefined}
                       tabIndex={found === seed ? -1 : undefined}
                       data-found={found === seed || undefined}
+                      data-tour-candidate={seed}
                     >
                       <th role="rowheader" scope="row">
                         {seedLabel}
@@ -675,15 +838,10 @@ export function BucketInspector({
                               Inspect
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className="button button-quiet"
-                            aria-label={`Replay draw for seed ${seedLabel}`}
-                            onClick={() => onReplay(draw)}
-                            data-tour-replay={seed}
-                          >
-                            Replay draw
-                          </button>
+                          {guidedReplay
+                            ? guidedReplay.controls &&
+                              createPortal(replay, guidedReplay.controls)
+                            : replay}
                         </div>
                       </td>
                     </tr>

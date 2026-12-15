@@ -791,76 +791,134 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(slider).toHaveValue("101960");
   await expect(sample).toHaveAttribute("data-tour-run-id", optimizedRunId!);
 
-  await walk("bucket");
+  expect(requests.runs).toBe(2);
+  await activate(primary(page));
+  await show(page, "bucket");
+  const referenceChoice = card(page).getByRole("combobox", {
+    name: "Run",
+    exact: true,
+  });
+  await expect(referenceChoice).toBeFocused();
+  expect(requests.runs).toBe(2);
+  await referenceChoice.selectOption("reference");
+  await show(page, "bucket", 1);
+  const referenceRunId = await sample.getAttribute("data-tour-run-id");
+  await expect(sample).toHaveAttribute("data-tour-run", "reference");
+  expect(referenceRunId).not.toBe(shortRunId);
+  expect(referenceRunId).not.toBe(optimizedRunId);
+  expect(requests.runs).toBe(3);
   await expect(bucket).toContainText("140 (0.028%)");
   await expect(bucket).toContainText("59 (0.059%)");
-  await walk("bucket", 1);
+
   const candidates = sample.getByRole("table", {
     name: /candidates in draw order/i,
   });
-  const filters = sample.getByRole("group", { name: "Filter candidates" });
-  await expect(
-    filters.getByRole("button", { name: "Discarded" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  const discarded = card(page).getByRole("button", { name: "Discarded" });
+  await expect(discarded).toBeFocused();
+  await activate(discarded);
+  await show(page, "bucket", 2);
   await expect(
     candidates.getByRole("cell", { name: "Retained", exact: true }),
   ).toHaveCount(0);
-  await walk("bucket", 2);
+  const retainedFilter = card(page).getByRole("button", { name: "Retained" });
+  await activate(retainedFilter);
+  await show(page, "bucket", 3);
   await expect(
-    filters.getByRole("button", { name: "Retained" }),
+    candidates.getByRole("cell", { name: "Discarded", exact: true }),
+  ).toHaveCount(0);
+  await walk("bucket", 2, "back");
+  await expect(
+    sample
+      .getByRole("group", { name: "Filter candidates" })
+      .getByRole("button", { name: "Retained", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
+  await activate(primary(page));
+  await show(page, "bucket", 3);
+  const lookup = card(page).getByRole("textbox", { name: "Find seed" });
+  const find = card(page).getByRole("button", { name: "Find", exact: true });
+  await expect(lookup).toBeFocused();
+  await lookup.fill("invalid");
+  await activate(find);
+  await expect(card(page).getByRole("alert")).toContainText(
+    "Enter seed 50,430.",
+  );
+  await lookup.fill("50430");
+  await activate(find);
+  await show(page, "bucket", 4);
   await expect(
     candidates.getByRole("row", { name: /50,430 2,140 Retained/ }),
   ).toBeInViewport();
-  await walk("bucket", 3);
+  const replayRare = card(page).getByRole("button", {
+    name: "Replay draw for seed 50,430",
+  });
+  await expect(replayRare).toBeFocused();
+  await activate(replayRare);
+  await show(page, "bucket", 5);
   await expect(slider).toHaveValue("2140");
+  await expect(sample).toHaveAttribute("data-tour-run-id", referenceRunId!);
   await expect(sample.locator(".playback-seed-current")).toContainText(
     "Seed #50,430 · 150×",
   );
+  await expect(sample.locator(".playback-seed-current")).toContainText("Kept");
 
-  await walk("swap");
+  await activate(primary(page));
+  await show(page, "practice-swap");
   const swap = card(page).getByRole("button", {
     name: "Swap seeds",
     exact: true,
   });
   const undo = card(page).getByRole("button", { name: "Undo last swap" });
   const history = sample.getByRole("list", { name: "Applied swaps" });
-  await expect(undo).toBeDisabled();
-  await swap.press("Enter");
+  const emptyHistory = sample.getByText("Swap history (0)", { exact: true });
+  await expect(swap).toBeFocused();
+  await expect(undo).toHaveCount(0);
+  const swapRoute = "**/api/v1/swaps";
+  await page.route(swapRoute, (route) => route.abort("failed"), { times: 1 });
+  await activate(swap);
+  await expect(card(page).getByRole("alert")).toBeVisible();
+  await expect(history).toHaveCount(0);
+  await expect(swap).toBeEnabled();
+
+  await activate(swap);
+  await expect(history).toHaveText("50,430 → 256,902");
+  await walk("bucket", 5, "back");
+  await activate(primary(page));
+  await show(page, "practice-swap");
+  await expect(emptyHistory).toBeVisible();
+
+  await activate(swap);
   await expect(history).toHaveText("50,430 → 256,902");
   await expect(bucket).toContainText("59 (0.059%)");
-  await undo.press("Enter");
-  await expect(card(page).getByRole("status")).toHaveText("Last swap undone.");
+  await expect(undo).toBeFocused();
+  await activate(undo);
+  await show(page, "swap");
+  await expect(emptyHistory).toBeVisible();
   await expect(history).toHaveCount(0);
-  await swap.press("Enter");
-  await expect(history).toBeVisible();
-  await walk("bucket", 3, "back");
-  await walk("swap");
-  await expect(
-    sample.getByText("Swap history (0)", { exact: true }),
-  ).toBeVisible();
-  await expect(undo).toBeDisabled();
+  await walk("practice-swap", 0, "back");
+  await expect(emptyHistory).toBeVisible();
+  await expect(swap).toHaveCount(0);
+  await activate(card(page).getByRole("button", { name: "Try again" }));
+  await expect(swap).toBeEnabled();
 
-  const swapRoute = "**/api/v1/swaps";
   await page.route(swapRoute, () => undefined);
   const pendingSwap = page.waitForRequest(swapRoute);
   const abortedSwap = page.waitForEvent("requestfailed", (request) =>
     request.url().endsWith("/api/v1/swaps"),
   );
   try {
-    await swap.press("Enter");
+    await activate(swap);
     await pendingSwap;
-    await walk("bucket", 3, "back");
+    await activate(
+      card(page).getByRole("button", { name: "Skip this exercise" }),
+    );
+    await show(page, "swap");
     expect((await abortedSwap).failure()?.errorText).toBe("net::ERR_ABORTED");
   } finally {
     await page.unroute(swapRoute);
   }
-  await walk("swap");
-  await expect(
-    sample.getByText("Swap history (0)", { exact: true }),
-  ).toBeVisible();
-  await swap.press("Enter");
-  await expect(history).toBeVisible();
+  await expect(emptyHistory).toBeVisible();
+  await expect(sample).toHaveAttribute("data-tour-run-id", referenceRunId!);
+  expect(requests.runs).toBe(3);
   await walk("symbols-configure");
   await expect(card(page)).toHaveAccessibleName(
     "Give Midnight Valley a symbol grid",

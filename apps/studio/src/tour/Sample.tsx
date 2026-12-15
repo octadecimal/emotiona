@@ -8,6 +8,8 @@ import {
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Brand } from "../brand";
+import { referenceBucket, referenceSeed } from "../buckets/buckets";
+import type { GuidedBucketAction, GuidedSwap } from "../buckets/buckets";
 import { Landscape } from "../landscape";
 import type {
   GuidedPlaybackTask,
@@ -28,6 +30,7 @@ import {
   FixedPlaybackExercise,
   FixedRunChoice,
 } from "./fixed-practice";
+import { ReferenceControls, ReferenceRunChoice } from "./fixed-reference";
 import { PlannedMixExercise } from "./PlannedMixExercise";
 import { KeepingScene, useKeepingReplayControls } from "./keeping/KeepingScene";
 import type { KeepingCardId } from "./keeping/KeepingScene";
@@ -48,6 +51,15 @@ const tabOrder = [
 ] as const;
 type Scene = (typeof tabOrder)[number] | "Targets";
 const playbackActions = ["pause", "jump", "advance"] as const;
+const bucketActions = [
+  undefined,
+  "Discarded",
+  "Retained",
+  "find",
+  "replay",
+] as const;
+const referenceEvidence =
+  "The 500,000-draw reference produced 140 candidates paying 150× and kept 59.";
 const cards = sections.flatMap<SceneCard<CardId>>((section) => section.cards);
 
 function settledElement(
@@ -207,8 +219,9 @@ export function Sample({
   }>();
   const pausedDraw = useRef(0);
   const [bucketSeed, setBucketSeed] = useState<number>();
-  const [practicingSwap, setPracticingSwap] = useState(false);
-  const [swapControls, setSwapControls] = useState<HTMLDivElement | null>(null);
+  const [bucketAction, setBucketAction] = useState<GuidedBucketAction>();
+  const [swapPractice, setSwapPractice] = useState<number>();
+  const [swapAction, setSwapAction] = useState<GuidedSwap>();
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const [runNavHost, setRunNavHost] = useState<HTMLDivElement | null>(null);
@@ -418,33 +431,45 @@ export function Sample({
         }
         break;
       case "bucket":
-        await workspace().generate("reference", signal);
-        if (index === 3) {
+        if (index > 0 || outcome !== undefined)
+          await workspace().generate("reference", signal);
+        if (index === 5) {
           setBucketSeed(undefined);
           await pan(
             "Playback",
-            () => workspace().replayReference(50_430),
+            () => workspace().replayReference(referenceSeed),
             signal,
           );
         } else {
-          setBucketSeed(index === 2 ? 50_430 : undefined);
+          const recorded = outcome !== undefined;
+          const run = index === 0 && !recorded ? "optimized" : "reference";
+          const filter =
+            index >= 3 || (index === 2 && recorded)
+              ? "Retained"
+              : index === 2 || (index === 1 && recorded)
+                ? "Discarded"
+                : "All";
+          setBucketSeed(
+            index === 4 || (index === 3 && recorded)
+              ? referenceSeed
+              : undefined,
+          );
           await pan(
             "Buckets",
-            () =>
-              workspace().inspect(
-                "reference",
-                8,
-                index === 1 ? "Discarded" : index === 2 ? "Retained" : "All",
-              ),
+            () => workspace().inspect(run, referenceBucket, filter),
             signal,
           );
         }
         break;
+      case "practice-swap":
       case "swap":
-        setPracticingSwap(true);
+        await workspace().generate("reference", signal);
         await pan(
           "Buckets",
-          () => workspace().show("reference", "Buckets"),
+          () => {
+            setSwapPractice((previous) => (previous ?? 0) + 1);
+            workspace().show("reference", "Buckets");
+          },
           signal,
         );
         break;
@@ -487,6 +512,16 @@ export function Sample({
       case "compare":
         if (index === 0) return generateVariant(signal);
         return "Short run ended at draw 110,000 with 5,442 spots unfilled.";
+      case "bucket":
+        if (index === 0) return chooseReference(signal);
+        if (index === 1) return "Discarded shows the 81 extra 150× candidates.";
+        if (index === 2)
+          return "Retained shows the 59 candidates that made it into the pool.";
+        if (index === 3)
+          return "Found retained seed 50,430 in the 100×+ bucket.";
+        return "Replayed retained seed 50,430 at draw 2,140. It paid 150×.";
+      case "practice-swap":
+        return "The practice copy starts with seed 50,430 retained and seed 256,902 discarded. The original results are unchanged.";
       default:
         throw new Error("This exercise example is unavailable.");
     }
@@ -505,6 +540,13 @@ export function Sample({
   async function generateVariant(signal: AbortSignal) {
     await workspace().generate("optimized", signal);
     return "Better odds filled the same pool at draw 101,960.";
+  }
+
+  async function chooseReference(signal: AbortSignal) {
+    await workspace().generate("reference", signal);
+    signal.throwIfAborted();
+    workspace().inspect("reference", referenceBucket, "All");
+    return referenceEvidence;
   }
 
   function activeScene() {
@@ -565,7 +607,7 @@ export function Sample({
     setMilestone(undefined);
     setExercise(null);
     setBucketSeed(undefined);
-    setPracticingSwap(false);
+    setSwapPractice(undefined);
   }
 
   function finish() {
@@ -655,8 +697,9 @@ export function Sample({
                       playbackTask,
                       comparison,
                       bucketSeed,
-                      practicingSwap,
-                      swapControls,
+                      bucketAction,
+                      swapPractice,
+                      swapAction,
                     }
               }
             />
@@ -696,8 +739,6 @@ export function Sample({
               const replay = extra(id, index);
               if (replay) return replay;
               if (id === "reels-reorder") return <div ref={setReelControls} />;
-              if (id === "swap")
-                return <div className="tour-extra" ref={setSwapControls} />;
               if (
                 id === "compare" &&
                 (index === 3 || (index === 2 && attempt.outcome === undefined))
@@ -715,6 +756,28 @@ export function Sample({
                 );
               }
               if (attempt.outcome !== undefined) return null;
+              if (id === "bucket" && index === 0)
+                return (
+                  <ReferenceRunChoice
+                    attempt={attempt}
+                    select={chooseReference}
+                  />
+                );
+              const bucketActivity =
+                id === "bucket"
+                  ? bucketActions[index]
+                  : id === "practice-swap"
+                    ? "swap"
+                    : undefined;
+              if (bucketActivity)
+                return (
+                  <ReferenceControls
+                    action={bucketActivity}
+                    attempt={attempt}
+                    setBucketAction={setBucketAction}
+                    setSwapAction={setSwapAction}
+                  />
+                );
               if (id === "plan" && exercise)
                 return (
                   <PlannedMixExercise

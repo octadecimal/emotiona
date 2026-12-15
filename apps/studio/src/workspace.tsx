@@ -13,9 +13,13 @@ import {
   Buckets,
   BucketSwapPractice,
   initialBucketView,
+  referenceBucket,
+  referenceDraw,
+  referenceReplacementSeed,
+  referenceSeed,
   selectBucket,
 } from "./buckets/buckets";
-import type { BucketView } from "./buckets/buckets";
+import type { BucketView, GuidedBucketAction } from "./buckets/buckets";
 import { Compare } from "./compare/compare";
 import { FIXED_MODEL, createFixedDraft } from "./games/fixed-draft";
 import type { FixedDraft } from "./games/fixed-draft";
@@ -86,6 +90,7 @@ import type {
   Swap,
   SwapResult,
 } from "./targets/service";
+import { PAYOUTS } from "./targets/service";
 import { bucketLabels, TargetsSheet } from "./targets/targets-sheet";
 import { PageHeading } from "./views";
 import { RunDock } from "./workspace-run-dock";
@@ -238,8 +243,9 @@ interface WorkspaceGuide {
   readonly comparison:
     { readonly signal: AbortSignal; readonly revision: number } | undefined;
   readonly bucketSeed: number | undefined;
-  readonly practicingSwap: boolean;
-  readonly swapControls: HTMLElement | null;
+  readonly bucketAction: GuidedBucketAction | undefined;
+  readonly swapPractice: number | undefined;
+  readonly swapAction: Parameters<typeof BucketSwapPractice>[0]["guidedSwap"];
 }
 
 export const initialSpec = parseRunSpec({
@@ -1015,6 +1021,21 @@ function GameWorkspace({
     signal.throwIfAborted();
     if (kind !== "reference")
       checkReference(result, kind === "short" ? "diagnostic" : "pool");
+    else if (
+      result.drawBuckets.length !== spec.budget ||
+      result.candidates.counts[referenceBucket] !== 140 ||
+      result.retained.counts[referenceBucket] !== 59 ||
+      PAYOUTS[referenceBucket] !== 150 ||
+      referenceSeed - spec.seed + 1 !== referenceDraw ||
+      result.drawBuckets[referenceDraw - 1] !== referenceBucket ||
+      !result.shuffledSeeds.includes(referenceSeed) ||
+      result.drawBuckets[referenceReplacementSeed - spec.seed] !==
+        referenceBucket ||
+      result.shuffledSeeds.includes(referenceReplacementSeed)
+    )
+      throw new Error(
+        "The reference run differs from the Midnight Valley example.",
+      );
     return installSampleRun(kind, spec, result, source?.id).result;
   }
 
@@ -1407,12 +1428,13 @@ function GameWorkspace({
   }
 
   function replayBucketDraw(entry: RunEntry, draw: number) {
-    if (entry !== currentRun.current || entry.gameId !== game.id) return;
+    if (entry !== currentRun.current || entry.gameId !== game.id) return false;
     setReplay((previous) => ({
       draw,
       revision: (previous?.revision ?? 0) + 1,
     }));
     setView("Playback");
+    return true;
   }
 
   function acceptSwaps(
@@ -2114,18 +2136,26 @@ function GameWorkspace({
           ) : (
             <div hidden={view !== "Playback"}>{playback}</div>
           )}
-          {view === "Buckets" && guide?.practicingSwap && (
-            <BucketSwapPractice
-              spec={visibleRun.spec}
-              original={visibleRun.result}
-              headingRef={bucketHeading}
-              controls={guide.swapControls}
-              requestSwaps={(swaps, signal) =>
-                service.swap(visibleRun.spec, visibleRun.result, swaps, signal)
-              }
-            />
-          )}
-          {view === "Buckets" && !guide?.practicingSwap && (
+          {view === "Buckets" &&
+            guide?.swapPractice !== undefined &&
+            visibleRun === sampleRun("reference") && (
+              <BucketSwapPractice
+                key={guide.swapPractice}
+                spec={visibleRun.spec}
+                original={visibleRun.result}
+                headingRef={bucketHeading}
+                guidedSwap={guide.swapAction}
+                requestSwaps={(swaps, signal) =>
+                  service.swap(
+                    visibleRun.spec,
+                    visibleRun.result,
+                    swaps,
+                    signal,
+                  )
+                }
+              />
+            )}
+          {view === "Buckets" && guide?.swapPractice === undefined && (
             <Buckets
               key={visibleRun.id}
               spec={visibleRun.spec}
@@ -2134,7 +2164,15 @@ function GameWorkspace({
               edit={visibleRun.edit}
               headingRef={bucketHeading}
               guidedSeed={guide?.bucketSeed}
-              readOnly={!authoring}
+              guidedBucket={
+                visibleRun === sampleRun("reference")
+                  ? guide?.bucketAction
+                  : undefined
+              }
+              readOnly={
+                !authoring ||
+                (Boolean(guide) && visibleRun === sampleRun("reference"))
+              }
               view={bucketViews[visibleRun.id] ?? initialBucketView}
               onChange={(change) => updateBucketView(visibleRun.id, change)}
               onReplay={(draw) => replayBucketDraw(visibleRun, draw)}
