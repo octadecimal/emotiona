@@ -23,26 +23,51 @@ import { SymbolCheckResults } from "../symbols/checks";
 import { SymbolReplayInspection } from "../symbols/replay-inspection";
 import { MAX_SYMBOL_BUNDLE_BYTES } from "../symbols/wire";
 import { CheckResults } from "./checks";
+import {
+  createReelWorkspaceClient,
+  postReelWorkspace,
+} from "../reels/workspace/service";
+import type { VerifiedReelReplay } from "../reels/workspace/service";
+import type { HistoryRun } from "../reels/workspace/comparison";
+import {
+  Checks as ReelChecks,
+  Buckets as ReelBuckets,
+} from "../reels/workspace/views";
+import { SeedDetail } from "../reels/workspace/seed-detail";
+import "../reels/workspace/workspace.css";
 
 const service = createServiceClient(sendStudioRequest);
 const symbols = createSymbolClient(sendStudioRequest);
 
-export type FileExportSource = ReplaySource | SymbolExportSource;
-type FileReplay = VerifiedReplay | VerifiedSymbolReplay;
+const reels = createReelWorkspaceClient(postReelWorkspace);
+type ReelExportSource = Extract<HistoryRun, { apiVersion: 3 }>;
+export type FileExportSource =
+  ReplaySource | SymbolExportSource | ReelExportSource;
+type FileReplay = VerifiedReplay | VerifiedSymbolReplay | VerifiedReelReplay;
 
-function hasSymbolVersion(raw: string): boolean {
+function isReelReplay(replayed: FileReplay): replayed is VerifiedReelReplay {
+  return "submitted" in replayed && "bundle" in replayed;
+}
+
+function replayGame(replayed: FileReplay) {
+  return isReelReplay(replayed) ? replayed.bundle : replayed;
+}
+
+function declaredVersion(raw: string): "reel" | "symbol" | "fixed" {
   // Dispatch uses the declared file version only. The selected reader receives
   // the original text and checks it for duplicate names and invalid tokens.
   try {
     const file: unknown = JSON.parse(raw);
-    return (
+    if (
       typeof file === "object" &&
       file !== null &&
       Object.hasOwn(file, "bundleVersion")
-    );
+    )
+      return Reflect.get(file, "bundleVersion") === 3 ? "reel" : "symbol";
   } catch {
-    return false;
+    // The selected reader reports the invalid document.
   }
+  return "fixed";
 }
 
 async function openFile(file: File, signal: AbortSignal): Promise<FileReplay> {
@@ -57,9 +82,14 @@ async function openFile(file: File, signal: AbortSignal): Promise<FileReplay> {
     throw new Error("Open an Emotiona JSON file encoded as UTF-8.");
   }
   signal.throwIfAborted();
-  return hasSymbolVersion(raw)
-    ? symbols.replayJson(raw, signal)
-    : service.replayJson(raw, signal);
+  switch (declaredVersion(raw)) {
+    case "reel":
+      return reels.replay(raw, undefined, signal);
+    case "symbol":
+      return symbols.replayJson(raw, signal);
+    case "fixed":
+      return service.replayJson(raw, signal);
+  }
 }
 
 export function ExportButton({ source }: { source: FileExportSource }) {
@@ -76,16 +106,29 @@ export function ExportButton({ source }: { source: FileExportSource }) {
     setBusy(true);
     setError(undefined);
     try {
-      const bundle =
-        "submitted" in source
-          ? await symbols.exportBundle(source, controller.signal)
-          : await service.exportBundle(source, controller.signal);
+      const checks =
+        "submitted" in source ? source.submitted.run.checks : source.run.checks;
+      const kind = bundleKind(checks);
+      let fingerprint: string;
+      let raw: string | Uint8Array<ArrayBuffer>;
+      if ("apiVersion" in source) {
+        raw = Uint8Array.from(await reels.export(source, controller.signal));
+        fingerprint =
+          source.edit?.fingerprint ?? source.submitted.runFingerprint;
+      } else {
+        const bundle =
+          "submitted" in source
+            ? await symbols.exportBundle(source, controller.signal)
+            : await service.exportBundle(source, controller.signal);
+        raw = JSON.stringify(bundle);
+        fingerprint = bundle.fingerprint;
+      }
       const url = URL.createObjectURL(
-        new Blob([JSON.stringify(bundle)], { type: "application/json" }),
+        new Blob([raw], { type: "application/json" }),
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = `emotiona-${bundle.kind}-${bundle.fingerprint.slice(0, 12)}.json`;
+      link.download = `emotiona-${kind}-${fingerprint.slice(0, 12)}.json`;
       document.body.append(link);
       try {
         link.click();
@@ -128,19 +171,23 @@ export function ExportButton({ source }: { source: FileExportSource }) {
   );
 }
 
+export interface ReplayLauncherProps {
+  gameId?: string;
+  onReplay?: (replayed: VerifiedReplay) => void;
+  onSymbolReplay?: ((replayed: VerifiedSymbolReplay) => void) | undefined;
+  onReelReplay?: ((replayed: VerifiedReelReplay) => void) | undefined;
+  onOpenChange?: (open: boolean) => void;
+  audience?: Visibility | undefined;
+}
+
 export function ReplayLauncher({
   gameId,
   onReplay,
   onSymbolReplay,
+  onReelReplay,
   onOpenChange,
   audience,
-}: {
-  gameId?: string;
-  onReplay?: (replayed: VerifiedReplay) => void;
-  onSymbolReplay?: ((replayed: VerifiedSymbolReplay) => void) | undefined;
-  onOpenChange?: (open: boolean) => void;
-  audience?: Visibility | undefined;
-}) {
+}: ReplayLauncherProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -184,7 +231,11 @@ export function ReplayLauncher({
     try {
       const replayed = await openFile(file, controller.signal);
       if (controller.signal.aborted || pending.current !== controller) return;
-      if ("submitted" in replayed) {
+      if (isReelReplay(replayed)) {
+        if (gameId === replayed.bundle.gameId && onReelReplay)
+          setSameGame(replayed);
+        else setForeign(replayed);
+      } else if ("submitted" in replayed) {
         if (gameId === replayed.gameId && onSymbolReplay) setSameGame(replayed);
         else setForeign(replayed);
       } else if (gameId === replayed.gameId && onReplay) {
@@ -209,7 +260,20 @@ export function ReplayLauncher({
   }
 
   function commit(replayed: FileReplay) {
-    if (replayed.gameId !== gameId) return;
+    if (replayGame(replayed).gameId !== gameId) return;
+    if (isReelReplay(replayed)) {
+      if (!onReelReplay) return;
+      try {
+        onReelReplay(replayed);
+        imported.current = true;
+        changeOpen(false);
+      } catch (cause) {
+        setError(
+          cause instanceof Error ? cause.message : "Could not add replay.",
+        );
+      }
+      return;
+    }
     if ("submitted" in replayed) {
       if (!onSymbolReplay) return;
       imported.current = true;
@@ -250,7 +314,7 @@ export function ReplayLauncher({
                 Add replay to game?
               </Dialog.Title>
               <Dialog.Description className="dialog-description">
-                {"submitted" in sameGame ? (
+                {"submitted" in sameGame && !isReelReplay(sameGame) ? (
                   "Add a new session-only Symbols run. It will be cleared when this workspace closes."
                 ) : (
                   <>
@@ -262,6 +326,7 @@ export function ReplayLauncher({
                   </>
                 )}
               </Dialog.Description>
+              {error && <p role="alert">{error}</p>}
               <div className="dialog-actions">
                 <Dialog.Close className="button button-secondary">
                   Cancel
@@ -282,7 +347,7 @@ export function ReplayLauncher({
                 ref={replayTitle}
                 tabIndex={-1}
               >
-                {foreign.title} replay
+                {replayGame(foreign).title} replay
               </Dialog.Title>
               <Dialog.Description className="dialog-description">
                 Read-only replay · Seed {count(foreignSpec.seed)} ·{" "}
@@ -297,7 +362,9 @@ export function ReplayLauncher({
                   </button>
                 </Dialog.Close>
               </div>
-              {"submitted" in foreign ? (
+              {isReelReplay(foreign) ? (
+                <ReelReplayInspection replayed={foreign} />
+              ) : "submitted" in foreign ? (
                 <>
                   <SymbolCheckResults submitted={foreign.submitted} />
                   <SymbolReplayInspection replayed={foreign} client={symbols} />
@@ -376,6 +443,37 @@ function SeedInspection({ replayed }: { replayed: ReplayedRun }) {
             : "Enter a seed ID to see its draw and payout."
           : `Draw ${count(offset + 1)} · ${times(PAYOUTS[bucket])} payout · ${slot === -1 ? "Discarded" : `Retained at sampling position ${count(slot + 1)}`}`}
       </output>
+    </div>
+  );
+}
+
+function ReelReplayInspection({ replayed }: { replayed: VerifiedReelReplay }) {
+  const [seed, setSeed] = useState<number>();
+  const { gameId, title, fingerprint } = replayed.bundle;
+  const entry: ReelExportSource = {
+    ...replayed,
+    apiVersion: 3,
+    gameId,
+    gameTitle: title,
+    label: title,
+    id: fingerprint,
+  };
+
+  return (
+    <div className="reel-run-view">
+      <ReelChecks entry={entry} />
+      <ReelBuckets entry={entry} busy={false} onInspect={setSeed} />
+      {seed !== undefined && (
+        <SeedDetail
+          key={seed}
+          entry={entry}
+          seed={seed}
+          client={reels}
+          busy={false}
+          onClose={() => setSeed(undefined)}
+          onSwap={undefined}
+        />
+      )}
     </div>
   );
 }

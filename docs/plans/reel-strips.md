@@ -197,17 +197,17 @@ Rules:
 
 ### Slice 10: Enable reel-strip authoring and verify end to end
 
-- **Status:** in progress
+- **Status:** merged in #146
 - **Merge:** on green
 - **Depends on:** Slice 7, Slice 8, Slice 9
 
-Picked for a build by the user on 2026-12-15.
+[Studio](../../apps/studio/src/workspace.tsx) offers Reel strips in personal games alongside Fixed payouts and Symbols. Authors can edit the 5×3 Lines starter, compare forecasts and runs, inspect seeds, optimize strip order and reopen saved work. [Production journeys](../../apps/studio/e2e/reel-production.spec.ts) cover desktop and phone.
 
-**Outcome** Enable the complete authoring flow and help in personal games, including Optimize strip order. Verify the integration of persisted drafts, mixed comparison and immutable frozen variants on the final model. Put the three-model workflow behind normal Studio entry points. Keep guided v1 example behavior and shared game privacy consistent with the existing product.
+Rules:
 
-**Changes for members** Choose Reel strips in Targets. Change the structure of a reel, see how the payout profile shifts, inspect what a seed paid, and return to the same game and its history later.
-
-**Verify** Through Studio on desktop and phone, edit both rule modes, pin a forecast, change adjacency across the seam, compare and reconcile quotas, run, diagnose a miss, inspect and edit a retained seed, search, measure a variant, export, reopen, reload, copy and test visibility changes. Verify independent-symbol and fixed-payout runs, earlier files and the existing guided workflow. Run focused local journeys and `corepack pnpm check` before push, retain an isolated test preview through CI, and report the tested behavior and current green head.
+- Offer reel editing only for personal games with writable, supported reel drafts. Preserve the applied draft and unfinished inputs separately when switching models. Keep the guided example on fixed payouts.
+- Keep Playback bound to the original submission and show edited membership in Buckets. Verify the entire same-game replay and save its ordered edits with the run in one operation.
+- Generate each optimized arrangement as a separate run linked to its immediate source. Preserve the first fit basis and leave the source and its edits intact.
 
 ## Considered and set aside
 

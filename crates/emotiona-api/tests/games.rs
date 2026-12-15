@@ -1856,6 +1856,35 @@ async fn reel_run_keeps_original_playback_after_ordered_saved_edits() {
     assert_eq!(saved["run"], original["run"]);
     assert_eq!(saved["editedShuffledSeeds"], bundle["shuffledSeeds"]);
     assert_eq!(saved["run"]["plan"], bundle["plan"]);
+
+    let replay_id = "22222222-2222-4222-8222-222222222222";
+    let mut replay = append(&game, replay_id, "append-reel-replay", 3, Value::Null);
+    replay.as_object_mut().unwrap().remove("spec");
+    replay["origin"] = json!("replay");
+    replay["model"] = json!("reels");
+    replay["bundle"] = bundle.clone();
+    assert_eq!(
+        code(&owner.send(&router, replay.clone()).await),
+        "different_games"
+    );
+
+    replay["bundle"]["gameId"] = json!(game);
+    let mut tampered = replay.clone();
+    tampered["bundle"]["fingerprint"] = json!("0".repeat(64));
+    assert_eq!(
+        code(&owner.send(&router, tampered).await),
+        "bundle_mismatch"
+    );
+
+    let receipt = owner.ok(&router, replay.clone()).await;
+    assert_eq!(owner.ok(&router, replay).await, receipt);
+    let restored = owner.ok(&router, load(&game, replay_id, 4)).await;
+    assert_eq!(restored["origin"], "replay");
+    assert_eq!(restored["run"], original["run"]);
+    assert_eq!(restored["runFingerprint"], original["fingerprint"]);
+    assert_eq!(restored["fingerprint"], bundle["fingerprint"]);
+    assert_eq!(restored["swaps"], bundle["swaps"]);
+    assert_eq!(restored["editedShuffledSeeds"], bundle["shuffledSeeds"]);
 }
 
 fn reel_examples() -> Vec<Value> {
@@ -2186,7 +2215,7 @@ async fn reel_variants_require_deliberate_same_model_links_and_keep_the_frozen_c
     let mut replay = append(
         &game,
         "55555555-5555-4555-8555-555555555555",
-        "replay-tab-only",
+        "replay-foreign-bundle",
         6,
         Value::Null,
     );
@@ -2194,10 +2223,7 @@ async fn reel_variants_require_deliberate_same_model_links_and_keep_the_frozen_c
     replay["origin"] = json!("replay");
     replay["model"] = json!("reels");
     replay["bundle"] = bundle.clone();
-    assert_eq!(
-        code(&owner.send(&router, replay).await),
-        "invalid_game_request"
-    );
+    assert_eq!(code(&owner.send(&router, replay).await), "different_games");
     assert_eq!(owner.ok(&router, load(&game, CHAIN, 6)).await, saved);
 
     let copy = owner

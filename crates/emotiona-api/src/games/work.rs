@@ -81,6 +81,7 @@ pub(super) enum RunChange<'a> {
 pub(super) enum RunInputs<'a> {
     Generated(RunSpec),
     Replay(&'a RawValue),
+    ReelReplay(&'a RawValue),
     Symbols(&'a RawValue),
     Reels(&'a RawValue),
 }
@@ -95,7 +96,7 @@ impl RunChange<'_> {
     fn replay_bytes(&self) -> usize {
         match self {
             Self::Append {
-                inputs: RunInputs::Replay(bundle),
+                inputs: RunInputs::Replay(bundle) | RunInputs::ReelReplay(bundle),
                 ..
             } => bundle.get().len(),
             _ => 0,
@@ -286,6 +287,9 @@ fn run_change<'a>(fields: &mut Fields<'a, '_>, kind: &str) -> Result<RunChange<'
         "variant" if source_run_id.is_some() => ("variant", submitted_spec(fields, model)?),
         "replay" if model == RunModel::Fixed => {
             ("replay", RunInputs::Replay(field(fields, "bundle")?))
+        }
+        "replay" if model == RunModel::Reels && source_run_id.is_none() => {
+            ("replay", RunInputs::ReelReplay(field(fields, "bundle")?))
         }
         _ => return Err(Failure::invalid()),
     };

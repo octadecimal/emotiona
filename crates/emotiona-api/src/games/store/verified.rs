@@ -393,6 +393,9 @@ fn generate(game_id: &str, inputs: RunInputs<'_>) -> JobResult<runs::Verified> {
         RunInputs::Replay(raw) => {
             runs::Verified::Fixed(Box::new(verify_same_game_file(raw, game_id)?))
         }
+        RunInputs::ReelReplay(raw) => runs::Verified::Reels(Box::new(
+            crate::v3::bundle::verify_same_game_file(raw, game_id)?,
+        )),
         RunInputs::Symbols(raw) => runs::Verified::Symbols(Box::new(
             crate::v2::bundle::Regenerated::new(raw, Vec::new())?,
         )),

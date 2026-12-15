@@ -107,6 +107,27 @@ export function StudioHelp({
               weights or awards changes the payout odds.
             </p>
             <section>
+              <h3>Reel strips</h3>
+              <p>
+                In a personal game, choose Reel strips in Targets to start with
+                five reels and three visible rows. Use the Move controls or drag
+                a stop to change the symbols that appear together. Each reel
+                wraps from its last stop to its first.
+              </p>
+              <p>
+                Pin a forecast before editing and compare the payout
+                distribution. Reconcile any changed payout keys, then apply the
+                draft and generate. Playback shows the original draws and
+                strips. Buckets lets you inspect seeds and swap equal-return
+                seeds in the retained pool.
+              </p>
+              <p>
+                Optimize strip order searches for a same-count rearrangement
+                using the source run’s quotas. Generate the variant to measure
+                its results and use Compare to check it against its source.
+              </p>
+            </section>
+            <section>
               <h3>
                 <HelpIcon>
                   <circle cx="12" cy="12" r="9.5" />

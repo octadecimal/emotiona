@@ -227,6 +227,25 @@ fn export_file(body: &[u8]) -> Result<Response, ApiError> {
 }
 
 fn replay_file(body: &[u8]) -> Result<Response, ApiError> {
+    let (inputs, verified) = verify_file(body, None)?;
+    response::ordinary(&Replay {
+        inputs: inputs.wire()?,
+        fingerprint: verified.fingerprint.clone(),
+        run: verified.wire_run()?,
+    })
+}
+
+pub(crate) fn verify_same_game_file(
+    raw: &RawValue,
+    game_id: &str,
+) -> Result<Regenerated, ApiError> {
+    verify_file(raw.get().as_bytes(), Some(game_id)).map(|(_, verified)| verified)
+}
+
+fn verify_file<'a>(
+    body: &'a [u8],
+    game_id: Option<&str>,
+) -> Result<(Inputs<'a>, Regenerated), ApiError> {
     let mut fields = request::envelope(body)?;
     const VERSION_CODE: &str = "unsupported_bundle_version";
     if fields
@@ -241,6 +260,13 @@ fn replay_file(body: &[u8]) -> Result<Response, ApiError> {
         ));
     }
     let inputs = Inputs::read(&mut fields)?;
+    if game_id.is_some_and(|id| inputs.game_id != id) {
+        return Err(problem(
+            "different_games",
+            "Choose a bundle for the open game.",
+            "/gameId",
+        ));
+    }
     let declared_fingerprint = fields.take("fingerprint")?;
     let declared_kind = fields.take("kind")?;
     let declared_checks = fields.take("checks")?;
@@ -282,11 +308,19 @@ fn replay_file(body: &[u8]) -> Result<Response, ApiError> {
         }
     }
 
-    response::ordinary(&Replay {
-        inputs: inputs.wire()?,
-        fingerprint: edit.fingerprint,
-        run: response::run(&run)?,
-    })
+    let edited = edit.order;
+    let fingerprint = edit.fingerprint;
+    let verified = Regenerated {
+        raw_spec: inputs.spec.to_owned(),
+        run_fingerprint: model.run_fingerprint(&spec, &run, &[]),
+        model,
+        spec,
+        run,
+        swaps,
+        edited,
+        fingerprint,
+    };
+    Ok((inputs, verified))
 }
 
 fn mismatch(path: &str) -> ApiError {

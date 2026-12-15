@@ -43,7 +43,7 @@ interface ReelDetail extends SymbolDetail {
   readonly stops: readonly number[];
 }
 
-interface ReelBundle {
+export interface ReelBundle {
   readonly gameId: string;
   readonly title: string;
   readonly spec: ReelRunSpec;
@@ -115,7 +115,8 @@ type Operation =
   | "swaps"
   | "export"
   | "replay"
-  | "compare";
+  | "compare"
+  | "search";
 export type ReelWorkspaceTransport = (
   operation: Operation,
   body: string,
@@ -162,7 +163,7 @@ function checkBundle(
   );
 }
 
-function readBundle(raw: string | Uint8Array) {
+export function readReelBundle(raw: string | Uint8Array) {
   const bundle = readShape("Bundle", parseSymbolJson(raw, REEL_BUNDLE_BYTES));
   readReelRunSpec(bundle.spec);
   readReelPlan(bundle.plan, bundle.spec);
@@ -342,7 +343,7 @@ export function createReelWorkspaceClient(transport: ReelWorkspaceTransport) {
       };
       readShape("ExportRequest", input);
       const raw = await request("export", input, signal);
-      const bundle = readBundle(raw);
+      const bundle = readReelBundle(raw);
       expectValue(bundle.gameId, gameId, "/gameId");
       expectValue(bundle.title, title, "/title");
       checkBundle(bundle, submitted, swaps, current);
@@ -350,13 +351,13 @@ export function createReelWorkspaceClient(transport: ReelWorkspaceTransport) {
     },
     async replay(
       raw: string | Uint8Array,
-      gameId: string,
+      gameId: string | undefined,
       signal: AbortSignal,
     ): Promise<VerifiedReelReplay> {
       signal.throwIfAborted();
-      const bundle = readBundle(raw);
+      const bundle = readReelBundle(raw);
       requireContract(
-        bundle.gameId === gameId,
+        gameId === undefined || bundle.gameId === gameId,
         "/gameId",
         "Choose a bundle for the open game.",
       );

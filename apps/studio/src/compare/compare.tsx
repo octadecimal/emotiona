@@ -15,7 +15,10 @@ import type {
   RunComparison,
 } from "../targets/service";
 import { bucketLabels } from "../targets/targets-sheet";
-import type { WorkspaceRun } from "../workspace";
+import type { ReelWorkspaceRun, WorkspaceRun } from "../workspace";
+import { ReelComparison } from "../reels/workspace/compare-view";
+import type { HistoryRun } from "../reels/workspace/comparison";
+import type { ReelWorkspaceClient } from "../reels/workspace/service";
 import { loadedChoice } from "../games/run-catalog";
 import type { RunChoice } from "../games/run-catalog";
 import { TablePanel } from "./table-panel";
@@ -38,15 +41,18 @@ const signedCount = (value: number) => signedInteger.format(value);
 const delta = (value: number | null, unit: string) =>
   value === null ? "Unavailable" : `${signedDecimal.format(value)}${unit}`;
 
+type RunEntry = ComparisonRun | ReelWorkspaceRun;
+
 interface CompareProps {
-  readonly active: ComparisonRun;
-  readonly runs: readonly ComparisonRun[];
+  readonly active: RunEntry;
+  readonly runs: readonly RunEntry[];
   readonly focusOnMount?: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly catalog?: readonly RunChoice[] | undefined;
   readonly loadRun?:
-    | ((id: string, signal: AbortSignal) => Promise<ComparisonRun | null>)
-    | undefined;
+    ((id: string, signal: AbortSignal) => Promise<RunEntry | null>) | undefined;
+  readonly reelClient?: ReelWorkspaceClient;
+  readonly gameTitle?: string;
   readonly crossModelRequest: CrossModelRequest;
   readonly request: (
     active: CompareRunInput,
@@ -57,17 +63,20 @@ interface CompareProps {
 }
 
 function label(
-  { ordinal, budget, swapCount, sourceRunId, variant, symbol }: RunChoice,
+  { ordinal, budget, swapCount, sourceRunId, variant, symbol, reel }: RunChoice,
   showModel: boolean,
   source = false,
 ): string {
   const labels = [`Run ${ordinal}`];
-  if (showModel) labels.push(symbol ? "Symbols" : "Fixed payouts");
+  if (showModel)
+    labels.push(reel ? "Reel strips" : symbol ? "Symbols" : "Fixed payouts");
   labels.push(budget === null ? "Unavailable" : `${count(budget)} draws`);
   if (swapCount) labels.push("Edited");
   if (source) labels.push("Source run");
   else if (variant ?? sourceRunId !== undefined)
-    labels.push(symbol ? "Symbol variant" : "Odds variant");
+    labels.push(
+      reel ? "Strip variant" : symbol ? "Symbol variant" : "Odds variant",
+    );
   return labels.join(" · ");
 }
 
@@ -78,6 +87,8 @@ export function Compare({
   catalog,
   loadRun,
   crossModelRequest,
+  reelClient,
+  gameTitle = "",
   focusOnMount = true,
   headingRef,
 }: CompareProps) {
@@ -102,7 +113,13 @@ export function Compare({
   const baselineId = baseline?.id;
   const baselineRun = baselineId ? loaded.get(baselineId) : undefined;
   const showModel =
-    isSymbolComparisonRun(active) || alternatives.some(({ symbol }) => symbol);
+    "model" in active ||
+    alternatives.some(({ reel, symbol }) => reel || symbol);
+  const activeLabel = label(activeChoice ?? loadedChoice(active, 1), showModel);
+  const reelPair =
+    baselineRun &&
+    (("model" in active && active.model === "Reel strips") ||
+      ("model" in baselineRun && baselineRun.model === "Reel strips"));
   const [failed, setFailed] = useState<{
     readonly id: string;
     readonly message: string;
@@ -156,8 +173,7 @@ export function Compare({
             Compare runs
           </h2>
           <p>
-            <span>Active run</span>{" "}
-            {label(activeChoice ?? loadedChoice(active, 1), showModel)}
+            <span>Active run</span> {activeLabel}
           </p>
           <p className="compare-direction">Change = active − baseline</p>
         </div>
@@ -185,18 +201,31 @@ export function Compare({
         </label>
       </header>
       {baselineRun ? (
-        <SelectedComparison
-          key={JSON.stringify([
-            active.id,
-            active.edit?.fingerprint ?? "",
-            baselineRun.id,
-            baselineRun.edit?.fingerprint ?? "",
-          ])}
-          active={active}
-          baseline={baselineRun}
-          request={request}
-          crossModelRequest={crossModelRequest}
-        />
+        reelPair && reelClient ? (
+          <ReelComparison
+            active={asHistoryRun(active, activeLabel, gameTitle)}
+            baseline={asHistoryRun(
+              baselineRun,
+              baseline ? label(baseline, showModel) : baselineRun.id,
+              gameTitle,
+            )}
+            client={reelClient}
+          />
+        ) : !("model" in active && active.model === "Reel strips") &&
+          !("model" in baselineRun && baselineRun.model === "Reel strips") ? (
+          <SelectedComparison
+            key={JSON.stringify([
+              active.id,
+              active.edit?.fingerprint ?? "",
+              baselineRun.id,
+              baselineRun.edit?.fingerprint ?? "",
+            ])}
+            active={active}
+            baseline={baselineRun}
+            request={request}
+            crossModelRequest={crossModelRequest}
+          />
+        ) : null
       ) : baseline ? (
         failed?.id === baseline.id ? (
           <div className="compare-panel compare-error">
@@ -226,12 +255,37 @@ export function Compare({
   );
 }
 
+function asHistoryRun(
+  run: RunEntry,
+  label: string,
+  gameTitle: string,
+): HistoryRun {
+  const presentation = { label, gameTitle };
+  if (!("model" in run))
+    return {
+      ...run,
+      ...presentation,
+      apiVersion: 1,
+      run: run.result,
+      ...(run.edit && { editedSeeds: run.edit.shuffledSeeds }),
+    };
+  if (run.model === "Symbols")
+    return {
+      ...run,
+      ...presentation,
+      apiVersion: 2,
+      ...(run.edit && { editedSeeds: run.edit.shuffledSeeds }),
+    };
+  return { ...run, ...presentation, apiVersion: 3 };
+}
+
 function SelectedComparison({
   active,
   baseline,
   request,
   crossModelRequest,
-}: Pick<CompareProps, "active" | "request" | "crossModelRequest"> & {
+}: Pick<CompareProps, "request" | "crossModelRequest"> & {
+  active: ComparisonRun;
   baseline: ComparisonRun;
 }) {
   return isSymbolComparisonRun(active) || isSymbolComparisonRun(baseline) ? (

@@ -92,6 +92,7 @@ test("opens Help from Welcome, the workspace and both account pages", async ({
   await expect(close).toBeFocused();
   await expect(guide.getByText("fixed-payout", { exact: true })).toBeVisible();
   await expect(guide.getByRole("heading")).toHaveText([
+    "Reel strips",
     "What the targets mean",
     "How the pool fills",
     "How the genetic algorithm works",

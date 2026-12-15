@@ -1,3 +1,5 @@
+import { readReelBundle } from "../reels/workspace/service";
+import type { ReelBundle } from "../reels/workspace/service";
 import { decodeAccount } from "../auth/client";
 import {
   bundleKind,
@@ -101,6 +103,11 @@ export type AppendRun = {
       readonly origin: "replay";
       readonly sourceRunId?: string;
       readonly bundle: Bundle;
+    }
+  | {
+      readonly model: typeof REEL_MODEL;
+      readonly origin: "replay";
+      readonly bundle: ReelBundle;
     }
   | (ModelRunSpec & VersionedRunOrigin)
 );
@@ -996,6 +1003,17 @@ export async function listRuns(
 export function validateAppend(input: AppendRun, gameId: string): AppendRun {
   id(input.runId);
   if ("model" in input) {
+    if (input.origin === "replay") {
+      const bundle = readReelBundle(JSON.stringify(input.bundle));
+      if (bundle.gameId !== gameId) return invalid();
+      return {
+        type: "appendRun",
+        origin: "replay",
+        model: REEL_MODEL,
+        runId: input.runId,
+        bundle,
+      };
+    }
     const submitted =
       input.model === REEL_MODEL
         ? ({ model: REEL_MODEL, spec: readReelRunSpec(input.spec) } as const)

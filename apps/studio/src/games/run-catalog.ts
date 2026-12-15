@@ -1,6 +1,10 @@
 import { REEL_MODEL, SYMBOL_MODEL } from "./client";
 import type { HydratedRun, RunEntry } from "./client";
-import type { SymbolWorkspaceRun, WorkspaceRun } from "../workspace";
+import type {
+  ReelWorkspaceRun,
+  SymbolWorkspaceRun,
+  WorkspaceRun,
+} from "../workspace";
 import { createSymbolDraft } from "../symbols";
 import { symbolPlayback } from "../symbols/live-run";
 import type { ComparisonRun } from "../symbols/compare/cross-model-service";
@@ -16,6 +20,7 @@ export interface RunChoice {
   readonly sourceRunId?: string;
   readonly variant?: boolean;
   readonly symbol?: true;
+  readonly reel?: true;
 }
 
 export function storedChoice(entry: RunEntry): RunChoice {
@@ -27,6 +32,7 @@ export function storedChoice(entry: RunEntry): RunChoice {
         swapCount: entry.summary.swapCount,
         variant: entry.origin === "variant",
         ...(entry.model === SYMBOL_MODEL ? { symbol: true } : {}),
+        ...(entry.model === REEL_MODEL ? { reel: true } : {}),
         ...(entry.origin === "variant" && entry.sourceRunId
           ? { sourceRunId: entry.sourceRunId }
           : {}),
@@ -34,15 +40,19 @@ export function storedChoice(entry: RunEntry): RunChoice {
     : { id: entry.runId, ordinal: entry.ordinal, budget: null, swapCount: 0 };
 }
 
-export function loadedChoice(run: ComparisonRun, ordinal: number): RunChoice {
-  const symbols = "model" in run;
+export function loadedChoice(
+  run: ComparisonRun | ReelWorkspaceRun,
+  ordinal: number,
+): RunChoice {
+  const model = "model" in run ? run.model : undefined;
   return {
     id: run.id,
     ordinal,
-    budget: symbols ? run.submitted.spec.budget : run.spec.budget,
+    budget: "model" in run ? run.submitted.spec.budget : run.spec.budget,
     swapCount: run.swaps?.length ?? 0,
     ...(run.sourceRunId ? { sourceRunId: run.sourceRunId } : {}),
-    ...(symbols ? { symbol: true } : {}),
+    ...(model === "Symbols" ? { symbol: true } : {}),
+    ...(model === "Reel strips" ? { reel: true } : {}),
   };
 }
 
@@ -59,13 +69,23 @@ export function playbackRun(spec: RunSpec, run: Run) {
 
 export function hydrateWorkspaceRun(
   response: HydratedRun | null,
-): WorkspaceRun | SymbolWorkspaceRun | null {
+): WorkspaceRun | SymbolWorkspaceRun | ReelWorkspaceRun | null {
   if (response?.availability !== "available") return null;
   const source =
     response.origin === "variant" && response.sourceRunId
       ? { sourceRunId: response.sourceRunId }
       : {};
-  if (response.model === REEL_MODEL) return null;
+  if (response.model === REEL_MODEL) {
+    return {
+      id: response.runId,
+      gameId: response.gameId,
+      ...source,
+      model: "Reel strips",
+      submitted: response.submitted,
+      swaps: response.swaps,
+      edit: response.edit,
+    };
+  }
   if (response.model === SYMBOL_MODEL) {
     const { submitted, swaps, edit } = response;
     return {

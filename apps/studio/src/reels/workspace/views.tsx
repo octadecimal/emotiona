@@ -1,7 +1,7 @@
 import { Playback as SelectionPlayback } from "../../playback";
 import { historyPlayback } from "./playback";
 import { useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { percent } from "../draft/forecast-view";
 
 import { historyMetrics, modelNames } from "./comparison";
@@ -116,16 +116,20 @@ function Shortfall({
 
 export function Overview({
   entry,
+  headingRef,
   onRecover,
 }: {
   entry: HistoryRun;
+  headingRef?: Ref<HTMLHeadingElement>;
   onRecover?: (() => void) | undefined;
 }) {
   const spec = specFor(entry);
   const value = historyMetrics(entry);
   return (
     <section className="reel-workspace-card">
-      <h2>Overview</h2>
+      <h2 tabIndex={-1} ref={headingRef}>
+        Overview
+      </h2>
       <p>
         {modelNames[entry.apiVersion]} · Start seed {spec.seed} · {spec.budget}{" "}
         draws
@@ -220,9 +224,11 @@ function SeedOrder({
 
 export function Playback({
   entry,
+  headingRef,
   onInspect,
 }: {
   entry: HistoryRun;
+  headingRef?: Ref<HTMLHeadingElement>;
   onInspect: (seed: number) => void;
 }) {
   const spec = specFor(entry);
@@ -243,7 +249,9 @@ export function Playback({
   const start = page * pageSize;
   return (
     <section className="reel-workspace-card">
-      <h2>Playback</h2>
+      <h2 tabIndex={-1} ref={headingRef}>
+        Playback
+      </h2>
       <SelectionPlayback
         run={playback}
         initialDraw={trace.length}
@@ -303,14 +311,16 @@ export function Playback({
 
 export function Buckets({
   entry,
+  headingRef,
   busy,
   onInspect,
   onUndo,
 }: {
   entry: HistoryRun;
+  headingRef?: Ref<HTMLHeadingElement>;
   busy: boolean;
   onInspect: (seed: number) => void;
-  onUndo: (entry: ReelEntry) => void;
+  onUndo?: ((entry: ReelEntry) => void) | undefined;
 }) {
   const metrics = historyMetrics(entry);
   const quotas = new Map(metrics.quotas.map(({ key, count }) => [key, count]));
@@ -323,7 +333,9 @@ export function Buckets({
   }, [entry, key, metrics.seeds]);
   return (
     <section className="reel-workspace-card">
-      <h2>Buckets</h2>
+      <h2 tabIndex={-1} ref={headingRef}>
+        Buckets
+      </h2>
       <div className="reel-workspace-actions">
         {entry.apiVersion === 3 && (
           <>
@@ -339,13 +351,15 @@ export function Buckets({
                 ))}
               </select>
             </label>
-            <button
-              type="button"
-              disabled={busy || !entry.swaps?.length}
-              onClick={() => onUndo(entry)}
-            >
-              Undo swap
-            </button>
+            {onUndo && (
+              <button
+                type="button"
+                disabled={busy || !entry.swaps?.length}
+                onClick={() => onUndo(entry)}
+              >
+                Undo swap
+              </button>
+            )}
           </>
         )}
       </div>
@@ -379,9 +393,13 @@ export function Buckets({
 
 export function Checks({
   entry,
+  headingRef,
+  children,
   onRecover,
 }: {
+  children?: ReactNode;
   entry: HistoryRun;
+  headingRef?: Ref<HTMLHeadingElement>;
   onRecover?: (() => void) | undefined;
 }) {
   const checks = (entry.apiVersion === 1 ? entry.run : entry.submitted.run)
@@ -395,7 +413,9 @@ export function Checks({
   ] as const;
   return (
     <section className="reel-workspace-card">
-      <h2>Checks</h2>
+      <h2 tabIndex={-1} ref={headingRef}>
+        Checks
+      </h2>
       <p>{Object.values(checks).filter(Boolean).length} of 5 checks passed.</p>
       <Table label="Run checks" headers={["Check", "Result"]}>
         {labels.map(([key, label]) => (
@@ -406,6 +426,7 @@ export function Checks({
         ))}
       </Table>
       <Shortfall entry={entry} onRecover={onRecover} />
+      {children}
     </section>
   );
 }
