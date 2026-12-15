@@ -211,7 +211,7 @@ function StudioLayout() {
     <StudioContext.Provider value={studio}>
       <header className="studio-header" hidden={touring} inert={touring}>
         <div className="studio-container header-content">
-          <Brand />
+          <Brand onClick={(event) => requestExit("welcome", event)} />
           {game && (
             <WorkspaceActions
               game={game}

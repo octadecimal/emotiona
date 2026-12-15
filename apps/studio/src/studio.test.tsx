@@ -159,6 +159,36 @@ async function generateBudget(
 }
 
 describe("Studio session", () => {
+  it("returns to Welcome from the header logo using the normal exit confirmation", async () => {
+    const user = userEvent.setup();
+    render(<Studio />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /explore solar ridge/i }),
+    );
+    await screen.findByRole("heading", { name: "Solar Ridge" });
+    await user.click(screen.getByRole("button", { name: "New game" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Game name" }),
+      "Cedar",
+    );
+    await user.click(screen.getByRole("button", { name: "Create game" }));
+    await screen.findByRole("heading", { name: "Cedar" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Emotiona Studio home" }),
+    );
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Discard and return" }),
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "Welcome to Emotiona Studio",
+      }),
+    ).toHaveFocus();
+  });
+
   it("waits for a baseline selection, retries on request and resets when the active run changes", async () => {
     const user = userEvent.setup();
     const generateRun = stubCompleteRun();
