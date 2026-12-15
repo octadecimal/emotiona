@@ -24,6 +24,7 @@ import type { PlaybackMilestone } from "./playback/Playback";
 import { CheckResults } from "./replay/checks";
 import { ExportButton, ReplayLauncher } from "./replay/replay";
 import { sendStudioRequest } from "./service-transport";
+import type { PayoutDraft } from "./targets/payout-draft";
 import type { SessionGame } from "./session";
 import { createServiceClient, parseRunSpec, PAYOUTS } from "./targets/service";
 import type {
@@ -80,6 +81,7 @@ export interface GuidedWorkspace {
 
 interface WorkspaceGuide {
   readonly navigation: Ref<GuidedWorkspace>;
+  readonly plannedPayoutDraft: Ref<() => PayoutDraft | null>;
   readonly milestone: PlaybackMilestone | undefined;
   readonly searchPhase: "hold" | "play" | "best";
   readonly commitRun: (
@@ -519,6 +521,7 @@ export function Workspace({
             embedded
             headingRef={heading}
             focusField={guide ? undefined : editor.focusField}
+            plannedPayoutDraft={guide?.plannedPayoutDraft}
           />
         </>
       )}

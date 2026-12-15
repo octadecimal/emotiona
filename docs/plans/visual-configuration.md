@@ -68,22 +68,17 @@ Rules:
 
 ### Slice 4: Add the planned-mix slider exercise to Joyride
 
-- **Status:** in progress
+- **Status:** merged in #76
 - **Depends on:** Slice 3, solar-ridge/9
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+At stop 2 of the Midnight Valley tour, members can [try the 100×+ odds slider](../../apps/studio/src/tour/PlannedMixExercise.tsx) and see how the draw estimate and candidate RTP change while the retained quotas stay fixed.
 
-**Outcome** Extend the planned-mix stop delivered by `solar-ridge/9` in the thirteen-stop Midnight Valley tour. The exercise depends on both the live editor and the tour lifecycle.
+Rules:
 
-**Changes for members** During the tour, members can adjust rare-payout odds and see how the draw estimate responds before continuing to the reference run.
-
-The slice covers:
-
-- Spotlight the rare-bucket odds control and its live readout. Let the tour manage popover opening, layering, focus and dismissal so its own navigation controls can be used. Escape closes an open slider first. When the slider is closed, Escape follows the existing tour exit behavior. Advancing remains possible without changing a value.
-- Start with auto-balance on and 100×+ odds at 0.030%. Demonstrate 0.031%, an estimated draw count of 190,323 instead of 196,667, and expected candidate RTP rising from 72.92% to 73.07%. Planned retained RTP remains 96.00%. Cancel pending slider work and abort stale requests before restoring the captured original spec. Restore before advancing, going back, skipping, exiting or generating. Keep the exercise within the planned-mix stop.
-
-**Verify** Complete the tour on desktop and phone. Use pointer and keyboard to open, adjust and restore. Cover Back, Skip, both Escape states and Finish, including leaving the step inside the coalescing window and completing an aborted plan response. Compare the restored serialized spec to the captured reference before Generate. Confirm the subsequent reference runs and the personal workspace reproduce their original state.
+- Keep the exercise optional and inside the planned-mix stop. Use the shared slider and the `tune-100-plus-odds` trigger within Joyride’s focus boundary. Escape closes the slider first and returns focus to the trigger. A second Escape exits the tour.
+- Start from the validated sample plan with auto-balance on. Raising the odds from 0.030% to 0.031% lowers the estimate from 196,667 to 190,323 draws and raises candidate RTP from 72.92% to 73.07%. Planned retained RTP stays at 96.00%.
+- Cancel pending edits and abort outstanding exercise requests before leaving the stop. Discard the temporary draft and generate from the original serialized spec. Keep all three reference runs and the personal workspace intact.
 
 ### Slice 5: Author a standalone symbol design and paytable
 
