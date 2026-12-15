@@ -74,17 +74,13 @@ Keep the first eight stops read-only apart from tour controls. **Skip tour** rem
 
 ### Slice 2: Explain what changes in the optional odds exercise
 
-- **Status:** in progress
+- **Status:** merged in #103
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The [optional odds exercise](../../apps/studio/src/tour/PlannedMixExercise.tsx) explains how more frequent rare payouts can help fill the same mix in fewer draws. The readout identifies which payout sets the estimate and shows why the planned return can stay the same.
 
-**Outcome** A visitor can connect a small change in the chance of a rare payout to the number of draws the pool might need (decision 1).
+Rules:
 
-**Changes for members** The practice slider tells you what the estimate means and why the planned return can stay the same even when the odds change.
-
-Own [PlannedMixExercise](../../apps/studio/src/tour/PlannedMixExercise.tsx), its component tests and only the exercise styles in [motion.css](../../apps/studio/src/tour/motion.css). Keep the existing props, trigger, focus boundary and editing behavior. Explain the readout in place with short, visible labels or a sentence such as “The odds change what we draw. The counts we plan to keep stay the same.” Pair candidate RTP with all draws and retained RTP with kept results. Keep the estimate distinct from a measured run. Use current projections and the existing polite readout. Avoid duplicate announcements, new controls or assumptions about the stop number.
-
-Preserve the names **Try the 100×+ odds** (group), **Tune 100×+ draw odds** (button) and **100×+ draw odds** (slider), the `tune-100-plus-odds` hook and **Auto-balance on**. Keep each formatted value in its own element within `.tour-odds-readout`. Add explanations beside those values so both versions of the journey work without editing slice 1's tests.
-
-**Verify** Add a focused component test using the validated original draft and existing planning fixtures. Check the explanation and accessible names, auto-balance, 0.030% → 0.031%, estimated draws 196,667 → 190,323, candidate RTP 72.92% → 73.07% and planned retained RTP 96.00%. Check undo, discard and late responses. Run `corepack pnpm check` plus the tour journey above with the exercise at its current position. Verify touch and keyboard adjustment, Escape returning focus to the trigger, and reachable actions with the slider open at 320 × 640.
+- Label estimated draws separately from measured results. Pair candidate RTP with all draws and retained RTP with kept results. Keep each value in its own element in the polite `.tour-odds-readout` and the explanation outside it.
+- Use the validated sample draft with auto-balance on. Raising 100×+ odds from 0.030% to 0.031% changes the estimate from 196,667 to 190,323 draws and candidate RTP from 72.92% to 73.07%. Planned retained RTP stays at 96.00%.
+- Keep the exercise independent of the stop number. Preserve the named controls and `tune-100-plus-odds` trigger, return focus on Escape and keep tour actions reachable at 320 × 640. Undo restores the opening odds. Discard cancels edits and ignores late responses.
