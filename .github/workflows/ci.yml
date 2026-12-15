@@ -93,12 +93,15 @@ jobs:
           node-version-file: .nvmrc
       - name: Check Upshot plans
         run: npx --yes "github:octadecimal/upshot#5383d5f366173161a96e79b7e3668b90ad536bc8" plans check
-      - name: Lint VPS deploy scripts
+      - name: Lint deploy scripts
         if: steps.changes.outputs.docs_only != 'true'
-        run: shellcheck deploy/vps/*.sh
+        run: shellcheck deploy/vps/*.sh deploy/ci/*.sh
       - name: Test VPS release activation
         if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/vps/test-activate-release.sh
+      - name: Test the CI deploy script
+        if: steps.changes.outputs.docs_only != 'true'
+        run: bash deploy/ci/test-deploy.sh
       - name: Install Corepack
         if: steps.changes.outputs.docs_only != 'true'
         run: npm install --global corepack@0.35.0

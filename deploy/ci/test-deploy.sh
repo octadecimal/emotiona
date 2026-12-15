@@ -67,7 +67,7 @@ if [ -n "${STUB_SSH_SLEEP:-}" ]; then
   exec sleep "$STUB_SSH_SLEEP"
 fi
 printf '%s' "$STUB_SSH_STDOUT"
-echo "stub ssh: remote activation log line" >&2
+echo "${STUB_SSH_STDERR:-stub ssh: remote activation log line}" >&2
 exit "${STUB_SSH_STATUS:-0}"
 EOF
 chmod +x "$STUB_BIN/gh" "$STUB_BIN/ssh"
@@ -156,6 +156,15 @@ expect_key_gone() {
   fi
 }
 
+# fresh_tmpdir: a new empty directory for deploy.sh's TMPDIR, in TD.
+TD=""
+fresh_tmpdir() {
+  TD=$(mktemp -d "$TMP/tmpdir.XXXXXX")
+}
+expect_tmpdir_empty() {
+  expect "deploy.sh left nothing in its TMPDIR" bash -c '[ -d "$1" ] && [ -z "$(ls -A "$1")" ]' _ "$TD"
+}
+
 # start_case <name>: fresh logs and GITHUB_OUTPUT.
 start_case() {
   CASE=$1
@@ -227,8 +236,10 @@ run_deploy GITHUB_SHA=ABC -- current
 expect_nonzero
 
 start_case "activate: success"
-run_deploy GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE"
 expect_status 0
+expect_tmpdir_empty
 expect_out "Deployed $SHA (artifact $ARTIFACT, index-sha256 $INDEX_HASH)."
 expect "ssh target" log_has "emotiona-deploy@$HOST"
 expect "ssh command" log_has "activate $SHA-$ARTIFACT"
@@ -249,18 +260,22 @@ expect "step summary written" bash -c 'grep -q "$1" "$2"' _ "$SHA" "$TMP/summary
 rm -f "$TMP/summary"
 
 start_case "activate: main moved before ssh"
-run_deploy STUB_MAIN_SHA="$OTHER_SHA" -- activate "$ARCHIVE"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" STUB_MAIN_SHA="$OTHER_SHA" -- activate "$ARCHIVE"
 expect_status 0
 expect_out "Skipping superseded main revision $SHA; main is now $OTHER_SHA."
 expect_no_ssh
+expect_tmpdir_empty
 
 start_case "activate: gh fails"
-run_deploy STUB_GH_FAIL=1 -- activate "$ARCHIVE"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" STUB_GH_FAIL=1 -- activate "$ARCHIVE"
 expect_nonzero
 expect_no_ssh
+expect_tmpdir_empty
 
 declare -A MEANING=(
-  [1]="rolled back"
+  [1]="Activation failed; the server rolled back to the previous release or had none to return to. See the server log above."
   [2]="rollback failed"
   [64]="usage"
   [65]="rejected"
@@ -270,12 +285,21 @@ declare -A MEANING=(
 )
 for status in 1 2 64 65 75 126 255; do
   start_case "activate: remote status $status"
-  run_deploy STUB_SSH_STATUS="$status" -- activate "$ARCHIVE"
+  fresh_tmpdir
+  run_deploy TMPDIR="$TD" STUB_SSH_STATUS="$status" -- activate "$ARCHIVE"
   expect_status "$status"
+  expect_tmpdir_empty
   expect_out "::error::"
   expect_out "${MEANING[$status]}"
   expect_key_gone
 done
+
+start_case "activate: status 1 with no previous release"
+run_deploy STUB_SSH_STATUS=1 STUB_SSH_STDERR="no previous release; service stopped" -- activate "$ARCHIVE"
+expect_status 1
+expect_out "no previous release; service stopped"
+expect_out "::error::Activation failed; the server rolled back to the previous release or had none to return to. See the server log above."
+expect "no standalone rollback claim" bash -c '! grep -qF "rolled back to the previous release." "$1"' _ "$OUT"
 
 start_case "activate: ssh times out"
 run_deploy DEPLOY_SSH_TIMEOUT=1 STUB_SSH_SLEEP=5 -- activate "$ARCHIVE"

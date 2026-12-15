@@ -142,9 +142,10 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work:
    temporary directory that is deleted on exit, checks `main` once more, and
    streams the archive to `activate <sha>-<artifact id>` with strict host key
    checking and a 300-second limit.
-4. It fails on any non-zero activation status, naming it: 1 rolled back,
-   2 rollback failed, 64 usage, 65 archive rejected, 75 lock held, 126 refused,
-   255 SSH failure. On 0 it requires the last line to be
+4. It fails on any non-zero activation status, naming it: 1 failed and rolled
+   back or had no previous release, 2 rollback failed, 64 usage, 65 archive
+   rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires the
+   last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
    hash of the archive's index page.
 
