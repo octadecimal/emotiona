@@ -53,24 +53,18 @@ Rules:
 
 ### Slice 3: Integrate payout configuration with Targets
 
-- **Status:** in progress
+- **Status:** merged in #52
 - **Depends on:** Slice 2, solar-ridge/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+[Targets](../../apps/studio/src/targets/targets-sheet.tsx) opens **Configure payouts** for the current game or selected run. Members can review changes to odds and quotas, including automatic 0× adjustments, and generate a separate run that opens in Playback.
 
-**Outcome** Open the editor from the live Targets flow, return a reviewed configuration to the game draft, and generate a new run using the validated spec. Integrate with the live session, generation and Playback entry points delivered by `solar-ridge/3`.
+Rules:
 
-**Changes for members** From Targets, members can tune the payout mix, review the odds and quota changes, and generate a separate result. The current run remains available for inspection.
-
-The slice covers:
-
-- Work from the current game or selected run's submitted spec. Keep the draft scoped to the current game and preserve existing session lifetime and replacement semantics. Apply changes to pending settings. Generate creates an ordinary new run from an immutable submitted spec and result. Existing search, comparison and swap eligibility rules apply to that run. A configuration edit does not create a swap record or change comparison defaults.
-- Reuse the validated service client. Key authoritative plans to game identity, service client and the exact serialized `RunSpec`, and guard completions by request identity. UI-only toggles do not change the spec key. Coalesce pending requests, abort superseded work and ignore late completions even if the transport returns after cancellation. Surface a failed request with a retry path.
-- Keep provisional feedback available during a drag, and flush the last edit on release. While a flush or validation is pending, make Generate unavailable with an explicit status. Submit only when a validated plan matches the final spec. On restore, discard, game switch or unmount, cancel scheduled work and abort in-flight requests before accepting the new state.
-- Show explicit changes and derived 0× adjustments in draft review. Editor Apply updates the pending Targets draft. Editor Cancel restores the editor's opening draft. Discard in Targets restores the submitted run spec, or the game's initial spec when no run has been submitted.
-
-**Verify** Exercise Welcome, personal games, the Solar Ridge example and reopening a prior run. Delay responses across rapid changes, including A → B → A, release and an immediate Generate attempt. Force a failed request and retry. Switch games, discard and unmount before a scheduled edit or response finishes; have a test transport complete after abort. Only the final spec may generate. Reproduce the unchanged reference run and generate a separate run from edited odds without changing earlier runs.
+- Apply stages the editor’s values in Targets. Cancel restores the opening draft. Discard restores the selected run’s submitted spec or the game’s initial spec, even after **Tighten budget**.
+- Keep projections live during edits and flush validation on release. Match the game, service client, exact serialized spec and active request before accepting a plan. Cancel scheduled work and abort superseded requests on restoration, replacement or unmount.
+- Generate only from the current validated spec. Preserve full-precision thresholds and earlier runs. Keep swaps and comparison defaults unchanged when configuring payouts.
+- Keep the slider inside the dialog’s focus boundary. Escape closes the slider first and returns focus to its opener. A second Escape cancels the editor.
 
 ### Slice 4: Add the planned-mix slider exercise to Joyride
 

@@ -408,6 +408,7 @@ export function Workspace({
           <TargetsSheet
             game={game}
             initialSpec={editor.spec}
+            submittedSpec={activeRun?.spec ?? editor.spec}
             transport={sendStudioRequest}
             onGenerated={generated}
             embedded
