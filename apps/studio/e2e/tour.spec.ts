@@ -246,10 +246,10 @@ test("closes the slider on the first Escape and survives an aborted plan complet
   const launch = page.getByRole("button", { name: "Guided tour", exact: true });
   await launch.press("Enter");
   await reachExercise(page);
-  await clearance(
-    page,
-    page.locator(".sample-workspace [data-tour='planned-mix']"),
+  const plannedMixHeading = page.locator(
+    ".sample-workspace [data-tour='planned-mix'] h2",
   );
+  await clearance(page, plannedMixHeading);
   const { exercise, tune, odds, readout } = exerciseControls(page);
   await tune.press("Enter");
   await expect(odds).toBeFocused();
@@ -262,11 +262,34 @@ test("closes the slider on the first Escape and survives an aborted plan complet
     card(page).getByRole("button", { name: "Rewind the first run" }),
   ])
     await expect(control).toBeInViewport({ ratio: 1 });
-  if (info.project.name === "desktop")
-    await clearance(
-      page,
-      page.locator(".sample-workspace [data-tour='planned-mix']"),
-    );
+  await clearance(page, plannedMixHeading);
+  if (info.project.name === "narrow-phone") {
+    await expect
+      .poll(() =>
+        plannedMixHeading.evaluate((heading) => {
+          const card = document.querySelector<HTMLElement>(".tour-card");
+          if (!card) return null;
+          const bounds = card.getBoundingClientRect();
+          return {
+            belowHeading:
+              bounds.top - heading.getBoundingClientRect().bottom >= 18,
+            withinEdges:
+              bounds.left >= 16 &&
+              bounds.right <= innerWidth - 16 &&
+              bounds.top >= 16 &&
+              bounds.bottom <= innerHeight - 16,
+            noInternalOverflow:
+              card.scrollHeight === card.clientHeight &&
+              card.scrollWidth === card.clientWidth,
+          };
+        }),
+      )
+      .toEqual({
+        belowHeading: true,
+        withinEdges: true,
+        noInternalOverflow: true,
+      });
+  }
   await page.keyboard.press("ArrowRight");
   await expect(readout).toContainText("190,323");
   await exercise
@@ -688,7 +711,7 @@ test("takes the real 13-stop journey and leaves the sample open for deliberate e
 
   await advance(page, "Explore the details", 9);
   await expect(card(page)).toContainText("Return to player (RTP)");
-  await clearance(page, sample.locator("[data-tour='planned-mix']"));
+  await clearance(page, sample.locator("[data-tour='planned-mix'] h2"));
   const { exercise, tune, odds, readout } = exerciseControls(page);
   await expect(exercise.getByText("Auto-balance on")).toBeVisible();
   await expect(exercise.getByText("72.92%")).toBeVisible();

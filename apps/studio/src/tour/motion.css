@@ -334,3 +334,13 @@ html.tour-panning::view-transition-new(sample-workspace) {
     animation: none;
   }
 }
+
+@media (max-width: 360px) {
+  .tour-card[data-tour-stop="exercise"] .tour-progress {
+    margin-block: 8px 10px;
+  }
+
+  .tour-card[data-tour-stop="exercise"] .tour-card-actions {
+    margin-top: 10px;
+  }
+}

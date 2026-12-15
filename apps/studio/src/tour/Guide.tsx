@@ -117,7 +117,7 @@ const stops = [
     title: "Back to the original plan",
     text: "Return to player (RTP) is the average share of credits paid back. Try 0.031% if you like. It resets when you leave.",
     next: "Rewind the first run",
-    target: "[data-tour='planned-mix']",
+    target: "[data-tour='planned-mix'] h2",
     placement: "left",
     exercise: true,
   },
