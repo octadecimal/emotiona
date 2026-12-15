@@ -1,0 +1,117 @@
+[
+  {
+    "name": "initial",
+    "request": {
+      "path": "/api/v1/runs",
+      "body": {
+        "seed": 48291,
+        "budget": 500000,
+        "poolSize": 100000,
+        "rtpPercent": 96,
+        "hitPercent": 30,
+        "volatility": "medium",
+        "quotas": {
+          "mode": "fitted"
+        },
+        "thresholds": [0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1]
+      }
+    },
+    "expectedSummary": {
+      "plan": {
+        "quotas": [70000, 13869, 7990, 4200, 2101, 1131, 520, 130, 59],
+        "estimatedDraws": "196667"
+      },
+      "lastFillAt": 208421,
+      "candidates": {
+        "counts": [387795, 47162, 30462, 19019, 8523, 4482, 1871, 546, 140],
+        "count": 500000,
+        "twicePayout": 730204,
+        "rtpPercent": 73.0204
+      },
+      "retained": {
+        "counts": [70000, 13869, 7990, 4200, 2101, 1131, 520, 130, 59],
+        "count": 100000,
+        "twicePayout": 192001,
+        "rtpPercent": 96.0005
+      },
+      "firstFiveShuffledSeeds": [128505, 84384, 59268, 48891, 54585]
+    }
+  },
+  {
+    "name": "tight",
+    "request": {
+      "path": "/api/v1/runs",
+      "body": {
+        "seed": 48291,
+        "budget": 110000,
+        "poolSize": 100000,
+        "rtpPercent": 96,
+        "hitPercent": 30,
+        "volatility": "medium",
+        "quotas": {
+          "mode": "fitted"
+        },
+        "thresholds": [0.776, 0.87, 0.931, 0.969, 0.986, 0.995, 0.9986, 0.9997, 1]
+      }
+    },
+    "expectedSummary": {
+      "plan": {
+        "quotas": [70000, 13869, 7990, 4200, 2101, 1131, 520, 130, 59],
+        "estimatedDraws": "196667"
+      },
+      "lastFillAt": null,
+      "candidates": {
+        "counts": [85438, 10285, 6685, 4154, 1884, 983, 402, 134, 35],
+        "count": 110000,
+        "twicePayout": 162812,
+        "rtpPercent": 74.00545454545454
+      },
+      "retained": {
+        "counts": [70000, 10285, 6685, 4154, 1884, 983, 402, 130, 35],
+        "count": 94558,
+        "twicePayout": 162292,
+        "rtpPercent": 85.81611286194716
+      },
+      "firstFiveShuffledSeeds": [128505, 84384, 59268, 48891, 54585]
+    }
+  },
+  {
+    "name": "variant-g32",
+    "request": {
+      "path": "/api/v1/runs",
+      "body": {
+        "seed": 48291,
+        "budget": 110000,
+        "poolSize": 100000,
+        "rtpPercent": 96,
+        "hitPercent": 30,
+        "volatility": "medium",
+        "quotas": {
+          "mode": "fixed",
+          "counts": [70000, 13869, 7990, 4200, 2101, 1131, 520, 130, 59]
+        },
+        "thresholds": [0.6975777283586911, 0.8369083363849199, 0.9169216632477497, 0.9587768625976002, 0.9799469260514218, 0.9912809572615726, 0.9970803265165521, 0.9992207522564612, 1]
+      }
+    },
+    "expectedSummary": {
+      "plan": {
+        "quotas": [70000, 13869, 7990, 4200, 2101, 1131, 520, 130, 59],
+        "estimatedDraws": "100348"
+      },
+      "lastFillAt": 101960,
+      "candidates": {
+        "counts": [76768, 15386, 8741, 4519, 2376, 1228, 647, 230, 105],
+        "count": 110000,
+        "twicePayout": 239179,
+        "rtpPercent": 108.71772727272727
+      },
+      "retained": {
+        "counts": [70000, 13869, 7990, 4200, 2101, 1131, 520, 130, 59],
+        "count": 100000,
+        "twicePayout": 192001,
+        "rtpPercent": 96.0005
+      },
+      "firstFiveShuffledSeeds": [137545, 88485, 60567, 48970, 55333]
+    }
+  }
+]
