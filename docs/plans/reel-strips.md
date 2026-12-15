@@ -113,15 +113,17 @@ Rules:
 
 ### Slice 4: Implement reel math, forecasts and runs in Rust
 
-- **Status:** in progress
+- **Status:** merged in #134
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build by the user on 2026-12-15.
+The [Rust reel engine](../../crates/emotiona-core/src/reels/mod.rs) validates ordered strips, forecasts joint payouts and exact mean RTP, fits quotas and generates a compact run history. It reconstructs stops, wrapped cells and awards for one seed and verifies the first fit when planning a rearranged variant.
 
-**Outcome** Implement the pinned reel sampler, shared grid evaluator, exact and estimated projections, fit, generation, diagnostics and detail. Reuse pure evaluator and selection components where safe. Reel-specific admission and exact marginals replace independent-cell assumptions for v3 only. Keep the compact trace and existing run-time limits applicable to this model. Expose authoritative source stops, wrapped cells and awards for a single seed.
+Rules:
 
-**Verify** Match the independent vectors, cover boundary cases from the study, compare marginal and joint calculations, and run fixed-payout and symbol reference fixtures. Check forecast, run, shortfall, unavailable metrics, unseen key, no-positive-quota and retained-order behavior, including arithmetic and retry caps.
+- Use `ValidatedModel` for reel math and `admit_comparison` for two reel runs. Check the complete encoded document against `WireDocument` limits at each service boundary.
+- Bind detail and edits to the original generated run. Preserve Playback and stage every ordered swap against the preceding edited order.
+- Use one bank of 4,096 trial stop vectors per search and compare unrounded supply ratios. Recheck finalists with ordinary forecasts before selecting a variant.
 
 ### Slice 5: Connect the editor to a typed draft and forecast client
 

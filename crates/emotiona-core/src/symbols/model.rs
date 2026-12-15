@@ -4,11 +4,11 @@ use super::stream::ATTEMPTS;
 
 pub const MAX_BUDGET: u32 = 500_000;
 pub const MAX_POOL: u32 = 500_000;
-pub(super) const MAX_CELLS: usize = 40;
-pub(super) const MAX_SYMBOLS: usize = 16;
+pub(crate) const MAX_CELLS: usize = 40;
+pub(crate) const MAX_SYMBOLS: usize = 16;
 const MAX_WEIGHT: u32 = 10_000;
 const MAX_AWARD: u32 = 100_000_000;
-pub(super) const MAX_KEYS: u64 = 1_024;
+pub(crate) const MAX_KEYS: u64 = 1_024;
 const MAX_EXACT_STATES: u64 = 250_000;
 const MAX_EXACT_WORK: u64 = 20_000_000;
 pub(super) const MAX_MOMENT_BITS: u64 = 768;
@@ -185,19 +185,19 @@ pub(super) fn gcd(mut left: u64, mut right: u64) -> u64 {
 }
 
 // n <= 55 for admitted grids. Even the intermediate multiplication fits u64.
-pub(super) fn binomial(n: usize, k: usize) -> u64 {
+pub(crate) fn binomial(n: usize, k: usize) -> u64 {
     let k = k.min(n - k);
     (1..=k).fold(1, |result, i| result * (n + 1 - i) as u64 / i as u64)
 }
 
-fn invalid(path: impl Into<String>, message: &'static str) -> Error {
+pub(crate) fn invalid(path: impl Into<String>, message: &'static str) -> Error {
     Error::InvalidModel {
         path: path.into(),
         message,
     }
 }
 
-fn limit(
+pub(crate) fn limit(
     path: &'static str,
     bound: &'static str,
     required: u64,
@@ -241,124 +241,202 @@ pub struct ValidatedModel {
     pub(super) loss_possible: bool,
 }
 
+pub(crate) struct GridSymbol<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub art: &'a str,
+    pub tiers: &'a [Tier],
+    pub weight: Option<u32>,
+}
+
+pub(crate) struct CompiledGrid {
+    pub cells: usize,
+    pub paths: Vec<Vec<usize>>,
+    pub tiers: [[Option<Tier>; MAX_CELLS + 1]; MAX_SYMBOLS],
+    pub award_increment: u64,
+    pub max_tier_award: u32,
+    pub tier_total: u64,
+}
+
+pub(crate) fn compile_grid<'a>(
+    columns: usize,
+    rows: usize,
+    rules: &Rules,
+    symbols: impl ExactSizeIterator<Item = GridSymbol<'a>>,
+) -> Result<CompiledGrid, Error> {
+    let cells = columns.checked_mul(rows).ok_or_else(|| {
+        invalid(
+            "/columns",
+            "Grid dimensions overflow. Choose dimensions from 1 through 8.",
+        )
+    })?;
+    for (dimension, size) in [("/columns", columns), ("/rows", rows)] {
+        if !(1..=8).contains(&size) {
+            return Err(invalid(dimension, "Choose a dimension from 1 through 8."));
+        }
+    }
+    if !(3..=MAX_CELLS).contains(&cells) {
+        return Err(invalid("/rows", "Choose a grid with 3 through 40 cells."));
+    }
+    if !(2..=MAX_SYMBOLS).contains(&symbols.len()) {
+        return Err(invalid("/symbols", "Choose 2 through 16 symbols."));
+    }
+
+    let max_count = match rules {
+        Rules::Any => cells,
+        Rules::Lines { paths, .. } => {
+            if columns < 3 {
+                return Err(invalid(
+                    "/columns",
+                    "Lines requires at least three columns.",
+                ));
+            }
+            if !(1..=64).contains(&paths.len()) {
+                return Err(invalid("/rules/paths", "Use 1 through 64 paths."));
+            }
+            let mut seen = BTreeSet::new();
+            for (index, path) in paths.iter().enumerate() {
+                if path.len() != columns {
+                    return Err(invalid(
+                        format!("/rules/paths/{index}"),
+                        "Use one row per column.",
+                    ));
+                }
+                for (column, &row) in path.iter().enumerate() {
+                    if row >= rows {
+                        return Err(invalid(
+                            format!("/rules/paths/{index}/{column}"),
+                            "Choose a row inside the grid.",
+                        ));
+                    }
+                }
+                if !seen.insert(path) {
+                    return Err(invalid(
+                        format!("/rules/paths/{index}"),
+                        "Remove the duplicate path.",
+                    ));
+                }
+            }
+            columns
+        }
+    };
+
+    let mut ids = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut award_increment = 0;
+    let mut max_tier_award = 0;
+    let mut tier_total = 0;
+    let mut symbol_tiers = Vec::with_capacity(symbols.len());
+    for (index, symbol) in symbols.enumerate() {
+        if !stable_id(symbol.id) || !ids.insert(symbol.id) {
+            return Err(invalid(
+                format!("/symbols/{index}/id"),
+                "Use a unique 1–32 character ASCII ID.",
+            ));
+        }
+        if symbol.name.is_empty()
+            || symbol.name.trim() != symbol.name
+            || symbol.name.chars().count() > 64
+            || !names.insert(symbol.name)
+        {
+            return Err(invalid(
+                format!("/symbols/{index}/name"),
+                "Use a unique trimmed name of 1–64 characters.",
+            ));
+        }
+        if !stable_id(symbol.art) {
+            return Err(invalid(
+                format!("/symbols/{index}/art"),
+                "Use a local artwork ID.",
+            ));
+        }
+        if symbol
+            .weight
+            .is_some_and(|weight| !(1..=MAX_WEIGHT).contains(&weight))
+        {
+            return Err(invalid(
+                format!("/symbols/{index}/weight"),
+                "Use an integer weight from 1 through 10,000.",
+            ));
+        }
+        let mut previous = Tier { count: 2, award: 0 };
+        for (tier_index, &tier) in symbol.tiers.iter().enumerate() {
+            if tier.count <= previous.count || tier.count > max_count {
+                return Err(invalid(
+                    format!("/symbols/{index}/tiers/{tier_index}/count"),
+                    "Use an increasing match count within the grid or path.",
+                ));
+            }
+            if !(1..=MAX_AWARD).contains(&tier.award) || tier.award < previous.award {
+                return Err(invalid(
+                    format!("/symbols/{index}/tiers/{tier_index}/award"),
+                    "Use positive, nondecreasing hundredths through 100,000,000.",
+                ));
+            }
+            previous = tier;
+            award_increment = gcd(award_increment, u64::from(tier.award));
+            max_tier_award = max_tier_award.max(tier.award);
+            tier_total += 1;
+        }
+        symbol_tiers.push((symbol.id, symbol.tiers));
+    }
+    if award_increment == 0 {
+        return Err(invalid("/symbols", "Enable at least one paying tier."));
+    }
+
+    let paths = match rules {
+        Rules::Any => Vec::new(),
+        Rules::Lines { paths, .. } => paths
+            .iter()
+            .map(|path| {
+                path.iter()
+                    .enumerate()
+                    .map(|(column, row)| row * columns + column)
+                    .collect()
+            })
+            .collect(),
+    };
+    symbol_tiers.sort_unstable_by_key(|&(id, _)| id);
+    let mut tiers = [[None; MAX_CELLS + 1]; MAX_SYMBOLS];
+    for ((_, symbol_tiers), table) in symbol_tiers.into_iter().zip(&mut tiers) {
+        for &tier in symbol_tiers {
+            table[tier.count..].fill(Some(tier));
+        }
+    }
+
+    Ok(CompiledGrid {
+        cells,
+        paths,
+        tiers,
+        award_increment,
+        max_tier_award,
+        tier_total,
+    })
+}
+
 impl ValidatedModel {
     pub fn new(mut model: Model) -> Result<Self, Error> {
-        let cells = model.columns.checked_mul(model.rows).ok_or_else(|| {
-            invalid(
-                "/columns",
-                "Grid dimensions overflow. Choose dimensions from 1 through 8.",
-            )
-        })?;
-        for (dimension, size) in [("/columns", model.columns), ("/rows", model.rows)] {
-            if !(1..=8).contains(&size) {
-                return Err(invalid(dimension, "Choose a dimension from 1 through 8."));
-            }
-        }
-        if !(3..=MAX_CELLS).contains(&cells) {
-            return Err(invalid("/rows", "Choose a grid with 3 through 40 cells."));
-        }
-        if !(2..=MAX_SYMBOLS).contains(&model.symbols.len()) {
-            return Err(invalid("/symbols", "Choose 2 through 16 symbols."));
-        }
-
-        let max_count = match &model.rules {
-            Rules::Any => cells,
-            Rules::Lines { paths, .. } => {
-                if model.columns < 3 {
-                    return Err(invalid(
-                        "/columns",
-                        "Lines requires at least three columns.",
-                    ));
-                }
-                if !(1..=64).contains(&paths.len()) {
-                    return Err(invalid("/rules/paths", "Use 1 through 64 paths."));
-                }
-                let mut seen = BTreeSet::new();
-                for (index, path) in paths.iter().enumerate() {
-                    if path.len() != model.columns {
-                        return Err(invalid(
-                            format!("/rules/paths/{index}"),
-                            "Use one row per column.",
-                        ));
-                    }
-                    for (column, &row) in path.iter().enumerate() {
-                        if row >= model.rows {
-                            return Err(invalid(
-                                format!("/rules/paths/{index}/{column}"),
-                                "Choose a row inside the grid.",
-                            ));
-                        }
-                    }
-                    if !seen.insert(path) {
-                        return Err(invalid(
-                            format!("/rules/paths/{index}"),
-                            "Remove the duplicate path.",
-                        ));
-                    }
-                }
-                model.columns
-            }
-        };
-
-        let mut ids = BTreeSet::new();
-        let mut names = BTreeSet::new();
-        let mut award_increment = 0;
-        let mut max_tier_award = 0;
-        let mut tier_total = 0;
-        for (index, symbol) in model.symbols.iter().enumerate() {
-            if !stable_id(&symbol.id) || !ids.insert(&symbol.id) {
-                return Err(invalid(
-                    format!("/symbols/{index}/id"),
-                    "Use a unique 1–32 character ASCII ID.",
-                ));
-            }
-            if symbol.name.is_empty()
-                || symbol.name.trim() != symbol.name
-                || symbol.name.chars().count() > 64
-                || !names.insert(&symbol.name)
-            {
-                return Err(invalid(
-                    format!("/symbols/{index}/name"),
-                    "Use a unique trimmed name of 1–64 characters.",
-                ));
-            }
-            if !stable_id(&symbol.art) {
-                return Err(invalid(
-                    format!("/symbols/{index}/art"),
-                    "Use a local artwork ID.",
-                ));
-            }
-            if !(1..=MAX_WEIGHT).contains(&symbol.weight) {
-                return Err(invalid(
-                    format!("/symbols/{index}/weight"),
-                    "Use an integer weight from 1 through 10,000.",
-                ));
-            }
-            let mut previous = Tier { count: 2, award: 0 };
-            for (tier_index, &tier) in symbol.tiers.iter().enumerate() {
-                if tier.count <= previous.count || tier.count > max_count {
-                    return Err(invalid(
-                        format!("/symbols/{index}/tiers/{tier_index}/count"),
-                        "Use an increasing match count within the grid or path.",
-                    ));
-                }
-                if !(1..=MAX_AWARD).contains(&tier.award) || tier.award < previous.award {
-                    return Err(invalid(
-                        format!("/symbols/{index}/tiers/{tier_index}/award"),
-                        "Use positive, nondecreasing hundredths through 100,000,000.",
-                    ));
-                }
-                previous = tier;
-                award_increment = gcd(award_increment, u64::from(tier.award));
-                max_tier_award = max_tier_award.max(tier.award);
-                tier_total += 1;
-            }
-        }
-        if award_increment == 0 {
-            return Err(invalid("/symbols", "Enable at least one paying tier."));
-        }
-
-        let (max_award, loss_possible, paths) = match &model.rules {
+        let CompiledGrid {
+            cells,
+            paths,
+            tiers,
+            award_increment,
+            max_tier_award,
+            tier_total,
+        } = compile_grid(
+            model.columns,
+            model.rows,
+            &model.rules,
+            model.symbols.iter().map(|symbol| GridSymbol {
+                id: &symbol.id,
+                name: &symbol.name,
+                art: &symbol.art,
+                tiers: &symbol.tiers,
+                weight: Some(symbol.weight),
+            }),
+        )?;
+        model.symbols.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        let (max_award, loss_possible) = match &model.rules {
             Rules::Any => {
                 let per_cell = model
                     .symbols
@@ -377,29 +455,14 @@ impl ValidatedModel {
                 (
                     cells as u64 * per_cell * award_increment,
                     losing_capacity >= cells,
-                    Vec::new(),
                 )
             }
             Rules::Lines { paths, .. } => {
-                let compiled = paths
-                    .iter()
-                    .map(|path| {
-                        path.iter()
-                            .enumerate()
-                            .map(|(column, row)| row * model.columns + column)
-                            .collect()
-                    })
-                    .collect();
                 // Alternating symbols by column gives a losing grid for all paths.
-                (
-                    u64::from(max_tier_award) * paths.len() as u64,
-                    true,
-                    compiled,
-                )
+                (u64::from(max_tier_award) * paths.len() as u64, true)
             }
         };
 
-        model.symbols.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         let mut weight_sum = 0;
         let endpoints = model
             .symbols
@@ -409,13 +472,6 @@ impl ValidatedModel {
                 weight_sum
             })
             .collect();
-        let mut tiers = [[None; MAX_CELLS + 1]; MAX_SYMBOLS];
-        for (symbol, table) in model.symbols.iter().zip(&mut tiers) {
-            for &tier in &symbol.tiers {
-                table[tier.count..].fill(Some(tier));
-            }
-        }
-
         let forecast_admission = preflight(
             &model,
             max_award / award_increment,

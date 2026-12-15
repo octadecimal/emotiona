@@ -24,20 +24,20 @@ pub(super) fn digest(domain: u8, seed: u64, block: u32, attempt: u8) -> [u8; 32]
     Sha256::digest(message).into()
 }
 
-pub(super) struct Tickets {
+pub(crate) struct Tickets {
     weight_sum: u64,
     reject_below: u64,
 }
 
 impl Tickets {
-    pub(super) fn new(weight_sum: u64) -> Self {
+    pub(crate) fn new(weight_sum: u64) -> Self {
         Self {
             weight_sum,
             reject_below: weight_sum.wrapping_neg() % weight_sum,
         }
     }
 
-    pub(super) fn select(&self, mut word: impl FnMut(u8) -> u64) -> Result<(u64, u8), Error> {
+    pub(crate) fn select(&self, mut word: impl FnMut(u8) -> u64) -> Result<(u64, u8), Error> {
         for attempt in 0..ATTEMPTS {
             let product = u128::from(word(attempt)) * u128::from(self.weight_sum);
             if product as u64 >= self.reject_below {

@@ -7,7 +7,16 @@ use super::{Run, RunSpec};
 /// Stage swaps against the unedited run of this spec. Each replacement
 /// inherits the shuffled slot of the seed it replaces.
 pub fn edited_order(spec: &RunSpec, run: &Run, swaps: &[Swap]) -> Result<Vec<u32>, SwapError> {
-    let mut order = run.shuffled_seeds.clone();
+    edit_trace(spec.seed, &run.shuffled_seeds, &run.draw_keys, swaps)
+}
+
+pub(crate) fn edit_trace(
+    start: u32,
+    retained: &[u32],
+    draw_keys: &[u16],
+    swaps: &[Swap],
+) -> Result<Vec<u32>, SwapError> {
+    let mut order = retained.to_vec();
     if swaps.is_empty() {
         return Ok(order);
     }
@@ -17,8 +26,8 @@ pub fn edited_order(spec: &RunSpec, run: &Run, swaps: &[Swap]) -> Result<Vec<u32
         .map(|(slot, &seed)| (seed, slot))
         .collect();
     let key = |seed: u32| {
-        seed.checked_sub(spec.seed)
-            .and_then(|offset| run.draw_keys.get(offset as usize))
+        seed.checked_sub(start)
+            .and_then(|offset| draw_keys.get(offset as usize))
     };
     for (index, pair) in swaps.iter().enumerate() {
         let invalid = SwapError::InvalidPair { index };
