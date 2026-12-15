@@ -21,7 +21,10 @@ Both slices can start together. Slice 1 owns a new artwork module and its tests.
 
 ### Slice 1: Draw the skyline and dissolve
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [C2 at header size and enlarged](mockups/studio-landscape/1.html)
 
@@ -35,7 +38,10 @@ For 03C-1b continue all three stepped lines through the right slope without symb
 
 ### Slice 2: Apply C2 across Studio and retain the original scene
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** One internal artwork choice defaults to C2 anywhere Studio uses Landscape. A contributor can switch to any of the three alternatives without editing individual screens. Keep this choice out of account settings and saved games.
 
