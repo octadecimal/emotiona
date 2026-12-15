@@ -126,19 +126,18 @@ Rules:
 
 ### Slice 5: Teach the basics and rebuild the fixed-payout journey
 
-- **Status:** in progress
+- **Status:** merged in #137
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 4
 
-Picked for a build by the user on 2026-12-15.
+Seven short examples introduce payout pools, seeds, buckets, odds and genetic search. Midnight Valley then follows a shortfall through optimization, comparison, replay, a reversible swap and Checks. The [guide](../../apps/studio/src/tour/Guide.tsx) uses a shared [scene contract](../../apps/studio/src/tour/scene.ts) for ordered targets and section progress.
 
-**Outcome** Deliver the first two sections and the fixed-payout part of the example through Checks. Own Guide, Sample, the tour sequence and existing fixed-payout journey coverage. Reuse the three [reference runs](../solar-ridge/reference/runs.json) and the existing odds exercise. Introduce terms with small examples before showing a live Spotlight target that uses them.
+Rules:
 
-**Changes for members** The tour starts with what Studio makes and how it works. In Midnight Valley, follow a shortfall to a bucket, test better odds, replay a seed, and try a reversible swap before checking the pool.
-
-**Rules** Use the short reference run for the first Playback, Overview and failed Checks. Use it as the search source and comparison baseline against the optimized 110,000-draw run. Label 100,348 as the estimate and 101,960 as the observed fill. Introduce the 500,000-draw reference run when the visitor switches to it for seed 50,430 and use a temporary copy of that run for the swap. Leave the slider and swap optional. Discard edits on exit from each card, including Back, Skip, or Return, and ignore stale responses. The reference runs stay intact and Finish shows the optimized fixed-payout run’s Checks.
-
-**Verify** Walk the fixed-payout journey on desktop and phone. Assert the seed, budget, planned counts, estimate, observed fill and final checks against the reference runs. Interrupt the first and optimized generation, search and comparison and check retry. Exercise the slider reset, replay, swap and undo. Leave the swap without undoing, go Back and Next, and verify Compare and Checks still match the reference. Back reuses prepared runs and search results. Update `tour.spec.ts`, `saved-games.spec.ts`, `mixed-saves.spec.ts` and `symbol-workflow.spec.ts` to use stable card identities or visible card labels instead of the old stop count.
+- Use stable card IDs. Prepare each target inside its scene root before focusing the guide. Cancel pending work on exit and ignore late responses.
+- Reuse the three [reference runs](../solar-ridge/reference/runs.json) and one search on Back. The short 110,000-draw run supplies the first Playback, Overview, failed Checks, search source and comparison baseline. The new odds predict 100,348 draws and fill the pool at draw 101,960 under the same limit.
+- Introduce the 500,000-draw run for seed 50,430. Practice swaps on a temporary copy. Keep the odds slider and swap optional and discard edits whenever the visitor leaves their card.
+- Finish opens the optimized run’s Checks. Return restores the prior workspace.
 
 ### Slice 6: Demonstrate Symbols with a second version of Midnight Valley
 
