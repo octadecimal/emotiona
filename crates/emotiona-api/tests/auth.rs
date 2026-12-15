@@ -942,6 +942,47 @@ async fn a_second_router_over_one_store_sees_the_same_sessions() {
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
+#[tokio::test]
+async fn install_files_are_public_without_exposing_other_files() {
+    let site = site();
+    let dir = site.root.path().join("site");
+    for (path, body) in [
+        ("manifest.webmanifest", "manifest bytes"),
+        ("emotiona-192.png", "192 bytes"),
+        ("emotiona-512.png", "512 bytes"),
+    ] {
+        std::fs::write(dir.join(path), body).unwrap();
+    }
+    let router = site.router();
+    for (path, body, content_type) in [
+        (
+            "/manifest.webmanifest",
+            "manifest bytes",
+            "application/manifest+json",
+        ),
+        ("/emotiona-192.png", "192 bytes", "image/png"),
+        ("/emotiona-512.png", "512 bytes", "image/png"),
+    ] {
+        for method in [Method::GET, Method::HEAD] {
+            let reply = get_as(&router, method.clone(), path, None).await;
+            assert_eq!(reply.status, StatusCode::OK, "{method} {path}");
+            assert_eq!(reply.header(CONTENT_TYPE), content_type, "{path}");
+            assert_eq!(reply.header(CACHE_CONTROL), "no-cache", "{path}");
+            if method == Method::GET {
+                assert_eq!(reply.body, body, "{path}");
+            } else {
+                assert!(reply.body.is_empty(), "{path}");
+            }
+        }
+    }
+    std::fs::remove_file(dir.join("manifest.webmanifest")).unwrap();
+    let missing = get_as(&router, Method::GET, "/manifest.webmanifest", None).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    assert_no_studio_code(&missing, "missing manifest");
+    let private = get_as(&router, Method::GET, "/overview.html", None).await;
+    assert_eq!(private.body, SIGN_IN);
+}
+
 fn assert_no_studio_code(reply: &Reply, what: &str) {
     let text = String::from_utf8_lossy(&reply.body);
     for marker in STUDIO_MARKERS {
