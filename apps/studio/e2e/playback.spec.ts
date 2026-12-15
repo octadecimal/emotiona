@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { expectStaticLandscape } from "./landscape-assertions";
 
 test("reconstructs a small trace with keyboard milestones and native seeking", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/e2e/playback/");
+  await expectStaticLandscape(page.locator(".workspace-frame"));
   await page
     .getByLabel("Example run")
     .selectOption({ label: "Small trace · 6 draws" });

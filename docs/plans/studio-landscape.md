@@ -34,18 +34,16 @@ Rules:
 
 ### Slice 2: Apply C2 across Studio and retain the original scene
 
-- **Status:** in progress
+- **Status:** merged in #101
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+[Landscape](../../apps/studio/src/landscape.tsx) now shows the static C2 skyline on Welcome, in the workspace, on standalone Overview and in the Playback preview. The original mountain scene, uninterrupted 03C-1b skyline and plain particles remain available.
 
-**Outcome** One internal artwork choice defaults to C2 anywhere Studio uses Landscape. A contributor can switch to any of the three alternatives without editing individual screens. Keep this choice out of account settings and saved games.
+Rules:
 
-**Changes for members** Welcome, the signed-in workspace and standalone Overview show a subdued skyline instead of the mountain scene. Game controls, text, charts and navigation stay in place.
-
-Keep the original mountains, trees, sky and optional Welcome animation intact, including reduced-motion behavior. Use the existing frame boundaries. Adapt the compact reference to tall Welcome and narrow screens with proportional symbols and a fade behind copy and controls. Scope the existing overlay and phone crop to the mountain scene. Apply the skyline fade once. For 03C-1b extend all contours across the frame and fade only at the outer edges. In both layouts scale the steps to fit while preserving glyph proportions. Keep art outside the accessibility tree and pointer interactions. Do not carry the example labels, mockup controls or enlarged detail into Studio.
-
-**Verify** Test the host with the original scene and a fixture while the renderer is in flight. Merge only after Slice 1 has merged and the following checks pass. Use the integrated renderer on desktop and phone. Check Welcome, Solar Ridge with an active run, long game names, standalone Overview and the Playback preview. Confirm C2 stays still across run changes, text remains legible and the run picker and Edit targets remain usable without overflow. Cover the static default and all alternate selections. Exercise the original animation with normal and reduced motion explicitly, replacing the browser test's assumption that every default scene has a meteor. Record the setting location and preview checks in the handoff.
+- Change `DEFAULT_LANDSCAPE` in one place to select `c2`, `skyline`, `particles` or `mountains`. Keep the choice out of account settings and saved games.
+- Use the tall layout on Welcome and compact elsewhere. Let `SkylineArt` size its symbols and apply its fade once. Keep the overlay, phone crop and optional motion specific to mountains and respect reduced motion.
+- Keep the artwork decorative and independent of the selected run. It must never intercept input or change the frame boundaries.
 
 ### Slice 3: Profile the C2 skyline during run changes
 
