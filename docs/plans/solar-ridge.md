@@ -25,7 +25,10 @@ The [original design proposal](../solar-ridge/implementation-plan.md) records po
 
 ### Slice 1: Deterministic Rust baseline
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** The existing `emotiona-core` crate fits or validates quotas, forecasts supply, and evaluates a full draw budget. It selects the earliest qualifying seeds, shuffles the retained pool deterministically, and computes candidate and retained metrics and all five export checks. Fixed quotas use the fitted profile for the volatility target.
 
