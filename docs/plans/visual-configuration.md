@@ -12,7 +12,7 @@ Follow-up to the Solar Ridge configuration study and its usability review. All s
 
 Targets already accepts fitted or explicit retained counts. Draw odds currently come from the supplied run spec, and the service receives them as cumulative thresholds. The service maps each draw directly to one of nine fixed payout values. Symbols and match awards in the study illustrate a possible authoring surface. Making them executable would require a probability and payout model that v1 does not carry.
 
-The proposed entry point is **Configure payouts** in Targets. It opens a wide editor over the same game draft. The Targets and Playback integration remains owned by `solar-ridge/3`. The draft and editor can be built against the merged Targets contract and fixture responses while that integration proceeds. The guided exercise follows the existing tour. Decisions about authoring new mechanics can proceed alongside the fixed-bucket work.
+The proposed entry point is **Configure payouts** in Targets. It opens a wide editor over the same game draft. The Targets and Playback integration merged in `solar-ridge/3`. The first two slices use its validated Targets contract and fixture responses so the editor can be tested in isolation before workspace integration. Coordinate overlapping Workspace and Targets changes with the odds experiments, comparison and Overview slices during integration. The guided exercise follows the tour in `solar-ridge/9`. Decisions about authoring new mechanics can proceed alongside the fixed-bucket work.
 
 ## Decisions
 
@@ -32,12 +32,13 @@ The proposed entry point is **Configure payouts** in Targets. It opens a wide ed
 
 The slice covers:
 
-- Keep the nine v1 payout values in their existing order. Display odds as percentages and build nondecreasing cumulative thresholds ending at exactly 1. Preserve the exact submitted thresholds when odds were untouched. Use the actual study thresholds when opening Solar Ridge.
-- Keep fitted quotas when odds change. When an operator edits a quota, use the current validated fitted counts to start an explicit draft. Preserve starting seed, budget, pool size, RTP target, hit rate and volatility profile through both edits.
-- In auto-balance mode, offset changes to odds or explicit quotas in the 0× bucket. With manual balance, report the signed difference at the relevant precision. Reject invalid totals and zero odds for a bucket with a positive planned quota. Validate at the service boundary as well as in the editor.
-- Preserve precise input and persisted run specs through display formatting. Derive provisional candidate RTP and bucket supply from odds, and provisional planned retained metrics from applicable counts. Label any result whose quota plan is provisional or awaiting service confirmation.
+- Keep the nine v1 payout values in their existing order. Keep the original binary64 threshold array for a draft with no net odds change, including after undo or restore. Display percentages separately. Accept deliberate manual edits with up to six decimal places in percentage points. Preserve off-grid odds from the source spec in fields the operator leaves alone. Auto-balance may also change 0×, and draft review identifies that adjustment.
+- Build edited cutpoints with exact decimal arithmetic over the source cutpoints' round-trip representations and the entered odds. Convert each prefix to binary64 once, reuse source cutpoints where the exact decimal prefix is unchanged, and set the final cutpoint to exactly `1`. Validate the resulting numeric cutpoints as finite and nondecreasing in `[0, 1]`. If conversion collapses an intended positive probability to zero, show that bucket's validation issue. Avoid snapping all buckets to an input or display grid. Use the versioned study thresholds when opening Solar Ridge.
+- Keep fitted quotas when odds change. Start an explicit quota edit only from the validated plan for the current fitted spec. While that plan is loading or unavailable, keep the quota controls unavailable and explain how to retry a failure. Preserve starting seed, budget, pool size, RTP target, hit rate and volatility profile through both edits.
+- In auto-balance mode, offset changes to odds or explicit quotas in the 0× bucket. With manual balance, report the signed difference at the relevant precision. Reject invalid totals and zero odds for a bucket with a positive planned quota. Reuse `parseRunSpec` and the v1 planning endpoint for validation.
+- Provide testable draft transitions and math shared by the component preview and live editor. Derive provisional candidate RTP and bucket supply from odds and provisional planned retained metrics from applicable counts. Label these values and any pending fitted counts. Surface projected misses against the RTP, hit rate and volatility tolerances when their targets are known. Valid exploratory specs can still generate, and the existing post-run checks govern export.
 
-**Verify** Round-trip all saved study inputs. Check unchanged thresholds, separate odds and quota edits, fitted-to-explicit transition, positive quota with zero supply, and a +0.001 percentage-point imbalance. Check boundary and rounding cases, including very small odds. Compare provisional results against the fixture and the v1 planning rules. Keep invalid drafts from becoming run requests.
+**Verify** Round-trip every saved study input, including full-precision `variant-g32`. Change one bucket in that variant and preserve the other entered odds values except any disclosed balancing adjustment. Undo and compare the serialized spec with the opening snapshot. Set 100×+ odds and its quota to zero and verify that the preceding cutpoint and final cutpoint can both equal `1`; repeat with a positive quota and verify rejection. Exercise pending and failed fitted-to-explicit transitions, a +0.001 percentage-point imbalance, and very small odds. Moving one quota entry from 0× to 150× in the original fixed mix gives 96.1505% planned retained RTP, outside the 0.10 percentage-point tolerance. Verify the projected warning and that a valid exploratory draft can still generate.
 
 ### Slice 2: Visual payout editor
 
@@ -48,44 +49,45 @@ The slice covers:
 
 The slice covers:
 
-- Let operators type precise values or open a slider. Show slider controls on row hover or focus for pointer layouts, and always on touch layouts. Keep one ordinary tab stop per editable field. Document **Alt + ↓** and provide an accessible equivalent to open the slider. Restore focus to the originating control on Escape.
-- Anchor the popover beside the field where space allows. Keep it usable at narrow widths and visual viewport zoom. Preserve its position and focus during drag or an inline validation change. **Undo slider changes** restores the value captured when the slider was opened. Draft discard restores the last accepted settings.
-- Follow decision 2 for the field and live readouts. Show expected candidate RTP, the limiting bucket and estimated draws for odds changes, and planned retained metrics for quota changes. Explain the limiting bucket when the estimate levels off. Keep invalid totals understandable without interrupting the gesture. Announce status changes at a useful cadence while preserving the slider's accessible value.
+- Let operators type precise values or open a slider. Show slider controls on row hover or focus for pointer layouts, and always on touch layouts. Keep one ordinary tab stop per editable field. Document **Alt + ↓** and provide an accessible equivalent to open the slider. Use a local range appropriate for the bucket, with 0.001 percentage-point steps around the original 100×+ odds. Escape closes the popover, keeps the draft value and restores focus to the originating control.
+- Anchor the popover beside the field where space allows. Keep it usable at narrow widths and visual viewport zoom. Preserve its position and focus during drag or an inline validation change. **Undo slider changes** restores the opening odds or quota state and the associated 0× value, using the captured thresholds for an odds edit.
+- Follow decision 2 for the field and live readouts. Show expected candidate RTP, the limiting bucket and estimated draws for odds changes, and planned retained metrics for quota changes. Explain the limiting bucket when the estimate levels off. Keep invalid totals understandable without interrupting the gesture. Keep the slider's accessible value current and announce changed validity or limiting-bucket status when the value settles.
 
-**Verify** In desktop and phone browser tests, sample multiple numeric and metric changes before release using mouse and touch. Check that release leaves the last value reflected, and that undo and Escape behave as labeled. Test 320 px layout, 200% zoom, regular tab order, invalid manual totals, reduced motion and accessible labels. Exercise the 100×+ increase from 0.030% to 0.031% and the limiting-bucket change at 0.040%.
+**Verify** In desktop and phone browser tests, sample multiple numeric and metric changes before release using mouse and touch. Check that release leaves the last value reflected, and that undo and Escape behave as labeled. Test 320 px layout, 200% zoom, regular tab order, invalid manual totals, reduced motion and accessible labels. Increase 100×+ odds from 0.030% to 0.031% with the step control or keyboard, and drag within that local range. Check 151,283 estimated draws at 0.039% and 147,543 at 0.040%, with the limiting bucket changing from 100×+ to <1×.
 
 ### Slice 3: Integrate payout configuration with Targets
 
 - **Status:** proposed
 - **Depends on:** Slice 2, solar-ridge/3
 
-**Outcome** Open the editor from the live Targets flow, return a reviewed configuration to the game draft, and generate a new run using the validated spec. This slice needs the live session, generation and Playback entry points from `solar-ridge/3`.
+**Outcome** Open the editor from the live Targets flow, return a reviewed configuration to the game draft, and generate a new run using the validated spec. Integrate with the live session, generation and Playback entry points delivered by `solar-ridge/3`.
 
 **Changes for members** From Targets, members can tune the payout mix, review the odds and quota changes, and generate a separate result. The current run remains available for inspection.
 
 The slice covers:
 
-- Work from the current game or selected run's submitted spec. Apply changes to the pending settings. Keep each submitted spec and result together under its existing run identity. Keep the draft scoped to the current game and preserve existing session lifetime and replacement semantics.
-- Reuse the validated service client. Coalesce authoritative plan requests and associate responses with the exact current draft and game. Ignore stale completions and surface a failed request with a retry path. Generate only when a validated plan matches the current spec. Flush the last edit after a gesture and keep provisional feedback available during it.
-- Show the explicit changes and derived 0× adjustments in draft review. Keep local undo distinct from discarding the draft. Preserve Targets, Generate, and Playback as the normal entry and exit paths.
+- Work from the current game or selected run's submitted spec. Keep the draft scoped to the current game and preserve existing session lifetime and replacement semantics. Apply changes to pending settings. Generate creates an ordinary new run from an immutable submitted spec and result. Existing search, comparison and swap eligibility rules apply to that run. A configuration edit does not create a swap record or change comparison defaults.
+- Reuse the validated service client. Key authoritative plans to game identity, service client and the exact serialized `RunSpec`, and guard completions by request identity. UI-only toggles do not change the spec key. Coalesce pending requests, abort superseded work and ignore late completions even if the transport returns after cancellation. Surface a failed request with a retry path.
+- Keep provisional feedback available during a drag, and flush the last edit on release. While a flush or validation is pending, make Generate unavailable with an explicit status. Submit only when a validated plan matches the final spec. On restore, discard, game switch or unmount, cancel scheduled work and abort in-flight requests before accepting the new state.
+- Show explicit changes and derived 0× adjustments in draft review. Editor Apply updates the pending Targets draft. Editor Cancel restores the editor's opening draft. Discard in Targets restores the submitted run spec, or the game's initial spec when no run has been submitted.
 
-**Verify** Exercise Welcome, personal games, the Solar Ridge example and reopening a prior run. Test a rapid succession of slider values and out-of-order and failed responses. Reproduce the unchanged reference run and generate a separate run from edited odds. Confirm a game switch or abandoned edit cannot change a saved run or leak settings into another game.
+**Verify** Exercise Welcome, personal games, the Solar Ridge example and reopening a prior run. Delay responses across rapid changes, including A → B → A, release and an immediate Generate attempt. Force a failed request and retry. Switch games, discard and unmount before a scheduled edit or response finishes; have a test transport complete after abort. Only the final spec may generate. Reproduce the unchanged reference run and generate a separate run from edited odds without changing earlier runs.
 
 ### Slice 4: Add the planned-mix slider exercise to Joyride
 
 - **Status:** proposed
 - **Depends on:** Slice 3, solar-ridge/9
 
-**Outcome** Extend the existing planned-mix stop in the thirteen-stop Midnight Valley tour. The exercise depends on both the live editor and the tour lifecycle.
+**Outcome** Extend the planned-mix stop delivered by `solar-ridge/9` in the thirteen-stop Midnight Valley tour. The exercise depends on both the live editor and the tour lifecycle.
 
 **Changes for members** During the tour, members can adjust rare-payout odds and see how the draw estimate responds before continuing to the reference run.
 
 The slice covers:
 
-- Spotlight the rare-bucket odds control and its live readout. Let the tour manage popover opening, layering, focus and dismissal so its own navigation controls can be used. Allow a keyboard or touch nudge; advancing remains possible without changing a value.
-- Start from 0.030% and demonstrate 0.031%, an estimated draw count of 190,323 instead of 196,667, and planned retained RTP of 96.00%. Restore the tour's captured original spec before advancing, going back, skipping, exiting or generating. Keep the exercise within the existing planned-mix stop.
+- Spotlight the rare-bucket odds control and its live readout. Let the tour manage popover opening, layering, focus and dismissal so its own navigation controls can be used. Escape closes an open slider first. When the slider is closed, Escape follows the existing tour exit behavior. Advancing remains possible without changing a value.
+- Start with auto-balance on and 100×+ odds at 0.030%. Demonstrate 0.031%, an estimated draw count of 190,323 instead of 196,667, and expected candidate RTP rising from 72.92% to 73.07%. Planned retained RTP remains 96.00%. Cancel pending slider work and abort stale requests before restoring the captured original spec. Restore before advancing, going back, skipping, exiting or generating. Keep the exercise within the planned-mix stop.
 
-**Verify** Complete the tour on desktop and phone. Use pointer and keyboard to open, adjust and restore. Cover Back, Skip, Escape and Finish, including reopening the popover after edits. Confirm the subsequent reference runs and the personal workspace reproduce their original state.
+**Verify** Complete the tour on desktop and phone. Use pointer and keyboard to open, adjust and restore. Cover Back, Skip, both Escape states and Finish, including leaving the step inside the coalescing window and completing an aborted plan response. Compare the restored serialized spec to the captured reference before Generate. Confirm the subsequent reference runs and the personal workspace reproduce their original state.
 
 ### Slice 5: Author a standalone symbol design and paytable
 
