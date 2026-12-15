@@ -113,6 +113,22 @@ impl Auth {
     /// unknown, expired or belongs to a disabled account. Expired and disabled
     /// sessions are deleted. Blocking: call from `spawn_blocking`.
     pub(crate) fn authenticate(&self, token: &str) -> Result<Option<CurrentAccount>, AuthError> {
+        self.authenticate_with_activity(token, true)
+    }
+
+    /// Validates a session without counting a background poll as activity.
+    pub(crate) fn authenticate_passive(
+        &self,
+        token: &str,
+    ) -> Result<Option<CurrentAccount>, AuthError> {
+        self.authenticate_with_activity(token, false)
+    }
+
+    fn authenticate_with_activity(
+        &self,
+        token: &str,
+        touch: bool,
+    ) -> Result<Option<CurrentAccount>, AuthError> {
         let Some(hash) = token_hash(token) else {
             return Ok(None);
         };
@@ -149,7 +165,7 @@ impl Auth {
             )?;
             return Ok(None);
         }
-        if now.saturating_sub(last_seen_at) >= TOUCH_SECONDS {
+        if touch && now.saturating_sub(last_seen_at) >= TOUCH_SECONDS {
             db.execute(
                 "UPDATE sessions SET last_seen_at = ?1 WHERE token_hash = ?2",
                 params![now, &hash[..]],

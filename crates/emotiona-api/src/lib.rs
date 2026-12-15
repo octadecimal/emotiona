@@ -33,6 +33,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 mod auth;
 mod bundle;
+mod changelog;
 mod request;
 mod response;
 mod site;
@@ -185,6 +186,10 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         run_gate: config.run_gate,
     };
     let router = Router::new()
+        .route(
+            changelog::PATH,
+            changelog::route(config.static_dir.as_deref(), &state.release),
+        )
         .route("/api/health", get(health).fallback(get_only))
         .route("/api/auth/login", post(auth::http::login))
         .route("/api/auth/logout", post(auth::http::logout))
@@ -214,7 +219,10 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         }
         _ => router,
     };
-    Ok(router.with_state(state).layer(guard))
+    Ok(router
+        .with_state(state)
+        .layer(guard)
+        .layer(middleware::from_fn(changelog::private_responses)))
 }
 
 /// The service for a static dir that is known to be valid.
