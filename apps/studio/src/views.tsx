@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { Landscape } from "./landscape";
+import { ReplayLauncher } from "./replay/replay";
 import type { SessionGame } from "./session";
 
 type ButtonHandler = (event: MouseEvent<HTMLButtonElement>) => void;
@@ -170,6 +171,7 @@ export function Welcome({
             >
               <SunIcon /> Explore Solar Ridge <ExampleBadge />
             </button>
+            <ReplayLauncher />
           </div>
           <SessionNote />
         </div>

@@ -30,6 +30,7 @@ use tower::ServiceExt as _;
 use tower_http::services::{ServeDir, ServeFile};
 
 mod auth;
+mod bundle;
 mod request;
 mod response;
 mod site;
@@ -190,6 +191,8 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
         .route("/api/v1/swaps", post(swap_request))
+        .route("/api/v1/export", post(export_request))
+        .route("/api/v1/replay", post(replay_request))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -455,20 +458,51 @@ async fn swap_request(
 ) -> Result<Response, ApiError> {
     handle(request, Some(state.run_limit), state.run_gate, |body| {
         let (spec, swaps) = request::decode_swaps(body)?;
-        let result = apply_swaps(&spec, &swaps).map_err(|error| match error {
-            SwapError::Run(error) => ApiError::from(error).under_spec(),
-            SwapError::InvalidPair { index } => ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "invalid_swap",
-                "Choose a retained seed and a discarded seed from the same payout bucket.",
-                Some(&format!("/swaps/{index}")),
-            ),
-        })?;
+        let result = apply_swaps(&spec, &swaps).map_err(swap_error)?;
         encode(&response::Swaps {
             shuffled_seeds: result.shuffled_seeds,
             fingerprint: result.fingerprint,
         })
     })
+    .await
+}
+
+fn swap_error(error: SwapError) -> ApiError {
+    match error {
+        SwapError::Run(error) => ApiError::from(error).under_spec(),
+        SwapError::InvalidPair { index } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_swap",
+            "Choose a retained seed and a discarded seed from the same payout bucket.",
+            Some(&format!("/swaps/{index}")),
+        ),
+    }
+}
+
+async fn export_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        bundle::export,
+    )
+    .await
+}
+
+async fn replay_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        MAX_RESPONSE_BYTES,
+        bundle::replay,
+    )
     .await
 }
 
@@ -478,8 +512,18 @@ async fn handle(
     run_gate: Option<RunGate>,
     calculate: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
+    handle_with_limit(request, run_limit, run_gate, MAX_REQUEST_BYTES, calculate).await
+}
+
+async fn handle_with_limit(
+    request: Request,
+    run_limit: Option<Arc<Semaphore>>,
+    run_gate: Option<RunGate>,
+    request_limit: usize,
+    calculate: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
+) -> Result<Response, ApiError> {
     require_json(request.headers())?;
-    let body = to_bytes(request.into_body(), MAX_REQUEST_BYTES)
+    let body = to_bytes(request.into_body(), request_limit)
         .await
         .map_err(|error| {
             if error
@@ -489,7 +533,11 @@ async fn handle(
                 ApiError::new(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "request_too_large",
-                    "Send only the run inputs in a body of at most 64 KiB.",
+                    if request_limit == MAX_REQUEST_BYTES {
+                        "Send only the run inputs in a body of at most 64 KiB."
+                    } else {
+                        "Open an Emotiona JSON file of at most 8 MiB."
+                    },
                     None,
                 )
             } else {
@@ -532,7 +580,7 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (Some(version), Some("plan" | "runs" | "search" | "swaps"), None) =
+    if let (Some(version), Some("plan" | "runs" | "search" | "swaps" | "export" | "replay"), None) =
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && version != "v1"
@@ -547,7 +595,7 @@ fn unknown_api(path: &str) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan, /api/v1/runs, /api/v1/search or /api/v1/swaps.",
+        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps, /api/v1/export or /api/v1/replay.",
         None,
     )
 }

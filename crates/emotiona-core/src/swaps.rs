@@ -29,7 +29,21 @@ pub enum SwapError {
 /// draw in the same bucket, keeping its sampling slot. A failure returns the
 /// first invalid pair's zero-based index and discards the staged result.
 pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapError> {
-    let mut shuffled_seeds = evaluate(spec).map_err(SwapError::Run)?.shuffled_seeds;
+    let shuffled_seeds = evaluate(spec).map_err(SwapError::Run)?.shuffled_seeds;
+    let shuffled_seeds = edited_order(spec, shuffled_seeds, swaps)?;
+    Ok(SwapResult {
+        shuffled_seeds,
+        fingerprint: fingerprint(spec, swaps),
+    })
+}
+
+/// Apply the same ordered validation to the sampling order of an already
+/// evaluated, unedited run of this spec.
+pub fn edited_order(
+    spec: &RunSpec,
+    mut shuffled_seeds: Vec<u32>,
+    swaps: &[Swap],
+) -> Result<Vec<u32>, SwapError> {
     if !swaps.is_empty() {
         let mut slots: HashMap<_, _> = shuffled_seeds
             .iter()
@@ -55,10 +69,7 @@ pub fn apply_swaps(spec: &RunSpec, swaps: &[Swap]) -> Result<SwapResult, SwapErr
             shuffled_seeds[slot] = pair.replacement_seed;
         }
     }
-    Ok(SwapResult {
-        shuffled_seeds,
-        fingerprint: fingerprint(spec, swaps),
-    })
+    Ok(shuffled_seeds)
 }
 
 /// Lowercase SHA-256 of the typed generation inputs and ordered swaps.
