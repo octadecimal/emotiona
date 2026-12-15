@@ -43,9 +43,12 @@ CREATE INDEX sessions_account ON sessions(account_id);
 
 /// Migration 2. `credential_version` counts the changes that must stop a sign-in
 /// already in progress: disabling, enabling, a password change or reset, and
-/// revoking sessions.
+/// revoking sessions. Version 1 disabled an account without deleting its
+/// sessions, so the migration deletes those too: enabling the account later
+/// must not bring them back.
 const SCHEMA_2: &str = "
 ALTER TABLE accounts ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 0;
+DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts WHERE disabled = 1);
 ";
 
 impl Auth {
@@ -786,6 +789,61 @@ mod tests {
         assert_eq!(auth.account("old").unwrap().created_at, 5);
     }
 
+    #[test]
+    fn migration_drops_sessions_of_disabled_accounts() {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest as _, Sha256};
+
+        // A session token from known bytes, and the hash the store keeps.
+        let known = |byte: u8| {
+            let bytes = [byte; 32];
+            let hash: [u8; 32] = Sha256::digest(bytes).into();
+            (URL_SAFE_NO_PAD.encode(bytes), hash)
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let now = i64::try_from(
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        )
+        .unwrap();
+        let (active_token, active_hash) = known(1);
+        let (sleeper_token, sleeper_hash) = known(2);
+        {
+            // Version 1 set the flag and left the sessions behind.
+            let connection = raw(dir.path());
+            connection.execute_batch(super::SCHEMA_1).unwrap();
+            connection
+                .execute_batch(
+                    "INSERT INTO accounts (id, username, password_hash, role, disabled, created_at) \
+                     VALUES (1, 'active', 'x', 'member', 0, 5), (2, 'sleeper', 'x', 'member', 1, 5); \
+                     PRAGMA user_version = 1;",
+                )
+                .unwrap();
+            for (hash, account) in [(active_hash, 1), (sleeper_hash, 2)] {
+                connection
+                    .execute(
+                        "INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at) \
+                         VALUES (?1, ?2, ?3, ?3)",
+                        rusqlite::params![&hash[..], account, now],
+                    )
+                    .unwrap();
+            }
+        }
+
+        // Opening twice is harmless: the second run finds version 2.
+        drop(Auth::open(dir.path()).unwrap());
+        let auth = Auth::open(dir.path()).unwrap();
+        assert_eq!(user_version(dir.path()), 2);
+        assert_eq!(session_rows(dir.path(), "sleeper"), 0);
+        assert_eq!(session_rows(dir.path(), "active"), 1);
+
+        auth.set_disabled("sleeper", false).unwrap();
+        assert!(auth.authenticate(&sleeper_token).unwrap().is_none());
+        assert!(auth.authenticate(&active_token).unwrap().is_some());
+    }
+
     fn credential_version(dir: &Path, username: &str) -> i64 {
         raw(dir)
             .query_row(
@@ -913,6 +971,31 @@ mod tests {
             Err(ChangePasswordError::CredentialsChanged)
         ));
         assert!(can_sign_in(&auth, "alice", "new-b"));
+    }
+
+    #[test]
+    fn password_change_needs_the_acting_session_to_still_exist() {
+        let (dir, auth) = auth();
+        auth.create_member("alice", "old").unwrap();
+        let first = token(&auth, "alice", "old");
+        let second = token(&auth, "alice", "old");
+        let a = current(&auth, &first);
+        let version = auth
+            .verify_current_password(&a, "old", "new", "client")
+            .unwrap();
+        // Signing out ends the session without changing the credentials.
+        auth.sign_out(&a.token_hash).unwrap();
+        assert_eq!(credential_version(dir.path(), "alice"), version);
+
+        let result = auth.commit_password_change(&a, "new", version);
+        assert!(matches!(
+            result,
+            Err(ChangePasswordError::CredentialsChanged)
+        ));
+        assert_eq!(credential_version(dir.path(), "alice"), version);
+        assert!(auth.authenticate(&second).unwrap().is_some());
+        assert!(can_sign_in(&auth, "alice", "old"));
+        assert!(!can_sign_in(&auth, "alice", "new"));
     }
 
     #[test]
