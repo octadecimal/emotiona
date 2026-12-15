@@ -161,7 +161,10 @@ function ComparisonResult({
           });
       }
     }
-    void load();
+    // Strict Mode's initial effect cleanup can abort before the request starts.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load();
+    });
     return () => controller.abort();
   }, [active, baseline, request, attempt]);
 

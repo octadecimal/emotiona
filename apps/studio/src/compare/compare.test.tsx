@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import examples from "../../../../docs/solar-ridge/service/examples.json";
@@ -47,6 +47,7 @@ describe("Compare baseline selection", () => {
           runs={[eligible, foreign, active]}
           request={request}
         />,
+        { reactStrictMode: true },
       );
       const picker = screen.getByRole("combobox", { name: "Baseline run" });
       expect(picker).toHaveValue("");
@@ -56,16 +57,18 @@ describe("Compare baseline selection", () => {
       ).toBeNull();
       expect(request).not.toHaveBeenCalled();
       await user.selectOptions(picker, eligible.id);
-      expect(request).toHaveBeenCalledExactlyOnceWith(
-        { gameId, spec, swaps: [] },
-        { gameId, spec, swaps: [] },
-        { active: result, baseline: result },
-        expect.any(AbortSignal),
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledExactlyOnceWith(
+          { gameId, spec, swaps: [] },
+          { gameId, spec, swaps: [] },
+          { active: result, baseline: result },
+          expect.any(AbortSignal),
+        ),
       );
     },
   );
 
-  it("immediately uses the eligible source even when another run is more recent", () => {
+  it("automatically compares the eligible source once even when another run is more recent", async () => {
     const source = run("source");
     const active = { ...run("variant"), sourceRunId: source.id };
     const recent = run("newer");
@@ -76,6 +79,7 @@ describe("Compare baseline selection", () => {
         runs={[source, active, recent]}
         request={request}
       />,
+      { reactStrictMode: true },
     );
     const picker = screen.getByRole("combobox", { name: "Baseline run" });
     expect(picker).toHaveValue(source.id);
@@ -85,6 +89,6 @@ describe("Compare baseline selection", () => {
         selected: true,
       }),
     ).toBeVisible();
-    expect(request).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   });
 });
