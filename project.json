@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/nx/schemas/project-schema.json",
+  "name": "rust-workspace",
+  "targets": {
+    "format": {
+      "command": "cargo fmt --all --check",
+      "cache": false
+    },
+    "lint": {
+      "command": "cargo clippy --locked --workspace --all-targets -- -D warnings",
+      "cache": false
+    },
+    "typecheck": {
+      "command": "cargo check --locked --workspace --all-targets",
+      "cache": false
+    },
+    "test": {
+      "command": "cargo test --locked --workspace",
+      "cache": false
+    },
+    "build": {
+      "command": "cargo build --locked --workspace",
+      "cache": false
+    }
+  }
+}
