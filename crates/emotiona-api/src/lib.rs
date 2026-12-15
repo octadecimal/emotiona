@@ -37,6 +37,7 @@ mod changelog;
 mod request;
 mod response;
 mod site;
+mod v2;
 
 mod games;
 
@@ -250,6 +251,9 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v1/compare", post(compare_request))
         .route("/api/v1/export", post(export_request))
         .route("/api/v1/replay", post(replay_request))
+        .route("/api/v2/forecast", post(v2::forecast))
+        .route("/api/v2/plan", post(v2::plan))
+        .route("/api/v2/runs", post(v2::run))
         .route("/api/games", get(games::context).post(games::operation))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
@@ -656,25 +660,27 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (
-        Some(version),
-        Some("plan" | "runs" | "search" | "swaps" | "compare" | "export" | "replay"),
-        None,
-    ) = (segments.next(), segments.next(), segments.next())
+    if let (Some(version), Some(operation), None) =
+        (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
-        && version != "v1"
+        && match operation {
+            "forecast" => version != "v2",
+            "plan" | "runs" => !matches!(version, "v1" | "v2"),
+            "search" | "swaps" | "compare" | "export" | "replay" => version != "v1",
+            _ => false,
+        }
     {
         return ApiError::new(
             StatusCode::NOT_FOUND,
             "unsupported_api_version",
-            "Use the corresponding /api/v1/ route.",
+            "Use the operation's supported /api/v1/ or /api/v2/ route.",
             None,
         );
     }
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan, /api/v1/runs, /api/v1/search, /api/v1/swaps, /api/v1/compare, /api/v1/export or /api/v1/replay.",
+        "Use a documented API route, such as /api/v1/plan or /api/v2/forecast.",
         None,
     )
 }
@@ -689,26 +695,35 @@ struct ApiError {
 #[derive(Debug, Serialize)]
 struct ErrorBody {
     code: &'static str,
-    message: &'static str,
+    message: String,
     path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bucket: Option<usize>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    unsupported_quota: Option<Box<UnsupportedQuota>>,
+}
+
+#[derive(Debug, Serialize)]
+struct UnsupportedQuota {
+    key: String,
+    support: &'static str,
 }
 
 impl ApiError {
     fn new(
         status: StatusCode,
         code: &'static str,
-        message: &'static str,
+        message: impl Into<String>,
         path: Option<&str>,
     ) -> Self {
         Self {
             status,
             body: ErrorBody {
                 code,
-                message,
+                message: message.into(),
                 path: path.map(str::to_owned),
                 bucket: None,
+                unsupported_quota: None,
             },
             retry_after: None,
         }

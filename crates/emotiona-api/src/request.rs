@@ -206,7 +206,7 @@ impl<'a, 'p> Fields<'a, 'p> {
         }
     }
 
-    fn pointer(&self, key: &str) -> String {
+    pub(super) fn pointer(&self, key: &str) -> String {
         format!(
             "{}/{}",
             self.path,

@@ -202,15 +202,18 @@ Rules:
 
 ### Slice 8: Serve bounded symbol plans and runs
 
-- **Status:** in progress
+- **Status:** merged in #83
 - **Depends on:** Slice 6, solar-ridge/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [symbol service](../../crates/emotiona-api/README.md#symbol-calculations) serves authenticated forecasts, plans and runs under `/api/v2`. The [shared exchanges](../symbol-model/v2/examples.json) cover complete pools, shortages, empty runs and payouts unseen in the forecast.
 
-**Outcome** Register stateless v2 forecast, plan and run handlers under the existing API boundary. Forecast a valid model even while targets or quotas need repair. Reject unknown fields, unsupported versions, excessive work and invalid specs with recoverable codes and paths. Keep CPU work off async workers and under the service's concurrency and drain controls, including expensive forecasts. Preserve busy retry guidance.
+Rules:
 
-**Verify** Run shared exchanges through real HTTP. Compare plan and embedded plan, enforce request, response and work bounds, and cover cancellation, saturation, maximum cases and authenticated routing when enabled. Verify the v1 studies and unknown-version errors still work.
+- POST just `versions` and `model` to `forecast` while editing. Send the same complete spec to `plan` and `runs` and verify the embedded plan matches.
+- All three operations share the run limit. On `service_busy`, use `Retry-After` before retrying. A disconnected calculation keeps its slot until it finishes.
+- Decode `drawKeys` as big-endian u16 indices into the run's `keys` and `shuffledSeeds` as big-endian u32 IDs. Keep the two orders separate.
+- For a frozen fit, send the original weights in symbol ID order and the original keyed counts in both `fitBasis.quotas` and `quotas.counts`. The service uses the original fitted variance and checks supply against the current weights.
 
 ### Slice 9: Generate and understand a symbol run in Studio
 

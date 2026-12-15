@@ -30,6 +30,12 @@ pub enum Quotas {
     Fitted,
     /// One entry for every forecast key, in ascending payout order.
     Explicit(Vec<Quota>),
+    /// Keep the original resolved counts and derive the variance target from
+    /// the original weights, supplied in canonical symbol ID order.
+    Frozen {
+        weights: Vec<u32>,
+        counts: Vec<Quota>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +62,7 @@ pub enum RunError {
     InvalidTarget { path: &'static str, maximum: u64 },
     InvalidQuotas,
     InvalidQuotaTotal { expected: u32, actual: u64 },
+    InvalidFitBasis,
     UnsuppliedQuota { key: PayoutKey, support: Support },
     InfeasibleTargets(TargetIssue),
     InsufficientSampleSupport(TargetIssue),
@@ -76,6 +83,7 @@ impl RunError {
             Self::InvalidTarget { .. } => "invalid_run_spec",
             Self::InvalidQuotas => "invalid_quotas",
             Self::InvalidQuotaTotal { .. } => "invalid_quota_total",
+            Self::InvalidFitBasis => "invalid_fit_basis",
             Self::UnsuppliedQuota { .. } => "unsupplied_quota",
             Self::InfeasibleTargets(_) => "infeasible_targets",
             Self::InsufficientSampleSupport(_) => "insufficient_sample_support",
@@ -95,6 +103,7 @@ impl RunError {
             },
             Self::InvalidTarget { path, .. } => Some(path),
             Self::InvalidQuotas | Self::InvalidQuotaTotal { .. } => Some("/quotas/counts"),
+            Self::InvalidFitBasis => Some("/fitBasis/weights"),
             Self::UnsuppliedQuota { .. } | Self::EstimateOverflow => Some("/quotas"),
             Self::InfeasibleTargets(issue) | Self::InsufficientSampleSupport(issue) => {
                 match issue {
@@ -134,6 +143,9 @@ impl fmt::Display for RunError {
                     formatter,
                     "Change the count total from {actual} to the pool size of {expected}."
                 )
+            }
+            Self::InvalidFitBasis => {
+                formatter.write_str("Supply the original valid weight for each symbol in ID order.")
             }
             Self::UnsuppliedQuota { key, support } => {
                 let evidence = if *support == Support::Unseen {
@@ -254,16 +266,20 @@ impl ValidatedModel {
                 return Err(RunError::InvalidTarget { path, maximum });
             }
         }
+        let explicit = match &spec.quotas {
+            Quotas::Fitted => None,
+            Quotas::Explicit(quotas) => Some(quotas),
+            Quotas::Frozen { weights, counts } => return self.frozen_plan(spec, weights, counts),
+        };
         let forecast = self.forecast()?;
         let raw = forecast
             .entries
             .iter()
             .map(|entry| self.raw_award(entry.key).ok_or(Error::Arithmetic))
             .collect::<Result<Vec<_>, _>>()?;
-        let explicit = match &spec.quotas {
-            Quotas::Fitted => None,
-            Quotas::Explicit(quotas) => Some(validate_quotas(quotas, spec.pool_size, &forecast)?),
-        };
+        let explicit = explicit
+            .map(|quotas| validate_quotas(quotas, spec.pool_size, &forecast))
+            .transpose()?;
 
         let stakes = self.stakes() as u64;
         let fit_input = FitInput::new(spec, stakes);
@@ -302,6 +318,43 @@ impl ValidatedModel {
             projected_checks,
         })
     }
+
+    fn frozen_plan(
+        &self,
+        spec: &RunSpec,
+        weights: &[u32],
+        counts: &[Quota],
+    ) -> Result<Plan, RunError> {
+        let source = self
+            .with_weights(weights)
+            .map_err(|_| RunError::InvalidFitBasis)?;
+        let mut plan = source.plan(&RunSpec {
+            quotas: Quotas::Explicit(counts.to_vec()),
+            ..*spec
+        })?;
+        let forecast = self.forecast()?;
+        require_support(&plan.quotas, &forecast)?;
+
+        // Only zero quotas can disappear or be added under new weights. This
+        // changes alignment and supply while payout metrics and the variance
+        // target stay tied to the original allocation and fitted counts.
+        let quotas: Vec<_> = forecast
+            .entries
+            .iter()
+            .map(|entry| Quota {
+                key: entry.key,
+                count: plan
+                    .quotas
+                    .binary_search_by_key(&entry.key, |quota| quota.key)
+                    .map_or(0, |index| plan.quotas[index].count),
+            })
+            .collect();
+        (plan.estimated_draws, plan.limiting_key) = estimate_supply(&quotas, &forecast)?;
+        plan.projected.counts = quotas.iter().map(|quota| quota.count).collect();
+        plan.forecast = forecast;
+        plan.quotas = quotas;
+        Ok(plan)
+    }
 }
 
 fn validate_quotas(
@@ -322,6 +375,18 @@ fn validate_quotas(
             actual: total,
         });
     }
+    require_support(quotas, forecast)?;
+    if !quotas
+        .iter()
+        .map(|quota| quota.key)
+        .eq(forecast.entries.iter().map(|e| e.key))
+    {
+        return Err(RunError::InvalidQuotas);
+    }
+    Ok(quotas.iter().map(|quota| quota.count).collect())
+}
+
+fn require_support(quotas: &[Quota], forecast: &Forecast) -> Result<(), RunError> {
     for quota in quotas.iter().filter(|quota| quota.count > 0) {
         let support = forecast.support(quota.key);
         if !matches!(support, Support::Supported { .. }) {
@@ -331,14 +396,7 @@ fn validate_quotas(
             });
         }
     }
-    if !quotas
-        .iter()
-        .map(|quota| quota.key)
-        .eq(forecast.entries.iter().map(|e| e.key))
-    {
-        return Err(RunError::InvalidQuotas);
-    }
-    Ok(quotas.iter().map(|quota| quota.count).collect())
+    Ok(())
 }
 
 fn estimate_supply(

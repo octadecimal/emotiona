@@ -168,7 +168,7 @@ async fn unknown_api_paths_stay_json_errors_with_a_static_dir() {
         ("/api/", "invalid_run_spec"),
         ("/api/nope", "invalid_run_spec"),
         ("/api/v1/nope", "invalid_run_spec"),
-        ("/api/v2/runs", "unsupported_api_version"),
+        ("/api/v9/runs", "unsupported_api_version"),
     ] {
         let (response, body) = get(&site, path).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
@@ -192,8 +192,8 @@ async fn encoded_or_unnormalized_api_prefixes_stay_json_errors() {
         ("//api/nope", "invalid_run_spec"),
         ("/./api/nope", "invalid_run_spec"),
         ("/%2e/%61pi/nope", "invalid_run_spec"),
-        ("/%61pi/v2/runs", "unsupported_api_version"),
-        ("//api/v2/plan", "unsupported_api_version"),
+        ("/%61pi/v9/runs", "unsupported_api_version"),
+        ("//api/v9/plan", "unsupported_api_version"),
     ] {
         let (response, body) = get(&site, path).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");

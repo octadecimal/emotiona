@@ -414,12 +414,19 @@ async fn serves_every_contract_exchange() {
     for case in fixtures(EXAMPLES) {
         let request = &case["request"];
         let response = &case["response"];
+        let mut path = request["path"].as_str().unwrap();
         let body = request["rawBody"]
             .as_str()
             .map(str::to_owned)
             .unwrap_or_else(|| request["body"].to_string());
+        if case["name"] == "unsupported-version" {
+            // The historical v1 example chose a version that has since been
+            // registered. Keep the fixture and test the same error on v9.
+            assert_eq!(path, "/api/v2/runs");
+            path = "/api/v9/runs";
+        }
         let (status, content_type, bytes) = exchange(
-            request["path"].as_str().unwrap(),
+            path,
             request["contentType"].as_str().or(Some("application/json")),
             body,
         )
