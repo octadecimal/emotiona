@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:emotiona:solar-ridge:service:v1",
+  "title": "Emotiona Studio API v1",
+  "$ref": "#/$defs/RunSpec",
+  "$defs": {
+    "RunSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seed", "budget", "poolSize", "rtpPercent", "hitPercent", "volatility", "quotas", "thresholds"],
+      "properties": {
+        "seed": { "$ref": "#/$defs/Seed" },
+        "budget": { "$ref": "#/$defs/Count" },
+        "poolSize": { "type": "integer", "minimum": 1, "maximum": 500000 },
+        "rtpPercent": { "type": "number", "minimum": 0, "maximum": 15000 },
+        "hitPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "volatility": { "enum": ["low", "medium", "high"] },
+        "quotas": { "oneOf": [{ "$ref": "#/$defs/FittedQuotas" }, { "$ref": "#/$defs/FixedQuotas" }] },
+        "thresholds": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "prefixItems": [
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "$ref": "#/$defs/Probability" },
+            { "const": 1 }
+          ]
+        }
+      }
+    },
+    "Seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "Count": { "type": "integer", "minimum": 0, "maximum": 500000 },
+    "Bucket": { "type": "integer", "minimum": 0, "maximum": 8 },
+    "Probability": { "type": "number", "minimum": 0, "maximum": 1 },
+    "BucketCounts": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": { "$ref": "#/$defs/Count" }
+    },
+    "FittedQuotas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": { "mode": { "const": "fitted" } }
+    },
+    "FixedQuotas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "counts"],
+      "properties": {
+        "mode": { "const": "fixed" },
+        "counts": { "$ref": "#/$defs/BucketCounts" }
+      }
+    },
+    "NullableMetric": { "type": ["number", "null"], "minimum": 0 },
+    "DrawEstimate": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$",
+      "description": "Canonical decimal positive u64, at most 18446744073709551615. Enforce the upper bound after schema validation."
+    },
+    "Plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quotas", "targetSigma", "keepPercent", "estimatedDraws", "limitingBucket", "rtpContributionPoints"],
+      "properties": {
+        "quotas": { "$ref": "#/$defs/BucketCounts" },
+        "targetSigma": { "type": "number", "minimum": 0 },
+        "keepPercent": { "$ref": "#/$defs/NullableMetric" },
+        "estimatedDraws": { "$ref": "#/$defs/DrawEstimate" },
+        "limitingBucket": { "$ref": "#/$defs/Bucket" },
+        "rtpContributionPoints": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "items": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "Metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["counts", "count", "twicePayout", "rtpPercent", "hitPercent", "sigma"],
+      "properties": {
+        "counts": { "$ref": "#/$defs/BucketCounts" },
+        "count": { "$ref": "#/$defs/Count" },
+        "twicePayout": { "type": "integer", "minimum": 0, "maximum": 150000000 },
+        "rtpPercent": { "$ref": "#/$defs/NullableMetric" },
+        "hitPercent": { "$ref": "#/$defs/NullableMetric" },
+        "sigma": { "$ref": "#/$defs/NullableMetric" }
+      }
+    },
+    "Checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rtp", "hitRate", "volatility", "poolSize", "quotas"],
+      "properties": {
+        "rtp": { "type": "boolean" },
+        "hitRate": { "type": "boolean" },
+        "volatility": { "type": "boolean" },
+        "poolSize": { "type": "boolean" },
+        "quotas": { "type": "boolean" }
+      }
+    },
+    "NullableDrawNumber": { "type": ["integer", "null"], "minimum": 1, "maximum": 500000 },
+    "Run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plan", "candidates", "retained", "checks", "shuffledSeeds", "drawBuckets", "bucketFillAt", "lastFillAt"],
+      "properties": {
+        "plan": { "$ref": "#/$defs/Plan" },
+        "candidates": { "$ref": "#/$defs/Metrics" },
+        "retained": { "$ref": "#/$defs/Metrics" },
+        "checks": { "$ref": "#/$defs/Checks" },
+        "shuffledSeeds": {
+          "type": "array",
+          "maxItems": 500000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Seed" }
+        },
+        "drawBuckets": {
+          "type": "array",
+          "maxItems": 500000,
+          "items": { "$ref": "#/$defs/Bucket" }
+        },
+        "bucketFillAt": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "items": { "$ref": "#/$defs/NullableDrawNumber" }
+        },
+        "lastFillAt": { "$ref": "#/$defs/NullableDrawNumber" }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message", "path"],
+          "properties": {
+            "code": {
+              "enum": [
+                "malformed_json", "invalid_run_spec", "empty_pool", "infeasible_targets",
+                "invalid_quota_total", "invalid_thresholds", "unsupplied_quota",
+                "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
+                "request_too_large", "unsupported_media_type", "response_too_large", "internal_error"
+              ]
+            },
+            "message": { "type": "string", "minLength": 1 },
+            "path": { "type": ["string", "null"], "pattern": "^(?:/(?:[^~/]|~[01])*)*$" },
+            "bucket": { "$ref": "#/$defs/Bucket" }
+          },
+          "if": { "properties": { "code": { "const": "unsupplied_quota" } } },
+          "then": { "required": ["bucket"] },
+          "else": { "not": { "required": ["bucket"] } }
+        }
+      }
+    }
+  }
+}

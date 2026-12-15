@@ -1,0 +1,101 @@
+# Emotiona Studio API v1
+
+Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses. Both endpoints take the same JSON request body.
+
+| Method and path | Request | HTTP 200 response |
+| --- | --- | --- |
+| `POST /api/v1/plan` | `RunSpec` | `Plan` |
+| `POST /api/v1/runs` | `RunSpec` | `Run` |
+
+The URL carries the API version. An unsupported version on either operation returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
+
+[Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. Select `#/$defs/Plan`, `#/$defs/Run` or `#/$defs/ErrorResponse` for the respective response body. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
+
+## Request
+
+All fields are required.
+
+| Field | Value |
+| --- | --- |
+| `seed` | Unsigned 32-bit integer. For a positive budget, `seed + budget - 1` must fit in the same range. |
+| `poolSize` | Integer from 1 through 500,000. |
+| `budget` | Integer from 0 through 500,000. Values below `poolSize` are valid. |
+| `rtpPercent` | Binary64 number from 0 through 15,000, in percent units. |
+| `hitPercent` | Binary64 number from 0 through 100, in percent units. |
+| `volatility` | `"low"`, `"medium"` or `"high"`. |
+| `quotas` | `{"mode":"fitted"}` or `{"mode":"fixed","counts":[...]}`. Fixed counts are nine nonnegative integers that must sum to `poolSize`. |
+| `thresholds` | Nine finite binary64 cumulative probabilities in [0, 1], nondecreasing and ending at exactly 1. Equal adjacent thresholds are allowed for a bucket with zero planned quota. |
+
+Use JSON number serialization and parsing that round-trip finite binary64 values for targets, thresholds and reported metrics. Keep full precision through transport and validation. Apply decimal rounding only for display. Either sign of zero represents zero. Keep `estimatedDraws` as a string on the wire and use an exact integer type when doing arithmetic on it.
+
+Arrays indexed by bucket use the same ascending payout order throughout. Bucket indices are integers from 0 through 8. Their payouts in stake units are `[0, 0.5, 1.5, 3, 7, 14, 32, 65, 150]`. A draw goes into the first bucket whose threshold is strictly greater than the draw fraction. Each bucket's probability is its threshold minus the preceding threshold, using zero before bucket 0.
+
+The core fits the target profile for both quota modes. Feasibility depends on the requested pool size and the integer hit count obtained by rounding the target hit count, with ties up. The target payout must be achievable with that hit count. The fit can also reject targets if the fitted counts cannot be allocated. The fixed mode uses explicit quotas for the supply calculation and keeps the fitted volatility target.
+
+## Plan response
+
+| Field | Meaning |
+| --- | --- |
+| `quotas` | The nine fitted or explicit counts, totaling `poolSize`. |
+| `targetSigma` | Population standard deviation of the fitted pool in stake units, in both quota modes. |
+| `keepPercent` | `100 × poolSize / budget`. It may exceed 100 and is `null` at zero budget. |
+| `estimatedDraws` | Ceiling of the largest quota divided by its bucket probability, considering positive quotas. A canonical positive decimal string with no leading zeros and a maximum value of `18446744073709551615`. A positive quota needs positive probability and the estimate must fit in the core's unsigned 64-bit range. |
+| `limitingBucket` | Zero-based bucket attaining the largest ratio before rounding. Use the lowest index in a tie. |
+| `rtpContributionPoints` | Nine values in RTP percentage points, each computed as `100 × (quota × payout) / poolSize`. |
+
+The estimate describes expected supply. A run evaluates only its requested budget.
+
+## Run response
+
+| Field | Meaning |
+| --- | --- |
+| `plan` | The same plan the planning endpoint would return for the request. |
+| `candidates`, `retained` | Metrics for every drawn seed and for the selected seeds, respectively. |
+| `checks` | Five independent booleans for the retained pool. |
+| `drawBuckets` | One zero-based bucket index per draw, in draw order. Array index `i` corresponds to seed `seed + i` and draw number `i + 1`. Length equals `budget`, including discards after final fill. |
+| `shuffledSeeds` | All retained seed IDs in deterministic sampling order, with no duplicates. |
+| `bucketFillAt` | Nine positions. Each is the one-based draw that first fulfilled its positive quota, or `null` for zero or unfilled quotas. |
+| `lastFillAt` | The greatest bucket fill position when every quota is met. It is `null` for a shortage. |
+
+For pre-swap playback, scan `drawBuckets` in order and keep a seed only while its bucket has remaining quota. The order in `shuffledSeeds` is for sampling. A shortage still returns HTTP 200 with the full trace. Compute per-bucket deficits as `plan.quotas[i] - retained.counts[i]`. If `budget < poolSize`, lead with raising the budget or reducing the pool because a draw can add at most one retained seed.
+
+Each metrics object has `counts` (nine exact bucket counts), `count` (their sum), and `twicePayout` (the exact total in half-stake units, a JSON integer of at most 150,000,000). It also has `rtpPercent` (100 times mean payout), `hitPercent` (100 times the share of positive payouts), and `sigma` (population standard deviation in stake units). Use the object's own count as the denominator. All three rates/statistics are `null` when its count is zero.
+
+`checks.rtp` and `checks.hitRate` compare the retained percentages to the request targets within 0.10 percentage points each. `checks.volatility` compares retained sigma to `plan.targetSigma` within 0.05 stake units. These intervals are inclusive and a null metric fails its check. `checks.poolSize` compares the retained count to the requested pool size. `checks.quotas` compares every retained count to its corresponding quota. Evaluate all five with full precision.
+
+## Errors
+
+Read `error.code` for branching and use `error.message` for human-readable recovery guidance. The message text may vary. `error.path` is a JSON Pointer to the affected request field, an empty string for the whole body, or `null` when a field location is unavailable. `unsupplied_quota` also carries `error.bucket`, the first affected bucket index in payout order. If a request has several problems, the client can fix the one reported and resubmit.
+
+| HTTP | Code | Condition and recovery |
+| --- | --- | --- |
+| 400 | `malformed_json` | Invalid UTF-8 or JSON syntax, or a duplicate property name. Send one valid JSON value with unique properties. |
+| 404 | `unsupported_api_version` | An unsupported version for the plan or run route. Use the corresponding `/api/v1/` route. |
+| 413 | `request_too_large` | Request body exceeds 64 KiB. Send only the run inputs. |
+| 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |
+| 422 | `invalid_run_spec` | Wrong shape, unknown fields, or a value outside the schema, except for the field cases below. Correct the reported field. |
+| 422 | `empty_pool` | `poolSize` is zero. Request at least one retained seed. |
+| 422 | `invalid_thresholds` | A nine-number threshold array has an entry outside [0, 1], decreases, or ends below 1. Correct the cumulative probabilities. A wrong length or nonnumeric element is an invalid run spec. |
+| 422 | `seed_range_overflow` | The final draw seed would exceed 4,294,967,295. Lower the starting seed or budget. |
+| 422 | `invalid_quota_total` | Structurally valid fixed counts do not sum to the pool size. Edit the counts or use fitted quotas. |
+| 422 | `infeasible_targets` | The core cannot fit the requested RTP and hit targets for the pool size. Revise the targets or pool size. |
+| 422 | `unsupplied_quota` | A bucket with positive quota has zero probability. Give it positive probability or remove the quota. |
+| 422 | `estimate_overflow` | The estimate exceeds the core's unsigned 64-bit capacity. Increase probability for the limiting bucket or reduce its quota. |
+| 500 | `response_too_large` | Serialized output would exceed 8 MiB. Retry with a smaller budget or pool size. |
+| 500 | `internal_error` | The service could not complete the request. Retry or report the failure if it persists. |
+
+## Consumer fixtures and verification
+
+[HTTP examples](examples.json) are complete exchanges. Each request uses POST and defaults to `application/json`. Send the `body` value as JSON or send `rawBody` verbatim when provided. `contentType` overrides the default. Use the expected status, error code and machine-readable error fields for assertions. The two short traces include a complete pool with later discards and a shortage with a budget below the pool size.
+
+[Study fixtures](study.json) pair each of the three study requests with selected response fields. Use the cumulative thresholds from the [reference vectors](../reference/runs.json). For the original generator, buckets 5, 6 and 7 have probabilities of 0.90%, 0.36% and 0.11%. The product table differs in those three rows. Rebuilding the thresholds from that table changes the results.
+
+Slice 2 can run each exchange and study request through the real handler. For the study, compare only the fields in `expectedSummary`, taking `firstFiveShuffledSeeds` from `shuffledSeeds.slice(0, 5)`. The vectors contain no full playback history. Slice 15 can use the complete response bodies in `examples.json` for transport and decoding tests.
+
+Run the validator from the repository root.
+
+```sh
+node docs/solar-ridge/service/validate.mjs
+```
+
+The check uses npm to install pinned Ajv into a temporary directory, then removes that directory. It validates request and response shapes, checks representative transport and semantic errors, reconstructs retention from the draw indices, verifies fill positions and totals, checks exact numeric round trips, and compares study projections to the reference vectors. The real-handler tests in Slice 2 cover HTTP byte limits, maximum response size and latency, and exact agreement with the core and its retained seed order.
