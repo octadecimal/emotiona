@@ -45,7 +45,7 @@ Build around useful vertical slices when planning. For example, one tiny determi
 1. **Targets** — Reviewed. Apply valid changes immediately with grouped undo. Carry exact locks, unallocated mass and overlapping requirements into feasibility design.
 2. **Optimize** — Reviewed. Preserve Basic presets, Advanced weights, live comparison and explicit acceptance. Define score normalization, solver budgets and automatic tuning boundaries in planning.
 3. **Generate** — Retain approved animation. Explore budget exhaustion, control versus playback, exact bucket drill-down, discovery reuse and pool refinement.
-4. **Analyze** — Explore attribution, uncertainty, comparisons, session replay and sweeps. Distinguish theoretical, sampled and final results.
+4. **Analyze** — Reviewed. Keep the summary concise and all nine views accessible via one grouped navigation component.
 5. **Export** — Inspect a consumer-ready round, manifest and eligibility checks. Confirm development package semantics for missing probability mass.
 6. **Finalize** — Reconcile units, tie breaking, recursion and execution limits, feature catalog, engine limits, retention, compatibility, release criteria, saved-game security and cross-plan dependencies. Agree the actual scopes before picking work.
 
