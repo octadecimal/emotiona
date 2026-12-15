@@ -285,14 +285,14 @@ Rules:
 
 ### Slice 18: Align the original probability table with the study
 
-- **Status:** in progress
+- **Status:** merged in #67
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+The [original probability table](../solar-ridge/product.md#reference-run-for-acceptance) now matches all nine buckets in both the initial and tight runs. The probabilities for 10–20×, 20–50× and 50–100× are 0.90%, 0.36% and 0.11%, respectively.
 
-**Outcome** Correct the three original probabilities in the [product specification](../solar-ridge/product.md#reference-run-for-acceptance) identified during [the search implementation](https://github.com/octadecimal/emotiona/pull/11). For 10–20×, 20–50× and 50–100× the table shows 0.85%, 0.34% and 0.18%. The original cumulative thresholds imply 0.90%, 0.36% and 0.11%. Copying the table into a generator changes the reference results. Preserve the saved thresholds, payouts, quotas and engine behavior.
+Rules:
 
-**Verify** Subtract adjacent cumulative thresholds in both initial and tight [reference runs](../solar-ridge/reference/runs.json), starting at zero. Compare all nine percentages to the corrected table and confirm they sum to 100%. Run `cargo test --locked -p emotiona-core --test reference` to confirm unchanged results.
+- Derive each original probability by subtracting the previous cumulative threshold from the current one in the [reference runs](../solar-ridge/reference/runs.json), starting at zero. Check each bucket individually because errors can cancel out in the total.
 
 ## Delivery
 
