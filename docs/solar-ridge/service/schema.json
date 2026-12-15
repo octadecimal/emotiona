@@ -173,6 +173,38 @@
         "proportional": { "$ref": "#/$defs/SearchCandidate" }
       }
     },
+    "Swap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["retainedSeed", "replacementSeed"],
+      "properties": {
+        "retainedSeed": { "$ref": "#/$defs/Seed" },
+        "replacementSeed": { "$ref": "#/$defs/Seed" }
+      }
+    },
+    "SwapRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec", "swaps"],
+      "properties": {
+        "spec": { "$ref": "#/$defs/RunSpec" },
+        "swaps": { "type": "array", "items": { "$ref": "#/$defs/Swap" } }
+      }
+    },
+    "SwapResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shuffledSeeds", "fingerprint"],
+      "properties": {
+        "shuffledSeeds": {
+          "type": "array",
+          "maxItems": 500000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Seed" }
+        },
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64 }
+      }
+    },
     "ErrorResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -185,7 +217,7 @@
           "properties": {
             "code": {
               "enum": [
-                "malformed_json", "invalid_run_spec", "empty_pool", "infeasible_targets",
+                "malformed_json", "invalid_run_spec", "invalid_swap", "empty_pool", "infeasible_targets",
                 "invalid_quota_total", "invalid_thresholds", "unsupplied_quota",
                 "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
                 "request_too_large", "unsupported_media_type", "response_too_large", "internal_error",

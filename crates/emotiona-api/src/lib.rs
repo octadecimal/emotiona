@@ -12,6 +12,7 @@ use axum::{
 use emotiona_core::{
     RunError, evaluate_with_trace, plan,
     search::{SearchError, search},
+    swaps::{SwapError, apply_swaps},
 };
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -163,6 +164,7 @@ pub fn app(config: Config) -> Router {
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))
+        .route("/api/v1/swaps", post(swap_request))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -259,7 +261,8 @@ impl StaticFiles {
 }
 
 async fn plan_request(request: Request) -> Result<Response, ApiError> {
-    handle(request, None, None, |spec| {
+    handle(request, None, None, |body| {
+        let spec = request::decode(body)?;
         encode(&response::Plan::from(plan(&spec)?))
     })
     .await
@@ -269,7 +272,8 @@ async fn run_request(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, |spec| {
+    handle(request, Some(state.run_limit), state.run_gate, |body| {
+        let spec = request::decode(body)?;
         let mut draw_buckets = Vec::with_capacity(spec.budget as usize);
         let run = evaluate_with_trace(&spec, |bucket| draw_buckets.push(bucket))?;
         encode(&response::Run::new(run, draw_buckets))
@@ -281,7 +285,8 @@ async fn search_request(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, |spec| {
+    handle(request, Some(state.run_limit), state.run_gate, |body| {
+        let spec = request::decode(body)?;
         let result = search(&spec).map_err(|error| match error {
             SearchError::InvalidRun(error) => ApiError::from(error),
             SearchError::BudgetBelowPool { .. } => ApiError::new(
@@ -296,11 +301,34 @@ async fn search_request(
     .await
 }
 
+async fn swap_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(request, Some(state.run_limit), state.run_gate, |body| {
+        let (spec, swaps) = request::decode_swaps(body)?;
+        let result = apply_swaps(&spec, &swaps).map_err(|error| match error {
+            SwapError::Run(error) => ApiError::from(error).under_spec(),
+            SwapError::InvalidPair { index } => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_swap",
+                "Choose a retained seed and a discarded seed from the same payout bucket.",
+                Some(&format!("/swaps/{index}")),
+            ),
+        })?;
+        encode(&response::Swaps {
+            shuffled_seeds: result.shuffled_seeds,
+            fingerprint: result.fingerprint,
+        })
+    })
+    .await
+}
+
 async fn handle(
     request: Request,
     run_limit: Option<Arc<Semaphore>>,
     run_gate: Option<RunGate>,
-    calculate: impl FnOnce(emotiona_core::RunSpec) -> Result<Response, ApiError> + Send + 'static,
+    calculate: impl FnOnce(&[u8]) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
     let mut content_types = request.headers().get_all(CONTENT_TYPE).iter();
     let content_type = content_types
@@ -345,7 +373,7 @@ async fn handle(
         if let Some(RunGate(gate)) = run_gate {
             gate();
         }
-        calculate(request::decode(&body)?)
+        calculate(&body)
     })
     .await
     .map_err(|_| ApiError::internal())?
@@ -370,7 +398,7 @@ async fn unknown_api_route(request: Request) -> ApiError {
 
 fn unknown_api(path: &str) -> ApiError {
     let mut segments = path.split('/').skip(2);
-    if let (Some(version), Some("plan" | "runs" | "search"), None) =
+    if let (Some(version), Some("plan" | "runs" | "search" | "swaps"), None) =
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && version != "v1"
@@ -385,7 +413,7 @@ fn unknown_api(path: &str) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "invalid_run_spec",
-        "Use /api/v1/plan, /api/v1/runs or /api/v1/search.",
+        "Use /api/v1/plan, /api/v1/runs, /api/v1/search or /api/v1/swaps.",
         None,
     )
 }
@@ -441,6 +469,11 @@ impl ApiError {
             "Correct the indicated field to match the v1 run specification.",
             Some(path.as_ref()),
         )
+    }
+
+    fn under_spec(mut self) -> Self {
+        self.body.path = self.body.path.map(|path| format!("/spec{path}"));
+        self
     }
 
     fn busy() -> Self {

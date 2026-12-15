@@ -129,6 +129,95 @@ async fn search_rejects_inadequate_budgets_and_edits_or_run_metadata() {
 }
 
 #[tokio::test]
+async fn swaps_replace_exact_slots_and_undo_to_previous_fingerprints() {
+    let seed = u32::MAX - 3;
+    let spec = zero_targets(2, 4, seed);
+    let (_, original) = post("/api/v1/runs", &spec).await;
+    let swaps = [
+        json!({"retainedSeed":seed,"replacementSeed":seed+2}),
+        json!({"retainedSeed":seed+2,"replacementSeed":seed+3}),
+    ];
+    let fingerprints = [
+        "5e96f6d460c102a25959a07e6df5f3af0c18b355620e648a1710faddb52cd917",
+        "b495b65c8e6af1f37d54d6fc9e46fffd5ede4b51bfc7c0eee6ddc24494331f86",
+        "874b6e46a4bdbeb408c3f2037632e4b00d4219b2bd48402d08291227d918d26d",
+    ];
+    for length in [0, 1, 2, 1, 0] {
+        let (status, edited) = post(
+            "/api/v1/swaps",
+            &json!({"spec":spec,"swaps":swaps[..length]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let mut expected = original["shuffledSeeds"].as_array().unwrap().clone();
+        if length > 0 {
+            let slot = expected.iter().position(|value| value == seed).unwrap();
+            expected[slot] = json!(seed + length as u32 + 1);
+        }
+        assert_eq!(
+            edited,
+            json!({"shuffledSeeds":expected,"fingerprint":fingerprints[length]})
+        );
+    }
+
+    let (status, error) = post(
+        "/api/v1/swaps",
+        &json!({"spec":spec,"swaps":[swaps[0],swaps[0]]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_error(&error, "invalid_swap", json!("/swaps/1"));
+    assert_eq!(post("/api/v1/runs", &spec).await.1, original);
+}
+
+#[tokio::test]
+async fn swaps_report_strict_errors_under_the_request_envelope() {
+    let spec = zero_targets(2, 4, 0);
+    let invalid_pair = json!({"retainedSeed":0,"replacementSeed":2.0000000000000004});
+    let mut invalid_spec = spec.clone();
+    invalid_spec["seed"] = json!(u32::MAX);
+    let invalid_requests = [
+        (
+            json!({"spec": spec, "swaps": null}),
+            "invalid_run_spec",
+            "/swaps",
+        ),
+        (
+            json!({"spec": spec, "swaps":[invalid_pair]}),
+            "invalid_run_spec",
+            "/swaps/0/replacementSeed",
+        ),
+        (
+            json!({"spec": spec, "swaps":[{"retainedSeed":0,"replacementSeed":2,"extra":1}]}),
+            "invalid_run_spec",
+            "/swaps/0/extra",
+        ),
+        (
+            json!({"spec": spec, "swaps":[], "extra":true}),
+            "invalid_run_spec",
+            "/extra",
+        ),
+        (
+            json!({"spec": invalid_spec, "swaps":[]}),
+            "seed_range_overflow",
+            "/spec/seed",
+        ),
+    ];
+    for (request, code, path) in invalid_requests {
+        let (status, error) = post("/api/v1/swaps", &request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_error(&error, code, json!(path));
+    }
+    let raw = format!(
+        r#"{{"spec":{spec},"swaps":[{{"retainedSeed":0,"replacementSeed":2,"retainedSeed":1}}]}}"#
+    );
+    let (status, _, response) = exchange("/api/v1/swaps", Some("application/json"), raw).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error = serde_json::from_slice(&response).unwrap();
+    assert_error(&error, "malformed_json", Value::Null);
+}
+
+#[tokio::test]
 async fn serves_every_contract_exchange() {
     for case in fixtures(EXAMPLES) {
         let request = &case["request"];

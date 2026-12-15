@@ -159,3 +159,10 @@ impl From<SearchCandidate> for Candidate {
         }
     }
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Swaps {
+    pub(crate) shuffled_seeds: Vec<u32>,
+    pub(crate) fingerprint: String,
+}

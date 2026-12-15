@@ -87,12 +87,23 @@ export interface OddsSearch {
   readonly proportional: SearchCandidate;
 }
 
+export interface Swap {
+  readonly retainedSeed: number;
+  readonly replacementSeed: number;
+}
+
+export interface SwapResult {
+  readonly shuffledSeeds: readonly number[];
+  readonly fingerprint: string;
+}
+
 const errorStatuses = {
   malformed_json: 400,
   unsupported_api_version: 404,
   request_too_large: 413,
   unsupported_media_type: 415,
   invalid_run_spec: 422,
+  invalid_swap: 422,
   empty_pool: 422,
   invalid_thresholds: 422,
   seed_range_overflow: 422,
@@ -885,7 +896,8 @@ export function decodeServiceError(
   return new ServiceError(status, { code, message, path });
 }
 
-export type ServicePath = "/api/v1/plan" | "/api/v1/runs" | "/api/v1/search";
+export type ServicePath =
+  "/api/v1/plan" | "/api/v1/runs" | "/api/v1/search" | "/api/v1/swaps";
 
 export type ServiceTransport = (
   path: ServicePath,
@@ -932,13 +944,11 @@ async function responseText(
 export function createServiceClient(transport: ServiceTransport) {
   async function request<T>(
     path: ServicePath,
-    spec: RunSpec,
+    serialized: string,
     signal: AbortSignal,
-    decode: (body: unknown, spec: RunSpec) => T,
+    decode: (body: unknown) => T,
   ): Promise<T> {
     signal.throwIfAborted();
-    const validatedSpec = parseRunSpec(spec);
-    const serialized = serializeValidatedSpec(validatedSpec);
     let response: Response;
     try {
       response = await transport(path, serialized, signal);
@@ -959,16 +969,32 @@ export function createServiceClient(transport: ServiceTransport) {
     signal.throwIfAborted();
     if (response.status !== 200)
       throw decodeServiceError(response.status, body);
-    return decode(body, validatedSpec);
+    return decode(body);
+  }
+
+  async function readRun<T>(
+    path: Exclude<ServicePath, "/api/v1/swaps">,
+    spec: RunSpec,
+    signal: AbortSignal,
+    decode: (body: unknown, spec: RunSpec) => T,
+  ) {
+    signal.throwIfAborted();
+    const validatedSpec = parseRunSpec(spec);
+    return request(
+      path,
+      serializeValidatedSpec(validatedSpec),
+      signal,
+      (body) => decode(body, validatedSpec),
+    );
   }
 
   return {
     plan: (spec: RunSpec, signal: AbortSignal) =>
-      request("/api/v1/plan", spec, signal, decodePlan),
+      readRun("/api/v1/plan", spec, signal, decodePlan),
     generate: (spec: RunSpec, signal: AbortSignal) =>
-      request("/api/v1/runs", spec, signal, decodeRun),
+      readRun("/api/v1/runs", spec, signal, decodeRun),
     search: (spec: SearchSpec, signal: AbortSignal) =>
-      request("/api/v1/search", spec, signal, (body, validatedSpec) => {
+      readRun("/api/v1/search", spec, signal, (body, validatedSpec) => {
         if (validatedSpec.quotas.mode !== "fixed") {
           return invalid("Search requires the source run's planned quotas.");
         }
@@ -977,5 +1003,75 @@ export function createServiceClient(transport: ServiceTransport) {
           quotas: validatedSpec.quotas,
         });
       }),
+    async swap(
+      spec: RunSpec,
+      original: Run,
+      swaps: readonly Swap[],
+      signal: AbortSignal,
+    ) {
+      signal.throwIfAborted();
+      const validatedSpec = parseRunSpec(spec);
+      const pairs = swaps.map(({ retainedSeed, replacementSeed }) => ({
+        retainedSeed,
+        replacementSeed,
+      }));
+      const serialized = JSON.stringify({ spec: validatedSpec, swaps: pairs });
+      if (encoder.encode(serialized).byteLength > MAX_REQUEST_BYTES) {
+        throw new RunSpecError("The swap request exceeds 64 KiB.", "/swaps");
+      }
+      const expected = swappedOrder(validatedSpec, original, pairs);
+      return request(
+        "/api/v1/swaps",
+        serialized,
+        signal,
+        (body): SwapResult => {
+          const result = record(body, invalid);
+          exactKeys(result, ["shuffledSeeds", "fingerprint"]);
+          const { fingerprint, shuffledSeeds } = result;
+          if (
+            typeof fingerprint !== "string" ||
+            fingerprint.length !== 64 ||
+            !/^[0-9a-f]{64}$/u.test(fingerprint)
+          ) {
+            return invalid("The service returned an invalid fingerprint.");
+          }
+          if (
+            !Array.isArray(shuffledSeeds) ||
+            shuffledSeeds.length !== expected.length ||
+            expected.some((seed, slot) => seed !== shuffledSeeds[slot])
+          ) {
+            return invalid(
+              "The service returned an unexpected sampling order.",
+            );
+          }
+          return { shuffledSeeds: expected, fingerprint };
+        },
+      );
+    },
   };
+}
+
+function swappedOrder(spec: RunSpec, original: Run, swaps: readonly Swap[]) {
+  if (swaps.length === 0) return original.shuffledSeeds;
+  const order = [...original.shuffledSeeds];
+  const slots = new Map(order.map((seed, slot) => [seed, slot]));
+  for (const [index, { retainedSeed, replacementSeed }] of swaps.entries()) {
+    const slot = slots.get(retainedSeed);
+    const bucket = original.drawBuckets[replacementSeed - spec.seed];
+    if (
+      slot === undefined ||
+      slots.has(replacementSeed) ||
+      bucket === undefined ||
+      bucket !== original.drawBuckets[retainedSeed - spec.seed]
+    ) {
+      throw new RunSpecError(
+        "Choose a retained seed and a discarded seed from the same payout bucket.",
+        `/swaps/${index}`,
+      );
+    }
+    slots.delete(retainedSeed);
+    slots.set(replacementSeed, slot);
+    order[slot] = replacementSeed;
+  }
+  return order;
 }

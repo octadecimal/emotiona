@@ -1,4 +1,5 @@
 use crate::ApiError;
+use emotiona_core::swaps::Swap;
 use emotiona_core::{BUCKETS, Quotas, RunSpec, Volatility};
 use serde_json::value::RawValue;
 use std::collections::{BTreeMap, BTreeSet};
@@ -6,9 +7,49 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_COUNT: u32 = 500_000;
 
 pub(crate) fn decode(body: &[u8]) -> Result<RunSpec, ApiError> {
+    run_spec(json_body(body)?)
+}
+
+pub(crate) fn decode_swaps(body: &[u8]) -> Result<(RunSpec, Vec<Swap>), ApiError> {
+    let mut fields = Fields::new(json_body(body)?, "")?;
+    let spec = run_spec(fields.take("spec")?).map_err(ApiError::under_spec)?;
+    let pairs: Vec<&RawValue> = serde_json::from_str(fields.take("swaps")?.get())
+        .map_err(|_| ApiError::invalid_spec("/swaps"))?;
+    fields.finish()?;
+    let swaps = pairs
+        .into_iter()
+        .enumerate()
+        .map(|(index, pair)| {
+            let path = format!("/swaps/{index}");
+            let mut fields = Fields::new(pair, &path)?;
+            let retained_seed = integer(
+                fields.take("retainedSeed")?,
+                u32::MAX,
+                &fields.pointer("retainedSeed"),
+            )?;
+            let replacement_seed = integer(
+                fields.take("replacementSeed")?,
+                u32::MAX,
+                &fields.pointer("replacementSeed"),
+            )?;
+            fields.finish()?;
+            Ok(Swap {
+                retained_seed,
+                replacement_seed,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok((spec, swaps))
+}
+
+fn json_body(body: &[u8]) -> Result<&RawValue, ApiError> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::malformed_json())?;
     let raw: &RawValue = serde_json::from_str(text).map_err(|_| ApiError::malformed_json())?;
     validate_unique_keys(raw.get()).ok_or_else(ApiError::malformed_json)?;
+    Ok(raw)
+}
+
+fn run_spec(raw: &RawValue) -> Result<RunSpec, ApiError> {
     let mut fields = Fields::new(raw, "")?;
     let seed = integer(fields.take("seed")?, u32::MAX, "/seed")?;
     let budget = integer(fields.take("budget")?, MAX_COUNT, "/budget")?;
@@ -70,13 +111,13 @@ fn validate_unique_keys(text: &str) -> Option<()> {
     Some(())
 }
 
-struct Fields<'a> {
+struct Fields<'a, 'p> {
     values: BTreeMap<String, &'a RawValue>,
-    path: &'static str,
+    path: &'p str,
 }
 
-impl<'a> Fields<'a> {
-    fn new(raw: &'a RawValue, path: &'static str) -> Result<Self, ApiError> {
+impl<'a, 'p> Fields<'a, 'p> {
+    fn new(raw: &'a RawValue, path: &'p str) -> Result<Self, ApiError> {
         if !raw.get().starts_with('{') {
             return Err(ApiError::invalid_spec(path));
         }

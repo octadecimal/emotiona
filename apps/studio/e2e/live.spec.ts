@@ -229,17 +229,26 @@ test("explains a live run, tightens the budget and preserves both short runs thr
   await distribution
     .getByRole("button", { name: /^100×\+ distribution/ })
     .press("Enter");
-  const bucket = distribution.getByRole("group", { name: "Selected bucket" });
+  const bucket = page.getByRole("group", { name: "Selected bucket" });
+  const buckets = views.getByRole("button", { name: "Buckets" });
+  await expect(buckets).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Buckets" })).toBeFocused();
+  await expect(bucket.getByText("100×+ bucket")).toBeVisible();
+  await expect(picker).toHaveValue(initialId);
   for (const value of ["140 (0.028%)", "59 (0.059%)", "42.143%", "8.85 pp"])
     await expect(bucket.getByText(value, { exact: true })).toBeVisible();
+  await overview.press("Enter");
   await distribution
     .locator("summary")
     .filter({ hasText: "Bucket data" })
     .press("Enter");
   await distribution
-    .getByRole("button", { name: "Select 100×+ bucket" })
+    .getByRole("button", { name: "Select 50–100× bucket" })
     .press("Enter");
-  await expect(bucket.getByText("100×+ bucket")).toBeVisible();
+  await expect(buckets).toHaveAttribute("aria-current", "page");
+  await expect(bucket.getByText("50–100× bucket")).toBeVisible();
+  await expect(picker).toHaveValue(initialId);
+  await overview.press("Enter");
   const convergence = page.getByRole("region", { name: "RTP convergence" });
   await expect(convergence).toContainText("Candidate draw order");
   await expect(convergence).toContainText("Shuffled retained sampling order");

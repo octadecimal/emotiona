@@ -1,16 +1,17 @@
 # Emotiona Studio API v1
 
-Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses. The three endpoints take the same JSON request body.
+Studio calls a stateless Rust service on the same origin. The browser owns game identity, session state and when to discard stale responses.
 
 | Method and path | Request | HTTP 200 response |
 | --- | --- | --- |
 | `POST /api/v1/plan` | `RunSpec` | `Plan` |
 | `POST /api/v1/runs` | `RunSpec` | `Run` |
 | `POST /api/v1/search` | `RunSpec` | `Search` |
+| `POST /api/v1/swaps` | `SwapRequest` | `SwapResult` |
 
 The URL carries the API version. An unsupported version returns a JSON error. Send `Content-Type: application/json` with a UTF-8 body. The service returns UTF-8 `application/json` for the success and error responses below. The request body limit is 65,536 bytes (64 KiB) and the serialized response body limit is 8,388,608 bytes (8 MiB), before any HTTP compression. The service checks the response size before sending a success. Both limits are inclusive.
 
-[Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. Select `#/$defs/Plan`, `#/$defs/Run`, `#/$defs/Search` or `#/$defs/ErrorResponse` for the respective response body. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
+[Schema](schema.json) uses JSON Schema Draft 2020-12. Its root validates `RunSpec`. The table names the definitions under `$defs` for each operation. Use `#/$defs/ErrorResponse` for errors. Objects reject unknown properties. Request JSON must have a single top-level value and unique property names within each object. Use the semantic rules below alongside the schema.
 
 ## Request
 
@@ -78,6 +79,14 @@ Each candidate has `score` (pool size divided by the unrounded largest quota-to-
 
 To measure the actual fill, submit a separate run with that generation's thresholds and the same seed, budget, pool size, targets and fixed quotas. For the approved Solar Ridge study, use the saved generation 32 thresholds for exact replay. The estimated fill can differ from the actual fill, and a variant can still run short.
 
+## Swaps
+
+Send the original `RunSpec` in `spec` and the complete ordered list of edits in `swaps`. Each entry has two unsigned 32-bit integers, `retainedSeed` and `replacementSeed`. For example, the first 150× seed in the initial study can be exchanged using `{"retainedSeed":50430,"replacementSeed":256902}`.
+
+Rust regenerates the pool and applies each edit to the selection left by the preceding edits. The retained seed must still be selected. Its replacement must be a discarded candidate in the same payout bucket. It takes the same position in the shuffled pool, preserving quotas, payouts and checks. A failed request returns no partial selection.
+
+The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `fingerprint`. The [core encoding](../../../crates/emotiona-core/src/swaps.rs) hashes the typed generation inputs and ordered edits with SHA-256, independent of JSON field order, whitespace and session identity. To undo, omit the last pair and resubmit. An empty list gives the original order and fingerprint.
+
 ## Errors
 
 Read `error.code` for branching and use `error.message` for human-readable recovery guidance. The message text may vary. `error.path` is a JSON Pointer to the affected request field, an empty string for the whole body, or `null` when a field location is unavailable. `unsupplied_quota` also carries `error.bucket`, the first affected bucket index in payout order. If a request has several problems, the client can fix the one reported and resubmit.
@@ -85,10 +94,11 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | HTTP | Code | Condition and recovery |
 | --- | --- | --- |
 | 400 | `malformed_json` | Invalid UTF-8 or JSON syntax, or a duplicate property name. Send one valid JSON value with unique properties. |
-| 404 | `unsupported_api_version` | An unsupported version for the plan, run or search route. Use the corresponding `/api/v1/` route. |
+| 404 | `unsupported_api_version` | A known operation used an unsupported version. Use the corresponding `/api/v1/` route. |
 | 413 | `request_too_large` | Request body exceeds 64 KiB. Send only the run inputs. |
 | 415 | `unsupported_media_type` | Missing or unsupported request media type. Send `application/json`. |
 | 422 | `invalid_run_spec` | Wrong shape, unknown fields, or a value outside the schema, except for the field cases below. Correct the reported field. |
+| 422 | `invalid_swap` | The pair at `/swaps/{index}` cannot be applied. Choose a retained seed and a discarded seed from the same bucket in the current selection. |
 | 422 | `empty_pool` | `poolSize` is zero. Request at least one retained seed. |
 | 422 | `invalid_thresholds` | A nine-number threshold array has an entry outside [0, 1], decreases, or ends below 1. Correct the cumulative probabilities. A wrong length or nonnumeric element is an invalid run spec. |
 | 422 | `seed_range_overflow` | The final draw seed would exceed 4,294,967,295. Lower the starting seed or budget. |

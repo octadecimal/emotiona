@@ -328,7 +328,7 @@ async fn saturated_run_limit_returns_service_busy() {
     let site = Site::new(2);
     let held = site.run_limit.clone().try_acquire_many_owned(2).unwrap();
 
-    for path in ["/api/v1/runs", "/api/v1/search"] {
+    for path in ["/api/v1/runs", "/api/v1/search", "/api/v1/swaps"] {
         let (response, body) = post(&site, path).await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
         assert_eq!(header(&response, RETRY_AFTER), "1");
