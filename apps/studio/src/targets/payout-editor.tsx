@@ -25,7 +25,7 @@ import { PayoutSlider, SliderIcon } from "./payout-slider";
 import type { OpenPayoutSlider } from "./payout-slider";
 import { PAYOUTS } from "./service";
 import type { Bucket } from "./service";
-import { bucketLabels } from "./targets-sheet";
+import { bucketLabels } from "./payout-labels";
 import "./payout-editor.css";
 
 const fields = ["odds", "quotas"] as const;
@@ -485,12 +485,14 @@ export function PayoutEditor({ draft, onDraftChange }: PayoutEditorProps) {
           }}
           onDragEnd={endDrag}
           onClose={closeSlider}
-          onUndo={() =>
+          onUndo={() => {
+            drag.current = null;
+            setDragging(false);
             onDraftChange(
               restorePayoutEdit(draft, active.snapshot, active.field),
               "settled",
-            )
-          }
+            );
+          }}
         />
       )}
     </div>

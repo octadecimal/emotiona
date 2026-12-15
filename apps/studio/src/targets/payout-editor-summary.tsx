@@ -3,7 +3,7 @@ import type { PayoutDraft, PayoutDraftView } from "./payout-draft";
 import { bucketColors, oddsText } from "./payout-editor-values";
 import { BUCKETS } from "./payout-projections";
 import { PAYOUTS } from "./service";
-import { bucketLabels } from "./targets-sheet";
+import { bucketLabels } from "./payout-labels";
 
 export function contributionPoints(view: PayoutDraftView) {
   const retained = view.projection.retained;

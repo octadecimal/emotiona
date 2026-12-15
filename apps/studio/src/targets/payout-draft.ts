@@ -109,7 +109,7 @@ function quotaEntries(counts: ByBucket<number>): ByBucket<Entry<number>> {
   );
 }
 
-function freezeSpec(spec: RunSpec): RunSpec {
+export function freezeSpec(spec: RunSpec): RunSpec {
   Object.freeze(spec.thresholds);
   if (spec.quotas.mode === "fixed") Object.freeze(spec.quotas.counts);
   Object.freeze(spec.quotas);

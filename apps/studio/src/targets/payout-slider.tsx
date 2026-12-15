@@ -13,7 +13,7 @@ import type {
   PayoutEditorField,
   PayoutSliderRange,
 } from "./payout-editor-values";
-import { bucketLabels } from "./targets-sheet";
+import { bucketLabels } from "./payout-labels";
 import type { Bucket } from "./service";
 import { count } from "../overview/format";
 
@@ -385,6 +385,6 @@ export function PayoutSlider({
         </div>
       </div>
     </div>,
-    document.body,
+    active.anchor.closest("[data-payout-dialog]") ?? document.body,
   );
 }

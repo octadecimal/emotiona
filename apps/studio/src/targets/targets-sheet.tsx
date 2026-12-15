@@ -1,13 +1,19 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, Ref } from "react";
 import type { SessionGame } from "../session";
+import {
+  beginPayoutPlan,
+  createPayoutDraft,
+  finishPayoutPlan,
+  freezeSpec,
+  inspectPayoutDraft,
+} from "./payout-draft";
+import type { PayoutDraft } from "./payout-draft";
+import { PayoutDialog } from "./payout-dialog";
+import type { PayoutEditPhase } from "./payout-dialog";
+import { bucketLabels } from "./payout-labels";
+import { payoutChanges } from "./payout-review";
+import { useTargetsPlan } from "./use-targets-plan";
 import {
   createServiceClient,
   InvalidResponseError,
@@ -16,16 +22,18 @@ import {
   parseRunSpec,
   PAYOUTS,
   RunSpecError,
+  serializeRunSpec,
   ServiceError,
   ServiceNetworkError,
   VOLATILITIES,
 } from "./service";
-import type { Plan, Run, RunSpec, ServiceTransport } from "./service";
+import type { Run, RunSpec, ServiceTransport } from "./service";
 import "./targets.css";
 
 export interface TargetsSheetProps {
   readonly game: SessionGame;
   readonly initialSpec: RunSpec;
+  readonly submittedSpec?: RunSpec;
   readonly transport: ServiceTransport;
   readonly onGenerated: (spec: RunSpec, run: Run) => void;
   readonly embedded?: boolean;
@@ -33,17 +41,7 @@ export interface TargetsSheetProps {
   readonly focusField?: "budget" | "poolSize" | undefined;
 }
 
-export const bucketLabels = [
-  "0×",
-  "<1×",
-  "1–2×",
-  "2–5×",
-  "5–10×",
-  "10–20×",
-  "20–50×",
-  "50–100×",
-  "100×+",
-] as const;
+export { bucketLabels } from "./payout-labels";
 
 const numberFields = [
   { key: "rtpPercent", label: "RTP (%)", min: 0, max: 15_000, step: "any" },
@@ -64,6 +62,7 @@ type Draft = Record<NumberField, string> & {
   readonly volatility: string;
   readonly mode: RunSpec["quotas"]["mode"];
   readonly counts: readonly string[];
+  readonly thresholds: RunSpec["thresholds"];
 };
 
 interface Issue {
@@ -84,6 +83,7 @@ function initialDraft(spec: RunSpec): Draft {
     seed: String(spec.seed),
     volatility: spec.volatility,
     mode: spec.quotas.mode,
+    thresholds: spec.thresholds,
     counts:
       spec.quotas.mode === "fixed"
         ? spec.quotas.counts.map(String)
@@ -129,25 +129,24 @@ function issueFrom(error: unknown): Issue {
 type DraftValidation =
   { spec: RunSpec; issue: null } | { spec: null; issue: Issue };
 
-function validateDraft(
-  draft: Draft,
-  thresholds: RunSpec["thresholds"],
-): DraftValidation {
+function validateDraft(draft: Draft): DraftValidation {
   try {
     return {
-      spec: parseRunSpec({
-        rtpPercent: draftNumber(draft.rtpPercent),
-        hitPercent: draftNumber(draft.hitPercent),
-        poolSize: draftNumber(draft.poolSize),
-        budget: draftNumber(draft.budget),
-        seed: draftNumber(draft.seed),
-        volatility: draft.volatility,
-        quotas:
-          draft.mode === "fitted"
-            ? { mode: "fitted" }
-            : { mode: "fixed", counts: draft.counts.map(draftNumber) },
-        thresholds,
-      }),
+      spec: freezeSpec(
+        parseRunSpec({
+          rtpPercent: draftNumber(draft.rtpPercent),
+          hitPercent: draftNumber(draft.hitPercent),
+          poolSize: draftNumber(draft.poolSize),
+          budget: draftNumber(draft.budget),
+          seed: draftNumber(draft.seed),
+          volatility: draft.volatility,
+          quotas:
+            draft.mode === "fitted"
+              ? { mode: "fitted" }
+              : { mode: "fixed", counts: draft.counts.map(draftNumber) },
+          thresholds: draft.thresholds,
+        }),
+      ),
       issue: null,
     };
   } catch (error) {
@@ -156,11 +155,7 @@ function validateDraft(
 }
 
 type Client = ReturnType<typeof createServiceClient>;
-type PlanResult = { spec: RunSpec; client: Client } & (
-  { status: "ready"; plan: Plan } | { status: "failed"; issue: Issue }
-);
-
-type Generation = { spec: RunSpec; client: Client } & (
+type Generation = { key: string; client: Client } & (
   { status: "running" } | { status: "failed"; issue: Issue }
 );
 
@@ -183,6 +178,7 @@ export function TargetsSheet(props: TargetsSheetProps) {
 function TargetsEditor({
   game,
   initialSpec,
+  submittedSpec = initialSpec,
   transport,
   onGenerated,
   embedded = false,
@@ -191,35 +187,56 @@ function TargetsEditor({
 }: TargetsSheetProps) {
   const id = useId();
   const [draft, setDraft] = useState(() => initialDraft(initialSpec));
-  const [thresholds] = useState(() => initialSpec.thresholds);
-  const [result, setResult] = useState<PlanResult | null>(null);
   const [generation, setGeneration] = useState<Generation | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [editor, setEditor] = useState<{
+    draft: PayoutDraft;
+    phase: PayoutEditPhase;
+    fittedBaseline: readonly number[] | null;
+  } | null>(null);
+  const [derived, setDerived] = useState({ odds: false, quotas: false });
+  const [fittedBaseline, setFittedBaseline] = useState<
+    readonly number[] | null
+  >(null);
   const client = useMemo(() => createServiceClient(transport), [transport]);
-  const activePlan = useRef<AbortController | null>(null);
+  const configure = useRef<HTMLButtonElement>(null);
   const activeRun = useRef<AbortController | null>(null);
   const focusedInput = useRef<HTMLInputElement>(null);
   const generated = useRef(onGenerated);
   useLayoutEffect(() => {
     focusedInput.current?.focus();
   }, [focusField]);
-  const validation = useMemo(
-    () => validateDraft(draft, thresholds),
-    [draft, thresholds],
-  );
+  const validation = useMemo(() => validateDraft(draft), [draft]);
   const spec = validation.spec;
-  const currentPlan =
-    result?.spec === spec && result.client === client ? result : null;
+  const pendingTargets = useMemo(
+    () => spec && { spec, key: serializeRunSpec(spec) },
+    [spec],
+  );
+  const submittedKey = useMemo(
+    () => serializeRunSpec(submittedSpec),
+    [submittedSpec],
+  );
+  const editorDraft = editor?.draft ?? null;
+  const pendingEditor = useMemo(
+    () => editorDraft && beginPayoutPlan(editorDraft),
+    [editorDraft],
+  );
+  const request = editor ? (pendingEditor?.request ?? null) : pendingTargets;
+  const planning = useTargetsPlan(request, client, editor?.phase ?? "settled");
+  const outcome = planning.outcome;
+  const projectedEditor =
+    pendingEditor && outcome
+      ? finishPayoutPlan(pendingEditor.draft, pendingEditor.request, outcome)
+      : editorDraft;
+  const plan = !editor && outcome && "plan" in outcome ? outcome.plan : null;
+  const planIssue =
+    outcome && "error" in outcome ? issueFrom(outcome.error) : null;
   const currentGeneration =
-    generation?.spec === spec && generation.client === client
+    generation?.key === pendingTargets?.key && generation?.client === client
       ? generation
       : null;
-  const plan = currentPlan?.status === "ready" ? currentPlan.plan : null;
-  const planIssue = currentPlan?.status === "failed" ? currentPlan.issue : null;
   const generationIssue =
     currentGeneration?.status === "failed" ? currentGeneration.issue : null;
   const issue = validation.issue ?? planIssue ?? generationIssue;
-  const planning = spec !== null && currentPlan === null;
   const generating = currentGeneration?.status === "running";
   const belowPool = spec !== null && spec.budget < spec.poolSize;
 
@@ -229,68 +246,128 @@ function TargetsEditor({
 
   useLayoutEffect(
     () => () => {
-      activePlan.current?.abort();
       activeRun.current?.abort();
     },
     [client],
   );
 
-  useEffect(() => {
-    if (!spec) return;
-    const controller = new AbortController();
-    activePlan.current = controller;
-    void client.plan(spec, controller.signal).then(
-      (planned) => {
-        if (!controller.signal.aborted)
-          setResult({ spec, client, status: "ready", plan: planned });
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted)
-          setResult({
-            spec,
-            client,
-            status: "failed",
-            issue: issueFrom(error),
-          });
-      },
-    );
-    return () => controller.abort();
-  }, [client, spec, retry]);
-
-  function edit(update: (previous: Draft) => Draft) {
-    activePlan.current?.abort();
+  function clearGeneration() {
     activeRun.current?.abort();
-    setDraft(update);
     setGeneration(null);
   }
 
+  function edit(next: Draft) {
+    const { spec: preview } = validateDraft(next);
+    const key = preview ? serializeRunSpec(preview) : null;
+    planning.invalidate(key);
+    if (key !== pendingTargets?.key) clearGeneration();
+    setDraft(next);
+  }
+
+  function saveFittedBaseline(counts: readonly number[]) {
+    if (submittedSpec.quotas.mode === "fitted") setFittedBaseline(counts);
+  }
+
   function changeMode(mode: Draft["mode"]) {
-    if (draft.mode === mode) return;
-    edit((previous) => ({
-      ...previous,
-      mode,
-      counts:
-        mode === "fixed" && plan ? plan.quotas.map(String) : previous.counts,
-    }));
+    if (draft.mode === mode || (mode === "fixed" && !plan)) return;
+    if (mode === "fixed" && plan) {
+      saveFittedBaseline(plan.quotas);
+      edit({ ...draft, mode, counts: plan.quotas.map(String) });
+    } else {
+      edit({ ...draft, mode });
+    }
+    setDerived((previous) => ({ ...previous, quotas: false }));
+  }
+
+  function openPayoutEditor() {
+    if (!spec) return;
+    const opening = createPayoutDraft(spec);
+    setEditor({
+      draft: {
+        ...opening,
+        fittedCounts:
+          spec.quotas.mode === "fitted" ? (plan?.quotas ?? null) : null,
+        targetSigma: plan?.targetSigma ?? null,
+      },
+      phase: "settled",
+      fittedBaseline,
+    });
+  }
+
+  function editPayouts(next: PayoutDraft, phase: PayoutEditPhase) {
+    if (!editor) return;
+    const { spec: preview } = inspectPayoutDraft(next);
+    planning.invalidate(preview ? serializeRunSpec(preview) : null);
+    // A drag snapshot can predate the current plan's fitted counts.
+    setEditor({
+      draft: {
+        ...next,
+        planning: editorDraft?.planning ?? next.planning,
+        fittedCounts: projectedEditor?.fittedCounts ?? next.fittedCounts,
+        targetSigma: projectedEditor?.targetSigma ?? next.targetSigma,
+      },
+      phase,
+      fittedBaseline:
+        projectedEditor?.quotas === null && next.quotas !== null
+          ? projectedEditor.fittedCounts
+          : editor.fittedBaseline,
+    });
+  }
+
+  function closePayoutEditor(apply: boolean) {
+    if (!editor || !projectedEditor) return;
+    const view = inspectPayoutDraft(projectedEditor);
+    if (apply) {
+      if (!view.spec) return;
+      const next = view.spec;
+      if (serializeRunSpec(next) !== pendingTargets?.key) {
+        clearGeneration();
+        setDraft(initialDraft(next));
+        setFittedBaseline(editor.fittedBaseline);
+        const opening = projectedEditor.opening;
+        setDerived((previous) => ({
+          odds:
+            next.thresholds[0] === opening.thresholds[0]
+              ? previous.odds
+              : view.oddsBalance === "auto",
+          quotas:
+            next.quotas.mode === "fixed"
+              ? view.quotaBalance === "auto" &&
+                (view.quotaZeroAdjustment !== null || previous.quotas)
+              : false,
+        }));
+      }
+    } else {
+      planning.invalidate(pendingTargets?.key ?? null);
+    }
+    setEditor(null);
+  }
+
+  function discard() {
+    planning.invalidate(null, true);
+    clearGeneration();
+    setDraft(initialDraft(submittedSpec));
+    setDerived({ odds: false, quotas: false });
   }
 
   function retryPlan() {
-    setResult(null);
-    setRetry((previous) => previous + 1);
+    planning.invalidate(null, true);
   }
 
   function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      !spec ||
+      !pendingTargets ||
       !plan ||
+      !planning.isCurrent() ||
       generating ||
       (activeRun.current && !activeRun.current.signal.aborted)
     )
       return;
+    const { spec, key } = pendingTargets;
     const controller = new AbortController();
     activeRun.current = controller;
-    setGeneration({ spec, client, status: "running" });
+    setGeneration({ key, client, status: "running" });
     void client.generate(spec, controller.signal).then(
       (run) => {
         if (controller.signal.aborted) return;
@@ -308,7 +385,7 @@ function TargetsEditor({
           )
         ) {
           setGeneration({
-            spec,
+            key,
             client,
             status: "failed",
             issue: issueFrom(
@@ -326,7 +403,7 @@ function TargetsEditor({
         if (controller.signal.aborted) return;
         activeRun.current = null;
         setGeneration({
-          spec,
+          key,
           client,
           status: "failed",
           issue: issueFrom(error),
@@ -348,6 +425,8 @@ function TargetsEditor({
     0,
   );
   const displayedPool = draftNumber(draft.poolSize);
+  const changes = payoutChanges(submittedSpec, draft, fittedBaseline, derived);
+  const hasChanges = pendingTargets?.key !== submittedKey;
 
   return (
     <section
@@ -390,7 +469,7 @@ function TargetsEditor({
                 {...fieldError("/volatility")}
                 onChange={(event) => {
                   const volatility = event.currentTarget.value;
-                  edit((previous) => ({ ...previous, volatility }));
+                  edit({ ...draft, volatility });
                 }}
               >
                 {VOLATILITIES.map((value) => (
@@ -431,7 +510,7 @@ function TargetsEditor({
               <p id={`${id}-issue`} role="alert">
                 {issue.message}
               </p>
-              {planIssue?.retryable && (
+              {!editor && planIssue?.retryable && (
                 <button
                   className="button button-secondary"
                   type="button"
@@ -450,6 +529,27 @@ function TargetsEditor({
         >
           <div className="targets-mix-header">
             <h2 id={`${id}-mix`}>Planned payout mix</h2>
+            <div className="targets-mix-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                ref={configure}
+                disabled={!spec || generating}
+                aria-haspopup="dialog"
+                onClick={openPayoutEditor}
+              >
+                Configure payouts
+              </button>
+              {hasChanges && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={discard}
+                >
+                  Discard changes
+                </button>
+              )}
+            </div>
             <fieldset className="targets-mode">
               <legend className="sr-only">Quota mode</legend>
               <label>
@@ -466,12 +566,23 @@ function TargetsEditor({
                   type="radio"
                   name={`${id}-mode`}
                   checked={draft.mode === "fixed"}
+                  disabled={draft.mode === "fitted" && !plan}
                   onChange={() => changeMode("fixed")}
                 />
                 <span>Explicit</span>
               </label>
             </fieldset>
           </div>
+          {changes.length > 0 && (
+            <div className="targets-payout-review">
+              <h3>Pending payout changes</h3>
+              <ul>
+                {changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <table className="targets-table" aria-labelledby={`${id}-mix`}>
             <thead>
               <tr>
@@ -499,12 +610,17 @@ function TargetsEditor({
                         value={draft.counts[index]}
                         onChange={(event) => {
                           const value = event.currentTarget.value;
-                          edit((previous) => ({
-                            ...previous,
-                            counts: previous.counts.map((count, position) =>
+                          edit({
+                            ...draft,
+                            counts: draft.counts.map((count, position) =>
                               position === index ? value : count,
                             ),
-                          }));
+                          });
+                          if (index === 0)
+                            setDerived((previous) => ({
+                              ...previous,
+                              quotas: false,
+                            }));
                         }}
                       />
                     ) : plan ? (
@@ -524,7 +640,7 @@ function TargetsEditor({
           </table>
           <div className="targets-footer">
             <div className="targets-status" role="status">
-              {planning
+              {planning.pending
                 ? "Updating plan…"
                 : draft.mode === "fixed"
                   ? `${Number.isFinite(quotaTotal) ? wholeNumber.format(quotaTotal) : "—"} of ${Number.isFinite(displayedPool) ? wholeNumber.format(displayedPool) : "—"} seeds`
@@ -549,6 +665,19 @@ function TargetsEditor({
           </div>
         </section>
       </form>
+      {projectedEditor && (
+        <PayoutDialog
+          draft={projectedEditor}
+          pending={planning.pending}
+          failure={planIssue?.message}
+          retry={planIssue?.retryable ?? false}
+          trigger={configure}
+          onChange={editPayouts}
+          onCancel={() => closePayoutEditor(false)}
+          onApply={() => closePayoutEditor(true)}
+          onRetry={retryPlan}
+        />
+      )}
     </section>
   );
 
@@ -573,7 +702,7 @@ function TargetsEditor({
           {...fieldError(`/${key}`)}
           onChange={(event) => {
             const value = event.currentTarget.value;
-            edit((previous) => ({ ...previous, [key]: value }));
+            edit({ ...draft, [key]: value });
           }}
         />
       </label>
