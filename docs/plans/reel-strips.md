@@ -16,6 +16,7 @@ The current symbol model draws each cell independently from one set of weights. 
 
 1. On 2026-12-15, the owner chose full reel-strip authoring as a core Studio feature and requested a complete plan, beyond the proposed test board.
 2. On 2026-12-15, the owner authorized the plan to merge on green after adversarial review. The existing Emotiona batch owns implementation after completing its current slices. Every slice in this plan may merge on green.
+3. On 2026-12-15, the owner placed the [rebuilt guided tour](guided-tour.md#build-order) before all reel-strip authoring. Both starting slices wait for the new journey and exercise to ship.
 
 ## Proposed product
 
@@ -72,7 +73,7 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 - **Status:** proposed
 - **Merge:** on green
-- **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14
+- **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
 
 **Outcome** Isolated feasibility and admission study with a brute-force oracle, deterministic estimator, exact marginal methods and representative workloads. Benchmark 5×3 and larger valid workloads for both rule modes, with unequal strip lengths, repeated windows, rare awards, sparse support and a representative arrangement search. Compare straightforward enumeration, window grouping and bounded Any Pays count convolution. Publish timing and peak memory, deterministic ceilings for exact and sampled work, keys, intermediate arithmetic, trace, search, paired forecasts and wire size. Set limits that permit the chosen starter and reject oversized work before allocation. Record the forecast method changes needed to preserve rare-award semantics.
 
@@ -92,7 +93,7 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 
 - **Status:** proposed
 - **Merge:** on green
-- **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14
+- **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
 
 **Outcome** Fixture-backed React controls for track and window rendering, the wrap seam, grid linkage, selection, reorder, insert, replace, delete and undo/redo. Keep visual editor state local and make edits typed, atomic commands. Use the reference fixture and fixture data at desktop and phone widths. The controls can be tested before the service contract exists.
 
