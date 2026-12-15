@@ -155,15 +155,17 @@ Rules:
 
 ### Slice 7: Save reel drafts and mixed run histories
 
-- **Status:** in progress
+- **Status:** merged in #141
 - **Merge:** on green
 - **Depends on:** Slice 6, saved-games/5
 
-Picked for a build by the user on 2026-12-15.
+The [save controller](../../apps/studio/src/games/save-controller.ts) preserves private reel drafts and unfinished editor text alongside fixed and symbol work. The [games service](../../crates/emotiona-api/src/games/store/runs.rs) verifies v3 runs, frozen variants and ordered edits on restore and copy. Production authoring stays disabled until Slice 10.
 
-**Outcome** Extend the model-aware saved-game contract and shared save adapter to reel drafts and completed runs, including the frozen-variant format published in Slice 2. Preserve per-model active and dormant drafts, invalid input text, provenance and ordered edits. Use existing autosave and revision conflict flow. Apply public access, deliberate linking and copy policy. Verify that an old client or service cannot silently drop an unknown model or overwrite a newer record, including during a rollback. Use the mixed-history contract and verify the adapter with fixture drafts and runs before Slice 10 connects the production workspace.
+Rules:
 
-**Verify** Restore across reload and devices, switch models across invalid and valid drafts, retry interrupted saves, and cover both conflict exits. Test private, public, revocation, copy and older supported client or service behavior using mixed fixtures. Confirm shared data excludes owner drafts and preserves exact replay.
+- Enable reel saves only when the client opts in and the service advertises the supported draft version. Version draft and selection writes, including conflict recovery, so a rolled-back service rejects incompatible writes.
+- Keep [applied inputs and the unfinished editor](../../apps/studio/src/games/reel-draft.ts) separate. Preserve invalid text and dormant drafts. Exclude preview windows and fixture options.
+- Link variants to a verified run of the same model in the same game. Use the original submission for Playback and the verified ordered swaps for edited membership. Recheck access before returning or copying a run.
 
 ### Slice 8: Integrate reel runs, inspection and mixed Compare
 
