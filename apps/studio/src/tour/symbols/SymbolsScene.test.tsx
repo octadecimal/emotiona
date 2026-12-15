@@ -4,6 +4,35 @@ import { expect, it } from "vitest";
 import { SymbolsScene } from "./SymbolsScene";
 import type { TourScene } from "../scene";
 import type { SymbolCardId } from "./cards";
+import { symbolCards } from "./cards";
+import type { SceneCard } from "../scene";
+
+it("requires each recorded change before reaching the final comparison", () => {
+  const cards: readonly SceneCard<SymbolCardId>[] = symbolCards;
+  const prompts = cards.flatMap((card) => card.details ?? [card]);
+  expect(prompts.map(({ exercise }) => exercise === true)).toEqual([
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+  ]);
+  expect(
+    prompts.filter(({ exercise }) => exercise).map(({ next }) => next),
+  ).toEqual([
+    "Switch to Any Pays",
+    "Restore Lines",
+    "Generate Lines run",
+    "Open seed 48,362",
+    "Raise Cherry to 11",
+    "Generate variant",
+    "Switch to Fixed Payouts",
+  ]);
+});
 
 it("clears a pending Symbols view when the Guide cancels preparation", async () => {
   const ref = createRef<TourScene<SymbolCardId>>();

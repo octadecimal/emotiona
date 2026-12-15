@@ -71,6 +71,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.symbols-tour-scene [aria-label="Unchanged payout quotas"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
 @media (max-width: 680px) {
   .guiding .symbols-tour-table :is(th, td) {
     padding-block: 3px;

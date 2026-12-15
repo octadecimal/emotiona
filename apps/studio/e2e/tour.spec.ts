@@ -874,18 +874,38 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     symbols.locator(`[data-symbol-tour-target='${target}']`);
   await expect(symbolView("configure")).toBeVisible();
   await clearance(page, symbolView("configure").locator("table"));
-  await walk("symbols-rules");
+  async function chooseSymbol(
+    name: string,
+    value: string,
+    id: string,
+    index = 0,
+  ) {
+    const choice = card(page).getByRole("combobox", { name, exact: true });
+    await expect(choice).toBeFocused();
+    await choice.selectOption(value);
+    await show(page, id, index);
+  }
+  async function doSymbol(name: string, id: string, index = 0) {
+    const button = stepButton(page, name);
+    await expect(button).toBeFocused();
+    await activate(button);
+    await show(page, id, index);
+  }
+  await activate(primary(page));
+  await show(page, "symbols-rules");
   await expect(symbolView("lines")).toBeVisible();
-  await walk("symbols-rules", 1);
+  await chooseSymbol("Scoring rule", "Any Pays", "symbols-rules", 1);
   await expect(symbolView("any-pays")).toBeVisible();
-  await walk("symbols-forecast");
+  await chooseSymbol("Scoring rule", "Lines", "symbols-forecast");
   await expect(symbolView("forecast")).toBeVisible();
   const estimate = symbolView("forecast").locator(
     "div:has(> dt:text-is('Estimated draws'))",
   );
   await expect(estimate).toContainText("334");
   await clearance(page, estimate);
-  await walk("symbols-forecast", 1);
+  await doSymbol("Generate Lines run", "symbols-forecast", 1);
+  await expect(symbolView("source-run")).toContainText("17 of 20 kept");
+  await doSymbol("Open seed 48,362", "symbols-weight");
   const seedView = symbolView("seed");
   await clearance(
     page,
@@ -899,9 +919,17 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
     page,
     seedView.getByRole("list", { name: "Winning components" }),
   );
-  await walk("symbols-compare");
+  await chooseSymbol("Cherry weight", "11", "symbols-weight", 1);
+  await expect(symbolView("variant-forecast")).toContainText("265");
+  await clearance(page, symbolView("variant-forecast"));
+  await doSymbol("Generate variant", "symbols-compare");
   await expect(symbolView("compare-symbols")).toBeVisible();
-  await walk("symbols-compare", 1);
+  await chooseSymbol(
+    "Comparison baseline",
+    "Fixed Payouts",
+    "symbols-compare",
+    1,
+  );
   await expect(symbolView("compare-fixed")).toBeVisible();
   await walk("reels-reorder");
   await expect(card(page)).toHaveAccessibleName("Change the order of a reel");

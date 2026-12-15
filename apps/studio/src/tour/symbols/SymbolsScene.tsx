@@ -12,6 +12,7 @@ import { SymbolEditor } from "../../symbols/editor/symbol-editor";
 import { SymbolSeedInspection } from "../../symbols/symbol-buckets";
 import "../../compare/compare.css";
 import { symbolCards } from "./cards";
+import { completeSymbolsExercise } from "./SymbolsExercise";
 import type { TourScene } from "../scene";
 import type { SymbolCardId } from "./cards";
 import {
@@ -24,6 +25,7 @@ import {
   studyDraft,
   studyForecast,
   studyPlan,
+  variantPlan,
   variantComparison,
   weightChange,
 } from "./study";
@@ -133,10 +135,6 @@ function GeneratedSeed() {
   if (!key) throw new Error("The tour seed must be part of its source run.");
   return (
     <div className="symbol-card" data-symbol-tour-target="seed">
-      <p>
-        Generated Lines run · {source.run.retained.count} of{" "}
-        {source.spec.poolSize} kept
-      </p>
       <SymbolSeedInspection
         seed={exampleSeed}
         payout={payoutLabel(key)}
@@ -152,6 +150,52 @@ function GeneratedSeed() {
   );
 }
 
+function GeneratedRun() {
+  return (
+    <section
+      className="symbol-card"
+      data-symbol-tour-target="source-run"
+      aria-label="Generated Lines run"
+    >
+      <h3>Generated Lines run</h3>
+      <p>
+        {source.run.retained.count} of {source.spec.poolSize} kept in{" "}
+        {source.spec.budget} draws
+      </p>
+      <p>Kept seed {exampleSeed.toLocaleString("en-US")}</p>
+    </section>
+  );
+}
+
+function VariantForecast() {
+  return (
+    <section
+      className="symbol-card"
+      data-symbol-tour-target="variant-forecast"
+      aria-label="Variant forecast"
+    >
+      <h3>Variant forecast</h3>
+      <p>Cherry weight {weightChange.variant}</p>
+      <dl>
+        <div className="symbol-estimated-draws">
+          <dt>Estimated draws</dt>
+          <dd>
+            {variantPlan.estimatedDraws} ·{" "}
+            {payoutLabel(variantPlan.limitingKey)} limiting
+          </dd>
+        </div>
+      </dl>
+      <ul aria-label="Unchanged payout quotas">
+        {variantPlan.counts.map(({ key, count }) => (
+          <li key={key}>
+            {payoutLabel(key)} · {count} planned
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Comparison({ fixed }: { fixed: boolean }) {
   const baseline = fixed ? fixedComparison : sourceComparison;
   const title = fixed
@@ -161,6 +205,8 @@ function Comparison({ fixed }: { fixed: boolean }) {
     <section
       className="compare-view"
       data-symbol-tour-target={fixed ? "compare-fixed" : "compare-symbols"}
+      data-tour-active-run-id={variantComparison.id}
+      data-tour-baseline-run-id={baseline.id}
       aria-label={title}
     >
       <div className="symbol-card">
@@ -193,14 +239,16 @@ type View = {
   readonly revision: number;
 };
 
-function SceneView({ id, targetIndex }: View) {
+function SceneView({ id, targetIndex }: Omit<View, "revision">) {
   switch (id) {
     case "symbols-configure":
       return <Configuration />;
     case "symbols-rules":
       return <Rules mode={targetIndex === 0 ? "lines" : "any-pays"} />;
     case "symbols-forecast":
-      return targetIndex === 0 ? <Forecast /> : <GeneratedSeed />;
+      return targetIndex === 0 ? <Forecast /> : <GeneratedRun />;
+    case "symbols-weight":
+      return targetIndex === 0 ? <GeneratedSeed /> : <VariantForecast />;
     case "symbols-compare":
       return <Comparison fixed={targetIndex === 1} />;
   }
@@ -213,13 +261,9 @@ function waitForTarget(
 ) {
   return new Promise<void>((resolve, reject) => {
     let frame = 0;
-    const timeout = setTimeout(
-      () => fail(new Error("The Symbols example did not open in time.")),
-      5_000,
-    );
+    const deadline = performance.now() + 5_000;
     function cleanUp() {
       cancelAnimationFrame(frame);
-      clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
     }
     function fail(reason: Error) {
@@ -250,6 +294,10 @@ function waitForTarget(
         fail(new Error(error.textContent));
         return;
       }
+      if (performance.now() >= deadline) {
+        fail(new Error("The Symbols example did not open in time."));
+        return;
+      }
       frame = requestAnimationFrame(check);
     }
     signal.addEventListener("abort", abort, { once: true });
@@ -268,17 +316,24 @@ export function SymbolsScene({ ref }: { ref: Ref<TourScene<SymbolCardId>> }) {
     ref,
     () => ({
       root: () => root.current,
-      async prepare(id, targetIndex, signal) {
+      async prepare(id, targetIndex, signal, _retrying, outcome) {
         signal.throwIfAborted();
-        const target = symbolCards.find((card) => card.id === id)?.targets[
-          targetIndex
-        ];
+        const cardIndex = symbolCards.findIndex((card) => card.id === id);
+        const card = symbolCards[cardIndex];
+        const target = card?.targets[targetIndex];
         if (!target) throw new Error(`Unknown Symbols tour target for ${id}.`);
         pending.current?.abort();
         const controller = new AbortController();
         pending.current = controller;
         const operation = AbortSignal.any([signal, controller.signal]);
-        const requested = { id, targetIndex, revision: ++revision.current };
+        const revisionId = ++revision.current;
+        const followingCard = symbolCards[cardIndex + 1];
+        const requested =
+          outcome && card && targetIndex + 1 < card.targets.length
+            ? { id, targetIndex: targetIndex + 1, revision: revisionId }
+            : outcome && followingCard
+              ? { id: followingCard.id, targetIndex: 0, revision: revisionId }
+              : { id, targetIndex, revision: revisionId };
         setView((current) => (operation.aborted ? current : requested));
         try {
           await waitForTarget(
@@ -299,6 +354,7 @@ export function SymbolsScene({ ref }: { ref: Ref<TourScene<SymbolCardId>> }) {
           if (pending.current === controller) pending.current = null;
         }
       },
+      skip: completeSymbolsExercise,
       exit() {
         pending.current?.abort();
         setView(null);

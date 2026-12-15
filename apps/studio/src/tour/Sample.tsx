@@ -35,6 +35,7 @@ import { ReelsScene } from "./reels/ReelsScene";
 import type { ReelCardId } from "./reels/cards";
 import type { SceneCard, TourScene } from "./scene";
 import { SymbolsScene } from "./symbols/SymbolsScene";
+import { SymbolsExercise } from "./symbols/SymbolsExercise";
 import type { SymbolCardId } from "./symbols/cards";
 import "./motion.css";
 
@@ -534,13 +535,6 @@ export function Sample({
         if (!symbolScene) throw new Error("The Symbols sample is unavailable.");
         show("symbols");
         await symbolScene.prepare(id, index, signal, retrying, outcome);
-        signal.throwIfAborted();
-        // Keep the grid above the highlighted award after viewing the forecast.
-        if (id === "symbols-forecast" && index === 1)
-          symbolScene
-            .root()
-            ?.querySelector("[data-symbol-tour-target='seed']")
-            ?.scrollIntoView({ block: "start", behavior: "instant" });
       } else if (isReelCard(id)) {
         const reelScene = reels.current;
         if (!reelScene) throw new Error("The reel sample is unavailable.");
@@ -696,6 +690,15 @@ export function Sample({
               const replay = extra(id, index);
               if (replay) return replay;
               if (id === "reels-reorder") return <div ref={setReelControls} />;
+              if (isSymbolCard(id))
+                return (
+                  <SymbolsExercise
+                    key={`${id}:${index}`}
+                    id={id}
+                    index={index}
+                    attempt={attempt}
+                  />
+                );
               if (id === "swap")
                 return <div className="tour-extra" ref={setSwapControls} />;
               if (

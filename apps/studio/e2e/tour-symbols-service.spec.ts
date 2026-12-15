@@ -42,6 +42,28 @@ test("reproduces the tour's recorded Symbols study through the shipped services"
   );
   const source = studyPayload("Run", await post("/api/v2/runs", sourceSpec));
   expect(source).toEqual(recorded.sourceRun);
+  const studySize = { seed: 48_291, budget: 100, poolSize: 20 };
+  expect(sourceSpec).toMatchObject(studySize);
+  expect(sourceSpec.model.symbols.map(({ weight }) => weight)).toEqual([
+    10, 10, 10, 10, 10, 10,
+  ]);
+  const quotas = [
+    { key: "0/1", count: 14 },
+    { key: "10/1", count: 3 },
+    { key: "12/1", count: 3 },
+    { key: "20/1", count: 0 },
+    { key: "24/1", count: 0 },
+  ];
+  const shortRun = {
+    candidates: { count: 100 },
+    retained: { count: 17 },
+    checks: { poolSize: false, quotas: false },
+    lastFillAt: null,
+  };
+  expect(source).toMatchObject({
+    ...shortRun,
+    plan: { estimatedDraws: "334", quotas },
+  });
   const seeds = Buffer.from(source.shuffledSeeds, "base64");
   expect(
     Array.from({ length: seeds.length / 4 }, (_, index) =>
@@ -74,17 +96,34 @@ test("reproduces the tour's recorded Symbols study through the shipped services"
     },
   });
   const variantSpec = studyPayload("RunSpec", recorded.variant);
+  expect(variantSpec).toMatchObject(studySize);
+  expect(variantSpec.model.symbols.map(({ weight }) => weight)).toEqual([
+    11, 10, 10, 10, 10, 10,
+  ]);
   expect(variantSpec.fitBasis?.quotas).toEqual(source.plan.quotas);
   expect(await post("/api/v2/plan", variantSpec)).toEqual(
     recorded.variantRun.plan,
   );
   const variant = studyPayload("Run", await post("/api/v2/runs", variantSpec));
   expect(variant).toEqual(recorded.variantRun);
+  expect(variant).toMatchObject({
+    ...shortRun,
+    plan: { estimatedDraws: "265", quotas },
+  });
   expect(variant.plan.quotas).toEqual(source.plan.quotas);
   expect(variant.candidates).toEqual(source.candidates);
   expect(variant.retained).toEqual(source.retained);
 
-  expect(await post("/api/v1/runs", fixedSpec)).toEqual(recorded.fixedRun);
+  expect(fixedSpec).toMatchObject(studySize);
+  const fixed = await post("/api/v1/runs", fixedSpec);
+  expect(fixed).toEqual(recorded.fixedRun);
+  expect(fixed).toMatchObject({
+    candidates: { count: 100 },
+    retained: { count: 20 },
+    checks: { poolSize: true, quotas: true },
+    plan: { quotas: [14, 0, 3, 1, 1, 1, 0, 0, 0] },
+    lastFillAt: 72,
+  });
   const active = { gameId, apiVersion: 2, spec: variantSpec, swaps: [] };
   expect(
     await post("/api/v2/compare", {

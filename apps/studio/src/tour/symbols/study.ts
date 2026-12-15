@@ -34,7 +34,7 @@ function submission(spec: SymbolRunSpec, result: unknown): SubmittedSymbolRun {
 }
 
 export const source = submission(sourceSpec, recorded.sourceRun);
-const variant = submission(variantSpec, recorded.variantRun);
+export const variant = submission(variantSpec, recorded.variantRun);
 const fixed = decodeRun(recorded.fixedRun, fixedSpec);
 export const studyForecast = editorForecastFromService(
   source.run.plan.forecast,
@@ -42,6 +42,10 @@ export const studyForecast = editorForecastFromService(
 export const studyPlan = editorPlanFromService({
   spec: source.spec,
   plan: source.run.plan,
+});
+export const variantPlan = editorPlanFromService({
+  spec: variant.spec,
+  plan: variant.run.plan,
 });
 
 const lines = decodeSymbolDetail(
