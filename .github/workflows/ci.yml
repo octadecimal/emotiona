@@ -33,44 +33,13 @@ jobs:
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          if [[ "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
-            BASE_SHA="$(git hash-object -t tree /dev/null)"
-          fi
-          git diff --check "$BASE_SHA" HEAD --
-
-          docs_only=false
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            diff_status=0
-            # Markdown, plan mockups, and documentation images do not enter workspace checks.
-            # Keep JSON and images under apps/ in the full-check path.
-            git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
-              ':(exclude,glob)**/*.md' \
-              ':(exclude,glob)docs/plans/mockups/*/*.html' \
-              ':(exclude,glob)docs/**/*.png' \
-              ':(exclude,glob)docs/**/*.jpg' \
-              ':(exclude,glob)docs/**/*.jpeg' \
-              ':(exclude,glob)docs/**/*.gif' \
-              ':(exclude,glob)docs/**/*.webp' \
-              ':(exclude,glob)docs/**/*.avif' \
-              ':(exclude,glob)docs/**/*.svg' || diff_status=$?
-            case "$diff_status" in
-              0) docs_only=true ;;
-              1) ;;
-              *)
-                echo "Unable to determine whether the pull request is docs-only (git diff status $diff_status)." >&2
-                exit "$diff_status"
-                ;;
-            esac
-          fi
-
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/changes.sh
       - name: Check Conventional Commit title and subjects
         if: github.event_name == 'pull_request'
         shell: bash
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ steps.changes.outputs.base_sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -97,6 +66,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      - name: Test CI change detection
+        run: node --test scripts/ci/changes.test.mjs
       - name: Test release history and stamping offline
         run: node --test scripts/release/history.test.ts scripts/release/stamp.test.ts
       - name: Generate release history
