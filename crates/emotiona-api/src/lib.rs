@@ -38,6 +38,7 @@ mod request;
 mod response;
 mod site;
 mod v2;
+mod v3;
 
 mod games;
 
@@ -261,6 +262,14 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v2/compare", post(v2::compare))
         .route("/api/v2/export", post(v2::export))
         .route("/api/v2/replay", post(v2::replay))
+        .route("/api/v3/forecast", post(v3::forecast))
+        .route("/api/v3/plan", post(v3::plan))
+        .route("/api/v3/runs", post(v3::run))
+        .route("/api/v3/detail", post(v3::detail))
+        .route("/api/v3/swaps", post(v3::swaps))
+        .route("/api/v3/compare", post(v3::compare))
+        .route("/api/v3/export", post(v3::export))
+        .route("/api/v3/replay", post(v3::replay))
         .route("/api/games", get(games::context).post(games::operation))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
@@ -673,16 +682,18 @@ fn unknown_api(path: &str) -> ApiError {
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
         && match operation {
-            "forecast" => version != "v2",
-            "plan" | "runs" | "swaps" | "export" | "replay" => !matches!(version, "v1" | "v2"),
-            "search" | "compare" => version != "v1",
+            "forecast" | "detail" => !matches!(version, "v2" | "v3"),
+            "plan" | "runs" | "swaps" | "export" | "replay" | "compare" => {
+                !matches!(version, "v1" | "v2" | "v3")
+            }
+            "search" => !matches!(version, "v1" | "v2"),
             _ => false,
         }
     {
         return ApiError::new(
             StatusCode::NOT_FOUND,
             "unsupported_api_version",
-            "Use the operation's supported /api/v1/ or /api/v2/ route.",
+            "Use the operation's supported API version.",
             None,
         );
     }

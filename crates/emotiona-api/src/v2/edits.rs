@@ -48,9 +48,17 @@ pub(crate) async fn detail(
 }
 
 fn detail_body(detail: &Detail<'_>) -> Value {
-    let awards: Vec<_> = detail
-        .wins
-        .iter()
+    json!({
+        "seed": detail.seed,
+        "cells": detail.cells,
+        "awards": awards(&detail.wins),
+        "stakes": detail.award.stakes(),
+        "key": detail.award.key().to_string(),
+    })
+}
+
+pub(crate) fn awards(wins: &[emotiona_core::symbols::Win<'_>]) -> Vec<Value> {
+    wins.iter()
         .map(|win| {
             let mut award = json!({
                 "symbolId": win.symbol_id,
@@ -68,14 +76,7 @@ fn detail_body(detail: &Detail<'_>) -> Value {
             }
             award
         })
-        .collect();
-    json!({
-        "seed": detail.seed,
-        "cells": detail.cells,
-        "awards": awards,
-        "stakes": detail.award.stakes(),
-        "key": detail.award.key().to_string(),
-    })
+        .collect()
 }
 
 pub(crate) async fn swaps(

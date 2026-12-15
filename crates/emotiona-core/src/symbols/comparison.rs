@@ -63,6 +63,26 @@ impl From<Run> for ComparisonRun {
     }
 }
 
+impl From<crate::reels::Run> for ComparisonRun {
+    fn from(run: crate::reels::Run) -> Self {
+        Self {
+            keys: run.keys,
+            quotas: run
+                .plan
+                .quotas
+                .into_iter()
+                .map(|quota| (quota.key, quota.count))
+                .collect(),
+            candidates: run.candidates,
+            retained: run.retained,
+            ids: run.shuffled_seeds,
+            estimated_draws: run.plan.estimated_draws,
+            last_fill_at: run.last_fill_at,
+            method: run.plan.forecast.method,
+        }
+    }
+}
+
 pub struct ComparisonPopulation {
     /// A missing quota has effective size zero but is outside this run's plan.
     pub quotas: Vec<Option<u32>>,

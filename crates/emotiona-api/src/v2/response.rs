@@ -70,7 +70,10 @@ pub(super) fn encode_file(value: &impl Serialize) -> Result<Response, ApiError> 
     encode_with_limit(value, MAX_SYMBOL_FILE_BYTES)
 }
 
-fn encode_with_limit(value: &impl Serialize, limit: usize) -> Result<Response, ApiError> {
+pub(crate) fn encode_with_limit(
+    value: &impl Serialize,
+    limit: usize,
+) -> Result<Response, ApiError> {
     let mut output = BoundedResponse {
         bytes: Vec::new(),
         overflow: false,
@@ -87,6 +90,10 @@ fn encode_with_limit(value: &impl Serialize, limit: usize) -> Result<Response, A
 }
 
 pub(super) fn forecast(forecast: &Forecast) -> Value {
+    forecast_with_versions(forecast, &VERSIONS)
+}
+
+pub(crate) fn forecast_with_versions(forecast: &Forecast, versions: &impl Serialize) -> Value {
     let method = match forecast.method {
         ForecastMethod::Exact => "exact",
         ForecastMethod::Estimated => "estimated",
@@ -103,7 +110,7 @@ pub(super) fn forecast(forecast: &Forecast) -> Value {
         })
         .collect();
     json!({
-        "versions": VERSIONS,
+        "versions": versions,
         "method": method,
         "sampleSize": forecast.sample_size,
         "denominator": forecast.denominator.to_string(),
@@ -131,7 +138,7 @@ pub(super) fn plan(plan: &Plan) -> Value {
     })
 }
 
-pub(super) fn quotas(quotas: &[emotiona_core::symbols::Quota]) -> Vec<Value> {
+pub(crate) fn quotas(quotas: &[emotiona_core::symbols::Quota]) -> Vec<Value> {
     quotas
         .iter()
         .map(|quota| {
@@ -159,7 +166,7 @@ pub(super) fn run(run: &Run) -> Result<Value, ApiError> {
     }))
 }
 
-pub(super) fn pack<const WIDTH: usize>(
+pub(crate) fn pack<const WIDTH: usize>(
     values: impl ExactSizeIterator<Item = [u8; WIDTH]>,
 ) -> Result<String, ApiError> {
     let mut encoder = EncoderWriter::new(
@@ -175,7 +182,7 @@ pub(super) fn pack<const WIDTH: usize>(
     String::from_utf8(encoded).map_err(|_| ApiError::internal())
 }
 
-pub(super) fn metrics(metrics: &Metrics) -> Value {
+pub(crate) fn metrics(metrics: &Metrics) -> Value {
     json!({
         "counts": metrics.counts,
         "count": metrics.count,
@@ -186,7 +193,7 @@ pub(super) fn metrics(metrics: &Metrics) -> Value {
     })
 }
 
-pub(super) fn checks(checks: Checks) -> Value {
+pub(crate) fn checks(checks: Checks) -> Value {
     json!({
         "rtp": checks.rtp,
         "hitRate": checks.hit_rate,
