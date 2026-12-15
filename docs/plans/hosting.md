@@ -177,8 +177,11 @@ Rules:
 
 ### Slice 9: Health-check a release before it takes traffic
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 8
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15, to merge on green. A simple form is enough: check the new release on a side port, stop it, then activate as before, so a broken release never takes traffic.
 
 A release that cannot start takes emotiona.app down until its health check gives up. In #70's rollback rehearsal on production, a deliberately broken release caused about 31 s of Cloudflare 502s (07:42:02–07:42:33Z on 2026-12-15) before activation rolled back to the previous release. That's because activation restarts the single instance in place. This slice starts the new release on a side port, checks its health and its served sign-in page there, and switches `current` and port 8080 to it only after it passes. A release that fails never takes traffic.
 
