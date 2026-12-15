@@ -60,15 +60,17 @@ Rules:
 
 ### Slice 2: Serve plans and runs
 
-- **Status:** in progress
+- **Status:** merged in #22
 - **Depends on:** Slice 1, Slice 11
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-14.
+`emotiona-api` serves the [v1 contract](../solar-ridge/service/README.md) at `POST /api/v1/plan` and `POST /api/v1/runs`. The stateless service binds to `EMOTIONA_ADDR`, defaults to `127.0.0.1:8080` and rejects invalid addresses.
 
-**Outcome** Under decisions 7 and 8, the Rust service validates planning and generation requests and exposes complete results and compact pre-swap playback data. The core owns math. Protocol conversion stays at the service boundary. A draw budget below the requested pool size yields a valid shortage result with actionable recovery guidance.
+Rules:
 
-**Verify** Run the Slice 11 contract examples against the real handler. Exercise the reference requests, malformed thresholds, unsupported versions, range overflow, recoverable failures, and a 90,000-draw budget for a 100,000-seed pool. Measure the size and latency of the 500,000-draw response and verify early and final playback events against the core output. Run the API tests and workspace checks.
+- Keep calculations in `emotiona-core`. Collect `drawBuckets` in the evaluation loop, including discards after the final fill. Use `shuffledSeeds` for sampling.
+- Validate inputs and encode results at the service boundary. Run simulations off the async runtime workers and return JSON errors for unknown API routes.
+- Treat a shortage as a successful response. Compute deficits from planned and retained counts. When the budget is smaller than the pool, offer to raise the budget or reduce the pool.
 
 ### Slice 3: Welcome through Playback
 
