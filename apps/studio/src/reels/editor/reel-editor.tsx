@@ -23,6 +23,12 @@ interface ReelEditorProps {
   showToolbar?: boolean;
   highlightedRows?: readonly (number | null)[];
   previewDetails?: (tops: readonly number[]) => ReactNode;
+  /** Exposes editor actions without moving focus out of alternative controls. */
+  additionalControls?: (controls: {
+    selection: StopPosition;
+    selectStop: (position: StopPosition) => void;
+    moveUp: () => void;
+  }) => ReactNode;
 }
 
 interface StopPosition {
@@ -46,6 +52,7 @@ export function ReelEditor({
   showToolbar = true,
   highlightedRows,
   previewDetails,
+  additionalControls,
 }: ReelEditorProps) {
   const id = useId();
   const [selection, setSelection] = useState<StopPosition>({
@@ -106,8 +113,8 @@ export function ReelEditor({
     }
   }, [selection, strips]);
 
-  function activate(position: StopPosition) {
-    focusStop.current = true;
+  function activate(position: StopPosition, focus = true) {
+    focusStop.current = focus;
     setSelection(position);
     setPaletteId(undefined);
   }
@@ -116,7 +123,7 @@ export function ReelEditor({
     setNotice(({ sequence }) => ({ sequence: sequence + 1, text }));
   }
 
-  function edit(change: ReelEdit) {
+  function edit(change: ReelEdit, focus = true) {
     const strip = strips[change.reel];
     const previous = strip?.[change.index];
     if (!strip || previous === undefined) return;
@@ -144,8 +151,12 @@ export function ReelEditor({
         break;
     }
     onEdit(change);
-    activate({ reel: change.reel, index: target });
+    activate({ reel: change.reel, index: target }, focus);
     announce(`${message} on reel ${change.reel + 1}.`);
+  }
+
+  function moveUp(focus = true) {
+    if (index > 0) edit({ type: "move", reel, index, to: index - 1 }, focus);
   }
 
   function navigate(
@@ -399,7 +410,7 @@ export function ReelEditor({
             <button
               type="button"
               disabled={index === 0}
-              onClick={() => edit({ type: "move", reel, index, to: index - 1 })}
+              onClick={() => moveUp()}
             >
               Move up
             </button>
@@ -465,6 +476,14 @@ export function ReelEditor({
       <p className="reel-sr-only" role="status">
         <span key={notice.sequence}>{notice.text}</span>
       </p>
+      {additionalControls?.({
+        selection: { reel, index },
+        selectStop: (position) => {
+          if (strips[position.reel]?.[position.index] !== undefined)
+            activate(position, false);
+        },
+        moveUp: () => moveUp(false),
+      })}
     </section>
   );
 }

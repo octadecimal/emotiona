@@ -46,18 +46,6 @@
   padding-inline: 0;
 }
 
-.reel-tour-scene
-  [data-reel-tour-target="reorder"]
-  .reel-stop[aria-pressed="true"] {
-  box-shadow: none;
-  border-block-color: var(--color-line);
-  border-inline-end-color: var(--color-line);
-}
-
-.reel-tour-scene [data-stop-selected="true"] li:nth-child(3) .reel-stop {
-  box-shadow: inset 0 0 0 2px var(--reel-focus);
-}
-
 .reel-tour-actions {
   display: flex;
   flex-wrap: wrap;

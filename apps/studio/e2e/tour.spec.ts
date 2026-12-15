@@ -914,12 +914,16 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   const stop = strip.locator(".reel-stop").nth(1);
   const selectStop = stepButton(page, "Stop 2, Cherry");
   const moveUp = stepButton(page, "Move up");
+  const firstStop = strip.locator(".reel-stop").nth(0);
+  const thirdStop = strip.locator(".reel-stop").nth(2);
   await clearance(page, strip);
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
   await expect(selectStop).toBeFocused();
   await expect(moveUp).toBeDisabled();
   await activate(selectStop);
   await expect(moveUp).toBeFocused();
+  await expect(thirdStop).toHaveAttribute("aria-pressed", "true");
+  await expect(firstStop).toHaveAttribute("aria-pressed", "false");
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
   await walk("symbols-compare", 1, "back");
   await expect(symbolView("compare-fixed")).toBeVisible();
@@ -992,6 +996,8 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Cherry");
   await activate(stepButton(page, "Try again"));
   await expect(moveUp).toBeDisabled();
+  await expect(firstStop).toHaveAttribute("aria-pressed", "true");
+  await expect(thirdStop).toHaveAttribute("aria-pressed", "false");
   await expect(stop).toHaveAttribute("aria-label", "Stop 1, Lemon");
   await activate(stepButton(page, "Skip this exercise"));
   await show(page, "reels-forecast");

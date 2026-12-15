@@ -55,11 +55,20 @@ it("requires selection of the third stop before allowing the editor move", async
     expect(move).toBeDisabled();
     expect(complete).not.toHaveBeenCalled();
     fireEvent.click(controls.getByRole("button", { name: "Stop 2, Cherry" }));
+    expect(
+      reel().getByRole("button", { name: "Stop 2, Cherry", pressed: true }),
+    ).toBeVisible();
+    expect(
+      reel().getByRole("button", { name: "Stop 0, Cherry", pressed: false }),
+    ).toBeVisible();
     expect(move).toHaveFocus();
     expect(complete).not.toHaveBeenCalled();
     fireEvent.click(move);
     expect(complete).toHaveBeenCalledOnce();
     expect(fail).not.toHaveBeenCalled();
+    expect(
+      reel().getByRole("button", { name: "Stop 1, Cherry", pressed: true }),
+    ).toBeVisible();
     expect(
       reel()
         .getAllByRole("button", { name: /^Stop / })
@@ -73,6 +82,12 @@ it("requires selection of the third stop before allowing the editor move", async
 
     await prepare(true);
     expect(reel().getByRole("button", { name: "Stop 1, Lemon" })).toBeVisible();
+    expect(
+      reel().getByRole("button", { name: "Stop 0, Cherry", pressed: true }),
+    ).toBeVisible();
+    expect(
+      reel().getByRole("button", { name: "Stop 2, Cherry", pressed: false }),
+    ).toBeVisible();
     expect(controls.getByRole("button", { name: "Move up" })).toBeDisabled();
     const example = await ref.current!.skip!(
       "reels-reorder",

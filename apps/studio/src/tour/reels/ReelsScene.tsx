@@ -9,7 +9,7 @@ import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { ForecastCard } from "../../reels/draft/forecast-view";
 import { applyReelEdit } from "../../reels/editor/reel-edits";
-import type { ReelStrips } from "../../reels/editor/reel-edits";
+import type { ReelEdit, ReelStrips } from "../../reels/editor/reel-edits";
 import { ReelEditor } from "../../reels/editor/reel-editor";
 import { ReelComparison } from "../../reels/workspace/compare-view";
 import { SeedDetail } from "../../reels/workspace/seed-detail";
@@ -42,7 +42,6 @@ const symbols = sourceSpec.model.symbols.map(({ id, name, art }, index) => ({
   art: symbolArt(art),
   tone: index === 0 ? ("mint" as const) : ("rose" as const),
 }));
-const ignoreEdit = () => undefined;
 
 export type ReelControlsHost = {
   element: HTMLDivElement;
@@ -66,18 +65,46 @@ export function ReelExerciseHost({
 }
 
 const reorderOutcome = "Reel 1 now reads Cherry, Cherry, Lemon, Lemon.";
+const thirdStop = { reel: 0, index: 2 };
 
-function moveThirdStop() {
-  const next = applyReelEdit(originalStrips, sourceSpec.model.rows, {
-    type: "move",
-    reel: 0,
-    index: 2,
-    to: 1,
-  });
-  if (!sameSymbolValue(next, reorderedStrips)) {
-    throw new Error("The move must group the cherries on Reel 1 only.");
-  }
-  return next;
+function ReorderControls({
+  selected,
+  moved,
+  selectStop,
+  moveUp,
+}: {
+  selected: boolean;
+  moved: boolean;
+  selectStop: () => void;
+  moveUp: () => void;
+}) {
+  const move = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (selected && !moved) move.current?.focus({ preventScroll: true });
+  }, [selected, moved]);
+  return (
+    <div className="tour-extra reel-tour-actions">
+      <button
+        className="button button-secondary"
+        type="button"
+        data-tour-focus=""
+        aria-pressed={selected}
+        disabled={moved}
+        onClick={selectStop}
+      >
+        Stop 2, Cherry
+      </button>
+      <button
+        ref={move}
+        className="button button-primary"
+        type="button"
+        disabled={!selected || moved}
+        onClick={moveUp}
+      >
+        Move up
+      </button>
+    </div>
+  );
 }
 
 function Reorder({
@@ -90,18 +117,30 @@ function Reorder({
   const [strips, setStrips] = useState<ReelStrips>(() =>
     restored ? reorderedStrips : originalStrips,
   );
-  const [selected, setSelected] = useState(false);
-  const [moved, setMoved] = useState(false);
-  const move = useRef<HTMLButtonElement>(null);
+  const moved = strips !== originalStrips;
   const attempt = controlsHost?.attempt;
-  useLayoutEffect(() => {
-    if (selected) move.current?.focus({ preventScroll: true });
-  }, [selected]);
+  function edit(change: ReelEdit) {
+    if (!attempt || attempt.signal.aborted || moved) return;
+    if (
+      change.type !== "move" ||
+      change.reel !== thirdStop.reel ||
+      change.index !== thirdStop.index ||
+      change.to !== thirdStop.index - 1
+    ) {
+      return;
+    }
+    const next = applyReelEdit(strips, sourceSpec.model.rows, change);
+    if (!sameSymbolValue(next, reorderedStrips)) {
+      attempt.fail(
+        new Error("The move must group the cherries on Reel 1 only."),
+      );
+      return;
+    }
+    setStrips(next);
+    attempt.complete(reorderOutcome);
+  }
   return (
-    <section
-      data-reel-tour-target="reorder"
-      data-stop-selected={selected && !moved}
-    >
+    <section data-reel-tour-target="reorder">
       <h3>Reel strips editor</h3>
       <ReelEditor
         heading="Ordered strips"
@@ -109,45 +148,29 @@ function Reorder({
         rows={sourceSpec.model.rows}
         strips={strips}
         symbols={symbols}
-        onEdit={ignoreEdit}
+        onEdit={edit}
+        additionalControls={({ selection, selectStop, moveUp }) =>
+          controlsHost &&
+          attempt &&
+          !restored &&
+          createPortal(
+            <ReorderControls
+              selected={
+                selection.reel === thirdStop.reel &&
+                selection.index === thirdStop.index
+              }
+              moved={moved}
+              selectStop={() => {
+                if (!attempt.signal.aborted) selectStop(thirdStop);
+              }}
+              moveUp={() => {
+                if (!attempt.signal.aborted) moveUp();
+              }}
+            />,
+            controlsHost.element,
+          )
+        }
       />
-      {controlsHost &&
-        attempt &&
-        !restored &&
-        createPortal(
-          <div className="tour-extra reel-tour-actions">
-            <button
-              className="button button-secondary"
-              type="button"
-              data-tour-focus=""
-              aria-pressed={selected}
-              onClick={() => {
-                if (!attempt.signal.aborted) setSelected(true);
-              }}
-            >
-              Stop 2, Cherry
-            </button>
-            <button
-              ref={move}
-              className="button button-primary"
-              type="button"
-              disabled={!selected || moved}
-              onClick={() => {
-                if (!selected || moved || attempt.signal.aborted) return;
-                try {
-                  setStrips(moveThirdStop());
-                  setMoved(true);
-                  attempt.complete(reorderOutcome);
-                } catch (error) {
-                  attempt.fail(error);
-                }
-              }}
-            >
-              Move up
-            </button>
-          </div>,
-          controlsHost.element,
-        )}
     </section>
   );
 }
@@ -207,7 +230,6 @@ async function perform(id: ReelCardId, study: Study, signal: AbortSignal) {
   signal.throwIfAborted();
   switch (id) {
     case "reels-reorder":
-      moveThirdStop();
       return reorderOutcome;
     case "reels-seed-open": {
       const source = await getSource(study, signal);
