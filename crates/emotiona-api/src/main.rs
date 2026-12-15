@@ -1,38 +1,186 @@
+use emotiona_api::{Config, default_run_limit};
 use std::{
-    env, io,
+    env,
+    ffi::OsString,
+    future::Future,
+    io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::PathBuf,
+    pin::Pin,
+    process,
+    sync::Arc,
+    time::Duration,
 };
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::Semaphore};
 
 const DEFAULT_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
+const DEFAULT_RELEASE: &str = "dev";
+/// How long a stop request waits for in-flight work before the process gives up.
+const DEFAULT_DRAIN_SECONDS: u32 = 10;
+
+fn invalid(name: &str, reason: impl std::fmt::Display) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("invalid {name}: {reason}"),
+    )
+}
 
 fn configured_address(value: Result<String, env::VarError>) -> io::Result<SocketAddr> {
     match value {
-        Ok(address) => address.parse().map_err(|error| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid EMOTIONA_ADDR: {error}"),
-            )
-        }),
+        Ok(address) => address
+            .parse()
+            .map_err(|error| invalid("EMOTIONA_ADDR", error)),
         Err(env::VarError::NotPresent) => Ok(DEFAULT_ADDR),
-        Err(error) => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid EMOTIONA_ADDR: {error}"),
-        )),
+        Err(error) => Err(invalid("EMOTIONA_ADDR", error)),
     }
 }
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+fn configured_static_dir(value: Option<OsString>) -> io::Result<Option<PathBuf>> {
+    const NAME: &str = "EMOTIONA_STATIC_DIR";
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(value);
+    if !path.is_dir() {
+        return Err(invalid(
+            NAME,
+            format!("{} is not a directory", path.display()),
+        ));
+    }
+    if !path.join("index.html").is_file() {
+        return Err(invalid(
+            NAME,
+            format!("{} does not contain index.html", path.display()),
+        ));
+    }
+    Ok(Some(path))
+}
+
+fn configured_release(value: Result<String, env::VarError>) -> io::Result<String> {
+    match value {
+        Ok(release) if release.is_empty() => Err(invalid("EMOTIONA_RELEASE", "value is empty")),
+        Ok(release) => Ok(release),
+        Err(env::VarError::NotPresent) => Ok(DEFAULT_RELEASE.into()),
+        Err(error) => Err(invalid("EMOTIONA_RELEASE", error)),
+    }
+}
+
+fn positive_integer(
+    name: &str,
+    value: Result<String, env::VarError>,
+    default: u32,
+) -> io::Result<u32> {
+    match value {
+        Ok(number) => match number.parse::<u32>() {
+            Ok(0) => Err(invalid(name, "value must be greater than zero")),
+            Ok(number) => Ok(number),
+            Err(error) => Err(invalid(name, error)),
+        },
+        Err(env::VarError::NotPresent) => Ok(default),
+        Err(error) => Err(invalid(name, error)),
+    }
+}
+
+fn configured_max_runs(value: Result<String, env::VarError>, default: u32) -> io::Result<u32> {
+    positive_integer("EMOTIONA_MAX_RUNS", value, default)
+}
+
+fn configured_drain(value: Result<String, env::VarError>) -> io::Result<Duration> {
+    positive_integer("EMOTIONA_DRAIN_SECONDS", value, DEFAULT_DRAIN_SECONDS)
+        .map(|seconds| Duration::from_secs(seconds.into()))
+}
+
+type Signal = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// Resolves on SIGTERM or Ctrl-C (Ctrl-C only where there is no SIGTERM).
+/// Handlers are installed before this returns, so no early signal is lost.
+fn shutdown_signal() -> io::Result<Signal> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        Ok(Box::pin(async move {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
+            }
+        }))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(Box::pin(async {
+            let _ = tokio::signal::ctrl_c().await;
+        }))
+    }
+}
+
+/// Serves until a stop signal, then drains. Returns whether the drain finished in time.
+async fn run() -> io::Result<bool> {
     let address = configured_address(env::var("EMOTIONA_ADDR"))?;
+    let static_dir = configured_static_dir(env::var_os("EMOTIONA_STATIC_DIR"))?;
+    let release = configured_release(env::var("EMOTIONA_RELEASE"))?;
+    let max_runs = configured_max_runs(env::var("EMOTIONA_MAX_RUNS"), default_run_limit())?;
+    let drain = configured_drain(env::var("EMOTIONA_DRAIN_SECONDS"))?;
+
+    let run_limit = Arc::new(Semaphore::new(max_runs as usize));
     let listener = TcpListener::bind(address).await?;
-    eprintln!("Emotiona API listening on {}", listener.local_addr()?);
-    axum::serve(listener, emotiona_api::router()).await
+    let signal = shutdown_signal()?;
+    eprintln!(
+        "Emotiona API listening on {} (release {release}, static dir {}, run limit {max_runs})",
+        listener.local_addr()?,
+        static_dir
+            .as_deref()
+            .map_or_else(|| "none".into(), |dir| dir.display().to_string()),
+    );
+    emotiona_api::serve(
+        listener,
+        Config {
+            static_dir,
+            release,
+            run_limit,
+            run_gate: None,
+        },
+        signal,
+        drain,
+    )
+    .await
+}
+
+fn main() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("error: {error}");
+            process::exit(1);
+        }
+    };
+    let code = match runtime.block_on(run()) {
+        Ok(true) => {
+            eprintln!("drained");
+            0
+        }
+        Ok(false) => {
+            eprintln!("drain timed out");
+            1
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
+    };
+    // Dropping the runtime would wait for blocking runs; leave them behind instead.
+    runtime.shutdown_background();
+    process::exit(code);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsString;
 
     #[test]
     fn accepts_socket_addresses_and_rejects_invalid_overrides() {
@@ -52,6 +200,99 @@ mod tests {
             assert_eq!(
                 configured_address(Ok(address.into())).unwrap_err().kind(),
                 io::ErrorKind::InvalidInput
+            );
+        }
+    }
+
+    fn invalid(error: io::Error, name: &str) {
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            error.to_string().starts_with(&format!("invalid {name}: ")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn static_dir_is_optional_and_must_hold_an_index() {
+        assert_eq!(configured_static_dir(None).unwrap(), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        invalid(
+            configured_static_dir(Some(path.clone().into())).unwrap_err(),
+            "EMOTIONA_STATIC_DIR",
+        );
+        std::fs::write(path.join("index.html"), "<html>").unwrap();
+        assert_eq!(
+            configured_static_dir(Some(path.clone().into())).unwrap(),
+            Some(path.clone())
+        );
+
+        for value in [
+            OsString::new(),
+            path.join("missing").into(),
+            path.join("index.html").into(),
+        ] {
+            invalid(
+                configured_static_dir(Some(value)).unwrap_err(),
+                "EMOTIONA_STATIC_DIR",
+            );
+        }
+    }
+
+    #[test]
+    fn release_defaults_to_dev_and_rejects_empty_or_non_utf8_values() {
+        assert_eq!(
+            configured_release(Err(env::VarError::NotPresent)).unwrap(),
+            "dev"
+        );
+        assert_eq!(
+            configured_release(Ok("2026-12-14 abc123".into())).unwrap(),
+            "2026-12-14 abc123"
+        );
+        invalid(
+            configured_release(Ok(String::new())).unwrap_err(),
+            "EMOTIONA_RELEASE",
+        );
+        invalid(
+            configured_release(Err(env::VarError::NotUnicode(OsString::new()))).unwrap_err(),
+            "EMOTIONA_RELEASE",
+        );
+    }
+
+    #[test]
+    fn run_limit_is_a_positive_integer_with_a_core_based_default() {
+        assert_eq!(
+            configured_max_runs(Err(env::VarError::NotPresent), 3).unwrap(),
+            3
+        );
+        assert_eq!(configured_max_runs(Ok("5".into()), 3).unwrap(), 5);
+        for value in ["0", "", "-1", "two", "1.5", " 2", "4294967296"] {
+            invalid(
+                configured_max_runs(Ok(value.into()), 3).unwrap_err(),
+                "EMOTIONA_MAX_RUNS",
+            );
+        }
+        invalid(
+            configured_max_runs(Err(env::VarError::NotUnicode(OsString::new())), 3).unwrap_err(),
+            "EMOTIONA_MAX_RUNS",
+        );
+    }
+
+    #[test]
+    fn drain_time_is_a_positive_number_of_seconds() {
+        assert_eq!(
+            configured_drain(Err(env::VarError::NotPresent)).unwrap(),
+            Duration::from_secs(DEFAULT_DRAIN_SECONDS.into())
+        );
+        assert_eq!(
+            configured_drain(Ok("45".into())).unwrap(),
+            Duration::from_secs(45)
+        );
+        for value in ["0", "", "-1", "soon", "1s"] {
+            invalid(
+                configured_drain(Ok(value.into())).unwrap_err(),
+                "EMOTIONA_DRAIN_SECONDS",
             );
         }
     }

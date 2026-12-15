@@ -1,23 +1,162 @@
 use axum::{
     Json, Router,
-    body::to_bytes,
-    extract::Request,
-    http::{StatusCode, header::CONTENT_TYPE},
+    body::{Body, to_bytes},
+    extract::{Request, State},
+    http::{
+        HeaderValue, StatusCode,
+        header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
+    },
     response::{IntoResponse, Response},
-    routing::{any, post},
+    routing::{any, get, post},
 };
 use emotiona_core::{RunError, evaluate_with_trace, plan};
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
-use std::error::Error as _;
+use std::{
+    error::Error as _,
+    fmt, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{net::TcpListener, sync::Semaphore};
+use tower::ServiceExt as _;
+use tower_http::services::{ServeDir, ServeFile};
 
 mod request;
 mod response;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Seconds a client should wait before resending a request that got `service_busy`.
+pub const RETRY_AFTER_SECONDS: u32 = 1;
 
+/// How the service is assembled.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Directory holding the built Studio. `None` serves the API only.
+    pub static_dir: Option<PathBuf>,
+    /// Release label reported by `/api/health`.
+    pub release: String,
+    /// One permit per run that may compute at the same time.
+    pub run_limit: Arc<Semaphore>,
+    /// Test hook, called on the blocking thread once a run holds its permit and
+    /// before it computes. Production never sets it.
+    #[doc(hidden)]
+    pub run_gate: Option<RunGate>,
+}
+
+/// A callback that tests use to hold a run at a known point.
+#[derive(Clone)]
+pub struct RunGate(Arc<dyn Fn() + Send + Sync>);
+
+impl RunGate {
+    pub fn new(gate: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(gate))
+    }
+}
+
+impl fmt::Debug for RunGate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RunGate(..)")
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            static_dir: None,
+            release: "dev".into(),
+            run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
+            run_gate: None,
+        }
+    }
+}
+
+/// One fewer than the available cores, but at least one.
+pub fn default_run_limit() -> u32 {
+    std::thread::available_parallelism()
+        .map_or(1, |cores| cores.get().saturating_sub(1).max(1))
+        .try_into()
+        .unwrap_or(u32::MAX)
+}
+
+#[derive(Clone)]
+struct AppState {
+    release: Arc<str>,
+    run_limit: Arc<Semaphore>,
+    run_gate: Option<RunGate>,
+}
+
+/// Serves `config` on `listener` until `shutdown` resolves, then drains.
+///
+/// Draining stops accepting connections, lets in-flight requests finish and
+/// waits for every run to return its slot, including runs whose client has
+/// gone. It counts the slots as `config.run_limit` holds them when this is
+/// called, so pass a limit with no slot in use. Returns `Ok(true)` when the
+/// drain finished within `drain` of the signal and `Ok(false)` when it did not.
+pub async fn serve(
+    listener: TcpListener,
+    config: Config,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    drain: Duration,
+) -> io::Result<bool> {
+    let run_limit = config.run_limit.clone();
+    let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
+    let (stop_sent, stopped) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, app(config)).with_graceful_shutdown(async move {
+        shutdown.await;
+        eprintln!("draining");
+        let _ = stop_sent.send(());
+    });
+    let drained = async {
+        server.await?;
+        let _all_runs = run_limit
+            .acquire_many(slots)
+            .await
+            .map_err(io::Error::other)?;
+        Ok::<(), io::Error>(())
+    };
+    let deadline = async {
+        match stopped.await {
+            Ok(()) => tokio::time::sleep(drain).await,
+            Err(_) => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        result = drained => result.map(|()| true),
+        () = deadline => Ok(false),
+    }
+}
+
+/// The API alone, with the default release and run limit.
 pub fn router() -> Router {
-    Router::new()
+    app(Config::default())
+}
+
+pub fn app(config: Config) -> Router {
+    let state = AppState {
+        release: config.release.into(),
+        run_limit: config.run_limit,
+        run_gate: config.run_gate,
+    };
+    let router = Router::new()
+        .route(
+            "/api/health",
+            get(health).fallback(|| async {
+                let mut response = ApiError::new(
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    "method_not_allowed",
+                    "Send a GET request to this endpoint.",
+                    None,
+                )
+                .into_response();
+                response
+                    .headers_mut()
+                    .insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
+                response
+            }),
+        )
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api", any(unknown_api_route))
@@ -30,15 +169,103 @@ pub fn router() -> Router {
                 "Send a POST request to this endpoint.",
                 None,
             )
-        })
+        });
+    match config.static_dir {
+        Some(dir) => {
+            let files = Arc::new(StaticFiles::new(&dir));
+            router.fallback(move |request: Request| async move { files.serve(request).await })
+        }
+        None => router,
+    }
+    .with_state(state)
+}
+
+#[derive(Serialize)]
+struct Health<'a> {
+    status: &'static str,
+    release: &'a str,
+}
+
+async fn health(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let mut response = encode(&Health {
+        status: "ok",
+        release: &state.release,
+    })?;
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// The built Studio. Hashed assets are immutable, everything else is
+/// revalidated, and unknown client routes get the index page.
+struct StaticFiles {
+    assets: ServeDir,
+    pages: ServeDir<ServeFile>,
+}
+
+impl StaticFiles {
+    fn new(dir: &Path) -> Self {
+        Self {
+            assets: ServeDir::new(dir),
+            pages: ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html"))),
+        }
+    }
+
+    async fn serve(&self, request: Request) -> Response {
+        // `ServeDir` decodes and normalizes the path, so an API prefix written as
+        // `/%61pi`, `//api` or `/./api` must be caught here and kept off the disk.
+        let decoded = percent_decode_str(request.uri().path()).decode_utf8_lossy();
+        let segments: Vec<&str> = decoded
+            .split('/')
+            .filter(|segment| !segment.is_empty() && *segment != ".")
+            .collect();
+        if segments.first() == Some(&"api") {
+            return unknown_api(&format!("/{}", segments.join("/"))).into_response();
+        }
+        let is_asset = request.uri().path().starts_with("/assets/");
+        let served = if is_asset {
+            self.assets
+                .clone()
+                .oneshot(request)
+                .await
+                .map(|r| r.map(Body::new))
+        } else {
+            self.pages
+                .clone()
+                .oneshot(request)
+                .await
+                .map(|r| r.map(Body::new))
+        };
+        let Ok(mut response) = served; // `ServeDir` never fails.
+        let found = response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+        let cache_control = match (found, is_asset) {
+            (true, true) => Some("public, max-age=31536000, immutable"),
+            (true, false) => Some("no-cache"),
+            (false, true) => Some("no-store"),
+            (false, false) => None,
+        };
+        if let Some(value) = cache_control {
+            response
+                .headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static(value));
+        }
+        response
+    }
 }
 
 async fn plan_request(request: Request) -> Result<Response, ApiError> {
-    serve(request, |spec| encode(&response::Plan::from(plan(&spec)?))).await
+    handle(request, None, None, |spec| {
+        encode(&response::Plan::from(plan(&spec)?))
+    })
+    .await
 }
 
-async fn run_request(request: Request) -> Result<Response, ApiError> {
-    serve(request, |spec| {
+async fn run_request(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(request, Some(state.run_limit), state.run_gate, |spec| {
         let mut draw_buckets = Vec::with_capacity(spec.budget as usize);
         let run = evaluate_with_trace(&spec, |bucket| draw_buckets.push(bucket))?;
         encode(&response::Run::new(run, draw_buckets))
@@ -46,8 +273,10 @@ async fn run_request(request: Request) -> Result<Response, ApiError> {
     .await
 }
 
-async fn serve(
+async fn handle(
     request: Request,
+    run_limit: Option<Arc<Semaphore>>,
+    run_gate: Option<RunGate>,
     calculate: impl FnOnce(emotiona_core::RunSpec) -> Result<Response, ApiError> + Send + 'static,
 ) -> Result<Response, ApiError> {
     let mut content_types = request.headers().get_all(CONTENT_TYPE).iter();
@@ -83,9 +312,20 @@ async fn serve(
             }
         })?;
 
-    tokio::task::spawn_blocking(move || calculate(request::decode(&body)?))
-        .await
-        .map_err(|_| ApiError::internal())?
+    // The permit moves into the blocking task, so a run keeps its slot until it
+    // finishes even if the client disconnects and this future is dropped.
+    let permit = run_limit
+        .map(|limit| limit.try_acquire_owned().map_err(|_| ApiError::busy()))
+        .transpose()?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        if let Some(RunGate(gate)) = run_gate {
+            gate();
+        }
+        calculate(request::decode(&body)?)
+    })
+    .await
+    .map_err(|_| ApiError::internal())?
 }
 
 fn encode(value: &impl Serialize) -> Result<Response, ApiError> {
@@ -102,7 +342,11 @@ fn encode(value: &impl Serialize) -> Result<Response, ApiError> {
 }
 
 async fn unknown_api_route(request: Request) -> ApiError {
-    let mut segments = request.uri().path().split('/').skip(2);
+    unknown_api(request.uri().path())
+}
+
+fn unknown_api(path: &str) -> ApiError {
+    let mut segments = path.split('/').skip(2);
     if let (Some(version), Some("plan" | "runs"), None) =
         (segments.next(), segments.next(), segments.next())
         && !version.is_empty()
@@ -127,6 +371,7 @@ async fn unknown_api_route(request: Request) -> ApiError {
 struct ApiError {
     status: StatusCode,
     body: ErrorBody,
+    retry_after: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,6 +398,7 @@ impl ApiError {
                 path: path.map(str::to_owned),
                 bucket: None,
             },
+            retry_after: None,
         }
     }
 
@@ -172,6 +418,17 @@ impl ApiError {
             "Correct the indicated field to match the v1 run specification.",
             Some(path.as_ref()),
         )
+    }
+
+    fn busy() -> Self {
+        let mut error = Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_busy",
+            "The service is busy with other runs. Retry after a short wait.",
+            None,
+        );
+        error.retry_after = Some(RETRY_AFTER_SECONDS);
+        error
     }
 
     fn internal() -> Self {
@@ -238,7 +495,11 @@ impl From<RunError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(ErrorEnvelope { error: self.body })).into_response()
+        let mut response = (self.status, Json(ErrorEnvelope { error: self.body })).into_response();
+        if let Some(seconds) = self.retry_after {
+            response.headers_mut().insert(RETRY_AFTER, seconds.into());
+        }
+        response
     }
 }
 

@@ -83,6 +83,7 @@ Read `error.code` for branching and use `error.message` for human-readable recov
 | 422 | `estimate_overflow` | The estimate exceeds the core's unsigned 64-bit capacity. Increase probability for the limiting bucket or reduce its quota. |
 | 500 | `response_too_large` | Serialized output would exceed 8 MiB. Retry with a smaller budget or pool size. |
 | 500 | `internal_error` | The service could not complete the request. Retry or report the failure if it persists. |
+| 503 | `service_busy` | Every run slot is in use. Wait for the `Retry-After` seconds and resend the same request. |
 
 ## Consumer fixtures and verification
 

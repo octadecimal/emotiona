@@ -153,7 +153,8 @@
                 "malformed_json", "invalid_run_spec", "empty_pool", "infeasible_targets",
                 "invalid_quota_total", "invalid_thresholds", "unsupplied_quota",
                 "estimate_overflow", "seed_range_overflow", "unsupported_api_version",
-                "request_too_large", "unsupported_media_type", "response_too_large", "internal_error"
+                "request_too_large", "unsupported_media_type", "response_too_large", "internal_error",
+                "service_busy"
               ]
             },
             "message": { "type": "string", "minLength": 1 },

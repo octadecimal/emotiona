@@ -9,9 +9,12 @@ axum = "0.8"
 emotiona-core = { path = "../emotiona-core" }
 http-body-util = "0.1"
 mime = "0.3"
+percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
 
 [dev-dependencies]
-tower = { version = "0.5", features = ["util"] }
+tempfile = "3"

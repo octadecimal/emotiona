@@ -123,8 +123,11 @@ Rules:
 
 ### Slice 7: Test changed odds
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, Slice 12
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Connect the Slice 12 search to the service and Studio for unedited runs. Register the Slice 3 experiment action only for eligible sources. Build search inputs from unchanged generation parameters and quotas only. Viewers can run the optional odds experiment, see its progress and estimated draw count, pause, select a generation, and explicitly generate a separate run. Quotas, seed, budget, pool size, and targets stay fixed. Reject edited sources until Slice 17 supplies the approved entry path.
 
@@ -132,8 +135,11 @@ Rules:
 
 ### Slice 8: Compare actual runs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 7, Slice 13
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Enforce game identity at the service boundary before invoking Slice 13. Compare defaults to the variant's same-game source, shows estimated and observed fill separately, and makes deficits or spare supply, changed inputs, both sets of metrics, and seed overlap readable.
 
@@ -232,8 +238,11 @@ Rules:
 
 ### Slice 16: Live Overview and recovery
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, Slice 4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-14.
 
 **Outcome** Open Overview from a finished run, show live metrics and convergence in labeled sampling order, tighten the budget, and apply recovery actions through Targets. Preserve the failed run when generating another. This slice alone connects chart and row selection to the workspace bucket action and offers the workspace odds experiment from a feasible shortfall. Use the actions from Slice 3 when registered. For budgets below pool size explain that each draw supplies at most one seed, hide the odds experiment and lead with editing the budget or pool.
 
