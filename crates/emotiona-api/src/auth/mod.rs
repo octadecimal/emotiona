@@ -8,6 +8,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod admin;
 pub(crate) mod http;
 mod limits;
 mod sessions;
@@ -29,6 +30,18 @@ impl Role {
             Self::Member => "member",
         }
     }
+}
+
+/// One account as an administrator sees it. `sessions` counts the live ones:
+/// not idle for 12 hours and not older than 7 days.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountSummary {
+    pub username: String,
+    pub role: Role,
+    pub disabled: bool,
+    /// Seconds since the Unix epoch.
+    pub created_at: i64,
+    pub sessions: i64,
 }
 
 /// The source of the current time, so tests can move it.
@@ -102,6 +115,8 @@ pub enum AuthError {
     RootExists,
     UsernameTaken,
     NoSuchAccount,
+    /// An administrator tried to change the root account.
+    RootProtected,
     Storage(String),
 }
 
@@ -116,6 +131,7 @@ impl fmt::Display for AuthError {
             Self::RootExists => formatter.write_str("a root account already exists"),
             Self::UsernameTaken => formatter.write_str("that username is already taken"),
             Self::NoSuchAccount => formatter.write_str("no such account"),
+            Self::RootProtected => formatter.write_str("the root account cannot be changed"),
             Self::Storage(message) => formatter.write_str(message),
         }
     }

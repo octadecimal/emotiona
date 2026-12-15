@@ -83,6 +83,62 @@ export function SignOutButton({
   );
 }
 
+function NavButton({
+  label,
+  title,
+  visibleLabel,
+  onClick,
+  children,
+}: {
+  label: string;
+  title?: string | undefined;
+  visibleLabel: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      className="button button-quiet account-nav-button"
+      type="button"
+      aria-label={label}
+      title={title}
+      onClick={onClick}
+    >
+      <Icon>{children}</Icon>
+      <span className="account-nav-label">{visibleLabel}</span>
+    </button>
+  );
+}
+
+export function AccountsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <NavButton label="Accounts" visibleLabel="Accounts" onClick={onClick}>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.3c2 .7 3.5 2.5 3.5 5.7" />
+    </NavButton>
+  );
+}
+
+export function AccountButton({
+  username,
+  onClick,
+}: {
+  username: string;
+  onClick: () => void;
+}) {
+  return (
+    <NavButton
+      label="Your account"
+      title={`Signed in as ${username}`}
+      visibleLabel={username}
+      onClick={onClick}
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20.5c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5" />
+    </NavButton>
+  );
+}
+
 function ExampleBadge() {
   return <span className="example-badge">Example</span>;
 }

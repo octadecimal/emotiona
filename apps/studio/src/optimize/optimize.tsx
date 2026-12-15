@@ -39,6 +39,7 @@ interface OptimizeProps {
   readonly transport: ServiceTransport;
   readonly onBack: () => void;
   readonly onGenerated: (spec: RunSpec, result: Run) => void;
+  readonly active?: boolean;
 }
 
 function messageFor(error: unknown, fallback: string) {
@@ -53,6 +54,7 @@ export function Optimize({
   transport,
   onBack,
   onGenerated,
+  active = true,
 }: OptimizeProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [request, setRequest] = useState<RequestState<OddsSearch>>({
@@ -174,6 +176,7 @@ export function Optimize({
           result={result}
           transport={transport}
           onGenerated={onGenerated}
+          active={active}
         />
       )}
     </section>
@@ -186,12 +189,14 @@ function SearchResults({
   result,
   transport,
   onGenerated,
+  active,
 }: {
   search: OddsSearch;
   spec: SearchSpec;
   result: Run;
   transport: ServiceTransport;
   onGenerated: OptimizeProps["onGenerated"];
+  active: boolean;
 }) {
   const lastGeneration = search.selected.generation;
   const [reduced] = useState(
@@ -205,7 +210,9 @@ function SearchResults({
   const request = useRef<AbortController | null>(null);
   const selected = search.generations[index] ?? search.selected;
   const { candidate } = selected;
-  const advancing = playing && index < lastGeneration;
+  // While the workspace is hidden behind another page, the generation
+  // interval pauses and resumes where it stopped.
+  const advancing = active && playing && index < lastGeneration;
   const atBest = index === lastGeneration;
   const originalEstimate = BigInt(result.plan.estimatedDraws);
   const estimate = BigInt(candidate.estimatedDraws);

@@ -1,0 +1,140 @@
+import { useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import type { Account } from "../auth/client";
+import { changePassword } from "./client";
+import { AccountPageFrame, minutes } from "./shared";
+
+const MAX_PASSWORD_BYTES = 1024;
+
+type Outcome =
+  | { readonly kind: "changed" }
+  | { readonly kind: "error"; readonly message: string };
+
+export function AccountPage({
+  account,
+  onBack,
+}: {
+  account: Account;
+  onBack: () => void;
+}) {
+  const current = useRef<HTMLInputElement>(null);
+  const next = useRef<HTMLInputElement>(null);
+  const confirm = useRef<HTMLInputElement>(null);
+  const messageId = useId();
+  const [pending, setPending] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  function fail(message: string) {
+    setOutcome({ kind: "error", message });
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const currentPassword = current.current?.value ?? "";
+    const newPassword = next.current?.value ?? "";
+    const confirmation = confirm.current?.value ?? "";
+    if (newPassword === "") return fail("Enter a new password.");
+    if (new TextEncoder().encode(newPassword).length > MAX_PASSWORD_BYTES) {
+      return fail("Use at most 1024 bytes.");
+    }
+    if (newPassword !== confirmation) {
+      return fail("The new passwords do not match.");
+    }
+    setPending(true);
+    setOutcome(null);
+    const result = await changePassword(currentPassword, newPassword);
+    setPending(false);
+    switch (result.kind) {
+      case "changed":
+        for (const input of [current, next, confirm]) {
+          if (input.current) input.current.value = "";
+        }
+        setOutcome({ kind: "changed" });
+        return;
+      case "incorrect":
+        fail("The current password is incorrect.");
+        current.current?.focus();
+        current.current?.select();
+        return;
+      case "invalid":
+        return fail("Use a password of 1-1024 bytes.");
+      case "conflict":
+        return fail(
+          "Your password or account changed elsewhere. Sign in again to continue.",
+        );
+      case "limited":
+        return fail(
+          `Too many attempts. Try again in ${minutes(result.retryAfterSeconds)}.`,
+        );
+      case "failed":
+        return fail(
+          "The password was not changed. Check the connection and try again.",
+        );
+    }
+  }
+
+  return (
+    <AccountPageFrame title="Your account" onBack={onBack}>
+      <p className="account-identity">
+        Signed in as <strong>{account.username}</strong> ·{" "}
+        {account.role === "root" ? "Root" : "Member"}
+      </p>
+      <section className="account-section">
+        <h2>Change password</h2>
+        <form
+          className="account-form"
+          onSubmit={(event) => void submit(event)}
+          noValidate
+        >
+          <div className="name-field">
+            <label htmlFor="current-password">Current password</label>
+            <input
+              ref={current}
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              aria-invalid={outcome?.kind === "error"}
+              aria-describedby={outcome ? messageId : undefined}
+            />
+          </div>
+          <div className="name-field">
+            <label htmlFor="new-password">New password</label>
+            <input
+              ref={next}
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+            />
+          </div>
+          <div className="name-field">
+            <label htmlFor="confirm-password">Confirm new password</label>
+            <input
+              ref={confirm}
+              id="confirm-password"
+              type="password"
+              autoComplete="new-password"
+            />
+          </div>
+          {outcome?.kind === "error" && (
+            <p id={messageId} className="account-error" role="alert">
+              {outcome.message}
+            </p>
+          )}
+          {outcome?.kind === "changed" && (
+            <p id={messageId} className="account-status" role="status">
+              Password changed. Your other sessions were signed out.
+            </p>
+          )}
+          <button
+            className="button button-primary account-submit"
+            type="submit"
+            disabled={pending}
+          >
+            {pending ? "Changing…" : "Change password"}
+          </button>
+        </form>
+      </section>
+    </AccountPageFrame>
+  );
+}
