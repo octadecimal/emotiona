@@ -43,7 +43,7 @@ Keep membership, titles and run IDs outside math identity. Names can repeat. Tre
 
 - **Status:** in progress
 - **Depends on:** hosting/5, solar-ridge/6
-- **Merge:** after testing
+- **Merge:** on green
 
 Picked for a build by the user on 2026-12-14.
 

@@ -31,6 +31,27 @@ pub(crate) struct CurrentAccount {
     pub(crate) token_hash: [u8; 32],
 }
 
+impl CurrentAccount {
+    /// Recheck the exact session in the transaction that authorizes workspace access.
+    pub(crate) fn is_active(&self, db: &Transaction<'_>, now: i64) -> rusqlite::Result<bool> {
+        let times = db
+            .query_row(
+                "SELECT s.created_at, s.last_seen_at
+                 FROM sessions s JOIN accounts a ON a.id = s.account_id
+                 WHERE s.token_hash = ?1 AND s.account_id = ?2 AND a.disabled = 0",
+                params![&self.token_hash[..], self.account_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(times.is_some_and(|(created, seen)| !session_expired(now, created, seen)))
+    }
+}
+
+fn session_expired(now: i64, created_at: i64, last_seen_at: i64) -> bool {
+    now.saturating_sub(last_seen_at) >= IDLE_SECONDS
+        || now.saturating_sub(created_at) >= ABSOLUTE_SECONDS
+}
+
 /// A session that was just created. `token` goes to the browser once.
 pub(crate) struct NewSession {
     pub(crate) username: String,
@@ -173,9 +194,7 @@ impl Auth {
         let Some((account_id, created_at, last_seen_at, username, role, disabled)) = row else {
             return Ok(None);
         };
-        let ended = disabled != 0
-            || now.saturating_sub(last_seen_at) >= IDLE_SECONDS
-            || now.saturating_sub(created_at) >= ABSOLUTE_SECONDS;
+        let ended = disabled != 0 || session_expired(now, created_at, last_seen_at);
         if ended {
             db.execute(
                 "DELETE FROM sessions WHERE token_hash = ?1",
