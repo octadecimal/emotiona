@@ -94,6 +94,7 @@ pub struct SupportEvidence {
     budget: usize,
     replays: BTreeMap<Amount, usize>,
     searched: usize,
+    unclassified_attempts: usize,
     unused_completions: u64,
 }
 
@@ -187,10 +188,13 @@ pub fn inspect_support(
     let natural = natural_support(snapshot, cap, enumeration_limit)?;
     let identity = SnapshotIdentity::new(snapshot, cap);
     let mut replays = BTreeMap::new();
+    let mut unclassified_attempts = 0;
     for seed in seeds {
-        let round =
-            play_resolved_round(snapshot, *seed, identity.rules()).map_err(SupportError::Replay)?;
-        *replays.entry(round.total()).or_default() += 1;
+        match play_resolved_round(snapshot, *seed, identity.rules()) {
+            Ok(round) => *replays.entry(round.total()).or_default() += 1,
+            Err(error) if error.is_unclassified_attempt(snapshot) => unclassified_attempts += 1,
+            Err(error) => return Err(SupportError::Replay(error)),
+        }
     }
     Ok(SupportEvidence {
         identity,
@@ -198,6 +202,7 @@ pub fn inspect_support(
         budget: search_budget,
         replays,
         searched: seeds.len(),
+        unclassified_attempts,
         unused_completions: {
             natural_cells(snapshot)
                 .map(|cells| cells.unused_completions())
@@ -217,6 +222,10 @@ impl SupportEvidence {
 
     pub fn searched(&self) -> usize {
         self.searched
+    }
+
+    pub fn unclassified_attempts(&self) -> usize {
+        self.unclassified_attempts
     }
 
     pub fn search_budget(&self) -> usize {

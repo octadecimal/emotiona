@@ -1,6 +1,9 @@
 use emotiona_contract::{
     Amount,
-    feasibility::{DiversityMinima, ExactTarget, PlanInput, Share},
+    feasibility::{
+        DiversityMinima, ExactTarget, NaturalSupport, PayoutStatus, PlanInput, Share,
+        inspect_support,
+    },
     generation::{Error, Generation, Settings},
     lines::{EnumerationError, enumerate},
     resolution::{read_canonical_lines, resolve_lines},
@@ -197,28 +200,80 @@ fn discovery_classifies_the_whole_round_and_replay_reopens_identical_events() {
 }
 
 #[test]
-fn an_unbounded_retrigger_ends_at_the_budget_without_advancing_discovery() {
+fn interrupted_ordinals_are_counted_and_verified_across_shards() {
     let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
     draft["freeSpins"]["retriggerThreshold"] = json!(1);
+    draft["freeSpins"]["retriggerSpins"] = json!(4);
     draft["freeSpins"]["multiplierIncrement"] = json!(0);
-    draft["winRules"]["rules"][1]["awards"][0]["amount"] = json!("1");
+    draft["modes"][1]["strips"][0] = json!(["star", "a", "a", "a", "a", "a", "a", "a", "a", "a"]);
     let snapshot = resolve_lines(&draft.to_string()).unwrap();
     let run = Generation::prepare(
         &snapshot,
-        &plan(20_000_000, 17_000_000),
+        &plan(10_000_000_000, 4_000_000),
         Settings {
-            evidence_seeds: 0,
+            seed_budget: 192,
+            evidence_seeds: 4,
+            max_retained: 192,
             ..settings()
         },
     )
     .unwrap();
-    let mut discovery = run.start();
+    let mut full = run.start();
+    run.scan(&mut full, 0..192).unwrap();
+
+    let mut early = run.start();
+    run.scan(&mut early, 0..64).unwrap();
+    let mut late = run.start();
+    run.scan(&mut late, 64..192).unwrap();
+    run.merge(&mut late, early).unwrap();
+    let checkpoint = late.checkpoint().unwrap();
+    assert_eq!(checkpoint, full.checkpoint().unwrap());
+    assert_eq!(
+        run.restore(&checkpoint).unwrap().checkpoint().unwrap(),
+        checkpoint
+    );
+
+    let mut tampered: Value = serde_json::from_slice(&checkpoint).unwrap();
+    assert!(tampered["unclassifiedAttempts"].as_u64().unwrap() > 0);
+    tampered["unclassifiedAttempts"] = json!(0);
     assert!(matches!(
-        run.scan(&mut discovery, 0..4),
-        Err(Error::Replay(RoundError::StepLimit))
+        run.restore(&to_vec(&tampered).unwrap()),
+        Err(Error::InvalidCheckpoint)
     ));
-    assert_eq!(discovery.searched(), 0);
-    assert_eq!(discovery.outcomes().len(), 0);
+
+    let limited = Generation::prepare(
+        &snapshot,
+        &plan(10_000_000_000, 4_000_000),
+        Settings {
+            max_retained: 1,
+            ..run.settings()
+        },
+    )
+    .unwrap();
+    let mut discovery = limited.start();
+    let before = discovery.checkpoint().unwrap();
+    assert!(matches!(
+        limited.scan(&mut discovery, 0..192),
+        Err(Error::RetentionLimit)
+    ));
+    assert_eq!(before, discovery.checkpoint().unwrap());
+}
+
+#[test]
+fn the_evidence_probe_counts_interruptions_without_witnessing_a_payout() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["freeSpins"]["retriggerThreshold"] = json!(1);
+    draft["freeSpins"]["multiplierIncrement"] = json!(0);
+    draft["modes"][1]["strips"][0] = json!(["star"]);
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let cap = Amount(10_000_000_000);
+    let evidence = inspect_support(&snapshot, cap, 100, &[[0; 32], seed()], 2).unwrap();
+    assert_eq!(evidence.natural(), &NaturalSupport::Seeded);
+    assert_eq!(evidence.searched(), 2);
+    assert_eq!(evidence.unclassified_attempts(), 2);
+    assert_eq!(evidence.replayed(Amount(0)), 0);
+    assert_eq!(evidence.status(Amount(0)), PayoutStatus::Exhausted);
+    assert_eq!(evidence.status(cap), PayoutStatus::Exhausted);
 }
 
 #[test]

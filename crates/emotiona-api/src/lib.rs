@@ -724,6 +724,40 @@ fn encode(value: &impl Serialize) -> Result<Response, ApiError> {
     Ok(([(CONTENT_TYPE, "application/json")], bytes).into_response())
 }
 
+fn round_response_too_large() -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "response_too_large",
+        "The complete round exceeds the response size limit.",
+        None,
+    )
+}
+
+fn encode_round(
+    round: &emotiona_contract::round::GeneratedRound,
+) -> Result<Vec<u8>, serde_json::Error> {
+    #[derive(Default)]
+    struct BoundedBody(Vec<u8>);
+
+    impl io::Write for BoundedBody {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if bytes.len() > MAX_RESPONSE_BYTES - self.0.len() {
+                return Err(io::Error::other("round response exceeds the byte limit"));
+            }
+            self.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut body = BoundedBody::default();
+    serde_json::to_writer(&mut body, round)?;
+    Ok(body.0)
+}
+
 async fn unknown_api_route(request: Request) -> ApiError {
     unknown_api(request.uri().path())
 }

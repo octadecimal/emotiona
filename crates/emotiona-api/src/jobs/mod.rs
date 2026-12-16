@@ -41,6 +41,7 @@ enum Error {
     Infeasible(Vec<Blocker>),
     Limit(&'static str),
     Corrupt,
+    ResponseTooLarge,
     Storage(String),
 }
 
@@ -113,6 +114,7 @@ impl IntoResponse for Error {
                 .into_response();
             }
             Self::Corrupt => return ApiError::internal().into_response(),
+            Self::ResponseTooLarge => return crate::round_response_too_large().into_response(),
             Self::Storage(error) => {
                 eprintln!("generation job storage: {error}");
                 return ApiError::internal().into_response();

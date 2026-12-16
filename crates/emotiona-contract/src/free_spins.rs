@@ -7,7 +7,7 @@ use crate::{
     resolution::ResolvedSnapshot,
     round::{
         Context, Effect, Evaluation, GeneratedRound, MAX_STEPS, Payload, RoundError, Rules, Scope,
-        Variable, play_round,
+        Variable, play_round_with_event_budget,
     },
     stream::Seed,
     win_rules::WinRules,
@@ -74,6 +74,7 @@ pub(crate) fn play(
     snapshot: &ResolvedSnapshot,
     seed: Seed,
     rules: Rules,
+    event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
     let config = &snapshot
         .free_spins()
@@ -86,7 +87,7 @@ pub(crate) fn play(
             .ok_or(RoundError::UnsupportedEvaluatorVersion)?,
         phase: Cell::new(Phase::Reveal { start: 1 }),
     };
-    play_round(snapshot, seed, rules, &evaluator)
+    play_round_with_event_budget(snapshot, seed, rules, &evaluator, event_bytes)
 }
 
 #[derive(Clone, Copy)]

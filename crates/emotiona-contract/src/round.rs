@@ -9,6 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
+    io,
     mem::discriminant,
     num::NonZeroU32,
 };
@@ -40,6 +41,7 @@ pub enum RoundError {
     Evaluation(&'static str),
     Stream(StreamError),
     StepLimit,
+    LedgerLimit,
     Unfinished,
     FeatureDepth,
     NoActiveFeature,
@@ -50,6 +52,13 @@ pub enum RoundError {
     ZeroAward,
     DuplicateAward,
     AwardOverflow,
+}
+
+impl RoundError {
+    pub(crate) fn is_unclassified_attempt(self, snapshot: &ResolvedSnapshot) -> bool {
+        self == Self::StepLimit
+            && snapshot.snapshot().evaluator_version == crate::free_spins::EVALUATOR_VERSION
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -222,15 +231,38 @@ pub fn play_resolved_round(
     seed: Seed,
     rules: Rules,
 ) -> Result<GeneratedRound, RoundError> {
+    play_resolved_round_with_event_budget(resolved, seed, rules, None)
+}
+
+/// Limit the serialized events retained in memory. The caller still checks
+/// the complete response size, which includes the round metadata.
+pub fn play_resolved_round_bounded(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    event_bytes: usize,
+) -> Result<GeneratedRound, RoundError> {
+    play_resolved_round_with_event_budget(resolved, seed, rules, Some(event_bytes))
+}
+
+pub(crate) fn play_resolved_round_with_event_budget(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    event_bytes: Option<usize>,
+) -> Result<GeneratedRound, RoundError> {
     let snapshot = resolved.snapshot();
     match snapshot.evaluator_version {
-        LINES_EVALUATOR_VERSION | crate::independent::EVALUATOR_VERSION => play_round(
-            resolved,
-            seed,
-            rules,
-            &LinesEvaluator::new(&snapshot.definition),
-        ),
-        WIN_RULES_VERSION => play_round(
+        LINES_EVALUATOR_VERSION | crate::independent::EVALUATOR_VERSION => {
+            play_round_with_event_budget(
+                resolved,
+                seed,
+                rules,
+                &LinesEvaluator::new(&snapshot.definition),
+                event_bytes,
+            )
+        }
+        WIN_RULES_VERSION => play_round_with_event_budget(
             resolved,
             seed,
             rules,
@@ -240,8 +272,11 @@ pub fn play_resolved_round(
                     .win_rules()
                     .ok_or(RoundError::UnsupportedEvaluatorVersion)?,
             ),
+            event_bytes,
         ),
-        crate::free_spins::EVALUATOR_VERSION => crate::free_spins::play(resolved, seed, rules),
+        crate::free_spins::EVALUATOR_VERSION => {
+            crate::free_spins::play(resolved, seed, rules, event_bytes)
+        }
         _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
 }
@@ -251,6 +286,16 @@ pub fn play_round(
     seed: Seed,
     rules: Rules,
     evaluator: &(impl Evaluation + ?Sized),
+) -> Result<GeneratedRound, RoundError> {
+    play_round_with_event_budget(resolved, seed, rules, evaluator, None)
+}
+
+pub(crate) fn play_round_with_event_budget(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    evaluator: &(impl Evaluation + ?Sized),
+    event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
     validate_rules(rules)?;
     let version = evaluator.version();
@@ -264,6 +309,7 @@ pub fn play_round(
         rules,
         evaluator,
         version,
+        event_bytes,
     )
 }
 
@@ -286,6 +332,7 @@ pub(crate) fn play_mode_round(
         rules,
         evaluator,
         evaluator.version(),
+        None,
     )
 }
 
@@ -303,6 +350,7 @@ fn play_identified_round(
     rules: Rules,
     evaluator: &(impl Evaluation + ?Sized),
     evaluator_version: u32,
+    event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
     let stream_version = resolved.stream_version();
     let mut state = State {
@@ -316,15 +364,16 @@ fn play_identified_round(
         spin: None,
         features: Vec::new(),
         events: Vec::new(),
+        event_budget: event_bytes.map(EventBudget),
     };
-    state.record(Amount(0), Payload::RoundStarted);
+    state.record(Amount(0), Payload::RoundStarted)?;
     for _ in 0..rules.step_limit {
         let effect = evaluator
             .step(&Context { state: &state })
             .map_err(RoundError::Evaluation)?
             .ok_or(RoundError::Unfinished)?;
         if let Some(reason) = state.apply(effect)? {
-            state.record(Amount(0), Payload::RoundCompleted { reason });
+            state.record(Amount(0), Payload::RoundCompleted { reason })?;
             return Ok(GeneratedRound {
                 version: ROUND_VERSION,
                 stream_version,
@@ -343,6 +392,22 @@ fn play_identified_round(
 
 type Variables = HashMap<String, Variable>;
 
+struct EventBudget(usize);
+
+impl io::Write for EventBudget {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.len())
+            .ok_or_else(|| io::Error::other("round events exceed their byte budget"))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 struct Feature {
     mode: String,
     variables: Variables,
@@ -359,6 +424,7 @@ struct State<'a> {
     spin: Option<Variables>,
     features: Vec<Feature>,
     events: Vec<Event>,
+    event_budget: Option<EventBudget>,
 }
 
 impl State<'_> {
@@ -394,14 +460,21 @@ impl State<'_> {
             .chain(self.features.iter().map(|feature| feature.mode.as_str()))
     }
 
-    fn record(&mut self, delta: Amount, payload: Payload) {
-        self.events.push(Event {
+    fn record(&mut self, delta: Amount, payload: Payload) -> Result<(), RoundError> {
+        let event = Event {
             sequence: self.events.len(),
             mode_path: self.mode_path().map(str::to_owned).collect(),
             delta,
             running_total: self.total,
             payload,
-        });
+        };
+        if let Some(budget) = &mut self.event_budget {
+            // Account for a separator per event. The envelope is checked by the caller.
+            budget.0 = budget.0.checked_sub(1).ok_or(RoundError::LedgerLimit)?;
+            serde_json::to_writer(budget, &event).map_err(|_| RoundError::LedgerLimit)?;
+        }
+        self.events.push(event);
+        Ok(())
     }
 
     fn apply(&mut self, effect: Effect) -> Result<Option<Completion>, RoundError> {
@@ -463,7 +536,7 @@ impl State<'_> {
                 if self.features.is_empty() {
                     return Err(RoundError::NoActiveFeature);
                 }
-                self.record(delta, Payload::FeatureExited);
+                self.record(delta, Payload::FeatureExited)?;
                 self.features.pop();
                 self.spin = None;
                 return Ok(None);
@@ -482,7 +555,7 @@ impl State<'_> {
                 return Ok(Some(Completion::Finished));
             }
         };
-        self.record(delta, payload);
+        self.record(delta, payload)?;
         Ok((self.cap == Some(self.total)).then_some(Completion::HardCap))
     }
 
