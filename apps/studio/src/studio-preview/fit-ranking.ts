@@ -48,7 +48,10 @@ export function fitScoring(draft: LinesDraft, settings: FitSettings) {
     rtp,
     hit,
     oddsGapScale: fraction(5n, 100n),
-    eligibleEdits: settings.awards.length + settings.counts.length,
+    eligibleEdits: settings.variants
+      ? 1
+      : settings.awards.length + settings.counts.length,
+    usesVariants: settings.variants !== undefined,
     diversityGoal: 16,
   };
 }
@@ -66,8 +69,13 @@ export const fitRtp = ({ totalUnits, rounds }: FitMetrics) =>
   fraction(BigInt(totalUnits), BigInt(rounds) * 1_000_000n);
 export const fitHit = ({ hits, rounds }: FitMetrics) =>
   fraction(BigInt(hits), BigInt(rounds));
-export const fitEditCount = ({ edits }: FitCandidate) =>
-  edits.awards.length + edits.counts.length;
+export const fitEditCount = (
+  { edits, iteration }: FitCandidate,
+  usesVariants = false,
+) =>
+  usesVariants
+    ? Number(iteration > 0)
+    : edits.awards.length + edits.counts.length;
 
 function gap(value: AllocationFraction, target: AllocationFraction) {
   const difference =
@@ -113,6 +121,7 @@ export function fitEvidence(
   sourceHash: string,
   scoring: FitScoring,
 ) {
+  if (scoring.usesVariants && !report.baseline) return [];
   const seen = new Set([sourceHash]);
   return report.ranked.flatMap((candidate) => {
     if (seen.has(candidate.snapshotHash)) return [];
@@ -120,7 +129,11 @@ export function fitEvidence(
     return [
       {
         candidate,
-        losses: fitLosses(candidate.metrics, fitEditCount(candidate), scoring),
+        losses: fitLosses(
+          candidate.metrics,
+          fitEditCount(candidate, scoring.usesVariants),
+          scoring,
+        ),
       },
     ];
   });

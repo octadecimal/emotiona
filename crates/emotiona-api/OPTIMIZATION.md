@@ -39,9 +39,30 @@ authoring draft and its Targets allocation.
   `requiredPayouts`. Exact bounds require enumeration. A sampled run can
   witness a required payout, and a missing sample gives unobserved evidence.
 
-The optimizer accepts the v1 cyclic Lines source. The request is invalid for
-independent cell weights. Game 7 integration needs a joint source switch check
-before extending eligibility.
+## Explicit arrangement and distribution scopes
+
+The award and count search accepts classic cyclic Lines. Supply a single
+`variants` scope instead of award or count axes for the following searches.
+The source and all unrelated settings are frozen in either case.
+
+- `kind: "strip"` selects one classic cyclic reel by zero-based `reel`.
+  Supply inclusive `min` and `max` lengths and up to 63 `patches`. Each patch
+  supplies the resulting `length` and changed `stops` as `[index, symbolId]`
+  pairs. Extensions must fill every new stop. Stop and count locks and the
+  supplied cyclic separation, stack and visible limits apply to every patch.
+  Reordering preserves counts. Resizing changes only the strip's tail.
+- `kind: "weights"` selects one `symbolId` with an inclusive `min` and `max`
+  weight and an ordered list of trial `values`. Use `feature: false` for
+  classic independent base cells or `feature: true` for an existing Free Spins
+  cell-weight distribution. The supplied original `weights` must normalize
+  to the frozen source. Studio only offers feature weights when the draft
+  has an explicit override and applies the symbol's weight policy.
+
+Variant trials use the same bank of paid-round seeds, and measurements
+include any feature play and all credited awards. They report sampled
+estimates even for short reels. A trial that cannot complete the sample or
+observe a required payout is ineligible. Missing sample evidence leaves the
+actual support unresolved.
 
 ## Evidence
 
@@ -57,8 +78,10 @@ trials by reason and every change to the leading candidate. Total payout is
 reported as an exact integer string. Divide it by the round count and by
 1,000,000 for mean return. Divide hits by rounds for hit rate.
 
-Trials start at the baseline and traverse the grid breadth-first. Each axis
-orders its values by alternating below and above the starting value.
+Trials start at the baseline. The classic search traverses the parameter grid
+breadth-first and each axis alternates below and above the starting value.
+Variant trials follow the submitted order. Their iteration identifies the
+patch or weight value in the frozen input.
 The report ranks admissible candidates by absolute RTP gap, then absolute hit
 gap for the goals supplied, then by snapshot hash. Every candidate is an
 immutable delta against the stored input, with its own math hash. To reconstruct
