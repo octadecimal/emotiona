@@ -199,9 +199,14 @@ pub(crate) async fn cache_control(request: Request, next: Next) -> Response {
         || path.starts_with("/api/generation/history/");
     let mut response = next.run(request).await;
     if private {
+        let value = if response.headers().contains_key(ETAG) {
+            "private, no-store, no-transform"
+        } else {
+            "private, no-store"
+        };
         response
             .headers_mut()
-            .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+            .insert(CACHE_CONTROL, HeaderValue::from_static(value));
     }
     response
 }

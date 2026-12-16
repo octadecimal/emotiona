@@ -249,7 +249,10 @@ async fn runs_08_09_and_10_release_only_verified_bytes_to_their_owner() {
         assert_eq!(call(&other, "GET", &path, Value::Null).await.status(), 404);
         assert_eq!(call(&other, "DELETE", &path, json!({})).await.status(), 404);
         let download = call(&owner, "GET", &path, Value::Null).await;
-        assert_eq!(download.headers()[CACHE_CONTROL], "private, no-store");
+        assert_eq!(
+            download.headers()[CACHE_CONTROL],
+            "private, no-store, no-transform"
+        );
         let tag = etag(&download);
         let bytes = response_data(download, 200).await;
         assert_eq!(tag, hash(&bytes));

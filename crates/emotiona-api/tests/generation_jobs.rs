@@ -1,6 +1,9 @@
 mod common;
 
-use axum::{body::Body, http::header::CACHE_CONTROL};
+use axum::{
+    body::Body,
+    http::header::{CACHE_CONTROL, ETAG},
+};
 use common::{PASSWORD, same_origin, sign_in, signed_in, site};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -37,7 +40,20 @@ async fn call(router: axum::Router, method: &str, path: &str, body: Value) -> (u
         .unwrap();
     let status = response.status().as_u16();
     if matches!(status, 200 | 202) {
-        assert_eq!(response.headers()[CACHE_CONTROL], "private, no-store");
+        let artifact = ["/input", "/result", "/progress"]
+            .iter()
+            .any(|suffix| path.ends_with(suffix));
+        assert_eq!(
+            response.headers()[CACHE_CONTROL],
+            if artifact {
+                "private, no-store, no-transform"
+            } else {
+                "private, no-store"
+            }
+        );
+        if artifact {
+            assert!(!response.headers()[ETAG].to_str().unwrap().starts_with("W/"));
+        }
     }
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
         .await
@@ -108,6 +124,31 @@ async fn submission_survives_two_clients_leaving_and_is_private_after_reopen() {
         .1["state"],
         "cancelled"
     );
+}
+
+#[tokio::test]
+async fn artifact_responses_preserve_strong_etag_and_disable_transformation() {
+    let site = site();
+    let mut config = site.config();
+    config.generation_stub = true;
+    let router = emotiona_api::app(config);
+    let client = signed_in(router, &site.sign_in().await);
+    let (status, _) = call(client.clone(), "POST", PATH, submission()).await;
+    assert_eq!(status, 202);
+    let response = client
+        .oneshot(
+            same_origin("GET", &format!("{PATH}/{ID}/input"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.headers()[CACHE_CONTROL],
+        "private, no-store, no-transform"
+    );
+    assert!(!response.headers()[ETAG].to_str().unwrap().starts_with("W/"));
 }
 #[tokio::test]
 async fn matching_retry_at_queue_capacity_uses_input_budget_but_status_does_not() {
