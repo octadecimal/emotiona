@@ -5,6 +5,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicI64, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant, UNIX_EPOCH},
@@ -273,7 +274,7 @@ fn production_recovers_weighted_evidence_byte_for_byte_after_a_hard_kill() {
     assert_eq!(resumed, result(&auth, owner, 2));
     let evidence = store::evidence(&auth, &account, &id(1)).unwrap();
     let cache = worker::Checkpoints::default();
-    let trace = cache.evidence(evidence, Some(0)).unwrap();
+    let trace = cache.evidence(&auth, &account, evidence, Some(0)).unwrap();
     let round: Value = serde_json::from_slice(&trace).unwrap();
     assert_eq!(
         round["events"][17]["payload"]["columns"],
@@ -281,9 +282,169 @@ fn production_recovers_weighted_evidence_byte_for_byte_after_a_hard_kill() {
     );
     assert_eq!(
         cache
-            .evidence(store::evidence(&auth, &account, &id(2)).unwrap(), Some(0))
+            .evidence(
+                &auth,
+                &account,
+                store::evidence(&auth, &account, &id(2)).unwrap(),
+                Some(0),
+            )
             .unwrap(),
         trace
+    );
+}
+
+#[test]
+fn alternating_generation_owners_keep_their_checkpoints_warm() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/independent-lines.json"
+    ))
+    .unwrap();
+    let draft = serde_json::value::to_raw_value(&fixture["authoring"]).unwrap();
+    let plan = json!({
+        "cap": "2000000",
+        "ranges": [],
+        "exacts": [{"payout": "0", "probability": {"numerator": "1", "denominator": "1"}}]
+    });
+    let jobs: Vec<_> = ["a", "b", "c", "d"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            if index > 0 {
+                auth.create_member(name, "test").unwrap();
+            }
+            let session = auth.sign_in(name, "test", "127.0.0.1").unwrap();
+            let account = auth.authenticate(&session.token).unwrap().unwrap();
+            let settings = emotiona_contract::generation::Settings {
+                seed_prefix: [0; 24],
+                seed_budget: if index == 0 { 64 } else { 4096 },
+                evidence_seeds: 0,
+                enumeration_limit: 100,
+                max_retained: if index == 0 { 64 } else { 1024 },
+            };
+            let prepared = generation::prepare(
+                Some(&draft),
+                None,
+                serde_json::from_value(plan.clone()).unwrap(),
+                settings,
+            )
+            .unwrap();
+            let job = id(index + 1);
+            store::enqueue_run(auth, &account, &job, prepared, None).unwrap();
+            (account, job)
+        })
+        .collect();
+    let cache = worker::Checkpoints::default();
+    for round in 1..=64 {
+        let batches = if round == 1 { 4 } else { 3 };
+        for _ in 0..batches {
+            worker::tick_with_cache(auth, false, &cache, || true).unwrap();
+            store.advance(1);
+        }
+        for (account, job) in &jobs[1..] {
+            let evidence = store::evidence(auth, account, job).unwrap();
+            assert_eq!(evidence.job.cursor, round * 64);
+            assert!(
+                cache.is_warm(&evidence.checkpoint_digest),
+                "owner {} would cold-replay {} previously scanned seeds",
+                account.account_id,
+                evidence.job.cursor
+            );
+        }
+    }
+    let (account, job) = &jobs[0];
+    let finished = store::evidence(auth, account, job).unwrap();
+    assert_eq!(finished.job.cursor, 64);
+    assert!(cache.is_warm(&finished.checkpoint_digest));
+}
+
+#[test]
+fn delayed_evidence_read_serves_its_cursor_without_rewarming_a_predecessor() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let account = account(auth);
+    let job = id(1);
+    real(auth, &account, 1, 130).unwrap();
+    let cache = worker::Checkpoints::default();
+    worker::tick_with_cache(auth, false, &cache, || true).unwrap();
+
+    thread::scope(|scope| {
+        let (snapshot_tx, snapshot_rx) = mpsc::channel();
+        let (published_tx, published_rx) = mpsc::channel();
+        let cache = &cache;
+        let store = &store;
+        let account = &account;
+        let job = &job;
+        let read = scope.spawn(move || {
+            let auth = store.reopen();
+            let evidence = store::evidence(&auth, account, job).unwrap();
+            snapshot_tx
+                .send(evidence.checkpoint_digest.clone())
+                .unwrap();
+            published_rx.recv().unwrap();
+            cache.evidence(&auth, account, evidence, None).unwrap()
+        });
+        let predecessor = snapshot_rx.recv().unwrap();
+        assert!(cache.is_warm(&predecessor));
+        worker::tick_with_cache(auth, false, cache, || true).unwrap();
+        published_tx.send(()).unwrap();
+
+        let old: Value = serde_json::from_slice(&read.join().unwrap()).unwrap();
+        assert_eq!(old["pool"]["searched"], 64);
+        assert!(!cache.is_warm(&predecessor));
+        let evidence = store::evidence(auth, account, job).unwrap();
+        assert!(cache.is_warm(&evidence.checkpoint_digest));
+        let current: Value =
+            serde_json::from_slice(&cache.evidence(auth, account, evidence, None).unwrap())
+                .unwrap();
+        assert_eq!(current["pool"]["searched"], 128);
+    });
+}
+
+#[test]
+fn stale_and_failed_publishers_leave_the_committed_checkpoint_warm() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let account = account(auth);
+    let job = id(1);
+    real(auth, &account, 1, 130).unwrap();
+    let cache = worker::Checkpoints::default();
+    let lost = worker::claim(auth, false, || true).unwrap().unwrap();
+    let (stale_progress, stale_verified) = worker::evaluate_cached(&lost, &cache);
+    let stale_digest = stale_verified.as_ref().unwrap().0.clone();
+
+    store.advance(LEASE_SECONDS);
+    for _ in 0..2 {
+        worker::tick_with_cache(auth, false, &cache, || true).unwrap();
+    }
+    let evidence = store::evidence(auth, &account, &job).unwrap();
+    assert_eq!(evidence.job.cursor, 128);
+    let current = evidence.checkpoint_digest;
+    assert!(!worker::publish_cached(auth, &lost, &cache, stale_progress, stale_verified).unwrap());
+    assert!(!cache.is_warm(&stale_digest));
+    assert!(cache.is_warm(&current));
+
+    auth.db()
+        .execute_batch(
+            "CREATE TEMP TRIGGER reject_result BEFORE INSERT ON generation_artifacts
+             WHEN NEW.kind = 'result' BEGIN SELECT RAISE(ABORT, 'test disk failure'); END;",
+        )
+        .unwrap();
+    let lease = worker::claim(auth, false, || true).unwrap().unwrap();
+    let (progress, verified) = worker::evaluate_cached(&lease, &cache);
+    let rejected_digest = verified.as_ref().unwrap().0.clone();
+    assert!(matches!(
+        worker::publish_cached(auth, &lease, &cache, progress, verified),
+        Err(Error::Storage(_))
+    ));
+    assert!(!cache.is_warm(&rejected_digest));
+    assert!(cache.is_warm(&current));
+    assert_eq!(
+        store::evidence(auth, &account, &job)
+            .unwrap()
+            .checkpoint_digest,
+        current
     );
 }
 

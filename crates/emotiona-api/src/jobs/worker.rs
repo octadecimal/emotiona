@@ -8,15 +8,15 @@ use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::Auth;
+use crate::{Auth, auth::CurrentAccount};
 
 use super::{
     Result, generation,
     input::{BATCH, Input, checkpoint_digest, input_digest},
     retention::expire,
     store::{
-        Evidence, OWNER_BATCHES_PER_MINUTE, TOTAL_BATCHES_PER_MINUTE, finish, publish_result,
-        work_usage, write,
+        Evidence, OWNER_BATCHES_PER_MINUTE, TOTAL_BATCHES_PER_MINUTE, evidence_is_current, finish,
+        publish_result, work_usage, write,
     },
 };
 
@@ -25,10 +25,17 @@ const INSTALLATION_SLOTS: i64 = 2;
 const INTERRUPTED_BATCHES: u32 = 4;
 const WARM_CHECKPOINTS: usize = 4;
 
+type CachedProgress = (String, Arc<generation::VerifiedProgress>);
+
 #[derive(Default)]
-pub(crate) struct Checkpoints(Mutex<VecDeque<(String, Arc<generation::VerifiedProgress>)>>);
+pub(crate) struct Checkpoints(Mutex<VecDeque<CachedProgress>>);
 
 impl Checkpoints {
+    #[cfg(test)]
+    pub(super) fn is_warm(&self, digest: &str) -> bool {
+        self.0.lock().unwrap().iter().any(|(key, _)| key == digest)
+    }
+
     fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
         let mut entries = self.0.lock().unwrap();
         let index = entries.iter().position(|(key, _)| key == digest)?;
@@ -38,14 +45,19 @@ impl Checkpoints {
         Some(checkpoint)
     }
 
-    fn remember(&self, digest: String, checkpoint: Arc<generation::VerifiedProgress>) {
-        let mut entries = self.0.lock().unwrap();
-        entries.retain(|(key, _)| key != &digest);
-        entries.push_front((digest, checkpoint));
+    fn remember(entries: &mut VecDeque<CachedProgress>, entry: CachedProgress) {
+        entries.retain(|(key, _)| key != &entry.0);
+        entries.push_front(entry);
         entries.truncate(WARM_CHECKPOINTS);
     }
 
-    pub(super) fn evidence(&self, evidence: Evidence, ordinal: Option<u32>) -> Result<Vec<u8>> {
+    pub(super) fn evidence(
+        &self,
+        auth: &Auth,
+        account: &CurrentAccount,
+        evidence: Evidence,
+        ordinal: Option<u32>,
+    ) -> Result<Vec<u8>> {
         // The store checks the owner, expiry, and digests before a cache lookup.
         let verified = if let Some(verified) = self.get(&evidence.checkpoint_digest) {
             verified
@@ -56,7 +68,12 @@ impl Checkpoints {
                 evidence.job.cursor,
                 &evidence.checkpoint,
             )?);
-            self.remember(evidence.checkpoint_digest, verified.clone());
+            // A reader can finish restoring an old snapshot after a publish.
+            // Check the persisted digest under the same lock used to publish.
+            let mut entries = self.0.lock().unwrap();
+            if evidence_is_current(auth, account, &evidence)? {
+                Self::remember(&mut entries, (evidence.checkpoint_digest, verified.clone()));
+            }
             verified
         };
         verified.evidence(ordinal)
@@ -235,7 +252,7 @@ pub(super) fn tick(auth: &Auth, allow_stub: bool, try_slot: impl FnOnce() -> boo
     tick_with_cache(auth, allow_stub, &Checkpoints::default(), try_slot)
 }
 
-fn tick_with_cache(
+pub(super) fn tick_with_cache(
     auth: &Auth,
     allow_stub: bool,
     checkpoints: &Checkpoints,
@@ -243,11 +260,7 @@ fn tick_with_cache(
 ) -> Result<()> {
     if let Some(lease) = claim(auth, allow_stub, try_slot)? {
         let (progress, verified) = evaluate_cached(&lease, checkpoints);
-        if publish(auth, &lease, progress)?
-            && let Some((digest, checkpoint)) = verified
-        {
-            checkpoints.remember(digest, Arc::new(checkpoint));
-        }
+        publish_cached(auth, &lease, checkpoints, progress, verified)?;
     }
     Ok(())
 }
@@ -274,7 +287,7 @@ pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
     evaluate_cached(lease, &Checkpoints::default()).0
 }
 
-fn evaluate_cached(
+pub(super) fn evaluate_cached(
     lease: &Lease,
     checkpoints: &Checkpoints,
 ) -> (
@@ -448,6 +461,25 @@ pub(super) fn publish(auth: &Auth, lease: &Lease, progress: Option<Progress>) ->
         }
         Ok(true)
     })
+}
+
+pub(super) fn publish_cached(
+    auth: &Auth,
+    lease: &Lease,
+    checkpoints: &Checkpoints,
+    progress: Option<Progress>,
+    verified: Option<(String, generation::VerifiedProgress)>,
+) -> Result<bool> {
+    let Some((digest, checkpoint)) = verified else {
+        return publish(auth, lease, progress);
+    };
+    let mut entries = checkpoints.0.lock().unwrap();
+    let published = publish(auth, lease, progress)?;
+    if published {
+        entries.retain(|(key, _)| key != &lease.checkpoint_digest);
+        Checkpoints::remember(&mut entries, (digest, Arc::new(checkpoint)));
+    }
+    Ok(published)
 }
 
 pub(crate) async fn run(

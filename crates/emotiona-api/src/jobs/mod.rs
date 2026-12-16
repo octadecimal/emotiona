@@ -440,7 +440,10 @@ async fn inspect(
     let bytes = blocking(move || {
         let _permit = permit;
         let evidence = store::evidence(&state.auth, &account, &id)?;
-        let bytes = state.generation_checkpoints.evidence(evidence, ordinal)?;
+        let bytes =
+            state
+                .generation_checkpoints
+                .evidence(&state.auth, &account, evidence, ordinal)?;
         store::get(&state.auth, &account, &id, state.generation_stub)?;
         Ok(bytes)
     })

@@ -381,6 +381,24 @@ pub(super) fn evidence(auth: &Auth, account: &CurrentAccount, id: &str) -> Resul
     })
 }
 
+pub(super) fn evidence_is_current(
+    auth: &Auth,
+    account: &CurrentAccount,
+    evidence: &Evidence,
+) -> Result<bool> {
+    Ok(auth.db().query_row(
+        "SELECT EXISTS (SELECT 1 FROM generation_jobs WHERE owner = ?1 AND id = ?2
+            AND checkpoint_digest = ?3 AND (expires_at IS NULL OR expires_at > ?4))",
+        (
+            account.account_id,
+            &evidence.job.id,
+            &evidence.checkpoint_digest,
+            auth.now_secs(),
+        ),
+        |row| row.get(0),
+    )?)
+}
+
 pub(super) fn compatible(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Vec<Job>> {
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
