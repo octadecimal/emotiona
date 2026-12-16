@@ -134,16 +134,14 @@ Rules:
 
 ### Slice 9: Ways and topology
 
-- **Status:** in progress
+- **Status:** merged in #198
 - **Depends on:** Slice 8
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Members can edit five reels with one to three rows each and toggle individual cells in the opt-in Win Rules editor. Painted scenarios show which combinations, patterns, or connected clusters paid and why other matches were rejected. The [v6 evaluator](../../crates/emotiona-contract/WIN_RULES.md#topology-evaluator-v6) applies the same rules to seeded rounds and exact natural enumeration.
 
-**Outcome** Rules can evaluate paths beyond rectangular lines (Decision 3).
+Rules:
 
-**Changes for members** Test a layout with ways, adjacency or custom patterns.
-
-Bound variable heights and inactive cells. Define consecutive-reel ways, custom patterns and connected clusters with explicit adjacency and deduplication. Validate source and rule compatibility before evaluation. Keep cost guards visible.
-
-**Verify** Hand-count a ways grid, a diagonal-only pair and two overlapping patterns. Reject oversized products without silently dropping wins.
+- Layout and adjacency are executable math. Inactive cells do not participate in matching, bonuses, or visible outcome diversity. Both cyclic reels and independent cells are supported. Enabled paylines used by line rules must stay on active cells.
+- Ways pay distinct consecutive-reel combinations at the longest qualifying award count and deduplicate equivalent directions. Custom patterns pay at their exact size and reject duplicate geometry. Clusters pay maximal groups at their exact size using edges or edges and corners. Overlap, priority, and cap handling use shared Win Rules resolution.
+- Show the 4,000-candidate limit and reject oversized work before evaluation. Painted scenarios use production math and carry no seed evidence.

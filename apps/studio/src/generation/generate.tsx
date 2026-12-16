@@ -1,0 +1,578 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { linesAuthoringJson } from "../studio-preview/lines-draft";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import type { EditorProps } from "../studio-preview/registry";
+import { feasibilityPlan } from "../targets/feasibility-client";
+import { buildAllocationLedger } from "../targets/lines-allocation";
+import {
+  extendGenerationJob,
+  GenerationEvidenceError,
+  generationMessage,
+  GenerationRequestError,
+  missingGeneration,
+  newGenerationId,
+  readGenerationJob,
+  requireGenerationOwner,
+  submitGeneration,
+} from "./client";
+import type { GenerationJob } from "./client";
+import { Discovery, PoolSummary } from "./discovery";
+import { isWorking, useLiveGeneration } from "./live-run";
+import {
+  readLiveGeneration,
+  renewGenerationDeadline,
+  writeLiveGeneration,
+} from "./live-state";
+import type { LiveGeneration } from "./live-state";
+import { useGenerationSelection, verifyGenerationSelection } from "./selection";
+import type { SavedGenerationRun } from "./selection";
+import "./generation.css";
+
+const presets = {
+  Preview: { seedBudget: 128, maxRetained: 128, seconds: 15 },
+  Standard: { seedBudget: 768, maxRetained: 768, seconds: 60 },
+  Thorough: { seedBudget: 4096, maxRetained: 2048, seconds: 180 },
+};
+
+type Budget = (typeof presets)["Preview"];
+type Preset = keyof typeof presets | "Custom";
+type Extension = Pick<GenerationJob, "id" | "seedCount"> & {
+  maxRetained: number;
+};
+
+function BudgetForm({
+  source,
+  busy,
+  start,
+  extend,
+  clear,
+}: {
+  source?: Extension;
+  busy: boolean;
+  start: (budget: Budget) => void;
+  extend: (source: Extension, budget: Budget) => void;
+  clear?: () => void;
+}) {
+  const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Preview");
+  const [custom, setCustom] = useState<Budget>(() =>
+    source
+      ? {
+          seedBudget: Math.min(4096, source.seedCount * 2),
+          maxRetained: Math.min(2048, source.maxRetained * 2),
+          seconds: presets.Standard.seconds,
+        }
+      : presets.Preview,
+  );
+  const budget = preset === "Custom" ? custom : presets[preset];
+  const seedMinimum = source?.seedCount ?? 1;
+  const retainedMinimum = source?.maxRetained ?? 1;
+  const canSubmit =
+    budget.seedBudget >= seedMinimum &&
+    budget.seedBudget <= 4096 &&
+    budget.maxRetained >= retainedMinimum &&
+    budget.maxRetained <= Math.min(2048, budget.seedBudget) &&
+    budget.seconds >= 1 &&
+    budget.seconds <= 900 &&
+    (!source ||
+      budget.seedBudget > seedMinimum ||
+      budget.maxRetained > retainedMinimum);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    if (source) extend(source, budget);
+    else start(budget);
+  }
+
+  return (
+    <form className="studio-preview-card generation-card" onSubmit={submit}>
+      <h2>{source ? "Extend search budget" : "Search budget"}</h2>
+      {!source && (
+        <div
+          className="studio-preview-actions generation-actions"
+          role="group"
+          aria-label="Budget preset"
+        >
+          {(["Preview", "Standard", "Thorough", "Custom"] as const).map(
+            (option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={option === preset}
+                onClick={() => {
+                  if (option === "Custom") setCustom(budget);
+                  setPreset(option);
+                }}
+              >
+                {option}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+      <div className="generation-limits">
+        <label>
+          Seed limit{" "}
+          <input
+            type="number"
+            value={budget.seedBudget || ""}
+            readOnly={preset !== "Custom"}
+            min={seedMinimum}
+            max={4096}
+            required
+            onChange={(event) =>
+              setCustom({
+                ...custom,
+                seedBudget: event.currentTarget.valueAsNumber,
+              })
+            }
+          />
+        </label>
+        <label>
+          Retained seed limit{" "}
+          <input
+            type="number"
+            value={budget.maxRetained || ""}
+            readOnly={preset !== "Custom"}
+            min={retainedMinimum}
+            max={Math.min(2048, budget.seedBudget || 2048)}
+            required
+            onChange={(event) =>
+              setCustom({
+                ...custom,
+                maxRetained: event.currentTarget.valueAsNumber,
+              })
+            }
+          />
+        </label>
+        <label>
+          Pause after (seconds){" "}
+          <input
+            type="number"
+            value={budget.seconds || ""}
+            readOnly={preset !== "Custom"}
+            min={1}
+            max={900}
+            required
+            onChange={(event) =>
+              setCustom({
+                ...custom,
+                seconds: event.currentTarget.valueAsNumber,
+              })
+            }
+          />
+        </label>
+      </div>
+      <p>
+        Retained seeds bound checkpoint storage. The time limit counts from
+        submission or resume, including time in the queue. A connected Generate
+        tab requests the pause, or requests it when you return.
+      </p>
+      <p>
+        A complete pool requires every positive payout and all diversity minima.
+        A search that reaches its limits can return partial evidence.
+      </p>
+      {source && (
+        <p>Increase at least one limit to continue from this checkpoint.</p>
+      )}
+      <div className="studio-preview-actions generation-actions">
+        <button type="submit" disabled={!canSubmit || busy}>
+          {source ? "Extend search" : "Start search"}
+        </button>
+        {clear && (
+          <button type="button" onClick={clear}>
+            Close extension
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+const stateLabels: Record<GenerationJob["state"], string> = {
+  queued: "Queued",
+  running: "Searching",
+  paused: "Job paused",
+  cancelled: "Search ended",
+  failed: "Search stopped with incomplete evidence",
+  succeeded: "Search complete",
+};
+const failures: Record<string, string> = {
+  seed_budget: "Seed limit reached before the pool was complete.",
+  retention_limit: "Retained seed limit reached.",
+  work_limit: "Worker attempt limit reached.",
+  storage_limit: "Reserved checkpoint storage exhausted.",
+  replay_failed: "The worker could not replay an outcome.",
+  invalid_checkpoint: "The worker could not verify the checkpoint.",
+};
+
+function LiveJob({
+  live,
+  owner,
+  forget,
+  start,
+  extend,
+  busy,
+}: {
+  live: LiveGeneration;
+  owner: string;
+  forget: () => void;
+  start: (budget: Budget) => void;
+  extend: (source: Extension, budget: Budget) => void;
+  busy: boolean;
+}) {
+  const selection = useGenerationSelection();
+  const run = useLiveGeneration(live, owner, (ref) => selection?.remember(ref));
+  const [extension, setExtension] = useState(false);
+  const { job, frames, saved } = run;
+  const last = frames.at(-1);
+  const before = frames.at(-2);
+  const rate =
+    last &&
+    before &&
+    last.segment === before.segment &&
+    last.segment === run.segment
+      ? Math.round(
+          ((last.report.searched - before.report.searched) * 1000) /
+            (last.time - before.time),
+        )
+      : null;
+  const terminal =
+    job &&
+    job.expiresAt !== null &&
+    run.settled &&
+    run.connection === "connected";
+  const canReconnect =
+    run.connection === "wrong-owner" ||
+    run.connection === "stopped" ||
+    run.connection === "unavailable";
+  const canExtend =
+    terminal &&
+    last &&
+    (job.seedCount < 4096 || last.report.maxRetained < 2048);
+  return (
+    <>
+      <section
+        className="studio-preview-card generation-card"
+        aria-label="Live search"
+      >
+        <h2>Live search</h2>
+        <p role="status">
+          {canReconnect
+            ? "Updates stopped"
+            : !job
+              ? "Connecting to job"
+              : stateLabels[job.state]}
+          {run.connection === "reconnecting" && " · Reconnecting"}
+          {run.pressure && " · Waiting for a worker slot to read progress"}
+        </p>
+        {job && run.ownerVerified && (
+          <>
+            <div className="generation-cursor">
+              <strong data-testid="live-cursor">
+                {job.cursor.toLocaleString()} / {job.seedCount.toLocaleString()}
+              </strong>{" "}
+              seeds searched
+              {job.state === "running" && rate !== null && (
+                <span> · {rate.toLocaleString()}/s observed</span>
+              )}
+            </div>
+            <progress
+              aria-label="Live seed budget"
+              max={job.seedCount}
+              value={job.cursor}
+            />
+            <p>
+              Job <code>{job.id.slice(0, 8)}</code> · Frozen game and targets
+            </p>
+            {job.failure && (
+              <p>
+                {failures[job.failure] ??
+                  "The worker stopped before completion."}
+              </p>
+            )}
+            <div className="studio-preview-actions generation-actions">
+              {isWorking(job) && (
+                <button
+                  type="button"
+                  disabled={run.busy || canReconnect}
+                  onClick={() => void run.control("pause")}
+                >
+                  Pause job
+                </button>
+              )}
+              {job.state === "paused" && (
+                <button
+                  type="button"
+                  disabled={run.busy || canReconnect}
+                  onClick={() => void run.control("resume")}
+                >
+                  Resume job
+                </button>
+              )}
+              {job.expiresAt === null && (
+                <button
+                  type="button"
+                  disabled={run.busy || canReconnect}
+                  onClick={() => void run.control("cancel")}
+                >
+                  End search
+                </button>
+              )}
+              {canExtend && !extension && (
+                <button type="button" onClick={() => setExtension(true)}>
+                  Extend budget
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {saved && run.ownerVerified && (
+          <p>Result available in Saved results.</p>
+        )}
+        {run.issue && <p role="alert">{run.issue}</p>}
+        {canReconnect && (
+          <div className="studio-preview-actions generation-actions">
+            <button type="button" onClick={run.reconnect}>
+              Reconnect
+            </button>
+            {run.connection === "unavailable" && (
+              <button type="button" onClick={forget}>
+                Forget unavailable search
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+      {canExtend && extension && (
+        <BudgetForm
+          source={{
+            id: job.id,
+            seedCount: job.seedCount,
+            maxRetained: last.report.maxRetained,
+          }}
+          busy={busy}
+          start={start}
+          extend={extend}
+          clear={() => setExtension(false)}
+        />
+      )}
+      {run.ownerVerified && <Discovery frames={frames} />}
+      {terminal && !extension && (
+        <BudgetForm busy={busy} start={start} extend={extend} />
+      )}
+      {run.ownerVerified && <SavedResults />}
+    </>
+  );
+}
+
+function SavedResults() {
+  const selection = useGenerationSelection();
+  const [issue, setIssue] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function select(run: SavedGenerationRun) {
+    if (!selection) return;
+    request.current?.abort();
+    const next = new AbortController();
+    request.current = next;
+    setIssue("");
+    setPending(run.id);
+    try {
+      const report = await verifyGenerationSelection(
+        run,
+        selection.owner,
+        next.signal,
+      );
+      if (next.signal.aborted) return;
+      selection.select(run, report);
+    } catch (error) {
+      if (!next.signal.aborted)
+        setIssue(
+          missingGeneration(error)
+            ? "This saved result has expired or is unavailable."
+            : generationMessage(error),
+        );
+    } finally {
+      if (!next.signal.aborted) setPending(null);
+    }
+  }
+  const active = selection?.current;
+  return (
+    <section
+      className="studio-preview-card generation-card"
+      aria-label="Saved results"
+    >
+      <h2>Saved results</h2>
+      {selection?.saved.length ? (
+        <ul className="generation-saved">
+          {selection.saved.map((run) => (
+            <li key={run.id}>
+              <button
+                type="button"
+                aria-pressed={run.id === active?.id}
+                disabled={pending === run.id}
+                onClick={() => void select(run)}
+              >
+                {pending === run.id ? "Opening" : "Result"} {run.id.slice(0, 8)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>
+          Completed and short searches with results appear here for 24 hours.
+        </p>
+      )}
+      {selection?.report && <PoolSummary report={selection.report} />}
+      {issue && <p role="alert">{issue}</p>}
+    </section>
+  );
+}
+
+function GenerateWorkspace({
+  draft,
+  owner,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  owner: string;
+}) {
+  const [live, setLive] = useState(() => readLiveGeneration(owner));
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState("");
+  const action = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      if (action.current) {
+        action.current.abort();
+        action.current = null;
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  function publish(next: LiveGeneration | null) {
+    setLive(next);
+    writeLiveGeneration(owner, next);
+  }
+
+  async function enqueue(
+    id: string,
+    budget: Budget,
+    send: (signal: AbortSignal) => Promise<GenerationJob>,
+  ) {
+    if (action.current) return;
+    const request = new AbortController();
+    const { signal } = request;
+    action.current = request;
+    setBusy(true);
+    setIssue("");
+    try {
+      let job;
+      try {
+        job = await send(signal);
+      } catch (error) {
+        // Preserve the generated ID across a lost response. A definitive 4xx
+        // rejection is reported directly.
+        if (
+          signal.aborted ||
+          error instanceof GenerationEvidenceError ||
+          (error instanceof GenerationRequestError && error.status < 500)
+        )
+          throw error;
+        try {
+          await requireGenerationOwner(owner, signal);
+          job = await readGenerationJob(id, signal);
+        } catch (recovery) {
+          if (!missingGeneration(recovery)) throw recovery;
+          job = await send(signal);
+        }
+      }
+      if (signal.aborted) return;
+      const next = {
+        id,
+        seconds: budget.seconds,
+        inputDigest: job.inputDigest,
+      };
+      renewGenerationDeadline(owner, next);
+      publish(next);
+    } catch (error) {
+      if (!signal.aborted) setIssue(generationMessage(error));
+    } finally {
+      if (!signal.aborted) {
+        action.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  function start(budget: Budget) {
+    const current = draft.revision.get().value;
+    const id = newGenerationId();
+    const authoring: unknown = JSON.parse(linesAuthoringJson(current));
+    const plan = feasibilityPlan(buildAllocationLedger(current.targets));
+    const { seedBudget, maxRetained } = budget;
+    const settings = {
+      seedPrefix: Array.from(crypto.getRandomValues(new Uint8Array(24))),
+      seedBudget,
+      maxRetained,
+      evidenceSeeds: Math.min(64, seedBudget),
+      enumerationLimit: 10_000,
+    };
+    void enqueue(id, budget, (signal) =>
+      submitGeneration({ owner, id, draft: authoring, plan, settings }, signal),
+    );
+  }
+
+  function extend(
+    source: Extension,
+    { seedBudget, maxRetained, seconds }: Budget,
+  ) {
+    const id = newGenerationId();
+    const budget = { seedBudget, maxRetained, seconds };
+    void enqueue(id, budget, (signal) =>
+      extendGenerationJob(
+        source.id,
+        { owner, id, seedBudget, maxRetained },
+        signal,
+      ),
+    );
+  }
+
+  return (
+    <div className="generation-workspace">
+      {issue && <p role="alert">{issue}</p>}
+      {live ? (
+        <LiveJob
+          key={live.id}
+          live={live}
+          owner={owner}
+          start={start}
+          extend={extend}
+          busy={busy}
+          forget={() => publish(null)}
+        />
+      ) : (
+        <>
+          <BudgetForm busy={busy} start={start} extend={extend} />
+          <SavedResults />
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Generate({ draft }: EditorProps<LinesDraft>) {
+  const selection = useGenerationSelection();
+  return selection ? (
+    <GenerateWorkspace
+      key={selection.owner}
+      owner={selection.owner}
+      draft={draft}
+    />
+  ) : null;
+}

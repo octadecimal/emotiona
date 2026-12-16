@@ -3,9 +3,12 @@ import { Studio } from "../studio";
 import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
 import type { RecoveryAccess } from "../games/use-saved-games";
+import { useGenerationSelection } from "../generation/selection";
 import { SignIn } from "./sign-in";
 import { StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
+import { RunHistory } from "../studio-preview/run-history";
+import type { RunHistoryProps } from "../studio-preview/run-history";
 import { createPreviewPersistence } from "../studio-preview/saved-history";
 
 type State =
@@ -25,6 +28,12 @@ function leaveForSignIn(expired: boolean) {
   );
 }
 
+function PreviewRunHistory(props: RunHistoryProps) {
+  const selection = useGenerationSelection();
+  if (selection?.owner !== props.owner) return <RunHistory {...props} />;
+  return <RunHistory {...props} onVerifiedRun={selection.select} />;
+}
+
 export function AuthGate() {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -35,7 +44,10 @@ export function AuthGate() {
   const [recoveryFailed, setRecoveryFailed] = useState(false);
   const viewer = state.kind === "signed-in" ? state.account.username : null;
   const persistence = useMemo(
-    () => (viewer === null ? undefined : createPreviewPersistence(viewer)),
+    () =>
+      viewer === null
+        ? undefined
+        : createPreviewPersistence(viewer, PreviewRunHistory),
     [viewer],
   );
   const registerRecovery = useCallback((access: RecoveryAccess | null) => {

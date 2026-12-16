@@ -4,7 +4,9 @@ use crate::{
     lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
-    win_rules::{Candidate, EVALUATOR_VERSION as WIN_RULES_VERSION, RuleRound},
+    win_rules::{
+        Candidate, EVALUATOR_VERSION as WIN_RULES_VERSION, RuleRound, TOPOLOGY_EVALUATOR_VERSION,
+    },
 };
 use serde::Serialize;
 use std::{
@@ -230,7 +232,7 @@ pub fn play_resolved_round(
             rules,
             &LinesEvaluator::new(&snapshot.definition),
         ),
-        WIN_RULES_VERSION => play_round(
+        WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION => play_round(
             resolved,
             seed,
             rules,

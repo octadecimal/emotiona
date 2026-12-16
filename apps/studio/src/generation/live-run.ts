@@ -1,0 +1,397 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  changeGenerationJob,
+  generationMessage,
+  GenerationEvidenceError,
+  GenerationOwnerError,
+  GenerationRequestError,
+  invalidGeneration,
+  missingGeneration,
+  readGenerationInput,
+  readGenerationJob,
+  readGenerationProgress,
+  readGenerationResult,
+  requireGenerationOwner,
+} from "./client";
+import type { GenerationJob } from "./client";
+import {
+  generationDeadline,
+  observeDiscovery,
+  renewGenerationDeadline,
+  withGenerationControl,
+} from "./live-state";
+import type { DiscoveryClock, LiveGeneration } from "./live-state";
+import { generationRunHash, jobReport } from "./report";
+import type { GenerationReport } from "./report";
+import type { SavedGenerationRun } from "./selection";
+
+export type Frame = { time: number; segment: number; report: GenerationReport };
+type Connection =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "stopped"
+  | "wrong-owner"
+  | "unavailable";
+
+const maxFrames = 48;
+const statusInterval = 400;
+const progressInterval = 750;
+const pausedInterval = 2500;
+const retryInterval = 3000;
+
+export function isWorking(job: GenerationJob | null) {
+  return job?.state === "queued" || job?.state === "running";
+}
+
+function verifyJob(
+  next: GenerationJob,
+  live: LiveGeneration,
+  previous: GenerationJob | null,
+) {
+  if (
+    (live.inputDigest && next.inputDigest !== live.inputDigest) ||
+    (previous &&
+      (previous.inputDigest !== next.inputDigest ||
+        previous.snapshotHash !== next.snapshotHash ||
+        previous.cursor > next.cursor ||
+        (previous.expiresAt !== null && previous.state !== next.state)))
+  )
+    invalidGeneration();
+  return next;
+}
+
+export function useLiveGeneration(
+  live: LiveGeneration,
+  owner: string,
+  onSaved: (run: SavedGenerationRun) => void,
+) {
+  const [job, setJob] = useState<GenerationJob | null>(null);
+  const [frames, setFrames] = useState<readonly Frame[]>([]);
+  const [saved, setSaved] = useState<SavedGenerationRun | null>(null);
+  const [connection, setConnection] = useState<Connection>("connecting");
+  const [ownerVerified, setOwnerVerified] = useState(false);
+  const [segment, setSegment] = useState(0);
+  const [pressure, setPressure] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const [issue, setIssue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const poll = useRef<AbortController | null>(null);
+  const mutation = useRef<AbortController | null>(null);
+  const latest = useRef<GenerationReport | null>(null);
+  const boundJob = useRef<GenerationJob | null>(null);
+  const inputIdentity = useRef<{ digest: string; hash: string } | null>(null);
+  const clock = useRef<DiscoveryClock>({
+    elapsed: 0,
+    observedAt: null,
+    segment: 0,
+  });
+  const archive = useEffectEvent(onSaved);
+
+  useEffect(
+    () => () => {
+      if (mutation.current) {
+        mutation.current.abort();
+        mutation.current = null;
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (busy) return;
+    const request = new AbortController();
+    poll.current = request;
+    const { signal } = request;
+    let timer: number | undefined;
+    let knownOwner = false;
+    let reading = false;
+    let readAfter = 0;
+    let finished = false;
+
+    function stop(state: Connection, message: string) {
+      request.abort();
+      window.clearTimeout(timer);
+      setPressure(false);
+      if (state === "wrong-owner") setOwnerVerified(false);
+      setConnection(state);
+      setIssue(message);
+    }
+
+    async function handleFailure(error: unknown) {
+      if (signal.aborted) return;
+      if (
+        error instanceof GenerationRequestError &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        try {
+          await requireGenerationOwner(owner, signal);
+          if (signal.aborted) return;
+          if (error.status === 404) {
+            stop("unavailable", "This search has expired or is unavailable.");
+            return;
+          }
+        } catch (accountError) {
+          error = accountError;
+        }
+      }
+      if (signal.aborted) return;
+      if (error instanceof GenerationOwnerError) {
+        stop("wrong-owner", error.message);
+      } else if (
+        error instanceof GenerationEvidenceError ||
+        (error instanceof GenerationRequestError &&
+          error.status < 500 &&
+          error.status !== 429)
+      ) {
+        stop("stopped", generationMessage(error));
+      } else {
+        clock.current = observeDiscovery(
+          clock.current,
+          false,
+          performance.now(),
+        );
+        setConnection("reconnecting");
+      }
+    }
+
+    async function observe(next: GenerationJob) {
+      reading = true;
+      readAfter = performance.now() + progressInterval;
+      try {
+        if (!inputIdentity.current) {
+          const input = await readGenerationInput(live.id, signal);
+          if (signal.aborted) return;
+          inputIdentity.current = {
+            digest: input.digest,
+            hash: generationRunHash(input.data, next),
+          };
+        }
+        const identity = inputIdentity.current;
+        let result;
+        if (next.expiresAt !== null) {
+          try {
+            result = await readGenerationResult(live.id, signal);
+          } catch (error) {
+            if (!missingGeneration(error)) throw error;
+          }
+        }
+        const artifact =
+          result ??
+          (!latest.current || latest.current.searched < next.cursor
+            ? await readGenerationProgress(live.id, signal)
+            : null);
+        if (signal.aborted) return;
+        if (artifact) {
+          const report = jobReport(artifact.data, next, identity.hash);
+          const previous = latest.current;
+          if (previous && previous.searched > report.searched)
+            invalidGeneration();
+          if (!previous || previous.searched < report.searched) {
+            const { elapsed, segment } = clock.current;
+            setFrames((frames) => [
+              ...frames.slice(-(maxFrames - 1)),
+              {
+                time: Math.max(
+                  Math.round(elapsed),
+                  (frames.at(-1)?.time ?? -1) + 1,
+                ),
+                segment,
+                report,
+              },
+            ]);
+          }
+          latest.current = report;
+        }
+        if (result) {
+          const ref = {
+            id: live.id,
+            inputDigest: identity.digest,
+            resultDigest: result.digest,
+          };
+          setSaved(ref);
+          archive(ref);
+        }
+        setPressure(false);
+        if (next.expiresAt !== null) {
+          finished = true;
+          setSettled(true);
+          window.clearTimeout(timer);
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        readAfter = performance.now() + retryInterval;
+        if (
+          error instanceof GenerationRequestError &&
+          error.status === 429 &&
+          error.resource === "worker_slots"
+        ) {
+          setPressure(true);
+        } else await handleFailure(error);
+      } finally {
+        reading = false;
+      }
+    }
+
+    async function update() {
+      timer = undefined;
+      let delay = statusInterval;
+      try {
+        if (!knownOwner) {
+          await requireGenerationOwner(owner, signal);
+          knownOwner = true;
+          if (signal.aborted) return;
+          setOwnerVerified(true);
+        }
+        let next = verifyJob(
+          await readGenerationJob(live.id, signal),
+          live,
+          boundJob.current,
+        );
+        if (signal.aborted) return;
+
+        const deadline = generationDeadline(owner, live.id);
+        if (isWorking(next) && deadline !== null && Date.now() >= deadline) {
+          next = await withGenerationControl(
+            owner,
+            live.id,
+            signal,
+            async () => {
+              const current = verifyJob(
+                await readGenerationJob(live.id, signal),
+                live,
+                boundJob.current,
+              );
+              const latestDeadline = generationDeadline(owner, live.id);
+              if (
+                !isWorking(current) ||
+                latestDeadline === null ||
+                Date.now() < latestDeadline
+              )
+                return current;
+              try {
+                return verifyJob(
+                  await changeGenerationJob(live.id, "pause", owner, signal),
+                  live,
+                  current,
+                );
+              } catch (error) {
+                if (
+                  !(error instanceof GenerationRequestError) ||
+                  error.status !== 409 ||
+                  error.code === "job_owner_changed"
+                )
+                  throw error;
+                const raced = verifyJob(
+                  await readGenerationJob(live.id, signal),
+                  live,
+                  current,
+                );
+                if (isWorking(raced)) throw error;
+                return raced;
+              }
+            },
+          );
+        }
+        if (signal.aborted) return;
+
+        clock.current = observeDiscovery(
+          clock.current,
+          next.state === "running",
+          performance.now(),
+        );
+        setSegment(clock.current.segment);
+        boundJob.current = next;
+        setJob(next);
+        setConnection("connected");
+        if (next.state === "paused") delay = pausedInterval;
+        const newEvidence =
+          !latest.current || latest.current.searched < next.cursor;
+        if (
+          !reading &&
+          (next.expiresAt !== null || newEvidence) &&
+          performance.now() >= readAfter
+        )
+          void observe(next);
+      } catch (error) {
+        await handleFailure(error);
+        delay = retryInterval;
+      }
+      if (!signal.aborted && !finished)
+        timer = window.setTimeout(() => void update(), delay);
+    }
+
+    function reconnect() {
+      if (timer === undefined) return;
+      window.clearTimeout(timer);
+      void update();
+    }
+    void update();
+    window.addEventListener("online", reconnect);
+    return () => {
+      request.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener("online", reconnect);
+      clock.current = observeDiscovery(clock.current, false, performance.now());
+    };
+  }, [attempt, busy, live, owner]);
+
+  async function control(action: "pause" | "resume" | "cancel") {
+    if (mutation.current) return;
+    const request = new AbortController();
+    const { signal } = request;
+    mutation.current = request;
+    poll.current?.abort();
+    setBusy(true);
+    setIssue("");
+    try {
+      const next = await withGenerationControl(
+        owner,
+        live.id,
+        signal,
+        async () => {
+          if (action === "resume") renewGenerationDeadline(owner, live);
+          return verifyJob(
+            await changeGenerationJob(live.id, action, owner, signal),
+            live,
+            boundJob.current,
+          );
+        },
+      );
+      if (signal.aborted) return;
+      boundJob.current = next;
+      setJob(next);
+    } catch (error) {
+      if (!signal.aborted) setIssue(generationMessage(error));
+    } finally {
+      if (!signal.aborted) {
+        mutation.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  function reconnect() {
+    setIssue("");
+    setOwnerVerified(false);
+    setConnection("connecting");
+    setAttempt((previous) => previous + 1);
+  }
+
+  return {
+    job,
+    frames,
+    saved,
+    connection,
+    ownerVerified,
+    segment,
+    pressure,
+    settled,
+    issue,
+    busy,
+    control,
+    reconnect,
+  };
+}

@@ -121,7 +121,12 @@ function MetricValues({
   );
 }
 
-export function LiveMix({ draft, inspect }: EditorProps<LinesDraft>) {
+export function LiveMix({
+  draft,
+  inspect,
+  available,
+  openStage,
+}: EditorProps<LinesDraft>) {
   const revision = useStudioValue(draft.revision);
   const selection = selectedTarget(useStudioValue(draft.selection));
   const ledger = useMemo(
@@ -294,6 +299,13 @@ export function LiveMix({ draft, inspect }: EditorProps<LinesDraft>) {
         independent={revision.value.source === "independent"}
         ledger={ledger}
       />
+      {available.includes("generate") && (
+        <div className="studio-preview-actions">
+          <button type="button" onClick={() => openStage("generate")}>
+            Continue to Generate
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { ComponentType, ReactNode } from "react";
+import { GenerationSelectionProvider } from "../generation/selection";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
 import { availableStages, landingStage, readStage } from "./registry";
@@ -423,61 +424,63 @@ export function StudioPreviewHost<Draft>({
       </PreviewEntry.Provider>
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <PreviewViewer.Provider value={viewer}>
-            <StudioShell
-              key={opened.id}
-              available={available}
-              draft={opened.draft}
-              registry={registry}
-              source={opened.source}
-              modes={opened.modes}
-              stage={stage}
-              visible={showDraft}
-              onStage={(requested) => {
-                if (requested === stage) return;
-                writeRoute(requested, opened.id, "pushState");
-                setOpened({ ...opened, requested });
-              }}
-              savedHistory={
-                SavedHistory &&
-                showDraft && (
-                  <SavedHistory
-                    draft={opened.draft}
-                    name={opened.source.name}
-                    saved={opened.saved}
-                    attach={(saved) => {
-                      routeSaved(saved.id);
-                      setOpened((current) =>
-                        current?.id === opened.id
-                          ? {
-                              ...current,
-                              saved,
-                              source: {
-                                ...current.source,
-                                id: saved.id,
-                                name: saved.title,
-                              },
-                            }
-                          : current,
-                      );
-                    }}
-                    open={openSaved}
-                    close={() => {
-                      routeSaved(undefined);
-                      writeRoute();
-                      setOpened(null);
-                      setSurface("chooser");
-                    }}
-                  />
-                )
-              }
-              exitButton={
-                <button ref={exitButton} type="button" onClick={requestExit}>
-                  Return to existing Studio
-                </button>
-              }
-            />
-          </PreviewViewer.Provider>
+          <GenerationSelectionProvider key={viewer} owner={viewer}>
+            <PreviewViewer.Provider value={viewer}>
+              <StudioShell
+                key={opened.id}
+                available={available}
+                draft={opened.draft}
+                registry={registry}
+                source={opened.source}
+                modes={opened.modes}
+                stage={stage}
+                visible={showDraft}
+                onStage={(requested) => {
+                  if (requested === stage) return;
+                  writeRoute(requested, opened.id, "pushState");
+                  setOpened({ ...opened, requested });
+                }}
+                savedHistory={
+                  SavedHistory &&
+                  showDraft && (
+                    <SavedHistory
+                      draft={opened.draft}
+                      name={opened.source.name}
+                      saved={opened.saved}
+                      attach={(saved) => {
+                        routeSaved(saved.id);
+                        setOpened((current) =>
+                          current?.id === opened.id
+                            ? {
+                                ...current,
+                                saved,
+                                source: {
+                                  ...current.source,
+                                  id: saved.id,
+                                  name: saved.title,
+                                },
+                              }
+                            : current,
+                        );
+                      }}
+                      open={openSaved}
+                      close={() => {
+                        routeSaved(undefined);
+                        writeRoute();
+                        setOpened(null);
+                        setSurface("chooser");
+                      }}
+                    />
+                  )
+                }
+                exitButton={
+                  <button ref={exitButton} type="button" onClick={requestExit}>
+                    Return to existing Studio
+                  </button>
+                }
+              />
+            </PreviewViewer.Provider>
+          </GenerationSelectionProvider>
           <AlertDialog.Root
             open={showDraft && confirmExit}
             onOpenChange={setConfirmExit}

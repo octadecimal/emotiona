@@ -25,7 +25,7 @@ pub(crate) fn routes() -> Router<AppState> {
 struct Input<'a> {
     #[serde(borrow)]
     draft: &'a RawValue,
-    columns: [[String; 3]; 5],
+    columns: [[Option<String>; 3]; 5],
 }
 
 fn invalid(message: impl Into<String>, path: &str) -> ApiError {
@@ -45,21 +45,32 @@ fn calculate(body: &[u8]) -> Result<Response, ApiError> {
     let input: Input<'_> = serde_json::from_str(json_body(body)?.get())
         .map_err(|_| invalid("Send a Lines draft and five columns of three symbols.", "/"))?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|error| invalid(error, "/draft"))?;
-    let columns = input
-        .columns
-        .each_ref()
-        .map(|column| column.each_ref().map(String::as_str));
+    let columns = input.columns.each_ref().map(|column| {
+        column
+            .each_ref()
+            .map(|symbol| symbol.as_deref().unwrap_or(""))
+    });
     let result = if let Some(rules) = snapshot.win_rules() {
         let definition = &snapshot.snapshot().definition;
-        if columns
-            .iter()
-            .flatten()
-            .any(|symbol| !definition.symbols.iter().any(|id| id == symbol))
-        {
-            return Err(invalid(
-                "Paint every position with an enabled symbol.",
-                "/columns",
-            ));
+        for (reel, column) in input.columns.iter().enumerate() {
+            for (row, symbol) in column.iter().enumerate() {
+                let active = rules
+                    .layout()
+                    .is_none_or(|layout| layout.is_active([reel, row]));
+                if active
+                    && !symbol
+                        .as_ref()
+                        .is_some_and(|id| definition.symbols.contains(id))
+                {
+                    return Err(invalid(
+                        "Paint every active position with an enabled symbol.",
+                        "/columns",
+                    ));
+                }
+                if !active && symbol.is_some() {
+                    return Err(invalid("Leave inactive positions unpainted.", "/columns"));
+                }
+            }
         }
         let candidates: Vec<Candidate> = rules.evaluate(definition, &columns);
         let total = u64::try_from(total(&candidates)).map_err(|_| {
