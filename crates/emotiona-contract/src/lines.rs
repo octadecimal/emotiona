@@ -166,14 +166,18 @@ pub fn enumerate(
     let definition = &snapshot.snapshot().definition;
     // Resolution bounds each of the five strip lengths at 4,096, so this fits u64.
     let lengths = definition.strips.each_ref().map(|strip| strip.len() as u32);
-    let cells = CellDraws::new(definition).map(|draws| NaturalCells::new(draws, definition));
+    let win_rules = snapshot.win_rules();
+    let cells = natural_cells(snapshot);
+    let work = win_rules.map_or(definition.lines.len().max(1), |rules| {
+        rules.work(definition)
+    });
     let combinations = cells.as_ref().map_or_else(
         || lengths.into_iter().map(u64::from).product::<u64>(),
         NaturalCells::combinations,
     );
     let limit = max_combinations
         .min(MAX_EXACT_COMBINATIONS)
-        .min(MAX_EXACT_PATH_CHECKS / definition.lines.len().max(1) as u64);
+        .min(MAX_EXACT_PATH_CHECKS / work as u64);
     if combinations > limit {
         return Err(EnumerationError::CombinationLimit {
             combinations,
@@ -184,9 +188,16 @@ pub fn enumerate(
     let mut stops = [0; 5];
     let mut counts = BTreeMap::new();
     for index in 0..combinations {
-        let amount = match &cells {
-            Some(cells) => evaluator.total_on_grid(&cells.grid(index), cap)?,
-            None => evaluator.total_at(definition, stops, cap)?,
+        let grid = cells.as_ref().map_or_else(
+            || cyclic_window(definition, stops).expect("internal stops are in bounds"),
+            |cells| cells.grid(index),
+        );
+        let amount = if let Some(rules) = win_rules {
+            let total = crate::win_rules::total(&rules.evaluate(definition, &grid));
+            let capped = cap.map_or(total, |amount| total.min(u128::from(amount.0)));
+            Amount(u64::try_from(capped).map_err(|_| EnumerationError::AwardOverflow)?)
+        } else {
+            evaluator.total_on_grid(&grid, cap)?
         };
         *counts.entry(amount).or_default() += 1;
         for (stop, length) in stops.iter_mut().zip(lengths).rev() {
@@ -200,6 +211,16 @@ pub fn enumerate(
     Ok(ExactDistribution {
         combinations,
         counts,
+    })
+}
+
+pub(crate) fn natural_cells(snapshot: &ResolvedSnapshot) -> Option<NaturalCells<'_>> {
+    let definition = &snapshot.snapshot().definition;
+    let draws = CellDraws::new(definition)?;
+    Some(if snapshot.win_rules().is_some() {
+        NaturalCells::full_grid(draws)
+    } else {
+        NaturalCells::new(draws, definition)
     })
 }
 
@@ -299,70 +320,83 @@ impl Evaluation for LinesEvaluator<'_> {
     }
 
     fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str> {
+        let reveal = reveal_sequence(self.cells.is_some());
+        if let Some(effect) = reveal_step(context, self.cells.as_ref())? {
+            return Ok(Some(effect));
+        }
         let events = context.events();
-        let reveal = 2 + if self.cells.is_some() { CELLS } else { 5 };
-        let effect = match events.len() {
-            1 => Effect::BeginSpin,
-            step if step < reveal => {
-                let reel = step - 2;
-                if let Some(cells) = &self.cells {
-                    return Ok(Some(Effect::Draw {
-                        id: format!("cell-{}-{}", reel / 3, reel % 3),
-                        bound: cells.bound,
-                    }));
-                }
-                let length = context.definition().strips[reel].len();
-                Effect::Draw {
-                    id: format!("reel-{reel}"),
-                    bound: NonZeroU32::new(length as u32).ok_or("empty Lines strip")?,
-                }
-            }
-            step if step == reveal => {
-                let mut draws = [0; CELLS];
-                for (draw, event) in draws.iter_mut().zip(&events[2..reveal]) {
-                    let Payload::Drawn { value, .. } = event.payload else {
-                        return Err("missing Lines draw");
-                    };
-                    *draw = value;
-                }
-                if self.cells.is_some() {
-                    Effect::RevealCells { tickets: draws }
-                } else {
-                    Effect::RevealLines {
-                        stops: draws[..5].try_into().expect("five stops"),
-                    }
-                }
-            }
-            _ => {
-                let columns = match &events[reveal].payload {
-                    Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
-                        columns
-                    }
-                    _ => return Err("missing Lines grid"),
-                };
-                let grid = columns
-                    .each_ref()
-                    .map(|column| column.each_ref().map(String::as_str));
-                let next = match &events[events.len() - 1].payload {
-                    Payload::GridRevealed { .. } | Payload::CellsRevealed { .. } => 0,
-                    Payload::AwardApplied { id, .. } => {
-                        self.payouts.lines.partition_point(|line| line.id <= *id)
-                    }
-                    _ => return Err("unexpected Lines event"),
-                };
-                self.payouts.lines[next..]
-                    .iter()
-                    .find_map(|line| {
-                        self.payouts
-                            .winner(line, &grid)
-                            .map(|award| Effect::Credit {
-                                id: line.id.clone(),
-                                amount: award.amount,
-                            })
-                    })
-                    .unwrap_or(Effect::Finish)
-            }
+        let columns = match &events[reveal].payload {
+            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => columns,
+            _ => return Err("missing Lines grid"),
         };
+        let grid = columns
+            .each_ref()
+            .map(|column| column.each_ref().map(String::as_str));
+        let next = match &events[events.len() - 1].payload {
+            Payload::GridRevealed { .. } | Payload::CellsRevealed { .. } => 0,
+            Payload::AwardApplied { id, .. } => {
+                self.payouts.lines.partition_point(|line| line.id <= *id)
+            }
+            _ => return Err("unexpected Lines event"),
+        };
+        let effect = self.payouts.lines[next..]
+            .iter()
+            .find_map(|line| {
+                self.payouts
+                    .winner(line, &grid)
+                    .map(|award| Effect::Credit {
+                        id: line.id.clone(),
+                        amount: award.amount,
+                    })
+            })
+            .unwrap_or(Effect::Finish);
         Ok(Some(effect))
     }
+}
+
+pub(crate) fn reveal_sequence(independent: bool) -> usize {
+    2 + if independent { CELLS } else { 5 }
+}
+
+pub(crate) fn reveal_step(
+    context: &Context<'_>,
+    cells: Option<&CellDraws<'_>>,
+) -> Result<Option<Effect>, &'static str> {
+    let events = context.events();
+    let reveal = reveal_sequence(cells.is_some());
+    let effect = match events.len() {
+        1 => Effect::BeginSpin,
+        step if step < reveal => {
+            let reel = step - 2;
+            if let Some(cells) = cells {
+                return Ok(Some(Effect::Draw {
+                    id: format!("cell-{}-{}", reel / 3, reel % 3),
+                    bound: cells.bound,
+                }));
+            }
+            let length = context.definition().strips[reel].len();
+            Effect::Draw {
+                id: format!("reel-{reel}"),
+                bound: NonZeroU32::new(length as u32).ok_or("empty Lines strip")?,
+            }
+        }
+        step if step == reveal => {
+            let mut draws = [0; CELLS];
+            for (draw, event) in draws.iter_mut().zip(&events[2..reveal]) {
+                let Payload::Drawn { value, .. } = event.payload else {
+                    return Err("missing Lines draw");
+                };
+                *draw = value;
+            }
+            if cells.is_some() {
+                Effect::RevealCells { tickets: draws }
+            } else {
+                Effect::RevealLines {
+                    stops: draws[..5].try_into().expect("five stops"),
+                }
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(effect))
 }

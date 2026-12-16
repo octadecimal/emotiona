@@ -11,6 +11,7 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
   let grid: Variant<"grid-revealed" | "cells-revealed"> | undefined;
   let reveal = -1;
   let wins: Variant<"wins-evaluated">["wins"] = [];
+  let candidates: Variant<"win-rules-evaluated">["candidates"] = [];
 
   for (const { sequence, payload } of playback.events) {
     if (sequence > current.sequence) break;
@@ -20,9 +21,13 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
         grid = payload;
         reveal = sequence;
         wins = [];
+        candidates = [];
         break;
       case "wins-evaluated":
         wins = payload.wins;
+        break;
+      case "win-rules-evaluated":
+        candidates = payload.candidates;
         break;
       case "spin-started":
         variables.startSpin();
@@ -51,10 +56,16 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
     payload.kind === "award-applied" && "id" in payload
       ? playback.awards.get(payload.id)
       : undefined;
+  const ruleWins =
+    payload.kind === "win-rules-evaluated"
+      ? candidates.filter(({ disposition }) => disposition === "accepted")
+      : payload.kind === "award-applied" && "id" in payload
+        ? candidates.filter(({ id }) => id === payload.id)
+        : [];
   const positions =
-    recordedPositions ??
+    (ruleWins.length === 0 ? recordedPositions : undefined) ??
     new Set(
-      acceptedWins.flatMap((win) =>
+      [...acceptedWins, ...ruleWins].flatMap((win) =>
         win.positions.map(([reel, row]) => `${reel},${row}`),
       ),
     );
@@ -89,6 +100,8 @@ export function eventTitle(payload: PlaybackPayload) {
       return `Draw · ${payload.id}`;
     case "variable-set":
       return `State change · ${payload.id}`;
+    case "win-rules-evaluated":
+      return "Win Rules evaluated";
     case "wins-evaluated":
       return payload.wins.length ? "Accepted wins" : "No accepted wins";
     case "award-applied":

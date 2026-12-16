@@ -1,6 +1,8 @@
 import { amount, array, ensure, id, index, object, version } from "./wire";
 import { independentEvaluatorVersion, maxCellWeight } from "./independent";
 
+import { readWinCandidates, winRulesVersion } from "./win-rules";
+
 const maxSteps = 4096;
 const maxModeDepth = 17;
 
@@ -91,6 +93,10 @@ function readPayload(input: unknown) {
         previous: before,
         value: after,
       } as const;
+    }
+    case "win-rules-evaluated": {
+      const wire = object(input, "kind candidates");
+      return { kind, candidates: readWinCandidates(wire.candidates) };
     }
     case "award-applied": {
       const wire = object(input, "kind id requested");
@@ -270,7 +276,11 @@ export function readSeededLedger(input: unknown) {
     "invalid execution rules",
   );
   const { events, total, completion } = readSeededEvents(wire.events);
-  if (evaluator === independentEvaluatorVersion) {
+  const withRules = evaluator === winRulesVersion;
+  const weighted =
+    evaluator === independentEvaluatorVersion ||
+    (withRules && events[17]?.payload.kind === "cells-revealed");
+  if (weighted) {
     const draws = events.slice(2, 17);
     const firstDraw = draws[0]?.payload;
     ensure(
@@ -286,7 +296,7 @@ export function readSeededLedger(input: unknown) {
         ) &&
         events[17]?.payload.kind === "cells-revealed" &&
         events
-          .slice(18, -1)
+          .slice(withRules ? 19 : 18, -1)
           .every(({ payload }) => payload.kind === "award-applied"),
       "invalid independent cell ledger",
     );
@@ -301,6 +311,57 @@ export function readSeededLedger(input: unknown) {
     "too many round events",
   );
   ensure(total === amount(wire.total), "round total disagrees with events");
+  const traces = events.filter(
+    ({ payload }) => payload.kind === "win-rules-evaluated",
+  );
+  if (withRules) {
+    const reveal = weighted ? 17 : 7;
+    const grid = events[reveal]?.payload;
+    if (!weighted) {
+      const draws = events.slice(2, 7);
+      ensure(
+        events[1]?.payload.kind === "spin-started" &&
+          grid?.kind === "grid-revealed" &&
+          draws.length === 5 &&
+          draws.every(
+            ({ payload }, reel) =>
+              payload.kind === "drawn" &&
+              payload.id === "reel-" + reel &&
+              payload.bound <= 4096 &&
+              payload.value === grid.stops[reel],
+          ),
+        "Invalid cyclic Win Rules ledger.",
+      );
+    }
+    const trace = traces[0];
+    ensure(
+      traces.length === 1 &&
+        trace?.payload.kind === "win-rules-evaluated" &&
+        trace.sequence === reveal + 1,
+      "Missing Win Rules trace after the grid reveal.",
+    );
+    const winners = trace.payload.candidates.filter(
+      ({ disposition }) => disposition === "accepted",
+    );
+    const credits = events.slice(trace.sequence + 1, -1);
+    ensure(
+      (completion === "finished"
+        ? credits.length === winners.length
+        : credits.length <= winners.length) &&
+        credits.every(
+          ({ payload }, index) =>
+            payload.kind === "award-applied" &&
+            payload.id === winners[index]?.id &&
+            payload.requested === winners[index]?.amount,
+        ),
+      "Win Rules credits disagree with the accepted trace.",
+    );
+  } else {
+    ensure(
+      traces.length === 0,
+      "Unexpected Win Rules trace for this evaluator.",
+    );
+  }
   if (completion === "hard-cap") {
     const credit = events.at(-2);
     ensure(

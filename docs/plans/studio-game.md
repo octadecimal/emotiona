@@ -120,19 +120,17 @@ Rules:
 
 ### Slice 8: Wilds, scatter and award resolution
 
-- **Status:** in progress
+- **Status:** merged in #195
 - **Depends on:** Slice 6
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Members can configure [Win Rules](../../apps/studio/src/studio-preview/win-rules-editor.tsx), choose how simultaneous wins pay, and inspect accepted and rejected matches on the painted grid. The [v4 evaluator](../../crates/emotiona-contract/WIN_RULES.md) uses the same award logic for both natural sources, seeded discovery, and playback.
 
-**Outcome** The rule engine explains competing awards (Decision 3).
+Rules:
 
-**Changes for members** Choose how simultaneous matches pay and inspect rejected candidates.
-
-Compose wild exclusions, own pay, scatter and count rules with direction, minimum, priority, exclusivity and overlap policy. Specify within-rule and between-rule resolution. Scope multipliers to qualifying use with highest, additive bonus or product semantics. Extend discovery and playback vectors.
-
-**Verify** Check two 2× bonuses on 10× yield 20×, 30× and 40× respectively. Test all-wild ties and one scatter overlapping a line.
+- Set wild exclusions and own pay, line direction, scatter thresholds and exact counts, and the minimum and resolution for each rule. Use priority, exclusivity, and overlap to resolve conflicts. By default choose the highest award per path or symbol. Explicit Sum with shared positions enabled can stack qualifying prefixes, wild substitutes, and scatter thresholds.
+- Scope each multiplier to cells used in the match, cells used as substitutes, or the grid. Two 2× multipliers on 10× pay 20× with Highest, 30× with Additive Bonus, and 40× with Product.
+- Bind executable behavior to the evaluator version and canonical math identity. Preserve accepted and rejected candidates before applying the hard cap so replay explains the award decision and the credited value. Painted results carry no seed evidence.
 
 ### Slice 9: Ways and topology
 

@@ -198,6 +198,45 @@ impl Generation<'_> {
                 _ => None,
             })
             .collect();
+        if self.snapshot.win_rules().is_some() {
+            let candidates = round
+                .events()
+                .iter()
+                .find_map(|event| match &event.payload {
+                    Payload::WinRulesEvaluated { candidates } => Some(candidates),
+                    _ => None,
+                })
+                .ok_or(Error::InvalidTrace)?;
+            let by_id: BTreeMap<_, _> = candidates
+                .iter()
+                .filter(|candidate| candidate.accepted())
+                .map(|candidate| (candidate.id.as_str(), candidate))
+                .collect();
+            let pattern = credits
+                .iter()
+                .map(|&(id, _, _)| {
+                    let candidate = by_id.get(id).ok_or(Error::InvalidTrace)?;
+                    Ok((
+                        &candidate.rule_id,
+                        &candidate.line_id,
+                        &candidate.symbol_id,
+                        &candidate.positions,
+                    ))
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            return Ok(Outcome {
+                ordinal: index,
+                seed: self.settings.seed(index),
+                payout: round.total(),
+                trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+                grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", grid)?,
+                pattern_hash: digest_hex(b"emotiona-win-rules-pattern-v4\0", &pattern)?,
+                experience_hash: digest_hex(
+                    b"emotiona-win-rules-experience-v4\0",
+                    &(grid, &pattern, &credits, reason),
+                )?,
+            });
+        }
         let lines = &self.snapshot.snapshot().definition.lines;
         let pattern = credits
             .iter()

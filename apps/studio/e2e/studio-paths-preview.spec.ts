@@ -136,3 +136,80 @@ test("paints a scenario and compares the same grid before and after disabling a 
   await expect(award).toHaveText("26×");
   expect(generationRequests).toEqual([]);
 });
+
+test("composes grid and line awards and explains rejected overlap", async ({
+  page,
+}) => {
+  const editor = await openPaths(page);
+  await editor.getByRole("button", { name: "Test in Win Rules →" }).click();
+  const scenario = page.getByRole("region", { name: "Painted scenario" });
+  const award = scenario.getByLabel("Scenario award");
+  await expect(award).toHaveText("26×");
+  await scenario.getByText("Configure win rules", { exact: true }).click();
+  await scenario.getByRole("button", { name: "Add rule", exact: true }).click();
+  await scenario.getByText(/rule-2 · Scatter/u).click();
+  const scatter = scenario
+    .locator("details.studio-win-rule")
+    .filter({ hasText: "rule-2 · Scatter" });
+  const qualifiers = scatter.getByRole("group", { name: "Qualifying symbols" });
+  for (const checkbox of await qualifiers.getByRole("checkbox").all()) {
+    if (await checkbox.isChecked()) await checkbox.uncheck();
+  }
+  await qualifiers
+    .getByRole("checkbox", { name: "Diamond", exact: true })
+    .check();
+  await scenario
+    .getByRole("button", { name: "Apply win rules", exact: true })
+    .click();
+  await expect(award).toHaveText("31×");
+
+  await scatter
+    .getByRole("checkbox", { name: "Allow shared positions" })
+    .uncheck();
+  await expect(award).toHaveText("31×");
+  await scenario
+    .getByRole("button", { name: "Apply win rules", exact: true })
+    .click();
+  await expect(award).toHaveText("26×");
+  const trace = scenario.getByRole("region", { name: "Evaluation trace" });
+  await trace.getByText("Rule match details").click();
+  await trace
+    .getByRole("button", {
+      name: /rule-2 · Diamond · 3 positions · 5× · Shares positions/u,
+    })
+    .click();
+  await expect(scenario.locator('[data-rejected="true"]')).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(award).toHaveText("31×");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(award).toHaveText("26×");
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await page.getByLabel("Draw source").selectOption("independent");
+  const switchSource = page.getByRole("button", {
+    name: "Apply weights and switch source",
+  });
+  if (await switchSource.isVisible()) {
+    await page
+      .getByRole("group", { name: "Set independent weights" })
+      .getByLabel("Diamond weight")
+      .fill("2");
+    await switchSource.click();
+  }
+  await expect(page.getByLabel("Draw source")).toHaveValue("independent");
+  const weightedRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/studio/lines-scenario",
+  );
+  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  const weightedBody = (await weightedRequest).postData();
+  expect(weightedBody).toContain('"evaluatorVersion":4');
+  expect(weightedBody).toContain('"independentWeights"');
+  await expect(award).toHaveText("26×");
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+});
