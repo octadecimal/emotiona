@@ -17,6 +17,12 @@ it("opens a real Symbols editor through the production opt-in", async () => {
   expect(screen.getByRole("heading", { name: "Symbol library" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   expect(screen.getByRole("heading", { name: "Diamond" })).toBeVisible();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Diamond ");
+  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  expect(name).toHaveValue("Diamond");
 });
 
 it("holds unapplied input and exact selection when capability is withdrawn", async () => {

@@ -91,7 +91,7 @@ function symbolSetting(
   return { policy, value, min, max };
 }
 
-function symbol(input: unknown): LinesSymbol {
+export function decodeSymbol(input: unknown): LinesSymbol {
   const wire = record(input);
   const id = text(wire.id, 64);
   if (!/^[A-Za-z0-9_.-]+$/u.test(id)) throw new Error("Invalid symbol ID.");
@@ -140,7 +140,7 @@ export function linesAuthoringJson(draft: LinesDraft) {
 
 export function decodeLinesDraft(input: unknown): LinesDraft {
   const wire = record(input);
-  const symbols = list(wire.symbols, 128, symbol);
+  const symbols = list(wire.symbols, 128, decodeSymbol);
   if (new Set(symbols.map(({ id }) => id)).size !== symbols.length)
     throw new Error("Symbol IDs must be unique.");
   const strips = list(wire.strips, 5, (strip) =>

@@ -4,6 +4,7 @@ import { useStudioValue } from "./draft";
 import {
   changeSymbolParticipation,
   clusteringRange,
+  decodeSymbol,
   fitPolicies,
   symbolReferences,
   tiers,
@@ -134,16 +135,17 @@ function SymbolFields({
       clustering: readSetting(form, "clustering", symbol.clustering),
     };
     try {
-      draft.edit(`Edit ${symbol.name}`, (value) =>
-        JSON.stringify(updated) === JSON.stringify(symbol)
-          ? value
-          : {
-              ...value,
-              symbols: value.symbols.map((item) =>
-                item.id === symbol.id ? updated : item,
-              ),
-            },
-      );
+      const decoded = decodeSymbol(updated);
+      if (JSON.stringify(decoded) === JSON.stringify(symbol)) {
+        event.currentTarget.reset();
+      } else {
+        draft.edit(`Edit ${symbol.name}`, (value) => ({
+          ...value,
+          symbols: value.symbols.map((item) =>
+            item.id === symbol.id ? decoded : item,
+          ),
+        }));
+      }
       draft.setPending(false);
       setError("");
     } catch (error) {
