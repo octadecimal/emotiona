@@ -1,0 +1,151 @@
+use super::*;
+use crate::jobs::{
+    generation::{self, VerifiedProgress},
+    store,
+};
+use emotiona_contract::{generation::Generation, resolution::resolve_lines};
+use serde_json::{json, value::RawValue};
+
+const RUN: &str = "00000000000000000000000000000001";
+const PACKAGE: &str = "10000000000000000000000000000001";
+
+#[test]
+fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let auth = Auth::open(dir.path()).unwrap();
+    auth.create_member("test", "test").unwrap();
+    let session = auth.sign_in("test", "test", "local").unwrap();
+    let account = auth.authenticate(&session.token).unwrap().unwrap();
+    let draft = RawValue::from_string(
+        json!({
+            "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"draft","modeId":"base",
+            "modes":[{
+                "id":"base","symbols":["A"],"strips":[["A"],["A"],["A"],["A"],["A"]],
+                "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards":[{"symbolId":"A","count":5,"amount":["2"],"quantize":"exact"}]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let prepared = generation::prepare(
+        Some(&draft),
+        None,
+        serde_json::from_value(json!({
+            "cap":"2000000","ranges":[],"exacts":[{"payout":"2000000",
+            "probability":{"numerator":"1","denominator":"1"}}]
+        }))
+        .unwrap(),
+        emotiona_contract::generation::Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 1,
+            evidence_seeds: 1,
+            enumeration_limit: 1,
+            max_retained: 1,
+        },
+    )
+    .unwrap();
+    store::enqueue_run(&auth, &account, RUN, prepared, None).unwrap();
+    crate::jobs::worker::tick(&auth, false, || true).unwrap();
+    let selection = Selection {
+        owner: "test".into(),
+        id: PACKAGE.into(),
+        kind: Kind::Verified,
+        input_digest: store::artifact(&auth, &account, RUN, "input", false)
+            .unwrap()
+            .0,
+        result_digest: store::artifact(&auth, &account, RUN, "result", false)
+            .unwrap()
+            .0,
+    };
+
+    for cancelled in [true, false] {
+        let stage = Stage::begin(&auth, &account, RUN, &selection).unwrap();
+        let source = &stage.source;
+        let progress = VerifiedProgress::restore(
+            &source.input,
+            &source.math_hash,
+            source.cursor,
+            &source.checkpoint,
+        )
+        .unwrap();
+        let (origin, candidate) = progress
+            .stage_package(
+                selection.kind,
+                emotiona_export::Origin {
+                    run_id: RUN.into(),
+                    revision_id: None,
+                    input_digest: selection.input_digest.clone(),
+                    result_digest: selection.result_digest.clone(),
+                },
+            )
+            .unwrap();
+        stage.write(&candidate).unwrap();
+        assert!(matches!(
+            download(&auth, &account, RUN, PACKAGE),
+            Err(Error::Missing)
+        ));
+        let verified = stage.reopen().unwrap();
+        progress
+            .check_package(&verified, selection.kind, &origin)
+            .unwrap();
+        if cancelled {
+            let substituted = resolve_lines(&draft.get().replace("\"A\"", "\"B\"")).unwrap();
+            let foreign = Generation::prepare(
+                &substituted,
+                &serde_json::from_value(json!({
+                    "cap":"2000000","ranges":[],"exacts":[{"payout":"2000000",
+                    "probability":{"numerator":"1","denominator":"1"}}]
+                }))
+                .unwrap(),
+                emotiona_contract::generation::Settings {
+                    seed_prefix: [0; 24],
+                    seed_budget: 1,
+                    evidence_seeds: 1,
+                    enumeration_limit: 1,
+                    max_retained: 1,
+                },
+            )
+            .unwrap();
+            let mut discovery = foreign.start();
+            foreign.scan(&mut discovery, 0..1).unwrap();
+            let foreign_archive = emotiona_export::encode_run_package(
+                selection.kind,
+                origin.clone(),
+                &foreign,
+                substituted.canonical_math(),
+                &discovery,
+            )
+            .unwrap();
+            emotiona_export::read_run_package(foreign_archive.as_slice(), None).unwrap();
+            assert!(matches!(
+                progress.check_package(&foreign_archive, selection.kind, &origin),
+                Err(Error::ExportBlocked(_))
+            ));
+            cancel(&auth, &account, RUN, PACKAGE).unwrap();
+        } else {
+            let mut replacement = verified.clone();
+            replacement[0] ^= 1;
+            auth.db()
+                .execute(
+                    "UPDATE export_packages SET bytes = ?1 WHERE id = ?2",
+                    (replacement, PACKAGE),
+                )
+                .unwrap();
+        }
+        assert!(matches!(
+            stage.publish(&verified, &AtomicBool::new(false)),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            download(&auth, &account, RUN, PACKAGE),
+            Err(Error::Missing)
+        ));
+        stage.discard();
+        let remaining: i64 = auth.db().query_row(
+            "SELECT (SELECT count(*) FROM artifact_reservations) + (SELECT count(*) FROM generation_read_leases)",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(remaining, 0);
+    }
+}

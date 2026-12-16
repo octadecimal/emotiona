@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 const jobs = "/api/generation/jobs";
 const owner = "studio-member";
@@ -18,7 +19,11 @@ async function request(page: Page, path: string, body?: object) {
             },
       );
       const data: unknown = await response.json();
-      return { status: response.status, data };
+      return {
+        status: response.status,
+        data,
+        etag: response.headers.get("etag"),
+      };
     },
     { path, body },
   );
@@ -83,6 +88,15 @@ test("reconnects to real generation evidence and extends a short pool", async ({
       status: 200,
       data: { state: "failed", cursor: 1, failure: "seed_budget" },
     });
+  await expect(requestPackage(page, id, "verified")).resolves.toMatchObject({
+    status: 422,
+  });
+  const development = await requestPackage(page, id, "development");
+  expect(development).toMatchObject({
+    status: 201,
+    data: { kind: "development" },
+  });
+  await downloadPackage(page, id, development.id);
   expect(
     await request(page, `${jobs}/${id}/extend`, {
       owner,
@@ -107,4 +121,59 @@ test("reconnects to real generation evidence and extends a short pool", async ({
   expect(await request(page, `${jobs}/${extended}/trace/0`)).toMatchObject({
     status: 200,
   });
+  const verified = await requestPackage(page, extended, "verified");
+  expect(verified).toMatchObject({ status: 201, data: { kind: "verified" } });
+  await downloadPackage(page, extended, verified.id);
 });
+
+async function requestPackage(
+  page: Page,
+  run: string,
+  kind: "development" | "verified",
+) {
+  const id = randomBytes(16).toString("hex");
+  const path = `${jobs}/${run}`;
+  const [input, result] = await Promise.all([
+    request(page, `${path}/input`),
+    request(page, `${path}/result`),
+  ]);
+  expect(input.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  expect(result.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  return {
+    id,
+    ...(await request(page, `${path}/packages`, {
+      owner,
+      id,
+      kind,
+      inputDigest: input.etag?.slice(1, -1),
+      resultDigest: result.etag?.slice(1, -1),
+    })),
+  };
+}
+
+async function downloadPackage(page: Page, run: string, id: string) {
+  const path = `${jobs}/${run}/packages/${id}`;
+  const response = await page.request.head(path);
+  expect(response.status()).toBe(200);
+  await page.evaluate((href) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.textContent = "Download test package";
+    document.body.prepend(link);
+  }, path);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Download test package" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
+  const bytes = await readFile(await download.path());
+  expect(bytes.subarray(0, "manifest.json".length).toString()).toBe(
+    "manifest.json",
+  );
+  expect(response.headers().etag).toBe(
+    `"${createHash("sha256").update(bytes).digest("hex")}"`,
+  );
+  await page
+    .getByRole("link", { name: "Download test package" })
+    .evaluate((link) => link.remove());
+}

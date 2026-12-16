@@ -1,0 +1,293 @@
+use super::*;
+use emotiona_contract::{feasibility::PlanInput, resolution::resolve_lines};
+use serde_json::json;
+
+fn draft(last_award: &str) -> emotiona_contract::resolution::ResolvedSnapshot {
+    resolve_lines(
+        &json!({
+            "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"test","modeId":"base",
+            "modes":[{
+                "id":"base","symbols":["A","B","C"],
+                "strips":[["A","B","C"],["A"],["A"],["A"],["A"]],
+                "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards":[{"symbolId":"B","count":1,"amount":["1.0"],"quantize":"exact"},
+                          {"symbolId":"C","count":1,"amount":[last_award],"quantize":"exact"}]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+fn make(kind: Kind, minimum: u32) -> io::Result<Vec<u8>> {
+    let snapshot = draft("2.0");
+    let plan: PlanInput = serde_json::from_value(json!({
+        "cap":"2000000", "ranges":[], "exacts":[
+            {"payout":"0","probability":{"numerator":"1","denominator":"4"}},
+            {"payout":"1000000","probability":{"numerator":"1","denominator":"2"},
+             "minima":{"distinctSeeds":minimum}},
+            {"payout":"2000000","probability":{"numerator":"1","denominator":"4"}}
+        ]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 12,
+            evidence_seeds: 0,
+            enumeration_limit: 3,
+            max_retained: 12,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..12).unwrap();
+    encode_run_package(
+        kind,
+        Origin {
+            run_id: "run".into(),
+            revision_id: Some("revision".into()),
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        snapshot.canonical_math(),
+        &discovery,
+    )
+}
+
+fn unpack(bytes: &[u8]) -> [Vec<u8>; 5] {
+    let mut archive = tar::Archive::new(bytes);
+    let mut bodies = archive.entries().unwrap().map(|entry| {
+        let mut bytes = Vec::new();
+        entry.unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    });
+    let parts = std::array::from_fn(|_| bodies.next().unwrap());
+    assert!(bodies.next().is_none());
+    parts
+}
+
+fn repack(mut parts: [Vec<u8>; 5], change: impl FnOnce(&mut Value, &mut [Vec<u8>; 4])) -> Vec<u8> {
+    let [manifest, definition, targets, pool, events] = &mut parts;
+    let mut manifest: Value = serde_json::from_slice(manifest).unwrap();
+    let mut bodies = [definition, targets, pool, events].map(std::mem::take);
+    change(&mut manifest, &mut bodies);
+    for (index, bytes) in bodies.iter().enumerate() {
+        manifest["files"][index]["sha256"] = json!(sha256(bytes));
+        manifest["files"][index]["bytes"] = json!(bytes.len().to_string());
+    }
+    let head = encode(&manifest).unwrap();
+    let mut output = Vec::new();
+    archive::write(
+        &mut output,
+        &[
+            (&MANIFEST, &head),
+            (&FILES[0], &bodies[0]),
+            (&FILES[1], &bodies[1]),
+            (&FILES[2], &bodies[2]),
+            (&FILES[3], &bodies[3]),
+        ],
+    )
+    .unwrap();
+    output
+}
+
+fn records(bytes: &[u8]) -> Vec<Value> {
+    bytes
+        .strip_suffix(b"\n")
+        .unwrap()
+        .split(|byte| *byte == b'\n')
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect()
+}
+
+fn encode_records(records: Vec<Value>) -> Vec<u8> {
+    records
+        .into_iter()
+        .flat_map(|row| encode(&row).unwrap())
+        .collect()
+}
+
+fn rejects(bytes: Vec<u8>, expected: &str) {
+    let error = read_run_package(bytes.as_slice(), None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(expected), "{error}");
+}
+
+#[test]
+fn verified_archive_reopens_with_exact_odds_and_selected_ledger() {
+    let bytes = make(Kind::Verified, 1).unwrap();
+    let package = read_run_package(bytes.as_slice(), Some(1)).unwrap();
+    assert_eq!(package.kind, Kind::Verified);
+    assert_eq!(package.total_mass, share(1, 1));
+    assert_eq!(package.hit_rate, share(3, 4));
+    assert_eq!(package.rtp, share(1, 1));
+    assert_eq!(package.payout_weights[&Amount(1_000_000)], share(1, 2));
+    assert_eq!(package.pool.len(), 12);
+    assert!(package.seed_shortfalls.is_empty());
+    assert_eq!(
+        package.round.unwrap()["events"][0]["payload"]["kind"],
+        "round-started"
+    );
+}
+
+#[test]
+fn replays_the_versioned_win_rules_fixture_from_packaged_math() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/win-rules-v4.json"
+    ))
+    .unwrap();
+    let snapshot = resolve_lines(&fixture["draft"].to_string()).unwrap();
+    let plan = serde_json::from_value(json!({
+       "cap":"15000000", "ranges":[], "exacts":[
+           {"payout":"15000000","probability":{"numerator":"1","denominator":"1"}}
+       ]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 1,
+            evidence_seeds: 0,
+            enumeration_limit: 1,
+            max_retained: 1,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..1).unwrap();
+    let archive = encode_run_package(
+        Kind::Verified,
+        Origin {
+            run_id: "win-rules".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        snapshot.canonical_math(),
+        &discovery,
+    )
+    .unwrap();
+    let package = read_run_package(archive.as_slice(), Some(0)).unwrap();
+    assert_eq!(
+        package.math_hash,
+        fixture["round"]["snapshotId"].as_str().unwrap()
+    );
+    assert_eq!(package.round.unwrap(), fixture["round"]);
+}
+
+#[test]
+fn rejects_missing_and_inaccurate_disclosure_even_with_intact_files() {
+    assert!(make(Kind::Verified, 11).is_err());
+    let bytes = make(Kind::Development, 11).unwrap();
+    let package = read_run_package(bytes.as_slice(), None).unwrap();
+    assert_eq!(package.seed_shortfalls.len(), 1);
+    assert_eq!(package.seed_shortfalls[0].required, Amount(11));
+    for mutation in 0..4 {
+        rejects(
+            repack(unpack(&bytes), |manifest, _| match mutation {
+                0 => manifest["seedShortfalls"] = json!([]),
+                1 => manifest["seedShortfalls"][0]["actual"] = json!("11"),
+                2 => manifest["seedShortfalls"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({
+                        "scope":"exact","lower":"0","upper":"0","actual":"0","required":"1"
+                    })),
+                _ => manifest
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("seedShortfalls")
+                    .map(|_| ())
+                    .unwrap(),
+            }),
+            if mutation == 3 {
+                "missing field"
+            } else {
+                "inaccurate seed shortfall"
+            },
+        );
+    }
+}
+
+#[test]
+fn rejects_payout_removal_even_when_exact_rtp_is_preserved() {
+    let bytes = make(Kind::Verified, 1).unwrap();
+    let forged = repack(unpack(&bytes), |manifest, bodies| {
+        let pool = records(&bodies[2]);
+        let mut kept = Vec::new();
+        let mut events = Vec::new();
+        for (mut row, round) in pool.into_iter().zip(records(&bodies[3])) {
+            if row["payout"] != "1000000" {
+                let weight: Share = serde_json::from_value(row["weight"].clone()).unwrap();
+                row["weight"] = json!(&weight + &weight);
+                kept.push(row);
+                events.push(round);
+            }
+        }
+        manifest["odds"]["roundCount"] = json!(kept.len());
+        manifest["odds"]["eventCount"] = json!(
+            events
+                .iter()
+                .map(|event| event["events"].as_array().unwrap().len())
+                .sum::<usize>()
+        );
+        manifest["odds"]["hitRate"] = json!(share(1, 2));
+        assert_eq!(manifest["odds"]["rtp"], json!(share(1, 1)));
+        bodies[2] = encode_records(kept);
+        bodies[3] = encode_records(events);
+    });
+    rejects(forged, "pool row differs");
+}
+
+#[test]
+fn rejects_rehashed_definition_weight_round_and_award_changes() {
+    let bytes = make(Kind::Verified, 1).unwrap();
+    rejects(
+        repack(unpack(&bytes), |_, bodies| {
+            bodies[0] = [draft("3.0").canonical_math(), b"\n"].concat();
+        }),
+        "definition identity disagrees",
+    );
+    rejects(
+        repack(unpack(&bytes), |_, bodies| {
+            let mut rows = records(&bodies[2]);
+            rows[0]["weight"] = json!(share(1, 99));
+            bodies[2] = encode_records(rows);
+        }),
+        "pool row differs",
+    );
+    rejects(
+        repack(unpack(&bytes), |_, bodies| {
+            let mut rounds = records(&bodies[3]);
+            rounds.pop();
+            bodies[3] = encode_records(rounds);
+        }),
+        "missing archive record",
+    );
+    rejects(
+        repack(unpack(&bytes), |_, bodies| {
+            let mut rounds = records(&bodies[3]);
+            let award = rounds
+                .iter_mut()
+                .find_map(|round| {
+                    round["events"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|event| event["payload"]["kind"] == "award-applied")
+                })
+                .unwrap();
+            award["payload"]["id"] = json!("substituted");
+            bodies[3] = encode_records(rounds);
+        }),
+        "delivered events differ",
+    );
+}

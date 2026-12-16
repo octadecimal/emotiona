@@ -1,9 +1,13 @@
-//! A bounded reader for Studio consumer archive v1.
+//! Bounded readers for Studio consumer archives.
 
 mod archive;
 mod playback;
+mod run;
 mod wire;
 
+pub use run::{
+    Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, encode_run_package, read_run_package,
+};
 pub use wire::{PoolRound, Provenance};
 
 use emotiona_contract::{Round, Snapshot};

@@ -87,7 +87,9 @@ impl<'de> Deserialize<'de> for Share {
         }
 
         fn integer(value: &str) -> Option<BigUint> {
-            (value.len() <= 4096 && value.bytes().all(|byte| byte.is_ascii_digit()))
+            // A frozen generation denominator can reach 16,384 bits. Reserve
+            // room for multiplying by an amount and for dividing among seeds.
+            (value.len() <= 5000 && value.bytes().all(|byte| byte.is_ascii_digit()))
                 .then(|| value.parse().ok())
                 .flatten()
         }

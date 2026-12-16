@@ -1,9 +1,30 @@
 use crate::{invalid, require};
 use sha2::{Digest, Sha256};
-use std::io::{self, Read, Take};
+use std::io::{self, Read, Take, Write};
 use tar::Header;
 
 const BLOCK: usize = 512;
+
+pub(crate) fn write(
+    mut output: impl Write,
+    bodies: &[(&crate::wire::File, &[u8])],
+) -> io::Result<()> {
+    for (file, bytes) in bodies {
+        require(
+            !bytes.is_empty() && bytes.len() as u64 <= file.limit,
+            "archive entry exceeds bounds",
+        )?;
+        let mut header = Header::new_ustar();
+        header.set_path(file.path)?;
+        header.set_size(bytes.len() as u64);
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_cksum();
+        output.write_all(header.as_bytes())?;
+        output.write_all(bytes)?;
+        output.write_all(&[0; BLOCK][..(BLOCK - bytes.len() % BLOCK) % BLOCK])?;
+    }
+    output.write_all(&[0; 2 * BLOCK])
+}
 
 /// V1 is a strict USTAR subset. Read headers directly so no TAR extension can
 /// rename an entry, add a sparse map, or substitute bytes behind its declared size.

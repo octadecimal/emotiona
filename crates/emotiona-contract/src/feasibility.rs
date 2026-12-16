@@ -143,7 +143,7 @@ pub struct KeyEvidence {
     pub replayed_seeds: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CoverageScope {
     Exact,
@@ -183,8 +183,8 @@ pub enum ExportStatus {
 
 /// An owned immutable handoff. Generation uses the positive exact weights and
 /// retains all explicit leaves and range-level requirements for verification.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FrozenAllocation {
     version: u32,
     identity: SnapshotIdentity,
@@ -194,8 +194,8 @@ pub struct FrozenAllocation {
     rtp: Share,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FrozenRange {
     target: RangeTarget,
     allocated_keys: Vec<Amount>,
