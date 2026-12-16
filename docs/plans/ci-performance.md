@@ -1,6 +1,6 @@
 # CI performance
 
-**Status:** active
+**Status:** complete
 
 This plan covers task caching and browser test sharding for Emotiona.
 
