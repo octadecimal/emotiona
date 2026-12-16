@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Studio } from "../studio";
 import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
@@ -6,6 +6,7 @@ import type { RecoveryAccess } from "../games/use-saved-games";
 import { SignIn } from "./sign-in";
 import { StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
+import { createPreviewPersistence } from "../studio-preview/saved-history";
 
 type State =
   | { readonly kind: "checking" }
@@ -32,6 +33,11 @@ export function AuthGate() {
   const [recovering, setRecovering] = useState(false);
   const recovery = useRef<RecoveryAccess | null>(null);
   const [recoveryFailed, setRecoveryFailed] = useState(false);
+  const viewer = state.kind === "signed-in" ? state.account.username : null;
+  const persistence = useMemo(
+    () => (viewer === null ? undefined : createPreviewPersistence(viewer)),
+    [viewer],
+  );
   const registerRecovery = useCallback((access: RecoveryAccess | null) => {
     recovery.current = access;
   }, []);
@@ -118,6 +124,7 @@ export function AuthGate() {
           key={state.account.username}
           registry={studioPreviewRegistry}
           viewer={state.account.username}
+          {...(persistence && { persistence })}
         >
           <Studio
             account={state.account}

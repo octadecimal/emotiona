@@ -1,7 +1,7 @@
 use crate::AuthError;
 use rusqlite::{OptionalExtension as _, Transaction};
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE workspace_revision_schema (
@@ -82,7 +82,7 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), AuthError> {
                 |row| row.get(0),
             )
             .optional()?;
-        if version != Some(VERSION) {
+        if version != Some(1) && version != Some(VERSION) {
             return Err(AuthError::Storage(format!(
                 "unsupported workspace revision version {version:?}"
             )));
@@ -90,5 +90,20 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), AuthError> {
     } else {
         tx.execute_batch(SCHEMA)?;
     }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_draft_editor (
+            game_id TEXT PRIMARY KEY NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+            source TEXT NOT NULL
+         ) STRICT;
+         CREATE TABLE IF NOT EXISTS workspace_revision_editor (
+            game_id TEXT NOT NULL,
+            revision_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            PRIMARY KEY (game_id, revision_id),
+            FOREIGN KEY (game_id, revision_id)
+                REFERENCES workspace_named_revisions(game_id, id) ON DELETE CASCADE
+         ) STRICT;
+         UPDATE workspace_revision_schema SET version = 2 WHERE version = 1;",
+    )?;
     Ok(())
 }

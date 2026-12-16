@@ -123,6 +123,9 @@ fn apply(
             }
             output["definition"] = json!(definition);
             output["canonicalMath"] = json!(canonical);
+            if let Some(editor) = revision.editor(tx, game_id)? {
+                output["editor"] = json!(editor);
+            }
             Ok(output)
         }
         Action::CopyRevision {
@@ -139,6 +142,7 @@ fn apply(
                 &definition,
                 Some(&revision.dependencies),
             )?;
+            write_editor(tx, &destination, revision.editor(tx, game_id)?.as_deref())?;
             Ok(json!({"gameId": destination, "draftVersion": 1}))
         }
         _ => {
@@ -146,14 +150,19 @@ fn apply(
             match action {
                 Action::VersionedDraft {} => {
                     let draft = draft(tx, game_id)?;
-                    Ok(json!({
+                    let mut output = json!({
                         "gameId": game_id, "draftVersion": draft.version, "definition": draft.definition,
                         "dependencies": draft.dependencies.as_deref().map(decode::<Value>).transpose()?,
-                    }))
+                    });
+                    if let Some(editor) = draft_editor(tx, game_id)? {
+                        output["editor"] = json!(editor);
+                    }
+                    Ok(output)
                 }
                 Action::SaveVersionedDraft {
                     expected_draft_version,
                     definition,
+                    editor,
                     ..
                 } => {
                     let current = draft_version(tx, game_id)?;
@@ -164,6 +173,7 @@ fn apply(
                     let evidence = resolved.map(Dependencies::from).map(|deps| json!(deps));
                     let serialized = evidence.as_ref().map(Value::to_string);
                     write_draft(tx, game_id, version, definition, serialized.as_deref())?;
+                    write_editor(tx, game_id, editor.as_deref())?;
                     Ok(
                         json!({"gameId": game_id, "draftVersion": version, "dependencies": evidence}),
                     )
@@ -192,6 +202,32 @@ fn apply(
             }
         }
     }
+}
+
+fn draft_editor(tx: &Transaction<'_>, game: &str) -> Result<Option<String>> {
+    Ok(tx
+        .query_row(
+            "SELECT source FROM workspace_draft_editor WHERE game_id = ?1",
+            [game],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+fn write_editor(tx: &Transaction<'_>, game: &str, editor: Option<&str>) -> Result<()> {
+    if let Some(editor) = editor {
+        tx.execute(
+            "INSERT INTO workspace_draft_editor VALUES (?1, ?2)
+             ON CONFLICT (game_id) DO UPDATE SET source = excluded.source",
+            (game, editor),
+        )?;
+    } else {
+        tx.execute(
+            "DELETE FROM workspace_draft_editor WHERE game_id = ?1",
+            [game],
+        )?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -277,6 +313,11 @@ fn name_revision(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (game, &id, ordinal, parent.map(|(id, _)| id), name, expected, now, &definition_hash, math_hash, dependencies),
     )?;
+    tx.execute(
+        "INSERT INTO workspace_revision_editor (game_id, revision_id, source)
+         SELECT game_id, ?2, source FROM workspace_draft_editor WHERE game_id = ?1",
+        (game, &id),
+    )?;
     Ok(json!({"gameId": game, "revisionId": id, "draftVersion": expected}))
 }
 
@@ -299,6 +340,14 @@ const REVISION_QUERY: &str =
      LEFT JOIN workspace_revision_shares s ON s.game_id = r.game_id AND s.revision_id = r.id";
 
 impl Revision {
+    fn editor(&self, tx: &Transaction<'_>, game: &str) -> Result<Option<String>> {
+        Ok(tx.query_row(
+            "SELECT source FROM workspace_revision_editor WHERE game_id = ?1 AND revision_id = ?2",
+            (game, &self.id),
+            |row| row.get(0),
+        ).optional()?)
+    }
+
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             id: row.get(0)?,

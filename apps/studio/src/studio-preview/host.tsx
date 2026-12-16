@@ -8,9 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { createStudioDraft } from "./draft";
-import type { StudioDraft } from "./draft";
+import type { StudioDraft, StudioSelection } from "./draft";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
@@ -34,7 +34,32 @@ interface OpenDraft<Draft> {
   draft: StudioDraft<Draft>;
   modes: ReturnType<StudioRegistry<Draft>["modes"]>;
   requested: Stage;
+  saved?: SavedDraft<Draft>;
 }
+
+export interface SavedDraft<Draft> {
+  id: string;
+  title: string;
+  version: number;
+  value: Draft;
+}
+
+export interface PreviewPersistence<Draft> {
+  load: (id: string, signal: AbortSignal) => Promise<SavedDraft<Draft>>;
+  Chooser: ComponentType<{ open: (saved: SavedDraft<Draft>) => void }>;
+  History: ComponentType<PreviewHistoryProps<Draft>>;
+}
+
+export interface PreviewHistoryProps<Draft> {
+  draft: StudioDraft<Draft>;
+  saved: SavedDraft<Draft> | undefined;
+  name: string;
+  attach: (saved: SavedDraft<Draft>) => void;
+  open: (saved: SavedDraft<Draft>) => void;
+  close: () => void;
+}
+
+const savedKey = "studio-draft";
 
 function openDraft<Draft>(
   registry: StudioRegistry<Draft>,
@@ -69,6 +94,16 @@ function remember(key: string, value: string | null) {
   }
 }
 
+function savedPosition(key: string, value?: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else if (value !== undefined) localStorage.setItem(key, value);
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 function writeRoute(
   stage?: Stage,
   draftId?: string,
@@ -93,11 +128,13 @@ export function StudioPreviewHost<Draft>({
   registry,
   viewer,
   entryPath = "/",
+  persistence,
   children,
 }: {
   registry: StudioRegistry<Draft>;
   viewer: string;
   entryPath?: string;
+  persistence?: PreviewPersistence<Draft>;
   children: ReactNode;
 }) {
   const key = `emotiona:studio-preview:${viewer}`;
@@ -115,6 +152,7 @@ export function StudioPreviewHost<Draft>({
       preference(optedInKey) !== "1"
     )
       return null;
+    if (persistence && search.has(savedKey)) return null;
     const source = registry.sources.find(
       ({ id }) => id === preference(sourceKey),
     );
@@ -134,7 +172,14 @@ export function StudioPreviewHost<Draft>({
     }
   });
   const [surface, setSurface] = useState<"legacy" | "chooser" | "draft">(
-    opened ? "draft" : "legacy",
+    opened
+      ? "draft"
+      : persistence &&
+          preference(optedInKey) === "1" &&
+          window.location.pathname === entryPath &&
+          new URLSearchParams(window.location.search).has(savedKey)
+        ? "chooser"
+        : "legacy",
   );
   const [confirmExit, setConfirmExit] = useState(false);
   const [sourceError, setSourceError] = useState(false);
@@ -147,6 +192,78 @@ export function StudioPreviewHost<Draft>({
     : undefined;
   const draftId = opened?.id;
   const lastStageKey = opened && stageKey(opened.source);
+  const savedId = opened?.saved?.id;
+
+  function routeSaved(id: string | undefined) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set(savedKey, id);
+    else url.searchParams.delete(savedKey);
+    window.history.replaceState(window.history.state, "", url);
+  }
+
+  function openSaved(saved: SavedDraft<Draft>) {
+    const source: StudioSource = {
+      id: saved.id,
+      name: saved.title,
+      label: saved.title,
+      kind: "custom",
+      input: () => saved.value,
+    };
+    const requested = landingStage(
+      available,
+      source.kind,
+      undefined,
+      readStage(savedPosition(stageKey(source))),
+    );
+    if (!requested) return;
+    const next = openDraft(registry, source, requested);
+    const stored = savedPosition(`${key}:selection:${saved.id}`);
+    if (stored) {
+      const [kind, id] = stored.split("\n");
+      if (kind && id) next.draft.select({ kind, id });
+    }
+    remember(optedInKey, "1");
+    routeSaved(saved.id);
+    writeRoute(requested, next.id);
+    setOpened({ ...next, saved });
+    setSourceError(false);
+    setSurface("draft");
+  }
+
+  const restoreSaved = useEffectEvent(openSaved);
+  useEffect(() => {
+    if (
+      !persistence ||
+      preference(optedInKey) !== "1" ||
+      window.location.pathname !== entryPath
+    )
+      return;
+    const id = new URLSearchParams(window.location.search).get(savedKey);
+    if (!id) return;
+    const abort = new AbortController();
+    void persistence.load(id, abort.signal).then(
+      (saved) => {
+        if (!abort.signal.aborted) restoreSaved(saved);
+      },
+      () => {
+        if (!abort.signal.aborted) setSourceError(true);
+      },
+    );
+    return () => abort.abort();
+  }, [persistence, entryPath, optedInKey]);
+
+  useEffect(() => {
+    if (!savedId || !opened) return;
+    const selection = opened.draft.selection;
+    function store(value: StudioSelection | null) {
+      savedPosition(
+        `${key}:selection:${savedId}`,
+        value ? `${value.kind}\n${value.id}` : null,
+      );
+    }
+    store(selection.get());
+    return selection.subscribe(() => store(selection.get()));
+  }, [opened, key, savedId]);
 
   useLayoutEffect(() => {
     if (surface === "chooser") choiceHeading.current?.focus();
@@ -159,6 +276,7 @@ export function StudioPreviewHost<Draft>({
   useLayoutEffect(() => {
     if (surface !== "draft" || !stage || !opened || !lastStageKey) return;
     remember(lastStageKey, stage);
+    if (opened.saved) savedPosition(lastStageKey, stage);
     writeRoute(stage, opened.id);
   }, [surface, stage, opened, lastStageKey]);
 
@@ -209,6 +327,7 @@ export function StudioPreviewHost<Draft>({
       const next = openDraft(registry, source, requested);
       remember(optedInKey, "1");
       remember(sourceKey, source.id);
+      routeSaved(undefined);
       writeRoute(requested, next.id, "pushState");
       setSourceError(false);
       setOpened(next);
@@ -230,6 +349,7 @@ export function StudioPreviewHost<Draft>({
   function exit() {
     remember(optedInKey, null);
     writeRoute();
+    routeSaved(undefined);
     setConfirmExit(false);
     setSurface("legacy");
     setSourceError(false);
@@ -247,6 +367,8 @@ export function StudioPreviewHost<Draft>({
   const recentId = surface === "chooser" ? preference(sourceKey) : null;
   const recent = registry.sources.find(({ id }) => id === recentId);
   const showDraft = surface === "draft";
+  const SavedChooser = persistence?.Chooser;
+  const SavedHistory = persistence?.History;
 
   return (
     <>
@@ -275,6 +397,7 @@ export function StudioPreviewHost<Draft>({
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
           <StudioShell
+            key={opened.id}
             available={available}
             draft={opened.draft}
             registry={registry}
@@ -287,6 +410,39 @@ export function StudioPreviewHost<Draft>({
               writeRoute(requested, opened.id, "pushState");
               setOpened({ ...opened, requested });
             }}
+            savedHistory={
+              SavedHistory &&
+              showDraft && (
+                <SavedHistory
+                  draft={opened.draft}
+                  name={opened.source.name}
+                  saved={opened.saved}
+                  attach={(saved) => {
+                    routeSaved(saved.id);
+                    setOpened((current) =>
+                      current?.id === opened.id
+                        ? {
+                            ...current,
+                            saved,
+                            source: {
+                              ...current.source,
+                              id: saved.id,
+                              name: saved.title,
+                            },
+                          }
+                        : current,
+                    );
+                  }}
+                  open={openSaved}
+                  close={() => {
+                    routeSaved(undefined);
+                    writeRoute();
+                    setOpened(null);
+                    setSurface("chooser");
+                  }}
+                />
+              )
+            }
             exitButton={
               <button ref={exitButton} type="button" onClick={requestExit}>
                 Return to existing Studio
@@ -307,10 +463,12 @@ export function StudioPreviewHost<Draft>({
                 }}
               >
                 <AlertDialog.Title className="dialog-title">
-                  Discard session-only changes?
+                  {savedId
+                    ? "Discard unsaved changes?"
+                    : "Discard session-only changes?"}
                 </AlertDialog.Title>
                 <AlertDialog.Description className="dialog-description">
-                  Returning to the existing Studio clears the draft changes in
+                  Returning to the existing Studio clears unsaved changes in
                   this tab.
                 </AlertDialog.Description>
                 <div className="dialog-actions">
@@ -335,7 +493,12 @@ export function StudioPreviewHost<Draft>({
           <h1 ref={choiceHeading} tabIndex={-1}>
             Studio preview
           </h1>
-          <p>Draft changes are session-only.</p>
+          <p>
+            {persistence
+              ? "Start a Lines draft or open a saved game."
+              : "Draft changes are session-only."}
+          </p>
+          {SavedChooser && <SavedChooser open={openSaved} />}
           <div className="studio-preview-actions">
             {registry.sources.map((source) => (
               <button

@@ -139,6 +139,7 @@ export function StudioShell<Draft>({
   visible,
   onStage,
   exitButton,
+  savedHistory,
 }: {
   available: readonly Stage[];
   draft: StudioDraft<Draft>;
@@ -149,6 +150,7 @@ export function StudioShell<Draft>({
   visible: boolean;
   onStage: (stage: Stage) => void;
   exitButton: ReactNode;
+  savedHistory?: ReactNode;
 }) {
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
     stage ? [stage] : [],
@@ -294,6 +296,7 @@ export function StudioShell<Draft>({
         {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
       </div>
       <DraftHistory draft={draft} />
+      {savedHistory}
       {pendingStage && pendingStage !== stage && (
         <div className="studio-preview-card">
           {available.includes(pendingStage) ? (
