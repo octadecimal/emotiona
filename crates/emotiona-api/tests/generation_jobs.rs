@@ -450,6 +450,22 @@ async fn exhausted_run_extends_once_and_reclassifies_with_private_replay() {
     .await;
     assert_eq!(status, 200, "{trace}");
 
+    for (resource, expected) in [("progress", extended), ("trace/0", trace)] {
+        for _ in 0..2 {
+            assert_eq!(
+                network(
+                    address,
+                    "GET",
+                    &format!("{extension}/{resource}"),
+                    &second,
+                    Value::Null
+                )
+                .await,
+                (200, expected.clone())
+            );
+        }
+    }
+
     for resource in [
         "",
         "/input",

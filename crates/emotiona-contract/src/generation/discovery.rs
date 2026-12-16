@@ -26,7 +26,7 @@ pub struct Outcome {
     pub experience_hash: String,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Discovery {
     run_hash: String,
     ranges: Vec<Range<u32>>,

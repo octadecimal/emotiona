@@ -300,6 +300,183 @@ fn real_pause_and_cancel_fence_concurrent_writes_and_retry_keeps_evidence() {
 }
 
 #[test]
+fn repeated_live_pauses_preserve_crash_allowance_and_debit_work() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let account = account(auth);
+    let other = store.reopen();
+    real(auth, &account, 1, 65).unwrap();
+    for _ in 0..2 {
+        store::pause(auth, &account, &id(1), true).unwrap();
+    }
+    assert!(worker::claim(&other, false, || true).unwrap().is_none());
+    store::pause(auth, &account, &id(1), false).unwrap();
+    worker::tick(&other, false, || true).unwrap();
+    let before = checkpoint(auth, owner, 1);
+    assert_eq!(before.0, 64);
+    let mut revoked = None;
+    for _ in 0..7 {
+        let lease = worker::claim(&other, false, || true).unwrap().unwrap();
+        if let Some(previous) = revoked {
+            assert!(!publish(&other, &previous, evaluate(&previous)).unwrap());
+        }
+        assert_eq!(lease.cursor, 64);
+        for _ in 0..2 {
+            store::pause(auth, &account, &id(1), true).unwrap();
+            assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
+        }
+        store::pause(auth, &account, &id(1), false).unwrap();
+        assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
+        assert_eq!(checkpoint(auth, owner, 1).1, before.1);
+        revoked = Some(lease);
+    }
+    worker::tick(&other, false, || true).unwrap();
+    assert_eq!(checkpoint(auth, owner, 1).2, "succeeded");
+    let usage = write(auth, |tx, now| Ok(store::work_usage(tx, owner, now)?)).unwrap();
+    assert_eq!(usage, (9, 9));
+    real(auth, &account, 2, 65).unwrap();
+    for _ in 0..2 {
+        worker::tick(&other, false, || true).unwrap();
+    }
+    assert_eq!(result(auth, owner, 1), result(auth, owner, 2));
+}
+
+#[test]
+fn pausing_an_expired_lease_still_consumes_crash_allowance() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let account = account(auth);
+    let other = store.reopen();
+    real(auth, &account, 1, 1).unwrap();
+    for _ in 0..5 {
+        let lease = worker::claim(&other, false, || true).unwrap().unwrap();
+        store.advance(LEASE_SECONDS);
+        for _ in 0..2 {
+            store::pause(auth, &account, &id(1), true).unwrap();
+        }
+        store::pause(auth, &account, &id(1), false).unwrap();
+        assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
+    }
+    assert!(worker::claim(&other, false, || true).unwrap().is_none());
+    assert_eq!(checkpoint(auth, owner, 1).3.as_deref(), Some("work_limit"));
+}
+
+#[test]
+fn reused_stub_queue_preserves_rows_and_production_capacity() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    let draft = input(70, "A", 1);
+    for job in 1..=4 {
+        submit(&store.auth, owner, job, &draft).unwrap();
+    }
+    let lost = claim(&store.auth).unwrap().unwrap();
+    let auth = store.reopen();
+    let account = account(&auth);
+    assert!(matches!(
+        store::get(&auth, &account, &id(1), false),
+        Err(Error::Missing)
+    ));
+    real(&auth, &account, 5, 1).unwrap();
+    store.advance(LEASE_SECONDS);
+    worker::tick(&auth, false, || true).unwrap();
+    assert_eq!(checkpoint(&auth, owner, 5).2, "succeeded");
+    assert!(!publish(&auth, &lost, evaluate(&lost)).unwrap());
+    assert!(worker::claim(&auth, false, || true).unwrap().is_none());
+    for job in 1..=4 {
+        assert_eq!(checkpoint(&auth, owner, job).0, 0);
+        assert!(store::artifact(&auth, &account, &id(job), "input", true).is_ok());
+    }
+    assert!(matches!(
+        submit(&auth, owner, 6, &draft),
+        Err(Error::Limit("queue"))
+    ));
+}
+
+#[test]
+#[ignore = "release-mode timing probe for wide generation recovery and inspection"]
+fn wide_generation_recovery_timing() {
+    let mut draft = input(1, "A", 1)["draft"].clone();
+    draft["modes"][0]["symbols"] = json!(["A", "B"]);
+    let fixed = vec!["A"; 10];
+    draft["modes"][0]["strips"] = json!([
+        ["A", "A", "A", "A", "A", "B", "B", "B", "B", "B"],
+        fixed,
+        fixed,
+        fixed,
+        ["A"],
+    ]);
+    let lines: Vec<_> = (0..243)
+        .map(|index| {
+            let rows: Vec<_> = (0..5).map(|place| index / 3_u32.pow(place) % 3).collect();
+            json!({"id": format!("path-{index:03}"), "rows": rows})
+        })
+        .collect();
+    draft["modes"][0]["lines"] = json!(lines);
+    let draft = serde_json::value::to_raw_value(&draft).unwrap();
+    let plan = serde_json::from_value(json!({
+        "cap":"500000000",
+        "exacts":[{"payout":"486000000", "probability":{"numerator":"1","denominator":"1"}}],
+        "ranges":[]
+    }))
+    .unwrap();
+    let settings = emotiona_contract::generation::Settings {
+        seed_prefix: [0; 24],
+        seed_budget: 4096,
+        evidence_seeds: 0,
+        enumeration_limit: 10000,
+        max_retained: 3000,
+    };
+    let prepared = generation::prepare(Some(&draft), None, plan, settings).unwrap();
+    let bytes = &prepared.job.bytes;
+    let hash = &prepared.job.snapshot_hash;
+    let mut checkpoint = prepared.checkpoint;
+    let mut warm = None;
+    for cursor in (0..4032).step_by(64) {
+        let (progress, verified) =
+            generation::evaluate(bytes, hash, 4096, cursor, &checkpoint, warm).unwrap();
+        assert_eq!(progress.cursor, cursor + 64);
+        checkpoint = progress.ids;
+        warm = Some(verified);
+    }
+    let started = Instant::now();
+    let (cold, _) = generation::evaluate(bytes, hash, 4096, 4032, &checkpoint, None).unwrap();
+    let cold_time = started.elapsed();
+    let (completed, _) =
+        generation::evaluate(bytes, hash, 4096, 4032, &checkpoint, warm.clone()).unwrap();
+    assert_eq!(cold.result, completed.result);
+    let started = Instant::now();
+    let restored = generation::VerifiedProgress::restore(bytes, hash, 4032, &checkpoint).unwrap();
+    let progress = restored.evidence(None).unwrap();
+    let cold_progress = started.elapsed();
+    let warm = warm.unwrap();
+    let started = Instant::now();
+    let warm_progress = warm.evidence(None).unwrap();
+    let warm_progress_time = started.elapsed();
+    assert_eq!(progress, warm_progress);
+    let progress: Value = serde_json::from_slice(&progress).unwrap();
+    let retained = progress["pool"]["buckets"][0]["outcomes"]
+        .as_array()
+        .unwrap();
+    let ordinal = retained[0]["ordinal"].as_u64().unwrap() as u32;
+    let started = Instant::now();
+    let cold_trace = generation::VerifiedProgress::restore(bytes, hash, 4032, &checkpoint)
+        .unwrap()
+        .evidence(Some(ordinal))
+        .unwrap();
+    let cold_trace_time = started.elapsed();
+    let started = Instant::now();
+    let warm_trace = warm.evidence(Some(ordinal)).unwrap();
+    let warm_trace_time = started.elapsed();
+    assert_eq!(cold_trace, warm_trace);
+    eprintln!(
+        "243 lines, 10,000 stop combinations, cursor 4032, {} retained: cold batch={cold_time:?}, progress cold/warm={cold_progress:?}/{warm_progress_time:?}, trace cold/warm={cold_trace_time:?}/{warm_trace_time:?}, lease={LEASE_SECONDS}s",
+        retained.len()
+    );
+}
+
+#[test]
 fn real_quota_refuses_growth_and_reclaims_only_expired_evidence() {
     let store = Store::new();
     let auth = &store.auth;
@@ -432,7 +609,7 @@ async fn idle_poll_keeps_the_only_run_slot_free_and_reclaims_expired_jobs() {
         }
         UNIX_EPOCH + Duration::from_secs(time.load(Ordering::SeqCst).try_into().unwrap())
     }));
-    let task = tokio::spawn(run(auth, limit, true));
+    let task = tokio::spawn(run(auth, limit, true, Arc::default()));
     let free_slots = tokio::time::timeout(Duration::from_secs(5), receive)
         .await
         .unwrap()
@@ -473,7 +650,7 @@ async fn contended_worker_cleans_up_and_queues_for_the_next_run_slot() {
         }
         UNIX_EPOCH + Duration::from_secs(time.load(Ordering::SeqCst).try_into().unwrap())
     }));
-    let task = tokio::spawn(run(auth, limit.clone(), true));
+    let task = tokio::spawn(run(auth, limit.clone(), true, Arc::default()));
     tokio::time::timeout(Duration::from_secs(5), receive)
         .await
         .unwrap()

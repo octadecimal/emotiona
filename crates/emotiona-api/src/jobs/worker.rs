@@ -1,4 +1,8 @@
-use std::{collections::VecDeque, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::Serialize;
@@ -11,8 +15,8 @@ use super::{
     input::{BATCH, Input, checkpoint_digest, input_digest},
     retention::expire,
     store::{
-        OWNER_BATCHES_PER_MINUTE, TOTAL_BATCHES_PER_MINUTE, finish, publish_result, work_usage,
-        write,
+        Evidence, OWNER_BATCHES_PER_MINUTE, TOTAL_BATCHES_PER_MINUTE, finish, publish_result,
+        work_usage, write,
     },
 };
 
@@ -22,17 +26,40 @@ const INTERRUPTED_BATCHES: u32 = 4;
 const WARM_CHECKPOINTS: usize = 4;
 
 #[derive(Default)]
-struct Checkpoints(VecDeque<(String, generation::VerifiedProgress)>);
+pub(crate) struct Checkpoints(Mutex<VecDeque<(String, Arc<generation::VerifiedProgress>)>>);
 
 impl Checkpoints {
-    fn take(&mut self, digest: &str) -> Option<generation::VerifiedProgress> {
-        let index = self.0.iter().position(|(key, _)| key == digest)?;
-        self.0.remove(index).map(|(_, checkpoint)| checkpoint)
+    fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
+        let mut entries = self.0.lock().unwrap();
+        let index = entries.iter().position(|(key, _)| key == digest)?;
+        let entry = entries.remove(index)?;
+        let checkpoint = entry.1.clone();
+        entries.push_front(entry);
+        Some(checkpoint)
     }
 
-    fn remember(&mut self, digest: String, checkpoint: generation::VerifiedProgress) {
-        self.0.push_front((digest, checkpoint));
-        self.0.truncate(WARM_CHECKPOINTS);
+    fn remember(&self, digest: String, checkpoint: Arc<generation::VerifiedProgress>) {
+        let mut entries = self.0.lock().unwrap();
+        entries.retain(|(key, _)| key != &digest);
+        entries.push_front((digest, checkpoint));
+        entries.truncate(WARM_CHECKPOINTS);
+    }
+
+    pub(super) fn evidence(&self, evidence: Evidence, ordinal: Option<u32>) -> Result<Vec<u8>> {
+        // The store checks the owner, expiry, and digests before a cache lookup.
+        let verified = if let Some(verified) = self.get(&evidence.checkpoint_digest) {
+            verified
+        } else {
+            let verified = Arc::new(generation::VerifiedProgress::restore(
+                &evidence.input,
+                &evidence.job.snapshot_hash,
+                evidence.job.cursor,
+                &evidence.checkpoint,
+            )?);
+            self.remember(evidence.checkpoint_digest, verified.clone());
+            verified
+        };
+        verified.evidence(ordinal)
     }
 }
 
@@ -95,8 +122,9 @@ fn claim_pending(
     let disabled = tx
         .query_row(
             "SELECT j.owner, j.id FROM generation_jobs j JOIN accounts a ON a.id = j.owner
-             WHERE j.expires_at IS NULL AND a.disabled = 1 LIMIT 1",
-            [],
+             WHERE j.expires_at IS NULL AND a.disabled = 1
+               AND (?1 OR j.driver IS NOT 'seed-stub-v1') LIMIT 1",
+            [allow_stub],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()?;
@@ -204,13 +232,13 @@ fn claim_pending(
 
 #[cfg(test)]
 pub(super) fn tick(auth: &Auth, allow_stub: bool, try_slot: impl FnOnce() -> bool) -> Result<()> {
-    tick_with_cache(auth, allow_stub, &mut Checkpoints::default(), try_slot)
+    tick_with_cache(auth, allow_stub, &Checkpoints::default(), try_slot)
 }
 
 fn tick_with_cache(
     auth: &Auth,
     allow_stub: bool,
-    checkpoints: &mut Checkpoints,
+    checkpoints: &Checkpoints,
     try_slot: impl FnOnce() -> bool,
 ) -> Result<()> {
     if let Some(lease) = claim(auth, allow_stub, try_slot)? {
@@ -218,7 +246,7 @@ fn tick_with_cache(
         if publish(auth, &lease, progress)?
             && let Some((digest, checkpoint)) = verified
         {
-            checkpoints.remember(digest, checkpoint);
+            checkpoints.remember(digest, Arc::new(checkpoint));
         }
     }
     Ok(())
@@ -243,12 +271,12 @@ pub(super) struct Progress {
 
 #[cfg(test)]
 pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
-    evaluate_cached(lease, &mut Checkpoints::default()).0
+    evaluate_cached(lease, &Checkpoints::default()).0
 }
 
 fn evaluate_cached(
     lease: &Lease,
-    checkpoints: &mut Checkpoints,
+    checkpoints: &Checkpoints,
 ) -> (
     Option<Progress>,
     Option<(String, generation::VerifiedProgress)>,
@@ -263,10 +291,11 @@ fn evaluate_cached(
         return (None, None);
     }
     if lease.real {
-        // A warm entry is only usable for the exact checkpoint that this
-        // worker published. A different process, cursor or input requires
-        // replay from the durable checkpoint.
-        let verified = checkpoints.take(&lease.checkpoint_digest);
+        // A warm entry is usable only for the exact verified checkpoint.
+        let verified = checkpoints
+            .get(&lease.checkpoint_digest)
+            .as_deref()
+            .cloned();
         let Ok((progress, verified)) = generation::evaluate(
             bytes,
             &lease.snapshot_hash,
@@ -277,13 +306,8 @@ fn evaluate_cached(
         ) else {
             return (None, None);
         };
-        let pending = progress.result.is_none().then(|| {
-            (
-                checkpoint_digest(&lease.input_digest, progress.cursor, &progress.ids),
-                verified,
-            )
-        });
-        return (Some(progress), pending);
+        let digest = checkpoint_digest(&lease.input_digest, progress.cursor, &progress.ids);
+        return (Some(progress), Some((digest, verified)));
     }
     (evaluate_legacy(lease, bytes), None)
 }
@@ -426,33 +450,33 @@ pub(super) fn publish(auth: &Auth, lease: &Lease, progress: Option<Progress>) ->
     })
 }
 
-pub(crate) async fn run(auth: Auth, run_limit: Arc<Semaphore>, allow_stub: bool) {
+pub(crate) async fn run(
+    auth: Auth,
+    run_limit: Arc<Semaphore>,
+    allow_stub: bool,
+    checkpoints: Arc<Checkpoints>,
+) {
     let poll_interval = Duration::from_millis(50);
     let mut waiting = None;
     let mut reserved = None;
-    let mut checkpoints = Checkpoints::default();
     loop {
         let auth = auth.clone();
         let limit = run_limit.clone();
         let queued = waiting.is_some();
         let mut permit = reserved.take();
-        let mut current_checkpoints = std::mem::take(&mut checkpoints);
+        let checkpoints = checkpoints.clone();
         let result = tokio::task::spawn_blocking(move || {
             let mut needs_slot = false;
-            let tick = tick_with_cache(&auth, allow_stub, &mut current_checkpoints, || {
+            tick_with_cache(&auth, allow_stub, &checkpoints, || {
                 if permit.is_none() && !queued {
                     permit = limit.try_acquire_owned().ok();
                 }
                 needs_slot = permit.is_none();
                 !needs_slot
-            });
-            (tick.map(|()| needs_slot), current_checkpoints)
+            })
+            .map(|()| needs_slot)
         })
         .await;
-        let result = result.map(|(result, updated)| {
-            checkpoints = updated;
-            result
-        });
         match result {
             Ok(Ok(true)) => {
                 // Join the semaphore queue only for eligible work. Keep polling

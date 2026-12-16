@@ -8,7 +8,7 @@ mod tests;
 mod worker;
 
 pub(crate) use retention::migrate;
-pub(crate) use worker::run;
+pub(crate) use worker::{Checkpoints, run};
 
 use axum::{
     Extension, Json, Router,
@@ -440,13 +440,7 @@ async fn inspect(
     let bytes = blocking(move || {
         let _permit = permit;
         let evidence = store::evidence(&state.auth, &account, &id)?;
-        let bytes = generation::evidence(
-            &evidence.input,
-            &evidence.job.snapshot_hash,
-            evidence.job.cursor,
-            &evidence.checkpoint,
-            ordinal,
-        )?;
+        let bytes = state.generation_checkpoints.evidence(evidence, ordinal)?;
         store::get(&state.auth, &account, &id, state.generation_stub)?;
         Ok(bytes)
     })

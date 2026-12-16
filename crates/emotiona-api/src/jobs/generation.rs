@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use emotiona_contract::{
     feasibility::{FrozenAllocation, PlanInput},
     generation::{Discovery, Error as EngineError, Generation, Pool, Settings},
@@ -51,11 +53,53 @@ pub(super) struct PreparedRun {
     pub(super) finished: Option<Progress>,
 }
 
+#[derive(Clone)]
 pub(super) struct VerifiedProgress {
-    input: Input,
-    snapshot: ResolvedSnapshot,
+    input: Arc<Input>,
+    snapshot: Arc<ResolvedSnapshot>,
     allocation: FrozenAllocation,
     discovery: Discovery,
+}
+
+impl VerifiedProgress {
+    pub(super) fn restore(
+        bytes: &[u8],
+        snapshot_hash: &str,
+        cursor: u32,
+        checkpoint: &[u8],
+    ) -> Result<Self> {
+        let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
+        let run = input.run(&snapshot)?;
+        let discovery = restore(&run, cursor, checkpoint)?;
+        let allocation = run.into_allocation();
+        Ok(Self {
+            input: Arc::new(input),
+            snapshot: Arc::new(snapshot),
+            allocation,
+            discovery,
+        })
+    }
+
+    pub(super) fn evidence(&self, ordinal: Option<u32>) -> Result<Vec<u8>> {
+        let run = Generation::from_allocation(
+            &self.snapshot,
+            self.allocation.clone(),
+            self.input.settings(),
+        )
+        .map_err(|_| Error::Corrupt)?;
+        if let Some(ordinal) = ordinal {
+            let outcome = self
+                .discovery
+                .outcomes()
+                .find(|outcome| outcome.ordinal == ordinal)
+                .ok_or(Error::Missing)?;
+            let trace: GeneratedRound = run.replay(outcome).map_err(|_| Error::Corrupt)?;
+            return Ok(serde_json::to_vec(&trace)?);
+        }
+        Ok(serde_json::to_vec(
+            &self.input.report(&run, &self.discovery)?,
+        )?)
+    }
 }
 
 pub(super) enum Action {
@@ -143,6 +187,14 @@ fn freeze<'a>(
 }
 
 impl Input {
+    fn settings(&self) -> Settings {
+        Settings {
+            seed_budget: self.seed_budget,
+            max_retained: self.max_retained,
+            ..self.initial_settings
+        }
+    }
+
     pub(super) fn reopen(bytes: &[u8], snapshot_hash: &str) -> Result<(Self, ResolvedSnapshot)> {
         if bytes.len() > MAX_INPUT {
             return Err(Error::Corrupt);
@@ -285,34 +337,20 @@ pub(super) fn evaluate(
     checkpoint: &[u8],
     verified: Option<VerifiedProgress>,
 ) -> Result<(Progress, VerifiedProgress)> {
-    let (input, snapshot, warmed) = match verified {
-        Some(verified) => (
-            verified.input,
-            verified.snapshot,
-            Some((verified.allocation, verified.discovery)),
-        ),
-        None => {
-            let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
-            (input, snapshot, None)
-        }
+    let VerifiedProgress {
+        input,
+        snapshot,
+        allocation,
+        mut discovery,
+    } = match verified {
+        Some(verified) => verified,
+        None => VerifiedProgress::restore(bytes, snapshot_hash, cursor, checkpoint)?,
     };
     if input.seed_budget != seed_count || cursor >= seed_count {
         return Err(Error::Corrupt);
     }
-    let (run, mut discovery) = if let Some((allocation, discovery)) = warmed {
-        let settings = Settings {
-            seed_budget: input.seed_budget,
-            max_retained: input.max_retained,
-            ..input.initial_settings
-        };
-        let run = Generation::from_allocation(&snapshot, allocation, settings)
-            .map_err(|_| Error::Corrupt)?;
-        (run, discovery)
-    } else {
-        let run = input.run(&snapshot)?;
-        let discovery = restore(&run, cursor, checkpoint)?;
-        (run, discovery)
-    };
+    let run = Generation::from_allocation(&snapshot, allocation, input.settings())
+        .map_err(|_| Error::Corrupt)?;
     let failure = match run.scan(&mut discovery, cursor..(cursor + BATCH).min(seed_count)) {
         Ok(()) => None,
         Err(EngineError::RetentionLimit) => Some("retention_limit"),
@@ -390,25 +428,4 @@ pub(super) fn follow(
             input.prepared(&snapshot, &run, &reclassified)
         }
     }
-}
-
-pub(super) fn evidence(
-    bytes: &[u8],
-    snapshot_hash: &str,
-    cursor: u32,
-    checkpoint: &[u8],
-    ordinal: Option<u32>,
-) -> Result<Vec<u8>> {
-    let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
-    let run = input.run(&snapshot)?;
-    let discovery = restore(&run, cursor, checkpoint)?;
-    if let Some(ordinal) = ordinal {
-        let outcome = discovery
-            .outcomes()
-            .find(|outcome| outcome.ordinal == ordinal)
-            .ok_or(Error::Missing)?;
-        let trace: GeneratedRound = run.replay(outcome).map_err(|_| Error::Corrupt)?;
-        return Ok(serde_json::to_vec(&trace)?);
-    }
-    Ok(serde_json::to_vec(&input.report(&run, &discovery)?)?)
 }

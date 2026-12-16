@@ -89,15 +89,23 @@ struct Usage {
     bytes: i64,
 }
 
-fn capacity(tx: &Transaction<'_>, owner: i64, reservation: i64, now: i64) -> Result<()> {
+fn capacity(
+    tx: &Transaction<'_>,
+    owner: i64,
+    reservation: i64,
+    now: i64,
+    stub: bool,
+) -> Result<()> {
+    // A database reused with the test driver disabled can contain stub jobs
+    // that will never run. Give synthetic data its own queue and storage limits.
     let usage = tx.query_row(
         "SELECT count(*) FILTER (WHERE owner = ?1 AND expires_at IS NULL),
                 count(*) FILTER (WHERE expires_at IS NULL),
                 count(*) FILTER (WHERE owner = ?1), count(*),
                 coalesce(sum(reserved_bytes) FILTER (WHERE owner = ?1), 0),
                 coalesce(sum(reserved_bytes), 0)
-         FROM generation_jobs",
-        [owner],
+         FROM generation_jobs WHERE (driver IS 'seed-stub-v1') = ?2",
+        (owner, stub),
         |row| {
             Ok(Usage {
                 owner_jobs: row.get(0)?,
@@ -205,7 +213,13 @@ fn insert_checkpoint(
     }
     let reservation =
         i64::try_from(prepared.reservation).map_err(|_| Error::Limit("storage_bytes"))?;
-    capacity(tx, owner, reservation, now)?;
+    capacity(
+        tx,
+        owner,
+        reservation,
+        now,
+        prepared.driver == "seed-stub-v1",
+    )?;
     let initial_digest = checkpoint_digest(&input_digest, cursor, checkpoint);
     tx.execute(
         "INSERT INTO generation_jobs (
@@ -337,6 +351,7 @@ pub(super) struct Evidence {
     pub(super) job: Job,
     pub(super) input: Vec<u8>,
     pub(super) checkpoint: Vec<u8>,
+    pub(super) checkpoint_digest: String,
 }
 
 pub(super) fn evidence(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Evidence> {
@@ -361,6 +376,7 @@ pub(super) fn evidence(auth: &Auth, account: &CurrentAccount, id: &str) -> Resul
             job,
             input,
             checkpoint,
+            checkpoint_digest: saved_digest,
         })
     })
 }
@@ -408,10 +424,14 @@ pub(super) fn pause(auth: &Auth, account: &CurrentAccount, id: &str, paused: boo
             return Err(Error::Missing);
         }
         if paused && job.state == "running" {
+            // A pause can revoke a live lease without consuming a crash
+            // attempt. The per-minute work ledger still charges every claim.
             tx.execute(
-                "UPDATE generation_jobs SET state = 'queued', lease_until = NULL
+                "UPDATE generation_jobs SET state = 'queued',
+                     batches = batches - CASE WHEN lease_until > ?3 THEN 1 ELSE 0 END,
+                     lease_until = NULL
                  WHERE owner = ?1 AND id = ?2",
-                (owner, id),
+                (owner, id, now),
             )?;
         }
         find(tx, owner, id, now)?.ok_or(Error::Missing)
