@@ -86,6 +86,6 @@ it("returns to the selected payout on page two of the chosen range", async () =>
   expect(selected).toHaveFocus();
   expect(selected).toHaveAttribute("aria-current", "true");
   expect(
-    screen.queryByRole("button", { name: "1× payout", exact: true }),
+    screen.queryByRole("button", { name: /^1× payout$/u }),
   ).not.toBeInTheDocument();
 });
