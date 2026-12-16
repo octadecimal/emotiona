@@ -70,7 +70,7 @@ Use the grouped Analyze navigation (study B). Results contains Overview, Distrib
 
 Always enter Export on **Readiness**, including for a completed run. Keep the selected revision and run visible across Readiness, Package and Round replay. Changing runs refreshes eligibility and evidence. Expand each check to see the measured result, requirement and any gap. Never let a previous selection bypass a failed check.
 
-| Run in the [Export study](mockups/export.html) | Verified | Development |
+| Run in the [Export study](../plans/mockups/studio-export/3.html) | Verified | Development |
 | --- | --- | --- |
 | 08 · Mandatory checks pass | Available | Available |
 | 09 · 197 of 200 required 900× seeds, full 0.01% probability represented | Blocked | Available with the missing count disclosed |

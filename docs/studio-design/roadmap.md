@@ -21,30 +21,36 @@ A versioned definition separates presentation metadata, stable mathematical iden
 
 Migrate compatible legacy configurations one way into new copies. Preserve symbols, weights, strip origin, order, rules and paytables where convertible. Convert line units only with known stake semantics. Direct payout studies supply targets requiring new rules and feasibility checks. Report unsupported data. Archive historical outcomes with original provenance. No fabricated grid, reinterpretation under a new engine or indefinite legacy editing. Preserve access control, save consistency, sharing and copies.
 
-## Proposed planning boundaries
+## Plan ownership
 
-These are ownership suggestions for later design, not a build schedule. Separate initial dependencies from integration checks in the actual plans.
+Each plan owns the interfaces in its row. The dependency lists govern when work can start. The integration slices prove that separately tested parts work together.
 
 | Area | Owns | Inputs and integration evidence |
 | --- | --- | --- |
-| 1. Foundation | Definition, exact keys, RNG, deterministic execution, events, validators, versioning and migration | Existing saved data and replay fixtures. Contract tests, stable IDs and import errors |
-| 2. Studio | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Start with agreed fixture contracts. Verify shared selection, stale states and phone layouts |
-| 3. Game configuration | Sources, symbols, layouts, clustering, awards, path geometry and rule evaluation | Foundation and Studio. Test short wraps, locks, line conflicts and rule arithmetic |
-| 4. Features | Modes, inheritance, variables, triggers, structured behaviors, diagrams and traces | Game events and evaluation. Replay nested rounds, caps and last-spin retriggers |
-| 5. Targets | Mix hierarchy, probability partitions, constraints, contribution editing and diagnostics | Exact keys, reachability and feature semantics. Show residuals and prove conservation |
-| 6. Optimization | Allowed parameters, algorithms, candidate comparison and local actions | Targets and evaluator. Demonstrate deterministic candidates respecting locks |
-| 7. Generation | Worker lifecycle, discovery, pool fitting, weights, diversity, outcome library and live charts | Frozen definitions and plan. Test resume, exhaustion, replay, sampling and exact mass |
-| 8. Analysis | Natural and pool statistics, verification evidence, simulations, sessions and inspection | Execution traces and methods. Validate independent fixtures, labels and uncertainty |
-| 9. Experimentation | History UI, comparison, parameter sweeps, reusable templates, components and imports | Snapshot identity must exist before jobs. Confirm compatibility, retention and rollback |
-| 10. Export | Development and verified packages, event contracts and manifests | Define consumer needs with Foundation. [Verify serialized packages](math.md#required-checks-before-download), reject missing coverage and prove exact totals |
+| 1. [Foundation](../plans/studio-foundation.md) | Definition, exact keys, RNG, deterministic execution, events, validators, versioning and migration | Existing saved data and replay fixtures. Contract tests, stable IDs and import errors |
+| 2. [Studio](../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Start with agreed fixture contracts. Verify shared selection, stale states and phone layouts |
+| 3. [Game configuration](../plans/studio-game.md) | Sources, symbols, layouts, clustering, awards, path geometry and rule evaluation | Foundation and Studio. Test short wraps, locks, line conflicts and rule arithmetic |
+| 4. [Features](../plans/studio-features.md) | Modes, inheritance, variables, triggers, structured behaviors, diagrams and traces | Game events and evaluation. Replay nested rounds, caps and last-spin retriggers |
+| 5. [Targets](../plans/studio-targets.md) | Mix hierarchy, probability partitions, constraints, contribution editing and diagnostics | Exact keys, reachability and feature semantics. Show residuals and prove conservation |
+| 6. [Optimization](../plans/studio-optimize.md) | Allowed parameters, algorithms, candidate comparison and local actions | Targets and evaluator. Demonstrate deterministic candidates respecting locks |
+| 7. [Generation](../plans/studio-generation.md) | Worker lifecycle, discovery, pool fitting, weights, diversity, outcome library and live charts | Frozen definitions and plan. Test resume, exhaustion, replay, sampling and exact mass |
+| 8. [Analysis](../plans/studio-analysis.md) | Natural and pool statistics, verification evidence, simulations, sessions and inspection | Execution traces and methods. Validate independent fixtures, labels and uncertainty |
+| 9. [Experimentation](../plans/studio-experiments.md) | History UI, comparison, parameter sweeps, reusable templates, components and imports | Snapshot identity must exist before jobs. Confirm compatibility, retention and rollback |
+| 10. [Export](../plans/studio-export.md) | Development and verified packages, event contracts and manifests | Define consumer needs with Foundation. [Verify serialized packages](math.md#required-checks-before-download), reject missing coverage and prove exact totals |
 
-Build around useful vertical slices when planning. For example, one tiny deterministic game through targeting and export can expose contract errors early. Do not require all ten areas to finish before any end-to-end verification. Keep demo previews, anonymized fixtures and nonproduction data separate from saved games.
+## Start and integration order
+
+1. After the five tour merges, studio-foundation/1 owns the 1.0.0 transition and publishes the shared vectors. No later slice needs its own major marker for this transition.
+2. Start canonical resolution (studio-foundation/2), the workspace (studio-shell/1) and the consumer reader (studio-export/1) independently against those vectors. Foundation owns versioned identifiers. Shell owns navigation and selection. Export owns the archive format.
+3. With resolved identity, independent work can proceed on the engine, migration adapter, allocation ledger, persistent jobs and revision storage. Generation owns the job protocol. Experiments owns saved revision access. Game owns win evaluation. Features owns mode state. Targets owns the frozen allocation. Optimization consumes that allocation without changing it.
+4. Join execution and feasibility in studio-generation/1. Join search and durable storage in studio-generation/3. Analysis owns statistical definitions and grouped navigation. Experiment views register there. The package verifier reads the same run independently of the UI.
+5. [First complete journey](../plans/studio-shell.md#slice-3-first-complete-journey) proves the early milestone. Migration and advanced workflow integration follow in studio-shell/4 and studio-shell/5. Keep synthetic fixtures separate from operator data.
 
 ## First integration milestone
 
 All six workflow stages have been reviewed. Use the [study index](README.md#evidence-and-review-sequence) for approved interactions and the domain notes for the underlying rules.
 
-For the proposed early 1.x milestone, a designer can edit a small reel game, set an exact payout mix, generate a weighted pool, inspect its distribution and replay a verified exported round. Use the direct path from Targets to Generate. Add optimization and richer features against the same contracts. Verify that a missing payout blocks export and that a changed serialized award fails replay. This milestone can span several releases.
+For the approved early 1.x milestone, a designer can edit a small reel game, set an exact payout mix, generate a weighted pool, inspect its distribution and replay a verified exported round. Use the direct path from Targets to Generate. Add optimization and richer features against the same contracts. Verify that a missing payout blocks export and that a changed serialized award fails replay. This milestone can span several releases.
 
 Carry the agreed 1× total wager, exact probabilities, replay identity and preservation of original saves into Foundation. Specify tie breaking, recursion, execution limits and the initial feature catalog with Game configuration and Features. Targets and Optimization own infeasibility diagnostics, scoring and budgets. Generation and Experimentation must settle retention and reuse against saved-game access rules. Export and Foundation should share a consumer fixture from the outset.
 
