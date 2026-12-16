@@ -23,8 +23,11 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 
 ### Slice 1: Allocation ledger
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A disjoint tree accounts for every unit of probability (Decisions 1, 3).
 
@@ -34,8 +37,11 @@ Define a zero leaf, explicit lower-inclusive intervals, a final inclusive cap an
 
 ### Slice 2: Live mix editor
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-shell/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Live mix editor](mockups/studio-targets/2.html)
 
@@ -49,8 +55,11 @@ Expose range charts, exact payouts, locks, contribution and hit metrics. Solve t
 
 ### Slice 3: Feasibility and handoff
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-game/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Generation receives an exact allocation or actionable blockers (Decisions 1, 3).
 
@@ -62,8 +71,11 @@ Use enumerated support where tractable, discrete bounds and explicit uncertainty
 
 ### Slice 4: Feature and pattern partitions
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, studio-features/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Complete-round targets can constrain award composition (Decisions 1, 3).
 

@@ -22,8 +22,11 @@ A budget can expire with the target mass covered but the required variety missin
 
 ### Slice 1: Bounded discovery and exact weights
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-targets/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** The engine builds a deterministic weighted pool (Decision 1).
 
@@ -33,8 +36,11 @@ Freeze snapshot, plan, stream version, budget and search order. Scan disjoint se
 
 ### Slice 2: Durable jobs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A server worker survives disconnects and safely resumes work (Decisions 1, 2).
 
@@ -44,8 +50,11 @@ Use emotiona-api ownership checks, bounded queues, a persisted job state machine
 
 ### Slice 3: Run service and recovery
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, Slice 2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Studio can generate and extend a real run (Decisions 1, 2).
 
@@ -55,8 +64,11 @@ Bind the search to durable jobs. Validate immutable references before enqueue. R
 
 ### Slice 4: Live generation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, studio-targets/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Live generation](mockups/studio-generation/4.html)
 
@@ -70,8 +82,11 @@ Offer preview, standard, thorough and custom budgets with explicit limits on tim
 
 ### Slice 5: Conditional weight inspector
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Conditional weight inspector](mockups/studio-generation/5.html)
 
@@ -85,8 +100,11 @@ Replace the bucket list with the selected key’s breakdown. Preserve locked mas
 
 ### Slice 6: Diversity fitting
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 5, studio-targets/4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** The fitter can preserve natural characteristics within each payout (Decisions 1, 3).
 

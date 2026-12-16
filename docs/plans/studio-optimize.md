@@ -21,8 +21,11 @@ A payout plan can be reached by weighting while remaining difficult to discover.
 
 ### Slice 1: Bounded candidate search
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-targets/3, studio-generation/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** An immutable search yields comparable candidate snapshots (Decision 1).
 
@@ -32,8 +35,11 @@ Use the durable job lifecycle with deterministic evaluation order and recorded r
 
 ### Slice 2: Comparison and adoption
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-targets/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Comparison and adoption](mockups/studio-optimize/2.html)
 
@@ -47,8 +53,11 @@ Show current, target and proposed natural metrics with uncertainty, convergence,
 
 ### Slice 3: Priority controls
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Priority controls](mockups/studio-optimize/3.html)
 
@@ -62,8 +71,11 @@ Normalize absolute RTP and hit gaps by fixed positive scales stored at search st
 
 ### Slice 4: Arrangement and distribution fitting
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, studio-game/7, studio-features/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Search reaches permitted adjacency and feature parameters (Decisions 1, 2).
 

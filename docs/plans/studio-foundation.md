@@ -22,7 +22,10 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 
 ### Slice 1: First versioned fixture
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A pure Rust engine contract and shared consumer vectors anchor 1.0.0 (Decisions 1, 2).
 
@@ -32,8 +35,11 @@ Confirm main is still 0.x before the version transition. Use the major marker on
 
 ### Slice 2: Exact resolution and identity
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Author inputs resolve to a canonical immutable snapshot (Decision 2).
 
@@ -43,8 +49,11 @@ Use reduced ratios with checked arithmetic, exact decimal input and explicit qua
 
 ### Slice 3: Seeded round protocol
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A pinned stream reproduces draws and a complete event ledger (Decision 2).
 
@@ -54,8 +63,11 @@ Publish fixed seed-to-draw vectors, algorithm, seed width, stream derivation, re
 
 ### Slice 4: Legacy conversion boundary
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A format-aware adapter produces a conversion report and a separate draft (Decision 3).
 

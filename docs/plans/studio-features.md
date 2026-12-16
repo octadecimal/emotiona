@@ -21,8 +21,11 @@ A feature can retrigger on its last spin. Evaluating a static winning grid misse
 
 ### Slice 1: Modes and transition safety
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Typed modes execute within a bounded round (Decision 2).
 
@@ -32,8 +35,11 @@ Resolve shared defaults, local overrides, revert and detach. Restrict expression
 
 ### Slice 2: Free Spins
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-game/8
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A scatter can enter and retrigger Free Spins (Decision 2).
 
@@ -43,8 +49,11 @@ Credit the base win, enter, consume a spin, reveal and evaluate, apply current m
 
 ### Slice 3: Structured feature editor
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, studio-shell/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Structured feature editor](mockups/studio-features/3.html)
 
@@ -58,8 +67,11 @@ Auto-arrange nodes by stable IDs, select properties and edit ordered conditions 
 
 ### Slice 4: Grid effects and respins
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, studio-game/9
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Composable actions transform grids within explicit limits (Decisions 1, 2).
 
@@ -71,8 +83,11 @@ Introduce deterministic position selection, mystery replacement, expansion, stic
 
 ### Slice 5: Configurable maximum return
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, studio-generation/3, studio-analysis/1, studio-export/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** One versioned limit policy governs settlement, discovery, reporting and read-back (Decision 2).
 

@@ -22,8 +22,11 @@ Run 09 covers the full payout probability with three seeds missing. A missing pa
 
 ### Slice 1: Consumer package reader
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A standalone reader reconstructs a round without executing game math (Decisions 1, 3).
 
@@ -33,8 +36,11 @@ Encode the hand-written studio-foundation/1 vectors with illustrative probabilit
 
 ### Slice 2: Writer and verification gate
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-generation/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Only verified bytes become downloadable (Decisions 2, 3).
 
@@ -48,8 +54,11 @@ Register staged and released artifacts in the studio-generation/2 retention ledg
 
 ### Slice 3: Readiness and package inspection
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, studio-shell/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Readiness and package inspection](mockups/studio-export/3.html)
 
@@ -63,8 +72,11 @@ Default to Readiness on entry and run change. Clear stale eligibility. Offer Pac
 
 ### Slice 4: Feature round interoperability
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, studio-features/4, studio-features/5
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** External playback includes every feature transition (Decisions 1, 3).
 
