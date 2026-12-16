@@ -21,17 +21,19 @@ Changing a paytable can change feature flow. Previous results must remain attrib
 
 ### Slice 1: Revision persistence
 
-- **Status:** in progress
+- **Status:** merged in #171
 - **Depends on:** studio-foundation/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The [games service](../studio-design/revisions.md) persists versioned Lines drafts, immutable named revisions and their versioned mathematical dependencies. Studio's original saves and public game links continue to use the existing workspace protocol.
 
-**Outcome** Drafts autosave with conflict detection and named immutable revisions (Decisions 1, 2).
+Rules:
 
-Extend the existing games service with versioned storage and optimistic concurrency. Deduplicate identical snapshots within authorized boundaries. Keep ownership and sharing separate from content identity. Record parent links and versioned mathematical dependencies. Enforce authorization on lists, links, jobs, copies and assets.
-
-**Verify** Race two tabs, retry an interrupted save and revoke sharing. Test another account with a known digest. Presentation edits preserve math and a changed payout invalidates dependent evidence.
+- Autosave carries the last acknowledged draft version. Retry a lost response with the identical operation and ID. A stale version requires reading and reconciling the latest draft before saving again.
+- Freeze original source and exact resolved math when naming a revision. Deduplicate source and canonical math within the game and keep parent links within that game.
+- Require frozen math identity and versions to reuse dependent evidence. Require a matching target identity for target-dependent evidence too. Presentation edits preserve math identity.
+- Guard drafts and history by game ownership. Guard shared revision material and new copies by the game's current audience and the revision share. A digest does not grant access.
+- Revoking a share or making its game private blocks future reads and copies. Previously authorized copies are independent private drafts.
 
 ### Slice 2: History and retention
 

@@ -1,6 +1,8 @@
 //! Durable Studio workspaces. Only server-verified run records belong in this store.
 
 mod protocol;
+mod revision_protocol;
+mod revision_schema;
 mod schema;
 mod store;
 mod work;
@@ -110,6 +112,11 @@ pub(super) async fn operation(
         }
         if !protocol::valid_context(&context) {
             return Err(Failure::invalid());
+        }
+        if let Some(input) = revision_protocol::Input::decode(operation, bytes.len())? {
+            let output =
+                store::execute_revision(&state.auth, &account, &context, input, operation)?;
+            return encode_with_limit(&output, revision_protocol::MAX_RESPONSE_BYTES);
         }
         if let Some(work) = work::Work::decode(operation, bytes.len())? {
             let output = store::execute_work(&state, &account, &context, work)?;
@@ -227,6 +234,11 @@ impl From<StoreError> for Failure {
                 "The change exceeds a saved-game storage limit.",
             ),
             StoreError::Invalid => Self::invalid(),
+            StoreError::InvalidDefinition => Self::api(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_studio_definition",
+                "Correct the Lines definition before naming a revision.",
+            ),
             StoreError::RunUnavailable => Self::api(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "game_run_unavailable",

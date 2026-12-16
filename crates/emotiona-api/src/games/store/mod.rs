@@ -1,5 +1,7 @@
 mod read;
+mod revisions;
 mod runs;
+pub(super) use revisions::execute as execute_revision;
 mod snapshots;
 mod verified;
 
@@ -28,6 +30,7 @@ pub(super) enum StoreError {
     Limit,
     Invalid,
     RunUnavailable,
+    InvalidDefinition,
     Storage(String),
 }
 
