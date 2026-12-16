@@ -18,11 +18,21 @@ test("reranks real eligible fits without another job or draft edit", async ({
     )
       jobs += 1;
   });
+  // Hold the sampled stop tuples steady while exercising the real optimizer.
+  await page.route("**/api/generation/jobs", async (route) => {
+    const body = route.request().postData();
+    if (!body) throw new Error("Missing fit request.");
+    await route.continue({
+      postData: body.replace(
+        /"sampleSeed":\[[\d,]+\]/u,
+        '"sampleSeed":[' + Array<number>(32).fill(7).join(",") + "]",
+      ),
+    });
+  });
   await openDraft(page);
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  await button("Paytable").click();
-  await button("Fit this paytable row").click();
+  await button("Optimize").click();
   await button("Run comparison").click();
   const ranked = page.getByRole("region", { name: "Ranked candidates" });
   const rows = ranked
@@ -38,11 +48,18 @@ test("reranks real eligible fits without another job or draft edit", async ({
         .sort(),
     );
   const original = await evidence();
-  const score = rows.first().getByRole("cell").last();
-  const initial = await score.textContent();
+  await expect(page.getByText(/5 percentage points/u)).toBeVisible();
+
+  const order = () =>
+    ranked.getByRole("button", { name: /Candidate (7|49)$/u });
+  await expect(order()).toHaveText(["Candidate 49", "Candidate 7"]);
 
   await page.getByLabel("Priority preset").selectOption("edits");
-  await expect(score).not.toHaveText(initial ?? "");
+  await expect(order()).toHaveText(["Candidate 7", "Candidate 49"]);
+  await button("Candidate 49").click();
+  await page.getByLabel("Priority preset").selectOption("rtp");
+  await expect(order()).toHaveText(["Candidate 49", "Candidate 7"]);
+  await expect(button("Candidate 49")).toHaveAttribute("aria-pressed", "true");
   await button("Advanced").click();
   const goals = [
     "RTP accuracy",

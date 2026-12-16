@@ -994,6 +994,7 @@ fn optimizer_matches_hand_enumerated_payouts_and_filters_constraints() {
     assert_eq!(best["metrics"]["rounds"], 32);
     assert_eq!(best["metrics"]["hits"], 16);
     assert_ne!(best["snapshotHash"], admitted.snapshot_hash);
+    let unconstrained_fit = best["snapshotHash"].clone();
     let equal_gap = &output["ranked"].as_array().unwrap()[1..3];
     assert!(equal_gap[0]["snapshotHash"].as_str() < equal_gap[1]["snapshotHash"].as_str());
     assert_eq!(
@@ -1005,8 +1006,15 @@ fn optimizer_matches_hand_enumerated_payouts_and_filters_constraints() {
     submit(auth, owner, 2, &draft).unwrap();
     tick(auth).unwrap();
     let output = report(auth, owner, 2);
-    assert_eq!(output["ranked"].as_array().unwrap().len(), 1);
-    assert_eq!(output["ranked"][0]["snapshotHash"], admitted.snapshot_hash);
+    let feasible = output["ranked"].as_array().unwrap();
+    // The best unconstrained fit is over the hard cap and cannot be ranked.
+    assert!(
+        !feasible
+            .iter()
+            .any(|candidate| candidate["snapshotHash"] == unconstrained_fit)
+    );
+    assert_eq!(feasible.len(), 1);
+    assert_eq!(feasible[0]["snapshotHash"], admitted.snapshot_hash);
     assert_eq!(output["rejections"]["rtp-bounds"], 2);
     assert_eq!(output["rejections"]["required-payout-missing"], 1);
 }

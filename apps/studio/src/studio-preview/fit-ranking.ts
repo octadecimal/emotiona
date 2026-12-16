@@ -23,19 +23,19 @@ export type FitWeights = Readonly<Record<FitGoal, number>>;
 
 export const fitPresets = {
   rtp: {
-    label: "Closest RTP",
+    label: "Prioritize RTP",
     weights: { rtp: 85, hit: 25, edits: 10, diversity: 10 },
   },
   edits: {
-    label: "Fewest edits",
+    label: "Prioritize fewer edits",
     weights: { rtp: 10, hit: 5, edits: 90, diversity: 5 },
   },
   hit: {
-    label: "Closest hit rate",
+    label: "Prioritize hit rate",
     weights: { rtp: 10, hit: 90, edits: 5, diversity: 5 },
   },
   diversity: {
-    label: "Most diverse",
+    label: "Prioritize diversity",
     weights: { rtp: 5, hit: 10, edits: 5, diversity: 95 },
   },
 } satisfies Record<string, { label: string; weights: FitWeights }>;
@@ -47,8 +47,7 @@ export function fitScoring(draft: LinesDraft, settings: FitSettings) {
   return {
     rtp,
     hit,
-    rtpScale: fraction(1n),
-    hitScale: fraction(1n),
+    oddsGapScale: fraction(5n, 100n),
     eligibleEdits: settings.awards.length + settings.counts.length,
     diversityGoal: 16,
   };
@@ -84,11 +83,11 @@ export function fitLosses(
   edits: number,
   scoring: FitScoring,
 ): FitLosses {
-  const { rtp, hit, rtpScale, hitScale, eligibleEdits, diversityGoal } =
-    scoring;
+  const { rtp, hit, oddsGapScale, eligibleEdits, diversityGoal } = scoring;
   return {
-    rtp: rtp === null ? null : quotient(gap(fitRtp(metrics), rtp), rtpScale),
-    hit: quotient(gap(fitHit(metrics), hit), hitScale),
+    rtp:
+      rtp === null ? null : quotient(gap(fitRtp(metrics), rtp), oddsGapScale),
+    hit: quotient(gap(fitHit(metrics), hit), oddsGapScale),
     edits: fraction(BigInt(edits), BigInt(eligibleEdits)),
     diversity: fraction(
       BigInt(Math.max(0, diversityGoal - metrics.distinctPayouts)),

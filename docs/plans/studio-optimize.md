@@ -60,12 +60,13 @@ weight, and the weighted mean.
 Rules:
 
 - Filter by frozen scope and hard constraints before ranking. Priority changes
-  reorder the existing eligible evidence locally. Applying a candidate remains
-  a separate, undoable draft edit.
+  reorder the existing eligible evidence locally. The preview follows the
+  leader until the designer selects a candidate. Apply verifies the selected
+  candidate against the live draft and records a separate, undoable edit.
 - Freeze the scales at search start. Divide absolute RTP and hit-rate gaps by
-  100 percentage points and changed parameters by eligible parameters. Use the
-  fraction missing from a goal of 16 distinct round payouts, including zero,
-  for diversity loss.
+  5 percentage points without clipping, and divide changed parameters by
+  eligible parameters. Diversity loss is the fraction missing from a goal of
+  16 distinct round payouts, including zero.
 - Compare exact weighted means and resolve ties by snapshot hash. Keep custom
   weights across modes and preset changes. Give at least one available goal
   a nonzero weight to rank or apply a candidate.

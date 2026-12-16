@@ -306,6 +306,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
   const stale =
     state.kind === "stale" || (!!comparison && current !== comparison.revision);
   const running = state.kind === "running";
+  const applying = useStudioValue(session.applying);
   const blocked = fitBlockReason(current.value);
   const applied = useStudioValue(session.appliedRevision) === current;
   const { weights } = useStudioValue(session.priority);
@@ -346,6 +347,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
               disabled={
                 !viewer ||
                 pending ||
+                applying ||
                 Boolean(blocked) ||
                 !canRank ||
                 (!mayFitAwards && included.length === 0)
@@ -357,7 +359,11 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
           )}
         </div>
         {blocked && <p>{blocked}</p>}
-        <PriorityControls actions={session} hasRtp={hasRtp} />
+        <PriorityControls
+          actions={session}
+          hasRtp={hasRtp}
+          disabled={applying}
+        />
         {!canRank && (
           <p role="alert">
             {hasRtp
@@ -372,7 +378,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
             count changes. {fitArrangementHelp}
           </p>
         )}
-        <fieldset disabled={running || pending || Boolean(blocked)}>
+        <fieldset disabled={running || pending || applying || Boolean(blocked)}>
           <legend>Allowed changes</legend>
           {scope.kind === "all" ? (
             <div className="studio-preview-actions">
@@ -469,7 +475,11 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
         {applied && (
           <div className="studio-fit-heading">
             <p role="status">Candidate applied to the draft.</p>
-            <button type="button" disabled={pending} onClick={session.undo}>
+            <button
+              type="button"
+              disabled={pending || applying}
+              onClick={session.undo}
+            >
               Undo fit
             </button>
           </div>
@@ -496,6 +506,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
         <ReportView
           state={state}
           actions={session}
+          applying={applying}
           pending={pending}
           weights={weights}
         />
@@ -513,14 +524,16 @@ type ResultState = Extract<
 function PriorityControls({
   actions,
   hasRtp,
+  disabled,
 }: {
   actions: FitSession;
   hasRtp: boolean;
+  disabled: boolean;
 }) {
   const { mode, preset, weights, custom } = useStudioValue(actions.priority);
   const presets = Object.entries(fitPresets);
   return (
-    <fieldset>
+    <fieldset disabled={disabled}>
       <legend>Priorities</legend>
       <div
         className="studio-preview-actions"
@@ -611,11 +624,13 @@ function PriorityControls({
 function ReportView({
   state,
   actions,
+  applying,
   pending,
   weights,
 }: {
   state: ResultState;
   actions: FitSession;
+  applying: boolean;
   pending: boolean;
   weights: FitWeights;
 }) {
@@ -693,6 +708,7 @@ function ReportView({
                       <button
                         type="button"
                         aria-pressed={selected === row}
+                        disabled={applying}
                         onClick={() => actions.select(row)}
                       >
                         {candidateName(row)}
@@ -751,11 +767,12 @@ function ReportView({
                 <p>Current draft loss · {lossText(baselineLoss)}</p>
               )}
               <p className="studio-fit-note">
-                Lower is better. Loss is the weighted mean of the RTP and hit
-                rate gaps per {percent(scoring.rtpScale).replace("%", "")}{" "}
-                percentage points, edits per {scoring.eligibleEdits} eligible
-                parameters and the share of the {scoring.diversityGoal} distinct
-                payout goal still missing. Zero payout counts toward coverage.
+                Lower is better. RTP and hit rate losses divide each absolute
+                gap by {decimalText(scoring.oddsGapScale, 100n, 0)} percentage
+                points, so larger gaps can score above 1. The weighted mean also
+                uses edits per {scoring.eligibleEdits} eligible parameters and
+                the share of the {scoring.diversityGoal} distinct payout goal
+                still missing. Zero payout counts toward coverage.
               </p>
             </details>
           )}
@@ -784,10 +801,10 @@ function ReportView({
           <button
             type="button"
             className="studio-fit-primary"
-            disabled={!chosen || !preview || pending || !!problem}
+            disabled={!chosen || !preview || applying || pending || !!problem}
             onClick={() => void actions.apply()}
           >
-            Apply candidate
+            {applying ? "Applying candidate…" : "Apply candidate"}
           </button>
         </section>
       )}
