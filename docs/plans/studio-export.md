@@ -22,17 +22,16 @@ Run 09 covers the full payout probability with three seeds missing. A missing pa
 
 ### Slice 1: Consumer package reader
 
-- **Status:** in progress
+- **Status:** merged in #168
 - **Depends on:** studio-foundation/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added a [standalone consumer](../../crates/emotiona-export/README.md) for the versioned archive and a golden package containing both Foundation Lines rounds. The package includes streamed pool and event records, exact odds, prototype targets, provenance and file integrity evidence.
 
-**Outcome** A standalone reader reconstructs a round without executing game math (Decisions 1, 3).
+Rules:
 
-Encode the hand-written studio-foundation/1 vectors with illustrative probabilities. Specify a versioned archive with canonical JSON manifest and resolved definition, streamed pool and event records, exact numbers encoded as strings, file lengths and digests. Include version identities and run provenance. Reserve a versioned target section with a minimal fixture. Slice 2 binds the actual studio-targets/1 allocations and tolerances through the frozen run. Bound extraction and validate required fields, unique paths, IDs and event order. Publish consumer examples separate from the writer.
-
-**Verify** Read the golden fixture without Studio. Reject duplicate entries, traversal, excessive expansion, unknown versions and dangling references. Independently sum award events and show the correct grid.
+- Consumer playback reads the serialized event ledger. The reader verifies award arithmetic, exact odds, file integrity and references across the entire archive before returning a round.
+- The v1 target section and seeds describe the illustrative package. The writer binds actual allocations, tolerances and replay evidence to the trusted frozen run.
 
 ### Slice 2: Writer and verification gate
 
