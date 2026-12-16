@@ -1,0 +1,99 @@
+import type { ComponentType } from "react";
+import type { StudioDraft, StudioSelection } from "./draft";
+
+export const stages = {
+  game: "Game",
+  targets: "Targets",
+  optimize: "Optimize",
+  generate: "Generate",
+  analyze: "Analyze",
+  export: "Export",
+};
+
+export const panels = {
+  inspector: "Inspector",
+  preview: "Preview",
+  math: "Math",
+  issues: "Issues",
+  jobs: "Jobs",
+};
+
+export type Stage = keyof typeof stages;
+export type Panel = keyof typeof panels;
+
+export const stageOrder: readonly Stage[] = [
+  "game",
+  "targets",
+  "optimize",
+  "generate",
+  "analyze",
+  "export",
+];
+
+export const panelOrder: readonly Panel[] = [
+  "inspector",
+  "preview",
+  "math",
+  "issues",
+  "jobs",
+];
+
+export interface EditorProps<Draft> {
+  readonly draft: StudioDraft<Draft>;
+  readonly inspect: (selected: StudioSelection) => void;
+  readonly openStage: (stage: Stage) => void;
+}
+
+export interface StudioEditor<Draft> {
+  readonly requires: readonly string[];
+  readonly View: ComponentType<EditorProps<Draft>>;
+}
+
+export interface StudioSource {
+  readonly id: string;
+  readonly name: string;
+  readonly label: string;
+  readonly kind: "quick" | "template" | "custom";
+  readonly input: () => unknown;
+}
+
+export interface StudioRegistry<Draft> {
+  // The host supplies capabilities from trusted registration or authorized
+  // service state. Route parameters and local preferences never grant access.
+  readonly capabilities: ReadonlySet<string>;
+  readonly decode: (input: unknown) => Draft;
+  readonly modes: (draft: Draft) => readonly { id: string; label: string }[];
+  readonly sources: readonly StudioSource[];
+  readonly editors: Readonly<Partial<Record<Stage, StudioEditor<Draft>>>>;
+  readonly panels: Readonly<
+    Partial<Record<Panel, ComponentType<EditorProps<Draft>>>>
+  >;
+}
+
+export function readStage(input: string | null): Stage | undefined {
+  return stageOrder.find((stage) => stage === input);
+}
+
+export function availableStages<Draft>(
+  registry: StudioRegistry<Draft>,
+): Stage[] {
+  return stageOrder.filter((stage) =>
+    registry.editors[stage]?.requires.every((capability) =>
+      registry.capabilities.has(capability),
+    ),
+  );
+}
+
+export function landingStage(
+  available: readonly Stage[],
+  kind: StudioSource["kind"],
+  requested?: Stage,
+  remembered?: Stage,
+): Stage | undefined {
+  const startingStage: Stage = kind === "quick" ? "targets" : "game";
+  return (
+    [requested, remembered, startingStage].find(
+      (stage) => stage !== undefined && available.includes(stage),
+    ) ?? available[0]
+  );
+}

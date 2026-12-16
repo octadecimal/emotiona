@@ -41,6 +41,7 @@ import { GameSettings } from "./games/game-settings";
 import type { Visibility } from "./games/client";
 import { linkedGame, useSavedGames } from "./games/use-saved-games";
 import type { RecoveryAccess } from "./games/use-saved-games";
+import { useStudioPreviewActive } from "./studio-preview/host";
 import "./games/saved-games.css";
 
 type ExitAction = "new" | "welcome" | "sign-out";
@@ -159,6 +160,7 @@ function StudioLayout() {
     registerRecovery,
   );
   const game = temporary ?? saved.entry?.game ?? null;
+  const previewActive = useStudioPreviewActive();
   const setSymbolWork = useCallback(
     (dirty: boolean) => {
       setSessionOnlyDirty(dirty);
@@ -172,6 +174,7 @@ function StudioLayout() {
   const refreshSafe =
     onWelcome &&
     !game &&
+    !previewActive &&
     !touring &&
     !modal &&
     !changelogOpen &&

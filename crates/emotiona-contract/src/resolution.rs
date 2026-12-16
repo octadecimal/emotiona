@@ -1,5 +1,6 @@
 mod exact;
 
+use crate::stream::STREAM_VERSION;
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use exact::Quantize;
 use serde::{
@@ -157,7 +158,7 @@ impl ResolvedSnapshot {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
             .bytes()
@@ -318,7 +319,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
                 definition_version,
                 evaluator_version,
                 stream_version,
-            ) == (1, 1, 1, 1),
+            ) == (1, 1, 1, STREAM_VERSION),
         "unsupported canonical math version",
     )?;
     require(
@@ -381,7 +382,7 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
     let Object(draft): Object<Draft> =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
     require(
-        (draft.version, draft.evaluator_version, draft.stream_version) == (1, 1, 1),
+        (draft.version, draft.evaluator_version, draft.stream_version) == (1, 1, STREAM_VERSION),
         "unsupported version",
     )?;
     require(valid_id(&draft.id), "invalid definition ID")?;

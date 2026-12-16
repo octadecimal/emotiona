@@ -1,12 +1,20 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 use std::collections::HashSet;
 
 pub mod resolution;
+pub mod round;
+pub mod stream;
 
 /// Exact millionths of the original total wager in the v1 wire contract.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(try_from = "String")]
 pub struct Amount(pub u64);
+
+impl Serialize for Amount {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
 
 impl TryFrom<String> for Amount {
     type Error = &'static str;

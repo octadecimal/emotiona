@@ -250,6 +250,7 @@ pub(crate) fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
     } else {
         tx.execute_batch(HISTORY)?;
     }
+    super::revision_schema::migrate(&tx)?;
     tx.commit()?;
     Ok(())
 }

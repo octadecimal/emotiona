@@ -1,0 +1,33 @@
+# Seeded rounds v1
+
+The Rust `round::play_round` entry point takes an immutable [resolved Lines snapshot](RESOLUTION.md), a 32-byte seed, execution rules and a trusted evaluator for the snapshot's evaluator version. The snapshot hash identifies the resolved math. A replay uses that same math, the round, stream and evaluator versions, the seed and the exact execution rules. Equivalent authoring sources retain their shared snapshot identity.
+
+## Draw stream
+
+For block counter `c`, starting at zero, compute SHA-256 over this byte concatenation.
+
+```text
+ASCII("emotiona-round-stream-v1") || 0x00 || seed[32] || u64_be(c)
+```
+
+Read each digest from left to right as eight unsigned big-endian 32-bit words. After all eight words are consumed, increment the counter. Use all eight words of the final block and report exhaustion before the counter can wrap. Each round starts its own stream. The seed and stream version determine the word sequence independently of the snapshot or any presentation metadata.
+
+A draw uses a positive unsigned 32-bit bound `b`. Let `limit = 2^32 - (2^32 mod b)`. Consume and discard words at or above `limit`. Return the first accepted word modulo `b`. The accepted interval contains exactly the same number of words for each residue. A bound of one consumes one word and returns zero. Rejections consume words permanently, including across block boundaries. If none of the first 64 words is accepted, abort the round. Each draw event records the bound, result and rejection count.
+
+The [stream vectors](tests/fixtures/stream-v1.json) express each seed as 64 hexadecimal digits and each expected draw as `[value,rejectedWords]`. Apply the listed bounds in order from a fresh stream for each seed.
+
+## Effects and state
+
+An evaluator reads the resolved definition, event history, running return, active mode path and typed variables. Each successful call supplies one effect. A call can start a spin, request a draw, reveal a cyclic 5×3 Lines grid at selected stops, assign a scoped variable, enter or return from a feature, credit an award or finish. The reveal checks each stop against its actual strip length and wraps the visible rows in source order. The evaluator owns the rules that choose effects, including how draws select stops and what awards are due. Use one deterministic implementation per evaluator version and derive effects from the executable math and driver context.
+
+Variables support flags, unsigned 32-bit counters and exact amounts. Select the scope explicitly. An assignment fixes the variable's type for that scope's lifetime. Round variables start empty and last until completion. Each feature entry creates a fresh frame with its own variables. Nested features expose their own frame and returning restores the caller's frame. A spin starts with `BeginSpin` and gets fresh variables. Feature entry and exit discard the active spin's variables. The base mode has no feature frame. A normal finish requires a return to the base mode.
+
+An evaluation can use at most 4,096 effects and 16 nested feature frames. Callers may lower the effect limit. The driver checks the limit before each evaluator call. A finish or cap may complete on the final allowed step. Returning no effect before completion, exceeding a limit, producing an invalid effect or returning an evaluator error fails the call without producing a generated outcome. The evaluator is trusted executable code. The budget bounds calls and driver work rather than the time spent inside an individual evaluator call.
+
+## Award ledger
+
+Each event has a zero-based sequence, a mode path, an award delta and a running total. Sequence identifies an event within the generated round. Feature entry is recorded in the entered path and feature exit is recorded in the departing path. The paid wager is one million units. Wagers, requested awards, credits and totals serialize as decimal strings in millionths of the original total wager. Only an award event has a positive delta. An award requires a positive amount and an ID unique within the whole round. Repeated awards from the same rule on different spins need distinct credit IDs.
+
+When a positive cap is supplied, the driver credits the lesser of the requested amount and the remaining headroom. Reaching the cap emits one completion with reason `hard-cap` immediately, even inside a feature. No later effect runs. Without a cap, checked addition rejects totals above the unsigned 64-bit limit. The [cap ledger](tests/fixtures/seeded-cap-v1.json) pins a five-reel reveal, a 4,800× base credit and a 700× feature request credited as 200×. Its completion records a total of 5,000×.
+
+`GeneratedRound` carries the replay inputs and completed ledger. Manual authoring scenarios have no input or representation in this protocol. The [original Lines fixtures](tests/fixtures/lines-v1.json) remain on their historical record format and IDs. The seeded protocol has its own version and the v1 math hash retains its original stream-version field.
