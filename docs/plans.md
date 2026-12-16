@@ -4,7 +4,6 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 
 | Plan | Read when |
 | --- | --- |
-| [Unified game math](plans/unified-math.md) | Defining one game, planning payout shares, finding seeds and weighting outcomes within each payout. Its first implementation merge waits for all five hands-on tour slices on 0.x. |
 | [Emotiona Studio](plans/solar-ridge.md) | Planning or implementing the synthetic math, Studio workflow, export and replay, or guided demo |
 | [Emotiona navigation and game settings](plans/studio-navigation.md) | Changing sticky workspace navigation, game saving and sharing controls, or access to examples and the tour |
 | [Studio landscape](plans/studio-landscape.md) | Changing the decorative skyline, symbol dissolve or alternate artwork in Studio |
@@ -18,3 +17,13 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Emotiona help page](plans/studio-help.md) | Explaining how Emotiona builds a payout pool and searches for better odds |
 | [Guided tour introduction](plans/guided-tour.md) | Teaching the basics of Emotiona and walking through Midnight Valley from a payout plan to verified and shared results |
 | [Hands-on guided tour for 0.x](plans/interactive-tour.md) | Replaying one of six sections or guiding a visitor through exercises in the current Midnight Valley sample |
+| [Studio 1.x foundation](plans/studio-foundation.md) | Defining exact units, deterministic execution, replay identities or legacy conversion |
+| [Studio workspace and integration](plans/studio-shell.md) | Connecting the six stages, proving the first playable journey or switching the default workspace |
+| [Studio game configuration](plans/studio-game.md) | Editing symbols, reel strips, weights, clustering, paytables, paylines or win rules |
+| [Studio features and round state](plans/studio-features.md) | Authoring structured behaviors, retriggers, transformations or maximum-return policies |
+| [Studio payout targets](plans/studio-targets.md) | Balancing payout ranges, exact returns, contributions and feasibility constraints |
+| [Studio game optimization](plans/studio-optimize.md) | Fitting unlocked game parameters or comparing and applying candidates |
+| [Studio generation and pool fitting](plans/studio-generation.md) | Discovering seeds, resuming jobs, weighting outcomes or measuring diversity |
+| [Studio analysis](plans/studio-analysis.md) | Analyzing distributions, session replays, convergence or award contributions |
+| [Studio revisions and experiments](plans/studio-experiments.md) | Saving revisions, comparing runs, sweeping parameters or managing reusable components |
+| [Studio export and verification](plans/studio-export.md) | Packaging precomputed rounds, enforcing export eligibility or verifying serialized bytes |
