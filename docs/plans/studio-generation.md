@@ -1,8 +1,8 @@
 # Studio generation and pool fitting
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -17,6 +17,11 @@ A budget can expire with the target mass covered but the required variety missin
 1. Generate replayable outcomes from immutable games and separate discovery from weighting. (2026-12-15)
 2. Keep animated progress, recorded playback and live job controls distinct. Defer sound preferences. (2026-12-15)
 3. Keep pattern weighting inside the exact payout inspector. (2026-12-15)
+4. Bind background work to the owner and the canonical executable input frozen at enqueue, and revalidate both before publishing recovered work. Reserve capacity before work and keep immutable evidence in an owner-scoped retention ledger. Reclaim expired evidence after its job lease ends. (2026-12-15, [#174](https://github.com/octadecimal/emotiona/pull/174))
+5. Carry budget extensions forward from a replay-validated checkpoint and preserve the original frozen allocation. The extended budget gets a new run identity. (2026-12-15, [#194](https://github.com/octadecimal/emotiona/pull/194))
+6. Keep the owner/job-bound status digest separate from the strong ETags of the canonical input and result artifacts. Use artifact digests together with owner-scoped reads when reopening a saved result. Status reads can continue while expensive checkpoint reads back off. Recording controls affect playback only, while job controls and connected-client time limits use owner-authorized mutations. (2026-12-15, [#200](https://github.com/octadecimal/emotiona/pull/200))
+7. Hold each exact payout at its frozen probability. Split a pin evenly among its replayed seeds and by default assign the remaining conditional mass evenly to automatic seeds. Refine immutable results by minting new input and result digests. Keep verification and packages bound to those digests. Recompute every refined archive row from the verified checkpoint and pins. A diversity quota gap remains a gap after weighting. (2026-12-16, [#213](https://github.com/octadecimal/emotiona/pull/213))
+8. Reject incompatible experience floors before optimizing. Keep every retained seed positive and preserve each frozen payout chance and pinned pattern share. Build natural reference evidence independently of targeted retention and prior play. Disclose unsupported or unfinished observations separately from measured frequencies. Verify a fitted archive by replaying the checkpoint and rebuilding its exact conditional weights. Keep the discovery run hash separate from the distribution hash. (2026-12-16, [#216](https://github.com/octadecimal/emotiona/pull/216))
 
 ## Slices
 

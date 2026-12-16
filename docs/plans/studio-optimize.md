@@ -1,8 +1,8 @@
 # Studio game optimization
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -16,6 +16,10 @@ A payout plan can be reached by weighting while remaining difficult to discover.
 
 1. Make game fitting optional and keep pool weighting separate. (2026-12-15)
 2. Share Basic presets and Advanced priorities. Require explicit application and grouped undo. (2026-12-15)
+3. Bind candidate fitting to the active mathematical source. Rank only admissible snapshots measured using the same natural-odds method and, for sampled searches, the same recorded draws. (2026-12-15, [#190](https://github.com/octadecimal/emotiona/pull/190))
+4. Reconstruct a candidate from its frozen source, verify its canonical math hash, and recheck the live source and target identities before applying changes in one draft revision. (2026-12-15, [#193](https://github.com/octadecimal/emotiona/pull/193))
+5. Filter by the frozen scope and hard constraints before soft ranking. Priority changes rerank the existing eligible evidence locally, and applying a candidate remains a separate draft action. (2026-12-15, [#199](https://github.com/octadecimal/emotiona/pull/199))
+6. Use a common bank of complete paid rounds for sampled comparisons. A required payout that goes unobserved leaves reachability unresolved and excludes that trial from adoption. (2026-12-16, [#212](https://github.com/octadecimal/emotiona/pull/212))
 
 ## Slices
 

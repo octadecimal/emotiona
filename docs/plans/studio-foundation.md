@@ -1,8 +1,8 @@
 # Studio 1.x foundation
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -17,6 +17,10 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 1. Start 1.0.0 with the first implementation change independently of the paused 0.x tour. Deliver the rest incrementally across 1.x. (2026-12-15)
 2. Use one definition, exact total-wager units and replayable whole rounds. (2026-12-15)
 3. Preserve legacy originals and migrate compatible data into new copies. (2026-12-15)
+4. Reuse the Foundation v1 fixture and identifiers across resolution, Studio and export. In these vectors, encode amounts as unsigned decimal integer strings in millionths of the original total wager. The fixture scale does not set authoring precision. (2026-12-15, [#165](https://github.com/octadecimal/emotiona/pull/165))
+5. Use the SHA-256 of versioned canonical resolved math as executable snapshot identity. Keep presentation, authoring provenance and target identity separate. (2026-12-15, [#167](https://github.com/octadecimal/emotiona/pull/167))
+6. A generated outcome must come from complete seeded execution. Manual authoring scenarios are separate. Whole-round replay binds the immutable snapshot identity, seed, execution rules, and round, stream and evaluator versions. Award deltas and totals are exact millionths of the original total wager. (2026-12-15, [#172](https://github.com/octadecimal/emotiona/pull/172))
+7. Preserve legacy bundle bytes and version-bound replay evidence when creating a new copy. Confirm legacy stake semantics before converting awards. Keep unsupported rules, sources and exact ratios readable with a conversion report. Import direct payout studies as targets that require game rules and feasibility checks. (2026-12-15, [#173](https://github.com/octadecimal/emotiona/pull/173))
 
 ## Slices
 

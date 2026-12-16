@@ -1,8 +1,8 @@
 # Studio game configuration
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -18,6 +18,13 @@ The existing source-specific workflows force a choice between authored rules and
 2. Keep symbol and paytable cells read-only. Edit through the inspector with automatic, locked, bounded and preferred values. (2026-12-15)
 3. Separate payline geometry from rules. Pay in multiples of the original total wager. (2026-12-15)
 4. Start with editable 5×3 Lines, highest qualifying award per enabled path summed across paths. Add scatter and Free Spins later in 1.x. (2026-12-15)
+5. Game editors share one validated Lines draft, with presentation and fit settings outside executable math identity. Structural symbol changes require explicit reference handling and publish as one undoable revision. (2026-12-15, [#175](https://github.com/octadecimal/emotiona/pull/175))
+6. Keep reel bounds and locks in authoring state. Executable math uses the actual ordered strips. Apply strip changes only when every affected reel satisfies its length, position and count constraints. (2026-12-15, [#183](https://github.com/octadecimal/emotiona/pull/183))
+7. Paytable row suggestions must preserve locks, bounds and ties on each cell’s exact increment grid. Report infeasibility before changing the draft. (2026-12-15, [#181](https://github.com/octadecimal/emotiona/pull/181))
+8. Painted scenarios exercise the evaluator and may use unreachable grids. Only verified seeded outcomes count toward seed quotas. (2026-12-15, [#189](https://github.com/octadecimal/emotiona/pull/189))
+9. The resolved active draw source is the sole source of natural odds. Inactive authoring settings stay out of mathematical identity. Cyclic stops and independent cell draws carry different evaluator identities and reveal payloads. (2026-12-15, [#192](https://github.com/octadecimal/emotiona/pull/192))
+10. Bind executable behavior to the evaluator version and canonical math identity. Record accepted and rejected candidates before applying the hard cap so replay shows both the award decision and the credited value. (2026-12-15, [#195](https://github.com/octadecimal/emotiona/pull/195))
+11. Layout and adjacency are executable math. Inactive cells do not participate in matching, bonuses, or visible outcome diversity. (2026-12-15, [#198](https://github.com/octadecimal/emotiona/pull/198))
 
 ## Slices
 

@@ -1,8 +1,8 @@
 # Studio export and verification
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -17,6 +17,9 @@ Run 09 covers the full payout probability with three seeds missing. A missing pa
 1. Open on Readiness for every run. Include manifest, definition, exact odds, full round events and essential verification evidence. (2026-12-15)
 2. Require complete math and deterministic replay for every export. Only Development may relax disclosed seed diversity. (2026-12-15)
 3. Check the serialized package and release only the bytes that passed. (2026-12-15)
+4. Consumer playback reads the serialized event ledger. The reader verifies award arithmetic, exact odds, file integrity and references across the entire archive before returning a round. (2026-12-15, [#168](https://github.com/octadecimal/emotiona/pull/168))
+5. Keep seeded v2 archives core-only with the historical bytes. Use a distinct archive version for the optional reports and validate each optional file against verified core data. (2026-12-16, [#207](https://github.com/octadecimal/emotiona/pull/207))
+6. Seeded feature archives require v7 and the exact event capabilities of the frozen evaluator. Writers and readers reject unsupported evaluator contracts. Verify every event against deterministic replay before release even when odds, totals, and file digests agree. Version 7 takes precedence for feature archives and verifies pin and policy evidence independently of the event capability contract. (2026-12-16, [#217](https://github.com/octadecimal/emotiona/pull/217))
 
 ## Slices
 

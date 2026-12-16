@@ -1,8 +1,8 @@
 # Studio analysis
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -16,6 +16,7 @@ Targeted discovery biases observations. Designers need the denominator, method a
 
 1. Keep Overview concise and use one grouped navigation for all nine views. (2026-12-15)
 2. Distinguish exact, estimated and simulated results and keep sessions descriptive. (2026-12-15)
+3. Reconcile exclusive contribution rows to credited RTP using the frozen effective pool weights. Show unexamined credited RTP and missing probability explicitly. Count feature entry probability once per paid round and count visits and retriggers as separate event rates. (2026-12-16, [#218](https://github.com/octadecimal/emotiona/pull/218))
 
 ## Slices
 
