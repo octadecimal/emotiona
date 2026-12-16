@@ -296,6 +296,74 @@ fn bounds_a_real_large_ledger_at_the_reserved_size() {
 }
 
 #[test]
+fn refuses_valid_free_spins_and_topology_definitions() {
+    let free_spins = resolve_lines(include_str!(
+        "../../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+    ))
+    .unwrap();
+    let mut ways: Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+    ))
+    .unwrap();
+    ways["evaluatorVersion"] = json!(6);
+    ways["modes"][0]["strips"] = json!([["a"], ["a"], ["a"], ["a"], ["a"]]);
+    ways["winRules"] = json!({
+        "between":"sum","stack":"highest","wilds":[],"multipliers":[],
+        "layout":{"heights":[3,2,3,1,1],"inactive":[[0,1]]},
+        "rules":[{
+            "id":"ways","kind":"ways","direction":"left-to-right","minimum":3,
+            "priority":0,"exclusive":false,"overlap":true,"within":"highest-per-path",
+            "symbols":["a"],"awards":[{"count":3,"amount":"2000000"}]
+        }]
+    });
+    let ways = resolve_lines(&ways.to_string()).unwrap();
+    let base_archive = make(Kind::Verified, 1).unwrap();
+    for (version, snapshot) in [(5, free_spins), (6, ways)] {
+        assert_eq!(snapshot.snapshot().evaluator_version, version);
+        let plan = serde_json::from_value(json!({
+            "rtp":null,"hitRate":null,"cap":"2000000","ranges":[],
+            "exacts":[{"payout":"2000000","probability":{"numerator":"1","denominator":"1"}}]
+        }))
+        .unwrap();
+        let run = Generation::prepare(
+            &snapshot,
+            &plan,
+            Settings {
+                seed_prefix: [0; 24],
+                seed_budget: 1,
+                evidence_seeds: 1,
+                enumeration_limit: 1,
+                max_retained: 1,
+            },
+        )
+        .unwrap();
+        let mut discovery = run.start();
+        run.scan(&mut discovery, 0..1).unwrap();
+        assert!(run.build_pool(&discovery).unwrap().is_complete());
+        let error = encode_run_package(
+            Kind::Verified,
+            Origin {
+                run_id: "unsupported".into(),
+                revision_id: None,
+                input_digest: "a".repeat(64),
+                result_digest: "b".repeat(64),
+            },
+            &run,
+            &snapshot,
+            &discovery,
+            usize::MAX,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("evaluator is unsupported"));
+        let forged = repack(unpack(&base_archive), |manifest, bodies| {
+            manifest["mathHash"] = json!(snapshot.math_hash());
+            bodies[0] = [snapshot.canonical_math(), b"\n"].concat();
+        });
+        rejects(forged, "evaluator is unsupported");
+    }
+}
+
+#[test]
 fn archive_ratios_can_exceed_the_original_member_parser_bound() {
     let weight = json!({"numerator":"1", "denominator":format!("{}1", "9".repeat(4300))});
     assert!(serde_json::from_value::<Share>(weight.clone()).is_err());

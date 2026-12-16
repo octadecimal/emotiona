@@ -34,9 +34,7 @@ test("reconnects to real generation evidence and extends a short pool", async ({
   page,
 }, testInfo) => {
   const owner =
-    testInfo.project.name === "desktop"
-      ? "generation-desktop"
-      : "generation-phone";
+    testInfo.project.name === "desktop" ? "export-desktop" : "export-phone";
   const id = randomBytes(16).toString("hex");
   const extended = randomBytes(16).toString("hex");
   await page.goto("/");
