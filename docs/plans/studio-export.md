@@ -50,21 +50,17 @@ Rules:
 
 ### Slice 3: Readiness and package inspection
 
-- **Status:** in progress
+- **Status:** merged in #207
 - **Depends on:** Slice 2, studio-shell/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added opt-in Export for retained Generation runs. Studio opens on Readiness and lets designers inspect package files and step through a retained round before downloading.
 
-Mockup: [Readiness and package inspection](mockups/studio-export/3.html)
+Rules:
 
-**Outcome** A designer can examine evidence and export the selected run (Decisions 1, 2, 3).
-
-**Changes for members** Inspect check details, package files and a replay before downloading.
-
-Default to Readiness on entry and run change. Clear stale eligibility. Offer Package and Round replay with synchronized positions, payload and running total. Include optional reports and replay evidence independently of mandatory checks. Accept downloads only through the Slice 2 server gate. Reject fixture identifiers and recheck authorization on the server. Keep partial results inside Studio.
-
-**Verify** Exercise all three mock runs and an uncovered payout. Only the diversity case permits Development alone. Reparse a real download without optional files. Test keyboard and narrow widths.
+- Bind evidence and eligibility to the viewer, the selected run, and both strong artifact ETags. Reopen the staged archive before releasing its exact bytes.
+- Checks apply to the frozen payout plan and resolved definition. Development may disclose a distinct-seed shortfall. Uncovered payouts, other mandatory diversity shortfalls and replay mismatches block both package types.
+- Seeded v2 archives retain the original five core files. Seeded v3 archives include at least one optional report and verify each report against the core data. Both support evaluators 1, 3 and 4.
 
 ### Slice 4: Feature round interoperability
 
