@@ -23,7 +23,7 @@ These are self-contained, local HTML studies. Open them in a browser. Use **Rese
 
 | Study | What to try | Decision carried forward |
 | --- | --- | --- |
-| [01 · Shell](../plans/mockups/studio-shell/1.html) | Compare From template with Quick start. Open and close the inspector. | Overall layout liked. Contextual landing is a working assumption. |
+| [01 · Shell](../plans/studio-shell.md#slice-1-workspace-and-history) | Compare From template with Quick start. Open and close the inspector. | Overall layout liked. Contextual landing is a working assumption. |
 | [02 · Generate](../plans/mockups/studio-generation/4.html) | Select a filling bucket, seek, pause and play. | Keep animated charts and visible progress. The chime control in early studies is superseded. |
 | [03 · Editors](../plans/mockups/studio-game/2.html) | Follow Diamond from Symbols to Reels and Paytable. | Shared selection and inspector. Symbols table stays read-only. |
 | [04 · Reel scrolling](../plans/mockups/studio-game/3.html) | Drag the slider through a cyclic boundary. | Live input while dragging. Coalesce frame updates if needed. |
