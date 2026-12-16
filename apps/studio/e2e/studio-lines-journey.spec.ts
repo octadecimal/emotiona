@@ -188,9 +188,10 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(
     analyze.getByRole("button", { name: "Overview", exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(analyze.getByText("Final RTP", { exact: true })).toBeVisible();
-  await expect(analyze.getByText("96%", { exact: true }).first()).toBeVisible();
-  await expect(analyze.getByText("35%", { exact: true }).first()).toBeVisible();
+  const totals = analyze.locator(".analysis-kpis:visible");
+  await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();
+  await expect(totals.getByText("96%", { exact: true })).toBeVisible();
+  await expect(totals.getByText("35%", { exact: true })).toBeVisible();
   await expect(
     analyze.getByText(/Exact enumeration of 1,024 possibilities/u),
   ).toBeVisible();
@@ -199,13 +200,52 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     .filter({ hasText: "Round statistics and limits" })
     .click();
   // The 1,024 equally likely stop combinations pay 960 wagers in total.
-  await expect(analyze.getByText("0.9375×", { exact: true })).toBeVisible();
   await expect(
-    analyze.locator("code").filter({ hasText: run.id }).first(),
+    analyze.getByText("0.9375×", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(
+    analyze
+      .locator("code:visible")
+      .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
   ).toBeVisible();
   await expectFitsViewport(page);
 
   await stage(page, "Export");
+  const exportView = page.getByRole("region", { name: "Export", exact: true });
+  const matching = "This run matches the current game and payout plan.";
+  await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  await expect(exportView.getByText(matching)).toBeVisible();
+  await stage(page, "Targets");
+  await button(page, "2× to <4×").click();
+  await exact.click();
+  await chance.fill("13");
+  await chance.press("Enter");
+  await expect(exact).toContainText("13%");
+  await expectSaved(page);
+  const earlier =
+    "This run’s frozen evidence differs from the current draft’s payout plan.";
+  await stage(page, "Analyze");
+  await expect(analyze.getByText(earlier)).toBeVisible();
+  await expect(totals.getByText("96%", { exact: true })).toBeVisible();
+
+  // The archive release gate can still verify the run if the browser cannot
+  // read its plan for comparison.
+  const inputPath = "**" + jobs + "/" + run.id + "/input";
+  await page.route(inputPath, (route) => route.fulfill({ status: 503 }));
+  try {
+    await stage(page, "Export");
+    await expect(
+      exportView.getByText(
+        "Studio could not confirm whether this run matches the current draft.",
+      ),
+    ).toBeVisible();
+    await expect(downloadButton(page)).toBeEnabled();
+  } finally {
+    await page.unroute(inputPath);
+  }
+  await stage(page, "Analyze");
+  await stage(page, "Export");
+  await expect(exportView.getByText(earlier)).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Verified" })).toBeChecked();
   await page.locator("summary").filter({ hasText: "Exact payout mix" }).click();
@@ -267,15 +307,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     "delivered events differ from deterministic replay",
   );
 
-  // Edit a live draft without changing the selected run's frozen evidence.
-  await stage(page, "Targets");
-  await button(page, "2× to <4×").click();
-  await exact.click();
-  await chance.fill("13");
-  await chance.press("Enter");
-  await expect(exact).toContainText("13%");
-  await expectSaved(page);
-  await button(page, "Continue to Generate").click();
+  await stage(page, "Generate");
   await button(page, "Custom").click();
   await page.getByLabel("Seed limit", { exact: true }).fill("1");
   await page.getByLabel("Retained seed limit").fill("1");
@@ -287,9 +319,11 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     page.getByText("Uncovered payout", { exact: true }),
   ).toBeVisible();
   await expect(downloadButton(page)).toBeDisabled();
+  await expect(exportView.getByText(matching)).toBeVisible();
 
   await page.getByLabel("Generation run").selectOption(run.id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  await expect(exportView.getByText(earlier)).toBeVisible();
   const db = e2eDatabase();
   try {
     const kind = "kind = 'result' AND job_id = ?";

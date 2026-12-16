@@ -78,8 +78,8 @@ The opt-in preview offers [Pocket Lines](../../apps/studio/src/studio-preview/po
 Rules:
 
 - Keep the direct path from Targets to Generate available with optimization optional.
-- Keep a run bound to its frozen definition and exact allocation through Analysis, Export and replay. Subsequent draft edits leave its evidence intact.
-- Require complete coverage and valid retained evidence for a Verified download. Check the serialized bytes with the consumer so missing, stale or corrupt evidence cannot pass.
+- Keep a run bound to its frozen definition and exact allocation through Analyze, Export and replay. Show how the frozen game and payout plan compare with the current draft, including when comparison is unavailable. Draft edits leave the frozen evidence intact.
+- The server refuses Verified export when coverage is incomplete or the retained artifacts are missing, corrupt or no longer match the selected digests. The consumer independently reopens the released archive, checks its totals and replays its serialized rounds.
 
 ### Slice 4: Migration and default entry
 

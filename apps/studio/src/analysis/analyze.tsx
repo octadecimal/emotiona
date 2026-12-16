@@ -7,6 +7,11 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import {
+  readRunDraft,
+  type RunDraftIdentity,
+} from "../generation/draft-identity";
+import { DraftNotice } from "../generation/draft-notice";
+import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
@@ -30,15 +35,19 @@ async function readNaturalEvidence(
 }
 
 function SelectedAnalysis({
+  draft,
   run,
   owner,
 }: {
+  draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
   owner: string;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<
-    { analysis: Analysis } | { issue: string } | null
+    | { analysis: Analysis; frozen: RunDraftIdentity | null }
+    | { issue: string }
+    | null
   >(null);
   const { id, inputDigest, resultDigest } = run;
   useEffect(() => {
@@ -62,6 +71,7 @@ function SelectedAnalysis({
               result,
               natural,
             ),
+            frozen: readRunDraft(input.data),
           });
         }
       })
@@ -94,21 +104,29 @@ function SelectedAnalysis({
       </div>
     );
   return (
-    <AnalysisReport
-      analysis={state.analysis}
-      runId={id}
-      selection={{ owner, run }}
-    />
+    <>
+      <DraftNotice draft={draft} frozen={state.frozen} />
+      <AnalysisReport
+        analysis={state.analysis}
+        runId={id}
+        selection={{ owner, run }}
+      />
+    </>
   );
 }
 
-export function Analyze({ available, openStage }: EditorProps<LinesDraft>) {
+export function Analyze({
+  draft,
+  available,
+  openStage,
+}: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const run = selection?.current;
   return selection && run ? (
     <SelectedAnalysis
       key={`${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`}
       owner={selection.owner}
+      draft={draft}
       run={run}
     />
   ) : (
