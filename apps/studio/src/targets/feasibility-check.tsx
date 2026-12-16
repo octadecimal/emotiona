@@ -12,9 +12,11 @@ type Result =
 function FeasibilityCheck({
   body,
   independent,
+  payoutOnly,
 }: {
   body: string;
   independent: boolean;
+  payoutOnly: boolean;
 }) {
   const heading = useId();
   const currentCheck = useRef<AbortController | null>(null);
@@ -58,15 +60,23 @@ function FeasibilityCheck({
       className="studio-preview-card studio-mix-feasibility"
     >
       <div className="studio-preview-actions">
-        <h2 id={heading}>Feasibility</h2>
+        <h2 id={heading}>
+          {payoutOnly ? "Payout feasibility" : "Feasibility"}
+        </h2>
         <button
           type="button"
           disabled={result.kind === "checking"}
           onClick={() => void check()}
         >
-          Check feasibility
+          {payoutOnly ? "Check payout feasibility" : "Check feasibility"}
         </button>
       </div>
+      {payoutOnly && (
+        <p>
+          This check covers payout support and coverage. Check applied
+          composition and patterns under Complete-round partitions.
+        </p>
+      )}
       <div role="status">
         {result.kind === "checking" && (
           <p>Checking the current game and targets…</p>
@@ -81,7 +91,13 @@ function FeasibilityCheck({
                   : "Checked all reel-stop combinations."
                 : "Used payout bounds. Some returns still need discovery."}
             </p>
-            {report.frozen && <p>Exact allocation ready for discovery.</p>}
+            {report.frozen && (
+              <p>
+                {payoutOnly
+                  ? "Exact payout allocation ready for payout-only discovery."
+                  : "Exact allocation ready for discovery."}
+              </p>
+            )}
             {report.coverage.length > 0 && (
               <details>
                 <summary>Export is blocked by missing seed coverage.</summary>
@@ -110,11 +126,20 @@ export function LinesFeasibility({
   authoring,
   ledger,
   independent = false,
+  payoutOnly = false,
 }: {
   authoring: string;
   ledger: LinesAllocationLedger;
   independent?: boolean;
+  payoutOnly?: boolean;
 }) {
   const body = `{"draft":${authoring},"plan":${JSON.stringify(feasibilityPlan(ledger))}}`;
-  return <FeasibilityCheck key={body} body={body} independent={independent} />;
+  return (
+    <FeasibilityCheck
+      key={body}
+      body={body}
+      independent={independent}
+      payoutOnly={payoutOnly}
+    />
+  );
 }

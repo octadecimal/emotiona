@@ -7,6 +7,7 @@ import {
   type AllocationFraction,
 } from "./allocation-fraction";
 import { copyMinima, type DiversityMinima } from "./allocation-diversity";
+import type { TargetRequest } from "./round-target-intent";
 
 export { diversityShortfalls } from "./allocation-diversity";
 export type { DiversityCounts, DiversityMinima } from "./allocation-diversity";
@@ -47,6 +48,7 @@ export interface PayoutRangeInput extends BucketInput {
 }
 
 export interface LinesAllocationInput {
+  readonly roundTargets?: readonly TargetRequest[];
   readonly cap: bigint;
   readonly zero: BucketInput;
   /** Ordered positive intervals that cover every key through the inclusive cap. */
