@@ -21,17 +21,18 @@ A feature can retrigger on its last spin. Evaluating a static winning grid misse
 
 ### Slice 1: Modes and transition safety
 
-- **Status:** in progress
+- **Status:** merged in #178
 - **Depends on:** studio-foundation/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [bounded mode programs](../../crates/emotiona-contract/MODES.md) to the seeded round driver. Synthetic rounds pin nested returns, reset, stable trigger order and fresh paid-round state.
 
-**Outcome** Typed modes execute within a bounded round (Decision 2).
+Rules:
 
-Resolve shared defaults, local overrides, revert and detach. Restrict expressions to validated typed operations. Order triggers by declared priority and stable ID. Define push, return, reset and spin, feature and round scope. Reject unbounded recursion, conflicting transitions and resource excess. A safety abort cannot become a valid loss.
-
-**Verify** Trace nested returns, cyclic references, invalid variables and simultaneous triggers. Prove the next paid round starts clean.
+- Compile typed expressions and reject invalid references, inheritance cycles, push cycles and excess resources. Inherit rules by stable ID. Revert removes a local override and detach preserves the effective rules.
+- Evaluate simultaneous guards on the same pre-action state. Execute matching rules by descending priority and ascending stable ID, and abort before applying actions if multiple controls match.
+- Return restores the caller's feature frame. Reset unwinds to the base and dispatches return there once. Clear spin scope on spin start and feature transitions. Preserve round state only until the paid round completes.
+- Include the resolved mode program in replay identity. Propagate errors and budget exhaustion without producing a classified round.
 
 ### Slice 2: Free Spins
 
