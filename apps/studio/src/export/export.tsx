@@ -5,7 +5,13 @@ import {
   GenerationOwnerError,
   GenerationRequestError,
   generationMessage,
+  readGenerationInput,
 } from "../generation/client";
+import {
+  readRunDraft,
+  type RunDraftIdentity,
+} from "../generation/draft-identity";
+import { DraftNotice } from "../generation/draft-notice";
 import { payoutRange } from "../generation/report";
 import { useGenerationSelection } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
@@ -27,7 +33,7 @@ const supplementOptions = [
   { id: "replayEvidence", label: "Replay evidence" },
 ] as const;
 
-export function Export({ stage, openStage }: EditorProps<LinesDraft>) {
+export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   if (stage !== "export") return null;
   const run = selection?.current;
@@ -59,6 +65,7 @@ export function Export({ stage, openStage }: EditorProps<LinesDraft>) {
           key={`${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`}
           run={run}
           owner={selection.owner}
+          draft={draft}
         />
       ) : (
         <section className="studio-preview-card">
@@ -73,13 +80,32 @@ export function Export({ stage, openStage }: EditorProps<LinesDraft>) {
   );
 }
 
-function ReviewRun({ run, owner }: { run: SavedGenerationRun; owner: string }) {
+function ReviewRun({
+  draft,
+  run,
+  owner,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  run: SavedGenerationRun;
+  owner: string;
+}) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
   >(null);
   const [attempt, setAttempt] = useState(0);
+  const [input, setInput] = useState<RunDraftIdentity | null>();
   useEffect(() => {
     const controller = new AbortController();
+    void readGenerationInput(run.id, controller.signal)
+      .then((artifact) =>
+        artifact.digest === run.inputDigest
+          ? readRunDraft(artifact.data)
+          : null,
+      )
+      .catch(() => null)
+      .then((identity) => {
+        if (!controller.signal.aborted) setInput(identity);
+      });
     void reviewRun(run, owner, controller.signal).then(
       (data) => {
         if (!controller.signal.aborted) setState({ data });
@@ -93,12 +119,30 @@ function ReviewRun({ run, owner }: { run: SavedGenerationRun; owner: string }) {
   }, [run, owner, attempt]);
   if (state && "data" in state)
     return (
-      <RunEvidence
-        review={state.data}
-        run={run}
-        owner={owner}
-        invalidate={(error) => setState({ error })}
-      />
+      <>
+        {input === undefined ? (
+          <p className="studio-preview-card" role="status">
+            Checking this run against the current draft…
+          </p>
+        ) : (
+          <DraftNotice
+            draft={draft}
+            frozen={{
+              mathHash: state.data.mathHash,
+              payoutPlan:
+                input?.mathHash === state.data.mathHash
+                  ? input.payoutPlan
+                  : null,
+            }}
+          />
+        )}
+        <RunEvidence
+          review={state.data}
+          run={run}
+          owner={owner}
+          invalidate={(error) => setState({ error })}
+        />
+      </>
     );
   return (
     <section className="studio-preview-card">

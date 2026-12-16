@@ -1,5 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  readRunDraft,
+  type RunDraftIdentity,
+} from "../generation/draft-identity";
+import { DraftNotice } from "../generation/draft-notice";
+import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
@@ -27,7 +32,9 @@ function SelectedAnalysis({
   const [loaded, setLoaded] = useState<{
     run: SavedGenerationRun;
     attempt: number;
-    data: { analysis: Analysis } | { issue: string };
+    data:
+      | { analysis: Analysis; frozen: RunDraftIdentity | null }
+      | { issue: string };
   }>();
   const state =
     loaded && loaded.run === run && loaded.attempt === attempt
@@ -38,8 +45,14 @@ function SelectedAnalysis({
     const controller = new AbortController();
     const { signal } = controller;
     void readAnalysisRun(run, owner, signal)
-      .then(({ analysis }) => {
-        if (!signal.aborted) setLoaded({ run, attempt, data: { analysis } });
+      .then(({ analysis, input }) => {
+        if (!signal.aborted) {
+          setLoaded({
+            run,
+            attempt,
+            data: { analysis, frozen: readRunDraft(input.data) },
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!signal.aborted) {
@@ -69,21 +82,24 @@ function SelectedAnalysis({
     ) : (
       <p role="status">Loading generation evidence…</p>
     ));
+  const current = state && "analysis" in state ? state : null;
   return (
-    <AnalysisReport
-      {...(run &&
-        state &&
-        "analysis" in state && {
-          analysis: state.analysis,
-          runId: run.id,
-          selection: { owner, run },
-        })}
-      empty={run ? waiting : empty}
-      experiments={{
-        compare: <CompareRuns baseline={run} />,
-        sweep: <ParameterSweep owner={owner} draft={draft} />,
-      }}
-    />
+    <>
+      {current && <DraftNotice draft={draft} frozen={current.frozen} />}
+      <AnalysisReport
+        {...(run &&
+          current && {
+            analysis: current.analysis,
+            runId: run.id,
+            selection: { owner, run },
+          })}
+        empty={run ? waiting : empty}
+        experiments={{
+          compare: <CompareRuns baseline={run} />,
+          sweep: <ParameterSweep owner={owner} draft={draft} />,
+        }}
+      />
+    </>
   );
 }
 

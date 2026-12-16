@@ -84,12 +84,15 @@ Studio saves personal fixed-payout games to the signed-in account. Wait for
 **Saved** before closing the tab. Reload the game link to resume, or use
 **Open game** on Welcome. Samples, tours and standalone replays are temporary.
 
-To try live Lines generation, choose **Try Studio preview** on Welcome, then
-**Quick start**, **Continue to Generate**, and **Start search**. The preview
-draft is session-only. The signed-in account can reopen retained job results
-for 24 hours.
+To try the editable game-to-package workflow, choose **Try Studio preview**
+on Welcome, then **Start Pocket Lines**. Edit the reel stops and awards in
+**Game**, save the draft, and set exact allocations in **Targets**. Choose
+**Continue to Generate**, select the **Standard** budget, and start the search
+to freeze the game and its payout plan. The signed-in account can reopen
+retained job results for 24 hours.
 
-Select a retained result in **Generate → Saved results**, then open **Export**.
+Select the run in **Generate → Saved results** and choose **Analyze selected
+result** to inspect its Overview. Then open **Export**.
 Start with **Readiness** to review the checks, inspect files in **Package**, or
 step through a retained round in **Round replay**. Choose Verified or Development
 when eligible, then select **Verify and download**. The optional reports can be

@@ -4,6 +4,8 @@ import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
 import { activeLines, tiers } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
+import { fitVariants } from "./fit-variants";
+import type { VariantScope } from "./fit-variants";
 import { readPayCell } from "./paytable-model";
 import { countStops, reelConstraints } from "./reel-constraints";
 import { hasArrangementLimits } from "./reel-weighting";
@@ -11,7 +13,8 @@ import { hasArrangementLimits } from "./reel-weighting";
 export type FitScope =
   | { kind: "all"; awards: boolean; reels: boolean; reel?: number }
   | { kind: "paytable"; symbolId: string }
-  | { kind: "reel"; reel: number };
+  | { kind: "reel"; reel: number }
+  | VariantScope;
 
 const units = (value: string) => BigInt(awardUnits([value], "exact"));
 const maxUnits = (1n << 64n) - 1n;
@@ -31,7 +34,10 @@ export const fitArrangementHelp =
 export function fitCountScope(draft: LinesDraft, scope: FitScope) {
   const included: number[] = [];
   const excluded: number[] = [];
-  if (scope.kind === "paytable" || (scope.kind === "all" && !scope.reels))
+  if (
+    (scope.kind !== "all" && scope.kind !== "reel") ||
+    (scope.kind === "all" && !scope.reels)
+  )
     return { included, excluded };
 
   for (const reel of draft.strips.keys()) {
@@ -138,6 +144,16 @@ export function fitTargets(draft: LinesDraft) {
   return { cap: ledger.cap, rtp: ledger.contribution, hit: mixHitRate(ledger) };
 }
 
+export function plannedExactPayouts(draft: LinesDraft) {
+  const { zero, ranges } = buildAllocationLedger(draft.targets);
+  const positive = ranges.flatMap(({ exacts }) =>
+    exacts
+      .filter(({ probability }) => probability.numerator > 0n)
+      .map(({ payout }) => payout.toString()),
+  );
+  return zero.probability.numerator > 0n ? ["0", ...positive] : positive;
+}
+
 export function fitSettings(
   draft: LinesDraft,
   scope: FitScope,
@@ -148,6 +164,30 @@ export function fitSettings(
   const countLocks = (draft.reelConstraints ?? []).flatMap(({ reel, counts }) =>
     counts.map((lock) => ({ reel, ...lock })),
   );
+  const variantScope =
+    scope.kind === "arrangement" || scope.kind === "distribution"
+      ? scope
+      : undefined;
+  const variants = variantScope && fitVariants(draft, variantScope, sampleSeed);
+  if (variants?.kind === "strip") {
+    const { reel } = variants;
+    for (const { id, enabled, weight } of draft.symbols) {
+      if (
+        enabled &&
+        weight.policy === "Locked" &&
+        !countLocks.some((lock) => lock.reel === reel && lock.symbolId === id)
+      )
+        countLocks.push({
+          reel,
+          symbolId: id,
+          count: countStops(draft.strips[reel] ?? [], id),
+        });
+    }
+  }
+  const requiredPayout = variantScope?.requiredPayout;
+  if (requiredPayout && !plannedExactPayouts(draft).includes(requiredPayout))
+    throw new Error("Choose an exact payout from the current planned mix.");
+  const requiredPayouts = requiredPayout ? [requiredPayout] : [];
   const { included, excluded } = fitCountScope(draft, scope);
   const counts = draft.strips.flatMap((strip, reel) => {
     if (!included.includes(reel)) return [];
@@ -180,7 +220,7 @@ export function fitSettings(
     throw new Error(
       "Narrow the search to an award row or one reel to fit within the optimizer’s limits.",
     );
-  if (!pay.awards.length && !counts.length)
+  if (!variants && !pay.awards.length && !counts.length)
     throw new Error(
       excluded.length
         ? `There are no adjustable awards or reel counts in this scope. ${fitArrangementHelp}`
@@ -201,13 +241,25 @@ export function fitSettings(
     counts,
     stopLocks,
     countLocks,
+    ...(variants && { variants, constraints: { requiredPayouts } }),
   };
 }
 
 export type FitSettings = ReturnType<typeof fitSettings>;
 
 // The optimizer accepts only cyclic strips with the classic v1 evaluator.
-export function fitBlockReason(draft: LinesDraft) {
+export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
+  if (scope?.kind === "distribution") {
+    if (scope.feature)
+      return !draft.freeSpins || !draft.featureWeights
+        ? "Enable Free Spins and override its source with cell weights in Features to fit a feature distribution."
+        : undefined;
+    if (draft.freeSpins || draft.winRules)
+      return "Base cell weights can be fitted with classic line wins. Use the separate Free Spins override to fit a feature distribution.";
+    return draft.source !== "independent"
+      ? "Choose Independent cell weights in Reels to fit the base distribution."
+      : undefined;
+  }
   if (draft.freeSpins)
     return "Optimization is unavailable with Free Spins. Use generation to evaluate settled rounds.";
   if (draft.winRules !== undefined)

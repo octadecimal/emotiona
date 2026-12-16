@@ -205,13 +205,15 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
-      - name: Build the shared browser API
-        run: cargo build --locked --release -p emotiona-api
+      - name: Build the browser API and package consumer
+        run: cargo build --locked --release -p emotiona-api --bin emotiona-api -p emotiona-export --example inspect
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
           name: browser-api-${{ github.run_attempt }}
-          path: target/release/emotiona-api
+          path: |
+            target/release/emotiona-api
+            target/release/examples/inspect
           if-no-files-found: error
 
   browser:
@@ -243,7 +245,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.browser_api.outputs.artifact-id }}
           path: target/release
-      - run: chmod +x target/release/emotiona-api
+      - run: chmod +x target/release/emotiona-api target/release/examples/inspect
       - name: Install Chromium
         working-directory: apps/studio
         run: corepack pnpm exec playwright install --with-deps --only-shell chromium

@@ -20,8 +20,11 @@ import {
   fitBlockReason,
   fitCountScope,
   fitTargets,
+  plannedExactPayouts,
 } from "./fit-settings";
-import type { FitScope } from "./fit-settings";
+import type { FitScope, FitSettings } from "./fit-settings";
+import { distributionSymbols } from "./fit-variants";
+import { cellWeightRows } from "./reel-source";
 import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
 import type { LinesDraft } from "./lines-draft";
 import type { EditorProps } from "./registry";
@@ -57,6 +60,9 @@ function hitInterval({ hits, rounds }: FitMetrics) {
 }
 
 function scopeLabel(draft: LinesDraft, scope: FitScope) {
+  if (scope.kind === "arrangement") return `Reel ${scope.reel + 1} arrangement`;
+  if (scope.kind === "distribution")
+    return `${scope.feature ? "Free Spins" : "Base game"} · ${scope.symbolId ? name(draft, scope.symbolId) + " cell weight" : "cell weights"}`;
   if (scope.kind === "reel") return `Reel ${scope.reel + 1} counts`;
   if (scope.kind === "paytable") return `${name(draft, scope.symbolId)} awards`;
   return scope.awards
@@ -180,19 +186,48 @@ function CandidateChanges({
   original,
   preview,
   candidate,
+  variants,
 }: {
   original: LinesDraft;
   preview: LinesDraft;
   candidate: FitCandidate;
+  variants: FitSettings["variants"];
 }) {
   const weightedReelChanged = candidate.edits.counts.some(({ reel }) =>
     original.reelWeights?.some(
       (entry) => entry.reel === reel && entry.rows.length > 0,
     ),
   );
+  const weightChange =
+    variants?.kind === "weights"
+      ? {
+          id: variants.symbolId,
+          before: variants.weights.find(
+            ([id]) => id === variants.symbolId,
+          )?.[1],
+          after: (variants.feature
+            ? preview.featureWeights
+            : cellWeightRows(preview)
+          )?.find(([id]) => id === variants.symbolId)?.[1],
+        }
+      : undefined;
   return (
     <>
       <ul className="studio-fit-diffs">
+        {weightChange && (
+          <li>
+            <span>
+              {name(original, weightChange.id)} ·{" "}
+              {variants?.kind === "weights" && variants.feature
+                ? "Free Spins"
+                : "Base game"}{" "}
+              cell weight
+            </span>
+            <strong>
+              {weightChange.before} → {weightChange.after}
+            </strong>
+          </li>
+        )}
         {candidate.edits.awards.map(({ symbolId, count, amount }) => (
           <li key={`${symbolId}:${count}`}>
             <span>
@@ -222,24 +257,26 @@ function CandidateChanges({
         ))}
       </ul>
       {preview.strips.map((strip, reel) => {
-        const changed = strip.flatMap((symbol, stop) => {
-          const before = original.strips[reel]?.[stop];
-          return before !== undefined && before !== symbol
-            ? [{ stop, before, symbol }]
-            : [];
-        });
+        const old = original.strips[reel] ?? [];
+        const changed = Array.from(
+          { length: Math.max(old.length, strip.length) },
+          (_, stop) => ({ stop, before: old[stop], symbol: strip[stop] }),
+        ).filter(({ before, symbol }) => before !== symbol);
         return (
           changed.length > 0 && (
             <details key={reel} className="studio-fit-strip">
               <summary>
                 Reel {reel + 1} will be rebuilt · {changed.length}{" "}
                 {changed.length === 1 ? "stop" : "stops"} changed
+                {old.length !== strip.length &&
+                  ` · ${old.length} → ${strip.length} stops`}
               </summary>
               <ul>
                 {changed.map(({ stop, before, symbol }) => (
                   <li key={stop}>
-                    Stop {stop + 1} · {name(original, before)} →{" "}
-                    {name(original, symbol)}
+                    Stop {stop + 1} ·{" "}
+                    {before ? name(original, before) : "Empty"} →{" "}
+                    {symbol ? name(original, symbol) : "Removed"}
                   </li>
                 ))}
               </ul>
@@ -307,7 +344,20 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
     state.kind === "stale" || (!!comparison && current !== comparison.revision);
   const running = state.kind === "running";
   const applying = useStudioValue(session.applying);
-  const blocked = fitBlockReason(current.value);
+  const variantScope =
+    scope.kind === "arrangement" || scope.kind === "distribution";
+  const distribution =
+    scope.kind === "distribution"
+      ? distributionSymbols(current.value, scope.feature)
+      : [];
+  const symbolSelected =
+    scope.kind !== "distribution" ||
+    distribution.some(({ id }) => id === scope.symbolId);
+  const blocked =
+    fitBlockReason(current.value, scope) ??
+    (scope.kind === "distribution" && distribution.length === 0
+      ? "Unlock a symbol weight to fit this distribution."
+      : undefined);
   const applied = useStudioValue(session.appliedRevision) === current;
   const { weights } = useStudioValue(session.priority);
   const hasRtp = fitTargets(current.value).rtp !== null;
@@ -349,8 +399,9 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                 pending ||
                 applying ||
                 Boolean(blocked) ||
+                !symbolSelected ||
                 !canRank ||
-                (!mayFitAwards && included.length === 0)
+                (!variantScope && !mayFitAwards && included.length === 0)
               }
               onClick={() => void session.start(viewer)}
             >
@@ -358,7 +409,12 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
             </button>
           )}
         </div>
-        {blocked && <p>{blocked}</p>}
+        {blocked && (
+          <p>
+            {variantScope && <strong>Suggestion · </strong>}
+            {blocked}
+          </p>
+        )}
         <PriorityControls
           actions={session}
           hasRtp={hasRtp}
@@ -378,8 +434,122 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
             count changes. {fitArrangementHelp}
           </p>
         )}
-        <fieldset disabled={running || pending || applying || Boolean(blocked)}>
+        <fieldset disabled={running || pending || applying}>
           <legend>Allowed changes</legend>
+          <label>
+            Search scope{" "}
+            <select
+              value={
+                scope.kind === "distribution"
+                  ? scope.feature
+                    ? "feature"
+                    : "base"
+                  : scope.kind === "arrangement"
+                    ? "arrangement"
+                    : "classic"
+              }
+              onChange={(event) => {
+                const choice = event.currentTarget.value;
+                const constraint =
+                  variantScope && scope.requiredPayout
+                    ? { requiredPayout: scope.requiredPayout }
+                    : {};
+                if (choice === "arrangement") {
+                  session.setScope({
+                    kind: "arrangement",
+                    reel: scope.kind === "reel" ? scope.reel : 0,
+                    ...constraint,
+                  });
+                } else if (choice === "feature" || choice === "base") {
+                  const feature = choice === "feature";
+                  const symbolId =
+                    distributionSymbols(current.value, feature)[0]?.id ?? "";
+                  session.setScope({
+                    kind: "distribution",
+                    feature,
+                    symbolId,
+                    ...constraint,
+                  });
+                } else {
+                  session.setScope({ kind: "all", awards: true, reels: false });
+                }
+              }}
+            >
+              <option value="classic">Awards and reel counts</option>
+              <option value="arrangement">Reel arrangement</option>
+              <option value="base">Base cell weights</option>
+              <option value="feature">Free Spins cell weights</option>
+            </select>
+          </label>
+          {scope.kind === "arrangement" && (
+            <div className="studio-preview-actions">
+              <label>
+                Reel{" "}
+                <select
+                  value={scope.reel}
+                  onChange={(event) =>
+                    session.setScope({
+                      ...scope,
+                      reel: Number(event.currentTarget.value),
+                    })
+                  }
+                >
+                  {current.value.strips.map((_, reel) => (
+                    <option key={reel} value={reel}>
+                      Reel {reel + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>
+                Tries changes to order and clustering. Length varies within the
+                bounds set in Reels.
+              </p>
+            </div>
+          )}
+          {scope.kind === "distribution" && distribution.length > 0 && (
+            <label>
+              Symbol weight{" "}
+              <select
+                value={symbolSelected ? scope.symbolId : ""}
+                onChange={(event) =>
+                  session.setScope({
+                    ...scope,
+                    symbolId: event.currentTarget.value,
+                  })
+                }
+              >
+                {!symbolSelected && <option value="">Choose a symbol</option>}
+                {distribution.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {variantScope && (
+            <label>
+              Required exact payout{" "}
+              <select
+                title="A trial must observe this payout in its sample."
+                value={scope.requiredPayout ?? ""}
+                onChange={(event) =>
+                  session.setScope({
+                    ...scope,
+                    requiredPayout: event.currentTarget.value,
+                  })
+                }
+              >
+                <option value="">None</option>
+                {plannedExactPayouts(current.value).map((payout) => (
+                  <option key={payout} value={payout}>
+                    {multiplier(BigInt(payout))}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {scope.kind === "all" ? (
             <div className="studio-preview-actions">
               <label>
@@ -446,14 +616,16 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
               )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() =>
-                session.setScope({ kind: "all", awards: true, reels: false })
-              }
-            >
-              Change scope
-            </button>
+            !variantScope && (
+              <button
+                type="button"
+                onClick={() =>
+                  session.setScope({ kind: "all", awards: true, reels: false })
+                }
+              >
+                Change scope
+              </button>
+            )
           )}
         </fieldset>
         {state.kind === "running" && (
@@ -486,13 +658,18 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
         )}
         {comparison && !stale && (
           <>
-            <Convergence
-              report={comparison.report}
-              source={comparison.revision.value}
-            />
+            {(!comparison.settings.variants || comparison.report.baseline) && (
+              <Convergence
+                report={comparison.report}
+                source={comparison.revision.value}
+              />
+            )}
             <p role="status">
-              {stopLabels[comparison.report.stopReason]} ·{" "}
-              {comparison.report.iterationsEvaluated} /{" "}
+              {comparison.settings.variants &&
+              comparison.report.stopReason === "space-exhausted"
+                ? "Bounded trials completed"
+                : stopLabels[comparison.report.stopReason]}{" "}
+              · {comparison.report.iterationsEvaluated} /{" "}
               {comparison.report.pointsInBudget} trials
             </p>
           </>
@@ -638,10 +815,12 @@ function ReportView({
   const {
     report,
     scoring,
+    settings,
     evidence,
     revision: { value: original },
   } = comparison;
   const best = ranking[0]?.candidate;
+  const requiredPayout = settings.constraints?.requiredPayouts[0];
   const chosen = ranking.find((row) => row.candidate === selected);
   const baselineLoss = report.baseline
     ? weightedFitLoss(fitLosses(report.baseline, 0, scoring), weights)
@@ -657,14 +836,23 @@ function ReportView({
           {report.rounds}{" "}
           {report.method === "exact"
             ? "enumerated stop tuples"
-            : "shared sampled stop tuples"}{" "}
+            : settings.variants
+              ? "sampled complete rounds using the same seeds"
+              : "shared sampled stop tuples"}{" "}
           per trial · {evidence.length}{" "}
           {evidence.length === 1 ? "candidate" : "candidates"}
         </p>
+        {requiredPayout !== undefined && (
+          <p>
+            Required payout · {multiplier(BigInt(requiredPayout))} must appear
+            in the sample.
+          </p>
+        )}
         {report.baseline === null ? (
           <p>
-            The search stopped before measuring the current draft. Try a smaller
-            scope, such as one reel or paytable row.
+            {settings.variants && report.iterationsEvaluated > 0
+              ? "The current draft did not settle every sampled round within the execution limits. Review the active rules and run a new comparison."
+              : "The search stopped before measuring the current draft. Try a smaller scope, such as one reel or paytable row."}
           </p>
         ) : (
           <MetricComparison
@@ -716,7 +904,7 @@ function ReportView({
                     </th>
                     <td>{percent(rtp(row.metrics))}</td>
                     <td>{percent(hit(row.metrics))}</td>
-                    <td>{fitEditCount(row)}</td>
+                    <td>{fitEditCount(row, scoring.usesVariants)}</td>
                     <td>{lossText(loss)}</td>
                   </tr>
                 ))}
@@ -743,6 +931,21 @@ function ReportView({
           </details>
         )}
       </section>
+      {report.rejections.some(
+        ({ reason }) =>
+          reason === "required-payout-unobserved" ||
+          reason === "required-payout-missing",
+      ) && (
+        <section className="studio-preview-card" aria-label="Suggestions">
+          <h2>Suggestions</h2>
+          <p>
+            Some trials did not produce every required exact payout. Check the
+            award and active rules in Game, or use generation for a larger
+            search. Missing a payout in a sample does not establish that it is
+            unreachable.
+          </p>
+        </section>
+      )}
       {selected && (
         <section
           className="studio-preview-card studio-fit-inspector"
@@ -793,6 +996,7 @@ function ReportView({
               original={original}
               preview={preview}
               candidate={selected}
+              variants={settings.variants}
             />
           ) : (
             !problem && <p role="status">Verifying candidate snapshot…</p>

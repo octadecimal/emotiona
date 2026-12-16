@@ -7,6 +7,7 @@ import { decodeLinesDraft, linesMode } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { orchardLines } from "./lines-starter";
+import { pocketLines } from "./pocket-lines";
 import type { StudioEditor, StudioRegistry } from "./registry";
 import { LinesPreview, SymbolsLibrary } from "./symbols-library";
 
@@ -65,6 +66,13 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       label: "Start 5×3 Lines",
       kind: "template",
       input: () => orchardLines,
+    },
+    {
+      id: "pocket-lines",
+      name: "Pocket Lines",
+      label: "Start Pocket Lines",
+      kind: "template",
+      input: () => pocketLines,
     },
   ],
   editors: {
