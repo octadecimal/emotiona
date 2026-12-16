@@ -102,3 +102,31 @@ async fn painted_results_cannot_be_submitted_for_seed_generation() {
         StatusCode::ACCEPTED
     );
 }
+
+#[tokio::test]
+async fn scenario_limits_body_size_before_parsing() {
+    let site = site();
+    let router = site.signed_in_router().await;
+    let mut input = scenario();
+    input["columns"][0][0] = json!("a".repeat(64 * 1024));
+    assert_eq!(
+        post(router, PATH, &input).await.0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+#[tokio::test]
+async fn scenario_requires_json_content_type() {
+    let site = site();
+    let router = site.signed_in_router().await;
+    let mut request = same_origin("POST", PATH)
+        .body(Body::from(scenario().to_string()))
+        .unwrap();
+    request
+        .headers_mut()
+        .remove(axum::http::header::CONTENT_TYPE);
+    assert_eq!(
+        router.oneshot(request).await.unwrap().status(),
+        StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+}
