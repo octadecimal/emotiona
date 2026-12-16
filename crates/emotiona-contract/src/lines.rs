@@ -143,18 +143,7 @@ pub fn enumerate(
     let mut stops = [0; 5];
     let mut counts = BTreeMap::new();
     for _ in 0..combinations {
-        let grid = cyclic_window(definition, stops).expect("enumerated stops are in bounds");
-        let sum = evaluator
-            .lines
-            .iter()
-            .filter_map(|line| evaluator.winner(line, &grid))
-            .map(|award| u128::from(award.amount.0))
-            .sum::<u128>();
-        let total = match cap {
-            Some(cap) => sum.min(u128::from(cap.0)),
-            None => sum,
-        };
-        let amount = Amount(u64::try_from(total).map_err(|_| EnumerationError::AwardOverflow)?);
+        let amount = evaluator.total_at(definition, stops, cap)?;
         *counts.entry(amount).or_default() += 1;
         for (stop, length) in stops.iter_mut().zip(lengths).rev() {
             *stop += 1;
@@ -176,6 +165,25 @@ pub(crate) struct CyclicLines<'a> {
 }
 
 impl<'a> CyclicLines<'a> {
+    pub(crate) fn total_at(
+        &self,
+        definition: &Definition,
+        stops: [u32; 5],
+        cap: Option<Amount>,
+    ) -> Result<Amount, EnumerationError> {
+        let grid = cyclic_window(definition, stops).expect("internal stops are in bounds");
+        let sum = self
+            .lines
+            .iter()
+            .filter_map(|line| self.winner(line, &grid))
+            .map(|award| u128::from(award.amount.0))
+            .sum::<u128>();
+        let total = cap.map_or(sum, |amount| sum.min(u128::from(amount.0)));
+        Ok(Amount(
+            u64::try_from(total).map_err(|_| EnumerationError::AwardOverflow)?,
+        ))
+    }
+
     pub(crate) fn new(definition: &'a Definition) -> Self {
         let mut lines: Vec<_> = definition.lines.iter().collect();
         lines.sort_unstable_by_key(|line| &line.id);

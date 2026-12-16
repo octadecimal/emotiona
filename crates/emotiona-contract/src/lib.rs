@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 pub mod feasibility;
 pub mod lines;
+pub mod optimization;
 pub mod resolution;
 pub mod round;
 pub mod stream;

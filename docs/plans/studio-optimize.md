@@ -21,17 +21,17 @@ A payout plan can be reached by weighting while remaining difficult to discover.
 
 ### Slice 1: Bounded candidate search
 
-- **Status:** in progress
+- **Status:** merged in #190
 - **Depends on:** studio-targets/3, studio-generation/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added an opt-in [Lines optimizer job](../../crates/emotiona-api/OPTIMIZATION.md) that compares immutable candidate snapshots for unlocked awards and reel counts.
 
-**Outcome** An immutable search yields comparable candidate snapshots (Decision 1).
+Rules:
 
-Use the durable job lifecycle with deterministic evaluation order and recorded random streams. Start with discrete unlocked pays and symbol counts. Reject structural changes, broken bounds and hard constraints before ranking. Measure natural odds with the same method and comparable samples. Record budgets, convergence and unsatisfied constraints.
-
-**Verify** Reproduce an ordered candidate set under fixed iterations. Compare a hand-enumerated optimum, all-locked no-op and cancelled search. A wall-clock stop preserves partial evidence.
+- Bind candidate fitting to the active mathematical source. Rank only admissible snapshots measured using the same natural-odds method and, for sampled searches, the same recorded draws.
+- Preserve strip lengths, position and count locks, award increments, ties and order. Store each candidate as a delta with its own math hash against the frozen input. The initial driver accepts cyclic Lines.
+- Record convergence and rejection reasons with the budget. A wall-clock stop retains completed evidence, and cancellation fences result publication.
 
 ### Slice 2: Comparison and adoption
 

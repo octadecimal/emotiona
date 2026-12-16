@@ -214,3 +214,33 @@ async fn network_worker_finishes_after_both_connections_close() {
     stop.send(()).unwrap();
     assert!(server.await.unwrap().unwrap());
 }
+
+#[tokio::test]
+async fn optimizer_admission_is_opt_in_and_rejects_an_unsupported_source() {
+    let site = site();
+    let off = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
+    let mut config = site.config();
+    config.generation_stub = true;
+    let router = signed_in(emotiona_api::app(config), &site.sign_in().await);
+    let mut input = submission();
+    input["driver"] = json!("lines-optimizer-v1");
+    input["draft"]["modes"][0]["symbols"] = json!(["A", "B"]);
+    input["draft"]["modes"][0]["strips"][0] = json!(["A", "B"]);
+    input["settings"] = json!({
+        "iterations": 16, "samples": 32, "sampleSeed": vec![0; 32], "cap": "5000000",
+        "targetRtp": "1500000",
+        "awards": [{"symbolId":"A", "count":5, "min":"1000000", "max":"4000000", "increment":"1000000"}]
+    });
+    assert_eq!(call(off, "POST", PATH, input.clone()).await.0, 404);
+    let mut unsupported = input.clone();
+    let mode = unsupported["draft"]["modes"][0].as_object_mut().unwrap();
+    mode.remove("strips");
+    mode.insert(
+        "independentWeights".into(),
+        json!(vec![json!({"A":1,"B":1}); 5]),
+    );
+    assert_eq!(call(router.clone(), "POST", PATH, unsupported).await.0, 400);
+    let (status, body) = call(router, "POST", PATH, input).await;
+    assert_eq!(status, 202, "{body}");
+    assert_eq!(body["state"], "queued");
+}

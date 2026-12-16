@@ -348,6 +348,150 @@ fn expired_writer_is_fenced_before_and_after_reclaim() {
     assert_eq!(checkpoint(&other, owner, 1).0, 64);
 }
 
+fn optimizer_input(iterations: u32, stops: usize, max_award: u32) -> Value {
+    let mut draft = input(1, "A", stops);
+    let mode = &mut draft["draft"]["modes"][0];
+    mode["symbols"] = json!(["A", "B"]);
+    mode["strips"][0][0] = json!("B");
+    draft["driver"] = json!("lines-optimizer-v1");
+    draft["draft"]["targetHash"] = json!("a".repeat(64));
+    draft["settings"] = json!({
+        "iterations": iterations, "samples": 32, "sampleSeed": vec![7; 32],
+        "cap": "5000000", "targetRtp": "1500000",
+        "awards": [{
+            "symbolId": "A", "count": 5, "min": "1000000",
+            "max": (u64::from(max_award) * 1_000_000).to_string(), "increment": "1000000"
+        }]
+    });
+    draft
+}
+
+fn report(auth: &Auth, owner: i64, job: usize) -> Value {
+    serde_json::from_slice(&result(auth, owner, job)).unwrap()
+}
+
+#[test]
+fn optimizer_matches_hand_enumerated_payouts_and_filters_constraints() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let mut draft = optimizer_input(16, 2, 4);
+    // Exactly half of the 32 stop tuples show A on all reels. A 3x award
+    // gives 48 total wager units, for 1.5x mean and a 50% hit rate.
+    let admitted = submit(auth, owner, 1, &draft).unwrap();
+    tick(auth).unwrap();
+    let output = report(auth, owner, 1);
+    assert_eq!(output["method"], "exact");
+    assert_eq!(output["snapshotHash"], admitted.snapshot_hash);
+    assert_eq!(output["targetHash"], "a".repeat(64));
+    assert_eq!(output["stopReason"], "space-exhausted");
+    assert_eq!(output["baselineMetrics"]["totalUnits"], "32000000");
+    let best = &output["ranked"][0];
+    assert_eq!(best["edits"]["awards"][0]["amount"], "3000000");
+    assert_eq!(best["metrics"]["totalUnits"], "48000000");
+    assert_eq!(best["metrics"]["rounds"], 32);
+    assert_eq!(best["metrics"]["hits"], 16);
+    assert_ne!(best["snapshotHash"], admitted.snapshot_hash);
+    let equal_gap = &output["ranked"].as_array().unwrap()[1..3];
+    assert!(equal_gap[0]["snapshotHash"].as_str() < equal_gap[1]["snapshotHash"].as_str());
+    assert_eq!(
+        output["convergence"][1]["snapshotHash"],
+        best["snapshotHash"]
+    );
+
+    draft["settings"]["constraints"] = json!({"maxRtp":"1000000","requiredPayouts":["2000000"]});
+    submit(auth, owner, 2, &draft).unwrap();
+    tick(auth).unwrap();
+    let output = report(auth, owner, 2);
+    assert_eq!(output["ranked"].as_array().unwrap().len(), 1);
+    assert_eq!(output["ranked"][0]["snapshotHash"], admitted.snapshot_hash);
+    assert_eq!(output["rejections"]["rtp-bounds"], 2);
+    assert_eq!(output["rejections"]["required-payout-missing"], 1);
+}
+
+#[test]
+fn optimizer_reopens_comparable_samples_and_preserves_partial_evidence_on_timeout() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    let draft = optimizer_input(80, 5, 100);
+    submit(&store.auth, owner, 1, &draft).unwrap();
+    tick(&store.auth).unwrap();
+    assert_eq!(checkpoint(&store.auth, owner, 1).0, 64);
+    let auth = store.reopen();
+    tick(&auth).unwrap();
+    let first = result(&auth, owner, 1);
+    submit(&auth, owner, 2, &draft).unwrap();
+    tick(&auth).unwrap();
+    tick(&auth).unwrap();
+    assert_eq!(result(&auth, owner, 2), first);
+    let output = report(&auth, owner, 2);
+    assert_eq!(output["stopReason"], "iteration-limit");
+    assert_eq!(output["method"], "sampled");
+    assert_eq!(output["roundsPerCandidate"], 32);
+    assert!(
+        output["ranked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|candidate| { candidate["metrics"]["hits"] == output["baselineMetrics"]["hits"] })
+    );
+
+    let mut timed = draft;
+    timed["settings"]["maxSeconds"] = json!(5);
+    submit(&auth, owner, 3, &timed).unwrap();
+    tick(&auth).unwrap();
+    store.advance(5);
+    tick(&auth).unwrap();
+    let (cursor, _, state, failure) = checkpoint(&auth, owner, 3);
+    assert_eq!(cursor, 64);
+    assert_eq!(state, "failed");
+    assert_eq!(failure.as_deref(), Some("time_limit"));
+    let partial = report(&auth, owner, 3);
+    assert_eq!(partial["stopReason"], "time-limit");
+    assert_eq!(partial["ranked"].as_array().unwrap().len(), 64);
+    assert_eq!(partial["baselineMetrics"], output["baselineMetrics"]);
+}
+
+#[test]
+fn optimizer_all_locked_is_a_no_op_and_cancel_fences_publication() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let mut draft = optimizer_input(16, 2, 4);
+    draft["settings"]["awards"] = json!([]);
+    draft["settings"]["counts"] = json!([
+        {"reel":0,"symbolId":"A","min":0,"max":2},
+        {"reel":0,"symbolId":"B","min":0,"max":2}
+    ]);
+    draft["settings"]["countLocks"] = json!([{"reel":0,"symbolId":"B","count":1}]);
+    let admitted = submit(auth, owner, 1, &draft).unwrap();
+    tick(auth).unwrap();
+    let output = report(auth, owner, 1);
+    assert_eq!(output["stopReason"], "no-adjustable-parameters");
+    assert_eq!(output["ranked"].as_array().unwrap().len(), 1);
+    assert_eq!(output["ranked"][0]["snapshotHash"], admitted.snapshot_hash);
+    assert_eq!(
+        output["ranked"][0]["edits"],
+        json!({"awards":[],"counts":[]})
+    );
+
+    let draft = optimizer_input(80, 5, 100);
+    submit(auth, owner, 2, &draft).unwrap();
+    tick(auth).unwrap();
+    let lease = claim(auth).unwrap().unwrap();
+    let progress = evaluate(&lease).unwrap();
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let account = auth.authenticate(&session.token).unwrap().unwrap();
+    let cancelled = store::cancel(auth, &account, &lease.id).unwrap();
+    assert_eq!(cancelled.state, "cancelled");
+    assert_eq!(cancelled.cursor, 64);
+    assert!(!publish(auth, &lease, Some(progress)).unwrap());
+    assert!(matches!(
+        store::artifact(auth, &account, &lease.id, "result"),
+        Err(Error::Missing)
+    ));
+}
+
 #[test]
 fn result_registration_failure_rolls_back_final_cursor_and_evidence() {
     let store = Store::new();
