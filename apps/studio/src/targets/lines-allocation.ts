@@ -230,7 +230,9 @@ function addRange(
   const suppliedMean = remainder.mean;
   const mean = suppliedMean
     ? fraction(suppliedMean.numerator, suppliedMean.denominator)
-    : null;
+    : firstRemaining === lastRemaining
+      ? fraction(firstRemaining, UNITS_PER_WAGER)
+      : null;
   if (
     mean &&
     (empty ||
@@ -291,6 +293,14 @@ function addRange(
   };
 }
 
+function freezeLedger<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeLedger(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 /** Resolve conditional shares without using natural outcome frequencies. */
 export function buildAllocationLedger(
   input: LinesAllocationInput,
@@ -316,14 +326,14 @@ export function buildAllocationLedger(
     (total, range) => sum(total, range.unallocated),
     unallocated,
   );
-  return {
+  return freezeLedger({
     ...aggregate(ONE, unresolved, [zero, ...ranges]),
     cap: input.cap,
     zero,
     ranges,
     unallocated,
     unresolved,
-  };
+  });
 }
 
 export function classifyPayout(

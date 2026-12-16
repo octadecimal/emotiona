@@ -22,8 +22,16 @@ function validateCount(value: number, kind: DiversityKind): void {
   }
 }
 
+function validateMinima(minima: DiversityMinima): void {
+  for (const key of Object.keys(minima)) {
+    const kind = diversityKinds.find((candidate) => candidate === key);
+    if (!kind) throw new RangeError(`Unknown diversity requirement: ${key}.`);
+    validateCount(minima[kind] ?? NaN, kind);
+  }
+}
+
 export function copyMinima(minima: DiversityMinima = {}): DiversityMinima {
-  for (const kind of diversityKinds) validateCount(minima[kind] ?? 0, kind);
+  validateMinima(minima);
   return { ...minima };
 }
 
@@ -32,11 +40,11 @@ export function diversityShortfalls(
   counts: DiversityCounts,
   purpose: "verified" | "development",
 ): readonly DiversityShortfall[] {
+  validateMinima(minima);
   const shortfalls: DiversityShortfall[] = [];
   for (const kind of diversityKinds) {
     const required = minima[kind] ?? 0;
     const observed = counts[kind];
-    validateCount(required, kind);
     validateCount(observed, kind);
     if (observed < required) {
       shortfalls.push({

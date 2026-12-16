@@ -185,6 +185,44 @@ describe("Lines allocation ledger", () => {
     });
   });
 
+  it("infers the only remaining payout after carving out both endpoints", () => {
+    const ledger = buildAllocationLedger({
+      cap: 3n,
+      zero: { share: flexible(0n) },
+      ranges: [
+        {
+          ...range(1n, 3n),
+          exacts: [1n, 3n].map((payout) => ({ payout, share: flexible(0n) })),
+        },
+      ],
+    });
+    expect(ledger.contribution).toEqual(fraction(1n, 500000n));
+  });
+
+  it("rejects unknown requirements instead of dropping them", () => {
+    const minima = { grids: 1, distinctSeed: 5 };
+    const counts = { grids: 1, distinctSeeds: 0, patterns: 0, experiences: 0 };
+    expect(() => diversityShortfalls(minima, counts, "verified")).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      buildAllocationLedger({
+        cap: 0n,
+        zero: { share: flexible(1n), minima },
+        ranges: [],
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it("protects shared bucket probabilities from mutation", () => {
+    const ledger = buildAllocationLedger({
+      cap: 0n,
+      zero: { share: flexible(1n) },
+      ranges: [],
+    });
+    expect(Object.isFrozen(classifyPayout(ledger, 0n).probability)).toBe(true);
+  });
+
   it("keeps an unknown positive-mass mean out of the contribution", () => {
     const ledger = buildAllocationLedger({
       cap: x,
