@@ -12,7 +12,7 @@ use crate::jobs::{
     generation::DRIVER,
     input::{checkpoint_digest, digest, input_digest},
     retention,
-    store::write,
+    store::{authorize, write},
 };
 use crate::{Auth, auth::CurrentAccount};
 
@@ -428,14 +428,6 @@ fn collect_revoked(tx: &Transaction<'_>, owner: i64, key: &str) -> Result<()> {
         retention::release_reservation(tx, owner, key)?;
     }
     Ok(())
-}
-
-fn authorize(tx: &Transaction<'_>, account: &CurrentAccount, now: i64) -> Result<()> {
-    if account.is_active(tx, now)? {
-        Ok(())
-    } else {
-        Err(Error::Unauthenticated)
-    }
 }
 
 fn nonce() -> Result<String> {
