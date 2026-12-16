@@ -51,6 +51,7 @@ export interface SavedDraft<Draft> {
 
 export interface PreviewPersistence<Draft> {
   load: (id: string, signal: AbortSignal) => Promise<SavedDraft<Draft>>;
+  accessDenied: (error: unknown) => boolean;
   Chooser: ComponentType<{ open: (saved: SavedDraft<Draft>) => void }>;
   History: ComponentType<PreviewHistoryProps<Draft>>;
 }
@@ -187,7 +188,7 @@ export function StudioPreviewHost<Draft>({
         : "legacy",
   );
   const [confirmExit, setConfirmExit] = useState(false);
-  const [sourceError, setSourceError] = useState(false);
+  const [sourceError, setSourceError] = useState("");
   const entryButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const exitButton = useRef<HTMLButtonElement>(null);
@@ -231,7 +232,7 @@ export function StudioPreviewHost<Draft>({
     routeSaved(saved.id);
     writeRoute(requested, next.id);
     setOpened({ ...next, saved });
-    setSourceError(false);
+    setSourceError("");
     setSurface("draft");
   }
 
@@ -239,6 +240,7 @@ export function StudioPreviewHost<Draft>({
   useEffect(() => {
     if (
       !persistence ||
+      surface !== "chooser" ||
       preference(optedInKey) !== "1" ||
       window.location.pathname !== entryPath
     )
@@ -250,12 +252,25 @@ export function StudioPreviewHost<Draft>({
       (saved) => {
         if (!abort.signal.aborted) restoreSaved(saved);
       },
-      () => {
-        if (!abort.signal.aborted) setSourceError(true);
+      (error: unknown) => {
+        if (abort.signal.aborted) return;
+        if (persistence.accessDenied(error)) {
+          routeSaved(undefined);
+          writeRoute();
+          setSourceError(
+            "This Lines draft is unavailable for the current account.",
+          );
+          return;
+        }
+        setSourceError(
+          error instanceof Error
+            ? error.message
+            : "This Lines draft could not be opened.",
+        );
       },
     );
     return () => abort.abort();
-  }, [persistence, entryPath, optedInKey]);
+  }, [persistence, entryPath, optedInKey, surface]);
 
   useEffect(() => {
     if (!savedId || !opened) return;
@@ -334,11 +349,11 @@ export function StudioPreviewHost<Draft>({
       remember(sourceKey, source.id);
       routeSaved(undefined);
       writeRoute(requested, next.id, "pushState");
-      setSourceError(false);
+      setSourceError("");
       setOpened(next);
       setSurface("draft");
     } catch {
-      setSourceError(true);
+      setSourceError("This starting draft could not be validated.");
     }
   }
 
@@ -347,6 +362,13 @@ export function StudioPreviewHost<Draft>({
       writeRoute(stage ?? opened.requested, opened.id, "pushState");
       setSurface("draft");
     } else {
+      if (
+        persistence &&
+        window.location.pathname === entryPath &&
+        new URLSearchParams(window.location.search).has(savedKey)
+      ) {
+        remember(optedInKey, "1");
+      }
       setSurface("chooser");
     }
   }
@@ -357,7 +379,7 @@ export function StudioPreviewHost<Draft>({
     routeSaved(undefined);
     setConfirmExit(false);
     setSurface("legacy");
-    setSourceError(false);
+    setSourceError("");
     setOpened(null);
     returnFocus.current = true;
   }
@@ -525,9 +547,7 @@ export function StudioPreviewHost<Draft>({
           {recent && (
             <p>Reopening restores the last stage using the starting draft.</p>
           )}
-          {sourceError && (
-            <p role="alert">This starting draft could not be validated.</p>
-          )}
+          {sourceError && <p role="alert">{sourceError}</p>}
           <button type="button" onClick={exit}>
             Return to existing Studio
           </button>

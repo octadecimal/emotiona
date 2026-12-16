@@ -1,4 +1,4 @@
-import { createGamesClient, readRecord } from "../games/client";
+import { createGamesClient, GamesError, readRecord } from "../games/client";
 import { validGameId } from "../targets/service";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
@@ -41,6 +41,10 @@ export async function revisionDefinition(draft: LinesDraft) {
 }
 
 async function readEditor(wire: Record<string, unknown>): Promise<LinesDraft> {
+  if (wire.editor === undefined)
+    throw new Error(
+      "This revision predates the saved Lines editor. Name a new revision from an editable Lines draft to compare or copy it here.",
+    );
   const raw: unknown = JSON.parse(
     requireText(wire.editor),
     (_key, value: unknown) => {
@@ -90,6 +94,21 @@ export function createRevisionClient(owner: string) {
     return readRecord(await games.versioned(context, operation, signal));
   }
 
+  async function revision(
+    gameId: string,
+    revisionId: string,
+    signal?: AbortSignal,
+  ) {
+    const wire = await call({ type: "revision", gameId, revisionId }, signal);
+    if (wire.gameId !== gameId || wire.revisionId !== revisionId)
+      throw new Error("Invalid revision response.");
+    return {
+      id: revisionId,
+      name: requireText(wire.name),
+      value: await readEditor(wire),
+    };
+  }
+
   return {
     async owned(
       after?: NonNullable<Parameters<typeof games.list>[2]>["after"],
@@ -109,7 +128,12 @@ export function createRevisionClient(owner: string) {
       requireId(id);
       const context = await games.connect(owner, signal);
       const game = await games.detail(context, id, "detail", signal);
-      if (game.access !== "owner") throw new Error("This draft is private.");
+      if (game.access !== "owner")
+        throw new GamesError(
+          "game_not_found",
+          "This Lines draft is private.",
+          404,
+        );
       const wire = readRecord(
         await games.versioned(
           context,
@@ -202,23 +226,16 @@ export function createRevisionClient(owner: string) {
         throw new Error("Invalid revision receipt.");
       return requireId(wire.revisionId);
     },
-    async revision(gameId: string, revisionId: string, signal?: AbortSignal) {
-      const wire = await call({ type: "revision", gameId, revisionId }, signal);
-      if (wire.gameId !== gameId || wire.revisionId !== revisionId)
-        throw new Error("Invalid revision response.");
-      return {
-        id: revisionId,
-        name: requireText(wire.name),
-        value: await readEditor(wire),
-      };
-    },
+    revision,
     async copy(gameId: string, revisionId: string, title: string, id: string) {
+      await revision(gameId, revisionId);
       const wire = await call({
         type: "copyRevision",
         gameId,
         revisionId,
         title,
         operationId: id,
+        requireEditor: true,
       });
       return requireId(wire.gameId);
     },

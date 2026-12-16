@@ -42,7 +42,8 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await page.getByLabel("Draft name").fill(name);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
-  const original = new URL(page.url()).searchParams.get("studio-draft");
+  const draftLink = page.url();
+  const original = new URL(draftLink).searchParams.get("studio-draft");
   expect(original).toBeTruthy();
 
   await page.getByRole("button", { name: "Saved history" }).click();
@@ -117,6 +118,36 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     "Quotas",
   );
 
+  const latest = await operation(page, {
+    type: "versionedDraft",
+    gameId: original,
+  });
+  expect(
+    (
+      await operation(page, {
+        type: "saveVersionedDraft",
+        gameId: original,
+        operationId: randomUUID(),
+        expectedDraftVersion: latest.data.draftVersion,
+        definition: latest.data.definition,
+        editor: latest.data.editor,
+      })
+    ).status,
+  ).toBe(200);
+  await page.getByLabel("Revision name").fill("Stale name");
+  await page.getByRole("button", { name: "Name revision" }).click();
+  await expect(page.getByRole("alert")).toContainText("A newer draft");
+  await page
+    .getByRole("button", { name: "Compare with latest saved draft" })
+    .click();
+  await expect(
+    page.getByRole("group", {
+      name: "Compare latest saved draft with current draft",
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+
   const detail = await operation(page, { type: "detail", gameId: original });
   const visibility = await operation(page, {
     type: "setVisibility",
@@ -163,10 +194,22 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   });
   try {
     const reader = await guest.newPage();
-    await reader.goto(url!);
+    await reader.goto(draftLink);
     await reader.getByLabel("Username").fill("studio-guest");
     await reader.getByLabel("Password").fill("test");
     await reader.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      reader.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    ).toBeVisible();
+    await expect(
+      reader.getByRole("navigation", { name: "Studio stages" }),
+    ).toHaveCount(0);
+    await reader.getByRole("button", { name: "Try Studio preview" }).click();
+    await expect(reader.getByRole("alert")).toContainText(
+      "This Lines draft is unavailable for the current account.",
+    );
+    await expect(reader).not.toHaveURL(/studio-draft=/u);
+    await reader.goto(url!);
     await reader.getByRole("button", { name: "Try Studio preview" }).click();
     await reader.getByRole("button", { name: "Copy shared revision" }).click();
     await expect(

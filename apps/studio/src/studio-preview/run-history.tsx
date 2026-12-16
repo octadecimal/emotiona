@@ -261,12 +261,18 @@ export function RunHistory({
             {bytes.format(history.total)} installation
           </p>
           <p>Unbookmarked results expire after {history.hours} hours.</p>
-          {!runs.length && <p>No generation runs for this draft yet.</p>}
+          <p>History keeps the latest 256 expired summaries per account.</p>
+          {!runs.some((run) => run.gameId === gameId) && (
+            <p>No generation runs for this draft yet.</p>
+          )}
           <ul className="studio-run-history">
             {runs.map((run) => (
               <li key={run.id}>
                 <details>
                   <summary>
+                    {run.gameId === null
+                      ? "Account run · no saved game · "
+                      : ""}
                     {run.id.slice(0, 8)} · {run.state} · {run.cursor}/
                     {run.seeds} seeds
                   </summary>

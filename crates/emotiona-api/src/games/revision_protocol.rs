@@ -47,6 +47,8 @@ pub(super) enum Action {
         operation_id: String,
         revision_id: String,
         title: String,
+        #[serde(default)]
+        require_editor: bool,
     },
 }
 

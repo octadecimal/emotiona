@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { ComponentType } from "react";
-import { GamesError } from "../games/client";
+import { GamesError, isSessionFailure } from "../games/client";
 import type { GameEntry } from "../games/client";
 import { validGameId } from "../targets/service";
 import { useStudioValue } from "./draft";
@@ -497,12 +497,23 @@ function SavedHistory({
                     key: operationId(),
                   };
                 select(
-                  await client.name(
-                    gameId,
-                    saved.version,
-                    revisionName,
-                    namedRetry.current.key,
-                  ),
+                  await client
+                    .name(
+                      gameId,
+                      saved.version,
+                      revisionName,
+                      namedRetry.current.key,
+                    )
+                    .catch((error: unknown) => {
+                      if (
+                        error instanceof GamesError &&
+                        error.code === "game_revision_conflict"
+                      ) {
+                        namedRetry.current = null;
+                        setConflict(true);
+                      }
+                      throw error;
+                    }),
                 );
                 namedRetry.current = null;
                 setRevisionName("");
@@ -520,7 +531,9 @@ function SavedHistory({
             </label>
             <button
               type="submit"
-              disabled={busy || dirty || pending || !revisionName.trim()}
+              disabled={
+                busy || dirty || pending || conflict || !revisionName.trim()
+              }
             >
               Name revision
             </button>
@@ -677,6 +690,9 @@ export function createPreviewPersistence(
   const client = createRevisionClient(owner);
   return {
     load: (id, signal) => client.load(id, signal),
+    accessDenied: (error) =>
+      isSessionFailure(error) ||
+      (error instanceof GamesError && error.status === 404),
     Chooser: ({ open }) => <SavedChooser client={client} open={open} />,
     History: (props) => (
       <SavedHistory

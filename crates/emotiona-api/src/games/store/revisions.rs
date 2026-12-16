@@ -129,9 +129,16 @@ fn apply(
             Ok(output)
         }
         Action::CopyRevision {
-            revision_id, title, ..
+            revision_id,
+            title,
+            require_editor,
+            ..
         } => {
             let (_, revision) = accessible_revision(tx, member, game_id, revision_id)?;
+            let editor = revision.editor(tx, game_id)?;
+            if *require_editor && editor.is_none() {
+                return Err(StoreError::EditorUnavailable);
+            }
             let (definition, _) = revision.material(tx, game_id)?;
             let destination = new_game_id()?;
             create(tx, member, &destination, title, Visibility::Private, now)?;
@@ -142,7 +149,7 @@ fn apply(
                 &definition,
                 Some(&revision.dependencies),
             )?;
-            write_editor(tx, &destination, revision.editor(tx, game_id)?.as_deref())?;
+            write_editor(tx, &destination, editor.as_deref())?;
             Ok(json!({"gameId": destination, "draftVersion": 1}))
         }
         _ => {

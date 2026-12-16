@@ -21,6 +21,7 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Debug)]
 pub(super) enum StoreError {
+    EditorUnavailable,
     Unauthenticated,
     Context,
     Missing,
