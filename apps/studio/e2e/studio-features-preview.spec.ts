@@ -271,6 +271,8 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   await expect(hash).toHaveText(enabledHash ?? "");
   await disable.click();
   await expect(hash).toHaveText(explicitHash ?? "");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(hash).toHaveText(enabledHash ?? "");
 
   comparison = await compare("Automatic");
   await comparison.payouts.check();

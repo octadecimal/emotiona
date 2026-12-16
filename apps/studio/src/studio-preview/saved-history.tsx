@@ -655,7 +655,10 @@ function SavedHistory({
               {groups.map(({ label, key }) => {
                 const changed =
                   encodeEditor(currentParts[key]) !==
-                  encodeEditor(compared[key]);
+                    encodeEditor(compared[key]) ||
+                  (key === "features" &&
+                    currentParts.payouts.autoFreeSpinsWinRules !==
+                      compared.payouts.autoFreeSpinsWinRules);
                 return (
                   <label key={key}>
                     <input
