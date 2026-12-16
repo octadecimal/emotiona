@@ -81,7 +81,7 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
 
   const { gameId } = await operation(page, {
@@ -111,6 +111,7 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   const readRevision = () =>
     operation(page, { type: "revision", gameId, revisionId });
   const named = await readRevision();
+  await page.reload();
   await page
     .getByRole("combobox", { name: "Saved game", exact: true })
     .selectOption({ label: "Sweep fixture" });
