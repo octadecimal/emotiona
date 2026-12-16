@@ -63,7 +63,8 @@ and hash restoration.
 Rules:
 
 - Resolve the feature mode with inherited Base game math and an optional independent cell-weight override. Bind effective math to the evaluator 5 hash and keep presentation outside it.
-- Disabling Free Spins removes unchanged Win Rules installed by opt-in. Explicitly configured or adopted Win Rules stay in the draft.
+- Disabling Free Spins or adopting its removal clears unchanged Win Rules installed by opt-in.
+- Adopting payouts alone makes their Win Rules explicit. Adopting payouts and Free Spins together preserves whether the source revision's Win Rules were installed automatically.
 - Credit each spin before advancing its multiplier and checking for a retrigger. Check for exit after adding retrigger spins.
 - Forced test traces have no seeded replay identity and are ineligible for generation or reusable evidence. The Lines optimizer excludes active Free Spins.
 

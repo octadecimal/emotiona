@@ -7,7 +7,7 @@ import { classicWinRules } from "../round-contract/win-rules";
 import { useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
 import { FeatureTest } from "./feature-test";
-import { linesAuthoringJson } from "./lines-draft";
+import { linesAuthoringJson, withoutFreeSpins } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { cellWeightRows } from "./reel-source";
 import "./features.css";
@@ -417,16 +417,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       <div className="studio-preview-actions">
         <button
           type="button"
-          onClick={() =>
-            edit("Disable Free Spins", (current) => {
-              const next = { ...current };
-              if (next.autoFreeSpinsWinRules) delete next.winRules;
-              delete next.autoFreeSpinsWinRules;
-              delete next.freeSpins;
-              delete next.featureWeights;
-              return next;
-            })
-          }
+          onClick={() => edit("Disable Free Spins", withoutFreeSpins)}
         >
           Disable Free Spins
         </button>

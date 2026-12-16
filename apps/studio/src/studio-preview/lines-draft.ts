@@ -87,6 +87,15 @@ export interface LinesDraft extends TargetDraft {
   readonly reelWeights?: readonly ReelWeighting[];
 }
 
+export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
+  const next = { ...draft };
+  if (next.autoFreeSpinsWinRules) delete next.winRules;
+  delete next.autoFreeSpinsWinRules;
+  delete next.freeSpins;
+  delete next.featureWeights;
+  return next;
+}
+
 export interface ReelStop {
   readonly reel: number;
   readonly stop: number;

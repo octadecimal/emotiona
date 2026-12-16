@@ -184,3 +184,109 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
   await open("Optimize");
   await expect(fit).toBeDisabled();
 });
+
+test("adopts feature and payout revisions without losing Win Rules ownership", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=game");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  const features = page.getByRole("button", { name: "Features", exact: true });
+  const enable = page.getByRole("button", { name: "Enable Free Spins" });
+  const disable = page.getByRole("button", { name: "Disable Free Spins" });
+  const hash = page.getByLabel("Math hash");
+  const saved = page.getByText("Draft saved", { exact: true });
+
+  async function identity() {
+    await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
+    return hash.textContent();
+  }
+
+  async function nameRevision(name: string) {
+    await expect(saved).toBeVisible();
+    await page.getByLabel("Revision name").fill(name);
+    await page.getByRole("button", { name: "Name revision" }).click();
+    await expect(
+      page
+        .getByRole("combobox", { name: "Revision", exact: true })
+        .locator("option")
+        .filter({ hasText: name }),
+    ).toBeAttached();
+  }
+
+  async function compare(name: string) {
+    await page
+      .getByRole("combobox", { name: "Revision", exact: true })
+      .selectOption({ label: name });
+    await page
+      .getByRole("button", { name: "Compare with current draft" })
+      .click();
+    const group = page.getByRole("group", {
+      name: `Compare ${name} with current draft`,
+    });
+    await expect(group).toBeVisible();
+    return {
+      payouts: group.getByLabel("Paytable and win rules · Changed"),
+      feature: group.getByLabel("Free Spins · Changed"),
+      adopt: group.getByRole("button", { name: "Adopt selected changes" }),
+    };
+  }
+
+  await features.click();
+  const baseHash = await identity();
+  await page.getByLabel("Draft name").fill("History Win Rules ownership");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(saved).toBeVisible();
+  await page.getByRole("button", { name: "Saved history" }).click();
+  await nameRevision("Base");
+
+  await enable.click();
+  const enabledHash = await identity();
+  await nameRevision("Automatic");
+  let comparison = await compare("Base");
+  await comparison.payouts.check();
+  await comparison.adopt.click();
+  await expect(page.getByRole("alert")).toContainText("Also adopt Free Spins");
+  await expect(hash).toHaveText(enabledHash ?? "");
+  await comparison.payouts.uncheck();
+  await comparison.feature.check();
+  await comparison.adopt.click();
+  await expect(hash).toHaveText(baseHash ?? "");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(hash).toHaveText(enabledHash ?? "");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(hash).toHaveText(baseHash ?? "");
+
+  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByText("Configure win rules", { exact: true }).click();
+  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await features.click();
+  const explicitHash = await identity();
+  expect(explicitHash).not.toBe(baseHash);
+  await nameRevision("Explicit");
+
+  comparison = await compare("Automatic");
+  await comparison.feature.check();
+  await comparison.adopt.click();
+  await expect(hash).toHaveText(enabledHash ?? "");
+  await disable.click();
+  await expect(hash).toHaveText(explicitHash ?? "");
+
+  comparison = await compare("Automatic");
+  await comparison.payouts.check();
+  await comparison.feature.check();
+  await comparison.adopt.click();
+  await expect(hash).toHaveText(enabledHash ?? "");
+  await disable.click();
+  await expect(hash).toHaveText(baseHash ?? "");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+
+  comparison = await compare("Explicit");
+  await comparison.payouts.check();
+  await comparison.adopt.click();
+  await expect(hash).toHaveText(enabledHash ?? "");
+  comparison = await compare("Base");
+  await comparison.feature.check();
+  await comparison.adopt.click();
+  await expect(hash).toHaveText(explicitHash ?? "");
+});
