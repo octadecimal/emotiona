@@ -1,4 +1,5 @@
 import { multiplier } from "../targets/live-mix-display";
+import { readMaximumReturnStats } from "../round-contract/maximum-return";
 import {
   digestPattern,
   generationRecord,
@@ -180,6 +181,7 @@ export function decodeGenerationReport(value: unknown) {
     assignedRtp,
     shortfalls,
     runHash,
+    maximumReturn: maximumReturnWire,
   } = generationRecord(pool);
   const { maxRetained, seedBudget: settingsSeedBudget } =
     generationRecord(settings);
@@ -195,6 +197,15 @@ export function decodeGenerationReport(value: unknown) {
     invalidGeneration();
   const exacts = list(buckets, 1024).map(bucket);
   const frozen = generationRecord(allocation);
+  const complete = searched - unclassifiedAttempts;
+  const maximumReturn =
+    maximumReturnWire === undefined
+      ? undefined
+      : readMaximumReturnStats(
+          maximumReturnWire,
+          complete,
+          amount(generationRecord(frozen.identity).cap),
+        );
   const minima = new Map(
     list(frozen.exacts, 1024).map((value) => {
       const key = generationRecord(value);
@@ -205,7 +216,10 @@ export function decodeGenerationReport(value: unknown) {
     (sum, item) => sum + item.diversity.distinctSeeds,
     0,
   );
-  if (retained > maxRetained || retained > searched - unclassifiedAttempts)
+  if (
+    retained > maxRetained ||
+    retained > complete - (maximumReturn?.excluded ?? 0)
+  )
     invalidGeneration();
   return {
     snapshotHash: hash(snapshotHash),
@@ -213,6 +227,7 @@ export function decodeGenerationReport(value: unknown) {
     sourceJob,
     searched,
     unclassifiedAttempts,
+    maximumReturn,
     seedBudget,
     maxRetained,
     retained,

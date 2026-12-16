@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
+import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { sum, type AllocationFraction } from "../targets/allocation-fraction";
 import type { Analysis } from "./evidence";
 import type { SampleSelection } from "./sampling";
@@ -175,7 +176,10 @@ function Overview({
   analysis: Analysis;
   sources: readonly Source[];
 }) {
-  const { final, cap, natural } = analysis;
+  const { final, cap, natural, maximumReturn } = analysis;
+  const uncapped =
+    maximumReturn?.policy.kind === "natural-limit" ||
+    maximumReturn?.policy.kind === "pool-exclusion";
   return (
     <>
       <dl className="analysis-kpis">
@@ -257,7 +261,9 @@ function Overview({
                       label === "Final"
                         ? "Observed maximum"
                         : label === "Natural"
-                          ? "Reachable capped maximum"
+                          ? uncapped
+                            ? "Reachable maximum"
+                            : "Reachable capped maximum"
                           : "Highest allocated return"
                     }
                   >
@@ -265,9 +271,11 @@ function Overview({
                   </Definition>
                   <Definition
                     name={
-                      summary.mean
-                        ? "Cap frequency"
-                        : "Assigned cap probability"
+                      maximumReturn
+                        ? "Probability at threshold"
+                        : summary.mean
+                          ? "Cap frequency"
+                          : "Assigned cap probability"
                     }
                   >
                     {ratio(summary.capFrequency)}
@@ -280,12 +288,38 @@ function Overview({
           ))}
         </div>
         <dl>
-          <Definition name="Configured cap">{payout(cap)}</Definition>
+          <Definition
+            name={maximumReturn ? "Configured threshold" : "Configured cap"}
+          >
+            {payout(cap)}
+          </Definition>
           <Definition name="Provable uncapped maximum">
             {natural.method === "enumerated" && natural.uncappedMaximum !== null
               ? payout(natural.uncappedMaximum)
               : "Unknown"}
           </Definition>
+          {maximumReturn && (
+            <>
+              <Definition name="Maximum return policy">
+                {maximumReturnLabels[maximumReturn.policy.kind]}
+              </Definition>
+              <Definition name="Observed raw maximum">
+                {payout(maximumReturn.rawMaximum)}
+              </Definition>
+              <Definition name="Observed credited maximum">
+                {payout(maximumReturn.creditedMaximum)}
+              </Definition>
+              <Definition name="Search rounds at or above threshold">
+                {maximumReturn.atOrAboveLimit.toLocaleString()}
+              </Definition>
+              <Definition name="Clipped search rounds">
+                {maximumReturn.clipped.toLocaleString()}
+              </Definition>
+              <Definition name="Excluded search rounds">
+                {maximumReturn.excluded.toLocaleString()}
+              </Definition>
+            </>
+          )}
         </dl>
         <p>
           — indicates an undefined or unavailable value. Percentiles use the

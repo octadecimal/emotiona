@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { multiplier, rangeColor } from "../targets/live-mix-display";
+import { maximumReturnLabels } from "../round-contract/maximum-return";
 import type { Frame } from "./live-run";
 import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
@@ -12,6 +13,7 @@ const formatTime = (ms: number) => {
 };
 
 export function PoolSummary({ report }: { report: GenerationReport }) {
+  const evidence = report.maximumReturn;
   return (
     <dl className="studio-mix-kpis generation-metrics">
       <div>
@@ -40,6 +42,42 @@ export function PoolSummary({ report }: { report: GenerationReport }) {
         <dt>Diversity shortfalls</dt>
         <dd>{report.shortfalls.length}</dd>
       </div>
+      {evidence && (
+        <>
+          <div>
+            <dt>Maximum return policy</dt>
+            <dd>{maximumReturnLabels[evidence.policy.kind]}</dd>
+          </div>
+          <div>
+            <dt>Observed raw maximum</dt>
+            <dd>
+              {evidence.rawMaximum === null
+                ? "—"
+                : multiplier(evidence.rawMaximum)}
+            </dd>
+          </div>
+          <div>
+            <dt>Observed credited maximum</dt>
+            <dd>
+              {evidence.creditedMaximum === null
+                ? "—"
+                : multiplier(evidence.creditedMaximum)}
+            </dd>
+          </div>
+          <div>
+            <dt>At or above threshold</dt>
+            <dd>{evidence.atOrAboveLimit.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Clipped rounds</dt>
+            <dd>{evidence.clipped.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Excluded rounds</dt>
+            <dd>{evidence.excluded.toLocaleString()}</dd>
+          </div>
+        </>
+      )}
     </dl>
   );
 }

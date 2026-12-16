@@ -5,7 +5,7 @@ use crate::{
     require,
     resolution::{ResolvedSnapshot, valid_id},
     round::{
-        Context, Effect, Evaluation, GeneratedRound, Payload, RoundError, Rules,
+        Context, Effect, Evaluation, ForcedRound, GeneratedRound, Payload, RoundError, Rules,
         play_round_with_event_budget,
     },
     stream::Seed,
@@ -227,15 +227,8 @@ pub fn test_grid_effects(
     rules: Rules,
     event_bytes: usize,
     symbol: &str,
-) -> Result<impl AsRef<[crate::round::Event]>, RoundError> {
-    play(resolved, seed, rules, Some(event_bytes), Some(symbol)).map(Scenario)
-}
-
-struct Scenario(GeneratedRound);
-impl AsRef<[crate::round::Event]> for Scenario {
-    fn as_ref(&self) -> &[crate::round::Event] {
-        self.0.events()
-    }
+) -> Result<ForcedRound, RoundError> {
+    play(resolved, seed, rules, Some(event_bytes), Some(symbol)).map(ForcedRound)
 }
 
 struct GridRound<'a> {

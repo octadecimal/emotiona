@@ -12,6 +12,7 @@ import type {
   LinesAllocationLedger,
 } from "./lines-allocation";
 import { mixHitRate, sameValue } from "./live-mix";
+import { MaximumReturnControl } from "./maximum-return-control";
 import { RoundPartitionView } from "./round-partition-view";
 import type { TargetRequest } from "./round-target-intent";
 import { one, zero } from "./live-mix-starter";
@@ -168,6 +169,7 @@ export function LiveMix({
   }
   return (
     <div className="studio-mix">
+      <MaximumReturnControl draft={draft} />
       <dl className="studio-mix-kpis" aria-label="Planned totals">
         <div>
           <dt>Planned RTP</dt>

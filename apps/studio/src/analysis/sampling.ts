@@ -7,6 +7,12 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
+import {
+  readRoundMaximumReturn,
+  roundAward,
+} from "../round-contract/maximum-return";
+import type { MaximumReturnPolicy } from "../round-contract/maximum-return";
+import { amount, object } from "../round-contract/wire";
 import { wager } from "./report";
 
 export type SampleSelection = {
@@ -15,7 +21,14 @@ export type SampleSelection = {
 };
 
 export type SampleSource = "natural" | "final";
-export type Draw = { readonly payout: bigint; readonly featureEntries: number };
+export type Draw = {
+  readonly payout: bigint;
+  readonly featureEntries: number;
+  readonly maximumReturn?: NonNullable<
+    ReturnType<typeof readRoundMaximumReturn>
+  >;
+};
+type SampleExecution = { cap: bigint; policy: MaximumReturnPolicy | undefined };
 export const largeAward = 100n * wager;
 export const seedPattern = /^[a-f0-9]{64}$/iu;
 
@@ -25,6 +38,7 @@ export async function readSample(
   seed: string,
   rounds: number,
   signal: AbortSignal,
+  execution: SampleExecution,
 ) {
   const {
     owner,
@@ -54,19 +68,47 @@ export async function readSample(
   )
     invalidGeneration();
   const rows: unknown[] = reply.draws;
-  const draws = rows.map((row): Draw => {
-    const { payout, featureEntries } = generationRecord(row);
-    if (
-      typeof payout !== "string" ||
-      !/^(0|[1-9][0-9]{0,19})$/u.test(payout) ||
-      BigInt(payout) > (1n << 64n) - 1n ||
-      !isCount(featureEntries, 4096)
-    )
-      invalidGeneration();
-    return { payout: BigInt(payout), featureEntries };
-  });
+  const draws = rows.map((row) => readSampleDraw(row, source, execution));
   await requireGenerationOwner(owner, signal);
   return draws;
+}
+
+export function readSampleDraw(
+  input: unknown,
+  source: SampleSource,
+  { cap, policy }: SampleExecution,
+): Draw {
+  const row = object(
+    input,
+    policy ? "payout featureEntries maximumReturn" : "payout featureEntries",
+  );
+  const payout =
+    source === "natural" && policy
+      ? roundAward(row.payout)
+      : amount(row.payout);
+  const featureEntries = row.featureEntries;
+  if (!isCount(featureEntries, 4096)) invalidGeneration();
+  const maximumReturn = readRoundMaximumReturn(row.maximumReturn);
+  if (!policy) {
+    if (payout > cap) invalidGeneration();
+    return { payout, featureEntries };
+  }
+  if (
+    maximumReturn?.policy.kind !== policy.kind ||
+    maximumReturn.policy.version !== policy.version
+  )
+    return invalidGeneration();
+  const { rawAward, creditedAward, poolEligible } = maximumReturn;
+  const clipped = policy.kind === "capped-continuation" && rawAward > cap;
+  const excluded = policy.kind === "pool-exclusion" && rawAward > cap;
+  if (
+    creditedAward !== (clipped ? cap : rawAward) ||
+    payout !== creditedAward ||
+    poolEligible === excluded ||
+    (source === "final" && excluded)
+  )
+    return invalidGeneration();
+  return { payout, featureEntries, maximumReturn };
 }
 
 export function freshSeed() {

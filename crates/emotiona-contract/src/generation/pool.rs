@@ -5,6 +5,7 @@ use super::{
 use crate::{
     Amount,
     feasibility::{CoverageScope, DiversityMinima, PayoutStatus, Share},
+    maximum_return::MaximumReturnStats,
     stream::Seed,
 };
 use serde::Serialize;
@@ -121,6 +122,8 @@ pub struct Pool {
     assigned_hit_rate: Share,
     assigned_rtp: Share,
     shortfalls: Vec<DiversityShortfall>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<MaximumReturnStats>,
 }
 
 impl Pool {
@@ -130,6 +133,10 @@ impl Pool {
 
     pub fn unclassified_attempts(&self) -> u32 {
         self.unclassified_attempts
+    }
+
+    pub fn maximum_return(&self) -> Option<MaximumReturnStats> {
+        self.maximum_return
     }
 
     pub fn missing_probability(&self) -> &Share {
@@ -181,6 +188,7 @@ impl Generation<'_> {
             assigned_hit_rate: share(0, 1),
             assigned_rtp: share(0, 1),
             shortfalls: Vec::new(),
+            maximum_return: discovery.maximum_return(),
         };
         for key in self.allocation.exacts() {
             let outcomes = by_payout.remove(&key.payout).unwrap_or_default();

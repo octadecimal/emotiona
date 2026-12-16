@@ -16,7 +16,7 @@ import {
 import { decodeFitReport } from "./fit-service";
 import { fraction } from "../targets/allocation-fraction";
 import { fitSession } from "./fit-session";
-import { fitSettings } from "./fit-settings";
+import { fitBlockReason, fitSettings } from "./fit-settings";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
@@ -24,6 +24,31 @@ import { reelWeightRows } from "./reel-weighting";
 import { variantDraft } from "./fit-variants";
 
 const reelScope = { kind: "reel", reel: 0 } as const;
+
+it("blocks opt-in return policies in distribution and arrangement fitting", () => {
+  const policy = { version: 1, kind: "natural-limit" } as const;
+  const distribution = decodeLinesDraft({
+    ...orchardLines,
+    source: "independent",
+  });
+  const distributionScope = {
+    kind: "distribution",
+    feature: false,
+    symbolId: "cherry",
+  } as const;
+  const arrangement = decodeLinesDraft(orchardLines);
+  const arrangementScope = { kind: "arrangement", reel: 0 } as const;
+  expect(fitBlockReason(distribution, distributionScope)).toBeUndefined();
+  expect(fitBlockReason(arrangement, arrangementScope)).toBeUndefined();
+  for (const [draft, scope] of [
+    [distribution, distributionScope],
+    [arrangement, arrangementScope],
+  ] as const) {
+    expect(
+      fitBlockReason({ ...draft, maximumReturnPolicy: policy }, scope),
+    ).toMatch(/Hard stop/u);
+  }
+});
 
 it("fits order and length on a short reel while preserving stop, count and stack constraints", async () => {
   const original = decodeLinesDraft({

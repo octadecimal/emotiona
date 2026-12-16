@@ -9,8 +9,9 @@ use axum::{
 use emotiona_contract::{
     free_spins::{EVALUATOR_VERSION as FREE_SPINS_VERSION, test_final_spin_retrigger},
     grid_effects::{EVALUATOR_VERSION as GRID_EFFECTS_VERSION, test_grid_effects},
+    maximum_return::RoundMaximumReturn,
     resolution::resolve_lines,
-    round::{RoundError, Rules, play_resolved_round_bounded},
+    round::{ForcedRound, RoundError, Rules, play_resolved_round_bounded},
     stream::Seed,
 };
 use serde::Deserialize;
@@ -28,13 +29,20 @@ struct Input<'a> {
     draft: &'a RawValue,
     seed: Seed,
     rules: Rules,
+    #[serde(default, rename = "includeExecutionEvidence")]
+    include_execution_evidence: bool,
     #[serde(rename = "forcedSymbol")]
     forced_symbol: Option<String>,
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Scenario<'a> {
     kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rules: Option<Rules>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<RoundMaximumReturn>,
     events: &'a [emotiona_contract::round::Event],
 }
 
@@ -63,6 +71,16 @@ fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
     let input: Input<'_> = serde_json::from_str(json_body(body)?.get())
         .map_err(|_| ApiError::invalid_spec("round"))?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|_| ApiError::invalid_spec("draft"))?;
+    let encode_scenario = |kind, trace: &ForcedRound| {
+        let maximum_return = trace.maximum_return();
+        encode_round(&Scenario {
+            kind,
+            rules: (input.include_execution_evidence || maximum_return.is_some())
+                .then_some(input.rules),
+            events: trace.events(),
+            maximum_return,
+        })
+    };
     let encoded = match (
         forced,
         snapshot.snapshot().evaluator_version,
@@ -77,19 +95,13 @@ fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
                 &symbol,
             )
             .map_err(round_error)?;
-            encode_round(&Scenario {
-                kind: "forced-grid-effects",
-                events: trace.as_ref(),
-            })
+            encode_scenario("forced-grid-effects", &trace)
         }
         (true, FREE_SPINS_VERSION, None) => {
             let trace =
                 test_final_spin_retrigger(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
                     .map_err(round_error)?;
-            encode_round(&Scenario {
-                kind: "forced-final-spin",
-                events: trace.events(),
-            })
+            encode_scenario("forced-final-spin", &trace)
         }
         (false, _, None) => {
             let round =

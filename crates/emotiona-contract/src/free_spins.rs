@@ -6,14 +6,16 @@ use crate::{
     require,
     resolution::ResolvedSnapshot,
     round::{
-        Context, Effect, Evaluation, Event, GeneratedRound, MAX_STEPS, Payload, RoundError, Rules,
-        Scope, Variable, play_round_with_event_budget,
+        Context, Effect, Evaluation, GeneratedRound, MAX_STEPS, Payload, RoundError, Rules, Scope,
+        Variable, play_round_with_event_budget,
     },
     stream::Seed,
     win_rules::WinRules,
 };
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
+
+pub use crate::round::ForcedRound;
 
 pub const EVALUATOR_VERSION: u32 = 5;
 const REMAINING: &str = "spins-remaining";
@@ -77,15 +79,6 @@ pub(crate) fn play(
     event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
     play_with_trigger_policy(snapshot, seed, rules, event_bytes, TriggerPolicy::Natural)
-}
-
-/// A test trace with no replay identity or seed record.
-pub struct ForcedRound(GeneratedRound);
-
-impl ForcedRound {
-    pub fn events(&self) -> &[Event] {
-        self.0.events()
-    }
 }
 
 /// Force entry and one retrigger on the last originally awarded spin.

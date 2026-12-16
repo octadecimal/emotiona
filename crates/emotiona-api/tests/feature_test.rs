@@ -100,6 +100,30 @@ async fn forced_response_contains_only_scenario_events_and_leaves_seeded_replay_
         forced
     );
 
+    let mut annotated = value.clone();
+    annotated["includeExecutionEvidence"] = json!(true);
+    let (status, observed) = post(router.clone(), PATH, annotated.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(observed["rules"], value["rules"]);
+    assert_eq!(observed["events"], forced["events"]);
+    assert!(observed.get("maximumReturn").is_none());
+
+    let mut opted_in = value.clone();
+    opted_in["rules"]["cap"] = json!("10000000");
+    opted_in["draft"]["maximumReturnPolicy"] = json!({"version": 1, "kind": "pool-exclusion"});
+    let (status, observed) = post(router.clone(), PATH, opted_in.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(observed["rules"], opted_in["rules"]);
+    assert_eq!(
+        observed["maximumReturn"],
+        json!({
+            "policy": opted_in["draft"]["maximumReturnPolicy"],
+            "rawAward":"17000000", "creditedAward":"17000000", "poolEligible":false
+        })
+    );
+    assert!(observed.get("snapshotId").is_none());
+    assert!(observed.get("seed").is_none());
+
     let (status, seeded) = post(router, "/api/studio/seeded-round", value.to_string()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(seeded["evaluatorVersion"], 5);

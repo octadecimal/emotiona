@@ -100,7 +100,12 @@ impl Inputs<'_, '_> {
                 .and_then(|draws| draws.get(id).copied())
                 .map(Variable::Counter)
                 .ok_or("unset spin draw"),
-            Expr::RunningTotal => Ok(Variable::Amount(self.context.running_total())),
+            Expr::RunningTotal => self
+                .context
+                .running_total()
+                .as_amount()
+                .map(Variable::Amount)
+                .ok_or("running total exceeds the amount limit"),
             Expr::Not(value) => Ok(Variable::Flag(!self.flag(value)?)),
             Expr::Binary(op, left, right) => {
                 let left = self.evaluate(left)?;

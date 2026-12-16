@@ -345,7 +345,7 @@ pub(super) fn measure(
             512 * 1024,
         )
         .ok()?;
-        let payout = round.total();
+        let payout = round.allocation_payout()?;
         total_units += u128::from(payout.0);
         hits += u32::from(payout.0 != 0);
         payouts.insert(payout);

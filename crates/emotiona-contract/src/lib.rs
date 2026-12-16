@@ -7,6 +7,7 @@ pub mod generation;
 pub mod grid_effects;
 pub mod independent;
 pub mod lines;
+pub mod maximum_return;
 pub mod optimization;
 pub mod resolution;
 pub mod round;

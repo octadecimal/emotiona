@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { dispositionLabel } from "../round-contract/win-rules";
+import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { eventTitle, formatAmount, projectFrame } from "./frame";
 import type { PlaybackEvent, RoundPlayback } from "./source";
 import "./player.css";
@@ -263,6 +264,35 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
             />
             <Stat label="Mode" value={current.modePath.join(" › ")} />
             <EventDetails event={current} />
+            {current.payload.kind === "round-completed" &&
+              playback.maximumReturn && (
+                <>
+                  <Stat
+                    label="Maximum return policy"
+                    value={
+                      maximumReturnLabels[playback.maximumReturn.policy.kind]
+                    }
+                  />
+                  <Stat
+                    label="Raw round award"
+                    value={formatAmount(playback.maximumReturn.rawAward)}
+                  />
+                  <Stat
+                    label="Credited round award"
+                    value={formatAmount(playback.maximumReturn.creditedAward)}
+                  />
+                  {playback.kind !== "scenario" && (
+                    <Stat
+                      label="Pool eligibility"
+                      value={
+                        playback.maximumReturn.poolEligible
+                          ? "Eligible"
+                          : "Excluded"
+                      }
+                    />
+                  )}
+                </>
+              )}
           </dl>
           {Object.entries(variables).map(([scope, entries]) =>
             entries && entries.size > 0 ? (

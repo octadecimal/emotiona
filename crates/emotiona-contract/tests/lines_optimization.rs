@@ -82,22 +82,20 @@ fn optimizer_changes_only_unlocked_counts_and_tied_awards_on_their_common_grid()
 
 #[test]
 fn bounded_strip_variants_measure_only_the_selected_reel() {
-    let source = resolve_lines(
-        &json!({
-            "version": 1, "evaluatorVersion": 1, "streamVersion": 1, "id": "demo", "modeId": "base",
-            "modes": [{
-                "id": "base", "symbols": ["A", "B"],
-                "strips": [["A","B"], ["A"], ["A"], ["A"], ["A"]],
-                "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
-                "awards": [{"symbolId":"A","count":5,"amount":["2"],"quantize":"exact"}]
-            }]
-        })
-        .to_string(),
-    )
-    .unwrap();
+    let mut draft = json!({
+        "version": 1, "evaluatorVersion": 1, "streamVersion": 1, "id": "demo", "modeId": "base",
+        "modes": [{
+            "id": "base", "symbols": ["A", "B"],
+            "strips": [["A","B"], ["A"], ["A"], ["A"], ["A"]],
+            "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
+            "awards": [{"symbolId":"A","count":5,"amount":["2"],"quantize":"exact"}]
+        }]
+    });
+    let source = resolve_lines(&draft.to_string()).unwrap();
     let settings: Settings = serde_json::from_value(json!({
         "iterations": 5, "samples": 16, "sampleSeed": vec![0; 32],
         "cap": "5000000", "targetHitPpm": 500000,
+        "constraints":{"requiredPayouts":["0"]},
         "stopLocks": [{"reel":0,"stop":0}],
         "variants": {"kind":"strip","reel":0,"min":2,"max":3,
                      "limits":[{"symbolId":"B","minSeparation":0,"maxStack":1,"maxVisible":3}],
@@ -118,6 +116,9 @@ fn bounded_strip_variants_measure_only_the_selected_reel() {
     assert!(search.snapshot_at(3).unwrap().is_err());
     assert!(search.snapshot_at(4).unwrap().is_err());
     assert!(matches!(search.evaluate(1), Some(Attempt::Eligible { .. })));
+    draft["maximumReturnPolicy"] = json!({"version": 1, "kind": "natural-limit"});
+    let opted_in = resolve_lines(&draft.to_string()).unwrap();
+    assert!(Search::new(&opted_in, &settings).is_none());
 }
 
 #[test]

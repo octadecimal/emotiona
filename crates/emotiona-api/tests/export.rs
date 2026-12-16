@@ -84,7 +84,7 @@ fn run_submission(run: u32, wins: usize, minima: DiversityMinima) -> Value {
             )
             .unwrap()
             .total()
-                == cap
+                == cap.into()
         })
         .nth(wins - 1)
         .unwrap()

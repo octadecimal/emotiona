@@ -2,6 +2,7 @@
 use crate::{
     Amount, Award, Definition, Line,
     independent::{CELLS, CellDraws, NaturalCells},
+    maximum_return::RoundAward,
     resolution::ResolvedSnapshot,
     round::{Context, Effect, Evaluation, Payload, RoundError},
 };
@@ -161,6 +162,34 @@ pub fn enumerate(
     cap: Option<Amount>,
     max_combinations: u64,
 ) -> Result<ExactDistribution, EnumerationError> {
+    let wide = enumerate_round_awards(snapshot, cap, max_combinations)?;
+    let counts = wide
+        .counts
+        .into_iter()
+        .map(|(payout, count)| {
+            Ok((
+                payout.as_amount().ok_or(EnumerationError::AwardOverflow)?,
+                count,
+            ))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(ExactDistribution {
+        combinations: wide.combinations,
+        counts,
+    })
+}
+
+pub struct RoundAwardDistribution {
+    pub combinations: u64,
+    pub counts: BTreeMap<RoundAward, u64>,
+}
+
+/// Count exact round awards, including those beyond the allocation range.
+pub fn enumerate_round_awards(
+    snapshot: &ResolvedSnapshot,
+    cap: Option<Amount>,
+    max_combinations: u64,
+) -> Result<RoundAwardDistribution, EnumerationError> {
     if cap == Some(Amount(0)) {
         return Err(EnumerationError::InvalidCap);
     }
@@ -196,13 +225,12 @@ pub fn enumerate(
             || cyclic_window(definition, stops).expect("internal stops are in bounds"),
             |cells| cells.grid(index),
         );
-        let amount = if let Some(rules) = win_rules {
-            let total = crate::win_rules::total(&rules.evaluate(definition, &grid));
-            let capped = cap.map_or(total, |amount| total.min(u128::from(amount.0)));
-            Amount(u64::try_from(capped).map_err(|_| EnumerationError::AwardOverflow)?)
+        let total = if let Some(rules) = win_rules {
+            crate::win_rules::total(&rules.evaluate(definition, &grid))
         } else {
-            evaluator.total_on_grid(&grid, cap)?
+            evaluator.total_on_grid(&grid)
         };
+        let amount = RoundAward(cap.map_or(total, |amount| total.min(u128::from(amount.0))));
         *counts.entry(amount).or_default() += 1;
         for (stop, length) in stops.iter_mut().zip(lengths).rev() {
             *stop += 1;
@@ -212,7 +240,7 @@ pub fn enumerate(
             *stop = 0;
         }
     }
-    Ok(ExactDistribution {
+    Ok(RoundAwardDistribution {
         combinations,
         counts,
     })
@@ -241,24 +269,17 @@ impl<'a> CyclicLines<'a> {
         cap: Option<Amount>,
     ) -> Result<Amount, EnumerationError> {
         let grid = cyclic_window(definition, stops).expect("internal stops are in bounds");
-        self.total_on_grid(&grid, cap)
+        let sum = self.total_on_grid(&grid);
+        let total = RoundAward(cap.map_or(sum, |amount| sum.min(u128::from(amount.0))));
+        total.as_amount().ok_or(EnumerationError::AwardOverflow)
     }
 
-    fn total_on_grid(
-        &self,
-        grid: &Grid<'_>,
-        cap: Option<Amount>,
-    ) -> Result<Amount, EnumerationError> {
-        let sum = self
-            .lines
+    fn total_on_grid(&self, grid: &Grid<'_>) -> u128 {
+        self.lines
             .iter()
             .filter_map(|line| self.winner(line, grid))
             .map(|award| u128::from(award.amount.0))
-            .sum::<u128>();
-        let total = cap.map_or(sum, |amount| sum.min(u128::from(amount.0)));
-        Ok(Amount(
-            u64::try_from(total).map_err(|_| EnumerationError::AwardOverflow)?,
-        ))
+            .sum()
     }
 
     pub(crate) fn new(definition: &'a Definition) -> Self {

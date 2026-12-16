@@ -93,7 +93,10 @@ fn topology_binds_seeded_and_exact_math_without_inactive_bonuses() {
     let round = play_resolved_round(&reopened, [0; 32], Rules::default()).unwrap();
     let exact = enumerate(&reopened, None, 100).unwrap();
     assert_eq!(round.total().0, 24_000_000);
-    assert_eq!(exact.counts.get(&round.total()), Some(&1));
+    assert_eq!(
+        exact.counts.get(&round.allocation_payout().unwrap()),
+        Some(&1)
+    );
 
     draft["modes"][0].as_object_mut().unwrap().remove("strips");
     draft["modes"][0]["independentWeights"] = json!([["a", 1], ["b", 1]]);

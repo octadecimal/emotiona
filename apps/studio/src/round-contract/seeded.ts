@@ -9,6 +9,8 @@ import {
 
 import { readWinCandidates, winRulesVersion } from "./win-rules";
 import { topologyEvaluatorVersion } from "./topology";
+import { readRoundMaximumReturn, roundAward } from "./maximum-return";
+import type { MaximumReturnPolicy } from "./maximum-return";
 
 const maxSteps = 4096;
 const maxModeDepth = 17;
@@ -124,13 +126,13 @@ function readPayload(input: unknown) {
   }
 }
 
-function readEvent(input: unknown) {
+function readEvent(input: unknown, readTotal: typeof amount) {
   const wire = object(input, "sequence modePath delta runningTotal payload");
   return {
     sequence: index(wire.sequence),
     modePath: array(wire.modePath, seededId),
     delta: amount(wire.delta),
-    runningTotal: amount(wire.runningTotal),
+    runningTotal: readTotal(wire.runningTotal),
     payload: readPayload(wire.payload),
   };
 }
@@ -180,12 +182,16 @@ export class SeededVariableState {
   }
 }
 
-export function readSeededEvents(input: unknown) {
+export function readSeededEvents(
+  input: unknown,
+  continuationCap?: bigint,
+  readTotal = amount,
+) {
   ensure(
     Array.isArray(input) && input.length >= 2 && input.length <= maxSteps + 2,
     "expected a complete sequence of round events",
   );
-  const events = array(input, readEvent);
+  const events = array(input, (event) => readEvent(event, readTotal));
   const first = events[0];
   const last = events.at(-1);
   ensure(
@@ -235,14 +241,28 @@ export function readSeededEvents(input: unknown) {
       case "variable-set":
         variables.set(payload);
         break;
-      case "award-applied":
+      case "award-applied": {
+        const remaining =
+          continuationCap === undefined ? null : continuationCap - total;
         ensure(
-          !awards.has(payload.id) && delta > 0n && delta <= payload.requested,
+          !awards.has(payload.id) &&
+            payload.requested > 0n &&
+            (remaining === null
+              ? delta > 0n && delta <= payload.requested
+              : delta ===
+                (remaining < payload.requested
+                  ? remaining
+                  : payload.requested)),
           "invalid award credit",
         );
         awards.add(payload.id);
         break;
+      }
       case "round-completed":
+        ensure(
+          continuationCap === undefined || payload.reason === "finished",
+          "capped continuation must finish the round",
+        );
         ensure(
           payload.reason !== "finished" || path.length === 1,
           "unfinished feature path",
@@ -259,11 +279,107 @@ export function readSeededEvents(input: unknown) {
   return { events, total, completion: last.payload.reason };
 }
 
-export function readSeededLedger(input: unknown) {
+export type ExpectedRoundExecution = {
+  readonly cap: bigint | null;
+  readonly stepLimit: number;
+  readonly policy: MaximumReturnPolicy | undefined;
+};
+
+function readExecution(
+  input: unknown,
+  maximumReturn: ReturnType<typeof readRoundMaximumReturn>,
+  expected?: ExpectedRoundExecution,
+) {
+  const rules = object(input, "stepLimit cap");
+  const limit = u32(rules.stepLimit);
+  const cap = rules.cap === null ? null : amount(rules.cap);
+  ensure(
+    limit >= 1 && limit <= maxSteps && cap !== 0n,
+    "invalid execution rules",
+  );
+  if (expected) {
+    ensure(
+      cap === expected.cap &&
+        limit === expected.stepLimit &&
+        maximumReturn?.policy.kind === expected.policy?.kind &&
+        maximumReturn?.policy.version === expected.policy?.version,
+      "Round execution does not match the requested maximum return policy or rules.",
+    );
+  }
+  return { limit, cap };
+}
+
+function readSettledEvents(
+  input: unknown,
+  { limit, cap }: ReturnType<typeof readExecution>,
+  maximumReturn: ReturnType<typeof readRoundMaximumReturn>,
+) {
+  const continuationCap =
+    maximumReturn?.policy.kind === "capped-continuation"
+      ? (cap ?? undefined)
+      : undefined;
+  const ledger = readSeededEvents(
+    input,
+    continuationCap,
+    maximumReturn ? roundAward : amount,
+  );
+  ensure(
+    ledger.events.length - (ledger.completion === "hard-cap" ? 2 : 1) <= limit,
+    "too many round events",
+  );
+  verifySettlement(ledger, cap, maximumReturn, continuationCap);
+  return ledger;
+}
+
+function carriesMaximumReturn(input: unknown) {
+  return (
+    typeof input === "object" && input !== null && "maximumReturn" in input
+  );
+}
+
+export type ForcedFeatureKind = "forced-final-spin" | "forced-grid-effects";
+
+export function readForcedFeatureTest(
+  input: unknown,
+  expected: ExpectedRoundExecution,
+  kind: ForcedFeatureKind,
+) {
+  const hasPolicy = carriesMaximumReturn(input);
   const wire = object(
     input,
-    "version streamVersion evaluatorVersion snapshotId seed wager rules total events",
+    `kind rules events${hasPolicy ? " maximumReturn" : ""}`,
   );
+  ensure(wire.kind === kind, "Invalid forced test response.");
+  const maximumReturn = readRoundMaximumReturn(wire.maximumReturn);
+  ensure(!hasPolicy || maximumReturn, "missing maximum return data");
+  const execution = readExecution(wire.rules, maximumReturn, expected);
+  const ledger = readSettledEvents(wire.events, execution, maximumReturn);
+  const forced = new Set<number>();
+  if (kind === "forced-grid-effects") {
+    verifyGridEffects(ledger, true);
+    for (const { sequence, payload } of ledger.events)
+      if (
+        payload.kind === "grid-transformed" &&
+        payload.operation === "forced-grid"
+      )
+        forced.add(sequence);
+  } else {
+    verifyFreeSpins(ledger);
+  }
+  return { events: ledger.events, maximumReturn, forced };
+}
+
+export function readSeededRound(
+  input: unknown,
+  expected?: ExpectedRoundExecution,
+) {
+  const hasPolicy = carriesMaximumReturn(input);
+  const wire = object(
+    input,
+    `version streamVersion evaluatorVersion snapshotId seed wager rules total events${hasPolicy ? " maximumReturn" : ""}`,
+  );
+  const maximumReturn = readRoundMaximumReturn(wire.maximumReturn);
+  ensure(!hasPolicy || maximumReturn, "missing maximum return data");
   version(wire.version);
   version(wire.streamVersion);
   const evaluator = u32(wire.evaluatorVersion);
@@ -288,14 +404,8 @@ export function readSeededLedger(input: unknown) {
     "invalid seed",
   );
   ensure(amount(wire.wager) === 1_000_000n, "invalid total wager");
-  const rules = object(wire.rules, "stepLimit cap");
-  const limit = u32(rules.stepLimit);
-  const cap = rules.cap === null ? null : amount(rules.cap);
-  ensure(
-    limit >= 1 && limit <= maxSteps && cap !== 0n,
-    "invalid execution rules",
-  );
-  const ledger = readSeededEvents(wire.events);
+  const execution = readExecution(wire.rules, maximumReturn, expected);
+  const ledger = readSettledEvents(wire.events, execution, maximumReturn);
   const { events, total, completion } = ledger;
   const freeSpins = evaluator === freeSpinsVersion;
   const gridEffects = evaluator === gridEffectsVersion;
@@ -337,11 +447,8 @@ export function readSeededLedger(input: unknown) {
       "invalid grid source for evaluator",
     );
   }
-  ensure(
-    events.length - (completion === "hard-cap" ? 2 : 1) <= limit,
-    "too many round events",
-  );
-  ensure(total === amount(wire.total), "round total disagrees with events");
+  const readTotal = maximumReturn ? roundAward : amount;
+  ensure(total === readTotal(wire.total), "round total disagrees with events");
   const traces = events.filter(
     ({ payload }) => payload.kind === "win-rules-evaluated",
   );
@@ -393,6 +500,36 @@ export function readSeededLedger(input: unknown) {
       "Unexpected Win Rules trace for this evaluator.",
     );
   }
+  return { events, maximumReturn };
+}
+
+function verifySettlement(
+  { events, total, completion }: ReturnType<typeof readSeededEvents>,
+  cap: bigint | null,
+  maximumReturn: ReturnType<typeof readRoundMaximumReturn>,
+  continuationCap?: bigint,
+) {
+  if (maximumReturn) {
+    const { policy, rawAward, creditedAward, poolEligible } = maximumReturn;
+    let raw = 0n;
+    for (const { payload, delta } of events) {
+      if (payload.kind !== "award-applied") continue;
+      raw += payload.requested;
+      ensure(
+        continuationCap !== undefined || payload.requested === delta,
+        "award credit disagrees with maximum return policy",
+      );
+    }
+    ensure(
+      completion === "finished" &&
+        raw === rawAward &&
+        total === creditedAward &&
+        poolEligible ===
+          (policy.kind !== "pool-exclusion" || cap === null || raw <= cap),
+      "round disagrees with maximum return evidence",
+    );
+    return;
+  }
   if (completion === "hard-cap") {
     const credit = events.at(-2);
     ensure(
@@ -413,5 +550,8 @@ export function readSeededLedger(input: unknown) {
       );
     }
   }
-  return events;
+}
+
+export function readSeededLedger(input: unknown) {
+  return readSeededRound(input).events;
 }

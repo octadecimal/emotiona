@@ -5,6 +5,7 @@ import exactCases from "../../../../crates/emotiona-contract/tests/fixtures/line
 import canonical from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1-math.txt?raw";
 import { readRound, readSnapshot } from "./consumer";
 import { resolveLines } from "./resolution";
+import { readDraftJson } from "./resolution-json";
 
 const hash = "e3dc29ed2c83d8128d8b3643ed889666cc5a64204ae854d987cdb0028c6b5689";
 
@@ -40,6 +41,22 @@ it("pins resolved Lines bytes and hash", async () => {
     canonicalMath: canonical.trimEnd(),
     mathHash: hash,
   });
+});
+
+it("allows eleven keys at the draft root while preserving nested and duplicate checks", async () => {
+  const fields = Object.fromEntries(
+    Array.from({ length: 11 }, (_, index) => [String(index), index]),
+  );
+  expect(readDraftJson(JSON.stringify(fields))).toEqual(fields);
+  expect(() => readDraftJson(JSON.stringify({ nested: fields }))).toThrow(
+    "object exceeds resolution limit",
+  );
+  expect(() => readDraftJson('{"version":1,"version":1}')).toThrow(
+    "duplicate JSON key",
+  );
+  await expect(
+    resolveLines(JSON.stringify({ ...draft(), unexpected: true })),
+  ).rejects.toThrow("unknown resolution field");
 });
 
 it.each(exactCases)(

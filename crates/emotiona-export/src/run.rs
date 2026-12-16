@@ -7,6 +7,7 @@ use emotiona_contract::{
     Amount,
     feasibility::{CoverageScope, FrozenAllocation, Share},
     generation::{Discovery, Generation, PatternPins, Pool, Settings},
+    maximum_return::{MaximumReturnStats, RoundAward},
     resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
 };
@@ -24,6 +25,7 @@ mod tests;
 
 const CORE_VERSION: u32 = 2;
 const SUPPLEMENTED_VERSION: u32 = 3;
+const MAXIMUM_RETURN_VERSION: u32 = 4;
 const REFINED_VERSION: u32 = 5;
 const MANIFEST: File = File {
     path: "manifest.json",
@@ -46,9 +48,11 @@ pub struct Supplements {
 }
 
 impl Supplements {
-    fn archive_version(self, pins: &PatternPins) -> u32 {
+    fn archive_version(self, pins: &PatternPins, policy_present: bool) -> u32 {
         if !pins.is_empty() {
             REFINED_VERSION
+        } else if policy_present {
+            MAXIMUM_RETURN_VERSION
         } else if self.math_report || self.replay_evidence {
             SUPPLEMENTED_VERSION
         } else {
@@ -89,6 +93,8 @@ pub struct RunPoolRound {
     pub ordinal: u32,
     pub seed: Seed,
     pub payout: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_award: Option<RoundAward>,
     #[serde(deserialize_with = "Share::deserialize_archive")]
     pub weight: Share,
 }
@@ -124,6 +130,8 @@ struct Manifest {
     files: Vec<FileEvidence>,
     odds: Odds,
     seed_shortfalls: Vec<SeedShortfall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<MaximumReturnStats>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -179,6 +187,7 @@ pub struct RunPackage {
     pub pattern_pins: PatternPins,
     pub seed_shortfalls: Vec<SeedShortfall>,
     pub supplements: Supplements,
+    pub maximum_return: Option<MaximumReturnStats>,
     pub payout_weights: BTreeMap<Amount, Share>,
     pub total_mass: Share,
     pub hit_rate: Share,
@@ -275,8 +284,10 @@ pub fn encode_run_package_with_supplements(
             replay_evidence(&odds, &checkpoint, &ledger_hash)?,
         ));
     }
+    let maximum_return = pool.maximum_return();
     let manifest = encode(&Manifest {
-        version: supplements.archive_version(run.pattern_pins()),
+        version: supplements.archive_version(run.pattern_pins(), maximum_return.is_some()),
+        maximum_return,
         kind,
         origin,
         math_hash: run.allocation().identity().math_hash().to_owned(),
@@ -353,7 +364,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     require(
         matches!(
             manifest.version,
-            CORE_VERSION | SUPPLEMENTED_VERSION | REFINED_VERSION
+            CORE_VERSION | SUPPLEMENTED_VERSION | MAXIMUM_RETURN_VERSION | REFINED_VERSION
         ),
         "unsupported run archive version",
     )?;
@@ -405,6 +416,10 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     .map_err(invalid)?;
     check_evaluator(snapshot.snapshot().evaluator_version)?;
     require(
+        snapshot.maximum_return_policy() == manifest.maximum_return.map(|evidence| evidence.policy),
+        "definition and manifest disagree on maximum return policy",
+    )?;
+    require(
         snapshot.math_hash() == manifest.math_hash,
         "definition identity disagrees",
     )?;
@@ -417,8 +432,8 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         pins => pins.unwrap_or_default(),
     };
     require(
-        manifest.version == supplements.archive_version(&pins),
-        "archive version disagrees with optional files or pattern pins",
+        manifest.version == supplements.archive_version(&pins, manifest.maximum_return.is_some()),
+        "archive version disagrees with optional files, pattern pins or maximum return policy",
     )?;
     require(
         targets.allocation.exacts().len() <= 1024
@@ -458,6 +473,10 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         "incomplete or noncanonical checkpoint",
     )?;
     let expected = run.build_pool(&discovery).map_err(engine)?;
+    require(
+        expected.maximum_return() == manifest.maximum_return,
+        "maximum return statistics disagree with replayed discovery",
+    )?;
     let seed_shortfalls = verify_minima(manifest.kind, &expected)?;
     require(
         seed_shortfalls == manifest.seed_shortfalls,
@@ -558,6 +577,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         pattern_pins: run.pattern_pins().clone(),
         seed_shortfalls,
         supplements,
+        maximum_return: manifest.maximum_return,
         payout_weights,
         total_mass: odds.total_mass,
         rtp: odds.rtp,
@@ -598,6 +618,7 @@ fn expected_rows(pool: &Pool) -> Vec<(RunPoolRound, &emotiona_contract::generati
                         ordinal: outcome.ordinal,
                         seed: outcome.seed,
                         payout: outcome.payout,
+                        raw_award: outcome.raw_award,
                         weight,
                     },
                     outcome,

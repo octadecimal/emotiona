@@ -25,7 +25,7 @@ function scatter(id: string, symbol: string, count: number, amount: string) {
   };
 }
 
-async function saveAttainableGame(page: Page) {
+async function saveAttainableGame(page: Page, featureAward = "3000000") {
   // Five adjacent Stars enter one 3× feature spin. Five adjacent Cherries
   // instead pay 2× on the paid spin. Mixed triples pay zero.
   const draft = decodeLinesDraft({
@@ -46,7 +46,7 @@ async function saveAttainableGame(page: Page) {
       multipliers: [],
       rules: [
         scatter("base-pay", "cherry", 3, "2000000"),
-        scatter("feature-pay", "diamond", 15, "3000000"),
+        scatter("feature-pay", "diamond", 15, featureAward),
       ],
     },
     freeSpins: {
@@ -107,6 +107,72 @@ async function saveAttainableGame(page: Page) {
   expect(saved.ok(), await saved.text()).toBe(true);
   return gameId;
 }
+
+test("keeps excluded rounds and above-range natural returns out of target reconciliation", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  const gameId = await saveAttainableGame(page, "12000000");
+  await page.goto("/?studio-preview=game&studio-draft=" + gameId);
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  const policy = page.getByLabel("Maximum return policy");
+  await policy.selectOption("pool-exclusion");
+  const panel = page.getByRole("region", { name: "Complete-round partitions" });
+  await panel
+    .getByText("Current game's round targets", { exact: true })
+    .click();
+  const seeds = panel.getByRole("textbox", { name: "Seeds", exact: true });
+  const replay = panel.getByRole("button", {
+    name: "Replay seeds",
+    exact: true,
+  });
+  const selection = Array.from({ length: 16 }, (_, i) => i).join(", ");
+  await seeds.fill(selection);
+  await replay.click();
+  const observed = panel.getByText(
+    /rounds? excluded by the maximum return policy/u,
+  );
+  await expect(observed).toContainText("Largest excluded raw award 12×");
+  const excluded = Number((await observed.textContent())?.match(/^\d+/u)?.[0]);
+  expect(excluded).toBeGreaterThan(0);
+  await expect(
+    panel.getByText("Missing payout coverage in the replayed seeds."),
+  ).toBeVisible();
+  await expect(
+    panel.getByText(/rounds? exceed.*the planned payout range/u),
+  ).toHaveCount(0);
+
+  await policy.selectOption("natural-limit");
+  await expect(observed).toHaveCount(0);
+  await expect(panel.getByText(/Showing replays at/u)).toHaveCount(0);
+  await seeds.fill(selection);
+  await replay.click();
+  await expect(
+    panel.getByText(new RegExp(`^${excluded} rounds? exceed`)),
+  ).toBeVisible();
+  await expect(panel.getByText(/above the planned cap/u)).toBeVisible();
+  await expect(
+    panel.getByText(/reconcile exactly on these seeds/u),
+  ).toHaveCount(0);
+
+  await page.route(
+    "**/api/studio/seeded-round",
+    async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as Record<string, unknown>;
+      delete data.maximumReturn;
+      await route.fulfill({ response, json: data });
+    },
+    { times: 1 },
+  );
+  await seeds.fill("0");
+  await replay.click();
+  await expect(panel.getByRole("alert")).toHaveText(
+    /Round execution does not match the requested maximum return policy/u,
+  );
+});
 
 test("replays an attainable editable Free Spins mix from a verified selected generation run", async ({
   page,
