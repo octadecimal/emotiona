@@ -125,6 +125,15 @@ fn rejects_corrupt_lengths_digests_padding_truncation_and_trailing_bytes() {
 }
 
 #[test]
+fn rejects_object_kind_in_manifest_and_targets() {
+    for index in [0, 2] {
+        let mut parts = Repacked::golden();
+        parts.edit_json(index, |v| v["kind"] = json!({"illustrative": null}));
+        reject(&parts.archive(), None, "invalid type");
+    }
+}
+
+#[test]
 fn rejects_noncanonical_json_even_with_recomputed_digests() {
     for (index, old, replacement, error) in [
         (

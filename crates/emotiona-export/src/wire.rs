@@ -49,9 +49,20 @@ pub(crate) struct Manifest {
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(try_from = "String")]
 pub(crate) enum Kind {
     Illustrative,
+}
+
+impl TryFrom<String> for Kind {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "illustrative" => Ok(Self::Illustrative),
+            _ => Err("unknown variant for package kind"),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
