@@ -1,9 +1,11 @@
 //! Bounded deterministic discovery for resolved Lines games.
+mod breakdown;
 mod discovery;
 mod fit;
 mod pool;
 mod sampling;
 
+pub use breakdown::Breakdown;
 pub use discovery::{Discovery, Outcome};
 pub use fit::{
     Comparison, DiversityFit, DiversityFits, FIT_UNITS, Family, FitBlock, FitDiagnostics,

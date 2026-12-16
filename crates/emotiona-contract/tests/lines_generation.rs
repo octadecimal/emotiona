@@ -58,6 +58,128 @@ fn a_reachable_target_enters_discovery_without_a_replayed_seed() {
 const PRIZE: u64 = 7_000_000;
 
 #[test]
+fn breakdown_reconciles_shared_wilds_and_a_truncated_credit_at_exact_pool_weight() {
+    let snapshot = resolve_lines(
+        &json!({
+            "version": 1, "evaluatorVersion": 4, "streamVersion": 1,
+            "id": "breakdown", "modeId": "base",
+            "modes": [{
+                "id": "base", "symbols": ["a", "w", "x"],
+                "strips": [["w"], ["a"], ["a"], ["x"], ["x"]],
+                "lines": [
+                    {"id": "middle", "rows": [1,1,1,1,1]},
+                    {"id": "bend", "rows": [1,0,0,0,0]}
+                ],
+                "awards": [
+                    {"symbolId": "a", "count": 3, "amount": ["3"], "quantize": "exact"}
+                ]
+            }],
+            "winRules": {
+                "between": "sum", "stack": "highest",
+                "wilds": [{"symbolId": "w", "excludes": [], "ownPay": false}],
+                "multipliers": [],
+                "rules": [{
+                    "id": "line", "kind": "line", "direction": "left-to-right",
+                    "minimum": 3, "priority": 0, "exclusive": false, "overlap": true,
+                    "within": "highest-per-path", "symbols": [], "awards": []
+                }]
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut plan = plan(&[(5_000_000, share(1, 1))]);
+    plan.cap = Amount(5_000_000);
+    let run = Generation::prepare(&snapshot, &plan, settings(4)).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..4).unwrap();
+    let report = run.breakdown(&discovery, None).unwrap();
+    assert_eq!((report.seeds, report.grids, report.patterns), (4, 1, 1));
+    assert_eq!(report.experiences.len(), 1);
+    assert_eq!(report.experiences[0].events.len(), 4);
+    assert_eq!(report.experiences[0].chance, share(1, 1));
+    assert_eq!(report.credited_rtp, share(5, 1));
+    assert_eq!(report.awards[0].1.rtp, share(3, 1));
+    assert_eq!(report.awards[1].1.rtp, share(2, 1));
+    assert_eq!(report.unexamined_rtp, share(0, 1));
+    for (name, amount) in [
+        ("Wild substitution", 5),
+        ("Shared wild", 5),
+        ("Truncated award", 2),
+    ] {
+        let tag = report.tags.iter().find(|tag| tag.0 == name).unwrap();
+        assert_eq!(tag.1.rtp, share(amount, 1));
+        let reference = tag.1.events[0];
+        let round = run
+            .replay(
+                discovery
+                    .outcomes()
+                    .find(|outcome| outcome.ordinal == reference.ordinal)
+                    .unwrap(),
+            )
+            .unwrap();
+        let event = &round.events()[reference.sequence];
+        assert!(
+            matches!(event.payload, Payload::AwardApplied { requested, .. } if requested == Amount(3_000_000))
+        );
+        if name == "Truncated award" {
+            assert_eq!(event.delta, Amount(2_000_000));
+        }
+    }
+}
+
+#[test]
+fn breakdown_counts_retriggers_as_extensions_of_a_feature_visit() {
+    let mut draft: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    draft["freeSpins"]["multiplierIncrement"] = json!(0);
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    // The base credits 2× and each free spin pays 1×. A retrigger awards
+    // three more spins, so 4× means none and 7× means exactly one.
+    let mut plan = plan(&[(4_000_000, share(1, 2)), (7_000_000, share(1, 2))]);
+    plan.cap = Amount(20_000_000);
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            evidence_seeds: 64,
+            ..settings(128)
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..128).unwrap();
+    let report = run.breakdown(&discovery, None).unwrap();
+    assert_eq!(report.missing, share(0, 1));
+    assert_eq!(report.credited_rtp, share(11, 2));
+    let [(path, feature)] = report.features.as_slice() else {
+        panic!("Expected one free-spin mode")
+    };
+    assert_eq!(path, &["base", "free-spins"]);
+    assert_eq!(feature.entry_probability, share(1, 1));
+    assert_eq!(feature.visits_per_round, share(1, 1));
+    assert_eq!(feature.retriggers_per_round, share(1, 2));
+    assert_eq!(feature.rtp, share(7, 2));
+    let reference = feature.retriggers[0];
+    let round = run
+        .replay(
+            discovery
+                .outcomes()
+                .find(|outcome| outcome.ordinal == reference.ordinal)
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(matches!(&round.events()[reference.sequence].payload,
+        Payload::VariableSet { id, .. } if id == "spins-remaining"
+    ));
+    let filtered = run.breakdown(&discovery, Some(Amount(7_000_000))).unwrap();
+    assert_eq!(filtered.coverage, share(1, 2));
+    assert_eq!(filtered.credited_rtp, share(7, 2));
+    assert_eq!(filtered.features[0].1.entry_probability, share(1, 2));
+    assert_eq!(filtered.features[0].1.retriggers_per_round, share(1, 2));
+}
+
+#[test]
 fn independently_sampled_losing_composition_keeps_exact_locked_mass() {
     let snapshot = fixture();
     let payout = Amount(0);
@@ -408,6 +530,14 @@ fn a_missing_key_blocks_sampling_and_never_lends_its_mass_to_another_key() {
     );
     assert_eq!(pool.assigned_hit_rate(), &share(1, 100));
     assert_eq!(pool.assigned_rtp(), &share(7, 100));
+    let breakdown = run.breakdown(&discovered, None).unwrap();
+    assert_eq!(breakdown.coverage, share(1, 100));
+    assert_eq!(breakdown.missing, share(99, 100));
+    assert_eq!(breakdown.credited_rtp, share(7, 100));
+    let missing = run.breakdown(&discovered, Some(Amount(0))).unwrap();
+    assert_eq!(missing.coverage, share(0, 1));
+    assert_eq!(missing.missing, share(99, 100));
+    assert!(missing.awards.is_empty());
     assert!(!pool.is_complete());
     assert!(matches!(
         run.sample(&pool, [0; 32]),

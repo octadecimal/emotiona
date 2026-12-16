@@ -2,6 +2,11 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { sum, type AllocationFraction } from "../targets/allocation-fraction";
+import {
+  BreakdownView,
+  breakdownViews,
+  type BreakdownName,
+} from "./breakdown-view";
 import type { Analysis } from "./evidence";
 import type { SampleSelection } from "./sampling";
 import { SamplingView } from "./sampling-view";
@@ -19,7 +24,7 @@ const groups = [
   { title: "Results", views: ["Overview", "Distribution", "Sessions"] },
   {
     title: "Breakdowns",
-    views: ["Symbols & Lines", "Features", "Pool Diversity"],
+    views: breakdownViews,
   },
   {
     title: "Experiments",
@@ -36,6 +41,7 @@ type ResultView = "Overview" | "Distribution";
 const sampleViews = ["Sessions", "Convergence"] as const;
 type View =
   | ResultView
+  | BreakdownName
   | (typeof sampleViews)[number]
   | "Compare Runs"
   | "Parameter Sweep";
@@ -595,9 +601,11 @@ export function AnalysisReport({
   const [metric, setMetric] = useState<Metric>("rtp");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
+  const [breakdownPayout, setBreakdownPayout] = useState("");
   const enabledViews = new Set<View>(["Overview", "Distribution"]);
   if (selection && analysis) {
     for (const name of sampleViews) enabledViews.add(name);
+    for (const name of breakdownViews) enabledViews.add(name);
   }
   if (experiments) {
     enabledViews.add("Compare Runs");
@@ -635,6 +643,19 @@ export function AnalysisReport({
         {navigation}
         {experimentPanels}
         {samplingPanels}
+        {selection &&
+          analysis &&
+          (view === "Symbols & Lines" ||
+            view === "Features" ||
+            view === "Pool Diversity") && (
+            <BreakdownView
+              view={view}
+              analysis={analysis}
+              selection={selection}
+              payout={breakdownPayout}
+              selectPayout={setBreakdownPayout}
+            />
+          )}
         {showResults && empty}
       </div>
     );

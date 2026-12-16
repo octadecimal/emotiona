@@ -83,6 +83,26 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const run = await createRun(page, owner, "4000000");
   const secondRun = await createRun(page, owner, "2000000");
   const repeat = await createRun(page, owner, "4000000");
+  const breakdownRequest = {
+    headers: { Origin: new URL(page.url()).origin },
+    data: {
+      owner,
+      inputDigest: run.inputDigest,
+      resultDigest: run.resultDigest,
+      payout: "4000000",
+    },
+  };
+  const breakdownPath = `/api/generation/jobs/${run.id}/breakdown`;
+  const stale = await page.request.post(breakdownPath, {
+    ...breakdownRequest,
+    data: { ...breakdownRequest.data, resultDigest: secondRun.resultDigest },
+  });
+  expect(stale.status()).toBe(404);
+  const otherOwner = await page.request.post(breakdownPath, {
+    ...breakdownRequest,
+    data: { ...breakdownRequest.data, owner: "studio-root" },
+  });
+  expect(otherOwner.status()).toBe(409);
   // Seed the browser's saved-result reference as if this completed job had
   // been discovered earlier. The production picker authenticates both artifacts.
   await page.evaluate(
@@ -182,6 +202,49 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   }
   await navigation.getByRole("button", { name: "Overview" }).click();
   await expect(inspector).toContainText("4× per paid round");
+
+  await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
+  const symbols = analyze.getByRole("region", { name: "Symbols & Lines" });
+  await expect(
+    symbols.getByText("400 pp", { exact: true }).first(),
+  ).toBeVisible();
+  await symbols.getByLabel("Breakdown payout").selectOption("4000000");
+  await symbols
+    .getByRole("button", { name: /Inspect award event/u })
+    .first()
+    .click();
+  const event = analyze.getByRole("complementary", { name: "Recorded event" });
+  await expect(event).toContainText("Requested 6×");
+  await expect(event).toContainText("Credited 4×");
+  await navigation.getByRole("button", { name: "Pool Diversity" }).click();
+  const diversity = analyze.getByRole("region", { name: "Pool Diversity" });
+  await expect(diversity.getByLabel("Breakdown payout")).toHaveValue("4000000");
+  await expect(
+    diversity.getByText("Distinct experiences", { exact: true }),
+  ).toBeVisible();
+  await diversity
+    .getByRole("button", { name: /Inspect experience event/u })
+    .first()
+    .click();
+  await expect(event).toContainText("Grid revealed");
+  await diversity
+    .getByRole("button", { name: "Compare independent natural draws" })
+    .click();
+  await expect(
+    diversity.getByText(/matches from 1,024 independent natural draws/u),
+  ).toBeVisible();
+  await expect(
+    diversity.getByText("Final weighted pool", { exact: true }),
+  ).toBeVisible();
+  await navigation
+    .getByRole("button", { name: "Features", exact: true })
+    .click();
+  await expect(
+    analyze.getByText("No feature entries in this selection."),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(first.width);
 
   const samplePath = `/api/generation/jobs/${run.id}/sample`;
   const resultPath = `/api/generation/jobs/${run.id}/result`;

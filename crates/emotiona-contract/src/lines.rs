@@ -105,7 +105,7 @@ pub fn evaluate_scenario<'a>(
     })
 }
 
-fn trace_grid<'a>(definition: &'a Definition, grid: &Grid<'_>) -> Vec<LineTrace<'a>> {
+pub(crate) fn trace_grid<'a>(definition: &'a Definition, grid: &Grid<'_>) -> Vec<LineTrace<'a>> {
     let evaluator = CyclicLines::new(definition);
     evaluator
         .lines

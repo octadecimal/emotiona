@@ -265,7 +265,10 @@ export function decodeAnalysis(
     return invalid();
   const represented: WeightedReturn[] = [];
   const buckets = new Set<bigint>();
-  const ordinals = new Set<number>();
+  const outcomesByOrdinal = new Map<
+    number,
+    { payout: bigint; traceHash: string | null }
+  >();
   let refinedPayouts = 0;
   let fittedPayouts = 0;
   for (const value of list(pool.buckets, plannedRows.size)) {
@@ -326,7 +329,7 @@ export function decodeAnalysis(
           ? cap
           : raw;
       if (
-        ordinals.has(ordinal) ||
+        outcomesByOrdinal.has(ordinal) ||
         amount(outcome.payout) !== row.payout ||
         (policy
           ? raw === undefined || credited !== row.payout
@@ -335,11 +338,17 @@ export function decodeAnalysis(
           (maximumReturn?.rawMaximum == null || raw > maximumReturn.rawMaximum))
       )
         return invalid();
-      ordinals.add(ordinal);
+      outcomesByOrdinal.set(ordinal, {
+        payout: row.payout,
+        traceHash:
+          outcome.traceHash === undefined ? null : hash(outcome.traceHash),
+      });
     }
     if (
-      ordinals.size > maxRetained ||
-      ordinals.size + unclassifiedAttempts + (maximumReturn?.excluded ?? 0) >
+      outcomesByOrdinal.size > maxRetained ||
+      outcomesByOrdinal.size +
+        unclassifiedAttempts +
+        (maximumReturn?.excluded ?? 0) >
         searched
     )
       return invalid();
@@ -368,7 +377,9 @@ export function decodeAnalysis(
     cap,
     maximumReturn,
     natural: naturalEvidence(natural, identity, mathHash, cap, policy),
-    retained: ordinals.size,
+    retained: outcomesByOrdinal.size,
+    outcomesByOrdinal,
+    mathHash,
     searched,
     unclassifiedAttempts,
     shortfalls: list(pool.shortfalls, 30_000).length,
