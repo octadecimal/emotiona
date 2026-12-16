@@ -1,0 +1,208 @@
+{
+  "snapshot": {
+    "version": 1,
+    "id": "cyclic-lines-resolved",
+    "evaluatorVersion": 1,
+    "definition": {
+      "version": 1,
+      "id": "cyclic-lines",
+      "modeId": "base",
+      "symbols": ["amber", "blue", "coral"],
+      "strips": [
+        ["amber", "blue"],
+        ["amber", "blue"],
+        ["amber", "blue"],
+        ["amber", "blue", "coral"],
+        ["amber", "blue", "coral"]
+      ],
+      "lines": [
+        {
+          "id": "top",
+          "rows": [0, 0, 0, 0, 0]
+        },
+        {
+          "id": "bottom",
+          "rows": [2, 2, 2, 2, 2]
+        }
+      ],
+      "awards": [
+        {
+          "symbolId": "amber",
+          "count": 3,
+          "amount": "750000"
+        },
+        {
+          "symbolId": "amber",
+          "count": 4,
+          "amount": "1000000"
+        },
+        {
+          "symbolId": "amber",
+          "count": 5,
+          "amount": "2000000"
+        }
+      ]
+    }
+  },
+  "rounds": [
+    {
+      "version": 1,
+      "id": "win",
+      "snapshotId": "cyclic-lines-resolved",
+      "wager": "1000000",
+      "events": [
+        {
+          "id": "win-start",
+          "sequence": 0,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "round-started"
+          }
+        },
+        {
+          "id": "win-grid",
+          "sequence": 1,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "grid-revealed",
+            "stops": [0, 0, 0, 0, 0],
+            "columns": [
+              ["amber", "blue", "amber"],
+              ["amber", "blue", "amber"],
+              ["amber", "blue", "amber"],
+              ["amber", "blue", "coral"],
+              ["amber", "blue", "coral"]
+            ]
+          }
+        },
+        {
+          "id": "win-wins",
+          "sequence": 2,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "wins-evaluated",
+            "wins": [
+              {
+                "lineId": "top",
+                "symbolId": "amber",
+                "positions": [
+                  [0, 0],
+                  [1, 0],
+                  [2, 0],
+                  [3, 0],
+                  [4, 0]
+                ],
+                "amount": "2000000"
+              },
+              {
+                "lineId": "bottom",
+                "symbolId": "amber",
+                "positions": [
+                  [0, 2],
+                  [1, 2],
+                  [2, 2]
+                ],
+                "amount": "750000"
+              }
+            ]
+          }
+        },
+        {
+          "id": "win-top",
+          "sequence": 3,
+          "modePath": ["base"],
+          "delta": "2000000",
+          "runningTotal": "2000000",
+          "payload": {
+            "kind": "award-applied",
+            "lineId": "top"
+          }
+        },
+        {
+          "id": "win-bottom",
+          "sequence": 4,
+          "modePath": ["base"],
+          "delta": "750000",
+          "runningTotal": "2750000",
+          "payload": {
+            "kind": "award-applied",
+            "lineId": "bottom"
+          }
+        },
+        {
+          "id": "win-complete",
+          "sequence": 5,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "2750000",
+          "payload": {
+            "kind": "round-completed"
+          }
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "id": "loss",
+      "snapshotId": "cyclic-lines-resolved",
+      "wager": "1000000",
+      "events": [
+        {
+          "id": "loss-start",
+          "sequence": 0,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "round-started"
+          }
+        },
+        {
+          "id": "loss-grid",
+          "sequence": 1,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "grid-revealed",
+            "stops": [1, 0, 1, 1, 1],
+            "columns": [
+              ["blue", "amber", "blue"],
+              ["amber", "blue", "amber"],
+              ["blue", "amber", "blue"],
+              ["blue", "coral", "amber"],
+              ["blue", "coral", "amber"]
+            ]
+          }
+        },
+        {
+          "id": "loss-wins",
+          "sequence": 2,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "wins-evaluated",
+            "wins": []
+          }
+        },
+        {
+          "id": "loss-complete",
+          "sequence": 3,
+          "modePath": ["base"],
+          "delta": "0",
+          "runningTotal": "0",
+          "payload": {
+            "kind": "round-completed"
+          }
+        }
+      ]
+    }
+  ]
+}
