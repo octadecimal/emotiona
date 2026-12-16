@@ -1,0 +1,21 @@
+[
+  {"amount":["6/8"],"quantize":"exact","units":"750000"},
+  {"amount":["1/4","1/2","+"],"quantize":"exact","units":"750000"},
+  {"amount":["3","4","/"],"quantize":"exact","units":"750000"},
+  {"amount":["18446744073709551615/2","2/18446744073709551615","*"],"quantize":"exact","units":"1000000"},
+  {"amount":["18446744073709.551615"],"quantize":"exact","units":"18446744073709551615"},
+  {"amount":["18446744073709.5516154"],"quantize":"half-up","error":"ratio overflow"},
+  {"amount":["0.7500004999999999999"],"quantize":"half-up","units":"750000"},
+  {"amount":["0.7500005"],"quantize":"floor","units":"750000"},
+  {"amount":["0.7500005"],"quantize":"half-up","units":"750001"},
+  {"amount":["0.7500005"],"quantize":"exact","error":"off the v1 unit grid"},
+  {"amount":["0.0000005"],"quantize":"floor","error":"invalid awards"},
+  {"amount":["18446744073709.551616"],"quantize":"exact","error":"award overflow"},
+  {"amount":["18446744073709551615","1","+"],"quantize":"exact","error":"ratio overflow"},
+  {"amount":["1/18446744073709551615","1/2","*"],"quantize":"floor","error":"ratio overflow"},
+  {"amount":["1/0"],"quantize":"exact","error":"zero denominator"},
+  {"amount":["3","0","/"],"quantize":"exact","error":"zero denominator"},
+  {"amount":["1e0"],"quantize":"exact","error":"invalid exact literal"},
+  {"amount":["1","+"],"quantize":"exact","error":"invalid award expression"},
+  {"amount":["1","2"],"quantize":"exact","error":"invalid award expression"}
+]

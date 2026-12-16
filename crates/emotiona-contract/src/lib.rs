@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use std::collections::HashSet;
 
+pub mod resolution;
+
 /// Exact millionths of the original total wager in the v1 wire contract.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(try_from = "String")]

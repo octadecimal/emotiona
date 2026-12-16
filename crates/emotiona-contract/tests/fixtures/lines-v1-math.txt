@@ -1,0 +1,1 @@
+["emotiona-lines-math",1,1,1,1,"base",["amber","blue","coral"],[["amber","blue"],["amber","blue"],["amber","blue"],["amber","blue","coral"],["amber","blue","coral"]],[["bottom",[2,2,2,2,2]],["top",[0,0,0,0,0]]],[["amber",3,"750000"],["amber",4,"1000000"],["amber",5,"2000000"]]]
