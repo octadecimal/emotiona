@@ -10,6 +10,10 @@ mod compile;
 mod expression;
 mod runtime;
 
+pub(crate) use runtime::Evaluator as ModeEvaluator;
+
+pub const MODE_EVALUATOR_VERSION: u32 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {

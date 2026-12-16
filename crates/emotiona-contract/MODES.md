@@ -28,8 +28,8 @@ no implicit coercion or default for an unset value.
 Dispatch takes place at round start, spin start, reveal, feature entry and
 feature return. Evaluate matching guards against the same pre-action state in
 descending priority, then ascending ASCII rule ID. A dispatch must select
-exactly one control. Conflicting controls abort before actions run; a dispatch
-with no control leaves the round unfinished. Execute matched actions in rule
+exactly one control. Conflicting or missing controls abort before actions run
+with a mode evaluation error. Execute matched actions in rule
 order and declared action order. Evaluate each action against the current state.
 Finally apply the control.
 
@@ -56,13 +56,31 @@ as errors. These errors have no generated outcome or return classification.
 
 ## Replay
 
-The mode snapshot ID is SHA-256 over `emotiona-mode-round-v1`, a zero byte,
-the Lines math hash as lowercase ASCII and the 32-byte SHA-256 of the compact
-serialized compiled program. That serialization contains the base ID, scoped
-variable declarations sorted by scope and ID, and the effective reachable modes
-sorted by ID with their rules in execution order. Equivalent override and
-detach operations preserve identity. Replay uses the resolved math, mode program,
-seed, driver rules and protocol versions.
+Mode rounds record round version 1, stream version 1 and evaluator version 2.
+They consume a resolved Lines snapshot whose input evaluator version remains 1.
+Cyclic Lines rounds record evaluator version 1 and use the Lines math hash as
+their snapshot ID.
+
+The mode snapshot ID is SHA-256 over this byte concatenation.
+
+```text
+ASCII("emotiona-mode-round-v1") || 0x00 || u32_be(evaluatorVersion) ||
+ASCII(lowercase Lines math hash) || SHA-256(compact serialized compiled program)
+```
+
+The compact program serialization contains the base ID, scoped variable
+declarations sorted by scope and ID, and effective reachable modes sorted by ID
+with their rules in execution order. Equivalent override and detach operations
+preserve identity.
+
+Select the replay evaluator from the recorded `evaluatorVersion`. Use the
+cyclic Lines evaluator for version 1 and `CompiledProgram::play` for version 2.
+For a mode replay, resolve the same Lines input and compile the same effective
+program. Use the recorded seed and driver rules. Reject unsupported versions
+and require the regenerated round, stream and evaluator versions and
+`snapshotId` to match the record before comparing the totals and event ledger.
+A Lines replay expects the Lines math hash. A mode replay expects the composite
+ID above.
 
 This library entry point can reveal Lines grids using the existing driver.
 Game-specific win evaluation and the Studio feature editor are separate slices.

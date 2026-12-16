@@ -1,9 +1,8 @@
-use super::{Action, CompiledProgram, Control, On, expression::Inputs};
+use super::{Action, CompiledProgram, Control, MODE_EVALUATOR_VERSION, On, expression::Inputs};
 use crate::{
     resolution::ResolvedSnapshot,
     round::{
-        Context, Effect, Evaluation, GeneratedRound, Payload, RoundError, Rules,
-        play_identified_round,
+        Context, Effect, Evaluation, GeneratedRound, Payload, RoundError, Rules, play_mode_round,
     },
     stream::Seed,
 };
@@ -12,8 +11,6 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
 };
-
-const EVALUATOR_VERSION: u32 = 1;
 
 pub(super) fn play(
     program: &CompiledProgram,
@@ -28,6 +25,7 @@ pub(super) fn play(
     }
     let mut hash = Sha256::new();
     hash.update(b"emotiona-mode-round-v1\0");
+    hash.update(MODE_EVALUATOR_VERSION.to_be_bytes());
     hash.update(resolved.math_hash());
     hash.update(program.program_hash);
     let id = format!("{:x}", hash.finalize());
@@ -35,10 +33,10 @@ pub(super) fn play(
         program,
         cursor: RefCell::default(),
     };
-    play_identified_round(resolved, &id, seed, rules, &evaluator)
+    play_mode_round(resolved, &id, seed, rules, &evaluator)
 }
 
-struct Evaluator<'p> {
+pub(crate) struct Evaluator<'p> {
     program: &'p CompiledProgram,
     cursor: RefCell<Cursor<'p>>,
 }
@@ -53,7 +51,7 @@ struct Cursor<'p> {
 
 impl Evaluation for Evaluator<'_> {
     fn version(&self) -> u32 {
-        EVALUATOR_VERSION
+        MODE_EVALUATOR_VERSION
     }
 
     fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str> {
@@ -114,9 +112,7 @@ impl<'p> Cursor<'p> {
                     self.actions.extend(&trigger.actions);
                 }
             }
-            let Some(control) = self.control else {
-                return Ok(None);
-            };
+            let control = self.control.ok_or("missing mode control")?;
             match control {
                 Control::Return | Control::Reset if !in_feature => {
                     return Err("no active mode frame");

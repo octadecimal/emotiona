@@ -425,8 +425,59 @@ fn runtime_rejects_bad_scope_uninitialized_reads_arithmetic_and_exhaustion() {
             .unwrap()
             .play(&snapshot, [0; 32], rules)
             .unwrap_err(),
-        RoundError::Unfinished
+        RoundError::Evaluation("missing mode control")
     );
+}
+
+#[test]
+fn missing_control_aborts_before_applying_actions() {
+    let mut program = program(&["base"]);
+    let mut rule = trigger(On::RoundStart, vec![credit(5)], Control::Finish);
+    rule.control = None;
+    put(&mut program, "base", "credit", rule);
+    let rules = Rules {
+        cap: Some(Amount(5)),
+        ..Rules::default()
+    };
+
+    assert_eq!(
+        program
+            .compile()
+            .unwrap()
+            .play(&snapshot(), [0; 32], rules)
+            .unwrap_err(),
+        RoundError::Evaluation("missing mode control")
+    );
+}
+
+#[test]
+fn mode_replay_metadata_identifies_evaluator_and_snapshot() {
+    let snapshot = snapshot();
+    let mut program = program(&["base"]);
+    program.variables.clear();
+    put(
+        &mut program,
+        "base",
+        "finish",
+        trigger(On::RoundStart, vec![], Control::Finish),
+    );
+
+    let ledger = json!(
+        program
+            .compile()
+            .unwrap()
+            .play(&snapshot, [0; 32], Rules::default())
+            .unwrap()
+    );
+    assert_eq!(snapshot.snapshot().evaluator_version, 1);
+    assert_eq!(ledger["version"], 1);
+    assert_eq!(ledger["streamVersion"], 1);
+    assert_eq!(ledger["evaluatorVersion"], 2);
+    assert_eq!(
+        ledger["snapshotId"],
+        "ab696902f467ad16788538290b9f19e178c7d1cf2826660dc8aa22ead7500d1a"
+    );
+    assert_ne!(ledger["snapshotId"], snapshot.math_hash());
 }
 
 #[test]
