@@ -12,7 +12,7 @@ use crate::jobs::{
     generation::DRIVER,
     input::{checkpoint_digest, digest, input_digest},
     retention,
-    store::{authorize, write},
+    store::{authorize, read, write},
 };
 use crate::{Auth, auth::CurrentAccount};
 
@@ -50,6 +50,27 @@ pub(super) struct Source {
     pub(super) cursor: u32,
     pub(super) checkpoint: Vec<u8>,
     checkpoint_digest: String,
+}
+
+pub(super) fn inspect(
+    auth: &Auth,
+    account: &CurrentAccount,
+    run: &str,
+    input_digest: &str,
+    result_digest: &str,
+) -> Result<Source> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        load_source(
+            tx,
+            account.account_id,
+            run,
+            input_digest,
+            result_digest,
+            now,
+            None,
+        )
+    })
 }
 
 pub(super) struct Stage<'a> {
