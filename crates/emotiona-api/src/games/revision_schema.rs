@@ -1,0 +1,94 @@
+use crate::AuthError;
+use rusqlite::{OptionalExtension as _, Transaction};
+
+const VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE workspace_revision_schema (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    version INTEGER NOT NULL
+);
+INSERT INTO workspace_revision_schema VALUES (1, 1);
+
+CREATE TABLE workspace_versioned_drafts (
+    game_id TEXT PRIMARY KEY NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL CHECK (version > 0),
+    definition TEXT NOT NULL,
+    dependencies TEXT
+);
+
+CREATE TABLE workspace_revision_math (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    canonical TEXT NOT NULL,
+    PRIMARY KEY (game_id, hash)
+);
+
+CREATE TABLE workspace_revision_definitions (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    PRIMARY KEY (game_id, hash)
+);
+
+CREATE TABLE workspace_named_revisions (
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    parent_id TEXT,
+    name TEXT NOT NULL,
+    draft_version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    definition_hash TEXT NOT NULL,
+    math_hash TEXT NOT NULL,
+    dependencies TEXT NOT NULL,
+    PRIMARY KEY (game_id, id),
+    UNIQUE (game_id, ordinal),
+    FOREIGN KEY (game_id, parent_id) REFERENCES workspace_named_revisions(game_id, id),
+    FOREIGN KEY (game_id, math_hash) REFERENCES workspace_revision_math(game_id, hash),
+    FOREIGN KEY (game_id, definition_hash) REFERENCES workspace_revision_definitions(game_id, hash)
+);
+
+CREATE TABLE workspace_revision_shares (
+    game_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version > 0),
+    audience_revision INTEGER,
+    PRIMARY KEY (game_id, revision_id),
+    FOREIGN KEY (game_id, revision_id) REFERENCES workspace_named_revisions(game_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE workspace_revision_operations (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+    operation_id TEXT NOT NULL,
+    digest BLOB NOT NULL,
+    receipt TEXT NOT NULL,
+    PRIMARY KEY (account_id, game_id, operation_id)
+);
+";
+
+pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), AuthError> {
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'workspace_revision_schema')",
+        [],
+        |row| row.get(0),
+    )?;
+    if exists {
+        let version: Option<i64> = tx
+            .query_row(
+                "SELECT version FROM workspace_revision_schema WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if version != Some(VERSION) {
+            return Err(AuthError::Storage(format!(
+                "unsupported workspace revision version {version:?}"
+            )));
+        }
+    } else {
+        tx.execute_batch(SCHEMA)?;
+    }
+    Ok(())
+}

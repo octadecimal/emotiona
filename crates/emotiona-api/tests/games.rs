@@ -2275,3 +2275,294 @@ async fn reel_variants_require_deliberate_same_model_links_and_keep_the_frozen_c
         restored
     );
 }
+fn lines_definition(label: &str, amount: &str) -> String {
+    json!({
+        "version":1, "evaluatorVersion":1, "streamVersion":1, "id":"study", "modeId":"base",
+        "presentation":{"label":label,"layout":"5x3"},
+        "modes":[{
+            "id":"base", "symbols":["amber"],
+            "strips":[["amber"],["amber"],["amber"],["amber"],["amber"]],
+            "lines":[{"id":"top","rows":[0,0,0,0,0]}],
+            "awards":[{"symbolId":"amber","count":3,"amount":[amount],"quantize":"exact"}]
+        }]
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn versioned_drafts_race_retry_and_freeze_exact_dependencies() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let second_tab = Client::new(&router, MEMBER).await;
+    let game = owner.create(&router, "new-study", "Study", "private").await;
+    let draft = |operation: &str, expected: u32, definition: String| {
+        json!({
+            "type":"saveVersionedDraft","operationId":operation,"gameId":game,
+            "expectedDraftVersion":expected,"definition":definition
+        })
+    };
+    let read = json!({"type":"versionedDraft","gameId":game});
+    assert_eq!(owner.ok(&router, read.clone()).await["draftVersion"], 0);
+    let first = draft("tab-a", 0, lines_definition("First", "0.75"));
+    let second = draft("tab-b", 0, lines_definition("Second", "0.75"));
+    let (a, b) = tokio::join!(
+        owner.send(&router, first.clone()),
+        second_tab.send(&router, second.clone())
+    );
+    let ((_, saved), winner, conflict) = if a.0 == StatusCode::OK {
+        (a, first, b)
+    } else {
+        (b, second, a)
+    };
+    assert_eq!(conflict.0, StatusCode::CONFLICT);
+    assert_eq!(code(&conflict), "game_revision_conflict");
+    assert_eq!(saved["draftVersion"], 1);
+    assert_eq!(owner.ok(&router, winner.clone()).await, saved);
+    let freeze = |id: &str, version: u32, name: &str| {
+        json!({
+            "type":"nameRevision","operationId":id,"gameId":game,
+            "expectedDraftVersion":version,"name":name
+        })
+    };
+    let baseline = owner.ok(&router, freeze("base", 1, "Baseline")).await;
+    assert_eq!(
+        owner.ok(&router, freeze("base", 1, "Baseline")).await,
+        baseline
+    );
+    assert_eq!(
+        code(
+            &owner
+                .send(&router, freeze("base", 1, "Different name"))
+                .await
+        ),
+        "operation_id_reused"
+    );
+    let get = |revision: &Value| {
+        json!({
+            "type":"revision","gameId":game,"revisionId":revision["revisionId"]
+        })
+    };
+    let frozen = owner.ok(&router, get(&baseline)).await;
+    assert_eq!(frozen["definition"], winner["definition"]);
+    assert!(frozen["parentRevisionId"].is_null());
+    assert_eq!(frozen["dependencies"]["streamVersion"], 1);
+    assert!(
+        frozen["canonicalMath"]
+            .as_str()
+            .unwrap()
+            .contains(r#"["amber",3,"750000"]"#)
+    );
+
+    let present = draft("label", 1, lines_definition("Restyled", "3/4"));
+    let restyled = owner.ok(&router, present).await;
+    let follow = owner.ok(&router, freeze("follow", 2, "Restyled")).await;
+    let named = owner.ok(&router, get(&follow)).await;
+    assert_eq!(named["parentRevisionId"], baseline["revisionId"]);
+    assert_eq!(named["dependencies"], frozen["dependencies"]);
+    assert_eq!(restyled["dependencies"], frozen["dependencies"]);
+
+    let changed = owner
+        .ok(
+            &router,
+            draft("payout", 2, lines_definition("Restyled", "1")),
+        )
+        .await;
+    assert_ne!(
+        changed["dependencies"]["mathHash"],
+        frozen["dependencies"]["mathHash"]
+    );
+    assert_eq!(owner.ok(&router, get(&baseline)).await, frozen);
+    assert_eq!(owner.ok(&router, winner).await, saved);
+    assert_eq!(owner.ok(&router, read.clone()).await["draftVersion"], 3);
+    let incomplete = owner.ok(&router, draft("typing", 3, "{".into())).await;
+    assert!(incomplete["dependencies"].is_null());
+    assert_eq!(owner.ok(&router, read).await["definition"], "{");
+    assert_eq!(
+        owner.send(&router, freeze("invalid", 4, "Invalid")).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let auth = Auth::open(&site.data_dir())
+        .unwrap()
+        .with_clock(Clock::new(|| UNIX_EPOCH + Duration::from_secs(START)));
+    let restarted = app(Config::new(auth));
+    assert_eq!(owner.ok(&restarted, get(&baseline)).await, frozen);
+    assert_eq!(
+        owner.ok(&restarted, freeze("base", 1, "Baseline")).await,
+        baseline
+    );
+    let list = owner
+        .ok(&restarted, json!({"type":"revisions","gameId":game}))
+        .await;
+    assert_eq!(list["revisions"][0]["revisionId"], follow["revisionId"]);
+    assert_eq!(list["revisions"][1]["revisionId"], baseline["revisionId"]);
+    assert!(list["next"].is_null());
+    let legacy = owner
+        .ok(&restarted, json!({"type":"detail","gameId":game}))
+        .await;
+    assert_eq!(legacy["contentRevision"], 1);
+
+    let db = raw(&site);
+    let count: i64 = db
+        .query_row(
+            "SELECT count(*) FROM workspace_revision_math WHERE game_id = ?1",
+            [&game],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(frozen["dependencies"]["targetHash"], Value::Null);
+}
+
+#[tokio::test]
+async fn versioned_revision_access_revokes_links_and_copies_without_exposing_drafts() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let game = owner
+        .create(&router, "new-shared", "Shared", "public")
+        .await;
+    let own_game = reader.create(&router, "other", "Other", "private").await;
+    let definition = lines_definition("Shareable", "0.75");
+    for (client, id) in [(&owner, &game), (&reader, &own_game)] {
+        client
+            .ok(
+                &router,
+                json!({
+                    "type":"saveVersionedDraft","operationId":"save","gameId":id,
+                    "expectedDraftVersion":0,"definition":definition
+                }),
+            )
+            .await;
+    }
+    let named = owner
+        .ok(
+            &router,
+            json!({
+                "type":"nameRevision","operationId":"name","gameId":game,
+                "expectedDraftVersion":1,"name":"Shared revision"
+            }),
+        )
+        .await;
+    let reader_named = reader
+        .ok(
+            &router,
+            json!({
+                "type":"nameRevision","operationId":"name","gameId":own_game,
+                "expectedDraftVersion":1,"name":"Reader revision"
+            }),
+        )
+        .await;
+    let revision = &named["revisionId"];
+    let get = json!({"type":"revision","gameId":game,"revisionId":revision});
+    let known = reader
+        .ok(
+            &router,
+            json!({
+                "type":"revision","gameId":own_game,"revisionId":reader_named["revisionId"]
+            }),
+        )
+        .await;
+    assert_eq!(
+        owner.ok(&router, get.clone()).await["dependencies"],
+        known["dependencies"]
+    );
+    let digest = &known["dependencies"]["mathHash"];
+    let denied = [
+        get.clone(),
+        json!({"type":"revision","gameId":own_game,"revisionId":revision}),
+        json!({"type":"versionedDraft","gameId":game}),
+        json!({"type":"revisions","gameId":game}),
+        json!({"type":"copyRevision","gameId":game,"revisionId":revision,"operationId":"denied","title":"Copy"}),
+    ];
+    for request in denied {
+        assert_eq!(reader.send(&router, request).await.0, StatusCode::NOT_FOUND);
+    }
+    // A digest cannot address material, even when the caller owns identical math.
+    assert_eq!(
+        reader
+            .send(
+                &router,
+                json!({
+                    "type":"revision","gameId":game,"revisionId":digest
+                })
+            )
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let share = |id: &str, expected: u32, shared: bool| {
+        json!({
+            "type":"setRevisionSharing","gameId":game,"revisionId":revision,"operationId":id,
+            "expectedVisibilityRevision":1,"expectedShareVersion":expected,"shared":shared
+        })
+    };
+    assert_eq!(
+        owner.ok(&router, share("share", 0, true)).await["shareVersion"],
+        1
+    );
+    let public = reader.ok(&router, get.clone()).await;
+    assert_eq!(public["definition"], definition);
+    assert!(public.get("parentRevisionId").is_none());
+    assert_eq!(
+        reader
+            .send(&router, json!({"type":"revisions","gameId":game}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let copy = |id: &str| {
+        json!({
+            "type":"copyRevision","gameId":game,"revisionId":revision,"operationId":id,"title":"Independent"
+        })
+    };
+    let copied = reader.ok(&router, copy("copy")).await;
+    assert_eq!(reader.ok(&router, copy("copy")).await, copied);
+    assert_eq!(
+        owner.ok(&router, share("revoke", 1, false)).await["shareVersion"],
+        2
+    );
+    assert_eq!(
+        owner.send(&router, share("stale", 1, true)).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        reader.send(&router, get.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        reader.send(&router, copy("new-copy")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let independent = reader
+        .ok(
+            &router,
+            json!({
+                "type":"versionedDraft","gameId":copied["gameId"]
+            }),
+        )
+        .await;
+    assert_eq!(independent["definition"], definition);
+
+    owner.ok(&router, share("reshare", 2, true)).await;
+    owner
+        .ok(&router, visibility("private-again", &game, 1, 1, "private"))
+        .await;
+    owner
+        .ok(&router, visibility("public-again", &game, 2, 1, "public"))
+        .await;
+    assert_eq!(reader.send(&router, get).await.0, StatusCode::NOT_FOUND);
+    let scoped_count: i64 = raw(&site)
+        .query_row(
+            "SELECT count(*) FROM workspace_revision_math WHERE hash = ?1",
+            [digest.as_str().unwrap()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(scoped_count, 2);
+}

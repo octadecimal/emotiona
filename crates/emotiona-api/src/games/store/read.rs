@@ -30,7 +30,7 @@ impl Game {
     }
 }
 
-fn game(tx: &Transaction<'_>, id: &str) -> Result<Game> {
+pub(super) fn game(tx: &Transaction<'_>, id: &str) -> Result<Game> {
     tx.query_row(
         "SELECT owner_id, visibility, visibility_revision, content_revision,
                 public_revision, public_changed_at
