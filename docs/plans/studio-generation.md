@@ -22,17 +22,17 @@ A budget can expire with the target mass covered but the required variety missin
 
 ### Slice 1: Bounded discovery and exact weights
 
-- **Status:** in progress
+- **Status:** merged in #191
 - **Depends on:** studio-targets/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [deterministic Lines discovery and exact pool weighting](../../crates/emotiona-contract/src/generation.rs). Each retained seed carries the fingerprints needed to replay the complete credited round and measure diversity.
 
-**Outcome** The engine builds a deterministic weighted pool (Decision 1).
+Rules:
 
-Freeze snapshot, plan, stream version, budget and search order. Scan disjoint seed ranges. Replay before retaining, deduplicate seeds and classify complete rounds. Allocate each key evenly by default through exact conditional shares. Keep missing mass unassigned. Use unbiased independent integer sampling. Reject resource overflow without approximation.
-
-**Verify** Compare all outcomes of the tiny fixture against a reference table. Verify 1% times 2% gives 0.02%, a missing key blocks completion and ten seeds can share one ten-millionth without expanding the pool.
+- Pin the resolved math, execution versions, exact allocation and deterministic seed order. Resume with the same run hash and verify the completed ranges and retained seeds by replay. Reject overlapping ranges and preserve the last checkpoint when a batch exceeds its limits.
+- Classify the full credited round and count only positively weighted keys toward coverage and diversity. Keep exact-key, remainder and whole-range requirements separate. Split each covered key evenly using exact conditional shares and keep missing mass unassigned.
+- Draw the payout and its retained outcome with separate unbiased integer draws. Missing payout mass blocks sampling, and excessive work or integer width returns an explicit error.
 
 ### Slice 2: Durable jobs
 
