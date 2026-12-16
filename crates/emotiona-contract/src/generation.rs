@@ -1,9 +1,14 @@
 //! Bounded deterministic discovery for resolved Lines games.
 mod discovery;
+mod fit;
 mod pool;
 mod sampling;
 
 pub use discovery::{Discovery, Outcome};
+pub use fit::{
+    Comparison, DiversityFit, DiversityFits, FIT_UNITS, Family, FitBlock, FitDiagnostics,
+    FitPreferences, FitStop,
+};
 pub use pool::{Bucket, DiversityShortfall, PatternPins, Pool};
 
 use crate::{
@@ -46,6 +51,7 @@ pub enum Error {
     InvalidTrace,
     IncompleteCoverage,
     InvalidPatternPins(&'static str),
+    InvalidDiversityFit(&'static str),
     SamplingRejectionLimit,
     Encoding(serde_json::Error),
     Support(SupportError),
@@ -62,6 +68,7 @@ pub struct Generation<'a> {
     settings: Settings,
     weights: sampling::IntegerWeights,
     pattern_pins: PatternPins,
+    diversity_fits: DiversityFits,
 }
 
 impl<'a> Generation<'a> {
@@ -122,6 +129,7 @@ impl<'a> Generation<'a> {
             settings,
             weights,
             pattern_pins: PatternPins::new(),
+            diversity_fits: DiversityFits::new(),
         })
     }
 
@@ -156,8 +164,24 @@ impl<'a> Generation<'a> {
         &self.pattern_pins
     }
 
+    pub fn with_diversity_fits(mut self, fits: DiversityFits) -> Self {
+        self.diversity_fits = fits;
+        self
+    }
+
+    pub fn diversity_fits(&self) -> &DiversityFits {
+        &self.diversity_fits
+    }
+
     /// Identify the conditional distribution without changing checkpoint replay identity.
     pub fn distribution_hash(&self) -> Result<Option<String>, Error> {
+        if !self.diversity_fits.is_empty() {
+            return digest_hex(
+                b"emotiona-lines-fitted-distribution-v1\0",
+                &(&self.run_hash, &self.pattern_pins, &self.diversity_fits),
+            )
+            .map(Some);
+        }
         if self.pattern_pins.is_empty() {
             return Ok(None);
         }

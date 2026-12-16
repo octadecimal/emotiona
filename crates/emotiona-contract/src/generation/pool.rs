@@ -1,5 +1,7 @@
 use super::{
-    Discovery, Error, Generation, Outcome, is_zero,
+    Discovery, Error, Generation, Outcome,
+    fit::fitted_shares,
+    is_zero,
     sampling::{ConditionalWeights, pick_seed},
 };
 use crate::{
@@ -13,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Payout → replay pattern fingerprint → conditional share in basis points.
 pub type PatternPins = BTreeMap<Amount, BTreeMap<String, u16>>;
-const FULL_SHARE: u64 = 10_000;
+pub(super) const FULL_SHARE: u64 = 10_000;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +28,8 @@ pub struct Bucket {
     pub outcomes: Vec<Outcome>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pattern_share_per_seed: BTreeMap<String, Share>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    seed_shares: BTreeMap<u32, Share>,
     #[serde(skip)]
     conditional_weights: Option<ConditionalWeights>,
 }
@@ -38,55 +42,36 @@ impl Bucket {
     }
 
     pub fn outcome_weights(&self) -> impl Iterator<Item = (&Outcome, Share)> {
+        self.outcomes
+            .iter()
+            .zip(self.conditional_shares())
+            .map(|(outcome, share)| (outcome, &self.probability * &share))
+    }
+
+    pub(super) fn conditional_shares(&self) -> impl Iterator<Item = Share> {
         self.outcomes.iter().map(|outcome| {
-            let share = self
-                .conditional_share
+            self.conditional_share
                 .as_ref()
-                .unwrap_or_else(|| &self.pattern_share_per_seed[&outcome.pattern_hash]);
-            (outcome, &self.probability * share)
+                .or_else(|| self.seed_shares.get(&outcome.ordinal))
+                .unwrap_or_else(|| &self.pattern_share_per_seed[&outcome.pattern_hash])
+                .clone()
         })
     }
 
     fn refine(&mut self, pins: &BTreeMap<String, u16>) -> Result<(), Error> {
-        let mut counts = BTreeMap::new();
-        for outcome in &self.outcomes {
-            *counts.entry(outcome.pattern_hash.clone()).or_insert(0u64) += 1;
-        }
-        if pins.is_empty() || pins.keys().any(|key| !counts.contains_key(key)) {
-            return Err(Error::InvalidPatternPins(
-                "A pinned pattern has no retained seeds.",
-            ));
-        }
-        let pinned: u64 = pins.values().copied().map(u64::from).sum();
-        if pinned > FULL_SHARE {
-            return Err(Error::InvalidPatternPins("Pinned shares exceed 100%."));
-        }
-        if pins.values().any(|&share| share == 0) {
-            return Err(Error::InvalidPatternPins(
-                "Every retained pattern must keep a positive share.",
-            ));
-        }
-        let automatic: u64 = counts
+        let (mut shares, remainder) = pin_shares(&self.outcomes, pins)?;
+        let automatic = self
+            .outcomes
             .iter()
-            .filter(|(key, _)| !pins.contains_key(*key))
-            .map(|(_, count)| count)
-            .sum();
-        let remainder = FULL_SHARE - pinned;
-        if (automatic == 0) != (remainder == 0) {
-            return Err(Error::InvalidPatternPins(
-                "Leave a positive share for automatic patterns, or pin every pattern to a total of 100%.",
-            ));
+            .filter(|outcome| !pins.contains_key(&outcome.pattern_hash))
+            .count() as u64;
+        for outcome in &self.outcomes {
+            if !pins.contains_key(&outcome.pattern_hash) {
+                shares
+                    .entry(outcome.pattern_hash.clone())
+                    .or_insert_with(|| share(remainder, FULL_SHARE * automatic));
+            }
         }
-        let shares: BTreeMap<_, _> = counts
-            .into_iter()
-            .map(|(key, count)| {
-                let per_seed = match pins.get(&key) {
-                    Some(&points) => share(points.into(), FULL_SHARE * count),
-                    None => share(remainder, FULL_SHARE * automatic),
-                };
-                (key, per_seed)
-            })
-            .collect();
         self.conditional_weights = Some(ConditionalWeights::new(
             self.outcomes
                 .iter()
@@ -96,6 +81,47 @@ impl Bucket {
         self.conditional_share = None;
         Ok(())
     }
+}
+
+pub(super) fn pin_shares(
+    outcomes: &[Outcome],
+    pins: &BTreeMap<String, u16>,
+) -> Result<(BTreeMap<String, Share>, u64), Error> {
+    let mut counts = BTreeMap::new();
+    for outcome in outcomes {
+        *counts.entry(outcome.pattern_hash.clone()).or_insert(0u64) += 1;
+    }
+    if outcomes.is_empty() || pins.keys().any(|key| !counts.contains_key(key)) {
+        return Err(Error::InvalidPatternPins(
+            "A pinned pattern has no retained seeds.",
+        ));
+    }
+    let pinned: u64 = pins.values().copied().map(u64::from).sum();
+    if pinned > FULL_SHARE {
+        return Err(Error::InvalidPatternPins("Pinned shares exceed 100%."));
+    }
+    if pins.values().any(|&share| share == 0) {
+        return Err(Error::InvalidPatternPins(
+            "Every retained pattern must keep a positive share.",
+        ));
+    }
+    let automatic: u64 = counts
+        .iter()
+        .filter(|(key, _)| !pins.contains_key(*key))
+        .map(|(_, count)| count)
+        .sum();
+    let remainder = FULL_SHARE - pinned;
+    if (automatic == 0) != (remainder == 0) {
+        return Err(Error::InvalidPatternPins(
+            "Leave a positive share for automatic patterns, or pin every pattern to a total of 100%.",
+        ));
+    }
+    Ok((
+        pins.iter()
+            .map(|(key, &points)| (key.clone(), share(points.into(), FULL_SHARE * counts[key])))
+            .collect(),
+        remainder,
+    ))
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -221,9 +247,27 @@ impl Generation<'_> {
                 diversity,
                 outcomes,
                 pattern_share_per_seed: BTreeMap::new(),
+                seed_shares: BTreeMap::new(),
                 conditional_weights: None,
             };
-            if let Some(pins) = self.pattern_pins.get(&key.payout) {
+            if let Some(fit) = self.diversity_fits.get(&key.payout) {
+                let empty = BTreeMap::new();
+                let pins = self.pattern_pins.get(&key.payout).unwrap_or(&empty);
+                let shares = fitted_shares(&bucket.outcomes, pins, fit)?;
+                bucket.conditional_weights = Some(ConditionalWeights::new(shares.iter())?);
+                bucket.seed_shares = bucket
+                    .outcomes
+                    .iter()
+                    .map(|outcome| outcome.ordinal)
+                    .zip(shares)
+                    .collect();
+                bucket.conditional_share = None;
+            } else if let Some(pins) = self.pattern_pins.get(&key.payout) {
+                if pins.is_empty() {
+                    return Err(Error::InvalidPatternPins(
+                        "A pinned pattern has no retained seeds.",
+                    ));
+                }
                 bucket.refine(pins)?;
             }
             pool.buckets.push(bucket);
@@ -234,6 +278,15 @@ impl Generation<'_> {
             .any(|payout| !self.weights.contains(*payout))
         {
             return Err(Error::InvalidPatternPins(
+                "Choose a positive exact payout with retained seeds.",
+            ));
+        }
+        if self
+            .diversity_fits
+            .keys()
+            .any(|payout| !self.weights.contains(*payout))
+        {
+            return Err(Error::InvalidDiversityFit(
                 "Choose a positive exact payout with retained seeds.",
             ));
         }
@@ -307,7 +360,7 @@ impl Pool {
     }
 }
 
-fn share(numerator: u64, denominator: u64) -> Share {
+pub(super) fn share(numerator: u64, denominator: u64) -> Share {
     Share::new(numerator, denominator).expect("nonzero pool denominator")
 }
 

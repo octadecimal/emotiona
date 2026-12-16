@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const jobs = "/api/generation/jobs";
 
@@ -211,64 +213,154 @@ test("seeks while discovery continues and pauses the owner job without publishin
   page,
 }, info) => {
   test.setTimeout(60_000);
-  await openGenerate(page, generationOwner("pause", info.project.name));
-  await page.getByRole("button", { name: "Thorough" }).click();
-  // Hold a real progress response in flight while the live control changes
-  // state. The resumed feed must reconcile from the server's paused cursor.
+  const owner = generationOwner(
+    info.retry ? "pause-retry" : "pause",
+    info.project.name,
+  );
+  await openGenerate(page, owner);
+  await page.getByRole("button", { name: "Standard" }).click();
+  const dir = process.env.EMOTIONA_DATA_DIR;
+  if (!dir || !process.env.EMOTIONA_E2E_AUTH_FILE)
+    throw new Error("Expected disposable E2E data.");
+  const db = new DatabaseSync(join(dir, "accounts.sqlite3"), {
+    timeout: 5_000,
+  });
+  let gatedJob: string | undefined;
+  let ended = false;
+  let holdAfter: number | undefined;
+  let heldCursor: number | undefined;
+  // Keep an old job's progress reply pending through pause and replacement.
   let release: () => void = () => undefined;
   const delayed = new Promise<void>((done) => {
     release = done;
   });
-  const observed = new Set<number>();
-  let holding = false;
-  await page.route(`**${jobs}/*/progress`, async (route) => {
-    const response = await route.fetch();
-    if (response.ok()) {
-      const { pool } = (await response.json()) as {
-        pool: { searched: number };
-      };
-      observed.add(pool.searched);
-      if (!holding && observed.size === 3) {
-        holding = true;
-        await delayed;
-      }
-    }
-    await route.fulfill({ response }).catch(() => undefined);
+  let delivered: () => void = () => undefined;
+  const lateResponse = new Promise<void>((done) => {
+    delivered = done;
   });
   try {
+    await page.route(
+      `**${jobs}`,
+      async (route) => {
+        const input: unknown = route.request().postDataJSON();
+        if (
+          !input ||
+          typeof input !== "object" ||
+          !("id" in input) ||
+          typeof input.id !== "string" ||
+          !/^[a-f0-9]{32}$/u.test(input.id)
+        )
+          throw new Error("Expected a generation job ID.");
+        const id = input.id;
+        // Park the worker at each committed checkpoint in the disposable DB.
+        // Releasing this lease admits one batch. The UI reads real artifacts
+        // and sends its own pause and cancel requests to the live API.
+        db.exec(`
+        CREATE TRIGGER e2e_checkpoint_${id}
+        AFTER UPDATE OF cursor ON generation_jobs
+        WHEN NEW.id = '${id}' AND NEW.state = 'running'
+          AND NEW.cursor > OLD.cursor AND NEW.cursor < NEW.seed_count
+        BEGIN
+          UPDATE generation_jobs SET lease_until = unixepoch() + 120 WHERE id = NEW.id;
+        END
+      `);
+        gatedJob = id;
+        await page.route(`**${jobs}/${id}/progress`, async (progress) => {
+          const response = await progress.fetch();
+          if (
+            holdAfter !== undefined &&
+            heldCursor === undefined &&
+            response.ok()
+          ) {
+            const { pool } = (await response.json()) as {
+              pool: { searched: number };
+            };
+            if (pool.searched > holdAfter) {
+              heldCursor = pool.searched;
+              await delayed;
+              // Changing jobs can abort this request before the stale reply arrives.
+              await progress.fulfill({ response }).catch(() => undefined);
+              delivered();
+              return;
+            }
+          }
+          await progress.fulfill({ response }).catch(() => undefined);
+        });
+        await route.continue();
+      },
+      { times: 1 },
+    );
+
     const job = await start(page);
+    expect(gatedJob).toBe(job.id);
+    const nextBatch = () => {
+      const released = db
+        .prepare(
+          "UPDATE generation_jobs SET lease_until = NULL WHERE id = ? AND lease_until > unixepoch()",
+        )
+        .run(job.id);
+      expect(released.changes).toBe(1);
+    };
     const seek = page.getByRole("slider", { name: "Discovery position" });
+    const recorded = page.getByTestId("recorded-cursor");
+    await expect(recorded).toHaveText(/^[1-9][\d,]* seeds searched$/u);
+    const first = await recorded.innerText();
+    nextBatch();
+    await expect(recorded).not.toHaveText(first);
+    const second = Number.parseInt(
+      (await recorded.innerText()).replaceAll(",", ""),
+      10,
+    );
     await expect(seek).toBeEnabled();
     await seek.press("Home");
-    const recorded = page.getByTestId("recorded-cursor");
-    const earlier = await recorded.textContent();
-    await expect.poll(() => holding, { timeout: 10_000 }).toBe(true);
+    const earlier = await recorded.innerText();
+    holdAfter = second;
+    nextBatch();
+    await expect.poll(() => heldCursor, { timeout: 10_000 }).toBeDefined();
     const liveCursor = await page.getByTestId("live-cursor").textContent();
     expect(
       Number(liveCursor?.split(" / ")[0]?.replaceAll(",", "")),
-    ).toBeGreaterThan(Number(earlier?.split(" ")[0]?.replaceAll(",", "")));
-    await expect(recorded).toHaveText(earlier ?? "");
+    ).toBeGreaterThan(Number(earlier.split(" ")[0]?.replaceAll(",", "")));
+    await expect(recorded).toHaveText(earlier);
     await page.getByRole("button", { name: "Pause job" }).click();
     await expect(
       page.getByRole("region", { name: "Live search" }).getByRole("status"),
     ).toContainText("Job paused");
     const paused = await page.request.get(`${jobs}/${job.id}`);
-    expect(await paused.json()).toMatchObject({ state: "paused" });
-    await expect(recorded).toHaveText(earlier ?? "");
+    expect(await paused.json()).toMatchObject({
+      state: "paused",
+      cursor: heldCursor,
+    });
+    await expect(recorded).toHaveText(earlier);
     await page.getByRole("button", { name: "End search" }).click();
     await expect(
       page.getByRole("button", { name: "Start search" }),
     ).toBeVisible();
+    ended = true;
     const next = await start(page);
     expect(next.id).not.toBe(job.id);
+    await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
     release();
+    await lateResponse;
     await expect(
       page.getByRole("region", { name: "Live search" }),
     ).toContainText(next.id.slice(0, 8));
-    await expect(page.getByTestId("live-cursor")).toHaveText(/ \/ 128$/u);
+    await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
+    await expect(recorded).toHaveText("128 seeds searched");
   } finally {
     release();
-    await page.unrouteAll({ behavior: "wait" });
+    try {
+      await page.unrouteAll({ behavior: "wait" });
+      if (gatedJob && !ended) {
+        await page.request.post(`${jobs}/${gatedJob}/cancel`, {
+          headers: { Origin: new URL(page.url()).origin },
+          data: { owner },
+        });
+      }
+    } finally {
+      if (gatedJob) db.exec(`DROP TRIGGER e2e_checkpoint_${gatedJob}`);
+      db.close();
+    }
   }
 });
 

@@ -539,13 +539,15 @@ function PackageFiles({
           ? null
           : eventCapabilities.length > 0
             ? 7
-            : review.distributionHash
-              ? 5
-              : review.maximumReturnPolicy
-                ? 4
-                : options.mathReport || options.replayEvidence
-                  ? 3
-                  : 2,
+            : review.targets.diversityFits
+              ? 6
+              : review.distributionHash
+                ? 5
+                : review.maximumReturnPolicy
+                  ? 4
+                  : options.mathReport || options.replayEvidence
+                    ? 3
+                    : 2,
       ...(eventCapabilities?.length && {
         requiredEventCapabilities: eventCapabilities,
       }),

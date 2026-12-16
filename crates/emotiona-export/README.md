@@ -1,7 +1,7 @@
 # Studio consumer archives
 
-The server produces seeded v2–5 and v7 archives. Use `read_run_package` to verify
-and read one, or run the consumer example with `--run`.
+The server produces seeded v2 through v7 archives. Use `read_run_package` to verify and
+read one, or run the consumer example with `--run`.
 
 ~~~sh
 cargo run --locked -p emotiona-export --example inspect -- --run emotiona-rounds.tar 0
@@ -36,7 +36,7 @@ The reader checks each optional entry against the verified core data. Leave
 both optional files unchecked for consumers that expect v2.
 
 V4 binds the maximum return policy in the definition, manifest statistics,
-and per-round raw and credited awards. V5 and v7 also carry this evidence
+and per-round raw and credited awards. V5 through v7 also carry this evidence
 when the definition configures a policy.
 
 V5 adds `patternPins` to `targets.json` for manually refined pools. It maps
@@ -52,6 +52,21 @@ for `[runHash, patternPins]`. Serialize payout keys in numeric order and
 fingerprint keys in lexical order. The reader recomputes the distribution hash
 from the restored run and its pins. The run hash still identifies discovery
 and its checkpoint.
+
+V6 adds `diversityFits` to `targets.json`. Its numeric payout keys identify
+fitted exact buckets. Each value contains `preferences` with the fit priorities
+and mandatory experience minimum shares in basis points, plus `units` keyed
+by retained seed ordinal. The units are positive integers and sum to 1,000,000
+in each fitted bucket. Multiply a seed's fraction of these units by the
+conditional share left over after `patternPins`. Pinned seeds still divide
+their pattern's share evenly. The reader checks every ordinal, mandatory
+minimum and exact pool weight against the restored checkpoint.
+
+For v6 and fitted v7 archives, the SHA-256 domain is
+`emotiona-lines-fitted-distribution-v1` followed by a NUL byte and compact JSON
+for `[runHash, patternPins, diversityFits]`. Unpinned runs use an empty object
+for pins. Numeric payout and ordinal keys use numeric order. The fit uses
+sampled natural evidence, while its stored weights and payout mass are exact.
 
 ### Feature archives (v7)
 

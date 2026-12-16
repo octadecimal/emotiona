@@ -3,7 +3,9 @@ use emotiona_contract::{
     feasibility::{
         CoverageScope, DiversityMinima, ExactTarget, PayoutStatus, PlanInput, RangeTarget, Share,
     },
-    generation::{Error, Generation, MAX_SEED_BUDGET, Outcome, Settings},
+    generation::{
+        Error, Family, FitBlock, FitPreferences, Generation, MAX_SEED_BUDGET, Outcome, Settings,
+    },
     resolution::{ResolvedSnapshot, resolve_lines},
     round::Payload,
 };
@@ -54,6 +56,219 @@ fn a_reachable_target_enters_discovery_without_a_replayed_seed() {
 }
 
 const PRIZE: u64 = 7_000_000;
+
+#[test]
+fn independently_sampled_losing_composition_keeps_exact_locked_mass() {
+    let snapshot = fixture();
+    let payout = Amount(0);
+    let run = Generation::prepare(&snapshot, &all_keys(), settings(512)).unwrap();
+    let mut full = run.start();
+    run.scan(&mut full, 0..512).unwrap();
+    let loss = full
+        .outcomes()
+        .find(|outcome| outcome.payout == payout)
+        .unwrap();
+    let repeated = full
+        .outcomes()
+        .filter(|outcome| outcome.experience_hash == loss.experience_hash)
+        .take(3)
+        .map(|outcome| outcome.ordinal);
+    let other = full
+        .outcomes()
+        .find(|outcome| outcome.payout == payout && outcome.grid_hash != loss.grid_hash)
+        .unwrap();
+    let mut biased = run.start();
+    for ordinal in repeated.chain([other.ordinal]) {
+        run.scan(&mut biased, ordinal..ordinal + 1).unwrap();
+    }
+    let balanced = {
+        let mut discovery = run.start();
+        for ordinal in [loss.ordinal, other.ordinal] {
+            run.scan(&mut discovery, ordinal..ordinal + 1).unwrap();
+        }
+        discovery
+    };
+    let preferences = FitPreferences {
+        priorities: BTreeMap::from([(Family::LosingGrids, 5)]),
+        experience_minima: BTreeMap::new(),
+    };
+    let (comparison, fit) = run
+        .compare_diversity(&biased, payout, Some(&preferences))
+        .unwrap();
+    let (even, _) = run.compare_diversity(&balanced, payout, None).unwrap();
+    assert_eq!(comparison.completed, comparison.attempted);
+    assert_eq!(comparison.matching, even.matching);
+    assert_eq!(
+        comparison.repetition.observed_ppm,
+        even.repetition.observed_ppm
+    );
+    assert_eq!(comparison.repetition.current_ppm, 625_000);
+    assert_eq!(even.repetition.current_ppm, 500_000);
+    assert!(comparison.repetition.fitted_ppm.unwrap() < 625_000);
+    let fit = fit.unwrap();
+    let (again, _) = run.compare_diversity(&biased, payout, None).unwrap();
+    assert_eq!(again.repetition.current_ppm, 625_000);
+    let different_seed_prefix = Generation::prepare(
+        &snapshot,
+        &all_keys(),
+        Settings {
+            seed_prefix: [9; 24],
+            ..settings(512)
+        },
+    )
+    .unwrap();
+    let mut other_search = different_seed_prefix.start();
+    different_seed_prefix
+        .scan(&mut other_search, 0..512)
+        .unwrap();
+    let (reference, _) = different_seed_prefix
+        .compare_diversity(&other_search, payout, None)
+        .unwrap();
+    assert_eq!(reference.matching, comparison.matching);
+    assert_eq!(
+        reference.repetition.observed_ppm,
+        comparison.repetition.observed_ppm
+    );
+
+    let old = run.build_pool(&biased).unwrap();
+    let fitted = run
+        .with_diversity_fits(BTreeMap::from([(payout, fit)]))
+        .build_pool(&biased)
+        .unwrap();
+    let loss_bucket = &fitted.buckets()[0];
+    let sum = loss_bucket
+        .outcome_weights()
+        .fold(share(0, 1), |sum, (_, mass)| &sum + &mass);
+    assert_eq!(sum, share(1, 6));
+    assert_eq!(loss_bucket.diversity, old.buckets()[0].diversity);
+    assert_eq!(fitted.missing_probability(), old.missing_probability());
+    assert_eq!(fitted.assigned_rtp(), old.assigned_rtp());
+}
+
+#[test]
+fn comparison_uses_paid_line_and_feature_events_from_complete_rounds() {
+    let snapshot = fixture();
+    let run = Generation::prepare(&snapshot, &all_keys(), settings(24)).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..24).unwrap();
+    let (lines, _) = run
+        .compare_diversity(&discovery, Amount(PRIZE), None)
+        .unwrap();
+    let multiline = lines
+        .rows
+        .iter()
+        .find(|row| row.family == Family::Multiline)
+        .unwrap();
+    assert_eq!(multiline.observed, lines.matching);
+    assert_eq!(multiline.current_ppm, 1_000_000);
+
+    let mut draft: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    // Every paid round enters free spins. The retrigger threshold is outside
+    // the free-spin reel's possible star count, so each round credits 2 + 1 + 1.
+    draft["freeSpins"]["retriggerThreshold"] = json!(6);
+    draft["freeSpins"]["multiplierIncrement"] = json!(0);
+    draft["modes"][1]["strips"][0] = json!(["a"]);
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let plan = plan(&[(4_000_000, share(1, 1))]);
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            evidence_seeds: 4,
+            ..settings(4)
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..4).unwrap();
+    let (features, _) = run
+        .compare_diversity(&discovery, Amount(4_000_000), None)
+        .unwrap();
+    assert_eq!(features.matching, features.attempted);
+    let feature = features
+        .rows
+        .iter()
+        .find(|row| row.family == Family::Features)
+        .unwrap();
+    assert_eq!(feature.label, "free-spins");
+    assert_eq!(feature.observed, features.attempted);
+    assert_eq!(feature.current_ppm, 1_000_000);
+    assert!(
+        features
+            .rows
+            .iter()
+            .any(|row| row.family == Family::Stacks && row.label == "Reel 1 · star")
+    );
+    assert!(
+        features
+            .rows
+            .iter()
+            .all(|row| row.family != Family::Multiline)
+    );
+}
+
+#[test]
+fn natural_reference_counts_completed_rounds_beyond_the_allocation_domain() {
+    let mut draft: Value =
+        serde_json::from_str(include_str!("fixtures/seeded-lines-v1.json")).unwrap();
+    draft["modes"][0]["awards"][0]["amount"] = json!(["18446744073709551615/1000000"]);
+    draft["maximumReturnPolicy"] = json!({"version":1, "kind":"pool-exclusion"});
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let run = Generation::prepare(&snapshot, &plan(&[(0, share(1, 1))]), settings(96)).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..96).unwrap();
+    let (comparison, _) = run.compare_diversity(&discovery, Amount(0), None).unwrap();
+    assert_eq!(comparison.completed, comparison.attempted);
+    assert!(comparison.unallocatable > 0);
+    assert!(
+        comparison.matching > 0
+            && comparison.matching + comparison.unallocatable <= comparison.completed
+    );
+    assert!(comparison.fit_block.is_none());
+}
+
+#[test]
+fn compare_reports_rare_reference_evidence_without_fitting_it() {
+    let mut strip = vec!["b"; 400];
+    strip[0] = "a";
+    let draft = json!({
+        "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"rare","modeId":"base",
+        "modes":[{
+            "id":"base","symbols":["a","b"],"strips":[strip,["a"],["a"],["a"],["a"]],
+            "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+            "awards":[{"symbolId":"a","count":5,"amount":["2"],"quantize":"exact"}]
+        }]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let payout = Amount(2_000_000);
+    let run = Generation::prepare(
+        &snapshot,
+        &plan(&[(payout.0, share(1, 1))]),
+        Settings {
+            enumeration_limit: 512,
+            ..settings(4096)
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..4096).unwrap();
+    let (comparison, fit) = run.compare_diversity(&discovery, payout, None).unwrap();
+    assert!(fit.is_none());
+    assert!(
+        (1..=3).contains(&comparison.matching),
+        "sampled {}",
+        comparison.matching
+    );
+    assert_eq!(comparison.completed, 1024);
+    assert_eq!(comparison.fit_block, Some(FitBlock::SparseReference));
+    assert!(matches!(
+        run.compare_diversity(&discovery, payout, Some(&FitPreferences {
+            priorities: BTreeMap::from([(Family::Symbols, 1)]), experience_minima: BTreeMap::new(),
+        })),
+        Err(Error::InvalidDiversityFit(message)) if message.contains("at least 32"),
+    ));
+}
 
 fn all_keys() -> PlanInput {
     // The full stop space has counts 12, 24, 24 and 12 out of 72.

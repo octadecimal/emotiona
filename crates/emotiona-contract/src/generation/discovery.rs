@@ -272,7 +272,7 @@ impl Generation<'_> {
         .map_err(Error::Replay)
     }
 
-    fn describe(
+    pub(super) fn describe(
         &self,
         index: u32,
         round: &GeneratedRound,
@@ -537,7 +537,7 @@ impl Generation<'_> {
     }
 }
 
-fn revealed_grid(round: &GeneratedRound) -> Option<&[[String; 3]; 5]> {
+pub(super) fn revealed_grid(round: &GeneratedRound) -> Option<&[[String; 3]; 5]> {
     round
         .events()
         .iter()

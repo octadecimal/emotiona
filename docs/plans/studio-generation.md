@@ -97,16 +97,14 @@ Rules:
 
 ### Slice 6: Diversity fitting
 
-- **Status:** in progress
+- **Status:** merged in #216
 - **Depends on:** Slice 5, studio-targets/4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [natural composition fitting](../../crates/emotiona-contract/src/generation/fit.rs) to the exact payout inspector. The inspector compares symbols, stacks, multiline wins, losing grids, features, patterns and repeated experiences. It shows the sample size, estimated uncertainty, residuals and the fitter's stopping condition.
 
-**Outcome** The fitter can preserve natural characteristics within each payout (Decisions 1, 3).
+Rules:
 
-**Changes for members** Compare pool composition with the natural baseline and inspect residuals.
-
-Use unbiased reference statistics for symbol, stack, multiline, losing-grid and feature frequencies. Optimize within locked allocations, disclose tradeoffs and distinguish hard conditions from preferences. Never condition draws on prior play.
-
-**Verify** Compare equally paying pools with distinct grids and repeated experiences. Reject competing mandatory minima. Recompute exact mass after each change.
+- Sample the frozen game independently of discovery, eligibility and prior play. Keep completed observations outside the allocation domain in the reference denominator. Disclose evaluator interruptions and ledger truncation separately. Fitting needs 32 matching observations and a complete reference.
+- Keep every frozen payout chance, pinned pattern share and positive seed share exact. Enforce mandatory experience minima before optimizing preferences. Pool draws use fresh entropy.
+- Save fits as new immutable results. Bind the residual seed shares to the replayed checkpoint with a distribution identity and recompute exact weights before export. New searches begin with automatic weights.
