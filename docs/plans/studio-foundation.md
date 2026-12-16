@@ -49,17 +49,17 @@ Rules:
 
 ### Slice 3: Seeded round protocol
 
-- **Status:** in progress
+- **Status:** merged in #172
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [v1 seeded round protocol](../../crates/emotiona-contract/ROUND.md) and fixed stream and ledger vectors. The round driver applies typed effects to scoped state and credits 200× of a 700× award after 4,800× at a 5,000× hard cap.
 
-**Outcome** A pinned stream reproduces draws and a complete event ledger (Decision 2).
+Rules:
 
-Publish fixed seed-to-draw vectors, algorithm, seed width, stream derivation, rejection sampling and unbiased bounded draws. Provide a round driver with a pluggable evaluator, typed effects, scoped variables, award ledger and default hard stop. Reject unfinished rounds, overflow and exhausted step budgets. Keep authoring scenarios out of the generated outcome type.
-
-**Verify** Match fixed stream and event vectors across restarts. Test a non-power-of-two strip and 4,800× plus 700× at a 5,000× cap. Credit 200× once and terminate.
+- Replay a complete outcome with the same resolved snapshot identity, seed, execution rules and round, stream and evaluator versions. Keep manual authoring scenarios separate from generated outcomes.
+- Record exact award deltas and running totals in total-wager millionths. Credit each award ID once per round and finish immediately at a configured hard cap.
+- Reject evaluation errors, unfinished rounds, uncapped arithmetic overflow and exhausted execution budgets.
 
 ### Slice 4: Legacy conversion boundary
 
