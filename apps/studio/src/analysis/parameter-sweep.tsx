@@ -124,6 +124,10 @@ export function ParameterSweep({
   const [issue, setIssue] = useState("");
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  useEffect(
+    () => draft.revision.subscribe(() => setApprovedRevision(undefined)),
+    [draft],
+  );
 
   const parameters = sweepParameters(revision.value);
   const selected = parameters.find(({ key }) => key === target);
@@ -392,27 +396,29 @@ export function ParameterSweep({
           </button>
         </fieldset>
       </form>
-      {preview && preview.source === revision && (
-        <div>
-          <p>{preview.points.map(({ value }) => `${value}×`).join(" · ")}</p>
-          <p>
-            Up to {preview.seedCost.toLocaleString()} search seeds across 3
-            jobs. Exact enumeration is limited to{" "}
-            {preview.settings.enumerationLimit.toLocaleString()} possibilities
-            per point. Studio requests cancellation after two minutes per active
-            point.
-          </p>
-          <button
-            type="button"
-            disabled={busy || pending}
-            onClick={() =>
-              void execute({ id: newGenerationId(), sweep: preview })
-            }
-          >
-            Start sweep
-          </button>
-        </div>
-      )}
+      {preview &&
+        preview.source === revision &&
+        (!preview.payoutOnly || payoutApproved) && (
+          <div>
+            <p>{preview.points.map(({ value }) => `${value}×`).join(" · ")}</p>
+            <p>
+              Up to {preview.seedCost.toLocaleString()} search seeds across 3
+              jobs. Exact enumeration is limited to{" "}
+              {preview.settings.enumerationLimit.toLocaleString()} possibilities
+              per point. Studio requests cancellation after two minutes per
+              active point.
+            </p>
+            <button
+              type="button"
+              disabled={busy || pending}
+              onClick={() =>
+                void execute({ id: newGenerationId(), sweep: preview })
+              }
+            >
+              Start sweep
+            </button>
+          </div>
+        )}
       {busy && (
         <button
           type="button"

@@ -260,7 +260,7 @@ async function readArtifact(
       byte.toString(16).padStart(2, "0"),
     ).join("");
     if (actual !== digest) invalidGeneration();
-    const data: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    const data = await readGenerationJson(new Response(bytes));
     return { data, digest };
   }
   const data = await readGenerationJson(response);
