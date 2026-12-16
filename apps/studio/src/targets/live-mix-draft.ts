@@ -2,6 +2,7 @@ import type { AllocationShare, LinesAllocationInput } from "./lines-allocation";
 import { checkedMix } from "./live-mix";
 import { starterMix } from "./live-mix-starter";
 import { copyMinima } from "./allocation-diversity";
+import { decodeRoundTargets } from "./round-target-intent";
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || !value || Array.isArray(value))
@@ -64,5 +65,11 @@ export function decodeMix(input: unknown): LinesAllocationInput {
   const zero = bucket(record(wire.zero));
   if (zero.share.kind !== "locked")
     throw new RangeError("The no-win share must stay locked.");
-  return checkedMix({ cap: integer(wire.cap), zero, ranges });
+  const roundTargets = decodeRoundTargets(wire.roundTargets);
+  return checkedMix({
+    cap: integer(wire.cap),
+    zero,
+    ranges,
+    ...(roundTargets.length ? { roundTargets } : {}),
+  });
 }
