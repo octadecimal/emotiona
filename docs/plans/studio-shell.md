@@ -57,6 +57,16 @@ Rules:
 - Keep natural, selected, weighted, scenario and automatic sources typed. Mark forced scenario grids explicitly and keep them separate from generated rounds.
 - Keep fixtures outside production registration and leave source selection to the owning editor or service.
 
+For seeded playback, producers that capture accepted cells can pass the optional
+\`recordedAwards\` object alongside \`round\` to \`readPlayback\`. Key each entry by the
+unique \`award-applied\` payload ID from that same round. For example,
+\`{ "base-pay": { gridSequence: 7, positions: [[2, 1], [4, 0]] } }\` records two
+cells on reveal 7. Use the most recent \`grid-revealed\` sequence preceding the
+credit and supply distinct, zero-based \`[reel, row]\` pairs within its grid. Omit an
+entry when the producer captured no accepted cells for that credit. The player
+highlights the supplied cells while displaying the matching credit. The overlay
+is a Studio playback input outside the seeded round envelope.
+
 ### Slice 3: First complete journey
 
 - **Status:** in progress

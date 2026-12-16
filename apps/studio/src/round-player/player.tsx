@@ -62,6 +62,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [announcement, setAnnouncement] = useState("");
   const last = playback.events.length - 1;
   const current = playback.events[cursor];
   const titleId = useId();
@@ -90,12 +91,19 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
     return () => window.clearTimeout(timeout);
   }, [cursor, last, playing, speed]);
 
-  function seek(next: number) {
+  function seek(next: number, announce = false) {
+    const event = playback.events[next];
+    setAnnouncement(
+      announce && event
+        ? `Event ${next + 1} of ${last + 1}, ${eventTitle(event.payload)}`
+        : "",
+    );
     setPlaying(false);
     setCursor(next);
   }
 
   function togglePlayback() {
+    setAnnouncement("");
     if (!playing && cursor === last) setCursor(0);
     setPlaying(!playing);
   }
@@ -157,9 +165,10 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
           )}
         </div>
         <div className="round-player-detail">
-          <h3 aria-live={playing ? "off" : "polite"} aria-atomic="true">
-            {eventTitle(current.payload)}
-          </h3>
+          <h3>{eventTitle(current.payload)}</h3>
+          <span role="status" className="sr-only">
+            {announcement}
+          </span>
           <dl className="round-player-stats">
             <Stat
               label="Round total"
@@ -204,7 +213,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
       <div className="round-player-controls">
         <button
           type="button"
-          onClick={() => seek(cursor - 1)}
+          onClick={() => seek(cursor - 1, true)}
           disabled={cursor === 0}
         >
           Previous
@@ -218,12 +227,12 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
         </button>
         <button
           type="button"
-          onClick={() => seek(cursor + 1)}
+          onClick={() => seek(cursor + 1, true)}
           disabled={cursor === last}
         >
           Next
         </button>
-        <button type="button" onClick={() => seek(0)}>
+        <button type="button" onClick={() => seek(0, true)}>
           Restart
         </button>
         <label>

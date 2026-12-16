@@ -180,6 +180,16 @@ const selectedRound = readPlayback({
   kind: "selected",
   protocol: "seeded-v1",
   round: seeded,
+  // Explicit test data for the overlay contract. The Rust fixture contains only the credit ledger.
+  recordedAwards: {
+    "base-pay": {
+      gridSequence: 7,
+      positions: [
+        [2, 1],
+        [4, 0],
+      ],
+    },
+  },
 });
 
 function Preview() {

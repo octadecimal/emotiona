@@ -3,6 +3,12 @@ import { amount, array, ensure, id, index, object, version } from "./wire";
 const maxSteps = 4096;
 const maxModeDepth = 17;
 
+function seededId(input: unknown): string {
+  const value = id(input);
+  ensure(value.length <= 64 && !/[^A-Za-z0-9_.-]/.test(value), "invalid ID");
+  return value;
+}
+
 function u32(input: unknown): number {
   const value = index(input);
   ensure(value <= 0xffff_ffff, "invalid unsigned integer");
@@ -43,14 +49,14 @@ function readPayload(input: unknown) {
       const value = u32(wire.value);
       const rejected = u32(wire.rejected);
       ensure(value < bound && rejected < 64, "invalid accepted draw");
-      return { kind, id: id(wire.id), bound, value, rejected };
+      return { kind, id: seededId(wire.id), bound, value, rejected };
     }
     case "grid-revealed": {
       const wire = object(input, "kind stops columns");
       return {
         kind,
         stops: array(wire.stops, u32, 5),
-        columns: array(wire.columns, (column) => array(column, id, 3), 5),
+        columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
       };
     }
     case "variable-set": {
@@ -73,14 +79,14 @@ function readPayload(input: unknown) {
       return {
         kind,
         scope,
-        id: id(variableId),
+        id: seededId(variableId),
         previous: before,
         value: after,
       } as const;
     }
     case "award-applied": {
       const wire = object(input, "kind id requested");
-      return { kind, id: id(wire.id), requested: amount(wire.requested) };
+      return { kind, id: seededId(wire.id), requested: amount(wire.requested) };
     }
     case "round-completed": {
       const { reason } = object(input, "kind reason");
@@ -99,11 +105,56 @@ function readEvent(input: unknown) {
   const wire = object(input, "sequence modePath delta runningTotal payload");
   return {
     sequence: index(wire.sequence),
-    modePath: array(wire.modePath, id),
+    modePath: array(wire.modePath, seededId),
     delta: amount(wire.delta),
     runningTotal: amount(wire.runningTotal),
     payload: readPayload(wire.payload),
   };
+}
+
+type Variables = Map<string, ReturnType<typeof readVariable>>;
+type VariableSet = Extract<
+  ReturnType<typeof readPayload>,
+  { kind: "variable-set" }
+>;
+
+export class SeededVariableState {
+  private readonly round: Variables = new Map();
+  private readonly features: Variables[] = [];
+  private spin: Variables | undefined;
+
+  get scopes() {
+    return {
+      round: this.round,
+      feature: this.features.at(-1),
+      spin: this.spin,
+    };
+  }
+
+  startSpin() {
+    this.spin = new Map();
+  }
+
+  enterFeature() {
+    this.features.push(new Map());
+    this.spin = undefined;
+  }
+
+  exitFeature() {
+    this.features.pop();
+    this.spin = undefined;
+  }
+
+  set({ scope, id, previous, value }: VariableSet) {
+    const variables = this.scopes[scope];
+    ensure(variables, "inactive variable scope");
+    const actual = variables.get(id);
+    ensure(
+      actual?.type === previous?.type && actual?.value === previous?.value,
+      "variable previous value disagrees with scoped state",
+    );
+    variables.set(id, value);
+  }
 }
 
 export function readSeededEvents(input: unknown) {
@@ -121,7 +172,7 @@ export function readSeededEvents(input: unknown) {
     "missing round start or completion events",
   );
   let path = first.modePath;
-  let spin = false;
+  const variables = new SeededVariableState();
   let total = 0n;
   const awards = new Set<string>();
   for (const [sequence, event] of events.entries()) {
@@ -142,7 +193,7 @@ export function readSeededEvents(input: unknown) {
         "invalid feature entry",
       );
       path = [...path, mode];
-      spin = false;
+      variables.enterFeature();
     }
     ensure(
       modePath.length === path.length &&
@@ -153,17 +204,13 @@ export function readSeededEvents(input: unknown) {
       case "feature-exited":
         ensure(path.length > 1, "invalid feature exit");
         path = path.slice(0, -1);
-        spin = false;
+        variables.exitFeature();
         break;
       case "spin-started":
-        spin = true;
+        variables.startSpin();
         break;
       case "variable-set":
-        ensure(
-          (payload.scope !== "feature" || path.length > 1) &&
-            (payload.scope !== "spin" || spin),
-          "inactive variable scope",
-        );
+        variables.set(payload);
         break;
       case "award-applied":
         ensure(
@@ -198,7 +245,7 @@ export function readSeededLedger(input: unknown) {
   version(wire.streamVersion);
   ensure(u32(wire.evaluatorVersion) > 0, "invalid evaluator version");
   ensure(
-    /^[0-9a-f]{64}$/.test(id(wire.snapshotId)),
+    /^[0-9a-f]{64}$/.test(seededId(wire.snapshotId)),
     "invalid snapshot identity",
   );
   ensure(

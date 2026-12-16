@@ -271,6 +271,8 @@ test("replays a selected trace offline with keyboard and playback controls", asy
   await expect(player.getByLabel("Award requested")).toHaveText("700×");
   const grid = player.getByRole("table", { name: "Visible grid" });
   await expect(grid.getByRole("cell")).toHaveCount(15);
+  const accepted = grid.getByRole("cell", { name: /accepted position/ });
+  await expect(accepted).toHaveCount(0);
   if (page.viewportSize()?.width === 320) {
     await expect(grid).toHaveCSS("animation-name", "none");
   }
@@ -279,8 +281,20 @@ test("replays a selected trace offline with keyboard and playback controls", asy
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
   await player.getByRole("listbox", { name: "Event stream" }).selectOption("8");
   await expect(total).toHaveText("4800×");
+  await expect(
+    grid.getByRole("cell", { name: "coral, accepted position" }),
+  ).toBeVisible();
+  await expect(
+    grid.getByRole("cell", { name: "blue, accepted position" }),
+  ).toBeVisible();
+  await expect(accepted).toHaveCount(2);
+  await seek.press("ArrowLeft");
+  await expect(accepted).toHaveCount(0);
+  await seek.press("ArrowRight");
+  await expect(accepted).toHaveCount(2);
   await player.getByRole("button", { name: "Restart" }).click();
   await expect(grid).toHaveCount(0);
+  await expect(accepted).toHaveCount(0);
   await seek.press("ArrowRight");
   await expect(seek).toHaveValue("1");
   await player.getByLabel("Speed").selectOption("4");

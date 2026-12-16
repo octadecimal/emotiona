@@ -1,15 +1,13 @@
+import { SeededVariableState } from "../round-contract/seeded";
 import type { PlaybackEvent, PlaybackPayload, RoundPlayback } from "./source";
 
 type Variant<Kind extends PlaybackPayload["kind"]> = Extract<
   PlaybackPayload,
   { kind: Kind }
 >;
-type Variables = Map<string, Variant<"variable-set">["value"]>;
 
 export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
-  const round: Variables = new Map();
-  const features: Variables[] = [];
-  let spin: Variables = new Map();
+  const variables = new SeededVariableState();
   let grid: Variant<"grid-revealed"> | undefined;
   let reveal = -1;
   let wins: Variant<"wins-evaluated">["wins"] = [];
@@ -26,21 +24,18 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
         wins = payload.wins;
         break;
       case "spin-started":
-        spin = new Map();
+        variables.startSpin();
         break;
       case "feature-entered":
-        features.push(new Map());
-        spin = new Map();
+        variables.enterFeature();
         break;
       case "feature-exited":
-        features.pop();
-        spin = new Map();
+        // The exit is recorded before the driver pops the departing scope.
+        if (sequence !== current.sequence) variables.exitFeature();
         break;
-      case "variable-set": {
-        const scopes = { round, feature: features.at(-1), spin };
-        scopes[payload.scope]?.set(payload.id, payload.value);
+      case "variable-set":
+        variables.set(payload);
         break;
-      }
     }
   }
 
@@ -51,17 +46,23 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
       : payload.kind === "award-applied" && "lineId" in payload
         ? wins.filter((win) => win.lineId === payload.lineId)
         : [];
-  const positions = new Set(
-    acceptedWins.flatMap((win) =>
-      win.positions.map(([reel, row]) => `${reel},${row}`),
-    ),
-  );
+  const recordedPositions =
+    payload.kind === "award-applied" && "id" in payload
+      ? playback.awards.get(payload.id)
+      : undefined;
+  const positions =
+    recordedPositions ??
+    new Set(
+      acceptedWins.flatMap((win) =>
+        win.positions.map(([reel, row]) => `${reel},${row}`),
+      ),
+    );
   return {
     grid,
     reveal,
     forced: playback.forced.has(reveal),
     positions,
-    variables: { round, feature: features.at(-1), spin },
+    variables: variables.scopes,
   };
 }
 

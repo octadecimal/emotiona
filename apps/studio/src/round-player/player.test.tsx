@@ -48,6 +48,65 @@ describe("RoundPlayer", () => {
     expect(screen.getByLabelText("Round total")).toHaveTextContent("5000×");
   });
 
+  it("renders seeded credit positions when seeking and clears them on restart", () => {
+    const source = {
+      kind: "selected",
+      protocol: "seeded-v1",
+      round: seeded,
+      recordedAwards: {
+        "base-pay": {
+          gridSequence: 7,
+          positions: [
+            [2, 1],
+            [4, 0],
+          ],
+        },
+      },
+    } as const;
+    render(<RoundPlayer playback={readPlayback(source)} />);
+    const accepted = () =>
+      screen.queryAllByRole("cell", { name: /accepted position/ });
+    seek(8);
+    expect(accepted().map((cell) => cell.getAttribute("aria-label"))).toEqual([
+      "coral, accepted position",
+      "blue, accepted position",
+    ]);
+    seek(7);
+    expect(accepted()).toHaveLength(0);
+    seek(8);
+    expect(accepted()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    expect(accepted()).toHaveLength(0);
+    seek(8);
+    expect(accepted()).toHaveLength(2);
+  });
+
+  it("lets the seek controls announce their own event and announces button steps once", () => {
+    render(
+      <RoundPlayer
+        playback={readPlayback({
+          kind: "selected",
+          protocol: "seeded-v1",
+          round: seeded,
+        })}
+      />,
+    );
+    seek(8);
+    expect(screen.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("base-pay"),
+    );
+    expect(
+      screen.getByRole("heading", { name: /base-pay/ }),
+    ).not.toHaveAttribute("aria-live");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Feature entered");
+    fireEvent.change(screen.getByRole("listbox"), { target: { value: "8" } });
+    expect(screen.getByRole("listbox")).toHaveDisplayValue(/base-pay/);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("marks only the recorded positions for the selected Lines credit", () => {
     render(
       <RoundPlayer
@@ -106,6 +165,9 @@ describe("RoundPlayer", () => {
     seek(12);
     expect(screen.getByText("round-count")).toBeInTheDocument();
     expect(screen.queryByText("spins-left")).not.toBeInTheDocument();
+    seek(11);
+    expect(screen.getByLabelText("Mode")).toHaveTextContent("base › bonus");
+    expect(screen.getByText("spins-left")).toBeInTheDocument();
     seek(10);
     expect(screen.getByText("spins-left")).toBeInTheDocument();
     expect(screen.getByText("Forced grid")).toBeInTheDocument();
