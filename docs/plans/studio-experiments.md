@@ -37,19 +37,18 @@ Rules:
 
 ### Slice 2: History and retention
 
-- **Status:** in progress
+- **Status:** merged in #201
 - **Depends on:** Slice 1, studio-shell/1, studio-generation/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Saved Lines drafts reopen in the opt-in editor with the stage, selection, and chosen revision restored in the browser. Members can compare named revisions, validate and undo selective adoption, fork private drafts, copy shared revisions, and see run provenance, availability, measured storage, and quota.
 
-**Outcome** Saved games reopen with explicit result availability (Decisions 1, 2).
+Rules:
 
-**Changes for members** Reopen drafts, protect results and see why a run is stale.
-
-Restore stage, selection and revision. Offer fork, compare and selective adoption with validation and undo. Keep summaries and provenance. Display measured bytes, configured quotas and expiry. Honor the shared studio-generation/2 artifact ledger. Protect bookmarks, live jobs and leased downloads from collection. Test concurrent download and expiry with a simulated lease. Refuse new heavy work safely when full.
-
-**Verify** Test stale saves, fork isolation, a public copy and cleanup during replay. An expired trace retains its summary and cannot be exported as verified.
+- Compare the latest draft after a stale save or naming attempt. A fork or shared copy starts as an independent private draft.
+- Terminal artifacts normally expire after 24 hours. Protect bookmarks, live jobs, and active replay or download leases. Admit new heavy work only when the shared ledger can reserve its bytes.
+- Keep the latest 256 expired summaries per account by creation order. Reserve an archived ID while its summary exists. Expired summaries cannot supply verified replay or export evidence.
+- Verified run selection requires fresh owner-authorized terminal artifacts and carries both strong artifact digests.
 
 ### Slice 3: Compare Runs and Parameter Sweep
 
