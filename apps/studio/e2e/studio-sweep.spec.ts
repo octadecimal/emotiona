@@ -29,6 +29,14 @@ const fixture = decodeLinesDraft({
     rules: [{ symbolId: "cherry", count: 3, policy: "Locked" }],
   },
   targets: {
+    roundTargets: [
+      {
+        label: "Feature visit rate",
+        constraints: [
+          { metric: "visits", relation: ">=", value: fraction(1n, 10n) },
+        ],
+      },
+    ],
     cap: 3_000_000n,
     zero: { share: share(fraction(65n, 100n), "locked") },
     ranges: [
@@ -62,7 +70,7 @@ async function operation(page: Page, operation: object) {
   };
 }
 
-test("sweeps three values, reproduces the center, cancels and adopts with undo", async ({
+test("requires revision consent to sweep payouts and supports reproduction, cancellation and undo", async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -125,7 +133,18 @@ test("sweeps three values, reproduces the center, cancels and adopts with undo",
     .selectOption("256");
   await sweep.getByLabel("Lower award").fill("0.4");
   await sweep.getByLabel("Upper award").fill("0.6");
-  await sweep.getByRole("button", { name: "Preview sweep" }).click();
+  const consent = sweep.getByRole("checkbox", {
+    name: "Sweep payout targets only for this draft revision",
+  });
+  const preview = sweep.getByRole("button", { name: "Preview sweep" });
+  const reproduce = sweep.getByRole("button", { name: /Reproduce center/u });
+  await expect(consent).not.toBeChecked();
+  await expect(preview).toBeDisabled();
+  await expect(sweep.getByRole("button", { name: "Start sweep" })).toHaveCount(
+    0,
+  );
+  await consent.check();
+  await preview.click();
   await expect(
     sweep.getByText(/768 search seeds across 3 jobs/u),
   ).toBeVisible();
@@ -144,7 +163,7 @@ test("sweeps three values, reproduces the center, cancels and adopts with undo",
     await expect(point.getByRole("status")).toContainText("succeeded");
     await expect(point.getByText(rtp, { exact: true })).toBeVisible();
   }
-  await sweep.getByRole("button", { name: /Reproduce center/u }).click();
+  await reproduce.click();
   await expect(
     sweep.getByText("Center reproduced. Both artifact digests match."),
   ).toBeVisible();
@@ -166,8 +185,17 @@ test("sweeps three values, reproduces the center, cancels and adopts with undo",
     ),
   });
   await expect.poll(readEditor).toBe(adopted);
+  await expect(consent).not.toBeChecked();
+  await expect(preview).toBeDisabled();
+  await expect(reproduce).toBeDisabled();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(readEditor).toBe(source.editor);
+  await expect(consent).not.toBeChecked();
+  await expect(preview).toBeDisabled();
+  await expect(reproduce).toBeDisabled();
+  await consent.check();
+  await expect(reproduce).toBeEnabled();
+  await preview.click();
 
   // Pause the second real job before exposing its submission response so the
   // cancel button tests a live worker independently of machine speed.
@@ -220,6 +248,7 @@ test("sweeps three values, reproduces the center, cancels and adopts with undo",
   expect(cancelled).toMatchObject({
     point: 1,
     awardUnits: "500000",
+    payoutOnly: true,
     sourceMathHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
   });
   expect(

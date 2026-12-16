@@ -22,12 +22,7 @@ export const sweepBudgets = [64, 256, 512] as const;
 const maxAwardUnits = (1n << 64n) - 1n;
 
 export function hasAppliedRoundTargets(value: LinesDraft) {
-  const { targets } = value;
-  return (
-    "roundTargets" in targets &&
-    Array.isArray(targets.roundTargets) &&
-    targets.roundTargets.length > 0
-  );
+  return Boolean(value.targets.roundTargets?.length);
 }
 
 export function sweepParameters(draft: LinesDraft) {
