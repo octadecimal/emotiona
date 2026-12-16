@@ -106,19 +106,17 @@ Rules:
 
 ### Slice 7: Weights, counts and clustering
 
-- **Status:** in progress
+- **Status:** merged in #192
 - **Depends on:** Slice 4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The opt-in [Reels editor](../../apps/studio/src/studio-preview/reels-editor.tsx) compares requested and achieved frequencies, regenerates unlocked stops, and switches between cyclic reels and independent cells. Both source configurations remain available when switching or undoing.
 
-**Outcome** Reels and independent cell draws share authoring controls (Decisions 1, 2).
+Rules:
 
-**Changes for members** Adjust frequencies, regenerate unlocked portions and see rounding or conflicts.
-
-Give the active source sole authority over natural probabilities. Convert relative weights into constrained integer counts with stable remainder ties and show requested versus achieved frequencies. Arrange unlocked positions subject to cyclic separation, stacks and visible limits. Preserve the inactive source for undo.
-
-**Verify** Compare equal counts with different adjacency. Test boundary stacks, impossible separation and a source switch. Independent cell draws must use the selected weights alone.
+- The active source supplies natural odds and executable identity. Cyclic stops retain their historical evaluator and replay identity. Independent cells use normalized relative weights and a separate seeded reveal.
+- Resolve reel weights to integer counts with stable symbol ID ties while respecting locked counts and positions. Validate cyclic separation, stack limits and every visible window across the seam. Apply settings and stops in one undoable revision, and distinguish infeasibility from search exhaustion.
+- Source switches invalidate prior math evidence. A painted grid uses the same payout rules under either source and remains separate from seeded evidence.
 
 ### Slice 8: Wilds, scatter and award resolution
 

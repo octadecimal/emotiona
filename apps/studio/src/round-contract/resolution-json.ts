@@ -4,6 +4,7 @@ export const linesLimits = {
   modes: 32,
   symbols: 128,
   strips: 5,
+  independentWeights: 128,
   stops: 4096,
   rows: 5,
   lines: 243,

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 pub mod feasibility;
 pub mod generation;
+pub mod independent;
 pub mod lines;
 pub mod optimization;
 pub mod resolution;
@@ -43,7 +44,9 @@ pub struct Definition {
     pub id: String,
     pub mode_id: String,
     pub symbols: Vec<String>,
+    #[serde(default)]
     pub strips: [Vec<String>; 5],
+    pub independent_weights: Option<Vec<(String, u32)>>,
     pub lines: Vec<Line>,
     pub awards: Vec<Award>,
 }
@@ -128,7 +131,7 @@ impl Snapshot {
     pub fn validate(&self) -> Result<(), &'static str> {
         let definition = &self.definition;
         require(
-            self.version == 1 && self.evaluator_version == 1 && definition.version == 1,
+            self.version == 1 && definition.version == 1,
             "unsupported version",
         )?;
         require(
@@ -141,15 +144,25 @@ impl Snapshot {
             unique_ids(definition.symbols.iter().map(String::as_str)),
             "invalid symbol IDs",
         )?;
-        require(
-            definition.strips.iter().all(|strip| {
-                !strip.is_empty()
-                    && strip
-                        .iter()
-                        .all(|symbol| definition.symbols.contains(symbol))
-            }),
-            "invalid strip",
-        )?;
+        match (&definition.independent_weights, self.evaluator_version) {
+            (None, lines::LINES_EVALUATOR_VERSION) => require(
+                definition.strips.iter().all(|strip| {
+                    !strip.is_empty()
+                        && strip
+                            .iter()
+                            .all(|symbol| definition.symbols.contains(symbol))
+                }),
+                "invalid strip",
+            )?,
+            (Some(weights), independent::EVALUATOR_VERSION) => {
+                require(
+                    definition.strips.iter().all(Vec::is_empty),
+                    "mixed Lines sources",
+                )?;
+                independent::validate(weights, &definition.symbols)?;
+            }
+            _ => return Err("unsupported version or Lines source"),
+        }
         let mut geometries = HashSet::new();
         require(
             unique_ids(definition.lines.iter().map(|line| line.id.as_str()))
@@ -174,6 +187,10 @@ impl Snapshot {
 impl Round {
     pub fn validate(&self, snapshot: &Snapshot) -> Result<(), &'static str> {
         snapshot.validate()?;
+        require(
+            snapshot.evaluator_version == 1,
+            "unsupported legacy evaluator",
+        )?;
         require(self.version == 1, "unsupported version")?;
         require(
             !self.id.is_empty() && self.snapshot_id == snapshot.id,

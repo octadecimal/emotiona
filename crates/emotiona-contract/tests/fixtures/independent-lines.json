@@ -1,0 +1,25 @@
+{
+  "authoring": {
+    "version": 1,
+    "evaluatorVersion": 3,
+    "streamVersion": 1,
+    "id": "weights-fixture",
+    "modeId": "child",
+    "modes": [
+      {
+        "id": "base",
+        "symbols": ["a", "b"],
+        "strips": [["a", "a", "b", "b"], ["b"], ["b"], ["b"], ["b"]],
+        "lines": [
+          {"id": "top", "rows": [0, 0, 0, 0, 0]},
+          {"id": "middle", "rows": [1, 0, 0, 0, 0]}
+        ],
+        "awards": [{"symbolId": "a", "count": 1, "amount": ["1"], "quantize": "exact"}]
+      },
+      {"id": "child", "parent": "base", "independentWeights": [["b", 1], ["a", 2]]}
+    ]
+  },
+  "mathHash": "2148fe321a01535776b7a2cbb2d8d0e865855bdb555147dd1af4430fb6542d76",
+  "zeroSeedTickets": [0, 1, 1, 2, 2, 2, 2, 1, 0, 0, 2, 2, 1, 0, 2],
+  "zeroSeedColumns": [["a", "a", "a"], ["b", "b", "b"], ["b", "a", "a"], ["a", "b", "b"], ["a", "a", "b"]]
+}

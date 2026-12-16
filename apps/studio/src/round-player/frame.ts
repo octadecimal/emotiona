@@ -8,7 +8,7 @@ type Variant<Kind extends PlaybackPayload["kind"]> = Extract<
 
 export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
   const variables = new SeededVariableState();
-  let grid: Variant<"grid-revealed"> | undefined;
+  let grid: Variant<"grid-revealed" | "cells-revealed"> | undefined;
   let reveal = -1;
   let wins: Variant<"wins-evaluated">["wins"] = [];
 
@@ -16,6 +16,7 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
     if (sequence > current.sequence) break;
     switch (payload.kind) {
       case "grid-revealed":
+      case "cells-revealed":
         grid = payload;
         reveal = sequence;
         wins = [];
@@ -82,6 +83,7 @@ export function eventTitle(payload: PlaybackPayload) {
     case "spin-started":
       return "Spin starts";
     case "grid-revealed":
+    case "cells-revealed":
       return "Grid revealed";
     case "drawn":
       return `Draw · ${payload.id}`;

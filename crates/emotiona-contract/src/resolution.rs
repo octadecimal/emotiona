@@ -2,9 +2,10 @@ mod exact;
 
 use crate::stream::STREAM_VERSION;
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
+use crate::{independent, lines::LINES_EVALUATOR_VERSION};
 use exact::Quantize;
 use serde::{
-    Deserialize, Deserializer,
+    Deserialize, Deserializer, Serialize,
     de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer},
 };
 use sha2::{Digest, Sha256};
@@ -102,6 +103,8 @@ struct Mode {
     parent: Option<String>,
     symbols: Option<Bounded<String, MAX_SYMBOLS>>,
     strips: Option<[Bounded<String, MAX_STOPS>; 5]>,
+    #[serde(rename = "independentWeights")]
+    independent_weights: Option<Bounded<(String, u32), MAX_SYMBOLS>>,
     lines: Option<Bounded<Object<AuthorLine>, MAX_LINES>>,
     awards: Option<Bounded<Object<AuthorAward>, MAX_AWARDS>>,
 }
@@ -199,6 +202,10 @@ fn definition(draft: &Draft) -> Result<Definition, &'static str> {
     for Object(mode) in &draft.modes.0 {
         require(valid_id(&mode.id), "invalid mode ID")?;
         require(
+            mode.strips.is_none() || mode.independent_weights.is_none(),
+            "mixed Lines sources",
+        )?;
+        require(
             modes.insert(mode.id.as_str(), mode).is_none(),
             "duplicate mode ID",
         )?;
@@ -208,7 +215,10 @@ fn definition(draft: &Draft) -> Result<Definition, &'static str> {
     }
     let chain = inheritance(&draft.mode_id, &modes)?;
     let symbols = &inherited(&chain, |mode| mode.symbols.as_ref())?.0;
-    let strips = inherited(&chain, |mode| mode.strips.as_ref())?;
+    let source = chain
+        .iter()
+        .find(|mode| mode.strips.is_some() || mode.independent_weights.is_some())
+        .ok_or("missing inherited math")?;
     let lines = &inherited(&chain, |mode| mode.lines.as_ref())?.0;
     let awards = &inherited(&chain, |mode| mode.awards.as_ref())?.0;
     require(
@@ -219,6 +229,15 @@ fn definition(draft: &Draft) -> Result<Definition, &'static str> {
 
     let mut symbols = symbols.clone();
     symbols.sort_unstable();
+    let independent_weights = if let Some(weights) = &source.independent_weights {
+        let mut weights = weights.0.clone();
+        weights.sort_unstable();
+        independent::validate(&weights, &symbols)?;
+        independent::normalize(&mut weights);
+        Some(weights)
+    } else {
+        None
+    };
     let mut lines: Vec<_> = lines
         .iter()
         .map(|Object(line)| Line {
@@ -246,7 +265,13 @@ fn definition(draft: &Draft) -> Result<Definition, &'static str> {
         id: draft.id.clone(),
         mode_id: draft.mode_id.clone(),
         symbols,
-        strips: std::array::from_fn(|index| strips[index].0.clone()),
+        strips: source
+            .strips
+            .as_ref()
+            .map_or_else(Default::default, |strips| {
+                std::array::from_fn(|index| strips[index].0.clone())
+            }),
+        independent_weights,
         lines,
         awards,
     })
@@ -264,6 +289,19 @@ fn canonical_math(snapshot: &Snapshot, stream: u32) -> serde_json::Result<Vec<u8
         .iter()
         .map(|award| (&award.symbol_id, award.count, award.amount.0.to_string()))
         .collect();
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Source<'a> {
+        Cyclic(&'a [Vec<String>; 5]),
+        Independent {
+            #[serde(rename = "independentWeights")]
+            weights: &'a [(String, u32)],
+        },
+    }
+    let source = match &definition.independent_weights {
+        Some(weights) => Source::Independent { weights },
+        None => Source::Cyclic(&definition.strips),
+    };
     serde_json::to_vec(&(
         "emotiona-lines-math",
         snapshot.version,
@@ -272,10 +310,23 @@ fn canonical_math(snapshot: &Snapshot, stream: u32) -> serde_json::Result<Vec<u8
         stream,
         &definition.mode_id,
         &definition.symbols,
-        &definition.strips,
+        source,
         lines,
         awards,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IndependentSource {
+    independent_weights: Bounded<(String, u32), MAX_SYMBOLS>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CanonicalSource {
+    Cyclic([Bounded<String, MAX_STOPS>; 5]),
+    Independent(Object<IndependentSource>),
 }
 
 #[derive(Deserialize)]
@@ -287,7 +338,7 @@ struct CanonicalMath(
     u32,
     String,
     Bounded<String, MAX_SYMBOLS>,
-    [Bounded<String, MAX_STOPS>; 5],
+    CanonicalSource,
     Bounded<(String, [usize; 5]), MAX_LINES>,
     Bounded<(String, usize, Amount), MAX_AWARDS>,
 );
@@ -308,18 +359,13 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         stream_version,
         mode_id,
         symbols,
-        strips,
+        source,
         lines,
         awards,
     ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
     require(
         tag == "emotiona-lines-math"
-            && (
-                version,
-                definition_version,
-                evaluator_version,
-                stream_version,
-            ) == (1, 1, 1, STREAM_VERSION),
+            && (version, definition_version, stream_version) == (1, 1, STREAM_VERSION),
         "unsupported canonical math version",
     )?;
     require(
@@ -335,6 +381,17 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         "unordered canonical math",
     )?;
     let math_hash = format!("{:x}", Sha256::digest(bytes));
+    let (strips, independent_weights) = match source {
+        CanonicalSource::Cyclic(strips) => (strips.map(|strip| strip.0), None),
+        CanonicalSource::Independent(Object(source)) => {
+            let weights = source.independent_weights.0;
+            independent::validate(&weights, &symbols.0)?;
+            let mut normalized = weights.clone();
+            independent::normalize(&mut normalized);
+            require(weights == normalized, "noncanonical independent weights")?;
+            (Default::default(), Some(weights))
+        }
+    };
     let snapshot = Snapshot {
         version,
         id: math_hash.clone(),
@@ -344,7 +401,8 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
             id: math_hash.clone(),
             mode_id,
             symbols: symbols.0,
-            strips: strips.map(|strip| strip.0),
+            strips,
+            independent_weights,
             lines: lines
                 .0
                 .into_iter()
@@ -382,7 +440,11 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
     let Object(draft): Object<Draft> =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
     require(
-        (draft.version, draft.evaluator_version, draft.stream_version) == (1, 1, STREAM_VERSION),
+        (draft.version, draft.stream_version) == (1, STREAM_VERSION)
+            && matches!(
+                draft.evaluator_version,
+                LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION
+            ),
         "unsupported version",
     )?;
     require(valid_id(&draft.id), "invalid definition ID")?;

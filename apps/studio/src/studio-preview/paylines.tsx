@@ -122,6 +122,7 @@ export function Paylines({
 }) {
   const { value } = useStudioValue(draft.revision);
   const centers = useStudioValue(reelViewing(draft).centers);
+  const independent = value.source === "independent";
   const view = pathView(draft);
   const selectedId = useStudioValue(view.selected);
   const lens = useStudioValue(view.lens);
@@ -219,7 +220,7 @@ export function Paylines({
           )
         }
         cell={(reel, row, index) => {
-          const strip = value.strips[reel];
+          const strip = independent ? undefined : value.strips[reel];
           const id =
             strip?.[wrap((centers[reel] ?? 1) + row - 1, strip.length)];
           const symbol = value.symbols.find((symbol) => symbol.id === id);
@@ -245,9 +246,13 @@ export function Paylines({
                 );
               }}
             >
-              {lens === "Coverage"
-                ? count
-                : symbol && <SymbolGlyph symbol={symbol} />}
+              {lens === "Coverage" ? (
+                count
+              ) : symbol ? (
+                <SymbolGlyph symbol={symbol} />
+              ) : (
+                <span aria-hidden="true">·</span>
+              )}
             </button>
           );
         }}
@@ -256,6 +261,7 @@ export function Paylines({
         {lens === "Coverage"
           ? "Counts include enabled lines."
           : "Select one position per reel to redraw the path."}
+        {independent && " Each position draws an independent cell."}
       </p>
       {matching && (
         <p className="studio-path-warning">
