@@ -107,20 +107,25 @@ jobs:
           if-no-files-found: error
       - name: Check Upshot plans
         run: npm run upshot -- plans check
+
+  deploy_checks:
+    needs: hygiene
+    if: needs.hygiene.outputs.docs_only == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Lint deploy scripts
-        if: steps.changes.outputs.docs_only != 'true'
         run: shellcheck deploy/vps/*.sh deploy/ci/*.sh
       - name: Test VPS release activation
-        if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/vps/test-activate-release.sh
       - name: Test the backup installer
-        if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/vps/test-install-backup.sh
       - name: Test the backup restore script
-        if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/vps/test-restore-backup.sh
       - name: Test the CI deploy script
-        if: steps.changes.outputs.docs_only != 'true'
         run: bash deploy/ci/test-deploy.sh
 
   workspace:
@@ -139,6 +144,7 @@ jobs:
         run: npm install --global corepack@0.35.0
       - name: Select the Rust toolchain
         run: rustc --version
+      - uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
       - name: Install dependencies
         run: corepack pnpm install --frozen-lockfile
       - name: Test the remote cache with disposable local endpoints
@@ -187,15 +193,36 @@ jobs:
       id-token: write
     steps: *workspace-steps
 
-  browser:
-    name: browser (${{ matrix.shard }}/2)
+  browser_api:
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     needs: hygiene
+    if: needs.hygiene.outputs.docs_only == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
+      - name: Build the shared browser API
+        run: cargo build --locked --release -p emotiona-api
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: browser-api-${{ github.run_attempt }}
+          path: target/release/emotiona-api
+          if-no-files-found: error
+
+  browser:
+    name: browser (${{ matrix.shard }}/4)
+    needs: [hygiene, browser_api]
     if: needs.hygiene.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,19 +233,27 @@ jobs:
           node-version-file: .nvmrc
       - name: Install Corepack
         run: npm install --global corepack@0.35.0
-      - name: Select the Rust toolchain
-        run: rustc --version
       - name: Install dependencies
         run: corepack pnpm install --frozen-lockfile
+      - name: Require the browser API artifact ID
+        env:
+          API_ARTIFACT_ID: ${{ needs.browser_api.outputs.artifact-id }}
+        run: '[[ "$API_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser_api.outputs.artifact-id }}
+          path: target/release
+      - run: chmod +x target/release/emotiona-api
       - name: Install Chromium
         working-directory: apps/studio
         run: corepack pnpm exec playwright install --with-deps --only-shell chromium
       - name: Run Studio browser shard
         working-directory: apps/studio
         env:
+          EMOTIONA_E2E_PREBUILT_API: 'true'
           SHARD: ${{ matrix.shard }}
           EMOTIONA_E2E_MANIFEST: ${{ runner.temp }}/studio-shard-${{ matrix.shard }}.json
-        run: node e2e/run.ts --shard="$SHARD/2" --output="$RUNNER_TEMP/studio-traces-$SHARD"
+        run: node e2e/run.ts --shard="$SHARD/4" --output="$RUNNER_TEMP/studio-traces-$SHARD"
       - name: Upload shard test IDs and outcomes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -236,15 +271,12 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, workspace, workspace_trusted, browser]
+    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release]
     if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
-    outputs:
-      docs_only: ${{ needs.hygiene.outputs.docs_only }}
-      history-artifact-id: ${{ needs.hygiene.outputs.history-artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,8 +293,11 @@ jobs:
           WORKSPACE: ${{ needs.workspace.result }}
           TRUSTED_WORKSPACE: ${{ needs.workspace_trusted.result }}
           BROWSER: ${{ needs.browser.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER"
-      - name: Require both individual browser jobs
+          DEPLOY_CHECKS: ${{ needs.deploy_checks.result }}
+          BROWSER_API: ${{ needs.browser_api.result }}
+          RELEASE: ${{ needs.release.result }}
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE"
+      - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash
         env:
@@ -281,7 +316,7 @@ jobs:
         if: needs.hygiene.outputs.docs_only == 'false'
         run: |
           cd "$RUNNER_TEMP/studio-manifests"
-          node "$GITHUB_WORKSPACE/scripts/ci/check.mjs" browser studio-inventory.json studio-shard-1.json studio-shard-2.json
+          node "$GITHUB_WORKSPACE/scripts/ci/check.mjs" browser studio-inventory.json studio-shard-1.json studio-shard-2.json studio-shard-3.json studio-shard-4.json
 
   # Builds the Linux x64 release archive from source, smoke-tests the extracted
   # copy and, on pushes to main, uploads it. The archive holds bin/emotiona-api,
@@ -289,9 +324,8 @@ jobs:
   # uses needs.release.outputs.artifact-id.
   release:
     name: release
-    needs: check
-    # The unused workspace path is skipped even when the aggregator succeeds.
-    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.docs_only == 'false' }}
+    needs: hygiene
+    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.hygiene.outputs.docs_only == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -307,20 +341,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      # A release-only rerun uses the successful check attempt's artifact ID.
+      # A release-only rerun uses the successful hygiene attempt's artifact ID.
       # Refuse a blank ID so download-artifact cannot fall back to all artifacts.
-      - name: Require the check job's history artifact
+      - name: Require the hygiene job's history artifact
         env:
-          HISTORY_ARTIFACT_ID: ${{ needs.check.outputs.history-artifact-id }}
+          HISTORY_ARTIFACT_ID: ${{ needs.hygiene.outputs.history-artifact-id }}
         run: |
           if [[ ! "$HISTORY_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo "The check job did not provide a history artifact ID." >&2
+            echo "The hygiene job did not provide a history artifact ID." >&2
             exit 1
           fi
       - name: Download generated history
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.check.outputs.history-artifact-id }}
+          artifact-ids: ${{ needs.hygiene.outputs.history-artifact-id }}
           path: ${{ runner.temp }}/history
       - name: Verify history for the checked-out revision
         run: |
@@ -376,9 +410,9 @@ jobs:
   # which accepts main alone, so pull request runs never see them.
   deploy:
     name: deploy
-    needs: release
+    needs: [check, release]
     if: >-
-      ${{ !cancelled() && needs.release.result == 'success' &&
+      ${{ !cancelled() && needs.check.result == 'success' && needs.release.result == 'success' &&
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           vars.EMOTIONA_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-24.04

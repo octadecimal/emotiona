@@ -101,7 +101,7 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
   expect(chance).toHaveValue("8x");
   await act(() => Promise.resolve(rerender(host(false))));
   await user.click(
-    screen.getByRole("button", { name: "Discard unapplied target input" }),
+    screen.getByRole("button", { name: "Discard unapplied Targets input" }),
   );
   expect(screen.getByRole("button", { name: "Sapphire" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();

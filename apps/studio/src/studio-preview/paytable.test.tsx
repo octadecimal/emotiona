@@ -1,0 +1,243 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it } from "vitest";
+import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { studioPreviewRegistry } from "./production";
+
+it("locks an exact pay only after validating its increment and restores it on undo", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="paytable-test">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  expect(screen.queryByRole("button", { name: "Paytable" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const cell = () =>
+    screen.getByRole("button", { name: /^Diamond, 5 matches/ });
+  await user.click(cell());
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  await user.click(
+    inspector.getByRole("button", { name: "Enter exact award" }),
+  );
+  const amount = inspector.getByLabelText("Award ×");
+  await user.clear(amount);
+  await user.type(amount, "25.05");
+  await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
+  expect(inspector.getByRole("alert")).toHaveTextContent("multiple of 0.1×");
+  expect(cell()).toHaveTextContent("25×");
+
+  await user.clear(amount);
+  await user.type(amount, "25.1");
+  await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
+  expect(cell()).toHaveAccessibleName("Diamond, 5 matches, 25.1×, Locked");
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(cell()).toHaveAccessibleName("Diamond, 5 matches, 25×, Auto");
+});
+
+it("preserves unapplied paytable input when preview capability is withdrawn", async () => {
+  const user = userEvent.setup();
+  function host(available: boolean) {
+    return (
+      <StudioPreviewHost
+        registry={
+          available
+            ? studioPreviewRegistry
+            : { ...studioPreviewRegistry, capabilities: new Set() }
+        }
+        viewer="paytable-rollback"
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>
+    );
+  }
+  const { rerender } = render(host(true));
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  await user.click(screen.getByRole("button", { name: /^Cherry, 3 matches/ }));
+  await user.click(screen.getByRole("button", { name: "Enter exact award" }));
+  const amount = screen.getByLabelText("Award ×");
+  await user.clear(amount);
+  await user.type(amount, "0.3");
+
+  await act(async () => {
+    rerender(host(false));
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole("table", { name: "Paytable" })).toBeNull();
+  expect(amount).not.toBeVisible();
+  expect(amount).toHaveValue("0.3");
+  expect(
+    screen.getByRole("button", { name: "Discard unapplied Game input" }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Return to existing Studio" }),
+  );
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  await act(async () => {
+    rerender(host(true));
+    await Promise.resolve();
+  });
+  await user.click(screen.getByRole("button", { name: "Apply & lock" }));
+  expect(
+    screen.getByRole("button", { name: "Cherry, 3 matches, 0.3×, Locked" }),
+  ).toBeVisible();
+});
+
+it("recovers or discards the default increment with the Inspector closed", async () => {
+  const user = userEvent.setup();
+  const host = (gameAvailable: boolean) => (
+    <StudioPreviewHost
+      registry={{
+        ...studioPreviewRegistry,
+        capabilities: gameAvailable
+          ? studioPreviewRegistry.capabilities
+          : new Set(["lines-targets"]),
+      }}
+      viewer="paytable-increment-rollback"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>
+  );
+  const { rerender } = render(host(true));
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Close Inspector" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const increment = () =>
+    screen.getByRole("textbox", { name: "Default increment ×" });
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await user.clear(increment());
+  await user.type(increment(), "0.05");
+
+  await user.click(screen.getByRole("button", { name: "Targets" }));
+  expect(screen.getByText(/Return to Game to finish/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  expect(increment()).toHaveValue("0.05");
+
+  rerender(host(false));
+  expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: "Discard unapplied Game input" }),
+  );
+  expect(undo).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "2× payout" }));
+  expect(screen.getByRole("heading", { name: "2× payout" })).toBeVisible();
+
+  rerender(host(true));
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  expect(increment()).toHaveValue("0.1");
+  expect(screen.queryByRole("button", { name: "Set increment" })).toBeNull();
+
+  await user.clear(increment());
+  await user.type(increment(), "0.05");
+  rerender(host(false));
+  rerender(host(true));
+  expect(increment()).toHaveValue("0.05");
+  await user.click(screen.getByRole("button", { name: "Set increment" }));
+  expect(increment()).toHaveValue("0.05");
+  await user.click(undo);
+  expect(increment()).toHaveValue("0.1");
+});
+
+it("discloses ties and restores focus when applying or canceling a progression or Inspector edit", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="paytable-tie">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const lemon = screen.getByRole("button", { name: /^Lemon, 4 matches/ });
+  await user.click(lemon);
+  const steep = screen.getByRole("button", { name: "Steep" });
+  await user.click(steep);
+  expect(screen.getByText(/equal awards are kept tied/i)).toBeVisible();
+  expect(lemon).toHaveTextContent("0.5×");
+  await user.click(screen.getByRole("button", { name: "Cancel preview" }));
+  expect(steep).toHaveFocus();
+  const policy = () => screen.getByLabelText("Optimizer control");
+  const tie = () =>
+    screen.getByRole("checkbox", { name: "Keep equal awards tied" });
+  await user.click(tie());
+  await user.click(screen.getByRole("button", { name: "Cancel edit" }));
+  expect(policy()).toHaveFocus();
+  expect(tie()).toBeChecked();
+  await user.click(tie());
+  await user.click(screen.getByRole("button", { name: "Set automatic" }));
+  expect(policy()).toHaveFocus();
+  expect(tie()).not.toBeChecked();
+  await user.click(steep);
+  expect(lemon).toHaveAccessibleName(/proposed 1×/);
+  await user.click(screen.getByRole("button", { name: "Apply row" }));
+  expect(steep).toHaveFocus();
+  expect(lemon).toHaveTextContent("1×");
+});
+
+it("previews an exact moved bound, rejects tier conflicts and identifies an unselected infeasible row", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="paytable-bounds"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const diamond = (count: number) =>
+    screen.getByRole("button", {
+      name: new RegExp(`^Diamond, ${count} matches`, "u"),
+    });
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const fill = async (name: string, value: string) => {
+    const input = inspector.getByLabelText(name);
+    await user.clear(input);
+    await user.type(input, value);
+  };
+  await user.click(diamond(5));
+  await user.selectOptions(
+    inspector.getByLabelText("Optimizer control"),
+    "Bounded",
+  );
+  await fill("Cell increment ×", "0.05");
+  await fill("Maximum ×", "27");
+  await fill("Minimum ×", "26.01");
+  expect(inspector.getByText(/25×.*26.05×/)).toBeVisible();
+  expect(diamond(5)).toHaveTextContent("25×");
+  await user.click(inspector.getByRole("button", { name: "Apply bounds" }));
+  expect(diamond(5)).toHaveTextContent("26.05×");
+  await user.click(diamond(4));
+  await user.selectOptions(
+    inspector.getByLabelText("Optimizer control"),
+    "Bounded",
+  );
+  await fill("Minimum ×", "2");
+  await fill("Maximum ×", "2.2");
+  expect(inspector.getByRole("alert")).toHaveTextContent(/tier.*Star/i);
+  expect(
+    inspector.getByRole("button", { name: "Apply bounds" }),
+  ).toBeDisabled();
+  expect(diamond(4)).toHaveTextContent("5×");
+  await user.click(inspector.getByRole("button", { name: "Cancel edit" }));
+  await user.click(
+    inspector.getByRole("button", { name: "Enter exact award" }),
+  );
+  await fill("Award ×", "2");
+  await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
+  await user.click(screen.getByRole("button", { name: /^Cherry, 4 matches/ }));
+  expect(screen.getByText(/Diamond has no feasible progression/)).toBeVisible();
+});

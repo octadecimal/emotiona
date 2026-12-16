@@ -1,0 +1,154 @@
+.studio-paytable h2,
+.studio-paytable h3 {
+  margin: 0;
+}
+
+.studio-pay-matrix {
+  overflow-x: auto;
+}
+
+.studio-pay-matrix table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-pay-matrix th {
+  text-align: start;
+}
+
+.studio-pay-matrix thead {
+  color: var(--preview-muted);
+  font-size: 0.75rem;
+}
+
+.studio-pay-matrix tbody tr {
+  background: #192534;
+}
+
+.studio-pay-matrix tbody tr[data-selected="true"] {
+  background: #203c41;
+}
+
+.studio-pay-matrix td,
+.studio-pay-matrix th {
+  padding: 0.15rem;
+}
+
+.studio-pay-matrix button {
+  width: 100%;
+  min-width: 0;
+  padding: 0.2rem;
+  border-color: transparent;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.studio-pay-matrix th button {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  text-align: start;
+}
+
+.studio-pay-matrix button[aria-pressed="true"] {
+  border-color: var(--preview-accent);
+  background: #122b30;
+}
+
+.studio-pay-matrix button[data-proposed="true"] {
+  color: var(--preview-accent);
+  border-style: dashed;
+  border-color: currentColor;
+}
+
+.studio-pay-matrix [data-policy] {
+  margin-inline-end: 0.2rem;
+}
+
+.studio-paytable [data-policy="Locked"] {
+  color: #ffc281;
+}
+
+.studio-paytable [data-policy="Bounded"] {
+  color: #9dbbff;
+}
+
+.studio-paytable [data-policy="Preferred"] {
+  color: #c3a1ff;
+}
+
+.studio-pay-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  color: var(--preview-muted);
+  font-size: 0.75rem;
+}
+
+.studio-pay-progression,
+.studio-pay-default {
+  margin-top: 0.8rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--preview-border);
+}
+
+.studio-pay-progression h3 {
+  margin-bottom: 0.45rem;
+}
+
+.studio-pay-curve {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+  margin: 0.45rem auto;
+  background: #101923;
+  border-radius: 0.45rem;
+}
+
+.studio-pay-form fieldset {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 0.55rem;
+}
+
+.studio-pay-form p {
+  margin: 0;
+}
+
+.studio-pay-presets button {
+  padding-inline: 0.35rem;
+}
+
+.studio-pay-default input {
+  max-width: 12rem;
+}
+
+@media (max-width: 640px) {
+  .studio-pay-matrix tbody th button {
+    flex-wrap: wrap;
+  }
+
+  .studio-pay-matrix thead th {
+    font-size: 0.68rem;
+  }
+}
+
+.studio-pay-form .studio-pay-tie {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.studio-pay-form .studio-pay-tie input {
+  width: auto;
+}
+
+.studio-pay-issues {
+  margin-block: 0.6rem;
+  padding-inline-start: 1.25rem;
+}

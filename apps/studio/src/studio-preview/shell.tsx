@@ -154,6 +154,7 @@ export function StudioShell<Draft>({
     stage ? [stage] : [],
   );
   const pending = useStudioValue(draft.pending);
+  const pendingStage = pending ? draft.pendingEditor() : undefined;
   const [panel, setPanel] = useState<Panel | null>(() =>
     window.matchMedia("(max-width: 640px)").matches
       ? null
@@ -293,6 +294,31 @@ export function StudioShell<Draft>({
         {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
       </div>
       <DraftHistory draft={draft} />
+      {pendingStage && pendingStage !== stage && (
+        <div className="studio-preview-card">
+          {available.includes(pendingStage) ? (
+            <p role="status">
+              Return to {stages[pendingStage]} to finish the unapplied edit.
+            </p>
+          ) : (
+            <>
+              <p role="status">
+                {stages[pendingStage]} is unavailable. Discard the unapplied
+                input to continue with the last valid draft.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  draft.discardPending();
+                  heading.current?.focus();
+                }}
+              >
+                Discard unapplied {stages[pendingStage]} input
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="studio-preview-work" data-panel-open={panel !== null}>
         <div className="studio-preview-content">
           {!stage && (
@@ -301,7 +327,8 @@ export function StudioShell<Draft>({
               in this tab.
             </p>
           )}
-          {available.map((id) => {
+          {/* Keep visited editors' unapplied input through capability rollback. */}
+          {stageOrder.map((id) => {
             const View = registry.editors[id]?.View;
             return (
               View &&

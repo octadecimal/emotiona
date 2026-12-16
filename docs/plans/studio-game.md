@@ -79,21 +79,17 @@ Rules:
 
 ### Slice 5: Paytable authoring
 
-- **Status:** in progress
+- **Status:** merged in #181
 - **Depends on:** Slice 2, Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added an opt-in [Paytable](../../apps/studio/src/studio-preview/paytable.tsx) for Orchard Lines. Members can inspect an exact award, adjust its fit controls, or compare and apply a suggested progression.
 
-Mockup: [Paytable authoring](mockups/studio-game/5.html)
+Rules:
 
-**Outcome** A pay can be fixed or suggested with all constraints intact (Decisions 2, 3).
-
-**Changes for members** Preview a progression or set one exact pay in the inspector.
-
-Inspect symbol and count, set increments, disable matches and adjust preferred progression or ratio. Direct edits lock the award. Propose unlocked values from neighboring anchors and tier constraints, preview changes and surface infeasible rows. Keep optimization optional.
-
-**Verify** Preserve tied awards and bounds through suggestion, application and undo. Refuse a nonrepresentable increment. Compare the same award with different line counts.
+- Resolve awards in exact multiples of the original total wager for every line count. Apply the default or cell increment exactly. Editing a specific award locks it.
+- Disabled matches contribute no executable award. Preserve the prior amount in the session draft so the designer can re-enable the award.
+- Suggestions keep locks, bounds, existing ties and tier order on the exact increment grid. Report infeasible rows before mutation and apply accepted changes as one undoable revision.
 
 ### Slice 6: Paths and scenario testing
 
