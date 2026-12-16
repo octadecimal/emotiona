@@ -50,21 +50,23 @@ Rules:
 
 ### Slice 3: Structured feature editor
 
-- **Status:** in progress
+- **Status:** merged in #203
 - **Depends on:** Slice 2, studio-shell/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added opt-in Free Spins to Lines. Flow arranges selectable nodes by stable
+ID, Rules edits ordered conditions and actions, and Test steps through typed
+state and awards from the same executable definition. The desktop and phone
+journeys verify shared thresholds, the final-spin retrigger, undo, draft reopen
+and hash restoration.
 
-Mockup: [Structured feature editor](mockups/studio-features/3.html)
+Rules:
 
-**Outcome** Flow, Rules and Test inspect a single executable feature (Decisions 1, 2).
-
-**Changes for members** Inspect the flow, edit a rule and step through its effects.
-
-Auto-arrange nodes by stable IDs, select properties and edit ordered conditions and actions. Expose typed distributions, mode inheritance, scoped state and stepping. Mark forced entries ineligible for generation. Keep layout independent of mathematical identity.
-
-**Verify** Change one threshold and follow it in all views. Force a final-spin trigger, undo, restore inheritance and verify the original hash.
+- Resolve the feature mode with inherited Base game math and an optional independent cell-weight override. Bind effective math to the evaluator 5 hash and keep presentation outside it.
+- Disabling Free Spins or adopting its removal clears unchanged Win Rules installed by opt-in.
+- Adopting payouts alone makes their Win Rules explicit. Adopting payouts and Free Spins together preserves whether the source revision's Win Rules were installed automatically.
+- Credit each spin before advancing its multiplier and checking for a retrigger. Check for exit after adding retrigger spins.
+- Forced test traces have no seeded replay identity and are ineligible for generation or reusable evidence. The Lines optimizer excludes active Free Spins.
 
 ### Slice 4: Grid effects and respins
 

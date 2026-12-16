@@ -3,6 +3,7 @@ import { awardUnits } from "../round-contract/resolution-exact";
 import {
   betweenModes,
   classicRuleKinds,
+  classicWinRules,
   choice,
   directions,
   multiplierScopes,
@@ -69,14 +70,6 @@ function newRule(id: string, kind: Rule["kind"], symbol = ""): Rule {
     ...(kind === "pattern" && { patterns: [[]] }),
   };
 }
-
-const initial: WinRules = {
-  between: "sum",
-  stack: "highest",
-  wilds: [],
-  multipliers: [],
-  rules: [newRule("rule-1", "line")],
-};
 
 const buffers = new WeakMap<
   StudioDraft<LinesDraft>,
@@ -527,7 +520,7 @@ export function WinRulesEditor({
             })),
           })),
         }
-      : initial);
+      : classicWinRules);
   const [error, setError] = useState("");
   const symbols = value.symbols.filter(({ enabled }) => enabled);
 
@@ -555,7 +548,11 @@ export function WinRulesEditor({
           })),
         })),
       };
-      draft.edit("Apply win rules", (current) => ({ ...current, winRules }));
+      draft.edit("Apply win rules", (current) => {
+        const next = { ...current, winRules };
+        delete next.autoFreeSpinsWinRules;
+        return next;
+      });
       reset();
     } catch (error) {
       setError(
@@ -591,10 +588,14 @@ export function WinRulesEditor({
       ) : (
         <button
           type="button"
+          disabled={value.freeSpins !== undefined}
           onClick={() => change({ ...settings, layout: fullLayout })}
         >
           Enable custom layout
         </button>
+      )}
+      {value.freeSpins && (
+        <p>Free Spins use structured Win Rules with the classic 5×3 layout.</p>
       )}
       <div className="studio-win-fields">
         <Mode
@@ -680,7 +681,7 @@ export function WinRulesEditor({
             Discard rule edits
           </button>
         )}
-        {committed && (
+        {committed && !value.freeSpins && (
           <button
             type="button"
             onClick={() => {
