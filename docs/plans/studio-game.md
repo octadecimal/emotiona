@@ -51,21 +51,17 @@ Rules:
 
 ### Slice 3: Live reel manipulation
 
-- **Status:** in progress
+- **Status:** merged in #180
 - **Depends on:** Slice 2, Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [Reels editor](../../apps/studio/src/studio-preview/reels-editor.tsx) to the opt-in Lines preview. Members can drag across the wrap seam, scroll one reel or link the bank, inspect a selected stop, and swap, move, copy or lock positions.
 
-Mockup: [Live reel manipulation](mockups/studio-game/3.html)
+Rules:
 
-**Outcome** Designers can edit cyclic strips and move their viewing window (Decision 1).
-
-**Changes for members** Scroll or adjust a strip while watching its visible window.
-
-Show stops, visible rows, wrap and selection. Move, swap, copy and lock stops. Redraw on input, coalescing to a frame when needed. Keep scrolling out of math identity. Validate editing and invalidate the prior forecast on committed changes.
-
-**Verify** Drag through the seam, observe the live grid before release, then swap two stops and undo. Verify only the edit changes the hash.
+- Keep each reel's viewing offset and selection outside draft history and executable math identity. Update the three visible rows during input.
+- Validate each strip edit as one undoable draft revision and make the previous forecast stale. Stop locks constrain strip changes and symbol remaps without changing the executable hash.
+- Keep the preview session-only and warn before discarding edits. Preserve Symbols and Paytable references in the shared Game navigation.
 
 ### Slice 4: Mixed lengths and constraints
 
