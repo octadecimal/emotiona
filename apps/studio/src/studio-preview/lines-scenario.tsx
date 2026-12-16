@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { dispositionLabel } from "../round-contract/win-rules";
+import { activeCells, isActive } from "../round-contract/topology";
 import { WinRulesEditor } from "./win-rules-editor";
 import { formatAmount } from "../round-player/frame";
 import { signal, useStudioValue } from "./draft";
@@ -46,7 +47,9 @@ export function ScenarioInspector({ draft }: { draft: Draft }) {
       {value.winRules ? (
         <p>
           {value.winRules.rules.length} rules ·{" "}
-          {activeLines(value.lines).length} enabled paths
+          {value.winRules.layout
+            ? activeCells(value.winRules.layout).length + " active cells"
+            : activeLines(value.lines).length + " enabled paths"}
         </p>
       ) : (
         <>
@@ -86,10 +89,16 @@ export function LinesScenario({
   const fallback = palette[0]?.id ?? "";
   const symbols = new Map(palette.map((symbol) => [symbol.id, symbol]));
   const brush = symbols.has(selectedBrush) ? selectedBrush : fallback;
+  const layout = value.winRules?.layout;
   const columns = painted.map((column) =>
     column.map((id) => (symbols.has(id) ? id : fallback)),
   );
-  const body = `{"draft":${linesAuthoringJson(value)},"columns":${JSON.stringify(columns)}}`;
+  const activeColumns = layout
+    ? columns.map((column, reel) =>
+        column.map((id, row) => (isActive(layout, [reel, row]) ? id : null)),
+      )
+    : columns;
+  const body = `{"draft":${linesAuthoringJson(value)},"columns":${JSON.stringify(activeColumns)}}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -174,6 +183,15 @@ export function LinesScenario({
           />
         }
         cell={(reel, row, index) => {
+          if (layout && !isActive(layout, [reel, row]))
+            return (
+              <span
+                key={index}
+                className="studio-inactive-cell"
+                role="img"
+                aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
+              />
+            );
           const symbol = symbols.get(columns[reel]?.[row] ?? "");
           const paying = (
             selectedRule && selectedRule.disposition !== "accepted"

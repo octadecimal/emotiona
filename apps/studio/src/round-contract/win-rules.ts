@@ -1,10 +1,22 @@
-import { amount, array, ensure, index, object } from "./wire";
+import { amount, array, ensure, object } from "./wire";
+import {
+  activeCells,
+  adjacencies,
+  candidateLimit,
+  isActive,
+  readCell,
+  readLayout,
+  readPatterns,
+  topologyKinds,
+  topologyWork,
+} from "./topology";
 
 export const winRulesVersion = 4;
 
 export const betweenModes = ["sum", "highest", "priority"] as const;
 export const stackingModes = ["highest", "additive-bonus", "product"] as const;
-export const ruleKinds = ["line", "scatter", "count"] as const;
+export const classicRuleKinds = ["line", "scatter", "count"] as const;
+export const ruleKinds = [...classicRuleKinds, ...topologyKinds] as const;
 export const directions = ["left-to-right", "right-to-left", "both"] as const;
 export const withinModes = ["highest-per-path", "highest", "sum"] as const;
 export const multiplierScopes = ["match", "substitution", "grid"] as const;
@@ -56,7 +68,7 @@ function unique<T>(values: T[], key: (value: T) => string) {
 
 type RuleDefinition = {
   readonly symbols: readonly string[];
-  readonly lines: readonly unknown[];
+  readonly lines: readonly { readonly rows: readonly number[] }[];
   readonly awards: readonly {
     readonly symbolId: string;
     readonly count: number;
@@ -64,8 +76,19 @@ type RuleDefinition = {
   }[];
 };
 
-export function readWinRules(input: unknown, definition: RuleDefinition) {
-  const wire = object(input, "between stack wilds multipliers rules");
+export function readWinRules(
+  input: unknown,
+  definition: RuleDefinition,
+  topology: boolean,
+) {
+  const wire = object(
+    input,
+    topology
+      ? "between stack wilds multipliers rules layout"
+      : "between stack wilds multipliers rules",
+  );
+  const layout = topology ? readLayout(wire.layout) : undefined;
+  const cells = layout ? activeCells(layout).length : 15;
   const between = choice(wire.between, betweenModes);
   const stack = choice(wire.stack, stackingModes);
   const enabled = new Set(definition.symbols);
@@ -103,12 +126,25 @@ export function readWinRules(input: unknown, definition: RuleDefinition) {
   ).sort((a, b) => byId(a.symbolId, b.symbolId));
   const rules = unique(
     array(wire.rules, (value) => {
+      const rawKind =
+        typeof value === "object" && value !== null && "kind" in value
+          ? value.kind
+          : undefined;
+      const geometry = !topology
+        ? ""
+        : rawKind === "cluster"
+          ? " adjacency"
+          : rawKind === "pattern"
+            ? " patterns"
+            : "";
       const entry = object(
         value,
-        "id kind direction minimum priority exclusive overlap within symbols awards",
+        "id kind direction minimum priority exclusive overlap within symbols awards" +
+          geometry,
       );
-      const kind = choice(entry.kind, ruleKinds);
-      const minimum = integer(entry.minimum, 1, kind === "line" ? 5 : 15);
+      const kind = choice(entry.kind, topology ? ruleKinds : classicRuleKinds);
+      const limit = kind === "line" || kind === "ways" ? 5 : cells;
+      const minimum = integer(entry.minimum, 1, limit);
       const rule = {
         id: ruleId(entry.id),
         kind,
@@ -125,7 +161,7 @@ export function readWinRules(input: unknown, definition: RuleDefinition) {
             const payout = amount(award.amount);
             ensure(payout > 0n, "Enter a positive grid award.");
             return {
-              count: integer(award.count, minimum, 15),
+              count: integer(award.count, minimum, limit),
               amount: payout.toString(),
             };
           }),
@@ -136,11 +172,32 @@ export function readWinRules(input: unknown, definition: RuleDefinition) {
         kind === "line"
           ? rule.awards.length === 0
           : rule.symbols.length > 0 &&
-              rule.direction === "left-to-right" &&
+              (kind === "ways" || rule.direction === "left-to-right") &&
               rule.awards.length > 0,
         "Grid rules need qualifying symbols and awards. Line rules use the paytable.",
       );
-      return rule;
+      ensure(
+        (kind === "pattern") === (entry.patterns !== undefined) &&
+          (kind === "cluster") === (entry.adjacency !== undefined),
+        "Patterns need geometry and clusters need explicit adjacency.",
+      );
+      if (layout && kind === "line")
+        ensure(
+          definition.lines.every(({ rows }) =>
+            rows.every((row, reel) => isActive(layout, [reel, row])),
+          ),
+          "Enabled paylines must use active cells.",
+        );
+      return {
+        ...rule,
+        ...(kind === "cluster" && {
+          adjacency: choice(entry.adjacency, adjacencies),
+        }),
+        ...(kind === "pattern" &&
+          layout && {
+            patterns: readPatterns(entry.patterns, layout, rule.awards),
+          }),
+      };
     }),
     (rule) => rule.id,
   ).sort((a, b) => b.priority - a.priority || byId(a.id, b.id));
@@ -163,8 +220,10 @@ export function readWinRules(input: unknown, definition: RuleDefinition) {
     stack === "highest"
       ? matchFactor
       : stack === "product"
-        ? matchFactor ** count * gridFactor ** (15n - count)
-        : 1n + count * (matchFactor - 1n) + (15n - count) * (gridFactor - 1n);
+        ? matchFactor ** count * gridFactor ** (BigInt(cells) - count)
+        : 1n +
+          count * (matchFactor - 1n) +
+          (BigInt(cells) - count) * (gridFactor - 1n);
   let work = 0;
   for (const rule of rules) {
     const awards =
@@ -176,27 +235,32 @@ export function readWinRules(input: unknown, definition: RuleDefinition) {
           )
         : rule.awards;
     work +=
-      awards.length *
-      (rule.kind === "line"
-        ? definition.lines.length * (rule.direction === "both" ? 2 : 1)
-        : rule.symbols.length);
+      layout &&
+      (rule.kind === "ways" ||
+        rule.kind === "pattern" ||
+        rule.kind === "cluster")
+        ? topologyWork(layout, rule)
+        : awards.length *
+          (rule.kind === "line"
+            ? definition.lines.length * (rule.direction === "both" ? 2 : 1)
+            : rule.symbols.length);
     for (const award of awards)
       amount((BigInt(award.amount) * scale(BigInt(award.count))).toString());
   }
-  ensure(work <= 4000, "Win Rules exceed the candidate limit.");
-  return { between, stack, wilds, multipliers, rules };
+  ensure(work <= candidateLimit, "Win Rules exceed the 4000 candidate limit.");
+  return {
+    between,
+    stack,
+    wilds,
+    multipliers,
+    rules,
+    ...(layout && { layout }),
+  };
 }
 
 export type WinRules = ReturnType<typeof readWinRules>;
 
-export function readWinPosition(value: unknown): readonly [number, number] {
-  const [reel, row] = array(value, index, 2);
-  ensure(
-    reel !== undefined && reel < 5 && row !== undefined && row < 3,
-    "Invalid win position.",
-  );
-  return [reel, row];
-}
+export const readWinPosition = readCell;
 
 const dispositions = [
   "accepted",
@@ -210,7 +274,7 @@ const dispositions = [
 
 export function readWinCandidates(input: unknown) {
   ensure(
-    Array.isArray(input) && input.length <= 4000,
+    Array.isArray(input) && input.length <= candidateLimit,
     "Invalid Win Rules trace.",
   );
   return unique(

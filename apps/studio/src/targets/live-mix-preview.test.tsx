@@ -4,6 +4,23 @@ import { expect, it } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
 
+it("opens discovery directly from the unchanged production Targets draft", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="direct-search">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  await user.click(
+    screen.getByRole("button", { name: "Continue to Generate" }),
+  );
+  expect(screen.getByRole("heading", { name: "Search budget" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start search" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
 it("offers feasibility on the production Targets draft without clearing invalid input", async () => {
   const user = userEvent.setup();
   render(

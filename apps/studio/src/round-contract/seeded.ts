@@ -2,6 +2,7 @@ import { amount, array, ensure, id, index, object, version } from "./wire";
 import { independentEvaluatorVersion, maxCellWeight } from "./independent";
 
 import { readWinCandidates, winRulesVersion } from "./win-rules";
+import { topologyEvaluatorVersion } from "./topology";
 
 const maxSteps = 4096;
 const maxModeDepth = 17;
@@ -276,7 +277,8 @@ export function readSeededLedger(input: unknown) {
     "invalid execution rules",
   );
   const { events, total, completion } = readSeededEvents(wire.events);
-  const withRules = evaluator === winRulesVersion;
+  const withRules =
+    evaluator === winRulesVersion || evaluator === topologyEvaluatorVersion;
   const weighted =
     evaluator === independentEvaluatorVersion ||
     (withRules && events[17]?.payload.kind === "cells-revealed");
