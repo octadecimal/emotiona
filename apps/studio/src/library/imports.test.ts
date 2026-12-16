@@ -71,6 +71,21 @@ describe("Studio library imports", () => {
       strips: [["seven"], ["seven"], ["seven"], ["seven"], ["seven"]],
       winRules: classicWinRules,
       autoFreeSpinsWinRules: true,
+      targets: {
+        ...source.targets,
+        roundTargets: [
+          {
+            label: "Free Spins entry chance",
+            constraints: [
+              {
+                metric: "visits",
+                relation: "=",
+                value: { numerator: 1n, denominator: 150n },
+              },
+            ],
+          },
+        ],
+      },
       freeSpins: {
         modeId: "free-spins",
         symbolId: "seven",
@@ -101,6 +116,9 @@ describe("Studio library imports", () => {
     expect(applied.featureWeights).toEqual(override.featureWeights);
     expect(applied.freeSpins).toEqual(override.freeSpins);
     expect(applied.autoFreeSpinsWinRules).toBe(true);
+    expect(
+      previewDefinition(exportDefinition(applied)).targets.roundTargets,
+    ).toEqual(override.targets.roundTargets);
 
     const independent = decodeLinesDraft({
       ...override,
