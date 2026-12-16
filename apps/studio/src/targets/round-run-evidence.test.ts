@@ -49,6 +49,20 @@ test("rejects duplicated retained seed identities across payout buckets", () => 
   ).toThrow("invalid generation evidence");
 });
 
+test("prioritizes an above-range retained return under the natural limit", () => {
+  const ledger = buildAllocationLedger(starterMix);
+  const above = ledger.cap + 1n;
+  const result = {
+    pool: { buckets: [bucket("200000", [0]), bucket(above.toString(), [1])] },
+  };
+  expect(() => selectRetainedSeeds(result, ledger)).toThrow(
+    "invalid generation evidence",
+  );
+  expect(
+    selectRetainedSeeds(result, ledger, true).seeds.map(({ payout }) => payout),
+  ).toEqual([above, 200_000n]);
+});
+
 test("distinguishes a positive payout omitted by the replay limit from one absent in the retained pool", () => {
   const payouts = Array.from({ length: 34 }, (_, index) => BigInt(index + 1));
   const ledger = buildAllocationLedger({

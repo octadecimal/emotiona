@@ -88,7 +88,7 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
         ? accepted
           ? accepted.find(({ id }) => id === payload.id)?.positions
           : classicPositions(
-              review.definition,
+              review.baseDefinition,
               grid,
               payload.id,
               payload.requested,
@@ -148,7 +148,7 @@ export function RoundFile({
   return (
     <p role="status">
       {review.rounds.length
-        ? "Replaying first retained round…"
+        ? "Replaying sample retained round…"
         : "No retained rounds."}
     </p>
   );

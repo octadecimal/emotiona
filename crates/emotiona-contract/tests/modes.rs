@@ -175,7 +175,7 @@ fn nested_returns_restore_only_the_caller_feature_and_each_round_starts_clean() 
         exits,
         [&["base", "parent", "child"][..], &["base", "parent"][..]]
     );
-    assert_eq!(round.total(), Amount(20));
+    assert_eq!(round.total(), Amount(20).into());
     assert_eq!(json!(round), json!(play()));
 }
 
@@ -210,7 +210,7 @@ fn reset_unwinds_every_frame_without_dispatching_intermediate_returns() {
         .unwrap()
         .play(&snapshot(), [0; 32], Rules::default())
         .unwrap();
-    assert_eq!(round.total(), Amount(0));
+    assert_eq!(round.total(), Amount(0).into());
     assert_eq!(
         round
             .events()
@@ -531,7 +531,7 @@ fn mode_draws_reveal_through_the_seeded_driver_and_cap_stops_later_actions() {
         json!([0, 0, 0, 0, 0])
     );
     assert_eq!(ledger["events"][5]["payload"]["reason"], "hard-cap");
-    assert_eq!(round.total(), Amount(5));
+    assert_eq!(round.total(), Amount(5).into());
     assert_eq!(
         ledger,
         json!(compiled.play(&snapshot, [0; 32], rules).unwrap())

@@ -1,6 +1,8 @@
 import { freeSpinsVersion } from "../round-contract/free-spins";
-import { readSeededLedger } from "../round-contract/seeded";
-import { amount, array, ensure, object } from "../round-contract/wire";
+import { resolveLines } from "../round-contract/resolution";
+import { readSeededRound } from "../round-contract/seeded";
+import type { ExpectedRoundExecution } from "../round-contract/seeded";
+import { array, ensure, object } from "../round-contract/wire";
 import { reportUnauthenticated } from "../auth/client";
 import type { TargetRound } from "./round-partitions";
 
@@ -47,18 +49,20 @@ export function targetSeeds(value: string) {
   return [...new Set(seeds)];
 }
 
-export async function readTargetRound(value: unknown) {
+export async function readTargetRound(
+  value: unknown,
+  expected?: ExpectedRoundExecution,
+) {
+  const { events, maximumReturn } = readSeededRound(value, expected);
   const wire = object(
     value,
-    "version streamVersion evaluatorVersion snapshotId seed wager rules total events",
+    `version streamVersion evaluatorVersion snapshotId seed wager rules total events${maximumReturn ? " maximumReturn" : ""}`,
   );
   ensure(
     wire.evaluatorVersion === freeSpinsVersion,
     "Targets needs evaluator 5 evidence.",
   );
-  const events = readSeededLedger(value);
   const seed = seedHex(wire.seed);
-  const { cap, stepLimit } = object(wire.rules, "stepLimit cap");
 
   let base = 0n;
   let bonus = 0n;
@@ -92,6 +96,7 @@ export async function readTargetRound(value: unknown) {
         candidates = payload.candidates;
         break;
       case "award-applied": {
+        if (delta === 0n) break;
         const win = candidates.find(({ id }) => id === payload.id);
         ensure(win, "Missing credited win pattern.");
         const inFeature = modePath.length > 1;
@@ -111,7 +116,7 @@ export async function readTargetRound(value: unknown) {
   }
   if (wins.length > 0) spins.push(wins.join(" + "));
   ensure(
-    base + bonus === amount(wire.total),
+    base + bonus === events.at(-1)?.runningTotal,
     "Round attribution does not conserve awards.",
   );
   const patternLabel = spins.join(" → ") || "No credited wins";
@@ -129,7 +134,7 @@ export async function readTargetRound(value: unknown) {
     patternLabel,
     tags: [...tags].sort(),
   };
-  return { round, snapshotId: wire.snapshotId, cap, stepLimit };
+  return { round, snapshotId: wire.snapshotId, maximumReturn };
 }
 
 export async function loadRoundEvidence(
@@ -143,9 +148,11 @@ export async function loadRoundEvidence(
   const rounds: TargetRound[] = [];
   const interrupted: string[] = [];
   const oversized: string[] = [];
+  const excluded: { seed: string; rawAward: bigint }[] = [];
   const draft: unknown = JSON.parse(authoring);
   const rules = { cap: cap?.toString() ?? null, stepLimit };
-  let snapshot: unknown = expected?.snapshotId;
+  const { mathHash, maximumReturnPolicy } = await resolveLines(authoring);
+  const execution = { cap, stepLimit, policy: maximumReturnPolicy };
   for (const seed of seeds) {
     const bytes = Array.from({ length: 32 }, (_, index) =>
       Number.parseInt(seed.slice(index * 2, index * 2 + 2), 16),
@@ -180,17 +187,21 @@ export async function loadRoundEvidence(
         "Could not replay these seeds with the current game and execution rules.",
       );
     }
-    const evidence = await readTargetRound(await response.json());
+    const evidence = await readTargetRound(await response.json(), execution);
     if (expected && evidence.snapshotId !== expected.snapshotId)
       throw new Error("The selected generation run uses different game math.");
-    snapshot ??= evidence.snapshotId;
     ensure(
-      evidence.snapshotId === snapshot &&
-        evidence.round.seed === seed &&
-        evidence.cap === rules.cap &&
-        evidence.stepLimit === stepLimit,
+      evidence.snapshotId === mathHash && evidence.round.seed === seed,
       "Round evidence does not match the request.",
     );
+    if (evidence.maximumReturn?.poolEligible === false) {
+      ensure(
+        !expected,
+        "A retained seed is excluded by the maximum return policy.",
+      );
+      excluded.push({ seed, rawAward: evidence.maximumReturn.rawAward });
+      continue;
+    }
     if (
       expected &&
       evidence.round.base + evidence.round.bonus !== expected.payouts.get(seed)
@@ -200,5 +211,5 @@ export async function loadRoundEvidence(
       );
     rounds.push(evidence.round);
   }
-  return { rounds, interrupted, oversized, stepLimit };
+  return { rounds, interrupted, oversized, excluded, stepLimit };
 }

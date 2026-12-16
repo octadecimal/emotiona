@@ -2,7 +2,8 @@
 use super::DiversityMinima;
 use crate::{
     Amount,
-    lines::{EnumerationError, enumerate, natural_cells},
+    lines::{EnumerationError, enumerate_round_awards, natural_cells},
+    maximum_return::{MaximumReturnStats, PolicyKind},
     resolution::ResolvedSnapshot,
     round::{MAX_STEPS, RoundError, Rules, play_resolved_round},
     stream::Seed,
@@ -96,6 +97,9 @@ pub struct SupportEvidence {
     searched: usize,
     unclassified_attempts: usize,
     unused_completions: u64,
+    payout_limit: Amount,
+    clips: bool,
+    maximum_return: Option<MaximumReturnStats>,
 }
 
 fn gcd(mut left: u64, mut right: u64) -> u64 {
@@ -110,11 +114,28 @@ fn natural_support(
     cap: Amount,
     enumeration_limit: u64,
 ) -> Result<NaturalSupport, SupportError> {
-    match enumerate(snapshot, Some(cap), enumeration_limit) {
-        Ok(distribution) => Ok(NaturalSupport::Enumerated {
-            combinations: distribution.combinations,
-            counts: distribution.counts,
-        }),
+    let policy = snapshot.maximum_return_policy().map(|policy| policy.kind);
+    let clips = matches!(policy, None | Some(PolicyKind::CappedContinuation));
+    let payout_limit = if policy == Some(PolicyKind::NaturalLimit) {
+        Amount(u64::MAX)
+    } else {
+        cap
+    };
+    match enumerate_round_awards(snapshot, clips.then_some(cap), enumeration_limit) {
+        Ok(distribution) => {
+            let counts = distribution
+                .counts
+                .into_iter()
+                .filter_map(|(payout, count)| {
+                    let key = payout.as_amount().filter(|key| *key <= payout_limit)?;
+                    Some((key, count))
+                })
+                .collect();
+            Ok(NaturalSupport::Enumerated {
+                combinations: distribution.combinations,
+                counts,
+            })
+        }
         Err(EnumerationError::MultiSpin) => Ok(NaturalSupport::Seeded),
         Err(EnumerationError::CombinationLimit {
             combinations,
@@ -123,12 +144,15 @@ fn natural_support(
             if snapshot.win_rules().is_some() {
                 // Legacy prefix bounds cannot exclude payouts from substitutions,
                 // reverse paths, grid matches or their multipliers.
+                if policy == Some(PolicyKind::NaturalLimit) {
+                    return Ok(NaturalSupport::Seeded);
+                }
                 return Ok(NaturalSupport::Bounded {
                     combinations,
                     limit,
-                    maximum: cap,
+                    maximum: payout_limit,
                     payout_step: Amount(1),
-                    cap_possible: true,
+                    cap_possible: clips,
                 });
             }
             let definition = &snapshot.snapshot().definition;
@@ -161,9 +185,9 @@ fn natural_support(
             Ok(NaturalSupport::Bounded {
                 combinations,
                 limit,
-                maximum: Amount(uncapped.min(u128::from(cap.0)) as u64),
+                maximum: Amount(uncapped.min(u128::from(payout_limit.0)) as u64),
                 payout_step: Amount(step),
-                cap_possible: uncapped >= u128::from(cap.0),
+                cap_possible: clips && uncapped >= u128::from(cap.0),
             })
         }
         Err(error) => Err(SupportError::Enumeration(error)),
@@ -189,9 +213,21 @@ pub fn inspect_support(
     let identity = SnapshotIdentity::new(snapshot, cap);
     let mut replays = BTreeMap::new();
     let mut unclassified_attempts = 0;
+    let mut maximum_return = snapshot
+        .maximum_return_policy()
+        .map(MaximumReturnStats::new);
     for seed in seeds {
         match play_resolved_round(snapshot, *seed, identity.rules()) {
-            Ok(round) => *replays.entry(round.total()).or_default() += 1,
+            Ok(round) => {
+                if let (Some(stats), Some(observation)) =
+                    (&mut maximum_return, round.maximum_return())
+                {
+                    stats.observe(observation, cap);
+                }
+                if let Some(key) = round.allocation_payout() {
+                    *replays.entry(key).or_default() += 1;
+                }
+            }
             Err(error) if error.is_unclassified_attempt(snapshot) => unclassified_attempts += 1,
             Err(error) => return Err(SupportError::Replay(error)),
         }
@@ -203,6 +239,18 @@ pub fn inspect_support(
         replays,
         searched: seeds.len(),
         unclassified_attempts,
+        maximum_return,
+        payout_limit: if snapshot
+            .maximum_return_policy()
+            .is_some_and(|policy| policy.kind == PolicyKind::NaturalLimit)
+        {
+            Amount(u64::MAX)
+        } else {
+            cap
+        },
+        clips: snapshot
+            .maximum_return_policy()
+            .is_none_or(|policy| policy.kind == PolicyKind::CappedContinuation),
         unused_completions: {
             natural_cells(snapshot)
                 .map(|cells| cells.unused_completions())
@@ -222,6 +270,10 @@ impl SupportEvidence {
 
     pub fn searched(&self) -> usize {
         self.searched
+    }
+
+    pub fn maximum_return(&self) -> Option<MaximumReturnStats> {
+        self.maximum_return
     }
 
     pub fn unclassified_attempts(&self) -> usize {
@@ -312,7 +364,7 @@ impl SupportEvidence {
                 cap_possible,
                 ..
             } => (maximum, payout_step, cap_possible),
-            NaturalSupport::Seeded => (self.identity.cap, Amount(1), true),
+            NaturalSupport::Seeded => (self.payout_limit, Amount(1), self.clips),
             NaturalSupport::Enumerated { .. } => {
                 return self.witnessed_bounds(lower, upper, excluded);
             }

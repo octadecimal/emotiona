@@ -213,7 +213,7 @@ fn seeded_discovery_replays_the_same_identity_and_credited_pattern() {
     assert_eq!(outcomes[0].pattern_hash, outcomes[1].pattern_hash);
     assert_ne!(outcomes[0].trace_hash, outcomes[1].trace_hash);
     let replay = run.replay(outcomes[0]).unwrap();
-    assert_eq!(replay.total(), Amount(26_000_000));
+    assert_eq!(replay.total(), Amount(26_000_000).into());
     assert!(matches!(
         replay.events()[8].payload,
         Payload::WinRulesEvaluated { .. }
@@ -406,7 +406,7 @@ fn both_sources_credit_the_same_oracle_grid_and_keep_source_identity() {
         );
         let outcome = recovered.outcomes().next().unwrap();
         let replay = run.replay(outcome).unwrap();
-        assert_eq!(replay.total(), Amount(7_000_000));
+        assert_eq!(replay.total(), Amount(7_000_000).into());
         let revealed = if cells { 17 } else { 7 };
         match &replay.events()[revealed].payload {
             Payload::CellsRevealed { columns: actual } if cells => {
@@ -501,7 +501,7 @@ fn scatter_sum_stacks_thresholds_and_checks_uncapped_overflow() {
         },
     )
     .unwrap();
-    assert_eq!(capped.total(), Amount(20_000_000));
+    assert_eq!(capped.total(), Amount(20_000_000).into());
     assert_eq!(capped.events()[9].delta, Amount(20_000_000));
     assert!(matches!(
         capped.events()[9].payload,

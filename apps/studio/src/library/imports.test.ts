@@ -56,6 +56,38 @@ describe("Studio library imports", () => {
     ).toThrow(/mode/i);
   });
 
+  it("preserves an explicit maximum return policy in editor and authoring imports", () => {
+    const maximumReturnPolicy = { version: 1, kind: "pool-exclusion" } as const;
+    const optedIn = decodeLinesDraft({ ...source, maximumReturnPolicy });
+    expect(previewDefinition(exportDefinition(optedIn))).toEqual(optedIn);
+    expect(
+      previewDefinition(linesAuthoringJson(optedIn)).maximumReturnPolicy,
+    ).toEqual(maximumReturnPolicy);
+    const newThreshold = optedIn.targets.cap + 1_000_000n;
+    const imported = {
+      ...optedIn,
+      targets: {
+        ...optedIn.targets,
+        cap: newThreshold,
+        ranges: optedIn.targets.ranges.map((range) =>
+          range.upper === optedIn.targets.cap
+            ? { ...range, upper: newThreshold }
+            : range,
+        ),
+      },
+    };
+    const destination = {
+      ...source,
+      maximumReturnPolicy: { version: 1, kind: "natural-limit" } as const,
+    };
+    expect(adoptLibraryParts(destination, imported, ["mix"], {})).toMatchObject(
+      {
+        maximumReturnPolicy: destination.maximumReturnPolicy,
+        targets: { cap: newThreshold },
+      },
+    );
+  });
+
   it("refuses unsupported or invalid round constraints before importing", () => {
     const file = exportDefinition(source).replace(
       '"targets":{',

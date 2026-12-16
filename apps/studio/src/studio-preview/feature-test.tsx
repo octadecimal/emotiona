@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { RoundPlayer } from "../round-player/player";
-import { readPlayback } from "../round-player/source";
+import { readFeatureTestPlayback, readPlayback } from "../round-player/source";
 import type { RoundPlayback } from "../round-player/source";
 import { resolveLines } from "../round-contract/resolution";
-import { verifyGridEffects } from "../round-contract/grid-effects";
-import { readSeededEvents } from "../round-contract/seeded";
-import { ensure, object } from "../round-contract/wire";
+import { ensure } from "../round-contract/wire";
 import { sendStudioRequest } from "../service-transport";
 import { linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
@@ -38,7 +36,12 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
         forced && gridEffects && typeof symbol === "string"
           ? `,"forcedSymbol":${JSON.stringify(symbol)}`
           : "";
-      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":4096,"cap":"${value.targets.cap.toString()}"}${forcedSymbol}}`;
+      const expectedExecution = {
+        stepLimit: 4096,
+        cap: value.targets.cap,
+        policy: value.maximumReturnPolicy,
+      };
+      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":${expectedExecution.stepLimit},"cap":"${expectedExecution.cap.toString()}"}${forced ? ',"includeExecutionEvidence":true' : ""}${forcedSymbol}}`;
       const response = await sendStudioRequest(
         forced ? "/api/studio/feature-test" : "/api/studio/seeded-round",
         body,
@@ -60,29 +63,12 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
         );
       }
       if (forced) {
-        const wire = object(data, "kind events");
-        ensure(
-          wire.kind ===
-            (gridEffects ? "forced-grid-effects" : "forced-final-spin"),
-          "Invalid forced test response.",
-        );
-        const forcedGridSequences: number[] = [];
-        if (gridEffects) {
-          const ledger = readSeededEvents(wire.events);
-          verifyGridEffects(ledger, true);
-          for (const { sequence, payload } of ledger.events)
-            if (
-              payload.kind === "grid-transformed" &&
-              payload.operation === "forced-grid"
-            )
-              forcedGridSequences.push(sequence);
-        }
         setPlayback(
-          readPlayback({
-            kind: "scenario",
-            events: wire.events,
-            forcedGridSequences,
-          }),
+          readFeatureTestPlayback(
+            data,
+            expectedExecution,
+            gridEffects ? "forced-grid-effects" : "forced-final-spin",
+          ),
         );
       } else {
         const { mathHash } = await resolveLines(draft);
@@ -94,7 +80,12 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           "The replay does not match the current math hash.",
         );
         setPlayback(
-          readPlayback({ kind: "natural", protocol: "seeded-v1", round: data }),
+          readPlayback({
+            kind: "natural",
+            protocol: "seeded-v1",
+            round: data,
+            expectedExecution,
+          }),
         );
       }
     } catch (problem) {

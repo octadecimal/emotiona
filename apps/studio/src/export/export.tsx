@@ -15,6 +15,7 @@ import { DraftNotice } from "../generation/draft-notice";
 import { payoutRange } from "../generation/report";
 import { useGenerationSelection } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
+import { maximumReturnLabels } from "../round-contract/maximum-return";
 import type { EditorProps } from "../studio-preview/registry";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { multiplier } from "../targets/live-mix-display";
@@ -446,7 +447,12 @@ function Checks({ review }: { review: Readiness }) {
             : multiplier(BigInt(review.maximum))
         }
       >
-        <p>Configured cap {multiplier(BigInt(review.cap))}.</p>
+        <p>
+          {review.maximumReturnPolicy
+            ? `${maximumReturnLabels[review.maximumReturnPolicy.kind]} · Threshold`
+            : "Configured cap"}{" "}
+          {multiplier(BigInt(review.cap))}.
+        </p>
       </Check>
       <Check
         label="Package integrity"
@@ -502,18 +508,22 @@ function PackageFiles({
       description: "First five weighted records",
       value: review.samplePool,
     },
-    { name: "events.ndjson", description: "First retained round", value: null },
+    {
+      name: "events.ndjson",
+      description: "Sample retained round",
+      value: null,
+    },
   ];
   if (options.mathReport)
     files.push({
       name: "math-report.json",
-      description: "Exact probability by payout",
+      description: "Math report field summary",
       value: { odds, payoutWeights: review.payoutWeights },
     });
   if (options.replayEvidence)
     files.push({
       name: "replay-evidence.json",
-      description: "Round count and replay fingerprints",
+      description: "Replay evidence field summary",
       value: {
         roundCount: review.rounds.length,
         checkpointSha256: review.checkpointSha256,
@@ -521,13 +531,15 @@ function PackageFiles({
     });
   files.unshift({
     name: "manifest.json",
-    description: "Provenance, odds and included files",
+    description: "Manifest field summary",
     value: {
       version: review.distributionHash
         ? 5
-        : options.mathReport || options.replayEvidence
-          ? 3
-          : 2,
+        : review.maximumReturnPolicy
+          ? 4
+          : options.mathReport || options.replayEvidence
+            ? 3
+            : 2,
       kind,
       origin: {
         runId: run.id,
@@ -542,6 +554,9 @@ function PackageFiles({
         distributionHash: review.distributionHash,
       }),
       odds,
+      ...(review.maximumReturnPolicy && {
+        maximumReturn: { policy: review.maximumReturnPolicy },
+      }),
       seedShortfalls: kind === "development" ? review.developmentGaps : [],
       files: files.map(({ name }) => name),
     },
@@ -561,7 +576,7 @@ function PackageFiles({
           ))}
         </select>
       </label>
-      <p>{file?.description} · Preview</p>
+      <p>{file?.description}</p>
       {file?.name === "events.ndjson" ? (
         <>
           <button type="button" onClick={onReplay}>

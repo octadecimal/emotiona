@@ -268,7 +268,7 @@ fn rejects_duplicate_credits_and_overflow_and_accepts_exact_cap() {
         step_limit: 1,
     };
     let round = play_round(&snapshot(), [0; 32], rules, &evaluator).unwrap();
-    assert_eq!(round.total(), Amount(u64::MAX));
+    assert_eq!(round.total(), Amount(u64::MAX).into());
 
     let evaluator = Evaluator(|context: &Context<'_>| {
         Some(match context.events().len() {
@@ -282,7 +282,7 @@ fn rejects_duplicate_credits_and_overflow_and_accepts_exact_cap() {
         ..rules
     };
     let round = play_round(&snapshot(), [0; 32], rules, &evaluator).unwrap();
-    assert_eq!(round.total(), Amount(u64::MAX));
+    assert_eq!(round.total(), Amount(u64::MAX).into());
     assert_eq!(round.events()[2].delta, Amount(u64::MAX - 1));
 }
 

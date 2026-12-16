@@ -79,6 +79,27 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 
+  const stages = page.getByRole("navigation", { name: "Studio stages" });
+  await stages.getByRole("button", { name: "Targets", exact: true }).click();
+  await page
+    .getByLabel("Maximum return policy")
+    .selectOption("capped-continuation");
+  await stages.getByRole("button", { name: "Game", exact: true }).click();
+  await open("Features");
+  await open("Test");
+  const scenario = page.getByRole("region", { name: "Test scenario" });
+  await open("Run forced grid");
+  const completion = scenario.getByRole("option", { name: /Round complete/u });
+  await scenario
+    .getByLabel("Event stream")
+    .selectOption((await completion.getAttribute("value")) ?? "");
+  await expect(scenario.getByLabel("Maximum return policy")).toHaveText(
+    "Capped continuation",
+  );
+  await expect(scenario.getByLabel("Pool eligibility")).toHaveCount(0);
+  await open("Undo");
+  await expect(hash).toHaveText(configured ?? "");
+
   await page.getByLabel("Draft name").fill("Grid effects fixture");
   await open("Save draft");
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();

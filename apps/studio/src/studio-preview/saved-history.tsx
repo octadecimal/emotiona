@@ -746,6 +746,11 @@ function SavedHistory({
                   </label>
                 );
               })}
+              {choices.includes("targets") && (
+                <p>
+                  The adopted threshold uses this draft’s maximum return policy.
+                </p>
+              )}
               <button
                 type="button"
                 disabled={pending || busy || !choices.length}

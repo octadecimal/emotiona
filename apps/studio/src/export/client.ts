@@ -10,7 +10,8 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
-import { readSeededLedger } from "../round-contract/seeded";
+import { readFrozenMaximumReturnPolicy } from "../round-contract/maximum-return";
+import { readSeededRound } from "../round-contract/seeded";
 
 export type PackageKind = "verified" | "development";
 export type Supplements = { mathReport: boolean; replayEvidence: boolean };
@@ -98,6 +99,9 @@ function readReadiness(value: unknown) {
     ).toString(),
     denominator: missing.denominator,
   };
+  const definition = list(data.definition, 10);
+  const maximumReturnPolicy = readFrozenMaximumReturnPolicy(definition);
+  const targets = generationRecord(data.targets);
   return {
     blocked: {
       verified: nullableText(data.verifiedBlock),
@@ -135,8 +139,10 @@ function readReadiness(value: unknown) {
         required: diversity(required),
       };
     }),
-    definition: list(data.definition, 10),
-    targets: generationRecord(data.targets),
+    definition,
+    baseDefinition: maximumReturnPolicy ? list(definition[1], 10) : definition,
+    maximumReturnPolicy,
+    targets,
     samplePool: list(data.samplePool, 5),
     payoutWeights: list(data.payoutWeights, 1024),
     developmentGaps:
@@ -180,11 +186,14 @@ export async function readReplay(
     signal,
   );
   const raw = generationRecord(await readGenerationJson(response));
-  const events = readSeededLedger(raw);
+  const { events, maximumReturn } = readSeededRound(raw);
   if (
     raw.snapshotId !== review.mathHash ||
     raw.evaluatorVersion !== review.evaluatorVersion ||
     raw.streamVersion !== review.streamVersion ||
+    generationRecord(raw.rules).cap !== review.cap ||
+    maximumReturn?.policy.kind !== review.maximumReturnPolicy?.kind ||
+    maximumReturn?.poolEligible === false ||
     events.at(-1)?.runningTotal !== BigInt(round.payout)
   )
     invalidGeneration();

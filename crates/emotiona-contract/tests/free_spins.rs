@@ -29,7 +29,7 @@ fn forced_triggers_use_the_same_bounded_steps_without_changing_seeded_play() {
     let snapshot = resolve_lines(&input.to_string()).unwrap();
     let rules = Rules::default();
     let natural = play_resolved_round(&snapshot, seed(), rules).unwrap();
-    assert_eq!(natural.total(), Amount(2_000_000));
+    assert_eq!(natural.total(), Amount(2_000_000).into());
 
     let forced = test_final_spin_retrigger(&snapshot, seed(), rules, 1_000_000).unwrap();
     let remaining: Vec<_> = forced
@@ -48,7 +48,7 @@ fn forced_triggers_use_the_same_bounded_steps_without_changing_seeded_play() {
     assert_eq!(remaining, [2, 1, 0, 3, 2, 1, 0]);
     assert_eq!(
         forced.events().last().unwrap().running_total,
-        Amount(17_000_000)
+        Amount(17_000_000).into()
     );
     assert_eq!(
         play_resolved_round(&snapshot, seed(), rules)
@@ -114,7 +114,7 @@ fn the_last_spin_retriggers_and_the_next_multiplier_does_not_apply_early() {
             ("exit", 0),
         ]
     );
-    assert_eq!(round.total(), Amount(17_000_000));
+    assert_eq!(round.total(), Amount(17_000_000).into());
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn stops_at_the_exact_cap_before_the_entry_or_next_multiplier() {
             },
         )
         .unwrap();
-        assert_eq!(round.total(), Amount(cap));
+        assert_eq!(round.total(), Amount(cap).into());
         let [award, end] = &round.events()[round.events().len() - 2..] else {
             panic!()
         };
@@ -158,6 +158,148 @@ fn stops_at_the_exact_cap_before_the_entry_or_next_multiplier() {
             usize::from(mode == "free-spins"),
         );
     }
+}
+
+#[test]
+fn maximum_return_policies_settle_a_scheduled_spin_and_keep_raw_awards() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["winRules"]["rules"][0]["awards"][0]["amount"] = json!("4800000000");
+    draft["winRules"]["rules"][1]["awards"][0]["amount"] = json!("700000000");
+    draft["freeSpins"]["retriggerThreshold"] = json!(15);
+    draft["freeSpins"]["multiplierIncrement"] = json!(0);
+    let rules = Rules {
+        cap: Some(Amount(5_000_000_000)),
+        ..Rules::default()
+    };
+    let hard =
+        play_resolved_round(&resolve_lines(&draft.to_string()).unwrap(), seed(), rules).unwrap();
+    assert_eq!(hard.total(), Amount(5_000_000_000).into());
+    assert_eq!(hard.events().len(), 25);
+    assert!(hard.pool_eligible());
+    assert!(hard.maximum_return().is_none());
+    assert!(matches!(
+        hard.events().last().unwrap().payload,
+        Payload::RoundCompleted {
+            reason: Completion::HardCap
+        }
+    ));
+
+    for (kind, credits, eligible) in [
+        ("capped-continuation", [4800, 200, 0], true),
+        ("natural-limit", [4800, 700, 700], true),
+        ("pool-exclusion", [4800, 700, 700], false),
+    ] {
+        let policy = json!({"version": 1, "kind": kind});
+        draft["maximumReturnPolicy"] = policy.clone();
+        let snapshot = resolve_lines(&draft.to_string()).unwrap();
+        let round = play_resolved_round(&snapshot, seed(), rules).unwrap();
+        let awarded: Vec<_> = round
+            .events()
+            .iter()
+            .filter_map(|event| {
+                matches!(event.payload, Payload::AwardApplied { .. })
+                    .then_some(event.delta.0 / 1_000_000)
+            })
+            .collect();
+        assert_eq!(awarded, credits);
+        assert_eq!(round.events().len(), 39);
+        assert_eq!(
+            serde_json::to_value(&round).unwrap()["maximumReturn"],
+            json!({
+                "policy": policy,
+                "rawAward": "6200000000",
+                "creditedAward": (credits.iter().sum::<u64>() * 1_000_000).to_string(),
+                "poolEligible": eligible
+            })
+        );
+        let reopened = read_canonical_lines(snapshot.canonical_math()).unwrap();
+        let replay = play_resolved_round(&reopened, seed(), rules).unwrap();
+        assert_eq!(to_vec(&round).unwrap(), to_vec(&replay).unwrap());
+        assert_ne!(
+            snapshot.math_hash(),
+            resolve_lines(DRAFT).unwrap().math_hash()
+        );
+        let cap = rules.cap.unwrap().0;
+        let target = round.allocation_payout().map_or(0, |payout| payout.0);
+        let run = Generation::prepare(
+            &snapshot,
+            &plan(cap, target),
+            Settings {
+                evidence_seeds: 0,
+                ..settings()
+            },
+        )
+        .unwrap();
+        let mut discovery = run.start();
+        run.scan(&mut discovery, 3..4).unwrap();
+        let stats = discovery.maximum_return().unwrap();
+        assert_eq!(stats.at_or_above_limit, 1);
+        assert_eq!(stats.over_limit, 1);
+        assert_eq!(stats.clipped, u32::from(kind == "capped-continuation"));
+        assert_eq!(stats.excluded, u32::from(!eligible));
+        assert_eq!(discovery.outcomes().len(), usize::from(eligible));
+    }
+}
+
+#[test]
+fn an_unenumerated_natural_limit_needs_evidence_and_rejects_unknown_versions() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["evaluatorVersion"] = json!(4);
+    draft.as_object_mut().unwrap().remove("freeSpins");
+    draft["maximumReturnPolicy"] = json!({"version": 1, "kind": "natural-limit"});
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let cap = Amount(1_000_000);
+    let observed = inspect_support(&snapshot, cap, 0, &[seed()], 1).unwrap();
+    assert_eq!(observed.natural(), &NaturalSupport::Seeded);
+    assert_eq!(observed.replayed(Amount(2_000_000)), 1);
+    assert_eq!(observed.replayed(cap), 0);
+
+    draft["maximumReturnPolicy"]["version"] = json!(2);
+    assert!(
+        resolve_lines(&draft.to_string())
+            .unwrap_err()
+            .contains("policy version")
+    );
+    let tampered = std::str::from_utf8(snapshot.canonical_math())
+        .unwrap()
+        .replace(
+            r#""version":1,"kind":"natural-limit""#,
+            r#""version":2,"kind":"natural-limit""#,
+        );
+    assert!(
+        read_canonical_lines(tampered.as_bytes())
+            .unwrap_err()
+            .contains("policy version")
+    );
+}
+
+#[test]
+fn full_free_spins_draft_binds_the_policy_and_rejects_extra_or_duplicate_fields() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["presentation"] = json!({"label": "Maximum return", "layout": "test"});
+    draft["targetHash"] = json!("a".repeat(64));
+    draft["maximumReturnPolicy"] = json!({"version": 1, "kind": "capped-continuation"});
+    assert_eq!(draft.as_object().unwrap().len(), 11);
+    assert_eq!(
+        resolve_lines(&draft.to_string()).unwrap().math_hash(),
+        "aeec975ba13fb18d751678d033af024b37f04d9fd0e429cf270653837502101b",
+    );
+    let duplicate = draft.to_string().replacen(
+        '{',
+        r#"{"maximumReturnPolicy":{"version":1,"kind":"capped-continuation"},"#,
+        1,
+    );
+    assert!(
+        resolve_lines(&duplicate)
+            .unwrap_err()
+            .contains("duplicate field")
+    );
+    draft["unexpected"] = json!(true);
+    assert!(
+        resolve_lines(&draft.to_string())
+            .unwrap_err()
+            .contains("unknown field")
+    );
 }
 
 #[test]
@@ -207,6 +349,65 @@ fn plan(cap: u64, payout: u64) -> PlanInput {
         }],
         ranges: vec![],
     }
+}
+
+#[test]
+fn excluded_observations_neither_cover_the_loss_bucket_nor_vanish_from_statistics() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["maximumReturnPolicy"] = json!({"version": 1, "kind": "pool-exclusion"});
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan(2_000_000, 0),
+        Settings {
+            evidence_seeds: 0,
+            ..settings()
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 3..4).unwrap();
+    assert_eq!(discovery.outcomes().len(), 0);
+    let pool = run.build_pool(&discovery).unwrap();
+    assert_eq!(pool.missing_probability(), &Share::new(1, 1).unwrap());
+    assert!(matches!(
+        run.sample(&pool, seed()),
+        Err(Error::IncompleteCoverage)
+    ));
+    let checkpoint = discovery.checkpoint().unwrap();
+    let mut changed: Value = serde_json::from_slice(&checkpoint).unwrap();
+    assert_eq!(
+        changed["maximumReturn"],
+        json!({
+            "policy": {"version": 1, "kind": "pool-exclusion"},
+            "atOrAboveLimit": 1, "overLimit": 1, "clipped": 0, "excluded": 1,
+            "rawMaximum": "17000000", "creditedMaximum": "17000000"
+        })
+    );
+    changed["maximumReturn"]["excluded"] = json!(0);
+    assert!(matches!(
+        run.restore(&to_vec(&changed).unwrap()),
+        Err(Error::InvalidCheckpoint)
+    ));
+    assert_eq!(
+        run.restore(&checkpoint).unwrap().checkpoint().unwrap(),
+        checkpoint
+    );
+
+    draft["maximumReturnPolicy"]["kind"] = json!("natural-limit");
+    let natural = resolve_lines(&draft.to_string()).unwrap();
+    let natural_run =
+        Generation::prepare(&natural, &plan(2_000_000, 17_000_000), settings()).unwrap();
+    assert!(matches!(
+        natural_run.restore(&checkpoint),
+        Err(Error::StaleIdentity)
+    ));
+    let mut natural_discovery = natural_run.start();
+    natural_run.scan(&mut natural_discovery, 3..4).unwrap();
+    assert_eq!(
+        natural_discovery.outcomes().next().unwrap().payout,
+        Amount(17_000_000)
+    );
 }
 
 #[test]
@@ -338,7 +539,7 @@ fn feature_source_and_threshold_are_bound_to_replay_identity() {
     let weighted = resolve_lines(&draft.to_string()).unwrap();
     assert_ne!(changed.math_hash(), weighted.math_hash());
     let round = play_resolved_round(&weighted, seed(), Rules::default()).unwrap();
-    assert_eq!(round.total(), Amount(5_000_000));
+    assert_eq!(round.total(), Amount(5_000_000).into());
     assert_eq!(
         round
             .events()
@@ -409,7 +610,7 @@ fn pins_resolved_feature_source_hashes_and_replays_both_sources() {
         assert_eq!(snapshot.math_hash(), vector[key].as_str().unwrap());
         let restored = read_canonical_lines(snapshot.canonical_math()).unwrap();
         let round = play_resolved_round(&restored, seed(), Rules::default()).unwrap();
-        assert_eq!(round.total(), Amount(4_000_000));
+        assert_eq!(round.total(), Amount(4_000_000).into());
         assert_eq!(
             round
                 .events()

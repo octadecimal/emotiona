@@ -47,7 +47,7 @@ fn cascades_remove_wins_and_replay_the_refill_from_canonical_math() {
         .truncate(1);
     let snapshot = resolve_lines(&input.to_string()).unwrap();
     let replay = play_resolved_round(&snapshot, [0; 32], Rules::default()).unwrap();
-    assert_eq!(replay.total(), Amount(2_000_000));
+    assert_eq!(replay.total(), Amount(2_000_000).into());
     let inspected = to_value(&replay).unwrap();
     let transformed = inspected["events"]
         .as_array()
@@ -71,6 +71,45 @@ fn cascades_remove_wins_and_replay_the_refill_from_canonical_math() {
     assert_eq!(
         inspected,
         to_value(play_resolved_round(&reopened, [0; 32], Rules::default()).unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn maximum_return_wraps_grid_effects_and_settles_through_the_last_transform() {
+    let mut input = draft("cascade", "a", json!([]));
+    input["winRules"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let rules = Rules {
+        cap: Some(Amount(1_000_000)),
+        ..Rules::default()
+    };
+    let baseline = resolve_lines(&input.to_string()).unwrap();
+    let hard_stop = play_resolved_round(&baseline, [0; 32], rules).unwrap();
+    let capped = json!({"version":1,"kind":"capped-continuation"});
+    input["maximumReturnPolicy"] = capped.clone();
+    let snapshot = resolve_lines(&input.to_string()).unwrap();
+    let canonical: Value = serde_json::from_slice(snapshot.canonical_math()).unwrap();
+    assert_eq!(canonical[0], "emotiona-maximum-return-math");
+    assert_eq!(canonical[1][0], "emotiona-grid-effects-math");
+    assert_eq!(canonical[2], capped);
+    assert_ne!(baseline.math_hash(), snapshot.math_hash());
+
+    let reopened = read_canonical_lines(snapshot.canonical_math()).unwrap();
+    let replay = play_resolved_round(&reopened, [0; 32], rules).unwrap();
+    assert!(replay.events().len() > hard_stop.events().len());
+    let evidence = to_value(&replay).unwrap();
+    assert_eq!(evidence["evaluatorVersion"], 7);
+    assert_eq!(
+        evidence["maximumReturn"],
+        json!({
+            "policy": capped, "rawAward": "2000000", "creditedAward": "1000000", "poolEligible": true
+        })
+    );
+    assert_eq!(
+        evidence,
+        to_value(play_resolved_round(&snapshot, [0; 32], rules).unwrap()).unwrap()
     );
 }
 

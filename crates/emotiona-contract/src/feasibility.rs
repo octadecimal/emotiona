@@ -284,7 +284,10 @@ impl Assessment {
     }
 }
 
-fn validated_exacts(plan: &PlanInput) -> Result<BTreeMap<Amount, ExactTarget>, Box<Blocker>> {
+fn validated_exacts(
+    plan: &PlanInput,
+    payout_limit: Amount,
+) -> Result<BTreeMap<Amount, ExactTarget>, Box<Blocker>> {
     if plan.cap.0 == 0 {
         return Err(Box::new(Blocker::InvalidCap));
     }
@@ -295,7 +298,7 @@ fn validated_exacts(plan: &PlanInput) -> Result<BTreeMap<Amount, ExactTarget>, B
     }
     let mut exacts = BTreeMap::new();
     for exact in &plan.exacts {
-        if exact.payout > plan.cap || exacts.insert(exact.payout, exact.clone()).is_some() {
+        if exact.payout > payout_limit || exacts.insert(exact.payout, exact.clone()).is_some() {
             return Err(Box::new(Blocker::InvalidExact {
                 payout: exact.payout,
             }));
@@ -303,7 +306,7 @@ fn validated_exacts(plan: &PlanInput) -> Result<BTreeMap<Amount, ExactTarget>, B
     }
     let mut upper = Amount(0);
     for range in &plan.ranges {
-        if range.lower <= upper || range.lower > range.upper || range.upper > plan.cap {
+        if range.lower <= upper || range.lower > range.upper || range.upper > payout_limit {
             return Err(Box::new(Blocker::InvalidRange {
                 lower: range.lower,
                 upper: range.upper,
@@ -533,7 +536,15 @@ pub fn assess(
     plan: &PlanInput,
     evidence: &SupportEvidence,
 ) -> Assessment {
-    let mut exacts = match validated_exacts(plan) {
+    let payout_limit = if snapshot
+        .maximum_return_policy()
+        .is_some_and(|policy| policy.kind == crate::maximum_return::PolicyKind::NaturalLimit)
+    {
+        Amount(u64::MAX)
+    } else {
+        plan.cap
+    };
+    let mut exacts = match validated_exacts(plan, payout_limit) {
         Ok(exacts) => exacts,
         Err(error) => return Assessment::blocked(vec![*error], Vec::new()),
     };

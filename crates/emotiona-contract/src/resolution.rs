@@ -4,6 +4,7 @@ use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{
     free_spins::{self, EVALUATOR_VERSION as FREE_SPINS_VERSION},
     grid_effects::{self, EVALUATOR_VERSION as GRID_EFFECTS_VERSION},
+    maximum_return::MaximumReturnPolicy,
     stream::STREAM_VERSION,
     win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, TOPOLOGY_EVALUATOR_VERSION, WinRules},
 };
@@ -98,6 +99,8 @@ struct Draft {
     free_spins: Option<Object<free_spins::Config>>,
     #[serde(default, deserialize_with = "present_object")]
     grid_effects: Option<Object<grid_effects::Config>>,
+    #[serde(default, deserialize_with = "present_object")]
+    maximum_return_policy: Option<Object<MaximumReturnPolicy>>,
 }
 
 fn present_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
@@ -153,9 +156,14 @@ pub struct ResolvedSnapshot {
     win_rules: Option<WinRules>,
     free_spins: Option<free_spins::Resolved>,
     grid_effects: Option<grid_effects::Config>,
+    maximum_return_policy: Option<MaximumReturnPolicy>,
 }
 
 impl ResolvedSnapshot {
+    pub fn maximum_return_policy(&self) -> Option<MaximumReturnPolicy> {
+        self.maximum_return_policy
+    }
+
     pub(crate) fn grid_effects(&self) -> Option<&grid_effects::Config> {
         self.grid_effects.as_ref()
     }
@@ -401,6 +409,27 @@ fn bind_grid_effects(
     Ok(base)
 }
 
+const MAXIMUM_RETURN_MATH_TAG: &str = "emotiona-maximum-return-math";
+
+fn bind_maximum_return(
+    mut resolved: ResolvedSnapshot,
+    policy: MaximumReturnPolicy,
+) -> Result<ResolvedSnapshot, String> {
+    let base = serde_json::from_slice::<&serde_json::value::RawValue>(&resolved.canonical_math)
+        .map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&(MAXIMUM_RETURN_MATH_TAG, base, policy))
+        .map_err(|error| error.to_string())?;
+    require(
+        bytes.len() <= MAX_BYTES,
+        "canonical math exceeds byte limit",
+    )?;
+    resolved.math_hash = format!("{:x}", Sha256::digest(&bytes));
+    resolved.snapshot.id.clone_from(&resolved.math_hash);
+    resolved.canonical_math = bytes;
+    resolved.maximum_return_policy = Some(policy);
+    Ok(resolved)
+}
+
 fn bind_rules(base: &[u8], rules: &WinRules) -> Result<Vec<u8>, String> {
     let base = serde_json::from_slice::<&serde_json::value::RawValue>(base)
         .map_err(|error| error.to_string())?;
@@ -460,6 +489,29 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         bytes.len() <= MAX_BYTES,
         "canonical math exceeds byte limit",
     )?;
+    if bytes.starts_with(br#"["emotiona-maximum-return-math","#) {
+        let (tag, base, Object(policy)): (
+            &str,
+            &serde_json::value::RawValue,
+            Object<MaximumReturnPolicy>,
+        ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        require(
+            tag == MAXIMUM_RETURN_MATH_TAG
+                && !base
+                    .get()
+                    .starts_with(r#"["emotiona-maximum-return-math","#),
+            "nested maximum return policy",
+        )?;
+        let mut resolved =
+            bind_maximum_return(read_canonical_lines(base.get().as_bytes())?, policy)?;
+        require(resolved.canonical_math == bytes, "noncanonical math bytes")?;
+        resolved
+            .snapshot
+            .definition
+            .id
+            .clone_from(&resolved.math_hash);
+        return Ok(resolved);
+    }
     if bytes.starts_with(br#"["emotiona-grid-effects-math","#) {
         let (tag, version, base, Object(config)): (
             String,
@@ -623,6 +675,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         win_rules: None,
         free_spins: None,
         grid_effects: None,
+        maximum_return_policy: None,
     })
 }
 
@@ -711,11 +764,16 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         win_rules,
         free_spins: None,
         grid_effects: None,
+        maximum_return_policy: None,
     };
-    match (draft.free_spins, feature, draft.grid_effects) {
-        (Some(Object(config)), Some(feature), None) => bind_free_spins(resolved, feature, config),
-        (None, None, Some(Object(config))) => bind_grid_effects(resolved, config),
-        _ => Ok(resolved),
+    let resolved = match (draft.free_spins, feature, draft.grid_effects) {
+        (Some(Object(config)), Some(feature), None) => bind_free_spins(resolved, feature, config)?,
+        (None, None, Some(Object(config))) => bind_grid_effects(resolved, config)?,
+        _ => resolved,
+    };
+    match draft.maximum_return_policy {
+        Some(Object(policy)) => bind_maximum_return(resolved, policy),
+        None => Ok(resolved),
     }
 }
 

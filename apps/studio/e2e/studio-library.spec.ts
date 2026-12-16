@@ -76,6 +76,17 @@ test("maps disabled symbol settings without exposing disabled reel destinations"
   await page.getByText("Import definition or table", { exact: true }).click();
   await input.fill(exportDefinition(template));
   await previewImport.click();
+  const targetMix = library.getByRole("checkbox", {
+    name: "Target mix",
+    exact: true,
+  });
+  await targetMix.check();
+  await expect(
+    library.getByText(
+      "The adopted threshold uses this draft’s maximum return policy.",
+    ),
+  ).toBeVisible();
+  await targetMix.uncheck();
   await library.getByRole("checkbox", { name: "Symbol settings" }).check();
   const plumMap = library.getByLabel("Map symbol plum");
   const cherryMap = library.getByLabel("Map symbol cherry");

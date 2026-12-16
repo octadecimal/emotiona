@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { checkpoints, describeSession, describeSessions } from "./sampling";
+import {
+  checkpoints,
+  describeSession,
+  describeSessions,
+  readSampleDraw,
+} from "./sampling";
 
 const draws = [0, 4, 0, 0.5, 1, 0, 5, 0].map((award, index) => ({
   payout: BigInt(award * 1_000_000),
@@ -64,4 +69,69 @@ it("retains small variance when both awards are near the amount limit", () => {
     featureEntries: 0,
   }));
   expect(checkpoints(sample, [2])[0]?.standardError).toBe(0.0000005);
+});
+
+it("keeps wide natural observations and only accepts narrow eligible weighted draws", () => {
+  const exact = 2n * ((1n << 64n) - 1n);
+  const wide = exact.toString();
+  const cap = 5_000_000n;
+  const policy = { version: 1, kind: "pool-exclusion" } as const;
+  const execution = { cap, policy };
+  const draw = {
+    payout: wide,
+    featureEntries: 0,
+    maximumReturn: {
+      policy,
+      rawAward: wide,
+      creditedAward: wide,
+      poolEligible: false,
+    },
+  };
+  const natural = readSampleDraw(draw, "natural", execution);
+  expect(natural).toMatchObject({
+    payout: exact,
+    maximumReturn: { rawAward: exact, poolEligible: false },
+  });
+  expect(describeSession([natural], 1).largest).toBe(exact);
+  expect(() => readSampleDraw(draw, "final", execution)).toThrow();
+  expect(() =>
+    readSampleDraw(draw, "natural", { cap, policy: undefined }),
+  ).toThrow();
+  expect(() =>
+    readSampleDraw({ payout: "0", featureEntries: 0 }, "natural", execution),
+  ).toThrow();
+  expect(() =>
+    readSampleDraw(
+      {
+        ...draw,
+        maximumReturn: {
+          ...draw.maximumReturn,
+          policy: { ...policy, kind: "natural-limit" },
+        },
+      },
+      "natural",
+      execution,
+    ),
+  ).toThrow();
+
+  const capped = { version: 1, kind: "capped-continuation" } as const;
+  expect(
+    readSampleDraw(
+      {
+        ...draw,
+        payout: cap.toString(),
+        maximumReturn: {
+          ...draw.maximumReturn,
+          policy: capped,
+          poolEligible: true,
+          creditedAward: cap.toString(),
+        },
+      },
+      "final",
+      { cap, policy: capped },
+    ),
+  ).toMatchObject({
+    payout: cap,
+    maximumReturn: { rawAward: exact, creditedAward: cap, poolEligible: true },
+  });
 });

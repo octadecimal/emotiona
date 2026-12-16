@@ -2,6 +2,7 @@ use crate::{
     Amount, Definition,
     independent::{CELLS, CellDraws},
     lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
+    maximum_return::{PolicyKind, RoundAward, RoundMaximumReturn},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
     win_rules::{
@@ -174,7 +175,7 @@ pub struct Event {
     pub sequence: usize,
     pub mode_path: Vec<String>,
     pub delta: Amount,
-    pub running_total: Amount,
+    pub running_total: RoundAward,
     pub payload: Payload,
 }
 
@@ -188,8 +189,10 @@ pub struct GeneratedRound {
     seed: Seed,
     wager: Amount,
     rules: Rules,
-    total: Amount,
+    total: RoundAward,
     events: Vec<Event>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<RoundMaximumReturn>,
 }
 
 impl GeneratedRound {
@@ -197,8 +200,43 @@ impl GeneratedRound {
         &self.events
     }
 
-    pub fn total(&self) -> Amount {
+    pub fn total(&self) -> RoundAward {
         self.total
+    }
+
+    pub fn maximum_return(&self) -> Option<RoundMaximumReturn> {
+        self.maximum_return
+    }
+
+    pub fn pool_eligible(&self) -> bool {
+        self.maximum_return
+            .is_none_or(|evidence| evidence.pool_eligible)
+    }
+
+    /// Complete credited total usable as an allocation key, if eligible and in range.
+    pub fn allocation_payout(&self) -> Option<Amount> {
+        self.pool_eligible()
+            .then(|| self.total.as_amount())
+            .flatten()
+    }
+}
+
+/// The settlement ledger for a forced test, without a replay identity.
+pub struct ForcedRound(pub(crate) GeneratedRound);
+
+impl ForcedRound {
+    pub fn events(&self) -> &[Event] {
+        self.0.events()
+    }
+
+    pub fn maximum_return(&self) -> Option<RoundMaximumReturn> {
+        self.0.maximum_return()
+    }
+}
+
+impl AsRef<[Event]> for ForcedRound {
+    fn as_ref(&self) -> &[Event] {
+        self.events()
     }
 }
 
@@ -215,7 +253,7 @@ impl Context<'_> {
         &self.state.events
     }
 
-    pub fn running_total(&self) -> Amount {
+    pub fn running_total(&self) -> RoundAward {
         self.state.total
     }
 
@@ -366,12 +404,18 @@ fn play_identified_round(
     event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
     let stream_version = resolved.stream_version();
+    let policy = resolved.maximum_return_policy();
     let mut state = State {
         definition: &resolved.snapshot().definition,
         free_spins_definition: resolved.free_spins().map(|feature| &feature.definition),
         stream: DrawStream::new(stream_version, seed).map_err(RoundError::Stream)?,
-        cap: rules.cap,
-        total: Amount(0),
+        cap: match policy.map(|policy| policy.kind) {
+            Some(PolicyKind::NaturalLimit | PolicyKind::PoolExclusion) => None,
+            _ => rules.cap,
+        },
+        stop_at_cap: policy.is_none(),
+        total: RoundAward::default(),
+        raw_award: RoundAward::default(),
         awards: HashSet::new(),
         round: Variables::new(),
         spin: None,
@@ -397,6 +441,13 @@ fn play_identified_round(
                 rules,
                 total: state.total,
                 events: state.events,
+                maximum_return: policy.map(|policy| RoundMaximumReturn {
+                    policy,
+                    raw_award: state.raw_award,
+                    credited_award: state.total,
+                    pool_eligible: policy.kind != PolicyKind::PoolExclusion
+                        || rules.cap.is_none_or(|cap| state.total <= cap.into()),
+                }),
             });
         }
     }
@@ -431,7 +482,9 @@ struct State<'a> {
     free_spins_definition: Option<&'a Definition>,
     stream: DrawStream,
     cap: Option<Amount>,
-    total: Amount,
+    stop_at_cap: bool,
+    total: RoundAward,
+    raw_award: RoundAward,
     awards: HashSet<String>,
     round: Variables,
     spin: Option<Variables>,
@@ -571,7 +624,10 @@ impl State<'_> {
             }
         };
         self.record(delta, payload)?;
-        Ok((self.cap == Some(self.total)).then_some(Completion::HardCap))
+        Ok(
+            (self.stop_at_cap && self.cap.map(RoundAward::from) == Some(self.total))
+                .then_some(Completion::HardCap),
+        )
     }
 
     fn credit(&mut self, id: &str, amount: Amount) -> Result<Amount, RoundError> {
@@ -582,17 +638,16 @@ impl State<'_> {
         if !self.awards.insert(id.to_owned()) {
             return Err(RoundError::DuplicateAward);
         }
-        let credited = match self.cap {
-            Some(cap) => amount.0.min(cap.0 - self.total.0),
-            None => amount.0,
-        };
-        self.total = Amount(
-            self.total
-                .0
-                .checked_add(credited)
-                .ok_or(RoundError::AwardOverflow)?,
-        );
-        Ok(Amount(credited))
+        self.raw_award.0 += u128::from(amount.0);
+        // Each credit is a u64 and the step budget bounds the number of credits.
+        let after = self.total.0 + u128::from(amount.0);
+        let total = RoundAward(self.cap.map_or(after, |cap| after.min(u128::from(cap.0))));
+        if self.stop_at_cap && total.as_amount().is_none() {
+            return Err(RoundError::AwardOverflow);
+        }
+        let credited = Amount((total.0 - self.total.0) as u64);
+        self.total = total;
+        Ok(credited)
     }
 
     fn reveal(&self, stops: [u32; 5]) -> Result<Payload, RoundError> {

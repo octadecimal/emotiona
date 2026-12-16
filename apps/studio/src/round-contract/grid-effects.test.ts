@@ -59,6 +59,17 @@ it("binds topology, action order and canonical grid weights to the shared evalua
     }),
   );
   expect(changed.mathHash).not.toBe(hash);
+  const maximumReturnPolicy = { version: 1, kind: "capped-continuation" };
+  const optedIn = await resolveLines(
+    JSON.stringify({ ...draft, maximumReturnPolicy }),
+  );
+  expect(optedIn.snapshot.evaluatorVersion).toBe(7);
+  expect(JSON.parse(optedIn.canonicalMath)).toEqual([
+    "emotiona-maximum-return-math",
+    JSON.parse(initial.canonicalMath),
+    maximumReturnPolicy,
+  ]);
+  expect(optedIn.mathHash).not.toBe(hash);
 });
 
 it("explains which History groups to adopt when Grid Effects has no Win Rules", () => {
