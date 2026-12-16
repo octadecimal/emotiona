@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { exportDefinition } from "../src/library/imports";
+import { decodeLinesDraft } from "../src/studio-preview/lines-draft";
+import { orchardLines } from "../src/studio-preview/lines-starter";
+import { decodeEditorJson } from "../src/studio-preview/revision-client";
 
 async function gameOperation(page: Page, operation: object) {
   return page.evaluate(async (operation) => {
@@ -15,6 +19,7 @@ async function gameOperation(page: Page, operation: object) {
       status: result.status,
       data: (await result.json()) as {
         definition?: string;
+        editor?: string;
         draftVersion?: number;
         revisionId?: string;
         origin?: { kind: string };
@@ -33,6 +38,94 @@ const mixed = [["cherry"], ["lemon", "cherry"], ["bell"], ["star"], ["seven"]];
 function draftId(page: Page) {
   return new URL(page.url()).searchParams.get("studio-draft");
 }
+
+test("maps disabled symbol settings without exposing disabled reel destinations", async ({
+  page,
+}) => {
+  const plum = {
+    ...orchardLines.symbols[0],
+    id: "plum",
+    name: "Plum",
+    enabled: false,
+  };
+  const current = decodeLinesDraft({
+    ...orchardLines,
+    symbols: [...orchardLines.symbols, plum],
+  });
+  const template = decodeLinesDraft({
+    ...orchardLines,
+    symbols: [...orchardLines.symbols, { ...plum, name: "Purple plum" }],
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByText("Personal library", { exact: true }).click();
+  await page.getByText("Import definition or table", { exact: true }).click();
+  const library = page.getByRole("region", { name: "Library controls" });
+  const input = library.getByLabel("Import text");
+  const previewImport = library.getByRole("button", { name: "Preview import" });
+  await input.fill(exportDefinition(current));
+  await previewImport.click();
+  await library
+    .getByLabel("New draft name")
+    .fill(`Mapping ${randomUUID().slice(0, 8)}`);
+  await library.getByRole("button", { name: "Create imported draft" }).click();
+  await expect(page).toHaveURL(/studio-draft=/u);
+  const gameId = draftId(page);
+
+  await page.getByText("Personal library", { exact: true }).click();
+  await page.getByText("Import definition or table", { exact: true }).click();
+  await input.fill(exportDefinition(template));
+  await previewImport.click();
+  await library.getByRole("checkbox", { name: "Symbol settings" }).check();
+  const plumMap = library.getByLabel("Map symbol plum");
+  const cherryMap = library.getByLabel("Map symbol cherry");
+  const preview = library.getByRole("button", {
+    name: "Preview selected components",
+  });
+  const apply = library.getByRole("button", {
+    name: "Apply selected components",
+  });
+  await expect(plumMap).toHaveValue("plum");
+  await cherryMap.selectOption("plum");
+  await plumMap.selectOption("cherry");
+  await preview.click();
+  await expect(apply).toBeVisible();
+
+  await library
+    .getByRole("checkbox", { name: "Reel sources, weights and constraints" })
+    .check();
+  await expect(
+    cherryMap.getByRole("option", { name: "Plum (plum)" }),
+  ).toHaveCount(0);
+  await expect(cherryMap).toHaveValue("");
+  await preview.click();
+  await expect(library.getByRole("alert")).toContainText("enabled symbol");
+  await expect(apply).toHaveCount(0);
+  await cherryMap.selectOption("cherry");
+  await plumMap.selectOption("plum");
+  await preview.click();
+  await apply.click();
+
+  async function savedPlum(): Promise<unknown> {
+    const result = await gameOperation(page, {
+      type: "versionedDraft",
+      gameId,
+    });
+    if (result.status !== 200 || !result.data.editor)
+      throw new Error("Missing saved draft editor.");
+    const draft = decodeLinesDraft(decodeEditorJson(result.data.editor));
+    return draft.symbols.find(({ id }) => id === "plum");
+  }
+  await expect
+    .poll(savedPlum)
+    .toMatchObject({ name: "Purple plum", enabled: false });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(savedPlum).toMatchObject({ name: "Plum", enabled: false });
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect
+    .poll(savedPlum)
+    .toMatchObject({ name: "Purple plum", enabled: false });
+});
 
 test("previews imports and forks authorized templates as independent private drafts", async ({
   page,

@@ -68,9 +68,14 @@ describe("Studio library imports", () => {
     const before = {
       ...source,
       freeSpins: {
+        modeId: "free-spins",
         symbolId: "seven",
         entryThreshold: 3,
         retriggerThreshold: 3,
+        initialSpins: 2,
+        retriggerSpins: 3,
+        initialMultiplier: 1,
+        multiplierIncrement: 1,
       },
     };
     const after = {
@@ -112,6 +117,66 @@ describe("Studio library imports", () => {
     expect(() =>
       adoptLibraryParts(destination, source, ["reels"], { cherry: "disabled" }),
     ).toThrow(/enabled symbol/i);
+  });
+
+  it("allows settings-only mappings to disabled symbols in mixed imports", () => {
+    const plum = {
+      ...source.symbols[0],
+      id: "plum",
+      name: "Plum",
+      enabled: false,
+    };
+    const current = decodeLinesDraft({
+      ...source,
+      symbols: [...source.symbols, plum],
+    });
+    const template = decodeLinesDraft({
+      ...source,
+      symbols: [...source.symbols, { ...plum, name: "Purple plum" }],
+      paytable: {
+        increment: "0.1",
+        rules: [{ symbolId: "plum", count: 3, policy: "Disabled" }],
+      },
+    });
+
+    const settings = adoptLibraryParts(current, template, ["symbols"], {});
+    expect(settings.symbols.at(-1)).toMatchObject({
+      id: "plum",
+      name: "Purple plum",
+      enabled: false,
+    });
+    const mixed = adoptLibraryParts(
+      current,
+      template,
+      ["symbols", "reels", "pays"],
+      {},
+    );
+    expect(mixed.symbols.at(-1)).toMatchObject({
+      id: "plum",
+      name: "Purple plum",
+      enabled: false,
+    });
+    expect(mixed.paytable?.rules).toEqual([
+      { symbolId: "plum", count: 3, policy: "Disabled" },
+    ]);
+    expect(() =>
+      adoptLibraryParts(current, template, ["symbols", "reels"], {
+        cherry: "plum",
+        plum: "cherry",
+      }),
+    ).toThrow(/enabled symbol/i);
+    expect(() =>
+      adoptLibraryParts(current, template, ["symbols", "pays"], {
+        lemon: "plum",
+        plum: "lemon",
+      }),
+    ).toThrow(/enabled symbol/i);
+    expect(
+      adoptLibraryParts(current, template, ["symbols"], {
+        lemon: "plum",
+        plum: "lemon",
+      }).symbols.at(-1),
+    ).toMatchObject({ id: "plum", name: "Lemon", enabled: false });
   });
 
   it("requires explicit units and refuses formula cells, missing symbols and duplicate stops", () => {

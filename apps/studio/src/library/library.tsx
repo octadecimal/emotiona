@@ -9,9 +9,9 @@ import {
   adoptLibraryParts,
   exportDefinition,
   libraryParts,
+  librarySymbolMappings,
   previewDefinition,
   previewTable,
-  referencedSymbols,
 } from "./imports";
 import type { LibraryPart } from "./imports";
 import type { ImportFormat, LibraryClient, LibraryRevision } from "./client";
@@ -127,8 +127,10 @@ function LibraryPanel({
   const [status, setStatus] = useState("");
   const busyRef = useRef(false);
   const retry = useRef<{ key: string; id: string } | undefined>(undefined);
-  const ids = preview ? referencedSymbols(preview.value, parts) : [];
-  const destinations = current?.symbols.filter(({ enabled }) => enabled) ?? [];
+  const symbolMappings =
+    preview && current
+      ? librarySymbolMappings(current, preview.value, parts)
+      : [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -512,17 +514,16 @@ function LibraryPanel({
                     {label}
                   </label>
                 ))}
-                {ids.map((id) => (
+                {symbolMappings.map(({ id, destinations }) => (
                   <label key={id}>
                     Map symbol {id}
                     <select
                       value={
-                        (Object.hasOwn(mapping, id)
-                          ? mapping[id]
-                          : undefined) ??
-                        (destinations.some((symbol) => symbol.id === id)
-                          ? id
-                          : "")
+                        destinations.find(
+                          (symbol) =>
+                            symbol.id ===
+                            (Object.hasOwn(mapping, id) ? mapping[id] : id),
+                        )?.id ?? ""
                       }
                       onChange={(event) => {
                         setMapping({ ...mapping, [id]: event.target.value });

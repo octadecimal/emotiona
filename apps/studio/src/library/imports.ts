@@ -162,26 +162,40 @@ export const libraryParts = [
 
 export type LibraryPart = (typeof libraryParts)[number]["id"];
 
-export function referencedSymbols(
+export function librarySymbolMappings(
+  current: LinesDraft,
   source: LinesDraft,
   parts: readonly LibraryPart[],
 ) {
-  const ids = new Set<string>();
+  const requirements = new Map<string, boolean>();
+  const enabled = current.symbols.filter((symbol) => symbol.enabled);
   if (parts.includes("symbols"))
-    for (const { id } of source.symbols) ids.add(id);
+    for (const { id } of source.symbols) requirements.set(id, false);
   if (parts.includes("pays")) {
-    for (const { symbolId } of source.awards) ids.add(symbolId);
-    for (const { symbolId } of source.paytable?.rules ?? []) ids.add(symbolId);
+    for (const { symbolId, policy } of source.paytable?.rules ?? [])
+      requirements.set(
+        symbolId,
+        requirements.get(symbolId) === true || policy !== "Disabled",
+      );
+    for (const { symbolId } of source.awards) requirements.set(symbolId, true);
   }
   if (parts.includes("reels")) {
-    for (const strip of source.strips) for (const id of strip) ids.add(id);
-    for (const [id] of source.cellWeights ?? []) ids.add(id);
+    for (const strip of source.strips)
+      for (const id of strip) requirements.set(id, true);
+    for (const [id] of source.cellWeights ?? []) requirements.set(id, true);
     for (const { counts } of source.reelConstraints ?? [])
-      for (const { symbolId } of counts) ids.add(symbolId);
+      for (const { symbolId } of counts) requirements.set(symbolId, true);
     for (const { rows } of source.reelWeights ?? [])
-      for (const { symbolId } of rows) ids.add(symbolId);
+      for (const { symbolId } of rows) requirements.set(symbolId, true);
   }
-  return [...ids].sort();
+  return [...requirements.keys()].sort().map((id) => {
+    const requiresEnabled = requirements.get(id) === true;
+    return {
+      id,
+      requiresEnabled,
+      destinations: requiresEnabled ? enabled : current.symbols,
+    };
+  });
 }
 
 export function adoptLibraryParts(
@@ -198,16 +212,17 @@ export function adoptLibraryParts(
     throw new Error(
       "Fork the full template to carry its Win Rules with the paytable.",
     );
-  const pairs = referencedSymbols(source, parts).map((id) => {
-    const destination = Object.hasOwn(mapping, id) ? mapping[id] : id;
-    if (
-      !current.symbols.some(
-        (symbol) => symbol.enabled && symbol.id === destination,
-      )
-    )
-      throw new Error(`Map symbol “${id}” to an enabled symbol in this draft.`);
-    return [id, destination] as const;
-  });
+  const pairs = librarySymbolMappings(current, source, parts).map(
+    ({ id, requiresEnabled, destinations }) => {
+      const selected = Object.hasOwn(mapping, id) ? mapping[id] : id;
+      const destination = destinations.find((symbol) => symbol.id === selected);
+      if (!destination)
+        throw new Error(
+          `Map symbol “${id}” to ${requiresEnabled ? "an enabled" : "a"} symbol in this draft.`,
+        );
+      return [id, destination.id] as const;
+    },
+  );
   if (new Set(pairs.map(([, id]) => id)).size !== pairs.length)
     throw new Error("Map each source symbol to a distinct destination symbol.");
   const symbols = new Map(pairs);
