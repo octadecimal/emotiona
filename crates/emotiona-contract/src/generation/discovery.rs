@@ -1,0 +1,259 @@
+use super::{Error, Generation, digest_hex};
+use crate::{
+    Amount,
+    round::{GeneratedRound, Payload, play_resolved_round},
+    stream::Seed,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, ops::Range};
+
+const MAX_CHECKPOINT_BYTES: usize = 512 * 1024;
+
+/// Replay inputs and fingerprints. The trace hash binds the complete seeded
+/// ledger, including draws and completion. Replay materializes it on demand.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Outcome {
+    pub ordinal: u32,
+    pub seed: Seed,
+    pub payout: Amount,
+    pub trace_hash: String,
+    /// The visible cells, so different random inputs can show the same grid.
+    pub grid_hash: String,
+    /// The ordered set of credited Lines paths and their winning symbols.
+    pub pattern_hash: String,
+    /// The visible grid, credited pattern, requested and paid awards, and completion.
+    pub experience_hash: String,
+}
+
+#[derive(Debug)]
+pub struct Discovery {
+    run_hash: String,
+    ranges: Vec<Range<u32>>,
+    outcomes: BTreeMap<u32, Outcome>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Checkpoint {
+    run_hash: String,
+    ranges: Vec<Range<u32>>,
+    retained_ordinals: Vec<u32>,
+}
+
+impl Discovery {
+    pub fn scanned_ranges(&self) -> &[Range<u32>] {
+        &self.ranges
+    }
+
+    pub fn searched(&self) -> u32 {
+        self.ranges
+            .iter()
+            .map(|range| range.end - range.start)
+            .sum()
+    }
+
+    pub fn outcomes(&self) -> impl ExactSizeIterator<Item = &Outcome> {
+        self.outcomes.values()
+    }
+
+    /// Version and immutable inputs are bound by the run hash. Retained IDs
+    /// and cursor ranges are persisted together by the caller.
+    pub fn checkpoint(&self) -> Result<Vec<u8>, Error> {
+        serde_json::to_vec(&Checkpoint {
+            run_hash: self.run_hash.clone(),
+            ranges: self.ranges.clone(),
+            retained_ordinals: self.outcomes.keys().copied().collect(),
+        })
+        .map_err(Error::Encoding)
+    }
+}
+
+impl Generation<'_> {
+    pub fn start(&self) -> Discovery {
+        Discovery {
+            run_hash: self.run_hash.clone(),
+            ranges: Vec::new(),
+            outcomes: BTreeMap::new(),
+        }
+    }
+
+    /// Scan a half-open range. A failed scan commits neither outcomes nor
+    /// cursor, so a caller can safely retry it. Independently scanned shards
+    /// can be joined in any completion order.
+    pub fn scan(&self, discovery: &mut Discovery, range: Range<u32>) -> Result<(), Error> {
+        self.check_run(&discovery.run_hash)?;
+        self.check_range(&range)?;
+        let ranges = joined_ranges(&discovery.ranges, std::slice::from_ref(&range))?;
+        let mut retained = BTreeMap::new();
+        for index in range {
+            let round = self.play(index)?;
+            if self.weights.contains(round.total()) {
+                self.check_retention(discovery.outcomes.len() + retained.len() + 1)?;
+                retained.insert(index, self.describe(index, &round)?);
+            }
+        }
+        discovery.outcomes.append(&mut retained);
+        discovery.ranges = ranges;
+        Ok(())
+    }
+
+    pub fn merge(&self, discovery: &mut Discovery, shard: Discovery) -> Result<(), Error> {
+        self.check_run(&discovery.run_hash)?;
+        self.check_run(&shard.run_hash)?;
+        let ranges = joined_ranges(&discovery.ranges, &shard.ranges)?;
+        self.check_retention(discovery.outcomes.len() + shard.outcomes.len())?;
+        discovery.outcomes.extend(shard.outcomes);
+        discovery.ranges = ranges;
+        Ok(())
+    }
+
+    /// Restore only from canonical ranges and the same frozen run. Replaying
+    /// the bounded scanned positions checks both retained IDs and omissions.
+    pub fn restore(&self, bytes: &[u8]) -> Result<Discovery, Error> {
+        if bytes.len() > MAX_CHECKPOINT_BYTES {
+            return Err(Error::InvalidCheckpoint);
+        }
+        let checkpoint: Checkpoint = serde_json::from_slice(bytes).map_err(Error::Encoding)?;
+        self.check_run(&checkpoint.run_hash)?;
+        if checkpoint.ranges.len() > self.settings.seed_budget as usize
+            || !checkpoint
+                .ranges
+                .windows(2)
+                .all(|pair| pair[0].end < pair[1].start)
+        {
+            return Err(Error::InvalidCheckpoint);
+        }
+        for range in &checkpoint.ranges {
+            self.check_range(range)?;
+        }
+        self.check_retention(checkpoint.retained_ordinals.len())?;
+        let mut discovery = self.start();
+        for range in checkpoint.ranges {
+            self.scan(&mut discovery, range)?;
+        }
+        if !discovery
+            .outcomes
+            .keys()
+            .copied()
+            .eq(checkpoint.retained_ordinals)
+        {
+            return Err(Error::InvalidCheckpoint);
+        }
+        Ok(discovery)
+    }
+
+    /// Materialize the complete ledger for a retained outcome and confirm
+    /// its identity and fingerprints against a fresh execution.
+    pub fn replay(&self, outcome: &Outcome) -> Result<GeneratedRound, Error> {
+        if outcome.ordinal >= self.settings.seed_budget {
+            return Err(Error::InvalidTrace);
+        }
+        let round = self.play(outcome.ordinal)?;
+        if !self.weights.contains(round.total())
+            || self.describe(outcome.ordinal, &round)? != *outcome
+        {
+            return Err(Error::InvalidTrace);
+        }
+        Ok(round)
+    }
+
+    fn check_range(&self, range: &Range<u32>) -> Result<(), Error> {
+        if range.start >= range.end || range.end > self.settings.seed_budget {
+            return Err(Error::InvalidRange);
+        }
+        Ok(())
+    }
+
+    fn check_retention(&self, count: usize) -> Result<(), Error> {
+        if count > self.settings.max_retained as usize {
+            return Err(Error::RetentionLimit);
+        }
+        Ok(())
+    }
+
+    fn play(&self, index: u32) -> Result<GeneratedRound, Error> {
+        play_resolved_round(
+            self.snapshot,
+            self.settings.seed(index),
+            self.allocation.identity().rules(),
+        )
+        .map_err(Error::Replay)
+    }
+
+    fn describe(&self, index: u32, round: &GeneratedRound) -> Result<Outcome, Error> {
+        let grid = revealed_grid(round).ok_or(Error::InvalidTrace)?;
+        let Some(Payload::RoundCompleted { reason }) =
+            round.events().last().map(|event| &event.payload)
+        else {
+            return Err(Error::InvalidTrace);
+        };
+        let credits: Vec<_> = round
+            .events()
+            .iter()
+            .filter_map(|event| match &event.payload {
+                Payload::AwardApplied { id, requested } => {
+                    Some((id.as_str(), *requested, event.delta))
+                }
+                _ => None,
+            })
+            .collect();
+        let lines = &self.snapshot.snapshot().definition.lines;
+        let pattern = credits
+            .iter()
+            .map(|&(id, _, _)| {
+                let index = lines
+                    .binary_search_by(|line| line.id.as_str().cmp(id))
+                    .map_err(|_| Error::InvalidTrace)?;
+                Ok((id, &grid[0][lines[index].rows[0]]))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(Outcome {
+            ordinal: index,
+            seed: self.settings.seed(index),
+            payout: round.total(),
+            trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+            grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", grid)?,
+            pattern_hash: digest_hex(b"emotiona-lines-pattern-v1\0", &pattern)?,
+            experience_hash: digest_hex(
+                b"emotiona-lines-experience-v1\0",
+                &(grid, &pattern, &credits, reason),
+            )?,
+        })
+    }
+}
+
+fn revealed_grid(round: &GeneratedRound) -> Option<&[[String; 3]; 5]> {
+    round
+        .events()
+        .iter()
+        .find_map(|event| match &event.payload {
+            Payload::GridRevealed { columns, .. } => Some(columns.as_ref()),
+            _ => None,
+        })
+}
+
+fn joined_ranges(left: &[Range<u32>], right: &[Range<u32>]) -> Result<Vec<Range<u32>>, Error> {
+    let mut ranges = [left, right].concat();
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut joined: Vec<Range<u32>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        if let Some(previous) = joined.last_mut() {
+            if range.start < previous.end {
+                return Err(Error::OverlappingRange);
+            }
+            if range.start == previous.end {
+                previous.end = range.end;
+                continue;
+            }
+        }
+        joined.push(range);
+    }
+    Ok(joined)
+}
+
+impl Generation<'_> {
+    pub(super) fn check_discovery(&self, discovery: &Discovery) -> Result<(), Error> {
+        self.check_run(&discovery.run_hash)
+    }
+}

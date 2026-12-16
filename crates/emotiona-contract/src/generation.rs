@@ -1,0 +1,178 @@
+//! Bounded deterministic discovery for resolved Lines games.
+mod discovery;
+mod pool;
+mod sampling;
+
+pub use discovery::{Discovery, Outcome};
+pub use pool::{Bucket, DiversityShortfall, Pool};
+
+use crate::{
+    feasibility::{
+        Blocker, FrozenAllocation, MAX_SEARCH_SEEDS, PlanInput, SupportError, assess,
+        inspect_support,
+    },
+    resolution::ResolvedSnapshot,
+    round::RoundError,
+    stream::Seed,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const GENERATION_VERSION: u32 = 1;
+pub const MAX_SEED_BUDGET: u32 = MAX_SEARCH_SEEDS as u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Settings {
+    /// Namespaces the v1 seed order. Each seed appends its big-endian u64 ordinal.
+    pub seed_prefix: [u8; 24],
+    pub seed_budget: u32,
+    /// Inspect this prefix of the search before freezing. Probe positions are
+    /// inside the budget and remain available for discovery.
+    pub evidence_seeds: u32,
+    pub enumeration_limit: u64,
+    pub max_retained: u32,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    SeedLimit,
+    InvalidRange,
+    OverlappingRange,
+    RetentionLimit,
+    ArithmeticLimit,
+    StaleIdentity,
+    InvalidCheckpoint,
+    InvalidTrace,
+    IncompleteCoverage,
+    SamplingRejectionLimit,
+    Encoding(serde_json::Error),
+    Support(SupportError),
+    Feasibility(Vec<Blocker>),
+    Replay(RoundError),
+}
+
+#[derive(Debug)]
+pub struct Generation<'a> {
+    snapshot: &'a ResolvedSnapshot,
+    allocation: FrozenAllocation,
+    plan_hash: String,
+    run_hash: String,
+    settings: Settings,
+    weights: sampling::IntegerWeights,
+}
+
+impl<'a> Generation<'a> {
+    /// Freeze the allocation using natural support and a fixed bounded probe.
+    /// A coverage gap does not prevent starting an otherwise feasible run.
+    pub fn prepare(
+        snapshot: &'a ResolvedSnapshot,
+        plan: &PlanInput,
+        settings: Settings,
+    ) -> Result<Self, Error> {
+        settings.validate()?;
+        let seeds: Vec<_> = (0..settings.evidence_seeds)
+            .map(|index| settings.seed(index))
+            .collect();
+        let support = inspect_support(
+            snapshot,
+            plan.cap,
+            settings.enumeration_limit,
+            &seeds,
+            settings.seed_budget as usize,
+        )
+        .map_err(Error::Support)?;
+        let assessment = assess(snapshot, plan, &support);
+        let allocation = assessment
+            .allocation
+            .ok_or(Error::Feasibility(assessment.blockers))?;
+        Self::from_allocation(snapshot, allocation, settings)
+    }
+
+    /// Use a trusted frozen handoff. Resumes compare the resulting run hash
+    /// with their checkpoint. Recreating via prepare requires the original
+    /// immutable plan and settings, including the initial probe length.
+    pub fn from_allocation(
+        snapshot: &'a ResolvedSnapshot,
+        allocation: FrozenAllocation,
+        settings: Settings,
+    ) -> Result<Self, Error> {
+        settings.validate()?;
+        let cap = allocation
+            .identity()
+            .rules()
+            .cap
+            .ok_or(Error::StaleIdentity)?;
+        if !allocation.matches(snapshot, cap) {
+            return Err(Error::StaleIdentity);
+        }
+        let plan_hash = allocation.plan_hash();
+        let run_hash = digest_hex(
+            b"emotiona-lines-generation-v1\0",
+            &(GENERATION_VERSION, &plan_hash, settings),
+        )?;
+        let weights = sampling::IntegerWeights::new(allocation.exacts())?;
+        Ok(Self {
+            snapshot,
+            allocation,
+            plan_hash,
+            run_hash,
+            settings,
+            weights,
+        })
+    }
+
+    pub fn allocation(&self) -> &FrozenAllocation {
+        &self.allocation
+    }
+
+    pub fn plan_hash(&self) -> &str {
+        &self.plan_hash
+    }
+
+    pub fn run_hash(&self) -> &str {
+        &self.run_hash
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+
+    fn check_run(&self, hash: &str) -> Result<(), Error> {
+        if hash != self.run_hash {
+            return Err(Error::StaleIdentity);
+        }
+        Ok(())
+    }
+}
+
+impl Settings {
+    fn validate(self) -> Result<(), Error> {
+        if self.seed_budget == 0
+            || self.seed_budget > MAX_SEED_BUDGET
+            || self.evidence_seeds > self.seed_budget
+            || self.max_retained > self.seed_budget
+        {
+            return Err(Error::SeedLimit);
+        }
+        Ok(())
+    }
+
+    fn seed(self, index: u32) -> Seed {
+        let mut seed = [0; 32];
+        seed[..24].copy_from_slice(&self.seed_prefix);
+        seed[24..].copy_from_slice(&u64::from(index).to_be_bytes());
+        seed
+    }
+}
+
+fn digest_hex(domain: &[u8], value: &impl Serialize) -> Result<String, Error> {
+    let bytes = serde_json::to_vec(value).map_err(Error::Encoding)?;
+    Ok(format!(
+        "{:x}",
+        Sha256::new()
+            .chain_update(domain)
+            .chain_update(bytes)
+            .finalize()
+    ))
+}
