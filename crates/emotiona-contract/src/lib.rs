@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::collections::HashSet;
 
 pub mod feasibility;
+pub mod free_spins;
 pub mod generation;
 pub mod independent;
 pub mod lines;

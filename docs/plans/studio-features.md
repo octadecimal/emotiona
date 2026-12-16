@@ -36,17 +36,17 @@ Rules:
 
 ### Slice 2: Free Spins
 
-- **Status:** in progress
+- **Status:** merged in #197
 - **Depends on:** Slice 1, studio-game/8
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Evaluator 5 runs [seeded Free Spins](../../crates/emotiona-contract/FREE-SPINS.md) with an inherited feature mode and configurable scatter thresholds. The replay fixture checks a two-spin award plus a three-spin retrigger, a 17× complete round, exact hard-cap settlement and an interrupted trace.
 
-**Outcome** A scatter can enter and retrigger Free Spins (Decision 2).
+Rules:
 
-Credit the base win, enter, consume a spin, reveal and evaluate, apply current multiplier, update the next multiplier, check retriggers then exit. Parameterize thresholds. Stop immediately at a hard cap. Integrate complete-round classification into discovery and replay.
-
-**Verify** Two initial spins plus three awarded on the last give five. Check the multiplier timeline, a cap on entry and an interrupted trace. Compare seed replay and generated events.
+- Credit base wins before entering the feature. Consume one spin, reveal and evaluate its grid, then credit accepted wins using the current multiplier. Advance the next multiplier and add any retrigger spins before testing for exit.
+- Clip the final credit to the hard cap and settle immediately. A round that exhausts its step budget produces no classified outcome.
+- Bind the feature configuration and both resolved mode definitions to replay identity. Classify discovery by the complete settled return and reproduce the full event sequence from its seed.
 
 ### Slice 3: Structured feature editor
 

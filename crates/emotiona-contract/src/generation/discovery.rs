@@ -1,7 +1,7 @@
-use super::{Error, Generation, digest_hex};
+use super::{Error, Generation, digest_hex, is_zero};
 use crate::{
     Amount,
-    round::{GeneratedRound, Payload, play_resolved_round},
+    round::{GeneratedRound, Payload, play_resolved_round_with_event_budget},
     stream::Seed,
 };
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,7 @@ pub struct Discovery {
     run_hash: String,
     ranges: Vec<Range<u32>>,
     outcomes: BTreeMap<u32, Outcome>,
+    unclassified_attempts: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -39,6 +40,8 @@ struct Checkpoint {
     run_hash: String,
     ranges: Vec<Range<u32>>,
     retained_ordinals: Vec<u32>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    unclassified_attempts: u32,
 }
 
 impl Discovery {
@@ -57,6 +60,10 @@ impl Discovery {
         self.outcomes.values()
     }
 
+    pub fn unclassified_attempts(&self) -> u32 {
+        self.unclassified_attempts
+    }
+
     /// Version and immutable inputs are bound by the run hash. Retained IDs
     /// and cursor ranges are persisted together by the caller.
     pub fn checkpoint(&self) -> Result<Vec<u8>, Error> {
@@ -64,6 +71,7 @@ impl Discovery {
             run_hash: self.run_hash.clone(),
             ranges: self.ranges.clone(),
             retained_ordinals: self.outcomes.keys().copied().collect(),
+            unclassified_attempts: self.unclassified_attempts,
         })
         .map_err(Error::Encoding)
     }
@@ -75,6 +83,7 @@ impl Generation<'_> {
             run_hash: self.run_hash.clone(),
             ranges: Vec::new(),
             outcomes: BTreeMap::new(),
+            unclassified_attempts: 0,
         }
     }
 
@@ -86,8 +95,16 @@ impl Generation<'_> {
         self.check_range(&range)?;
         let ranges = joined_ranges(&discovery.ranges, std::slice::from_ref(&range))?;
         let mut retained = BTreeMap::new();
+        let mut unclassified_attempts = 0;
         for index in range {
-            let round = self.play(index)?;
+            let round = match self.play(index, None) {
+                Ok(round) => round,
+                Err(Error::Replay(error)) if error.is_unclassified_attempt(self.snapshot) => {
+                    unclassified_attempts += 1;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             if self.weights.contains(round.total()) {
                 self.check_retention(discovery.outcomes.len() + retained.len() + 1)?;
                 retained.insert(index, self.describe(index, &round)?);
@@ -95,6 +112,7 @@ impl Generation<'_> {
         }
         discovery.outcomes.append(&mut retained);
         discovery.ranges = ranges;
+        discovery.unclassified_attempts += unclassified_attempts;
         Ok(())
     }
 
@@ -105,6 +123,7 @@ impl Generation<'_> {
         self.check_retention(discovery.outcomes.len() + shard.outcomes.len())?;
         discovery.outcomes.extend(shard.outcomes);
         discovery.ranges = ranges;
+        discovery.unclassified_attempts += shard.unclassified_attempts;
         Ok(())
     }
 
@@ -132,11 +151,12 @@ impl Generation<'_> {
         for range in checkpoint.ranges {
             self.scan(&mut discovery, range)?;
         }
-        if !discovery
-            .outcomes
-            .keys()
-            .copied()
-            .eq(checkpoint.retained_ordinals)
+        if discovery.unclassified_attempts != checkpoint.unclassified_attempts
+            || !discovery
+                .outcomes
+                .keys()
+                .copied()
+                .eq(checkpoint.retained_ordinals)
         {
             return Err(Error::InvalidCheckpoint);
         }
@@ -160,10 +180,26 @@ impl Generation<'_> {
     /// Materialize the complete ledger for a retained outcome and confirm
     /// its identity and fingerprints against a fresh execution.
     pub fn replay(&self, outcome: &Outcome) -> Result<GeneratedRound, Error> {
+        self.replay_with_event_budget(outcome, None)
+    }
+
+    pub fn replay_bounded(
+        &self,
+        outcome: &Outcome,
+        event_bytes: usize,
+    ) -> Result<GeneratedRound, Error> {
+        self.replay_with_event_budget(outcome, Some(event_bytes))
+    }
+
+    fn replay_with_event_budget(
+        &self,
+        outcome: &Outcome,
+        event_bytes: Option<usize>,
+    ) -> Result<GeneratedRound, Error> {
         if outcome.ordinal >= self.settings.seed_budget {
             return Err(Error::InvalidTrace);
         }
-        let round = self.play(outcome.ordinal)?;
+        let round = self.play(outcome.ordinal, event_bytes)?;
         if !self.weights.contains(round.total())
             || self.describe(outcome.ordinal, &round)? != *outcome
         {
@@ -186,11 +222,12 @@ impl Generation<'_> {
         Ok(())
     }
 
-    fn play(&self, index: u32) -> Result<GeneratedRound, Error> {
-        play_resolved_round(
+    fn play(&self, index: u32, event_bytes: Option<usize>) -> Result<GeneratedRound, Error> {
+        play_resolved_round_with_event_budget(
             self.snapshot,
             self.settings.seed(index),
             self.allocation.identity().rules(),
+            event_bytes,
         )
         .map_err(Error::Replay)
     }
@@ -202,6 +239,9 @@ impl Generation<'_> {
         else {
             return Err(Error::InvalidTrace);
         };
+        if self.snapshot.free_spins().is_some() {
+            return self.describe_free_spins(index, round);
+        }
         let credits: Vec<_> = round
             .events()
             .iter()
@@ -285,6 +325,68 @@ impl Generation<'_> {
             experience_hash: digest_hex(
                 b"emotiona-lines-experience-v1\0",
                 &(grid, &pattern, &credits, reason),
+            )?,
+        })
+    }
+
+    fn describe_free_spins(&self, index: u32, round: &GeneratedRound) -> Result<Outcome, Error> {
+        let mut grids = Vec::new();
+        let mut candidates = BTreeMap::new();
+        let mut pattern = Vec::new();
+        let mut state = Vec::new();
+        for event in round.events() {
+            match &event.payload {
+                Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
+                    grids.push(columns.as_ref());
+                }
+                Payload::WinRulesEvaluated {
+                    candidates: evaluated,
+                } => {
+                    candidates.clear();
+                    candidates.extend(
+                        evaluated
+                            .iter()
+                            .filter(|win| win.accepted())
+                            .map(|win| (win.id.as_str(), win)),
+                    );
+                }
+                Payload::AwardApplied { id, requested } => {
+                    let win = candidates.get(id.as_str()).ok_or(Error::InvalidTrace)?;
+                    pattern.push((
+                        grids.len(),
+                        &win.rule_id,
+                        &win.line_id,
+                        &win.symbol_id,
+                        &win.positions,
+                        *requested,
+                        event.delta,
+                    ));
+                }
+                Payload::VariableSet { .. }
+                | Payload::FeatureEntered
+                | Payload::FeatureExited
+                | Payload::RoundCompleted { .. } => {
+                    state.push((grids.len(), &event.mode_path, &event.payload));
+                }
+                _ => {}
+            }
+        }
+        // Keep credits separate from winning patterns so amounts alone do not
+        // create new patterns. Spin ordinals associate wins with their grids.
+        let positions: Vec<_> = pattern
+            .iter()
+            .map(|(spin, rule, line, symbol, cells, _, _)| (spin, rule, line, symbol, cells))
+            .collect();
+        Ok(Outcome {
+            ordinal: index,
+            seed: self.settings.seed(index),
+            payout: round.total(),
+            trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+            grid_hash: digest_hex(b"emotiona-free-spins-grids-v5\0", &grids)?,
+            pattern_hash: digest_hex(b"emotiona-free-spins-pattern-v5\0", &positions)?,
+            experience_hash: digest_hex(
+                b"emotiona-free-spins-experience-v5\0",
+                &(grids, &pattern, state),
             )?,
         })
     }

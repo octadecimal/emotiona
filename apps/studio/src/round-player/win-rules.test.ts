@@ -43,3 +43,19 @@ it("uses the v4 identity and highlights only accepted and credited cells", async
     }),
   ).toThrow(/unexpected Win Rules trace/iu);
 });
+
+it("reads a topology round through seeded playback and rejects unknown evaluators", () => {
+  const source = {
+    kind: "selected",
+    protocol: "seeded-v1",
+    round: { ...fixture.round, evaluatorVersion: 6 },
+  } as const;
+  const playback = readPlayback(source);
+  expect(playback.events.at(-1)?.runningTotal).toBe(15_000_000n);
+  expect(() =>
+    readPlayback({
+      ...source,
+      round: { ...source.round, evaluatorVersion: 7 },
+    }),
+  ).toThrow("unsupported evaluator version");
+});
