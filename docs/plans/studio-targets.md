@@ -27,7 +27,7 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 
 **Outcome** A disjoint tree accounts for every unit of probability (Decisions 1, 3).
 
-Define a zero leaf, explicit lower-inclusive intervals, a final inclusive cap and exact keys carved out of ranges. Multiply conditional weights down paths. Subtract locked allocations first, allocate residual in proportion to prior flexible shares and leave unresolved mass visible when no basis exists. Store population minima independently. Derive contribution from the conditional mean only when known.
+Define a zero leaf, explicit lower-inclusive intervals, a final inclusive cap and exact keys carved out of ranges. Multiply conditional weights down paths. Subtract locked allocations first, allocate residual in proportion to prior flexible shares and leave unresolved mass visible when no basis exists. Store distinct-seed, grid, pattern and experience minima as separate typed requirements. Only distinct-seed minima can be relaxed for Development. Mandatory grid, pattern and experience counts always apply. Derive contribution from the conditional mean only when known.
 
 **Verify** Reproduce the six ranges in the [math example](../studio-design/math.md) at exactly 96%. Test 0×, 1×, cap, a pinned 100%, no eligible siblings, empty ranges and overlapping endpoints.
 
@@ -40,7 +40,7 @@ Mockup: [Live mix editor](mockups/studio-targets/2.html)
 
 **Outcome** The same draft supports quick starts and game-first edits (Decisions 1, 2).
 
-**Changes for members** Edit a range or exact payout and immediately see which other values moved.
+**Test-only preview until studio-shell/3** Edit a range or exact payout and immediately see which other values moved.
 
 Expose range charts, exact payouts, locks, contribution and hit metrics. Solve the third quantity from two defined inputs where possible. Avoid division by zero. Coalesce a drag, update the inspector live, highlight changes and keep invalid text outside the last valid model.
 
@@ -53,7 +53,7 @@ Expose range charts, exact payouts, locks, contribution and hit metrics. Solve t
 
 **Outcome** Generation receives an exact allocation or actionable blockers (Decisions 1, 3).
 
-**Changes for members** See why a target fails and which controls could resolve it.
+**Test-only preview until studio-shell/3** See why a target fails and which controls could resolve it.
 
 Use enumerated support where tractable, discrete bounds and explicit uncertainty elsewhere. Require explicit exact shares or a recorded feasible allocation of range mass over eligible keys before freezing a plan. Distinguish impossible, unsearched and exhausted. Report unsatisfied constraints without changing them. Bind support to snapshot identity.
 
@@ -68,6 +68,6 @@ Use enumerated support where tractable, discrete bounds and explicit uncertainty
 
 **Changes for members** Inspect feature shares and pattern constraints within a payout.
 
-Refine leaves by mutually exclusive compositions and patterns. Treat overlapping tags as filters. Reconcile visits, extensions, tail odds, dispersion profiles and contribution constraints jointly. Count each award once and report infeasible intersections.
+Refine leaves by mutually exclusive compositions and patterns. Treat overlapping tags as filters. Allow drill-down to individual seeds within a pattern. Surface a conditional mean only for positive mass. Reconcile visits, extensions, tail odds, dispersion profiles and contribution constraints jointly. Count each award once and report infeasible intersections.
 
 **Verify** At one entry per 150 rounds with a 37.5× mean, attribute 25 points. Test one retrigger, overlapping tags and a round with base and bonus wins.

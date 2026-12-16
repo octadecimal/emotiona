@@ -17,13 +17,13 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Emotiona help page](plans/studio-help.md) | Explaining how Emotiona builds a payout pool and searches for better odds |
 | [Guided tour introduction](plans/guided-tour.md) | Teaching the basics of Emotiona and walking through Midnight Valley from a payout plan to verified and shared results |
 | [Hands-on guided tour for 0.x](plans/interactive-tour.md) | Replaying one of six sections or guiding a visitor through exercises in the current Midnight Valley sample |
-| [Studio 1.x foundation](plans/studio-foundation.md) | Resolve one versioned game and reproduce its paid rounds across tools. |
-| [Studio workspace and integration](plans/studio-shell.md) | Connect the six stages in one responsive workspace and prove the first complete journey. |
-| [Studio game configuration](plans/studio-game.md) | Edit one game’s symbols, source, strips, paytable, geometry and winning rules. |
-| [Studio features and round state](plans/studio-features.md) | Build and test multi-step paid rounds with structured rules. |
-| [Studio payout targets](plans/studio-targets.md) | Edit a payout mix from broad ranges down to exact returns while conserving probability. |
-| [Studio game optimization](plans/studio-optimize.md) | Fit unlocked game parameters and explicitly adopt a candidate. |
-| [Studio generation and pool fitting](plans/studio-generation.md) | Discover valid seeds, weight exact payouts and resume unfinished searches. |
-| [Studio analysis](plans/studio-analysis.md) | Compare natural, planned and final outcomes through one grouped navigation. |
-| [Studio revisions and experiments](plans/studio-experiments.md) | Save and compare reproducible studies and reuse validated components. |
-| [Studio export and verification](plans/studio-export.md) | Deliver verified, self-contained precomputed rounds to a consumer. |
+| [Studio 1.x foundation](plans/studio-foundation.md) | Defining exact units, deterministic execution, replay identities or legacy conversion |
+| [Studio workspace and integration](plans/studio-shell.md) | Connecting the six stages, proving the first playable journey or switching the default workspace |
+| [Studio game configuration](plans/studio-game.md) | Editing symbols, reel strips, weights, clustering, paytables, paylines or win rules |
+| [Studio features and round state](plans/studio-features.md) | Authoring structured behaviors, retriggers, transformations or maximum-return policies |
+| [Studio payout targets](plans/studio-targets.md) | Balancing payout ranges, exact returns, contributions and feasibility constraints |
+| [Studio game optimization](plans/studio-optimize.md) | Fitting unlocked game parameters or comparing and applying candidates |
+| [Studio generation and pool fitting](plans/studio-generation.md) | Discovering seeds, resuming jobs, weighting outcomes or measuring diversity |
+| [Studio analysis](plans/studio-analysis.md) | Analyzing distributions, session replays, convergence or award contributions |
+| [Studio revisions and experiments](plans/studio-experiments.md) | Saving revisions, comparing runs, sweeping parameters or managing reusable components |
+| [Studio export and verification](plans/studio-export.md) | Packaging precomputed rounds, enforcing export eligibility or verifying serialized bytes |

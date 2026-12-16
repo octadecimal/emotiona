@@ -27,7 +27,7 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 
 **Outcome** A pure Rust engine contract and shared consumer vectors anchor 1.0.0 (Decisions 1, 2).
 
-Confirm main is still 0.x after the five tour merges. Use the major marker on this squash alone. Add an I/O-free crate beside emotiona-core. Specify definition, resolved snapshot, target, round and manifest versions. Pin a tiny cyclic Lines fixture, known stops, winning positions, award ledger, seed odds and expected package decoded by a standalone reader. Include mode path, event ID, sequence, deltas and running total. Reserve unknown required versions as errors.
+Confirm main is still 0.x after the five tour merges. Use the major marker on this squash alone. Add an I/O-free crate beside emotiona-core. Specify versioned definition, resolved snapshot and round envelopes. Pin hand-written cyclic Lines vectors with known stops, winning positions and an award ledger. Leave seed derivation to Slice 3 and the archive to studio-export/1. Describe 1.0.0 in release history as groundwork for Studio with the existing workspace still available. Include mode path, event ID, sequence, deltas and running total. Reserve unknown required versions as errors.
 
 **Verify** Read the same vectors in Rust and strict TypeScript. Reject an unknown event, dangling symbol and unrepresentable wager. Confirm the existing app still opens its own sample.
 
@@ -49,7 +49,7 @@ Use reduced ratios with checked arithmetic, exact decimal input and explicit qua
 
 **Outcome** A pinned stream reproduces draws and a complete event ledger (Decision 2).
 
-Publish algorithm, seed width, stream derivation, rejection sampling and unbiased bounded draws. Provide a round driver with a pluggable evaluator, typed effects, scoped variables, award ledger and default hard stop. Reject unfinished rounds, overflow and exhausted step budgets. Keep authoring scenarios out of the generated outcome type.
+Publish fixed seed-to-draw vectors, algorithm, seed width, stream derivation, rejection sampling and unbiased bounded draws. Provide a round driver with a pluggable evaluator, typed effects, scoped variables, award ledger and default hard stop. Reject unfinished rounds, overflow and exhausted step budgets. Keep authoring scenarios out of the generated outcome type.
 
 **Verify** Match fixed stream and event vectors across restarts. Test a non-power-of-two strip and 4,800× plus 700× at a 5,000× cap. Credit 200× once and terminate.
 

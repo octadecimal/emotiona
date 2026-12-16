@@ -4,7 +4,7 @@
 
 ## Supersession and release boundary
 
-The owner explicitly retired Unified Game Math on 15 December 2026. It entered history through [#150](https://github.com/octadecimal/emotiona/pull/150) at 12:51 Pacific. [#151](https://github.com/octadecimal/emotiona/pull/151) recorded a build selection. Neither that selection, its parallel schedule nor its merge permissions transfer to this design. Check actual branch and PR state before future planning. Preserve useful tests and compatibility evidence after evaluating them against the new contracts.
+The owner explicitly retired Unified Game Math on 15 December 2026. It entered history through [#150](https://github.com/octadecimal/emotiona/pull/150) at 12:51 Pacific. [#151](https://github.com/octadecimal/emotiona/pull/151) recorded a build selection. Neither that selection, its parallel schedule nor its merge permissions transfer to this design. Preserve useful tests and compatibility evidence after evaluating them against the new contracts.
 
 | Earlier proposal | Replacement direction |
 | --- | --- |
@@ -14,6 +14,13 @@ The owner explicitly retired Unified Game Math on 15 December 2026. It entered h
 | One plan covering schema, UI and cutover | Shared vision, focused plans and separately verified slices |
 
 The current application remains on 0.x. The first merged implementation change for the redesigned Studio starts 1.0.0. All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready at 1.0.0. Before the change that advances the major version, verify that all five [0.x tour slices](../plans/interactive-tour.md) have merged on main and the application is still on 0.x. Finishing the tour alone does not advance the major version. Keep planning changes on 0.x. Use the [version calculator](../../scripts/release/history.ts) major marker on the first implementation squash subject. Subsequent features and fixes follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
+
+## Proposals for review
+
+- Keep the current Studio as default while the internal workspace is test-only. Offer the first complete journey as an opt-in entry in studio-shell/3. Switch the default in studio-shell/4 after migration checks. The approved milestone defines the journey. Its rollout remains a proposal.
+- Start with editable 5×3 Lines using the highest qualifying award per enabled line, summed across lines (studio-game/1). Add scatter and Free Spins later. The default example and landing routes belong to studio-shell/1.
+- Propose independent library copies (studio-experiments/4). Set storage defaults from measured fixture sizes and available server capacity in studio-generation/2. Revisit them in studio-experiments/2.
+- [Visual configuration slice 5](../plans/visual-configuration.md#slice-5-author-a-standalone-symbol-design-and-paytable) stays gated because it describes a separate, unlinked sketch for review or sharing. Studio-game/2 and studio-game/5 own executable symbol and paytable editing. They neither require nor authorize that sketch.
 
 ## Proposed seams
 
@@ -28,7 +35,7 @@ Each plan owns the interfaces in its row. The dependency lists govern when work 
 | Area | Owns | Inputs and integration evidence |
 | --- | --- | --- |
 | 1. [Foundation](../plans/studio-foundation.md) | Definition, exact keys, RNG, deterministic execution, events, validators, versioning and migration | Existing saved data and replay fixtures. Contract tests, stable IDs and import errors |
-| 2. [Studio](../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Start with agreed fixture contracts. Verify shared selection, stale states and phone layouts |
+| 2. [Studio](../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Use test-only fixtures before the first integrated journey. Verify shared selection, stale states and phone layouts |
 | 3. [Game configuration](../plans/studio-game.md) | Sources, symbols, layouts, clustering, awards, path geometry and rule evaluation | Foundation and Studio. Test short wraps, locks, line conflicts and rule arithmetic |
 | 4. [Features](../plans/studio-features.md) | Modes, inheritance, variables, triggers, structured behaviors, diagrams and traces | Game events and evaluation. Replay nested rounds, caps and last-spin retriggers |
 | 5. [Targets](../plans/studio-targets.md) | Mix hierarchy, probability partitions, constraints, contribution editing and diagnostics | Exact keys, reachability and feature semantics. Show residuals and prove conservation |
@@ -42,8 +49,8 @@ Each plan owns the interfaces in its row. The dependency lists govern when work 
 
 1. After the five tour merges, studio-foundation/1 owns the 1.0.0 transition and publishes the shared vectors. No later slice needs its own major marker for this transition.
 2. Start canonical resolution (studio-foundation/2), the workspace (studio-shell/1) and the consumer reader (studio-export/1) independently against those vectors. Foundation owns versioned identifiers. Shell owns navigation and selection. Export owns the archive format.
-3. With resolved identity, independent work can proceed on the engine, migration adapter, allocation ledger, persistent jobs and revision storage. Generation owns the job protocol. Experiments owns saved revision access. Game owns win evaluation. Features owns mode state. Targets owns the frozen allocation. Optimization consumes that allocation without changing it.
-4. Join execution and feasibility in studio-generation/1. Join search and durable storage in studio-generation/3. Analysis owns statistical definitions and grouped navigation. Experiment views register there. The package verifier reads the same run independently of the UI.
+3. With resolved identity, independent work can proceed on the engine, migration adapter, allocation ledger, persistent jobs and revision storage. Generation owns the job protocol and persists canonical input bytes so recovery does not depend on a named revision. Experiments owns saved revision access. Game owns win evaluation. Features owns mode state. Targets owns the frozen allocation. Optimization consumes that allocation without changing it.
+4. Join execution and feasibility in studio-generation/1. Join search and durable storage in studio-generation/3. Analysis owns statistical definitions and grouped navigation. Experiment views register there. The package verifier reads the same run independently of the UI. Studio-features/5 extends the baseline hard stop to configurable maximum-win policies.
 5. [First complete journey](../plans/studio-shell.md#slice-3-first-complete-journey) proves the early milestone. Migration and advanced workflow integration follow in studio-shell/4 and studio-shell/5. Keep synthetic fixtures separate from operator data.
 
 ## First integration milestone

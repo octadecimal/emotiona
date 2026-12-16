@@ -40,7 +40,7 @@ Mockup: [Symbols and parameter inspector](mockups/studio-game/2.html)
 
 **Outcome** One draft drives resolved values across tabs (Decision 2).
 
-**Changes for members** Select a read-only row and edit the symbol in context.
+**Test-only preview until studio-shell/3** Select a read-only row and edit the symbol in context.
 
 Separate display metadata from mathematical IDs. Edit symbols, overlapping groups, tiers, rarity, enabled state and fit permissions in the inspector. Provide reference impact and explicit remapping on delete. Keep selected symbol and mode across tabs. Start from a valid Lines example.
 
@@ -55,7 +55,7 @@ Mockup: [Live reel manipulation](mockups/studio-game/3.html)
 
 **Outcome** Designers can edit cyclic strips and move their viewing window (Decision 1).
 
-**Changes for members** Scroll or adjust a strip while watching its visible window.
+**Test-only preview until studio-shell/3** Scroll or adjust a strip while watching its visible window.
 
 Show stops, visible rows, wrap and selection. Move, swap, copy and lock stops. Redraw on input, coalescing to a frame when needed. Keep scrolling out of math identity. Validate editing and invalidate the prior forecast on committed changes.
 
@@ -85,7 +85,7 @@ Mockup: [Paytable authoring](mockups/studio-game/5.html)
 
 **Outcome** A pay can be fixed or suggested with all constraints intact (Decisions 2, 3).
 
-**Changes for members** Preview a progression or set one exact pay in the inspector.
+**Test-only preview until studio-shell/3** Preview a progression or set one exact pay in the inspector.
 
 Inspect symbol and count, set increments, disable matches and adjust preferred progression or ratio. Direct edits lock the award. Propose unlocked values from neighboring anchors and tier constraints, preview changes and surface infeasible rows. Keep optimization optional.
 

@@ -6,7 +6,7 @@ Use this as the entry point for continuing design. The owner approved one produc
 
 1. Read [Game and Studio](game.md) for authoring, the guided workflow and the Features boundary.
 2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
-3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and open questions.
+3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and proposals for review.
 4. Use the [approved first integration milestone](roadmap.md#first-integration-milestone) when sequencing the plans.
 
 ## Product direction

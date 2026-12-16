@@ -39,7 +39,7 @@ Extend the existing games service with versioned storage and optimistic concurre
 
 **Changes for members** Reopen drafts, protect results and see why a run is stale.
 
-Restore stage, selection and revision. Offer fork, compare and selective adoption with validation and undo. Keep summaries and provenance. Display measured bytes, configured quotas and expiry. Protect bookmarks, live jobs and verified downloads from collection. Refuse new heavy work safely when full.
+Restore stage, selection and revision. Offer fork, compare and selective adoption with validation and undo. Keep summaries and provenance. Display measured bytes, configured quotas and expiry. Honor the shared studio-generation/2 artifact ledger. Protect bookmarks, live jobs and leased downloads from collection. Test concurrent download and expiry with a simulated lease. Refuse new heavy work safely when full.
 
 **Verify** Test stale saves, fork isolation, a public copy and cleanup during replay. An expired trace retains its summary and cannot be exported as verified.
 

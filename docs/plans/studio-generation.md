@@ -38,7 +38,7 @@ Freeze snapshot, plan, stream version, budget and search order. Scan disjoint se
 
 **Outcome** A server worker survives disconnects and safely resumes work (Decisions 1, 2).
 
-Use emotiona-api ownership checks, bounded queues, a persisted job state machine, monotone progress cursor, lease fencing and atomic checkpoints of stream position and retained IDs. Separate a result from its job and snapshot. Test against a deterministic stub. Limit bytes, CPU and concurrent work by owner and installation. Fail explicitly when capacity is reached.
+Use emotiona-api ownership checks, bounded queues, a persisted job state machine, monotone progress cursor, lease fencing and atomic checkpoints of stream position and retained IDs. Persist canonical job input bytes, including the resolved snapshot and frozen settings, atomically with their digests and owner. Revalidate identity and authorization after restart. This also supports unsaved optimizer inputs. Keep named revisions separate. Register immutable artifacts in a shared retention ledger with size, owner, active leases and expiry. Test against a deterministic stub. Limit bytes, CPU and concurrent work by owner and installation. Fail explicitly when capacity is reached.
 
 **Verify** Disconnect two clients, kill and restart a worker across a checkpoint, reject stale writers and cross-account controls, then compare with uninterrupted output.
 
@@ -49,9 +49,9 @@ Use emotiona-api ownership checks, bounded queues, a persisted job state machine
 
 **Outcome** Studio can generate and extend a real run (Decisions 1, 2).
 
-Bind the search to durable jobs. Validate immutable references before enqueue. Expose pause, cancel with evidence, resume, retry missing buckets and budget extension. Index compatible outcomes by evaluator, stream and math identity. Reclassify against new targets without reusing incompatible traces.
+Bind the search to durable jobs. Validate immutable references before enqueue. Reserve per-owner and global disk capacity for checkpoints, results and traces. Refuse growth past quota, preserve the last valid checkpoint and reclaim only expired, unleased artifacts. Expose pause, cancel with evidence, resume, retry missing buckets and budget extension. Index compatible outcomes by evaluator, stream and math identity. Reclassify against new targets without reusing incompatible traces.
 
-**Verify** Force exhaustion one seed short. Extend and verify no duplicates or lost progress. Changing the paytable must prevent stale reuse. Reconnecting returns only authorized results.
+**Verify** Fill the owner quota and verify recovery after expiry. Force exhaustion one seed short. Extend and verify no duplicates or lost progress. Changing the paytable must prevent stale reuse. Reconnecting returns only authorized results.
 
 ### Slice 4: Live generation
 
@@ -62,9 +62,9 @@ Mockup: [Live generation](mockups/studio-generation/4.html)
 
 **Outcome** The direct path from Targets runs without a fitted candidate (Decisions 1, 2).
 
-**Changes for members** Watch a pool fill, revisit discovery and extend a short search.
+**Test-only preview until studio-shell/3** Watch a pool fill, revisit discovery and extend a short search.
 
-Show budget controls, filling buckets, rates, provisional return, variety and missing counts. Stream deltas with reconnect recovery and bounded rendering. Give recorded history its own clock, pause, seek, speed and reduced-motion mode. Surface saved results separately from the live job.
+Offer preview, standard, thorough and custom budgets with explicit limits on time, seeds, memory and convergence. Show budget controls, filling buckets, rates, provisional return, variety and missing counts. Stream deltas with reconnect recovery and bounded rendering. Give recorded history its own clock, pause, seek, speed and reduced-motion mode. Surface saved results separately from the live job.
 
 **Verify** Run a short search from an unchanged game, seek backwards as work continues, then pause the actual job. Assert no stale update can replace a newer run on phone or desktop.
 

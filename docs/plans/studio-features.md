@@ -68,3 +68,16 @@ Auto-arrange nodes by stable IDs, select properties and edit ordered conditions 
 Introduce deterministic position selection, mystery replacement, expansion, sticky symbols, collection and removal or refill. Emit before and after grids, draw identity and responsible action. Compose a bounded cascade and respin example using existing rules. Keep unsupported actions unavailable for export until studio-export/4 proves parity.
 
 **Verify** Reproduce a refill, sticky hold, weighted coin and exhausted loop. Check that forced scenarios never reach the reusable library.
+
+### Slice 5: Configurable maximum return
+
+- **Status:** proposed
+- **Depends on:** Slice 2, studio-generation/3, studio-analysis/1, studio-export/2
+
+**Outcome** One versioned limit policy governs settlement, discovery, reporting and read-back (Decision 2).
+
+**Changes for members** Choose how a game handles a maximum win and inspect its effect on the retained distribution.
+
+Keep immediate hard stop as the default. For capped continuation, record subsequent events with zero additional credit after the cap. Natural limits leave awards intact and require evidence before claiming a bound. Under pool exclusion, retain the uncapped natural observation but exclude the entire over-limit round from eligible seeds. Invalidate evidence on policy change. Never turn an excluded outcome into a loss or silently transfer its probability. Include the policy and credited versus raw award in the manifest and replay checks.
+
+**Verify** Start at 4,800×, award 700× and schedule another spin under each policy. Assert the precise credited amount, event count, eligibility and cap statistics. Reject export if exclusion leaves an allocation uncovered or a package changes policy.
