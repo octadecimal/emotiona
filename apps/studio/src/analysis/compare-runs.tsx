@@ -62,14 +62,25 @@ function RunDetails({
         <dd>{identity.revision ?? "Draft snapshot"}</dd>
         <dt>Execution</dt>
         <dd>
-          {identity.execution
-            ? `${identity.execution.mode} · evaluator ${identity.execution.evaluator} · stream ${identity.execution.stream}`
-            : "Unknown"}
+          {identity.execution ? (
+            <>
+              {identity.execution.base.mode} ·{" "}
+              {identity.execution.base.reelModel} · evaluator{" "}
+              {identity.execution.base.evaluator} · stream{" "}
+              {identity.execution.base.stream}
+              {identity.execution.winRules !== null &&
+                ` · Win Rules ${identity.execution.winRules}`}
+              {identity.execution.freeSpins &&
+                ` · Free Spins ${identity.execution.freeSpins.version} · ${identity.execution.freeSpins.math.reelModel} · feature evaluator ${identity.execution.freeSpins.math.evaluator} · feature stream ${identity.execution.freeSpins.math.stream}`}
+            </>
+          ) : (
+            "Unknown"
+          )}
         </dd>
         <dt>Maximum return policy</dt>
         <dd>{identity.limitPolicy ?? "Unknown"}</dd>
         <dt>Payout cap</dt>
-        <dd>{multiplier(analysis.cap)} wager</dd>
+        <dd>{multiplier(analysis.cap)} the paid-round wager</dd>
         <dt>Search evidence</dt>
         <dd>
           {analysis.searched}/{identity.budget} seeds searched ·{" "}

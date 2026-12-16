@@ -92,6 +92,7 @@ export async function runSweepPoint({
           matchCount: sweep.cell.count,
           point: index,
           awardUnits: point.units,
+          ...(sweep.payoutOnly && { payoutOnly: true }),
         },
       },
       timeout(),
@@ -120,7 +121,8 @@ export async function runSweepPoint({
     }
   }
   const bound = job;
-  const deadline = Date.now() + 120_000;
+  const deadline = performance.now() + 120_000;
+  let cancelledForTime = false;
   try {
     for (;;) {
       if (
@@ -137,7 +139,8 @@ export async function runSweepPoint({
         math: job.snapshotHash,
       });
       if (job.expiresAt !== null) break;
-      if (signal.aborted || Date.now() >= deadline) {
+      if (signal.aborted || performance.now() >= deadline) {
+        cancelledForTime = !signal.aborted;
         job = await cancelPoint(id, owner);
       } else {
         await new Promise((resolve) => window.setTimeout(resolve, 250));
@@ -164,7 +167,14 @@ export async function runSweepPoint({
     math: job.snapshotHash,
     inputDigest,
   };
-  if (job.state === "cancelled") return { ...base, status: job.state };
+  if (job.state === "cancelled")
+    return {
+      ...base,
+      status: job.state,
+      ...(cancelledForTime && {
+        issue: "Cancelled at the two-minute time limit for this point.",
+      }),
+    };
   const [result, natural] = await Promise.all([
     readGenerationResult(id, timeout(), true),
     readNaturalEvidence(id, timeout()),

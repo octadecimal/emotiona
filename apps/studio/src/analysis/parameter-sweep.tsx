@@ -10,6 +10,7 @@ import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import {
   adoptSweepPoint,
+  hasAppliedRoundTargets,
   prepareSweep,
   runSweep,
   sweepBudgets,
@@ -113,6 +114,7 @@ export function ParameterSweep({
   const [lower, setLower] = useState("");
   const [upper, setUpper] = useState("");
   const [budget, setBudget] = useState(64);
+  const [approvedRevision, setApprovedRevision] = useState<typeof revision>();
   const [preview, setPreview] = useState<PreparedSweep>();
   const [study, setStudy] = useState<Study>();
   const [rows, setRows] = useState<readonly PointResult[]>([]);
@@ -126,6 +128,8 @@ export function ParameterSweep({
   const parameters = sweepParameters(revision.value);
   const selected = parameters.find(({ key }) => key === target);
   const center = rows[1];
+  const needsPayoutConsent = hasAppliedRoundTargets(revision.value);
+  const payoutApproved = approvedRevision === revision;
 
   function invalidate() {
     setPreview(undefined);
@@ -134,6 +138,23 @@ export function ParameterSweep({
 
   async function execute(study: Study, reproduce = false) {
     if (active.current) return;
+    if (
+      !reproduce &&
+      (draft.pending.get() || draft.revision.get() !== study.sweep.source)
+    ) {
+      setIssue("The draft changed. Preview a new sweep.");
+      return;
+    }
+    if (
+      study.sweep.payoutOnly &&
+      (approvedRevision !== study.sweep.source ||
+        draft.revision.get() !== study.sweep.source)
+    ) {
+      setIssue(
+        "Preview a payout-only sweep with consent for the current draft.",
+      );
+      return;
+    }
     const request = new AbortController();
     active.current = request;
     const { signal } = request;
@@ -254,7 +275,14 @@ export function ParameterSweep({
           setIssue("");
           try {
             setPreview(
-              prepareSweep(revision, selected.cell, lower, upper, budget),
+              prepareSweep(
+                revision,
+                selected.cell,
+                lower,
+                upper,
+                budget,
+                approvedRevision,
+              ),
             );
           } catch (error) {
             setPreview(undefined);
@@ -333,7 +361,33 @@ export function ParameterSweep({
                 ` · fit bounds ${selected.min}× to ${selected.max}×`}
             </p>
           )}
-          <button type="submit" disabled={!selected || pending}>
+          {needsPayoutConsent && (
+            <div>
+              <p>
+                Complete-round targets are applied. The sweep evaluates payout
+                targets only.
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={payoutApproved}
+                  onChange={(event) => {
+                    setApprovedRevision(
+                      event.currentTarget.checked ? revision : undefined,
+                    );
+                    invalidate();
+                  }}
+                />
+                Sweep payout targets only for this draft revision
+              </label>
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={
+              !selected || pending || (needsPayoutConsent && !payoutApproved)
+            }
+          >
             Preview sweep
           </button>
         </fieldset>
@@ -345,7 +399,8 @@ export function ParameterSweep({
             Up to {preview.seedCost.toLocaleString()} search seeds across 3
             jobs. Exact enumeration is limited to{" "}
             {preview.settings.enumerationLimit.toLocaleString()} possibilities
-            per point.
+            per point. Studio requests cancellation after two minutes per active
+            point.
           </p>
           <button
             type="button"
@@ -378,6 +433,9 @@ export function ParameterSweep({
             Study <code>{study.id}</code> · fixed seed prefix ·{" "}
             {study.sweep.settings.seedBudget} seeds per point.
           </p>
+          {study.sweep.payoutOnly && (
+            <p>This study covers payout targets only.</p>
+          )}
           {study.sweep.source !== revision && (
             <p>
               The draft changed. Preview a new sweep to adopt another value.
@@ -402,7 +460,11 @@ export function ParameterSweep({
           {center?.resultDigest && (
             <button
               type="button"
-              disabled={busy}
+              disabled={
+                busy ||
+                (study.sweep.payoutOnly &&
+                  (!payoutApproved || study.sweep.source !== revision))
+              }
               onClick={() => void execute(study, true)}
             >
               Reproduce center ({study.sweep.settings.seedBudget} seeds)

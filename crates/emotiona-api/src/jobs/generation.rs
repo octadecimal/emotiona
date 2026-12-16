@@ -51,6 +51,8 @@ pub(super) struct Sweep {
     match_count: u8,
     point: u8,
     award_units: Amount,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    payout_only: bool,
 }
 
 impl Sweep {
@@ -92,8 +94,6 @@ pub(super) struct Input {
     seed_budget: u32,
     max_retained: u32,
     source_job: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sweep: Option<Sweep>,
 }
 
 pub(super) struct PreparedRun {
@@ -103,6 +103,7 @@ pub(super) struct PreparedRun {
     pub(super) execution_key: String,
     pub(super) revision: Option<Revision>,
     pub(super) finished: Option<Progress>,
+    pub(super) sweep: Option<Sweep>,
 }
 
 #[derive(Clone)]
@@ -291,9 +292,10 @@ pub(super) fn prepare(
         seed_budget: settings.seed_budget,
         max_retained: settings.max_retained,
         source_job: None,
-        sweep,
     };
-    input.prepared(&snapshot, &run, &discovery)
+    let mut prepared = input.prepared(&snapshot, &run, &discovery)?;
+    prepared.sweep = sweep;
+    Ok(prepared)
 }
 
 fn freeze<'a>(
@@ -402,6 +404,7 @@ impl Input {
             execution_key,
             revision: self.revision.take(),
             finished,
+            sweep: None,
         })
     }
 
@@ -509,7 +512,6 @@ pub(super) fn follow(
     let run = input.run(&snapshot)?;
     let discovery = restore(&run, cursor, checkpoint)?;
     input.source_job = Some(source_id);
-    input.sweep = None;
     // The source revision was checked at submission. The new job depends on
     // the source job's immutable copy, which can outlive that named revision.
     match action {

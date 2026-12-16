@@ -199,6 +199,7 @@ export type SweepProvenance = {
   matchCount: number;
   point: number;
   awardUnits: string;
+  payoutOnly?: boolean;
 };
 
 export function submitGeneration(

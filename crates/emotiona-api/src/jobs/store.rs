@@ -276,8 +276,22 @@ pub(super) fn enqueue_run(
         } else if let Some(revision) = &prepared.revision {
             revision_material(tx, owner, revision)?;
         }
+        let sweep = prepared
+            .sweep
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         if let Some(existing) = find(tx, owner, id, now)? {
-            return if existing.input_digest == input_digest(owner, id, &prepared.job.bytes) {
+            let previous: Option<String> = tx
+                .query_row(
+                    "SELECT details FROM generation_sweep_points WHERE owner = ?1 AND job_id = ?2",
+                    (owner, id),
+                    |row| row.get(0),
+                )
+                .optional()?;
+            return if existing.input_digest == input_digest(owner, id, &prepared.job.bytes)
+                && previous == sweep
+            {
                 Ok(existing)
             } else {
                 Err(Error::Conflict)
@@ -285,6 +299,7 @@ pub(super) fn enqueue_run(
         }
         let used = prepared.job.bytes.len()
             + prepared.checkpoint.len()
+            + sweep.as_ref().map_or(0, String::len)
             + prepared
                 .finished
                 .as_ref()
@@ -306,6 +321,12 @@ pub(super) fn enqueue_run(
             "INSERT INTO generation_runs(owner, job_id, execution_key) VALUES (?1, ?2, ?3)",
             (owner, id, prepared.execution_key),
         )?;
+        if let Some(sweep) = sweep {
+            tx.execute(
+                "INSERT INTO generation_sweep_points(owner, job_id, details) VALUES (?1, ?2, ?3)",
+                (owner, id, sweep),
+            )?;
+        }
         if let Some(progress) = prepared.finished {
             let result = progress.result.ok_or(Error::Corrupt)?;
             publish_result(tx, owner, id, &result, progress.failure, now)?;

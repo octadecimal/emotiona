@@ -58,9 +58,9 @@ Rules:
 
 **Changes for members** Compare two runs or explore a parameter without overwriting your game.
 
-The opt-in Analyze views compare independently verified generation artifacts and run a three-point sweep of one paytable award. Comparisons align wager units, execution versions, maximum return policies, methods, and represented pool coverage. Generation history retains the source math identity and the parameter and value for each submitted point, including cancelled points.
+The opt-in Analyze views compare independently verified generation artifacts and run a three-point sweep of one paytable award. Comparisons align wager units, execution versions, reel models, maximum return policies, methods, and represented pool coverage. Generation history records each submitted point alongside its immutable input. It distinguishes the verified center from the client-reported source for other points.
 
-Sweeps freeze the allocation and seed settings across isolated copies, preview their search budget, and reproduce the center by matching both artifact digests. Completed alternatives can be adopted through the normal paytable validator only against the unchanged source draft. Adoption preserves locked neighbors and can be undone.
+Sweeps freeze the allocation and seed settings across isolated copies, preview their search budget, and reproduce the center by matching both artifact digests. Applied complete-round targets require explicit approval to sweep payout targets only for the current revision. Completed alternatives can be adopted through the normal paytable validator only against the unchanged source draft. Adoption preserves locked neighbors and can be undone.
 
 ### Slice 4: Personal library and imports
 

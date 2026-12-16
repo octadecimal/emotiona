@@ -6,36 +6,73 @@ import {
 } from "../generation/client";
 import type { Analysis } from "./evidence";
 
-function versions(snapshot: unknown) {
-  let base: unknown = snapshot;
-  let wrapper: number | undefined;
-  for (let depth = 0; depth < 5 && Array.isArray(base); depth += 1) {
-    const entries: unknown[] = base;
-    const [tag, version] = entries;
-    if (tag === "emotiona-maximum-return-math") {
-      base = entries[1];
-      continue;
-    }
-    if (!isCount(version, 100) || version === 0) break;
-    if (tag === "emotiona-lines-math") {
-      const evaluator = wrapper ?? entries[3];
-      const stream = entries[4];
-      if (
-        isCount(evaluator, 100) &&
-        evaluator > 0 &&
-        isCount(stream, 100) &&
-        stream > 0 &&
-        typeof entries[5] === "string"
-      )
-        return { evaluator, stream, mode: entries[5] };
-      break;
-    }
-    if (tag !== "emotiona-win-rules-math" && tag !== "emotiona-free-spins-math")
-      break;
-    wrapper ??= version;
-    base = entries[2];
+function positiveVersion(input: unknown): input is number {
+  return isCount(input, 100) && input > 0;
+}
+
+function linesExecution(input: unknown) {
+  if (!Array.isArray(input) || input.length !== 10) return null;
+  const [
+    tag,
+    snapshot,
+    definition,
+    evaluator,
+    stream,
+    mode,
+    ,
+    source,
+  ]: unknown[] = input;
+  if (
+    tag !== "emotiona-lines-math" ||
+    !positiveVersion(snapshot) ||
+    !positiveVersion(definition) ||
+    !positiveVersion(evaluator) ||
+    !positiveVersion(stream) ||
+    typeof mode !== "string"
+  )
+    return null;
+  const reelModel =
+    Array.isArray(source) && source.length === 5
+      ? "Cyclic strips"
+      : source !== null &&
+          typeof source === "object" &&
+          "independentWeights" in source &&
+          Array.isArray(source.independentWeights)
+        ? "Independent cells"
+        : null;
+  return reelModel
+    ? { snapshot, definition, evaluator, stream, mode, reelModel }
+    : null;
+}
+
+function wrappedExecution(input: unknown) {
+  const entries: unknown[] = Array.isArray(input) ? input : [];
+  const [tag, version, math] = entries;
+  if (tag === "emotiona-win-rules-math") {
+    const base = linesExecution(math);
+    return entries.length === 4 && positiveVersion(version) && base
+      ? { base, winRules: version }
+      : null;
   }
-  return null;
+  const base = linesExecution(input);
+  return base ? { base, winRules: null } : null;
+}
+
+function execution(input: unknown) {
+  const entries: unknown[] = Array.isArray(input) ? input : [];
+  if (entries[0] === "emotiona-free-spins-math") {
+    const [, version, math, featureMath] = entries;
+    const base = wrappedExecution(math);
+    const feature = linesExecution(featureMath);
+    return entries.length === 5 &&
+      positiveVersion(version) &&
+      base?.winRules &&
+      feature
+      ? { ...base, freeSpins: { version, math: feature } }
+      : null;
+  }
+  const base = wrappedExecution(input);
+  return base ? { ...base, freeSpins: null } : null;
 }
 
 export function comparisonIdentity(input: unknown) {
@@ -50,10 +87,8 @@ export function comparisonIdentity(input: unknown) {
   } = generationRecord(input);
   const { seedPrefix } = generationRecord(initialSettings);
   const canonical: unknown[] = Array.isArray(snapshot) ? snapshot : [];
-  const policy =
-    canonical[0] === "emotiona-maximum-return-math"
-      ? generationRecord(canonical[2])
-      : null;
+  const wrapped = canonical[0] === "emotiona-maximum-return-math";
+  const policy = wrapped ? generationRecord(canonical[2]) : null;
   if (
     typeof snapshotHash !== "string" ||
     !digestPattern.test(snapshotHash) ||
@@ -89,7 +124,9 @@ export function comparisonIdentity(input: unknown) {
     plan: planHash,
     run: runHash,
     revision: revisionId,
-    execution: versions(snapshot),
+    execution: execution(
+      wrapped && canonical.length === 3 ? canonical[1] : snapshot,
+    ),
     limitPolicy,
     prefix: seedPrefix.join(","),
     budget: seedBudget,
@@ -108,11 +145,11 @@ export function compatibility(
   if (
     !left.execution ||
     !right.execution ||
-    left.execution.evaluator !== right.execution.evaluator ||
-    left.execution.stream !== right.execution.stream ||
-    left.execution.mode !== right.execution.mode
+    JSON.stringify(left.execution) !== JSON.stringify(right.execution)
   )
-    issues.push("Execution versions or game modes differ or are unavailable.");
+    issues.push(
+      "Execution versions, game modes or reel models differ or are unavailable.",
+    );
   if (a.cap !== b.cap) issues.push("Configured payout caps differ.");
   if (
     !left.limitPolicy ||

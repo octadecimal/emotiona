@@ -154,6 +154,187 @@ fn account(auth: &Auth) -> crate::auth::CurrentAccount {
     auth.authenticate(&session.token).unwrap().unwrap()
 }
 
+fn sweep_fixture() -> (Box<serde_json::value::RawValue>, Value) {
+    let draft = serde_json::value::to_raw_value(&input(1, "A", 1)["draft"]).unwrap();
+    let resolved = emotiona_contract::resolution::resolve_lines(draft.get()).unwrap();
+    (
+        draft,
+        json!({
+            "studyId": id(42),
+            "sourceMathHash": resolved.math_hash(),
+            "symbolId": "A",
+            "matchCount": 5,
+            "point": 1,
+            "awardUnits": "2000000"
+        }),
+    )
+}
+
+fn prepare_sweep(
+    draft: Option<&serde_json::value::RawValue>,
+    revision: Option<(generation::Revision, String, Option<String>)>,
+    sweep: Option<Value>,
+) -> Result<generation::PreparedRun> {
+    generation::prepare(
+        draft,
+        revision,
+        serde_json::from_value(json!({
+            "cap": "5000000",
+            "exacts": [{"payout": "2000000", "probability": {"numerator": "1", "denominator": "1"}}],
+            "ranges": []
+        }))?,
+        emotiona_contract::generation::Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 64,
+            evidence_seeds: 0,
+            enumeration_limit: 1,
+            max_retained: 64,
+        },
+        sweep.map(serde_json::from_value).transpose()?,
+    )
+}
+
+#[test]
+fn sweep_rejects_invalid_point_identity_and_revision_submissions() {
+    let (draft, sweep) = sweep_fixture();
+    for (field, wrong) in [
+        ("studyId", json!("invalid")),
+        ("point", json!(3)),
+        ("sourceMathHash", json!("a".repeat(63))),
+        ("sourceMathHash", json!("A".repeat(64))),
+        ("sourceMathHash", json!("0".repeat(64))),
+        ("symbolId", json!("B")),
+        ("matchCount", json!(4)),
+        ("awardUnits", json!("0")),
+        ("awardUnits", json!("2000001")),
+    ] {
+        let mut invalid = sweep.clone();
+        invalid[field] = wrong;
+        assert!(
+            matches!(
+                prepare_sweep(Some(&draft), None, Some(invalid)),
+                Err(Error::Invalid)
+            ),
+            "{field}"
+        );
+    }
+    let resolved = emotiona_contract::resolution::resolve_lines(draft.get()).unwrap();
+    let revision = generation::Revision {
+        game_id: id(1),
+        revision_id: id(2),
+        math_hash: resolved.math_hash().into(),
+    };
+    let canonical = String::from_utf8(resolved.canonical_math().to_vec()).unwrap();
+    assert!(matches!(
+        prepare_sweep(None, Some((revision, canonical, None)), Some(sweep)),
+        Err(Error::Invalid)
+    ));
+}
+
+#[test]
+fn sweep_keeps_legacy_input_bytes_and_checks_metadata_on_retry() {
+    let fixtures = Store::new();
+    let auth = &fixtures.auth;
+    let account = account(auth);
+    let (draft, sweep) = sweep_fixture();
+    let prepared = prepare_sweep(Some(&draft), None, Some(sweep.clone())).unwrap();
+    let plain = prepare_sweep(Some(&draft), None, None).unwrap();
+    assert_eq!(prepared.job.bytes, plain.job.bytes);
+    let job = store::enqueue_run(auth, &account, &id(1), prepared, None).unwrap();
+    let retry = prepare_sweep(Some(&draft), None, Some(sweep.clone())).unwrap();
+    assert_eq!(
+        store::enqueue_run(auth, &account, &id(1), retry, None)
+            .unwrap()
+            .input_digest,
+        job.input_digest
+    );
+    assert!(matches!(
+        store::enqueue_run(auth, &account, &id(1), plain, None),
+        Err(Error::Conflict)
+    ));
+    let mut other = sweep;
+    other["point"] = json!(0);
+    other["sourceMathHash"] = json!("0".repeat(64));
+    let changed = prepare_sweep(Some(&draft), None, Some(other)).unwrap();
+    assert!(matches!(
+        store::enqueue_run(auth, &account, &id(1), changed, None),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
+fn sweep_migrates_the_old_view_and_archives_cancelled_provenance_without_copying_it_to_follows() {
+    let fixtures = Store::new();
+    let account = account(&fixtures.auth);
+    real(&fixtures.auth, &account, 1, 1).unwrap();
+    let legacy_view = include_str!("legacy-history-view.test.sql");
+    let db = fixtures.auth.db();
+    db.execute_batch("DROP VIEW generation_live_history; DROP TABLE generation_sweep_points;")
+        .unwrap();
+    db.execute_batch(legacy_view).unwrap();
+    drop(db);
+
+    let auth = fixtures.reopen();
+    let (draft, mut sweep) = sweep_fixture();
+    sweep["point"] = json!(0);
+    // Noncenter jobs carry a client-reported source, which may differ from the job math.
+    sweep["sourceMathHash"] = json!("0".repeat(64));
+    sweep["payoutOnly"] = json!(true);
+    let prepared = prepare_sweep(Some(&draft), None, Some(sweep.clone())).unwrap();
+    let source = store::enqueue_run(&auth, &account, &id(2), prepared, None).unwrap();
+    store::cancel(&auth, &account, &id(2), false).unwrap();
+    let evidence = store::evidence(&auth, &account, &id(2)).unwrap();
+    let follow = generation::follow(
+        id(2),
+        &evidence.input,
+        &source.snapshot_hash,
+        evidence.job.cursor,
+        &evidence.checkpoint,
+        generation::Action::Retry,
+    )
+    .unwrap();
+    store::enqueue_run(&auth, &account, &id(3), follow, Some(&evidence)).unwrap();
+    let history = |auth: &Auth, account: &crate::auth::CurrentAccount, job| {
+        let value = serde_json::to_value(super::history::list(auth, account).unwrap()).unwrap();
+        value["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|run| run["id"] == id(job))
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(history(&auth, &account, 2)["provenance"]["sweep"], sweep);
+    assert_eq!(
+        history(&auth, &account, 3)["provenance"]["sourceJob"],
+        id(2)
+    );
+    assert!(history(&auth, &account, 3)["provenance"]["sweep"].is_null());
+    assert!(history(&auth, &account, 1)["provenance"]["sweep"].is_null());
+
+    // The previous binary installs its view only if absent. The upgraded view
+    // stays available to that binary's existing archive trigger.
+    auth.db().execute_batch(legacy_view).unwrap();
+    fixtures.advance(RETENTION_SECONDS + 1);
+    write(&auth, |tx, now| Ok(super::retention::expire(tx, now)?)).unwrap();
+    let upgraded = fixtures.reopen();
+    let reopened_account = self::account(&upgraded);
+    let archived = history(&upgraded, &reopened_account, 2);
+    assert_eq!(archived["state"], "cancelled");
+    assert_eq!(archived["available"], false);
+    assert_eq!(archived["provenance"]["sweep"], sweep);
+    assert!(archived["inputDigest"].is_null());
+    let live_metadata: i64 = upgraded
+        .db()
+        .query_row(
+            "SELECT count(*) FROM generation_sweep_points WHERE job_id = ?1",
+            [id(2)],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(live_metadata, 0);
+}
+
 #[test]
 #[ignore = "entry point for the crash-recovery test subprocess"]
 fn worker_process_entry() {

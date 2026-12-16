@@ -70,3 +70,51 @@ it("stops before starting another point and retains point order on cancellation"
   await runSweep(study.points, controller.signal, run);
   expect(run).toHaveBeenCalledExactlyOnceWith(study.points[0], 0);
 });
+
+it("requires payout-only consent for the exact revision with applied round targets", () => {
+  const draft = createStudioDraft(source, decodeLinesDraft, "base");
+  const original = draft.revision.get();
+  const revision = {
+    ...original,
+    value: {
+      ...original.value,
+      targets: {
+        ...original.value.targets,
+        roundTargets: [
+          {
+            label: "Feature visit rate",
+            constraints: [
+              {
+                metric: "visits",
+                relation: ">=",
+                value: { numerator: 1n, denominator: 10n },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  } as const;
+  expect(() => prepareSweep(revision, cell, "0.9", "1.1", 64)).toThrow(
+    /payout-only/u,
+  );
+  expect(() =>
+    prepareSweep(revision, cell, "0.9", "1.1", 64, original),
+  ).toThrow(/payout-only/u);
+  expect(
+    prepareSweep(revision, cell, "0.9", "1.1", 64, revision).payoutOnly,
+  ).toBe(true);
+});
+
+it("rejects a multiplier that exceeds unsigned 64-bit payout units", () => {
+  const draft = createStudioDraft(source, decodeLinesDraft, "base");
+  expect(() =>
+    prepareSweep(
+      draft.revision.get(),
+      cell,
+      "0.9",
+      "18446744073709.551616",
+      64,
+    ),
+  ).toThrow(/at most 18446744073709\.551615/u);
+});

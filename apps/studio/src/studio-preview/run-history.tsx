@@ -31,8 +31,19 @@ function readRun(value: unknown) {
     provenance.revision == null ? null : readRecord(provenance.revision);
   const sweep = provenance.sweep == null ? null : readRecord(provenance.sweep);
   const awardUnits = sweep && requireText(sweep.awardUnits);
-  if (awardUnits && !/^[1-9][0-9]{0,19}$/u.test(awardUnits))
+  if (
+    awardUnits !== null &&
+    (!/^[1-9][0-9]{0,19}$/u.test(awardUnits) ||
+      BigInt(awardUnits) > (1n << 64n) - 1n)
+  )
     throw new Error("Invalid swept award.");
+  const sweepPoint = sweep && requireNumber(sweep.point);
+  const sweepMath = sweep && digest(sweep.sourceMathHash);
+  if (
+    sweepPoint !== null &&
+    (sweepPoint > 2 || (sweepPoint === 1 && sweepMath !== wire.snapshotHash))
+  )
+    throw new Error("Invalid sweep point provenance.");
   if (
     typeof wire.available !== "boolean" ||
     typeof wire.bookmarked !== "boolean"
@@ -58,14 +69,15 @@ function readRun(value: unknown) {
     source: provenance.sourceJob == null ? null : runId(provenance.sourceJob),
     failure: wire.failure === null ? null : requireText(wire.failure),
     sweep:
-      sweep && awardUnits
+      sweep && awardUnits && sweepMath && sweepPoint !== null
         ? {
             id: runId(sweep.studyId),
-            math: digest(sweep.sourceMathHash),
+            math: sweepMath,
             symbol: requireText(sweep.symbolId),
             count: requireNumber(sweep.matchCount),
-            index: requireNumber(sweep.point),
+            index: sweepPoint,
             award: multiplier(BigInt(awardUnits)),
+            payoutOnly: sweep.payoutOnly === true,
           }
         : null,
   };
@@ -379,8 +391,18 @@ export function RunHistory({
                           {run.sweep.symbol} · {run.sweep.count} matches ·{" "}
                           {run.sweep.award}×
                         </dd>
-                        <dt>Source snapshot</dt>
+                        <dt>
+                          {run.sweep.index === 1
+                            ? "Verified center snapshot"
+                            : "Client-reported source snapshot"}
+                        </dt>
                         <dd>{run.sweep.math}</dd>
+                        {run.sweep.payoutOnly && (
+                          <>
+                            <dt>Study scope</dt>
+                            <dd>Payout targets only</dd>
+                          </>
+                        )}
                       </>
                     )}
                     {run.failure && (
