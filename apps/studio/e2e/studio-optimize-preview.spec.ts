@@ -171,9 +171,10 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   ).toBeVisible();
   await stage("Change scope").click();
   await page.getByRole("checkbox", { name: "Reel counts" }).check();
-  await page
-    .getByRole("combobox", { name: "Reels", exact: true })
-    .selectOption("");
+  const reels = page.getByRole("combobox", { name: "Reels", exact: true });
+  await expect(reels.getByRole("option", { name: "Reel 1" })).toBeDisabled();
+  await expect(reels.getByRole("option", { name: "Reel 2" })).toBeEnabled();
+  await reels.selectOption("");
   await expect(stage("Run comparison")).toBeEnabled();
   await expect(
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),

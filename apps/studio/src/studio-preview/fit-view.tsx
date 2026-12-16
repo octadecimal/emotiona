@@ -306,9 +306,17 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
   const mayFitAwards =
     scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
   const excludedReels = excluded.map((reel) => reel + 1).join(", ");
-  const firstEligibleReel = () =>
-    fitCountScope(current.value, { kind: "all", awards: false, reels: true })
-      .included[0];
+  const eligible = fitCountScope(current.value, {
+    kind: "all",
+    awards: false,
+    reels: true,
+  }).included;
+  const preferredReel =
+    scope.kind === "all" &&
+    scope.reel !== undefined &&
+    eligible.includes(scope.reel)
+      ? scope.reel
+      : eligible[0];
 
   return (
     <div className="studio-fit">
@@ -355,7 +363,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                   type="checkbox"
                   checked={scope.awards}
                   onChange={(event) => {
-                    const reel = scope.reel ?? firstEligibleReel();
+                    const reel = preferredReel;
                     session.setScope({
                       ...scope,
                       awards: event.currentTarget.checked,
@@ -372,7 +380,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                   type="checkbox"
                   checked={scope.reels}
                   onChange={(event) => {
-                    const reel = scope.reel ?? firstEligibleReel();
+                    const reel = preferredReel;
                     session.setScope({
                       ...scope,
                       reels: event.currentTarget.checked,
@@ -401,7 +409,11 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                   >
                     <option value="">All reels</option>
                     {current.value.strips.map((_, reel) => (
-                      <option key={reel} value={reel}>
+                      <option
+                        key={reel}
+                        value={reel}
+                        disabled={!eligible.includes(reel)}
+                      >
                         Reel {reel + 1}
                       </option>
                     ))}
