@@ -25,7 +25,7 @@ Open the linked HTML studies in a browser. Use **Reset sample** or reload to res
 | --- | --- | --- |
 | [01 · Shell](../plans/studio-shell.md#slice-1-workspace-and-history) | Read the delivered workspace and history summary. | Keep contextual landing, shared selection and grouped undo. |
 | [02 · Generate](../plans/mockups/studio-generation/4.html) | Select a filling bucket, seek, pause and play. | Keep animated charts and visible progress. The chime control in early studies is superseded. |
-| [03 · Editors](../plans/mockups/studio-game/2.html) | Follow Diamond from Symbols to Reels and Paytable. | Shared selection and inspector. Symbols table stays read-only. |
+| [03 · Editors](../plans/studio-game.md#slice-2-symbols-and-parameter-inspector) | Follow Diamond from Symbols to its reel and paytable references. | Shared selection and inspector. Symbols table stays read-only. |
 | [04 · Reel scrolling](../plans/mockups/studio-game/3.html) | Drag the slider through a cyclic boundary. | Live input while dragging. Coalesce frame updates if needed. |
 | [05 · Mixed lengths](../plans/mockups/studio-game/4.html) | Move the 6-stop strip beside 72, 100, 48 and 120-stop neighbors. | Independent lengths and positions. One-reel and linked movement. Add per-reel bounds and locks. |
 | [06 · Paytable](../plans/mockups/studio-game/5.html) | Lock an award, bound another, preview a steep progression and undo. | Inspector editing. Suggestions preserve locks. No inline editing yet. |

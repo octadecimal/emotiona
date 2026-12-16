@@ -112,7 +112,7 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   ).toBeVisible();
 });
 
-test("a release serves neither the fixture route nor an opt-in flag", async ({
+test("a release deep link stays on the default Studio before opting in", async ({
   page,
 }) => {
   const origin = `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`;
@@ -123,6 +123,9 @@ test("a release serves neither the fixture route nor an opt-in flag", async ({
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Try Studio preview" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
   await page.goto(`${origin}/e2e/studio-shell.html?studio-preview=game`);
   // The release server falls back to the installed Studio for unknown pages.
@@ -135,6 +138,11 @@ test("a release serves neither the fixture route nor an opt-in flag", async ({
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Symbol library" }),
+  ).toBeVisible();
 });
 
 test("browser Back and Forward restore stages and keep the session draft", async ({

@@ -28,6 +28,13 @@ export function useStudioValue<T>(source: Signal<T>): T {
   return useSyncExternalStore(source.subscribe, source.get);
 }
 
+export function useStudioSelector<T, Value>(
+  source: Signal<T>,
+  select: (value: T) => Value,
+): Value {
+  return useSyncExternalStore(source.subscribe, () => select(source.get()));
+}
+
 export interface StudioSelection {
   readonly kind: string;
   readonly id: string;
@@ -58,6 +65,7 @@ export function createStudioDraft<Draft>(
     position: 0,
   });
   const dirty = signal(false);
+  const pending = signal(false);
   const estimatesStale = signal(false);
   const selection = signal<StudioSelection | null>(null);
   const mode = signal(initialMode);
@@ -117,6 +125,8 @@ export function createStudioDraft<Draft>(
     revision: revision as Signal<Revision<Draft>>,
     history: history as Signal<ReturnType<typeof history.get>>,
     dirty: dirty as Signal<boolean>,
+    pending: pending as Signal<boolean>,
+    setPending: pending.set,
     estimatesStale: estimatesStale as Signal<boolean>,
     selection: selection as Signal<StudioSelection | null>,
     mode: mode as Signal<string>,

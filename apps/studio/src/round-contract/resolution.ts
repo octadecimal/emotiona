@@ -118,8 +118,8 @@ function freeze<T>(value: T): Immutable<T> {
   return value as Immutable<T>;
 }
 
-/** Resolves bounded v1 Lines authoring JSON into executable math and an immutable identity. */
-export async function resolveLines(json: string) {
+/** Validates bounded v1 Lines authoring JSON and prepares its canonical bytes. */
+export function resolveLinesMath(json: string) {
   const draft = object(
     readDraftJson(json),
     "version evaluatorVersion streamVersion id modeId modes presentation targetHash",
@@ -196,6 +196,28 @@ export async function resolveLines(json: string) {
     lines.map(({ id, rows }) => [id, rows]),
     awards.map(({ symbolId, count, amount }) => [symbolId, count, amount]),
   ]);
+  return {
+    version,
+    evaluatorVersion,
+    streamVersion,
+    definition,
+    canonicalMath,
+    presentation,
+    targetHash,
+  };
+}
+
+/** Resolves bounded v1 Lines authoring JSON into executable math and an immutable identity. */
+export async function resolveLines(json: string) {
+  const {
+    version,
+    evaluatorVersion,
+    streamVersion,
+    definition,
+    canonicalMath,
+    presentation,
+    targetHash,
+  } = resolveLinesMath(json);
   const bytes = new TextEncoder().encode(canonicalMath);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   const mathHash = Array.from(new Uint8Array(digest), (byte) =>

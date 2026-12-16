@@ -1,0 +1,221 @@
+.studio-symbol-library,
+.studio-symbol-form {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.studio-symbol-section-title,
+.studio-symbol-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.studio-symbol-heading {
+  justify-content: flex-start;
+  margin-bottom: 0.25rem;
+}
+
+.studio-symbol-section-title small,
+.studio-symbol-note,
+.studio-symbol-table small,
+.studio-symbol-form small {
+  color: var(--preview-muted);
+}
+
+.studio-symbol-mix {
+  display: flex;
+  height: 0.45rem;
+  overflow: hidden;
+  gap: 0.15rem;
+  margin: 0.4rem 0 1rem;
+  border-radius: 1rem;
+}
+
+.studio-symbol-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-symbol-table thead th {
+  color: var(--preview-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.studio-symbol-table th,
+.studio-symbol-table td {
+  padding: 0.35rem 0.4rem;
+  text-align: start;
+}
+
+.studio-symbol-table tbody tr {
+  background: #192534;
+  cursor: pointer;
+}
+
+.studio-symbol-table tbody tr:hover,
+.studio-symbol-table tbody tr[data-selected="true"] {
+  background: #203c41;
+}
+
+.studio-symbol-table tbody th {
+  border-start-start-radius: 0.45rem;
+  border-end-start-radius: 0.45rem;
+}
+
+.studio-symbol-table tbody td:last-child {
+  border-start-end-radius: 0.45rem;
+  border-end-end-radius: 0.45rem;
+}
+
+.studio-symbol-table button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem;
+  border-color: transparent;
+  background: none;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.studio-symbol-table small {
+  display: block;
+  font-size: 0.7rem;
+}
+
+.studio-symbol-meter {
+  height: 0.24rem;
+  min-width: 2rem;
+  margin-top: 0.25rem;
+  border-radius: 1rem;
+  background: #0e1721;
+}
+
+.studio-symbol-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #94aeca;
+}
+
+.studio-symbol-glyph {
+  display: inline-grid;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  place-items: center;
+  padding: 0.12rem;
+  border: 1px solid color-mix(in srgb, var(--symbol-ink), transparent 60%);
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--symbol-ink), #111923 84%);
+  overflow-wrap: anywhere;
+}
+
+.studio-symbol-form label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  align-content: start;
+  font-size: 0.82rem;
+}
+
+.studio-symbol-form input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.45rem;
+  background: var(--preview-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.studio-symbol-fit {
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.45rem;
+}
+
+.studio-symbol-fit-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.studio-symbol-fit-inputs + .studio-symbol-fit-inputs {
+  margin-top: 0.5rem;
+}
+
+.studio-symbol-fit-inputs select {
+  min-width: 0;
+  padding-inline: 0.25rem;
+}
+
+.studio-preview .studio-symbol-primary:not(:disabled) {
+  background: var(--preview-accent);
+  color: #101d21;
+}
+
+.studio-symbol-impact {
+  margin-top: 1rem;
+  border-top: 1px solid var(--preview-border);
+}
+
+.studio-symbol-impact h4 {
+  margin-bottom: 0;
+}
+
+.studio-symbol-impact p,
+.studio-symbol-form p {
+  overflow-wrap: anywhere;
+}
+
+.studio-symbol-references div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--preview-border);
+}
+
+.studio-symbol-references dt {
+  flex: 0 0 auto;
+}
+
+.studio-symbol-references dd {
+  margin: 0;
+  text-align: end;
+}
+
+.studio-symbol-window {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.studio-symbol-window button {
+  padding-inline: 0;
+}
+
+@media (max-width: 640px) {
+  .studio-symbol-library .studio-preview-card {
+    padding: 0.65rem;
+  }
+
+  .studio-symbol-table {
+    font-size: 0.78rem;
+  }
+
+  .studio-symbol-table td,
+  .studio-symbol-table th {
+    padding-inline: 0.2rem;
+  }
+}

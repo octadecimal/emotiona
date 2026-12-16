@@ -37,21 +37,17 @@ For the first fixture use five independent cyclic stops, three visible rows and 
 
 ### Slice 2: Symbols and parameter inspector
 
-- **Status:** in progress
+- **Status:** merged in #175
 - **Depends on:** studio-shell/1, studio-foundation/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the opt-in [Symbols editor](../../apps/studio/src/studio-preview/symbols-library.tsx) and a validated 5×3 Orchard Lines starter. Members select a read-only row to edit its symbol in the Inspector and follow its reel and paytable references.
 
-Mockup: [Symbols and parameter inspector](mockups/studio-game/2.html)
+Rules:
 
-**Outcome** One draft drives resolved values across tabs (Decision 2).
-
-**Changes for members** Select a read-only row and edit the symbol in context.
-
-Separate display metadata from mathematical IDs. Edit symbols, overlapping groups, tiers, rarity, enabled state and fit permissions in the inspector. Provide reference impact and explicit remapping on delete. Keep selected symbol and mode across tabs. Start from a valid Lines example. Register Symbols independently under the [preview contract](studio-shell.md#preview-contract). Hide links to unfinished editors until their registration.
-
-**Verify** Rename without changing odds, reject an orphan and follow Diamond from Symbols to Reels and Paytable. Test the Symbols-only opt-in with a real draft, undo and keyboard selection. Verify the legacy route and original saves remain unchanged.
+- Share one validated Lines draft across game editors. Keep presentation, grouping and fit settings outside executable math identity. The active strips determine current odds.
+- Keep selection and mode independent of revision history. Structural changes require explicit reference handling and publish as one undoable revision. A replacement keeps its existing awards where match counts overlap.
+- Register finished editors under the [preview contract](studio-shell.md#preview-contract). Hold the draft and unapplied input across capability rollback. Require confirmation before discarding session-only work.
 
 ### Slice 3: Live reel manipulation
 
