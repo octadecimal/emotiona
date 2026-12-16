@@ -12,16 +12,9 @@ function positiveVersion(input: unknown): input is number {
 
 function linesExecution(input: unknown) {
   if (!Array.isArray(input) || input.length !== 10) return null;
-  const [
-    tag,
-    snapshot,
-    definition,
-    evaluator,
-    stream,
-    mode,
-    ,
-    source,
-  ]: unknown[] = input;
+  const entries: unknown[] = input;
+  const [tag, snapshot, definition, evaluator, stream, mode, , source] =
+    entries;
   if (
     tag !== "emotiona-lines-math" ||
     !positiveVersion(snapshot) ||
