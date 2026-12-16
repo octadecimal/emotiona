@@ -91,20 +91,17 @@ function DraftStatus<Draft>({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [draft, dirty, pending]);
+  const saveStatus = dirty
+    ? "Unsaved changes"
+    : saved && (pending ? "Applied changes saved" : "All changes saved");
   return (
     <footer className="studio-preview-status">
       <span>{saved ? "Saved game" : "Session-only draft"}</span>
-      <span role="status">
-        {pending
-          ? "Unapplied inspector changes"
-          : stale
-            ? "Draft changed · estimates stale"
-            : dirty
-              ? "Unsaved changes"
-              : saved
-                ? "All changes saved"
-                : ""}
-      </span>
+      <div className="studio-preview-actions" role="status">
+        {saveStatus && <span>{saveStatus}</span>}
+        {stale && <span>Estimates stale</span>}
+        {pending && <span>Unapplied inspector changes</span>}
+      </div>
     </footer>
   );
 }

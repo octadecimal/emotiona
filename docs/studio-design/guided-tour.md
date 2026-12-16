@@ -1,0 +1,14 @@
+# Studio 1.x guided tour
+
+Future design accompanying [Studio Shell Slice 5](../plans/studio-shell.md#slice-5-guidance-and-full-workflow).
+
+Offer an optional, restartable practice tour using an isolated synthetic Pocket Free Spins draft and its own runs and revisions. Start each practice session from the same example. Keep member saves and live run selection outside the practice session, including when the learner restarts or exits. The Studio 0.x tour remains available through its existing entry points.
+
+1. **Game** · Inspect the Free Spins trigger, play a practice round and undo a draft edit.
+2. **Targets** · Review exact payout allocations and a complete-round target. Ask for explicit consent before starting a payout-only search or sweep.
+3. **Optimize** · Optionally compare a fitted candidate, apply it and undo it. Offer a direct path to Generate.
+4. **Generate** · Freeze the practice game and payout plan, then pause and resume the same search.
+5. **Analyze** · Inspect a recorded feature entry and sweep an award on a practice fork. Identify the fork as editable and the selected run as frozen evidence from its original inputs.
+6. **Export** · Review readiness, replay a retained round and verify the original practice package after the fork has changed.
+
+Keep Back, Next, Restart and Exit reachable by keyboard and touch. Focus the new step heading after navigation and return focus to the launch control on exit. Honor reduced motion and keep the active task and its controls readable at 320px. On exit, restore the prior workspace, including its stage, unsaved draft, selected run and scroll position.

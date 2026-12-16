@@ -101,10 +101,10 @@ Rules:
 - **Depends on:** Slice 4, studio-optimize/4, studio-analysis/3, studio-experiments/3, studio-export/4, studio-features/4
 - **Merge:** on green
 
-Added stage-specific [help](../../apps/studio/src/studio-preview/workflow-help.tsx), workflow commands and the synthetic Pocket Free Spins starter. The [full browser journey](../../apps/studio/e2e/studio-full-workflow.spec.ts) fits and undoes a candidate, resumes a saved search, inspects a recorded feature entry, adopts an award on a saved fork, and reopens the original Verified archive with the Rust consumer. The [feature export journey](../../apps/studio/e2e/studio-feature-export.spec.ts) checks ordered grid actions, credited awards and parity with the retained trace.
+Added stage-specific [help](../../apps/studio/src/studio-preview/workflow-help.tsx), workflow commands and the synthetic Pocket Free Spins starter. The [full browser journey](../../apps/studio/e2e/studio-full-workflow.spec.ts) fits and undoes a candidate, resumes a saved search, inspects a recorded feature entry, adopts an award on a saved fork, and reopens the original Verified archive with the Rust consumer. The [feature export journey](../../apps/studio/e2e/studio-feature-export.spec.ts) checks ordered grid actions, credited awards and parity with the retained trace. The [future guided tour](../studio-design/guided-tour.md) has its own design.
 
 Rules:
 
 - Keep examples separate from saved games and contextual help separate from the future guided tour. Studio 0.x keeps its original links, tour and help.
-- Open a saved link at its requested available stage. Distinguish draft save status from the selected retained run, and retain the direct Targets-to-Generate path.
+- Open a saved link at its requested available stage. Show draft save status, estimate freshness and the selected retained run independently. Retain the direct Targets-to-Generate path.
 - Require explicit payout-only consent when complete-round targets are applied. Bind a sweep and point adoption to the reviewed draft revision. Analyze and Export carry the authenticated run selection and its frozen evidence across draft changes and refresh.

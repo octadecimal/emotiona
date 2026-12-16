@@ -43,22 +43,41 @@ it("guides the feature example through optional fitting with stage-specific help
   await user.click(
     screen.getByRole("button", { name: "Start Pocket Free Spins" }),
   );
-  await user.click(screen.getByRole("button", { name: "Help" }));
-  expect(screen.getByRole("dialog", { name: "Game help" })).toBeVisible();
-  await user.keyboard("{Escape}");
-  expect(screen.getByRole("button", { name: "Help" })).toHaveFocus();
+  async function readHelp(stage: string, guidance: string) {
+    const trigger = screen.getByRole("button", { name: "Help" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog", { name: `${stage} help` });
+    expect(dialog).toBeVisible();
+    expect(dialog).toHaveTextContent(guidance);
+    await user.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  }
+
+  await readHelp("Game", "Name a revision");
   await user.click(screen.getByRole("button", { name: "Continue to Targets" }));
+  await readHelp("Targets", "exact payouts");
   expect(
     screen.getByRole("button", { name: "Continue to Generate" }),
   ).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Open Optimize" }));
+  await readHelp("Optimize", "Undo fit");
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
-  await user.click(screen.getByRole("button", { name: "Help" }));
-  expect(
-    screen.getByRole("dialog", { name: "Generate help" }),
-  ).toHaveTextContent("Resume job");
+  await readHelp("Generate", "Resume job");
+  for (const [stage, guidance] of [
+    ["Analyze", "Parameter Sweep"],
+    ["Export", "valid replay evidence"],
+  ] as const) {
+    screen.getByRole("button", { name: stage }).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      screen.getByRole("heading", { name: stage, level: 1 }),
+    ).toHaveFocus();
+    await readHelp(stage, guidance);
+  }
 });
 
 it("keeps edits and undo when a partial Orchard preview gains new stages", async () => {
