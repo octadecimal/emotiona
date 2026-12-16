@@ -3,7 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const jobs = "/api/generation/jobs";
-const owner = "studio-member";
+
+test.use({ storageState: { cookies: [], origins: [] } });
 
 async function request(page: Page, path: string, body?: object) {
   return page.evaluate(
@@ -31,10 +32,17 @@ async function request(page: Page, path: string, body?: object) {
 
 test("reconnects to real generation evidence and extends a short pool", async ({
   page,
-}) => {
+}, testInfo) => {
+  const owner =
+    testInfo.project.name === "desktop"
+      ? "generation-desktop"
+      : "generation-phone";
   const id = randomBytes(16).toString("hex");
   const extended = randomBytes(16).toString("hex");
   await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();
@@ -88,10 +96,12 @@ test("reconnects to real generation evidence and extends a short pool", async ({
       status: 200,
       data: { state: "failed", cursor: 1, failure: "seed_budget" },
     });
-  await expect(requestPackage(page, id, "verified")).resolves.toMatchObject({
+  await expect(
+    requestPackage(page, owner, id, "verified"),
+  ).resolves.toMatchObject({
     status: 422,
   });
-  const development = await requestPackage(page, id, "development");
+  const development = await requestPackage(page, owner, id, "development");
   expect(development).toMatchObject({
     status: 201,
     data: { kind: "development" },
@@ -121,13 +131,14 @@ test("reconnects to real generation evidence and extends a short pool", async ({
   expect(await request(page, `${jobs}/${extended}/trace/0`)).toMatchObject({
     status: 200,
   });
-  const verified = await requestPackage(page, extended, "verified");
+  const verified = await requestPackage(page, owner, extended, "verified");
   expect(verified).toMatchObject({ status: 201, data: { kind: "verified" } });
   await downloadPackage(page, extended, verified.id);
 });
 
 async function requestPackage(
   page: Page,
+  owner: string,
   run: string,
   kind: "development" | "verified",
 ) {

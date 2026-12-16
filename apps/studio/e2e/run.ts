@@ -14,6 +14,8 @@ const accounts = [
   ["create-root", "studio-root"],
   ["create-member", "studio-member"],
   ["create-member", "studio-guest"],
+  ["create-member", "generation-desktop"],
+  ["create-member", "generation-phone"],
   ["create-member", "saved-desktop"],
   ["create-member", "saved-phone"],
   ["create-member", "reader-desktop"],
