@@ -1,5 +1,6 @@
 use crate::{
     Amount, Definition,
+    lines::{CyclicLines, LINES_EVALUATOR_VERSION, cyclic_window},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
 };
@@ -201,6 +202,24 @@ pub trait Evaluation {
     fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str>;
 }
 
+/// Play the resolved snapshot with the production evaluator registered for its version.
+pub fn play_resolved_round(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+) -> Result<GeneratedRound, RoundError> {
+    let snapshot = resolved.snapshot();
+    match snapshot.evaluator_version {
+        LINES_EVALUATOR_VERSION => play_round(
+            resolved,
+            seed,
+            rules,
+            &CyclicLines::new(&snapshot.definition),
+        ),
+        _ => Err(RoundError::UnsupportedEvaluatorVersion),
+    }
+}
+
 pub fn play_round(
     resolved: &ResolvedSnapshot,
     seed: Seed,
@@ -399,19 +418,8 @@ impl State<'_> {
     }
 
     fn reveal(&self, stops: [u32; 5]) -> Result<Payload, RoundError> {
-        let strips = &self.definition.strips;
-        if stops
-            .iter()
-            .zip(strips)
-            .any(|(&stop, strip)| stop as usize >= strip.len())
-        {
-            return Err(RoundError::InvalidStop);
-        }
-        let columns = std::array::from_fn(|reel| {
-            let strip = &strips[reel];
-            let stop = stops[reel] as usize;
-            std::array::from_fn(|row| strip[(stop + row) % strip.len()].clone())
-        });
+        let columns =
+            cyclic_window(self.definition, stops)?.map(|column| column.map(str::to_owned));
         Ok(Payload::GridRevealed {
             stops,
             columns: Box::new(columns),
