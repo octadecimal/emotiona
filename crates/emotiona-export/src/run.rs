@@ -6,7 +6,7 @@ use std::{
 use emotiona_contract::{
     Amount,
     feasibility::{CoverageScope, FrozenAllocation, Share},
-    generation::{Discovery, Generation, PatternPins, Pool, Settings},
+    generation::{Discovery, DiversityFits, Generation, PatternPins, Pool, Settings},
     maximum_return::{MaximumReturnStats, RoundAward},
     resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
@@ -27,6 +27,7 @@ const CORE_VERSION: u32 = 2;
 const SUPPLEMENTED_VERSION: u32 = 3;
 const MAXIMUM_RETURN_VERSION: u32 = 4;
 const REFINED_VERSION: u32 = 5;
+const FITTED_VERSION: u32 = 6;
 const MANIFEST: File = File {
     path: "manifest.json",
     limit: 256 * 1024,
@@ -48,8 +49,15 @@ pub struct Supplements {
 }
 
 impl Supplements {
-    fn archive_version(self, pins: &PatternPins, policy_present: bool) -> u32 {
-        if !pins.is_empty() {
+    fn archive_version(
+        self,
+        pins: &PatternPins,
+        fits: &DiversityFits,
+        policy_present: bool,
+    ) -> u32 {
+        if !fits.is_empty() {
+            FITTED_VERSION
+        } else if !pins.is_empty() {
             REFINED_VERSION
         } else if policy_present {
             MAXIMUM_RETURN_VERSION
@@ -146,6 +154,12 @@ struct Targets {
         deserialize_with = "present"
     )]
     pattern_pins: Option<PatternPins>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    diversity_fits: Option<DiversityFits>,
 }
 
 fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
@@ -185,6 +199,7 @@ pub struct RunPackage {
     pub distribution_hash: Option<String>,
     pub checkpoint: Vec<u8>,
     pub pattern_pins: PatternPins,
+    pub diversity_fits: DiversityFits,
     pub seed_shortfalls: Vec<SeedShortfall>,
     pub supplements: Supplements,
     pub maximum_return: Option<MaximumReturnStats>,
@@ -241,6 +256,7 @@ pub fn encode_run_package_with_supplements(
         settings: run.settings(),
         checkpoint: serde_json::from_slice(&checkpoint).map_err(invalid)?,
         pattern_pins: (!run.pattern_pins().is_empty()).then(|| run.pattern_pins().clone()),
+        diversity_fits: (!run.diversity_fits().is_empty()).then(|| run.diversity_fits().clone()),
     };
     let definition = [snapshot.canonical_math(), b"\n"].concat();
     let targets = encode(&targets)?;
@@ -286,7 +302,11 @@ pub fn encode_run_package_with_supplements(
     }
     let maximum_return = pool.maximum_return();
     let manifest = encode(&Manifest {
-        version: supplements.archive_version(run.pattern_pins(), maximum_return.is_some()),
+        version: supplements.archive_version(
+            run.pattern_pins(),
+            run.diversity_fits(),
+            maximum_return.is_some(),
+        ),
         maximum_return,
         kind,
         origin,
@@ -364,7 +384,11 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     require(
         matches!(
             manifest.version,
-            CORE_VERSION | SUPPLEMENTED_VERSION | MAXIMUM_RETURN_VERSION | REFINED_VERSION
+            CORE_VERSION
+                | SUPPLEMENTED_VERSION
+                | MAXIMUM_RETURN_VERSION
+                | REFINED_VERSION
+                | FITTED_VERSION
         ),
         "unsupported run archive version",
     )?;
@@ -431,9 +455,14 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         Some(pins) if pins.is_empty() => return Err(invalid("pattern pins must be nonempty")),
         pins => pins.unwrap_or_default(),
     };
+    let fits = match targets.diversity_fits {
+        Some(fits) if fits.is_empty() => return Err(invalid("diversity fits must be nonempty")),
+        fits => fits.unwrap_or_default(),
+    };
     require(
-        manifest.version == supplements.archive_version(&pins, manifest.maximum_return.is_some()),
-        "archive version disagrees with optional files, pattern pins or maximum return policy",
+        manifest.version
+            == supplements.archive_version(&pins, &fits, manifest.maximum_return.is_some()),
+        "archive version disagrees with optional files, conditional weights or maximum return policy",
     )?;
     require(
         targets.allocation.exacts().len() <= 1024
@@ -455,7 +484,8 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     )?;
     let run = Generation::from_allocation(&snapshot, targets.allocation, targets.settings)
         .map_err(engine)?
-        .with_pattern_pins(pins);
+        .with_pattern_pins(pins)
+        .with_diversity_fits(fits);
     require(
         run.plan_hash() == manifest.plan_hash && run.run_hash() == manifest.run_hash,
         "run identity disagrees",
@@ -575,6 +605,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         distribution_hash: manifest.distribution_hash,
         checkpoint,
         pattern_pins: run.pattern_pins().clone(),
+        diversity_fits: run.diversity_fits().clone(),
         seed_shortfalls,
         supplements,
         maximum_return: manifest.maximum_return,

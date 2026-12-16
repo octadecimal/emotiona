@@ -3,7 +3,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use emotiona_contract::{
     Amount,
     feasibility::{FrozenAllocation, PlanInput},
-    generation::{Discovery, Error as EngineError, Generation, PatternPins, Pool, Settings},
+    generation::{
+        Comparison, Discovery, DiversityFits, Error as EngineError, FitPreferences, Generation,
+        PatternPins, Pool, Settings,
+    },
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
     round::{ROUND_VERSION, RoundError},
 };
@@ -96,6 +99,8 @@ pub(super) struct Input {
     source_job: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     weight_pins: Option<PatternPins>,
+    #[serde(default, skip_serializing_if = "DiversityFits::is_empty")]
+    diversity_fits: DiversityFits,
 }
 
 pub(super) struct PreparedRun {
@@ -196,6 +201,9 @@ impl VerifiedProgress {
         if !run.pattern_pins().is_empty() {
             targets["patternPins"] = json!(run.pattern_pins());
         }
+        if !run.diversity_fits().is_empty() {
+            targets["diversityFits"] = json!(run.diversity_fits());
+        }
         Ok(json!({
             "verifiedBlock": message(&verified),
             "developmentBlock": message(&development),
@@ -279,6 +287,7 @@ impl VerifiedProgress {
             || package.run_hash != run.run_hash()
             || package.distribution_hash != run.distribution_hash().map_err(|_| Error::Corrupt)?
             || &package.pattern_pins != run.pattern_pins()
+            || &package.diversity_fits != run.diversity_fits()
             || package.checkpoint != self.discovery.checkpoint().map_err(|_| Error::Corrupt)?
         {
             return Err(Error::ExportBlocked(
@@ -294,7 +303,7 @@ impl VerifiedProgress {
             self.allocation.clone(),
             self.input.settings(),
         )
-        .map(|run| run.with_pattern_pins(self.input.weight_pins.clone().unwrap_or_default()))
+        .map(|run| self.input.refinements(run))
         .map_err(|_| Error::Corrupt)
     }
 
@@ -329,6 +338,8 @@ pub(super) struct Report<'a> {
     pool: Pool,
     #[serde(skip_serializing_if = "Option::is_none")]
     weight_pins: Option<&'a PatternPins>,
+    #[serde(skip_serializing_if = "DiversityFits::is_empty")]
+    diversity_fits: &'a DiversityFits,
 }
 
 pub(super) fn prepare(
@@ -375,6 +386,7 @@ pub(super) fn prepare(
         max_retained: settings.max_retained,
         source_job: None,
         weight_pins: None,
+        diversity_fits: DiversityFits::new(),
     };
     let mut prepared = input.prepared(&snapshot, &run, &discovery)?;
     prepared.sweep = sweep;
@@ -400,6 +412,11 @@ fn freeze<'a>(
 }
 
 impl Input {
+    fn refinements<'a>(&self, run: Generation<'a>) -> Generation<'a> {
+        run.with_pattern_pins(self.weight_pins.clone().unwrap_or_default())
+            .with_diversity_fits(self.diversity_fits.clone())
+    }
+
     fn settings(&self) -> Settings {
         Settings {
             seed_budget: self.seed_budget,
@@ -459,31 +476,32 @@ impl Input {
         // Full ledgers are replayed on demand and do not consume disk.
         let cursor = discovery.searched();
         let checkpoint = discovery.checkpoint().map_err(|_| Error::Corrupt)?;
-        let (finished, reservation) = if self.weight_pins.is_some() {
-            let report = self.report(run, discovery)?;
-            let failure = (!report.pool.is_complete()).then_some("seed_budget");
-            let result = serde_json::to_vec(&report)?;
-            let reservation = bytes.len() + result.len() + checkpoint.len() + 32 * 1024;
-            (
-                Some(Progress {
-                    cursor,
-                    ids: checkpoint.clone(),
-                    result: Some(result),
-                    failure,
-                }),
-                reservation,
-            )
-        } else {
-            let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
-            let reservation =
-                bytes.len() + empty.len() + settings.max_retained as usize * 640 + 32 * 1024;
-            let finished = if cursor == settings.seed_budget {
-                Some(self.progress(run, discovery, None)?)
+        let (finished, reservation) =
+            if self.weight_pins.is_some() || !self.diversity_fits.is_empty() {
+                let report = self.report(run, discovery)?;
+                let failure = (!report.pool.is_complete()).then_some("seed_budget");
+                let result = serde_json::to_vec(&report)?;
+                let reservation = bytes.len() + result.len() + checkpoint.len() + 32 * 1024;
+                (
+                    Some(Progress {
+                        cursor,
+                        ids: checkpoint.clone(),
+                        result: Some(result),
+                        failure,
+                    }),
+                    reservation,
+                )
             } else {
-                None
+                let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
+                let reservation =
+                    bytes.len() + empty.len() + settings.max_retained as usize * 640 + 32 * 1024;
+                let finished = if cursor == settings.seed_budget {
+                    Some(self.progress(run, discovery, None)?)
+                } else {
+                    None
+                };
+                (finished, reservation)
             };
-            (finished, reservation)
-        };
         let execution_key = digest(&serde_json::to_vec(&(
             ROUND_VERSION,
             snapshot.snapshot().evaluator_version,
@@ -509,10 +527,7 @@ impl Input {
     }
 
     fn report<'a>(&'a self, run: &'a Generation<'_>, discovery: &Discovery) -> Result<Report<'a>> {
-        let pool = run.build_pool(discovery).map_err(|error| match error {
-            EngineError::InvalidPatternPins(message) => Error::InvalidWeights(message),
-            _ => Error::Corrupt,
-        })?;
+        let pool = run.build_pool(discovery).map_err(weight_error)?;
         Ok(Report {
             version: 1,
             driver: DRIVER,
@@ -524,6 +539,7 @@ impl Input {
             allocation: run.allocation(),
             pool,
             weight_pins: self.weight_pins.as_ref(),
+            diversity_fits: &self.diversity_fits,
         })
     }
 
@@ -618,6 +634,7 @@ pub(super) fn follow(
     input.source_job = Some(source_id);
     // A new search returns to automatic weights for its new evidence.
     input.weight_pins = None;
+    input.diversity_fits.clear();
     // The source revision was checked at submission. The new job depends on
     // the source job's immutable copy, which can outlive that named revision.
     match action {
@@ -677,10 +694,8 @@ pub(super) fn refine(
     let (mut input, snapshot) = Input::reopen(&evidence.input, &job.snapshot_hash)?;
     let run = input.run(&snapshot)?;
     let discovery = restore(&run, job.cursor, &evidence.checkpoint)?;
-    let run = run.with_pattern_pins(input.weight_pins.clone().unwrap_or_default());
-    if serde_json::to_vec(&input.report(&run, &discovery)?)? != source_result {
-        return Err(Error::Conflict);
-    }
+    let mut run = input.refinements(run);
+    verify_result(&input, &run, &discovery, source_result)?;
     let mut weights = input.weight_pins.take().unwrap_or_default();
     let previous = weights.remove(&payout).unwrap_or_default();
     if pins == previous {
@@ -692,6 +707,94 @@ pub(super) fn refine(
         weights.insert(payout, pins);
     }
     input.source_job = Some(job.id.clone());
-    input.weight_pins = Some(weights.clone());
-    input.prepared(&snapshot, &run.with_pattern_pins(weights), &discovery)
+    input.weight_pins = Some(weights);
+    run = run.with_pattern_pins(input.weight_pins.clone().unwrap_or_default());
+    if let Some(previous) = input.diversity_fits.remove(&payout) {
+        run = run.with_diversity_fits(input.diversity_fits.clone());
+        let (_, fitted) = run
+            .compare_diversity(&discovery, payout, Some(&previous.preferences))
+            .map_err(weight_error)?;
+        input
+            .diversity_fits
+            .insert(payout, fitted.ok_or(Error::Corrupt)?);
+    }
+    let run = run.with_diversity_fits(input.diversity_fits.clone());
+    input.prepared(&snapshot, &run, &discovery)
+}
+
+pub(super) enum FitAction {
+    Compare(Option<FitPreferences>),
+    Save(FitPreferences),
+    Reset,
+}
+
+pub(super) enum FitResult {
+    Comparison(Comparison),
+    Prepared(Box<PreparedRun>),
+}
+
+pub(super) fn fit(
+    evidence: &super::store::Evidence,
+    source_result: &[u8],
+    payout: Amount,
+    action: FitAction,
+) -> Result<FitResult> {
+    let job = &evidence.job;
+    let (mut input, snapshot) = Input::reopen(&evidence.input, &job.snapshot_hash)?;
+    let run = input.refinements(input.run(&snapshot)?);
+    let discovery = restore(&run, job.cursor, &evidence.checkpoint)?;
+    verify_result(&input, &run, &discovery, source_result)?;
+    match action {
+        FitAction::Compare(preferences) => {
+            let (comparison, _) = run
+                .compare_diversity(&discovery, payout, preferences.as_ref())
+                .map_err(weight_error)?;
+            return Ok(FitResult::Comparison(comparison));
+        }
+        FitAction::Save(preferences) => {
+            let (_, fitted) = run
+                .compare_diversity(&discovery, payout, Some(&preferences))
+                .map_err(weight_error)?;
+            let fitted = fitted.ok_or(Error::Corrupt)?;
+            if input.diversity_fits.get(&payout) == Some(&fitted) {
+                return Err(Error::InvalidWeights(
+                    "Change a priority or mandatory minimum before saving.",
+                ));
+            }
+            input.diversity_fits.insert(payout, fitted);
+        }
+        FitAction::Reset => {
+            if input.diversity_fits.remove(&payout).is_none() {
+                return Err(Error::InvalidWeights("This payout has no saved fit."));
+            }
+        }
+    }
+    input.source_job = Some(job.id.clone());
+    // Mark this result as an immediate refinement even when removing the last fit.
+    input.weight_pins.get_or_insert_with(PatternPins::new);
+    let run = input.refinements(run);
+    Ok(FitResult::Prepared(Box::new(
+        input.prepared(&snapshot, &run, &discovery)?,
+    )))
+}
+
+fn weight_error(error: EngineError) -> Error {
+    match error {
+        EngineError::InvalidPatternPins(message) | EngineError::InvalidDiversityFit(message) => {
+            Error::InvalidWeights(message)
+        }
+        _ => Error::Corrupt,
+    }
+}
+
+fn verify_result(
+    input: &Input,
+    run: &Generation<'_>,
+    discovery: &Discovery,
+    result: &[u8],
+) -> Result<()> {
+    if serde_json::to_vec(&input.report(run, discovery)?)? != result {
+        return Err(Error::Conflict);
+    }
+    Ok(())
 }

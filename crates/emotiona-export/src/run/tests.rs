@@ -370,6 +370,76 @@ fn refined_archives_bind_reweighted_rows_and_pins_to_the_distribution_identity()
 }
 
 #[test]
+fn fitted_archive_recomputes_conditional_rows_with_pins_and_rejects_tampering() {
+    use emotiona_contract::generation::{Family, FitPreferences};
+
+    refined_fixture(|run, snapshot, discovery, patterns| {
+        let payout = Amount(2_000_000);
+        let pins = BTreeMap::from([(payout, BTreeMap::from([(patterns[0].clone(), 6_000)]))]);
+        let run = run.with_pattern_pins(pins.clone());
+        let pinned_hash = run.distribution_hash().unwrap();
+        let preferences = FitPreferences {
+            priorities: BTreeMap::from([(Family::Symbols, 1)]),
+            experience_minima: BTreeMap::new(),
+        };
+        let (_, fit) = run
+            .compare_diversity(&discovery, payout, Some(&preferences))
+            .unwrap();
+        let fits = BTreeMap::from([(payout, fit.unwrap())]);
+        let run = run.with_diversity_fits(fits.clone());
+        let origin = Origin {
+            run_id: "fitted".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        };
+        let archive = encode_run_package_with_supplements(
+            Kind::Verified,
+            origin,
+            &run,
+            snapshot,
+            &discovery,
+            Supplements::default(),
+            usize::MAX,
+        )
+        .unwrap();
+        let package = read_run_package(&archive[..], None).unwrap();
+        assert_eq!(package.total_mass, share(1, 1));
+        assert_eq!(package.rtp, share(2, 1));
+        assert_eq!(package.pattern_pins, pins);
+        assert_eq!(package.diversity_fits, fits);
+        assert_ne!(package.distribution_hash, pinned_hash);
+
+        let parts = unpack(&archive);
+        let manifest: Value = serde_json::from_slice(&parts[0]).unwrap();
+        assert_eq!(manifest["version"], 6);
+        rejects(
+            repack(parts.clone(), |manifest, _| {
+                manifest["version"] = json!(5);
+            }),
+            "archive version disagrees",
+        );
+        rejects(
+            repack(parts.clone(), |_, bodies| {
+                let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
+                targets["diversityFits"]["2000000"]["preferences"]["priorities"]["symbols"] =
+                    json!(2);
+                bodies[1] = encode_records(vec![targets]);
+            }),
+            "distribution identity disagrees",
+        );
+        rejects(
+            repack(parts, |_, bodies| {
+                let mut rows = records(&bodies[2]);
+                rows[0]["weight"] = json!(share(1, 1000));
+                bodies[2] = encode_records(rows);
+            }),
+            "pool row differs",
+        );
+    });
+}
+
+#[test]
 fn refined_pool_bounds_pins_and_draws_the_exact_conditional_intervals() {
     use emotiona_contract::generation::Error;
 

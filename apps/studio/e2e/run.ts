@@ -37,6 +37,8 @@ const accounts = [
   ["create-member", "export-phone"],
   ["create-member", "maximum-return-desktop"],
   ["create-member", "maximum-return-phone"],
+  ["create-member", "diversity-desktop"],
+  ["create-member", "diversity-phone"],
   ["create-member", "journey-desktop"],
   ["create-member", "journey-phone"],
 ] as const;

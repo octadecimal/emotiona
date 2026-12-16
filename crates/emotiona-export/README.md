@@ -1,6 +1,6 @@
 # Studio consumer archives
 
-The server produces seeded v2, v3 and v5 archives. Use `read_run_package` to verify and
+The server produces seeded v2 through v6 archives. Use `read_run_package` to verify and
 read one, or run the consumer example with `--run`.
 
 ~~~sh
@@ -35,6 +35,10 @@ after them in the order shown. The manifest includes its length and digest.
 The reader checks each optional entry against the verified core data. Leave
 both optional files unchecked for consumers that expect v2.
 
+V4 carries explicit maximum-return policy evidence for an unrefined pool.
+When the pool also has pins or a diversity fit, it carries that evidence
+in v5 or v6 respectively.
+
 V5 adds `patternPins` to `targets.json` for manually refined pools. It maps
 each refined exact payout to replay pattern fingerprints and their pinned
 conditional shares in basis points. A pattern's pinned share is split evenly
@@ -48,6 +52,22 @@ for `[runHash, patternPins]`. Serialize payout keys in numeric order and
 fingerprint keys in lexical order. The reader recomputes the distribution hash
 from the restored run and its pins. The run hash still identifies discovery
 and its checkpoint.
+
+V6 adds `diversityFits` to `targets.json`. Its numeric payout keys identify
+fitted exact buckets. Each value contains `preferences` with the fit priorities
+and mandatory experience minimum shares in basis points, plus `units` keyed
+by retained seed ordinal. The units are positive integers and sum to 1,000,000
+in each fitted bucket. Multiply a seed's fraction of these units by the
+conditional share left over after `patternPins`. Pinned seeds still divide
+their pattern's share evenly. The reader checks every ordinal, mandatory
+minimum and exact pool weight against the restored checkpoint.
+
+V6 uses the SHA-256 domain `emotiona-lines-fitted-distribution-v1` followed by a
+NUL byte and compact JSON for `[runHash, patternPins, diversityFits]`. Unpinned
+runs use an empty object for the pins in this digest. The reader reconstructs
+the hash from the same typed records as the writer. Numeric payout and ordinal
+keys use numeric order. The fit uses sampled natural evidence, while the
+weights and payout mass carried by the archive are exact.
 
 Weights and odds use reduced rational values with decimal-string numerators
 and denominators. The reader reopens the definition, restores the checkpoint,

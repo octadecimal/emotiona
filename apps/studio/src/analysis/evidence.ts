@@ -191,8 +191,12 @@ export function decodeAnalysis(
   const policy = readFrozenMaximumReturnPolicy(input.snapshot);
   const result = record(resultArtifact.data);
   const pins = readWeightPins(input.weightPins);
+  const fits = readDiversityFits(input.diversityFits);
   if (
-    JSON.stringify(pins) !== JSON.stringify(readWeightPins(result.weightPins))
+    JSON.stringify(pins) !==
+      JSON.stringify(readWeightPins(result.weightPins)) ||
+    JSON.stringify(fits) !==
+      JSON.stringify(readDiversityFits(result.diversityFits))
   )
     return invalid();
   const mathHash = hash(input.snapshotHash);
@@ -262,6 +266,7 @@ export function decodeAnalysis(
   const buckets = new Set<bigint>();
   const ordinals = new Set<number>();
   let refinedPayouts = 0;
+  let fittedPayouts = 0;
   for (const value of list(pool.buckets, plannedRows.size)) {
     const bucket = record(value);
     const row = weighted(bucket, payoutLimit);
@@ -275,11 +280,14 @@ export function decodeAnalysis(
       return invalid();
     buckets.add(row.payout);
     const bucketPins = pins?.[row.payout.toString()];
+    const fit = fits?.[row.payout.toString()];
     const outcomes = list(bucket.outcomes, maxRetained);
     if (outcomes.length === 0) {
       if (
         bucket.conditionalShare !== null ||
         bucketPins !== undefined ||
+        fit !== undefined ||
+        bucket.seedShares !== undefined ||
         bucket.patternSharePerSeed !== undefined ||
         (bucket.missingStatus !== "unsearched" &&
           bucket.missingStatus !== "exhausted")
@@ -288,9 +296,12 @@ export function decodeAnalysis(
       continue;
     }
     if (bucket.missingStatus !== null) return invalid();
-    if (bucketPins) {
+    if (!fit && bucket.seedShares !== undefined) return invalid();
+    if (fit) {
+      verifyFittedMix(bucket, outcomes, bucketPins ?? {}, fit);
+      fittedPayouts++;
+    } else if (bucketPins) {
       verifyPatternMix(bucket, outcomes, bucketPins);
-      refinedPayouts++;
     } else {
       const conditional = record(bucket.conditionalShare);
       if (
@@ -300,6 +311,7 @@ export function decodeAnalysis(
       )
         return invalid();
     }
+    if (bucketPins) refinedPayouts++;
     for (const value of outcomes) {
       const outcome = record(value);
       const ordinal = count(outcome.ordinal, searched - 1);
@@ -335,6 +347,7 @@ export function decodeAnalysis(
   }
   if (
     refinedPayouts !== Object.keys(pins ?? {}).length ||
+    fittedPayouts !== Object.keys(fits ?? {}).length ||
     [...plannedRows.values()].some(
       (row) => row.probability.numerator > 0n && !buckets.has(row.payout),
     )
@@ -362,3 +375,4 @@ export function decodeAnalysis(
 }
 
 export type Analysis = ReturnType<typeof decodeAnalysis>;
+import { readDiversityFits, verifyFittedMix } from "../generation/diversity";

@@ -8,7 +8,11 @@ import {
   readGenerationResult,
   refineGenerationWeights,
   requireGenerationOwner,
+  saveGenerationDiversity,
 } from "./client";
+import { DiversityPanel } from "./diversity-panel";
+import { readDiversityFits, verifyFittedMix } from "./diversity";
+import type { FitPreferences } from "./diversity";
 import { generationRunHash, jobReport } from "./report";
 import type { GenerationReport } from "./report";
 import { verifyGenerationArtifacts } from "./selection";
@@ -31,9 +35,12 @@ function readDetails(
 ) {
   const result = generationRecord(rawResult);
   const pins = readWeightPins(result.weightPins);
+  const fits = readDiversityFits(result.diversityFits);
+  const input = generationRecord(rawInput);
   if (
-    JSON.stringify(pins) !==
-    JSON.stringify(readWeightPins(generationRecord(rawInput).weightPins))
+    JSON.stringify(pins) !== JSON.stringify(readWeightPins(input.weightPins)) ||
+    JSON.stringify(fits) !==
+      JSON.stringify(readDiversityFits(input.diversityFits))
   )
     invalidGeneration();
   const { buckets } = generationRecord(result.pool);
@@ -44,6 +51,8 @@ function readDetails(
       value,
     ]),
   );
+  if (Object.keys(fits ?? {}).some((payout) => !known.has(payout)))
+    invalidGeneration();
   return report.groups.map((group) => ({
     ...group,
     buckets: group.buckets.map((bucket) => {
@@ -59,6 +68,11 @@ function readDetails(
         invalidGeneration();
       const outcomes: unknown[] = raw.outcomes;
       const savedPins = pins?.[bucket.payout.toString()];
+      const fit = fits?.[bucket.payout.toString()];
+      const fitted = fit
+        ? verifyFittedMix(raw, outcomes, savedPins ?? {}, fit)
+        : undefined;
+      if (!fit && raw.seedShares !== undefined) invalidGeneration();
       return {
         ...bucket,
         numerator: BigInt(numerator),
@@ -67,9 +81,13 @@ function readDetails(
           report.shortfalls.find(
             (gap) => gap.scope === "exact" && gap.lower === bucket.payout,
           )?.required.distinctSeeds ?? 0,
-        patterns: savedPins
-          ? verifyPatternMix(raw, outcomes, savedPins)
-          : weightPatterns(outcomes),
+        patterns:
+          fitted?.patterns ??
+          (savedPins
+            ? verifyPatternMix(raw, outcomes, savedPins)
+            : weightPatterns(outcomes)),
+        fittedPoints: fitted?.points,
+        preferences: fit?.preferences,
         pins: savedPins ?? {},
       };
     }),
@@ -249,6 +267,7 @@ function PayoutWeights({
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
+  const [compare, setCompare] = useState(false);
   const request = useRef<AbortController>(null);
   useEffect(() => () => request.current?.abort(), []);
   const mix = conditionalMix(bucket.patterns, draft);
@@ -266,25 +285,34 @@ function PayoutWeights({
     setIssue("");
   }
 
-  async function save() {
-    if (request.current || mix.error || !dirty) return;
+  const source = {
+    owner,
+    inputDigest: run.inputDigest,
+    resultDigest: run.resultDigest,
+    payout: bucket.payout.toString(),
+  };
+
+  async function save(preferences?: FitPreferences | null) {
+    if (
+      request.current ||
+      mix.error ||
+      (preferences === undefined ? !dirty : dirty)
+    )
+      return;
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
     setBusy(true);
     setIssue("");
     try {
-      const job = await refineGenerationWeights(
-        run.id,
-        {
-          owner,
-          inputDigest: run.inputDigest,
-          resultDigest: run.resultDigest,
-          payout: bucket.payout.toString(),
-          pins: draft,
-        },
-        signal,
-      );
+      const job =
+        preferences === undefined
+          ? await refineGenerationWeights(
+              run.id,
+              { ...source, pins: draft },
+              signal,
+            )
+          : await saveGenerationDiversity(run.id, source, preferences, signal);
       const { id } = job;
       const [input, result] = await Promise.all([
         readGenerationInput(id, signal),
@@ -344,6 +372,12 @@ function PayoutWeights({
       {Object.keys(bucket.pins).length > 0 && (
         <p>New searches and search extensions start with automatic weights.</p>
       )}
+      {bucket.preferences && (
+        <p>
+          Natural fit saved. Saving pattern edits reruns the fit with those
+          pins.
+        </p>
+      )}
       {bucket.seedMinimum > distinctSeeds && (
         <p>
           {distinctSeeds} / {bucket.seedMinimum} required seeds · Diversity
@@ -366,7 +400,10 @@ function PayoutWeights({
                     ? (Math.max(0, mix.remainder) * pattern.seeds) /
                       mix.automatic
                     : 0;
-                const points = pinned ?? automatic;
+                const points =
+                  pinned ??
+                  (!dirty ? bucket.fittedPoints?.[pattern.id] : undefined) ??
+                  automatic;
                 return (
                   <li key={pattern.id}>
                     <strong>
@@ -450,6 +487,27 @@ function PayoutWeights({
               {busy ? "Saving…" : "Save as new result"}
             </button>
           </div>
+          <div className="studio-preview-actions generation-actions">
+            <button
+              type="button"
+              aria-expanded={compare && !dirty}
+              disabled={busy || dirty}
+              onClick={() => setCompare((open) => !open)}
+            >
+              {compare && !dirty
+                ? "Hide natural comparison"
+                : "Compare with natural rounds"}
+            </button>
+          </div>
+          {compare && !dirty && (
+            <DiversityPanel
+              runId={run.id}
+              source={source}
+              saved={bucket.preferences}
+              busy={busy}
+              onSave={(preferences) => void save(preferences)}
+            />
+          )}
           {issue && <p role="alert">{issue}</p>}
         </>
       )}

@@ -1,6 +1,7 @@
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { blockerText } from "../targets/feasibility-client";
 import type { Pins } from "./weights";
+import type { FitPreferences } from "./diversity";
 
 const jobs = "/api/generation/jobs";
 export const jobIdPattern = /^[a-f0-9]{32}$/u;
@@ -254,18 +255,12 @@ export function extendGenerationJob(
 
 export async function refineGenerationWeights(
   source: string,
-  input: {
-    owner: string;
-    inputDigest: string;
-    resultDigest: string;
-    payout: string;
-    pins: Pins;
-  },
+  input: RefinementSource & { pins: Pins },
   signal: AbortSignal,
 ) {
   const { owner, inputDigest, resultDigest, payout, pins } = input;
   // The same edit can be retried after the inspector closes or the response is lost.
-  const operation = JSON.stringify([
+  const id = await refinementId([
     "emotiona-refinement-v1",
     owner,
     source,
@@ -276,17 +271,65 @@ export async function refineGenerationWeights(
       .sort()
       .map((pattern) => [pattern, pins[pattern]]),
   ]);
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(operation),
-  );
-  const id = Array.from(new Uint8Array(digest, 0, 16), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
   signal.throwIfAborted();
   return jobRequest(`${path(source)}/refine-weights`, id, signal, {
     ...input,
     id,
+  });
+}
+
+export type RefinementSource = {
+  owner: string;
+  inputDigest: string;
+  resultDigest: string;
+  payout: string;
+};
+
+async function refinementId(operation: readonly unknown[]) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(operation)),
+  );
+  return Array.from(new Uint8Array(digest, 0, 16), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+export async function compareGenerationDiversity(
+  source: string,
+  input: RefinementSource,
+  signal: AbortSignal,
+  preferences?: FitPreferences,
+) {
+  return readGenerationJson(
+    await requestGeneration(`${path(source)}/diversity`, signal, {
+      ...input,
+      preferences,
+    }),
+  );
+}
+
+export async function saveGenerationDiversity(
+  source: string,
+  input: RefinementSource,
+  preferences: FitPreferences | null,
+  signal: AbortSignal,
+) {
+  const id = await refinementId([
+    "emotiona-diversity-fit-v1",
+    source,
+    input.owner,
+    input.inputDigest,
+    input.resultDigest,
+    input.payout,
+    preferences && Object.entries(preferences.priorities).sort(),
+    preferences && Object.entries(preferences.experienceMinima).sort(),
+  ]);
+  signal.throwIfAborted();
+  return jobRequest(`${path(source)}/diversity`, id, signal, {
+    ...input,
+    id,
+    ...(preferences ? { preferences } : { reset: true }),
   });
 }
 

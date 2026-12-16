@@ -168,6 +168,86 @@ describe("analysis evidence", () => {
       ),
     ).toThrow();
   });
+  it.each([false, true])(
+    "recomputes fitted residual shares with pins=%s",
+    (pinned) => {
+      const pattern = "1".repeat(64);
+      const otherPattern = "2".repeat(64);
+      const different = "3".repeat(64);
+      const outcomes = [2, 3, 4].map((ordinal) => ({
+        payout: cap,
+        ordinal,
+        patternHash: ordinal === 2 ? pattern : otherPattern,
+        gridHash: ordinal === 4 ? different : pattern,
+        experienceHash: ordinal === 4 ? different : pattern,
+      }));
+      // Experiences include the credited pattern.
+      outcomes[1] = { ...outcomes[1]!, experienceHash: otherPattern };
+      const preferences = {
+        priorities: { stacks: 1 },
+        experienceMinima: { [different]: 3000 },
+      };
+      const diversityFits = {
+        [cap]: {
+          preferences,
+          units: pinned
+            ? { "3": 250_000, "4": 750_000 }
+            : { "2": 500_000, "3": 125_000, "4": 375_000 },
+        },
+      };
+      const weightPins = pinned ? { [cap]: { [pattern]: 5000 } } : undefined;
+      const fittedInput = {
+        ...input,
+        data: { ...input.data, diversityFits, weightPins },
+      };
+      const seedShares = {
+        "2": claim(1n, 2n),
+        "3": claim(1n, 8n),
+        "4": claim(3n, 8n),
+      };
+      const bucket = {
+        ...target,
+        missingStatus: null,
+        conditionalShare: null,
+        outcomes,
+        seedShares,
+      };
+      const fittedResult = {
+        ...result,
+        data: {
+          ...result.data,
+          diversityFits,
+          weightPins,
+          pool: { ...result.data.pool, buckets: [bucket] },
+        },
+      };
+      expect(
+        decodeAnalysis(identity, fittedInput, fittedResult, natural).final.rtp,
+      ).toEqual({
+        numerator: 4n,
+        denominator: 1n,
+      });
+      for (const bad of [
+        { ...seedShares, "4": claim(1n, 4n) },
+        { "1": seedShares["2"], "3": seedShares["3"], "4": seedShares["4"] },
+      ]) {
+        const changed = {
+          ...fittedResult,
+          data: {
+            ...fittedResult.data,
+            pool: {
+              ...fittedResult.data.pool,
+              buckets: [{ ...bucket, seedShares: bad }],
+            },
+          },
+        };
+        expect(() =>
+          decodeAnalysis(identity, fittedInput, changed, natural),
+        ).toThrow();
+      }
+    },
+  );
+
   it("rejects mixed artifacts and stale natural evidence", () => {
     expect(() =>
       decodeAnalysis(identity, { ...input, digest: runHash }, result, natural),

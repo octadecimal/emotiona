@@ -178,6 +178,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/generation/jobs/{id}/refine-weights",
             post(refine_weights),
         )
+        .route("/api/generation/jobs/{id}/diversity", post(diversity))
         .route("/api/generation/jobs/{id}/compatible", get(compatible))
         .route("/api/generation/jobs/{id}/progress", get(progress))
         .route("/api/generation/jobs/{id}/analysis", get(analysis::natural))
@@ -475,9 +476,67 @@ async fn refine_weights(
     blocking(move || {
         let _permit = permit;
         store::debit_input(&state.auth, &account)?;
-        let evidence = store::evidence(&state.auth, &account, &source)?;
-        let (result_digest, result) =
-            store::artifact(&state.auth, &account, &source, "result", false)?;
+        let (evidence, result) = weight_source(
+            &state,
+            &account,
+            &source,
+            &input.input_digest,
+            &input.result_digest,
+        )?;
+        let prepared = generation::refine(&evidence, &result, input.payout, input.pins)?;
+        let job = store::enqueue_run(&state.auth, &account, &input.id, prepared, Some(&evidence))?;
+        Ok((StatusCode::ACCEPTED, Json(job)))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DiversityInput {
+    owner: String,
+    id: Option<String>,
+    input_digest: String,
+    result_digest: String,
+    payout: emotiona_contract::Amount,
+    preferences: Option<emotiona_contract::generation::FitPreferences>,
+    #[serde(default)]
+    reset: bool,
+}
+
+async fn diversity(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(source): Path<String>,
+    request: Request,
+) -> Result<Response> {
+    let input: DiversityInput = body(request, MAX_BODY).await?;
+    check_owner(&input.owner, &account)?;
+    if !valid_id(&source)
+        || input
+            .id
+            .as_ref()
+            .is_some_and(|id| !valid_id(id) || id == &source)
+    {
+        return Err(Error::Invalid);
+    }
+    let action = match (&input.id, input.preferences, input.reset) {
+        (None, preferences, false) => generation::FitAction::Compare(preferences),
+        (Some(_), Some(preferences), false) => generation::FitAction::Save(preferences),
+        (Some(_), None, true) => generation::FitAction::Reset,
+        _ => return Err(Error::Invalid),
+    };
+    let permit = slot(&state)?;
+    blocking(move || {
+        let _permit = permit;
+        store::debit_input(&state.auth, &account)?;
+        let (evidence, result) = weight_source(
+            &state,
+            &account,
+            &source,
+            &input.input_digest,
+            &input.result_digest,
+        )?;
+        let fitted = generation::fit(&evidence, &result, input.payout, action)?;
         store::confirm_analysis_artifacts(
             &state.auth,
             &account,
@@ -485,16 +544,33 @@ async fn refine_weights(
             &input.input_digest,
             &input.result_digest,
         )?;
-        if input::digest(&evidence.input) != input.input_digest
-            || result_digest != input.result_digest
-        {
-            return Err(Error::Conflict);
+        match fitted {
+            generation::FitResult::Comparison(comparison) => Ok(Json(comparison).into_response()),
+            generation::FitResult::Prepared(prepared) => {
+                let id = input.id.ok_or(Error::Invalid)?;
+                let job =
+                    store::enqueue_run(&state.auth, &account, &id, *prepared, Some(&evidence))?;
+                Ok((StatusCode::ACCEPTED, Json(job)).into_response())
+            }
         }
-        let prepared = generation::refine(&evidence, &result, input.payout, input.pins)?;
-        let job = store::enqueue_run(&state.auth, &account, &input.id, prepared, Some(&evidence))?;
-        Ok((StatusCode::ACCEPTED, Json(job)))
     })
     .await
+}
+
+fn weight_source(
+    state: &AppState,
+    account: &CurrentAccount,
+    source: &str,
+    input_digest: &str,
+    result_digest: &str,
+) -> Result<(store::Evidence, Vec<u8>)> {
+    let evidence = store::evidence(&state.auth, account, source)?;
+    let (stored_digest, result) = store::artifact(&state.auth, account, source, "result", false)?;
+    store::confirm_analysis_artifacts(&state.auth, account, source, input_digest, result_digest)?;
+    if input::digest(&evidence.input) != input_digest || stored_digest != result_digest {
+        return Err(Error::Conflict);
+    }
+    Ok((evidence, result))
 }
 
 async fn follow(
