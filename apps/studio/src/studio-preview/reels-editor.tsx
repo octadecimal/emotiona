@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useStudioValue } from "./draft";
 import { editStops, stopId } from "./reel-edits";
+import { ReelLengthControls } from "./reel-length-controls";
 import { reelViewing, selectedStop, stopSelection, wrap } from "./reel-viewing";
 import type { LinesDraft, ReelStop } from "./lines-draft";
 import type { EditorProps } from "./registry";
@@ -86,6 +87,7 @@ export function ReelsEditor({ draft, inspect }: EditorProps<LinesDraft>) {
               onClick={() => view.activeReel.set(column)}
             >
               R{column + 1}
+              <small>{strip.length} stops</small>
             </button>
             {rows.map((row) => {
               const stop = wrap((centers[column] ?? 1) + row, strip.length);
@@ -101,7 +103,7 @@ export function ReelsEditor({ draft, inspect }: EditorProps<LinesDraft>) {
                   className="studio-reel-stop"
                   key={row}
                   type="button"
-                  aria-label={`Reel ${column + 1}, stop ${stop + 1}, ${symbol.name}${visible ? `, visible ${visible}` : ""}${stop === 0 ? ", wrap" : ""}${isLocked ? ", locked" : ""}`}
+                  aria-label={`Reel ${column + 1}, stop ${stop + 1}, ${symbol.name}${visible ? `, visible ${visible}` : strip.length < rows.length ? `, offset ${row}` : ""}${stop === 0 ? ", wrap" : ""}${isLocked ? ", locked" : ""}`}
                   aria-pressed={selected === key}
                   data-visible={Boolean(visible)}
                   data-wrap={stop === 0}
@@ -194,12 +196,21 @@ export function ReelsEditor({ draft, inspect }: EditorProps<LinesDraft>) {
           Drag to scroll
         </button>
       </div>
+      <ReelLengthControls
+        draft={draft}
+        value={value}
+        reel={reel}
+        pending={pending}
+        revision={id}
+      />
       {tool ? (
         <div className="studio-preview-actions">
           <p role="status">
             {tool.action === "copy"
               ? "Choose a destination stop on any reel."
               : `Choose a second stop on reel ${tool.from.reel + 1} to ${tool.action}.`}
+            {tool.action === "move" &&
+              " Move follows strip order. Moving between stop 1 and the last stop shifts the whole strip."}
           </p>
           <button type="button" onClick={() => view.tool.set(null)}>
             Cancel {tool.action}

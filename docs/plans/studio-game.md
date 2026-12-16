@@ -65,21 +65,17 @@ Rules:
 
 ### Slice 4: Mixed lengths and constraints
 
-- **Status:** in progress
+- **Status:** merged in #183
 - **Depends on:** Slice 3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The [Reels editor](../../apps/studio/src/studio-preview/reels-editor.tsx) lets members configure one reel or an entire bank in the opt-in Lines preview. Each reel has independent length bounds, an optional fixed length, and position and count locks. The Inspector shows the actual share of the selected symbol and can find its next occurrence on another reel.
 
-Mockup: [Mixed lengths and constraints](mockups/studio-game/4.html)
+Rules:
 
-**Outcome** Each strip retains its own legal length and offset (Decision 1).
-
-**Changes for members** Choose one reel or all reels and configure lengths individually.
-
-Support independent minimum, maximum and fixed length along with locked positions and counts. Move linked strips by equal signed deltas modulo each length. Handle very short strips without a universal floor. Reject conflicting resize operations before mutation.
-
-**Verify** Test 6, 72, 100, 48 and 120 stops together and a two-stop strip under three rows. Check a one-of-six frequency, locked end stop and reverse wrap.
+- Keep reel bounds and locks in authoring state. Executable math uses the actual ordered strips.
+- Apply strip changes only when every affected reel satisfies its length, position and count constraints. Resizing trims the tail or appends the selected symbol and publishes one undoable revision.
+- Wrap each view modulo its own strip length, including strips shorter than the visible window. Linking applies the same signed delta to every reel.
 
 ### Slice 5: Paytable authoring
 

@@ -1,5 +1,10 @@
 import { useStudioValue } from "./draft";
 import { isLocked, toggleStopLock } from "./reel-edits";
+import {
+  countStops,
+  reelConstraints,
+  setReelConstraints,
+} from "./reel-constraints";
 import type { StopEdit } from "./reel-edits";
 import { findOnReel, reelViewing, selectedStop } from "./reel-viewing";
 import type { LinesDraft, ReelStop } from "./lines-draft";
@@ -17,6 +22,12 @@ export function ReelInspector({
   const symbol = value.symbols.find((item) => item.id === symbolId);
   if (!symbol) return null;
   const locked = isLocked(value, position);
+  const rules = reelConstraints(value, position.reel);
+  const countLocked = rules.counts.some(
+    ({ symbolId }) => symbolId === symbol.id,
+  );
+  const strip = value.strips[position.reel] ?? [];
+  const count = countStops(strip, symbol.id);
   const view = reelViewing(draft);
 
   function arm(action: StopEdit) {
@@ -46,6 +57,11 @@ export function ReelInspector({
           </div>
         ))}
       </dl>
+      <p>
+        {symbol.name} share on reel {position.reel + 1} · {count}/{strip.length}{" "}
+        ({((100 * count) / strip.length).toFixed(2)}%)
+        {countLocked && " · Count locked"}
+      </p>
       <div className="studio-preview-actions">
         <button
           type="button"
@@ -89,6 +105,27 @@ export function ReelInspector({
           }}
         >
           {locked ? "Unlock stop" : "Lock stop"}
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            if (draft.pending.get()) return;
+            draft.edit(
+              countLocked ? "Unlock symbol count" : "Lock symbol count",
+              (current) =>
+                setReelConstraints(current, {
+                  ...rules,
+                  counts: countLocked
+                    ? rules.counts.filter(
+                        ({ symbolId }) => symbolId !== symbol.id,
+                      )
+                    : [...rules.counts, { symbolId: symbol.id, count }],
+                }),
+            );
+          }}
+        >
+          {countLocked ? "Unlock count" : "Lock count"}
         </button>
       </div>
     </div>

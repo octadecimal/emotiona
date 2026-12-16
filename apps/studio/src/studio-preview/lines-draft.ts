@@ -3,6 +3,11 @@ import type { PaytableSettings } from "./paytable-model";
 import { resolveLinesMath } from "../round-contract/resolution";
 import { decodeMix } from "../targets/live-mix-draft";
 import type { TargetDraft } from "../targets/live-mix-display";
+import {
+  assertSymbolRemapCounts,
+  decodeReelConstraints,
+} from "./reel-constraints";
+import type { ReelConstraints } from "./reel-constraints";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
 export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
@@ -37,6 +42,7 @@ interface LinesAward {
 
 export interface LinesDraft extends TargetDraft {
   readonly symbols: readonly LinesSymbol[];
+  readonly reelConstraints?: readonly ReelConstraints[];
   readonly strips: readonly (readonly string[])[];
   readonly lines: readonly { id: string; rows: readonly number[] }[];
   readonly awards: readonly LinesAward[];
@@ -188,11 +194,16 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
       multiplier: text(award.multiplier, 64),
     };
   });
+  const reelConstraints = decodeReelConstraints(wire.reelConstraints, {
+    symbols,
+    strips,
+  });
   const draft = {
     symbols,
     strips,
     lines,
     awards,
+    reelConstraints,
     targets: decodeMix(wire.targets),
   };
   resolveLinesMath(linesAuthoringJson(draft));
@@ -230,6 +241,7 @@ export function changeSymbolParticipation(
     )
   )
     throw new Error("Unlock this symbol's reel stops before removing it.");
+  assertSymbolRemapCounts(draft, id, replacement);
   const symbols = draft.symbols.flatMap((item) => {
     if (item.id !== id) return [item];
     return action === "disable" ? [{ ...item, enabled: false }] : [];

@@ -40,6 +40,14 @@
   padding: 0.22rem 0;
 }
 
+.studio-reel-column button > small {
+  display: block;
+  color: var(--preview-muted);
+  font-size: 0.68rem;
+  font-weight: normal;
+  line-height: 1.2;
+}
+
 .studio-preview .studio-reel-stop {
   display: grid;
   place-items: center;
@@ -115,4 +123,68 @@
 
 .studio-reel-counts dd {
   margin: 0;
+}
+
+.studio-reel-lengths {
+  border-top: 1px solid var(--preview-border);
+  padding-top: 0.65rem;
+}
+
+.studio-reel-lengths summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-reel-lengths form,
+.studio-reel-lengths > label {
+  margin-top: 0.75rem;
+}
+
+.studio-reel-lengths fieldset {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.65rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.5rem;
+}
+
+.studio-reel-lengths legend {
+  padding: 0 0.3rem;
+}
+
+.studio-reel-lengths button {
+  justify-self: start;
+}
+
+.studio-reel-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+
+.studio-reel-field {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--preview-muted);
+  font-size: 0.82rem;
+}
+
+.studio-reel-field input,
+.studio-reel-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem;
+  background: var(--preview-bg);
+  color: inherit;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.35rem;
+}
+
+.studio-reel-fixed {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.82rem;
 }

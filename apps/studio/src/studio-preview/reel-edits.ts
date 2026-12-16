@@ -1,4 +1,5 @@
 import type { LinesDraft, ReelStop } from "./lines-draft";
+import { assertReelConstraints } from "./reel-constraints";
 
 export type StopEdit = "swap" | "move" | "copy";
 
@@ -73,10 +74,12 @@ export function editStops(
       break;
   }
   if (next.every((id, index) => id === strip[index])) return value;
-  return {
+  const result = {
     ...value,
     strips: value.strips.map((item, index) =>
       index === to.reel ? next : item,
     ),
   };
+  assertReelConstraints(result);
+  return result;
 }
