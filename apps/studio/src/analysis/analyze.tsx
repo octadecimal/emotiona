@@ -93,7 +93,13 @@ function SelectedAnalysis({
         </button>
       </div>
     );
-  return <AnalysisReport analysis={state.analysis} runId={id} />;
+  return (
+    <AnalysisReport
+      analysis={state.analysis}
+      runId={id}
+      selection={{ owner, run }}
+    />
+  );
 }
 
 export function Analyze({ available, openStage }: EditorProps<LinesDraft>) {

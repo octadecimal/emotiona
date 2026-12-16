@@ -68,16 +68,17 @@ Rules:
 
 ### Slice 4: Feature and pattern partitions
 
-- **Status:** in progress
+- **Status:** merged in #206
 - **Depends on:** Slice 3, studio-features/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [complete-round partitions](../../apps/studio/src/targets/round-partition-view.tsx) to Targets. Inspect mutually exclusive award compositions, credited patterns and individual seeds within a payout, and save joint constraints with the planned draft.
 
-**Outcome** Complete-round targets can constrain award composition (Decisions 1, 3).
+**Changes for members** Inspect feature shares and pattern constraints within a payout and keep them in the planned draft.
 
-**Changes for members** Inspect feature shares and pattern constraints within a payout.
+Rules:
 
-Refine leaves by mutually exclusive compositions and patterns. Treat overlapping tags as filters. Allow drill-down to individual seeds within a pattern. Surface a conditional mean only for positive mass. Reconcile visits, extensions, tail odds, dispersion profiles and contribution constraints jointly. Count each award once and report infeasible intersections.
-
-**Verify** At one entry per 150 rounds with a 37.5× mean, attribute 25 points. Test one retrigger, overlapping tags and a round with base and bonus wins.
+- Attribute each credited award once. A retrigger extends the current visit. Overlapping rule and symbol tags filter the same weights. Interrupted and forced outcomes carry no eligible weight.
+- Reconcile payout shares and known contributions jointly with composition, pattern, visit, extension, tail and variance targets using exact weights. Report missing payout coverage separately from a conflict in represented evidence. Show conditional means only for positive mass. At one visit per 150 rounds and 37.5× per visit, Free Spins contributes 25 RTP points.
+- Save applied intent in target identity and draft history. Keep replays temporary and bind them to the current authoring, execution rules and payout mix. A selected generation run may supply bounded seed evidence after owner, artifact, snapshot and cap checks. Replays must reproduce the retained payouts. Identify positive payout targets with retained seeds that the replay limit leaves out.
+- Starting or extending payout-only discovery requires explicit opt-in for the current draft revision when complete-round targets are applied. Extension uses the source checkpoint's frozen payout scope.

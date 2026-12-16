@@ -37,21 +37,19 @@ Rules:
 
 ### Slice 2: Sessions and convergence
 
-- **Status:** in progress
+- **Status:** merged in #208
 - **Depends on:** Slice 1, studio-shell/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Sessions and Convergence draw fresh seeded rounds from the selected run's frozen natural rules or complete final pool. Sessions report cumulative net return, realized RTP, drawdown, streaks, feature entries and ending-return percentiles. Convergence estimates RTP at cumulative sample checkpoints and shows the sample standard error and approximate intervals.
 
-Mockup: [Sessions and convergence](mockups/studio-analysis/2.html)
+**Changes for members** Explore Sessions and Convergence from the same grouped list and replay the recorded rounds of a selected session.
 
-**Outcome** Recorded job history and independent play answer different questions (Decisions 1, 2).
+Rules:
 
-**Changes for members** Explore Sessions and Convergence from the same grouped list.
-
-Use fresh seeded samples from natural rules or the weighted pool. Display cumulative return, realized RTP, drawdown, streaks, features, percentiles and outliers. Give convergence charts their own sample sizes, estimator and uncertainty. Replay a selected session without resampling.
-
-**Verify** Match a fixed draw sequence and its largest drawdown. Compare two sources, replay an outlier and verify no changes to pool weights or continuing jobs.
+- Sampling requires an explicit request and uses authorized, digest-bound evidence. Final sampling requires complete probability coverage.
+- Session replay uses the original draw sequence. Samples leave job state and pool weights unchanged.
+- Convergence intervals are pointwise estimates. Work limits apply to complete samples.
 
 ### Slice 3: Breakdown reconciliation
 
