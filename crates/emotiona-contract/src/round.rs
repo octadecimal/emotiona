@@ -49,7 +49,7 @@ pub enum RoundError {
     AwardOverflow,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Scope {
     Round,
@@ -207,6 +207,16 @@ pub fn play_round(
     rules: Rules,
     evaluator: &(impl Evaluation + ?Sized),
 ) -> Result<GeneratedRound, RoundError> {
+    play_identified_round(resolved, resolved.math_hash(), seed, rules, evaluator)
+}
+
+pub(crate) fn play_identified_round(
+    resolved: &ResolvedSnapshot,
+    snapshot_id: &str,
+    seed: Seed,
+    rules: Rules,
+    evaluator: &(impl Evaluation + ?Sized),
+) -> Result<GeneratedRound, RoundError> {
     if !(1..=MAX_STEPS).contains(&rules.step_limit) || rules.cap == Some(Amount(0)) {
         return Err(RoundError::InvalidRules);
     }
@@ -238,7 +248,7 @@ pub fn play_round(
                 version: ROUND_VERSION,
                 stream_version,
                 evaluator_version: snapshot.evaluator_version,
-                snapshot_id: resolved.math_hash().into(),
+                snapshot_id: snapshot_id.into(),
                 seed,
                 wager: Amount(1_000_000),
                 rules,
