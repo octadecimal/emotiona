@@ -23,7 +23,7 @@ fi
 
 git diff --check "$base_sha" HEAD --
 docs_only=false
-if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == push ]]; then
   diff_status=0
   # Markdown, plan mockups, and documentation images do not enter workspace checks.
   # Keep JSON and images under apps/ in the full-check path.
@@ -40,7 +40,7 @@ if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
   case "$diff_status" in
     0) docs_only=true ;;
     1) ;;
-    *) echo "Unable to determine whether the pull request is docs-only (git diff status $diff_status)." >&2; exit "$diff_status" ;;
+    *) echo "Unable to determine whether the change is docs-only (git diff status $diff_status)." >&2; exit "$diff_status" ;;
   esac
 fi
 printf 'base_sha=%s\ndocs_only=%s\n' "$base_sha" "$docs_only" >> "$GITHUB_OUTPUT"

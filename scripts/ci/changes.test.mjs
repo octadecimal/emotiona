@@ -49,6 +49,9 @@ test('CI compares a verified test merge with its first parent', () => {
     result = run('pull_request', stale, base);
     assert.notEqual(result.status, 0);
     assert.doesNotMatch(result.output, /docs_only=true/);
+    result = run('push', base, '');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.output, /docs_only=true/);
     result = run('push', 'f'.repeat(40), '');
     assert.notEqual(result.status, 0);
     result = run('push', stale, '');
@@ -73,6 +76,9 @@ test('CI compares a verified test merge with its first parent', () => {
     git('checkout', '-q', '-');
     git('merge', '--no-ff', '-qm', 'merge rename', 'pr');
     result = run('pull_request', stale, renamed);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.output, /docs_only=false/);
+    result = run('push', mixed, '');
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.output, /docs_only=false/);
   } finally {

@@ -34,12 +34,12 @@ web/...
 
 ## CI
 
-The `check` job generates history at the full event SHA and summarizes the
-predicted or final version, including for docs-only pull requests. On code
-pull requests and main pushes, it uploads the generated JSON. The `release`
-job downloads the exact artifact ID from `check` in the same workflow run
+The `hygiene` job generates history at the full event SHA and summarizes the
+predicted or final version. Docs-only pull requests and pushes to `main`
+skip the artifact upload and release job. For other changes, `release`
+downloads the exact history artifact from `hygiene` in the same workflow run
 and validates the history against the checkout before building. On a
-release-only rerun that ID still identifies the original successful check.
+release-only rerun that ID still identifies the original successful upload.
 If it has expired, rerun the full workflow to regenerate it.
 
 The jobs build the Linux release with Node, Rust and pnpm pinned by the
