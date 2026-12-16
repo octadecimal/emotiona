@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { orchardLines } from "../studio-preview/lines-starter";
+import { classicWinRules } from "../round-contract/win-rules";
 import {
   decodeLinesDraft,
   linesAuthoringJson,
@@ -10,7 +11,6 @@ import {
   previewDefinition,
   previewTable,
 } from "./imports";
-import { preserveFeatureTrigger } from "./feature-trigger";
 
 describe("Studio library imports", () => {
   const source = decodeLinesDraft({
@@ -64,33 +64,52 @@ describe("Studio library imports", () => {
     expect(() => previewDefinition(file)).toThrow();
   });
 
-  it("keeps a reachable Free Spins trigger across reel changes", () => {
-    const before = {
+  it("checks table imports against the active entry and retrigger sources", () => {
+    const cyclic = decodeLinesDraft({
       ...source,
+      reelConstraints: [],
+      strips: [["seven"], ["seven"], ["seven"], ["seven"], ["seven"]],
+      winRules: classicWinRules,
+      autoFreeSpinsWinRules: true,
       freeSpins: {
         modeId: "free-spins",
         symbolId: "seven",
-        entryThreshold: 3,
-        retriggerThreshold: 3,
+        entryThreshold: 1,
+        retriggerThreshold: 6,
         initialSpins: 2,
         retriggerSpins: 3,
         initialMultiplier: 1,
         multiplierIncrement: 1,
       },
-    };
-    const after = {
-      ...before,
-      strips: before.strips.map((strip) =>
-        strip.map((id) => (id === "seven" ? "cherry" : id)),
-      ),
-    };
-    expect(() => preserveFeatureTrigger(before, after)).toThrow(
+    });
+    const table =
+      "reel (1-based),stop (1-based),symbol ID\n1,1,seven\n1,2,cherry\n1,3,bell\n2,1,cherry\n3,1,bell\n4,1,star\n5,1,lemon";
+    const dormant = table.replace("seven", "lemon");
+    expect(() => previewTable(dormant, cyclic, "strips")).toThrow(
       /Free Spins entry/u,
     );
-    const independent = { ...before, source: "independent" as const };
-    expect(
-      preserveFeatureTrigger(independent, { ...after, source: "independent" }),
-    ).toMatchObject({ strips: after.strips });
+    expect(() => previewTable(table, cyclic, "strips")).toThrow(
+      /Free Spins retrigger/u,
+    );
+
+    const override = decodeLinesDraft({
+      ...cyclic,
+      featureWeights: [["seven", 9]],
+    });
+    const applied = previewTable(table, override, "strips");
+    expect(applied.strips[0]).toEqual(["seven", "cherry", "bell"]);
+    expect(applied.featureWeights).toEqual(override.featureWeights);
+    expect(applied.freeSpins).toEqual(override.freeSpins);
+    expect(applied.autoFreeSpinsWinRules).toBe(true);
+
+    const independent = decodeLinesDraft({
+      ...override,
+      source: "independent",
+    });
+    const updated = previewTable(dormant, independent, "strips");
+    expect(updated.strips.flat()).not.toContain("seven");
+    expect(updated.cellWeights).toEqual(independent.cellWeights);
+    expect(updated.featureWeights).toEqual(independent.featureWeights);
   });
 
   it("maps symbol IDs for selected dependencies without modifying either draft", () => {
