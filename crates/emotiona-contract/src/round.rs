@@ -1,5 +1,6 @@
 use crate::{
     Amount, Definition,
+    lines::{CyclicLines, LINES_EVALUATOR_VERSION, cyclic_window},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
 };
@@ -49,7 +50,7 @@ pub enum RoundError {
     AwardOverflow,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Scope {
     Round,
@@ -201,22 +202,85 @@ pub trait Evaluation {
     fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str>;
 }
 
+/// Play the resolved snapshot with the production evaluator registered for its version.
+pub fn play_resolved_round(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+) -> Result<GeneratedRound, RoundError> {
+    let snapshot = resolved.snapshot();
+    match snapshot.evaluator_version {
+        LINES_EVALUATOR_VERSION => play_round(
+            resolved,
+            seed,
+            rules,
+            &CyclicLines::new(&snapshot.definition),
+        ),
+        _ => Err(RoundError::UnsupportedEvaluatorVersion),
+    }
+}
+
 pub fn play_round(
     resolved: &ResolvedSnapshot,
     seed: Seed,
     rules: Rules,
     evaluator: &(impl Evaluation + ?Sized),
 ) -> Result<GeneratedRound, RoundError> {
+    validate_rules(rules)?;
+    let version = evaluator.version();
+    if version != resolved.snapshot().evaluator_version {
+        return Err(RoundError::UnsupportedEvaluatorVersion);
+    }
+    play_identified_round(
+        resolved,
+        resolved.math_hash(),
+        seed,
+        rules,
+        evaluator,
+        version,
+    )
+}
+
+pub(crate) fn play_mode_round(
+    resolved: &ResolvedSnapshot,
+    snapshot_id: &str,
+    seed: Seed,
+    rules: Rules,
+    evaluator: &crate::modes::ModeEvaluator<'_>,
+) -> Result<GeneratedRound, RoundError> {
+    validate_rules(rules)?;
+    // Mode evaluator v2 consumes the resolved Lines v1 input contract.
+    if resolved.snapshot().evaluator_version != 1 {
+        return Err(RoundError::UnsupportedEvaluatorVersion);
+    }
+    play_identified_round(
+        resolved,
+        snapshot_id,
+        seed,
+        rules,
+        evaluator,
+        evaluator.version(),
+    )
+}
+
+fn validate_rules(rules: Rules) -> Result<(), RoundError> {
     if !(1..=MAX_STEPS).contains(&rules.step_limit) || rules.cap == Some(Amount(0)) {
         return Err(RoundError::InvalidRules);
     }
-    let snapshot = resolved.snapshot();
-    if evaluator.version() != snapshot.evaluator_version {
-        return Err(RoundError::UnsupportedEvaluatorVersion);
-    }
+    Ok(())
+}
+
+fn play_identified_round(
+    resolved: &ResolvedSnapshot,
+    snapshot_id: &str,
+    seed: Seed,
+    rules: Rules,
+    evaluator: &(impl Evaluation + ?Sized),
+    evaluator_version: u32,
+) -> Result<GeneratedRound, RoundError> {
     let stream_version = resolved.stream_version();
     let mut state = State {
-        definition: &snapshot.definition,
+        definition: &resolved.snapshot().definition,
         stream: DrawStream::new(stream_version, seed).map_err(RoundError::Stream)?,
         cap: rules.cap,
         total: Amount(0),
@@ -237,8 +301,8 @@ pub fn play_round(
             return Ok(GeneratedRound {
                 version: ROUND_VERSION,
                 stream_version,
-                evaluator_version: snapshot.evaluator_version,
-                snapshot_id: resolved.math_hash().into(),
+                evaluator_version,
+                snapshot_id: snapshot_id.into(),
                 seed,
                 wager: Amount(1_000_000),
                 rules,
@@ -399,19 +463,8 @@ impl State<'_> {
     }
 
     fn reveal(&self, stops: [u32; 5]) -> Result<Payload, RoundError> {
-        let strips = &self.definition.strips;
-        if stops
-            .iter()
-            .zip(strips)
-            .any(|(&stop, strip)| stop as usize >= strip.len())
-        {
-            return Err(RoundError::InvalidStop);
-        }
-        let columns = std::array::from_fn(|reel| {
-            let strip = &strips[reel];
-            let stop = stops[reel] as usize;
-            std::array::from_fn(|row| strip[(stop + row) % strip.len()].clone())
-        });
+        let columns =
+            cyclic_window(self.definition, stops)?.map(|column| column.map(str::to_owned));
         Ok(Payload::GridRevealed {
             stops,
             columns: Box::new(columns),

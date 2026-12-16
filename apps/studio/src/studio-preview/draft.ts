@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Stage } from "./registry";
 
-function signal<T>(initial: T) {
+export function signal<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {

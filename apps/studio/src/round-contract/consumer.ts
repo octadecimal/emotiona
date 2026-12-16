@@ -1,68 +1,8 @@
-const MAX_AMOUNT = 18_446_744_073_709_551_615n;
+import { amount, array, ensure, id, index, object, version } from "./wire";
+
 const TOTAL_WAGER = 1_000_000n;
 const REELS = 5;
 const ROWS = 3;
-
-function ensure(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function object(value: unknown, fields: string): Record<string, unknown> {
-  ensure(
-    typeof value === "object" && value !== null && !Array.isArray(value),
-    "expected object",
-  );
-  const entries = Object.keys(value);
-  const expected = fields.split(" ");
-  ensure(
-    entries.length === expected.length &&
-      entries.every((key) => expected.includes(key)),
-    "unexpected or missing field",
-  );
-  return value as Record<string, unknown>;
-}
-
-function array<T>(
-  value: unknown,
-  read: (item: unknown) => T,
-  size?: number,
-): T[] {
-  ensure(
-    Array.isArray(value) && (size === undefined || value.length === size),
-    "invalid array",
-  );
-  return Array.from(value, read);
-}
-
-function version(value: unknown): 1 {
-  ensure(value === 1, "unsupported version");
-  return value;
-}
-
-function id(value: unknown): string {
-  ensure(typeof value === "string" && value !== "", "invalid ID");
-  return value;
-}
-
-function index(value: unknown): number {
-  ensure(
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-    "invalid index",
-  );
-  return value;
-}
-
-function amount(value: unknown): bigint {
-  ensure(
-    typeof value === "string" &&
-      value.length <= 20 &&
-      /^(0|[1-9][0-9]*)$/.test(value),
-    "invalid amount",
-  );
-  const parsed = BigInt(value);
-  ensure(parsed <= MAX_AMOUNT, "invalid amount");
-  return parsed;
-}
 
 function unique(values: readonly string[]): boolean {
   return new Set(values).size === values.length;
@@ -230,7 +170,7 @@ function validateLine(
   );
 }
 
-export function readRound(value: unknown, snapshot: Snapshot) {
+export function readLinesLedger(value: unknown) {
   const wire = object(value, "version id snapshotId wager events");
   const round = {
     version: version(wire.version),
@@ -239,10 +179,8 @@ export function readRound(value: unknown, snapshot: Snapshot) {
     wager: amount(wire.wager),
     events: array(wire.events, readEvent),
   };
-  ensure(round.snapshotId === snapshot.id, "invalid snapshot reference");
   ensure(round.wager === TOTAL_WAGER, "invalid total wager");
 
-  const { definition } = snapshot;
   const [start, reveal, evaluation] = round.events;
   const complete = round.events.at(-1);
   ensure(
@@ -252,39 +190,24 @@ export function readRound(value: unknown, snapshot: Snapshot) {
       complete?.payload.kind === "round-completed",
     "invalid event order",
   );
-  const { stops, columns } = reveal.payload;
-  ensure(
-    definition.strips.every((strip, reel) => {
-      const stop = stops[reel];
-      return (
-        stop !== undefined &&
-        stop < strip.length &&
-        columns[reel]?.every(
-          (symbol, row) => symbol === strip[(stop + row) % strip.length],
-        )
-      );
-    }),
-    "grid disagrees with cyclic stops",
-  );
-
   const credits = round.events.slice(3, -1);
   const { wins } = evaluation.payload;
   ensure(
     wins.length === credits.length &&
       unique(wins.map((win) => win.lineId)) &&
-      wins.every((win) =>
-        definition.lines.some((line) => line.id === win.lineId),
+      wins.every(
+        ({ positions }) =>
+          positions.length > 0 &&
+          positions.every(
+            ([column, row]) =>
+              column !== undefined &&
+              column < REELS &&
+              row !== undefined &&
+              row < ROWS,
+          ),
       ),
     "invalid win credits",
   );
-  for (const line of definition.lines) {
-    validateLine(
-      definition,
-      columns,
-      line,
-      wins.find((win) => win.lineId === line.id),
-    );
-  }
   for (const [position, win] of wins.entries()) {
     const credit = credits[position];
     ensure(
@@ -301,10 +224,50 @@ export function readRound(value: unknown, snapshot: Snapshot) {
     total += event.delta;
     ensure(
       event.sequence === sequence &&
-        event.modePath[0] === definition.modeId &&
+        event.modePath[0] === start.modePath[0] &&
         event.runningTotal === total &&
         (event.delta === 0n || event.payload.kind === "award-applied"),
       "invalid event ledger",
+    );
+  }
+  return { ...round, reveal: reveal.payload, wins };
+}
+
+export function readRound(value: unknown, snapshot: Snapshot) {
+  const { reveal, wins, ...round } = readLinesLedger(value);
+  ensure(round.snapshotId === snapshot.id, "invalid snapshot reference");
+  const { definition } = snapshot;
+  ensure(
+    round.events[0]?.modePath[0] === definition.modeId,
+    "invalid mode path",
+  );
+  const { stops, columns } = reveal;
+  ensure(
+    definition.strips.every((strip, reel) => {
+      const stop = stops[reel];
+      return (
+        stop !== undefined &&
+        stop < strip.length &&
+        columns[reel]?.every(
+          (symbol, row) => symbol === strip[(stop + row) % strip.length],
+        )
+      );
+    }),
+    "grid disagrees with cyclic stops",
+  );
+
+  ensure(
+    wins.every((win) =>
+      definition.lines.some((line) => line.id === win.lineId),
+    ),
+    "invalid win credits",
+  );
+  for (const line of definition.lines) {
+    validateLine(
+      definition,
+      columns,
+      line,
+      wins.find((win) => win.lineId === line.id),
     );
   }
   return round;

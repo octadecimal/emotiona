@@ -1,0 +1,272 @@
+//! The v1 cyclic Lines evaluator and its natural stop distribution.
+use crate::{
+    Amount, Award, Definition, Line,
+    resolution::ResolvedSnapshot,
+    round::{Context, Effect, Evaluation, Payload, RoundError},
+};
+use serde::Serialize;
+use std::{
+    array,
+    collections::{BTreeMap, HashMap},
+    num::NonZeroU32,
+};
+
+pub const LINES_EVALUATOR_VERSION: u32 = 1;
+pub const MAX_EXACT_COMBINATIONS: u64 = 1_000_000;
+pub const MAX_EXACT_PATH_CHECKS: u64 = 10_000_000;
+
+type Grid<'a> = [[&'a str; 3]; 5];
+
+pub(crate) fn cyclic_window(
+    definition: &Definition,
+    stops: [u32; 5],
+) -> Result<Grid<'_>, RoundError> {
+    if stops
+        .iter()
+        .zip(&definition.strips)
+        .any(|(&stop, strip)| stop as usize >= strip.len())
+    {
+        return Err(RoundError::InvalidStop);
+    }
+    Ok(array::from_fn(|reel| {
+        let strip = &definition.strips[reel];
+        let stop = stops[reel] as usize;
+        array::from_fn(|row| strip[(stop + row) % strip.len()].as_str())
+    }))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MatchDisposition {
+    Accepted,
+    LowerAward,
+    StableTie,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchTrace<'a> {
+    pub amount: Amount,
+    pub positions: Vec<[usize; 2]>,
+    pub disposition: MatchDisposition,
+    pub symbol_id: &'a str,
+    pub count: usize,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineTrace<'a> {
+    pub line_id: &'a str,
+    pub matched_prefix: usize,
+    pub matches: Vec<MatchTrace<'a>>,
+}
+
+/// Explain all qualifying matches before the round cap is applied.
+pub fn trace_stops(
+    snapshot: &ResolvedSnapshot,
+    stops: [u32; 5],
+) -> Result<Vec<LineTrace<'_>>, RoundError> {
+    let definition = &snapshot.snapshot().definition;
+    let grid = cyclic_window(definition, stops)?;
+    let evaluator = CyclicLines::new(definition);
+    Ok(evaluator
+        .lines
+        .iter()
+        .map(|line| {
+            let (matched_prefix, candidates) = evaluator.candidates(line, &grid);
+            let winner = highest(candidates);
+            let matches = candidates
+                .iter()
+                .map(|award| MatchTrace {
+                    amount: award.amount,
+                    positions: line.rows[..award.count]
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .map(|(reel, row)| [reel, row])
+                        .collect(),
+                    disposition: match winner {
+                        Some(best) if best.count == award.count => MatchDisposition::Accepted,
+                        Some(best) if best.amount == award.amount => MatchDisposition::StableTie,
+                        _ => MatchDisposition::LowerAward,
+                    },
+                    symbol_id: &award.symbol_id,
+                    count: award.count,
+                })
+                .collect();
+            LineTrace {
+                line_id: &line.id,
+                matched_prefix,
+                matches,
+            }
+        })
+        .collect())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum EnumerationError {
+    InvalidCap,
+    CombinationLimit { combinations: u64, limit: u64 },
+    AwardOverflow,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ExactDistribution {
+    pub combinations: u64,
+    pub counts: BTreeMap<Amount, u64>,
+}
+
+/// Count equally likely stop tuples, including those that reveal identical grids.
+/// Each payout's exact probability is its count divided by `combinations`.
+pub fn enumerate(
+    snapshot: &ResolvedSnapshot,
+    cap: Option<Amount>,
+    max_combinations: u64,
+) -> Result<ExactDistribution, EnumerationError> {
+    if cap == Some(Amount(0)) {
+        return Err(EnumerationError::InvalidCap);
+    }
+    let definition = &snapshot.snapshot().definition;
+    // Resolution bounds each of the five strip lengths at 4,096, so this fits u64.
+    let lengths = definition.strips.each_ref().map(|strip| strip.len() as u32);
+    let combinations = lengths.into_iter().map(u64::from).product::<u64>();
+    let limit = max_combinations
+        .min(MAX_EXACT_COMBINATIONS)
+        .min(MAX_EXACT_PATH_CHECKS / definition.lines.len().max(1) as u64);
+    if combinations > limit {
+        return Err(EnumerationError::CombinationLimit {
+            combinations,
+            limit,
+        });
+    }
+    let evaluator = CyclicLines::new(definition);
+    let mut stops = [0; 5];
+    let mut counts = BTreeMap::new();
+    for _ in 0..combinations {
+        let grid = cyclic_window(definition, stops).expect("enumerated stops are in bounds");
+        let sum = evaluator
+            .lines
+            .iter()
+            .filter_map(|line| evaluator.winner(line, &grid))
+            .map(|award| u128::from(award.amount.0))
+            .sum::<u128>();
+        let total = match cap {
+            Some(cap) => sum.min(u128::from(cap.0)),
+            None => sum,
+        };
+        let amount = Amount(u64::try_from(total).map_err(|_| EnumerationError::AwardOverflow)?);
+        *counts.entry(amount).or_default() += 1;
+        for (stop, length) in stops.iter_mut().zip(lengths).rev() {
+            *stop += 1;
+            if *stop < length {
+                break;
+            }
+            *stop = 0;
+        }
+    }
+    Ok(ExactDistribution {
+        combinations,
+        counts,
+    })
+}
+
+pub(crate) struct CyclicLines<'a> {
+    lines: Vec<&'a Line>,
+    awards: HashMap<&'a str, Vec<&'a Award>>,
+}
+
+impl<'a> CyclicLines<'a> {
+    pub(crate) fn new(definition: &'a Definition) -> Self {
+        let mut lines: Vec<_> = definition.lines.iter().collect();
+        lines.sort_unstable_by_key(|line| &line.id);
+        let mut awards: HashMap<&str, Vec<_>> = HashMap::new();
+        for award in &definition.awards {
+            awards.entry(&award.symbol_id).or_default().push(award);
+        }
+        for entries in awards.values_mut() {
+            entries.sort_unstable_by_key(|award| award.count);
+        }
+        Self { lines, awards }
+    }
+
+    fn candidates(&self, line: &Line, grid: &Grid<'_>) -> (usize, &[&'a Award]) {
+        let symbol = grid[0][line.rows[0]];
+        let prefix = grid
+            .iter()
+            .zip(line.rows)
+            .take_while(|(column, row)| column[*row] == symbol)
+            .count();
+        let awards = self.awards.get(symbol).map_or(&[][..], Vec::as_slice);
+        (
+            prefix,
+            &awards[..awards.partition_point(|award| award.count <= prefix)],
+        )
+    }
+
+    fn winner(&self, line: &Line, grid: &Grid<'_>) -> Option<&'a Award> {
+        highest(self.candidates(line, grid).1)
+    }
+}
+
+fn highest<'a>(candidates: &[&'a Award]) -> Option<&'a Award> {
+    candidates
+        .iter()
+        .copied()
+        .max_by_key(|award| (award.amount, award.count))
+}
+
+impl Evaluation for CyclicLines<'_> {
+    fn version(&self) -> u32 {
+        LINES_EVALUATOR_VERSION
+    }
+
+    fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str> {
+        let events = context.events();
+        let effect = match events.len() {
+            1 => Effect::BeginSpin,
+            step @ 2..=6 => {
+                let reel = step - 2;
+                let length = context.definition().strips[reel].len();
+                Effect::Draw {
+                    id: format!("reel-{reel}"),
+                    bound: NonZeroU32::new(length as u32).ok_or("empty Lines strip")?,
+                }
+            }
+            7 => {
+                let mut stops = [0; 5];
+                for (stop, event) in stops.iter_mut().zip(&events[2..7]) {
+                    let Payload::Drawn { value, .. } = event.payload else {
+                        return Err("missing Lines draw");
+                    };
+                    *stop = value;
+                }
+                Effect::RevealLines { stops }
+            }
+            _ => {
+                let Payload::GridRevealed { columns, .. } = &events[7].payload else {
+                    return Err("missing Lines grid");
+                };
+                let grid = columns
+                    .each_ref()
+                    .map(|column| column.each_ref().map(String::as_str));
+                let next = match &events[events.len() - 1].payload {
+                    Payload::GridRevealed { .. } => 0,
+                    Payload::AwardApplied { id, .. } => {
+                        self.lines.partition_point(|line| line.id <= *id)
+                    }
+                    _ => return Err("unexpected Lines event"),
+                };
+                self.lines[next..]
+                    .iter()
+                    .find_map(|line| {
+                        self.winner(line, &grid).map(|award| Effect::Credit {
+                            id: line.id.clone(),
+                            amount: award.amount,
+                        })
+                    })
+                    .unwrap_or(Effect::Finish)
+            }
+        };
+        Ok(Some(effect))
+    }
+}

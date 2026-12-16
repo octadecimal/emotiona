@@ -23,17 +23,17 @@ The existing source-specific workflows force a choice between authored rules and
 
 ### Slice 1: Cyclic Lines evaluator
 
-- **Status:** in progress
+- **Status:** merged in #176
 - **Depends on:** studio-foundation/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The [v1 Lines evaluator](../../crates/emotiona-contract/ROUND.md#cyclic-lines-evaluator-v1) reveals and pays one seeded 5×3 round, explains qualifying matches, and counts exact payouts for bounded stop products. An independent reference verifies both the seeded credits and exact distribution across all 72 fixture tuples.
 
-**Outcome** A seeded game reveals and pays one complete Lines round (Decisions 1, 3, 4).
+Rules:
 
-For the first fixture use five independent cyclic stops, three visible rows and a small line set. Resolve the highest qualifying left-to-right award per enabled path with stable ID ties, sum across distinct lines, then cap. Produce accepted and rejected match traces. Enumerate small stop products exactly and expose limits for larger ones.
-
-**Verify** Cross-check every stop combination with a separate reference evaluator. Test a reel shorter than three rows, repeated symbols, a duplicate path and an award paid unchanged after enabling another line.
+- Draw each reel independently over its own cyclic strip length. Count distinct stop tuples separately even when their visible symbols repeat.
+- Select the highest qualifying left-to-right award per enabled geometry. Break ties by choosing the longest qualifying match. Credit distinct lines in ascending ID order in original-total-wager units until the round finishes or reaches its hard cap.
+- Keep pre-cap match traces separate from credited amounts and reject exact enumeration above the reported work limit.
 
 ### Slice 2: Symbols and parameter inspector
 
@@ -51,21 +51,17 @@ Rules:
 
 ### Slice 3: Live reel manipulation
 
-- **Status:** in progress
+- **Status:** merged in #180
 - **Depends on:** Slice 2, Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [Reels editor](../../apps/studio/src/studio-preview/reels-editor.tsx) to the opt-in Lines preview. Members can drag across the wrap seam, scroll one reel or link the bank, inspect a selected stop, and swap, move, copy or lock positions.
 
-Mockup: [Live reel manipulation](mockups/studio-game/3.html)
+Rules:
 
-**Outcome** Designers can edit cyclic strips and move their viewing window (Decision 1).
-
-**Changes for members** Scroll or adjust a strip while watching its visible window.
-
-Show stops, visible rows, wrap and selection. Move, swap, copy and lock stops. Redraw on input, coalescing to a frame when needed. Keep scrolling out of math identity. Validate editing and invalidate the prior forecast on committed changes.
-
-**Verify** Drag through the seam, observe the live grid before release, then swap two stops and undo. Verify only the edit changes the hash.
+- Keep each reel's viewing offset and selection outside draft history and executable math identity. Update the three visible rows during input.
+- Validate each strip edit as one undoable draft revision and make the previous forecast stale. Stop locks constrain strip changes and symbol remaps without changing the executable hash.
+- Keep the preview session-only and warn before discarding edits. Preserve Symbols and Paytable references in the shared Game navigation.
 
 ### Slice 4: Mixed lengths and constraints
 
