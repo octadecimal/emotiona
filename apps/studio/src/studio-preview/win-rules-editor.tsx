@@ -70,7 +70,7 @@ function newRule(id: string, kind: Rule["kind"], symbol = ""): Rule {
   };
 }
 
-const initial: WinRules = {
+export const classicWinRules: WinRules = {
   between: "sum",
   stack: "highest",
   wilds: [],
@@ -527,7 +527,7 @@ export function WinRulesEditor({
             })),
           })),
         }
-      : initial);
+      : classicWinRules);
   const [error, setError] = useState("");
   const symbols = value.symbols.filter(({ enabled }) => enabled);
 
@@ -591,10 +591,14 @@ export function WinRulesEditor({
       ) : (
         <button
           type="button"
+          disabled={value.freeSpins !== undefined}
           onClick={() => change({ ...settings, layout: fullLayout })}
         >
           Enable custom layout
         </button>
+      )}
+      {value.freeSpins && (
+        <p>Free Spins use structured Win Rules with the classic 5�3 layout.</p>
       )}
       <div className="studio-win-fields">
         <Mode
@@ -680,7 +684,7 @@ export function WinRulesEditor({
             Discard rule edits
           </button>
         )}
-        {committed && (
+        {committed && !value.freeSpins && (
           <button
             type="button"
             onClick={() => {

@@ -1,8 +1,57 @@
 import { maxCellWeight } from "./independent";
 import type { readSeededEvents } from "./seeded";
-import { ensure } from "./wire";
+import { ensure, index, object } from "./wire";
 
 export const freeSpinsVersion = 5;
+
+export const freeSpinsFields = {
+  entryThreshold: { label: "Entry threshold", min: 1, max: 15 },
+  retriggerThreshold: { label: "Retrigger threshold", min: 1, max: 15 },
+  initialSpins: { label: "Starting spins", min: 1, max: 4096 },
+  retriggerSpins: { label: "Extra spins", min: 1, max: 4096 },
+  initialMultiplier: { label: "Starting multiplier", min: 1, max: 0xffff_ffff },
+  multiplierIncrement: { label: "Increase per spin", min: 0, max: 0xffff_ffff },
+} as const;
+
+export function readFreeSpins(input: unknown) {
+  const wire = object(
+    input,
+    "modeId symbolId entryThreshold retriggerThreshold initialSpins retriggerSpins initialMultiplier multiplierIncrement",
+  );
+  const symbol = (value: unknown) => {
+    ensure(
+      typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value),
+      "Invalid Free Spins ID.",
+    );
+    return value;
+  };
+  function field(key: keyof typeof freeSpinsFields) {
+    const { label, min, max } = freeSpinsFields[key];
+    const value = index(wire[key]);
+    ensure(
+      value >= min && value <= max,
+      label + " is outside its allowed range.",
+    );
+    return value;
+  }
+  const config = {
+    modeId: symbol(wire.modeId),
+    symbolId: symbol(wire.symbolId),
+    entryThreshold: field("entryThreshold"),
+    retriggerThreshold: field("retriggerThreshold"),
+    initialSpins: field("initialSpins"),
+    retriggerSpins: field("retriggerSpins"),
+    initialMultiplier: field("initialMultiplier"),
+    multiplierIncrement: field("multiplierIncrement"),
+  };
+  ensure(
+    config.initialMultiplier + 4096 * config.multiplierIncrement <= 0xffff_ffff,
+    "Free Spins multiplier can exceed the counter limit.",
+  );
+  return config;
+}
+
+export type FreeSpinsConfig = Readonly<ReturnType<typeof readFreeSpins>>;
 
 type Ledger = ReturnType<typeof readSeededEvents>;
 type Draw = Extract<Ledger["events"][number]["payload"], { kind: "drawn" }>;

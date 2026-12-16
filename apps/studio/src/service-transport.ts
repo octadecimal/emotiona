@@ -7,7 +7,9 @@ export async function sendStudioRequest(
     | ServicePath
     | SymbolServicePath
     | "/api/studio/lines-feasibility"
-    | "/api/studio/lines-scenario",
+    | "/api/studio/lines-scenario"
+    | "/api/studio/seeded-round"
+    | "/api/studio/feature-test",
   body: string,
   signal: AbortSignal,
 ): Promise<Response> {

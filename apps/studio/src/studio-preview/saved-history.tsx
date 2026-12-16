@@ -190,6 +190,7 @@ const groups = [
   { label: "Symbol labels and icons", key: "presentation" },
   { label: "Paths", key: "lines" },
   { label: "Paytable and win rules", key: "payouts" },
+  { label: "Free Spins", key: "features" },
   { label: "Target mix", key: "targets" },
 ] as const;
 type Group = (typeof groups)[number]["key"];
@@ -207,6 +208,10 @@ function parts(draft: LinesDraft) {
       awards: draft.awards,
       paytable: draft.paytable,
       winRules: draft.winRules,
+    },
+    features: {
+      freeSpins: draft.freeSpins,
+      featureWeights: draft.featureWeights,
     },
     targets: draft.targets,
   };
@@ -246,6 +251,7 @@ function adopt(
   return decodeLinesDraft({
     ...current,
     ...includedPayouts,
+    ...(choices.includes("features") && adopted.features),
     ...(choices.includes("presentation") && {
       symbols: current.symbols.map((symbol) => ({
         ...symbol,

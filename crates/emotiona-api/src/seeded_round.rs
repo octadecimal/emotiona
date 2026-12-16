@@ -7,6 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use emotiona_contract::{
+    free_spins::test_final_spin_retrigger,
     resolution::resolve_lines,
     round::{RoundError, Rules, play_resolved_round_bounded},
     stream::Seed,
@@ -35,35 +36,44 @@ pub(super) async fn replay(
     handle(request, Some(state.run_limit), state.run_gate, calculate).await
 }
 
+pub(super) async fn test_feature(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    handle(request, Some(state.run_limit), state.run_gate, |body| {
+        calculate_round(body, true)
+    })
+    .await
+}
+
 fn calculate(body: &[u8]) -> Result<Response, ApiError> {
+    calculate_round(body, false)
+}
+
+fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
     let input: Input<'_> = serde_json::from_str(json_body(body)?.get())
         .map_err(|_| ApiError::invalid_spec("round"))?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|_| ApiError::invalid_spec("draft"))?;
-    let round = play_resolved_round_bounded(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
-        .map_err(|error| {
-            let (code, message) = match error {
-                RoundError::InvalidRules => (
-                    "invalid_round_rules",
-                    "Set a positive cap and valid step limit.",
-                ),
-                RoundError::StepLimit => (
-                    "round_step_limit",
-                    "The round did not complete within its step budget.",
-                ),
-                RoundError::LedgerLimit => return round_response_too_large(),
-                _ => (
-                    "round_evaluation_failed",
-                    "The round could not be completed.",
-                ),
-            };
-            ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                code,
-                message,
-                Some("round"),
-            )
-        })?;
-    let bytes = encode_round(&round).map_err(|error| {
+    let encoded = if forced {
+        let trace =
+            test_final_spin_retrigger(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
+                .map_err(round_error)?;
+        #[derive(serde::Serialize)]
+        struct Scenario<'a> {
+            kind: &'static str,
+            events: &'a [emotiona_contract::round::Event],
+        }
+        encode_round(&Scenario {
+            kind: "forced-final-spin",
+            events: trace.events(),
+        })
+    } else {
+        let round =
+            play_resolved_round_bounded(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
+                .map_err(round_error)?;
+        encode_round(&round)
+    };
+    let bytes = encoded.map_err(|error| {
         if error.is_io() {
             round_response_too_large()
         } else {
@@ -78,4 +88,28 @@ fn calculate(body: &[u8]) -> Result<Response, ApiError> {
         bytes,
     )
         .into_response())
+}
+
+fn round_error(error: RoundError) -> ApiError {
+    let (code, message) = match error {
+        RoundError::InvalidRules => (
+            "invalid_round_rules",
+            "Set a positive cap and valid step limit.",
+        ),
+        RoundError::StepLimit => (
+            "round_step_limit",
+            "The round did not complete within its step budget.",
+        ),
+        RoundError::LedgerLimit => return round_response_too_large(),
+        _ => (
+            "round_evaluation_failed",
+            "The round could not be completed.",
+        ),
+    };
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        code,
+        message,
+        Some("round"),
+    )
 }

@@ -6,8 +6,8 @@ use crate::{
     require,
     resolution::ResolvedSnapshot,
     round::{
-        Context, Effect, Evaluation, GeneratedRound, MAX_STEPS, Payload, RoundError, Rules, Scope,
-        Variable, play_round_with_event_budget,
+        Context, Effect, Evaluation, Event, GeneratedRound, MAX_STEPS, Payload, RoundError, Rules,
+        Scope, Variable, play_round_with_event_budget,
     },
     stream::Seed,
     win_rules::WinRules,
@@ -76,12 +76,57 @@ pub(crate) fn play(
     rules: Rules,
     event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
+    play_with_trigger_policy(snapshot, seed, rules, event_bytes, TriggerPolicy::Natural)
+}
+
+/// A test trace with no replay identity or seed record.
+pub struct ForcedRound(GeneratedRound);
+
+impl ForcedRound {
+    pub fn events(&self) -> &[Event] {
+        self.0.events()
+    }
+}
+
+/// Force entry and one retrigger on the last originally awarded spin.
+/// Natural retriggers are suppressed for the duration of this scenario.
+pub fn test_final_spin_retrigger(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    event_bytes: usize,
+) -> Result<ForcedRound, RoundError> {
+    play_with_trigger_policy(
+        snapshot,
+        seed,
+        rules,
+        Some(event_bytes),
+        TriggerPolicy::ForceFinal {
+            retriggered: Cell::new(false),
+        },
+    )
+    .map(ForcedRound)
+}
+
+enum TriggerPolicy {
+    Natural,
+    ForceFinal { retriggered: Cell<bool> },
+}
+
+fn play_with_trigger_policy(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    event_bytes: Option<usize>,
+    trigger_policy: TriggerPolicy,
+) -> Result<GeneratedRound, RoundError> {
     let config = &snapshot
         .free_spins()
         .ok_or(RoundError::UnsupportedEvaluatorVersion)?
         .config;
     let evaluator = FreeSpins {
         config,
+        trigger_policy,
         wins: snapshot
             .win_rules()
             .ok_or(RoundError::UnsupportedEvaluatorVersion)?,
@@ -105,6 +150,7 @@ enum Phase {
 
 struct FreeSpins<'a> {
     config: &'a Config,
+    trigger_policy: TriggerPolicy,
     wins: &'a WinRules,
     phase: Cell<Phase>,
 }
@@ -225,19 +271,29 @@ impl FreeSpins<'_> {
             .filter(|symbol| **symbol == self.config.symbol_id)
             .count();
         if !in_feature {
-            return Ok(if count >= self.config.entry_threshold {
-                (
-                    Phase::InitialSpins,
-                    Effect::EnterFeature {
-                        mode: self.config.mode_id.clone(),
-                    },
-                )
-            } else {
-                (Phase::Finish, Effect::Finish)
-            });
+            return Ok(
+                if matches!(self.trigger_policy, TriggerPolicy::ForceFinal { .. })
+                    || count >= self.config.entry_threshold
+                {
+                    (
+                        Phase::InitialSpins,
+                        Effect::EnterFeature {
+                            mode: self.config.mode_id.clone(),
+                        },
+                    )
+                } else {
+                    (Phase::Finish, Effect::Finish)
+                },
+            );
         }
-        if count >= self.config.retrigger_threshold {
-            let remaining = counter(context, Scope::Feature, REMAINING)?;
+        let remaining = counter(context, Scope::Feature, REMAINING)?;
+        let retrigger = match &self.trigger_policy {
+            TriggerPolicy::Natural => count >= self.config.retrigger_threshold,
+            TriggerPolicy::ForceFinal { retriggered } => {
+                remaining == 0 && !retriggered.replace(true)
+            }
+        };
+        if retrigger {
             let remaining = remaining
                 .checked_add(self.config.retrigger_spins)
                 .ok_or("Free Spins counter overflow")?;

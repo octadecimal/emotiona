@@ -1,5 +1,7 @@
 import { decodePaytable, remapPayRules } from "./paytable-model";
 import type { PaytableSettings } from "./paytable-model";
+import { freeSpinsVersion, readFreeSpins } from "../round-contract/free-spins";
+import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import { winRulesVersion } from "../round-contract/win-rules";
 import {
   topologyEvaluatorVersion,
@@ -76,6 +78,8 @@ export interface LinesDraft extends TargetDraft {
   readonly awards: readonly LinesAward[];
   readonly paytable?: PaytableSettings;
   readonly winRules?: WinRules;
+  readonly freeSpins?: FreeSpinsConfig;
+  readonly featureWeights?: CellWeights;
   readonly lockedStops?: readonly ReelStop[];
   readonly source?: ReelSource;
   readonly cellWeights?: CellWeights;
@@ -161,21 +165,24 @@ export function decodeSymbol(input: unknown): LinesSymbol {
   };
 }
 
-export function linesAuthoringJson(
-  draft: LinesDraft,
-  winRules: unknown = draft.winRules,
-) {
+export function linesAuthoringJson({
+  winRules,
+  ...draft
+}: Omit<LinesDraft, "winRules"> & { readonly winRules?: unknown }) {
+  const { freeSpins, featureWeights } = draft;
   const independent = draft.source === "independent";
   const sourceVersion = independent ? independentEvaluatorVersion : 1;
   return JSON.stringify({
     version: 1,
-    evaluatorVersion:
-      winRules === undefined
+    evaluatorVersion: freeSpins
+      ? freeSpinsVersion
+      : winRules === undefined
         ? sourceVersion
         : usesTopology(winRules)
           ? topologyEvaluatorVersion
           : winRulesVersion,
     winRules,
+    freeSpins,
     streamVersion: 1,
     id: "orchard-lines",
     modeId: linesMode.id,
@@ -200,6 +207,19 @@ export function linesAuthoringJson(
           quantize: "exact",
         })),
       },
+      ...(freeSpins
+        ? [
+            {
+              id: freeSpins.modeId,
+              parent: linesMode.id,
+              ...(featureWeights && {
+                independentWeights: featureWeights.filter(
+                  ([, weight]) => weight > 0,
+                ),
+              }),
+            },
+          ]
+        : []),
     ],
   });
 }
@@ -286,11 +306,26 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     !cellWeightRows(draft).some(([, weight]) => weight > 0)
   )
     throw new Error("Enter at least one positive independent weight.");
+  const freeSpins =
+    wire.freeSpins === undefined ? undefined : readFreeSpins(wire.freeSpins);
+  if (freeSpins && freeSpins.modeId !== "free-spins")
+    throw new Error("Invalid Free Spins mode ID.");
+  if (wire.featureWeights !== undefined && !freeSpins)
+    throw new Error("Enable Free Spins before overriding its distribution.");
+  const featureWeights =
+    wire.featureWeights === undefined
+      ? undefined
+      : decodeCellWeights(wire.featureWeights, { symbols });
+  const features = {
+    ...(freeSpins && { freeSpins }),
+    ...(featureWeights && { featureWeights }),
+  };
   const { winRules } = resolveLinesMath(
-    linesAuthoringJson(draft, wire.winRules),
+    linesAuthoringJson({ ...draft, ...features, winRules: wire.winRules }),
   );
   return {
     ...draft,
+    ...features,
     ...(winRules !== undefined && { winRules }),
     lockedStops: decodeLockedStops(wire.lockedStops, strips),
     ...(wire.paytable !== undefined && {
@@ -317,6 +352,10 @@ export function changeSymbolParticipation(
   action: "disable" | "delete",
   replacement: string,
 ): LinesDraft {
+  if (draft.freeSpins?.symbolId === id)
+    throw new Error(
+      "Choose another Free Spins trigger symbol before removing this one.",
+    );
   const { stopCount, awards } = symbolReferences(draft, id);
   if (
     draft.lockedStops?.some(
@@ -330,6 +369,11 @@ export function changeSymbolParticipation(
     return action === "disable" ? [{ ...item, enabled: false }] : [];
   });
   const sources = {
+    ...(draft.featureWeights && {
+      featureWeights: draft.featureWeights.filter(
+        ([symbolId]) => symbolId !== id,
+      ),
+    }),
     cellWeights:
       draft.cellWeights?.filter(([symbolId]) => symbolId !== id) ?? [],
     reelWeights:

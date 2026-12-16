@@ -4,6 +4,7 @@ use emotiona_contract::{
         DiversityMinima, ExactTarget, NaturalSupport, PayoutStatus, PlanInput, Share,
         inspect_support,
     },
+    free_spins::test_final_spin_retrigger,
     generation::{Error, Generation, Settings},
     lines::{EnumerationError, enumerate},
     resolution::{read_canonical_lines, resolve_lines},
@@ -17,6 +18,44 @@ fn seed() -> [u8; 32] {
     let mut seed = [0; 32];
     seed[31] = 3;
     seed
+}
+
+#[test]
+fn forced_triggers_use_the_same_bounded_steps_without_changing_seeded_play() {
+    let mut input: Value = serde_json::from_str(DRAFT).unwrap();
+    input["freeSpins"]["symbolId"] = json!("a");
+    input["freeSpins"]["entryThreshold"] = json!(15);
+    input["freeSpins"]["retriggerThreshold"] = json!(1);
+    let snapshot = resolve_lines(&input.to_string()).unwrap();
+    let rules = Rules::default();
+    let natural = play_resolved_round(&snapshot, seed(), rules).unwrap();
+    assert_eq!(natural.total(), Amount(2_000_000));
+
+    let forced = test_final_spin_retrigger(&snapshot, seed(), rules, 1_000_000).unwrap();
+    let remaining: Vec<_> = forced
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            Payload::VariableSet {
+                id,
+                scope: Scope::Feature,
+                value: Variable::Counter(count),
+                ..
+            } if id == "spins-remaining" => Some(*count),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(remaining, [2, 1, 0, 3, 2, 1, 0]);
+    assert_eq!(
+        forced.events().last().unwrap().running_total,
+        Amount(17_000_000)
+    );
+    assert_eq!(
+        play_resolved_round(&snapshot, seed(), rules)
+            .unwrap()
+            .total(),
+        natural.total()
+    );
 }
 
 #[test]
