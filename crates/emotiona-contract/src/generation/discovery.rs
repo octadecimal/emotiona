@@ -143,6 +143,20 @@ impl Generation<'_> {
         Ok(discovery)
     }
 
+    /// Transfer already verified progress to a run with the same frozen
+    /// allocation and seed ordering and budgets at least as large.
+    pub fn extend(
+        self,
+        mut discovery: Discovery,
+        seed_budget: u32,
+        max_retained: u32,
+    ) -> Result<(Self, Discovery), Error> {
+        self.check_discovery(&discovery)?;
+        let extended = self.with_budget(seed_budget, max_retained)?;
+        discovery.run_hash.clone_from(&extended.run_hash);
+        Ok((extended, discovery))
+    }
+
     /// Materialize the complete ledger for a retained outcome and confirm
     /// its identity and fingerprints against a fresh execution.
     pub fn replay(&self, outcome: &Outcome) -> Result<GeneratedRound, Error> {

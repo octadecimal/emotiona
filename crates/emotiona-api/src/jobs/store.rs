@@ -5,6 +5,7 @@ use crate::{Auth, auth::CurrentAccount};
 
 use super::{
     Error, Result,
+    generation::{PreparedRun, Revision},
     input::{Prepared, checkpoint_digest, digest, input_digest},
     retention::{RETENTION_SECONDS, expire, register},
 };
@@ -51,9 +52,11 @@ fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
 fn find(tx: &Transaction<'_>, owner: i64, id: &str, now: i64) -> Result<Option<Job>> {
     Ok(tx
         .query_row(
-            "SELECT id, state, input_digest, snapshot_hash, seed_count, cursor, expires_at, failure
-         FROM generation_jobs WHERE owner = ?1 AND id = ?2
-          AND (expires_at IS NULL OR expires_at > ?3)",
+            "SELECT j.id, CASE WHEN r.paused = 1 AND j.expires_at IS NULL
+                         THEN 'paused' ELSE j.state END,
+                    j.input_digest, j.snapshot_hash, j.seed_count, j.cursor, j.expires_at, j.failure
+             FROM generation_jobs j LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
+             WHERE j.owner = ?1 AND j.id = ?2 AND (j.expires_at IS NULL OR j.expires_at > ?3)",
             (owner, id, now),
             view,
         )
@@ -179,6 +182,18 @@ pub(super) fn insert(
     prepared: Prepared,
     now: i64,
 ) -> Result<Job> {
+    insert_checkpoint(tx, owner, id, prepared, now, 0, INITIAL_IDS)
+}
+
+fn insert_checkpoint(
+    tx: &Transaction<'_>,
+    owner: i64,
+    id: &str,
+    prepared: Prepared,
+    now: i64,
+    cursor: u32,
+    checkpoint: &[u8],
+) -> Result<Job> {
     expire(tx, now)?;
     let input_digest = input_digest(owner, id, &prepared.bytes);
     if let Some(existing) = find(tx, owner, id, now)? {
@@ -191,22 +206,24 @@ pub(super) fn insert(
     let reservation =
         i64::try_from(prepared.reservation).map_err(|_| Error::Limit("storage_bytes"))?;
     capacity(tx, owner, reservation, now)?;
-    let initial_digest = checkpoint_digest(&input_digest, 0, INITIAL_IDS);
+    let initial_digest = checkpoint_digest(&input_digest, cursor, checkpoint);
     tx.execute(
         "INSERT INTO generation_jobs (
             owner, id, state, input_digest, snapshot_hash, seed_count, cursor, retained,
-            checkpoint_digest, reserved_bytes, created_at
-         ) VALUES (?1, ?2, 'queued', ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9)",
+            checkpoint_digest, reserved_bytes, created_at, driver
+         ) VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         (
             owner,
             id,
             &input_digest,
             &prepared.snapshot_hash,
             prepared.seed_count,
-            INITIAL_IDS,
+            cursor,
+            checkpoint,
             initial_digest,
             reservation,
             now,
+            prepared.driver,
         ),
     )?;
     register(
@@ -221,6 +238,197 @@ pub(super) fn insert(
     find(tx, owner, id, now)?.ok_or(Error::Missing)
 }
 
+pub(super) fn enqueue_run(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
+    prepared: PreparedRun,
+    source: Option<&Evidence>,
+) -> Result<Job> {
+    write(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        if let Some(source) = source {
+            let previous = find(tx, owner, &source.job.id, now)?.ok_or(Error::Missing)?;
+            if previous.expires_at.is_none()
+                || previous.input_digest != source.job.input_digest
+                || previous.expires_at != source.job.expires_at
+                || previous.cursor != source.job.cursor
+            {
+                return Err(Error::Conflict);
+            }
+        } else if let Some(revision) = &prepared.revision {
+            revision_material(tx, owner, revision)?;
+        }
+        if let Some(existing) = find(tx, owner, id, now)? {
+            return if existing.input_digest == input_digest(owner, id, &prepared.job.bytes) {
+                Ok(existing)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        let used = prepared.job.bytes.len()
+            + prepared.checkpoint.len()
+            + prepared
+                .finished
+                .as_ref()
+                .and_then(|progress| progress.result.as_ref())
+                .map_or(0, Vec::len);
+        if used > prepared.job.reservation {
+            return Err(Error::Limit("storage_bytes"));
+        }
+        insert_checkpoint(
+            tx,
+            owner,
+            id,
+            prepared.job,
+            now,
+            prepared.cursor,
+            &prepared.checkpoint,
+        )?;
+        tx.execute(
+            "INSERT INTO generation_runs(owner, job_id, execution_key) VALUES (?1, ?2, ?3)",
+            (owner, id, prepared.execution_key),
+        )?;
+        if let Some(progress) = prepared.finished {
+            let result = progress.result.ok_or(Error::Corrupt)?;
+            publish_result(tx, owner, id, &result, progress.failure, now)?;
+        }
+        find(tx, owner, id, now)?.ok_or(Error::Missing)
+    })
+}
+
+fn revision_material(
+    tx: &Transaction<'_>,
+    owner: i64,
+    revision: &Revision,
+) -> Result<(String, Option<String>)> {
+    let (math_hash, canonical, target_hash): (String, String, Option<String>) = tx
+        .query_row(
+            "SELECT r.math_hash, m.canonical, json_extract(r.dependencies, '$.targetHash')
+         FROM workspace_named_revisions r
+         JOIN workspace_games g ON g.id = r.game_id
+         JOIN workspace_revision_math m ON m.game_id = r.game_id AND m.hash = r.math_hash
+         WHERE g.owner_id = ?1 AND r.game_id = ?2 AND r.id = ?3",
+            (owner, &revision.game_id, &revision.revision_id),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or(Error::Missing)?;
+    if revision.math_hash != math_hash {
+        return Err(Error::Conflict);
+    }
+    Ok((canonical, target_hash))
+}
+
+pub(super) fn revision(
+    auth: &Auth,
+    account: &CurrentAccount,
+    revision: Revision,
+) -> Result<(Revision, String, Option<String>)> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let (math, target) = revision_material(tx, account.account_id, &revision)?;
+        Ok((revision, math, target))
+    })
+}
+
+pub(super) struct Evidence {
+    pub(super) job: Job,
+    pub(super) input: Vec<u8>,
+    pub(super) checkpoint: Vec<u8>,
+}
+
+pub(super) fn evidence(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Evidence> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        let job = find(tx, owner, id, now)?.ok_or(Error::Missing)?;
+        let (input, checkpoint, saved_digest): (Vec<u8>, Vec<u8>, String) = tx.query_row(
+            "SELECT i.bytes, j.retained, j.checkpoint_digest
+             FROM generation_runs r JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
+             JOIN generation_artifacts i ON i.owner = r.owner AND i.job_id = r.job_id AND i.kind = 'input'
+             WHERE r.owner = ?1 AND r.job_id = ?2 AND (i.expires_at IS NULL OR i.expires_at > ?3)",
+            (owner, id, now),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?.ok_or(Error::Missing)?;
+        if input_digest(owner, id, &input) != job.input_digest
+            || checkpoint_digest(&job.input_digest, job.cursor, &checkpoint) != saved_digest
+        {
+            return Err(Error::Corrupt);
+        }
+        Ok(Evidence {
+            job,
+            input,
+            checkpoint,
+        })
+    })
+}
+
+pub(super) fn compatible(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Vec<Job>> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        find(tx, owner, id, now)?.ok_or(Error::Missing)?;
+        let key: String = tx
+            .query_row(
+                "SELECT execution_key FROM generation_runs WHERE owner = ?1 AND job_id = ?2",
+                (owner, id),
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(Error::Missing)?;
+        let mut query = tx.prepare(
+            "SELECT j.id, j.state, j.input_digest, j.snapshot_hash, j.seed_count,
+                    j.cursor, j.expires_at, j.failure
+             FROM generation_runs r JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
+             WHERE r.owner = ?1 AND r.execution_key = ?2 AND j.expires_at > ?3
+               AND j.cursor > 0 AND j.id <> ?4
+             ORDER BY j.cursor DESC, j.id",
+        )?;
+        Ok(query
+            .query_map((owner, key, now, id), view)?
+            .collect::<rusqlite::Result<_>>()?)
+    })
+}
+
+pub(super) fn pause(auth: &Auth, account: &CurrentAccount, id: &str, paused: bool) -> Result<Job> {
+    write(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        let job = find(tx, owner, id, now)?.ok_or(Error::Missing)?;
+        if job.expires_at.is_some() {
+            return Err(Error::Conflict);
+        }
+        let changed = tx.execute(
+            "UPDATE generation_runs SET paused = ?3 WHERE owner = ?1 AND job_id = ?2",
+            (owner, id, paused),
+        )?;
+        if changed != 1 {
+            return Err(Error::Missing);
+        }
+        if paused && job.state == "running" {
+            tx.execute(
+                "UPDATE generation_jobs SET state = 'queued', lease_until = NULL
+                 WHERE owner = ?1 AND id = ?2",
+                (owner, id),
+            )?;
+        }
+        find(tx, owner, id, now)?.ok_or(Error::Missing)
+    })
+}
+
+fn require_visible(tx: &Transaction<'_>, owner: i64, id: &str, allow_stub: bool) -> Result<()> {
+    if !allow_stub && tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM generation_jobs WHERE owner = ?1 AND id = ?2 AND driver = 'seed-stub-v1')",
+        (owner, id),
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(Error::Missing);
+    }
+    Ok(())
+}
+
 fn authorize(tx: &Transaction<'_>, account: &CurrentAccount, now: i64) -> Result<()> {
     if !account.is_active(tx, now)? {
         return Err(Error::Unauthenticated);
@@ -228,9 +436,15 @@ fn authorize(tx: &Transaction<'_>, account: &CurrentAccount, now: i64) -> Result
     Ok(())
 }
 
-pub(super) fn get(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Job> {
+pub(super) fn get(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
+    allow_stub: bool,
+) -> Result<Job> {
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
+        require_visible(tx, account.account_id, id, allow_stub)?;
         find(tx, account.account_id, id, now)?.ok_or(Error::Missing)
     })
 }
@@ -240,9 +454,11 @@ pub(super) fn artifact(
     account: &CurrentAccount,
     id: &str,
     kind: &str,
+    allow_stub: bool,
 ) -> Result<(String, Vec<u8>)> {
     let (hash, bytes): (String, Vec<u8>) = read(auth, |tx, now| {
         authorize(tx, account, now)?;
+        require_visible(tx, account.account_id, id, allow_stub)?;
         tx.query_row(
             "SELECT digest, bytes FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2
              AND kind = ?3 AND (expires_at IS NULL OR expires_at > ?4)",
@@ -258,20 +474,51 @@ pub(super) fn artifact(
     Ok((hash, bytes))
 }
 
-pub(super) fn cancel(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Job> {
+pub(super) fn cancel(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
+    allow_stub: bool,
+) -> Result<Job> {
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
+        require_visible(tx, owner, id, allow_stub)?;
         let job = find(tx, owner, id, now)?.ok_or(Error::Missing)?;
         match job.state.as_str() {
             "cancelled" => Ok(job),
-            "queued" | "running" => {
+            "queued" | "running" | "paused" => {
                 finish(tx, owner, id, "cancelled", None, now)?;
                 find(tx, owner, id, now)?.ok_or(Error::Missing)
             }
             _ => Err(Error::Conflict),
         }
     })
+}
+
+pub(super) fn publish_result(
+    tx: &Transaction<'_>,
+    owner: i64,
+    id: &str,
+    result: &[u8],
+    failure: Option<&str>,
+    now: i64,
+) -> Result<()> {
+    register(
+        tx,
+        owner,
+        id,
+        "result",
+        &digest(result),
+        result,
+        Some(now.saturating_add(RETENTION_SECONDS)),
+    )?;
+    let state = if failure.is_some() {
+        "failed"
+    } else {
+        "succeeded"
+    };
+    finish(tx, owner, id, state, failure, now)
 }
 
 pub(super) fn finish(

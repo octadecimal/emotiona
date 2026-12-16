@@ -1,21 +1,40 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::VecDeque, sync::Arc, time::Duration};
 
-use rusqlite::{OptionalExtension as _, Transaction};
+use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::Auth;
 
 use super::{
-    Result,
-    input::{BATCH, Input, checkpoint_digest, digest, input_digest},
-    retention::{RETENTION_SECONDS, expire, register},
-    store::{OWNER_BATCHES_PER_MINUTE, TOTAL_BATCHES_PER_MINUTE, finish, work_usage, write},
+    Result, generation,
+    input::{BATCH, Input, checkpoint_digest, input_digest},
+    retention::expire,
+    store::{
+        OWNER_BATCHES_PER_MINUTE, TOTAL_BATCHES_PER_MINUTE, finish, publish_result, work_usage,
+        write,
+    },
 };
 
 pub(super) const LEASE_SECONDS: i64 = 5;
 const INSTALLATION_SLOTS: i64 = 2;
 const INTERRUPTED_BATCHES: u32 = 4;
+const WARM_CHECKPOINTS: usize = 4;
+
+#[derive(Default)]
+struct Checkpoints(VecDeque<(String, generation::VerifiedProgress)>);
+
+impl Checkpoints {
+    fn take(&mut self, digest: &str) -> Option<generation::VerifiedProgress> {
+        let index = self.0.iter().position(|(key, _)| key == digest)?;
+        self.0.remove(index).map(|(_, checkpoint)| checkpoint)
+    }
+
+    fn remember(&mut self, digest: String, checkpoint: generation::VerifiedProgress) {
+        self.0.push_front((digest, checkpoint));
+        self.0.truncate(WARM_CHECKPOINTS);
+    }
+}
 
 pub(super) struct Lease {
     pub(super) owner: i64,
@@ -30,122 +49,177 @@ pub(super) struct Lease {
     checkpoint_digest: String,
     created_at: i64,
     claimed_at: i64,
+    real: bool,
+    allow_stub: bool,
 }
 
-pub(super) fn claim(auth: &Auth, try_slot: impl FnOnce() -> bool) -> Result<Option<Lease>> {
-    write(auth, |tx, now| {
-        expire(tx, now)?;
+pub(super) fn claim(
+    auth: &Auth,
+    allow_stub: bool,
+    try_slot: impl FnOnce() -> bool,
+) -> Result<Option<Lease>> {
+    // Empty and paused queues need no write transaction. Recheck every
+    // condition under the write lock before granting a lease.
+    let mut db = auth.db();
+    let now = auth.now_secs();
+    let pending: bool = db.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM generation_jobs j JOIN accounts a ON a.id = j.owner
+            LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
+            WHERE j.expires_at <= ?1 OR (j.expires_at IS NULL AND
+                (?2 OR j.driver IS NOT 'seed-stub-v1') AND
+                (a.disabled = 1 OR (coalesce(r.paused, 0) = 0 AND
+                    (j.lease_until IS NULL OR j.lease_until <= ?1))))
+        )",
+        (now, allow_stub),
+        |row| row.get(0),
+    )?;
+    if !pending {
+        return Ok(None);
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let lease = claim_pending(&tx, now, allow_stub, try_slot)?;
+    tx.commit()?;
+    Ok(lease)
+}
 
-        // Disabling a member revokes background execution as well as sessions.
-        let disabled = tx
-            .query_row(
-                "SELECT j.owner, j.id FROM generation_jobs j JOIN accounts a ON a.id = j.owner
+fn claim_pending(
+    tx: &Transaction<'_>,
+    now: i64,
+    allow_stub: bool,
+    try_slot: impl FnOnce() -> bool,
+) -> Result<Option<Lease>> {
+    expire(tx, now)?;
+
+    // Disabling a member revokes background execution as well as sessions.
+    let disabled = tx
+        .query_row(
+            "SELECT j.owner, j.id FROM generation_jobs j JOIN accounts a ON a.id = j.owner
              WHERE j.expires_at IS NULL AND a.disabled = 1 LIMIT 1",
-                [],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        if let Some((owner, id)) = disabled {
-            finish(tx, owner, &id, "failed", Some("owner_disabled"), now)?;
-            return Ok(None);
-        }
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    if let Some((owner, id)) = disabled {
+        finish(tx, owner, &id, "failed", Some("owner_disabled"), now)?;
+        return Ok(None);
+    }
 
-        let (_, total) = work_usage(tx, 0, now)?;
-        let active: i64 = tx.query_row(
-            "SELECT count(*) FROM generation_jobs WHERE lease_until > ?1",
-            [now],
-            |row| row.get(0),
-        )?;
-        if active >= INSTALLATION_SLOTS || total >= TOTAL_BATCHES_PER_MINUTE {
-            return Ok(None);
-        }
+    let (_, total) = work_usage(tx, 0, now)?;
+    let active: i64 = tx.query_row(
+        "SELECT count(*) FROM generation_jobs WHERE lease_until > ?1",
+        [now],
+        |row| row.get(0),
+    )?;
+    if active >= INSTALLATION_SLOTS || total >= TOTAL_BATCHES_PER_MINUTE {
+        return Ok(None);
+    }
 
-        let candidate = tx
-            .query_row(
-                "SELECT j.owner, j.id, j.seed_count, j.batches
+    let candidate = tx
+        .query_row(
+            "SELECT j.owner, j.id, j.seed_count, j.batches
                  FROM generation_jobs j
                  JOIN accounts a ON a.id = j.owner
                  LEFT JOIN generation_work_usage u ON u.owner = j.owner AND u.minute = ?2
+                 LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
                  WHERE j.expires_at IS NULL AND (j.lease_until IS NULL OR j.lease_until <= ?1)
+                    AND coalesce(r.paused, 0) = 0
+                    AND (?4 OR j.driver IS NOT 'seed-stub-v1')
                     AND a.disabled = 0 AND coalesce(u.batches, 0) < ?3
                     AND NOT EXISTS (SELECT 1 FROM generation_jobs active
                         WHERE active.owner = j.owner AND active.lease_until > ?1)
                  ORDER BY j.last_claim, j.created_at, j.owner, j.id LIMIT 1",
-                (now, now / 60, OWNER_BATCHES_PER_MINUTE),
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, u32>(2)?,
-                        row.get::<_, u32>(3)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some((owner, id, seed_count, batches)) = candidate else {
-            return Ok(None);
-        };
-        if batches >= seed_count.div_ceil(BATCH) + INTERRUPTED_BATCHES {
-            finish(tx, owner, &id, "failed", Some("work_limit"), now)?;
-            return Ok(None);
-        }
-        if !try_slot() {
-            return Ok(None);
-        }
-        let lease = tx.query_row(
-            "SELECT j.lease_epoch + 1, j.cursor, j.snapshot_hash, j.input_digest,
-                    i.bytes, j.retained, j.checkpoint_digest, j.created_at
+            (now, now / 60, OWNER_BATCHES_PER_MINUTE, allow_stub),
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, u32>(2)?,
+                    row.get::<_, u32>(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((owner, id, seed_count, batches)) = candidate else {
+        return Ok(None);
+    };
+    if batches >= seed_count.div_ceil(BATCH) + INTERRUPTED_BATCHES {
+        finish(tx, owner, &id, "failed", Some("work_limit"), now)?;
+        return Ok(None);
+    }
+    if !try_slot() {
+        return Ok(None);
+    }
+    let lease = tx.query_row(
+        "SELECT j.lease_epoch + 1, j.cursor, j.snapshot_hash, j.input_digest,
+                    i.bytes, j.retained, j.checkpoint_digest, j.created_at, r.job_id IS NOT NULL
              FROM generation_jobs j LEFT JOIN generation_artifacts i
               ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+             LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
              WHERE j.owner = ?1 AND j.id = ?2",
-            (owner, &id),
-            |row| {
-                Ok(Lease {
-                    owner,
-                    id: id.clone(),
-                    seed_count,
-                    epoch: row.get(0)?,
-                    cursor: row.get(1)?,
-                    snapshot_hash: row.get(2)?,
-                    input_digest: row.get(3)?,
-                    input: row.get(4)?,
-                    ids: row.get(5)?,
-                    checkpoint_digest: row.get(6)?,
-                    created_at: row.get(7)?,
-                    claimed_at: now,
-                })
-            },
-        )?;
-        // Debit before leaving the transaction, including attempts interrupted
-        // by a crash. A batch does at most BATCH stub evaluations and one
-        // validation pass over the bounded input and checkpoint.
-        tx.execute(
-            "INSERT INTO generation_work_usage (owner, batches, minute) VALUES (?1, 1, ?2)
+        (owner, &id),
+        |row| {
+            Ok(Lease {
+                owner,
+                id: id.clone(),
+                seed_count,
+                epoch: row.get(0)?,
+                cursor: row.get(1)?,
+                snapshot_hash: row.get(2)?,
+                input_digest: row.get(3)?,
+                input: row.get(4)?,
+                ids: row.get(5)?,
+                checkpoint_digest: row.get(6)?,
+                created_at: row.get(7)?,
+                claimed_at: now,
+                real: row.get(8)?,
+                allow_stub,
+            })
+        },
+    )?;
+    // Debit before leaving the transaction, including attempts interrupted
+    // by a crash. A generation batch validates the pinned input and
+    // checkpoint before attempting up to BATCH new seed positions.
+    tx.execute(
+        "INSERT INTO generation_work_usage (owner, batches, minute) VALUES (?1, 1, ?2)
              ON CONFLICT (owner) DO UPDATE SET
                batches = CASE WHEN minute = excluded.minute THEN batches + 1 ELSE 1 END,
                minute = excluded.minute",
-            (lease.owner, now / 60),
-        )?;
-        tx.execute(
-            "UPDATE generation_jobs SET state = 'running', batches = batches + 1,
+        (lease.owner, now / 60),
+    )?;
+    tx.execute(
+        "UPDATE generation_jobs SET state = 'running', batches = batches + 1,
                 lease_epoch = ?3, lease_until = ?4, last_claim = ?5
              WHERE owner = ?1 AND id = ?2",
-            (
-                lease.owner,
-                &lease.id,
-                lease.epoch,
-                now.saturating_add(LEASE_SECONDS),
-                now,
-            ),
-        )?;
-        Ok(Some(lease))
-    })
+        (
+            lease.owner,
+            &lease.id,
+            lease.epoch,
+            now.saturating_add(LEASE_SECONDS),
+            now,
+        ),
+    )?;
+    Ok(Some(lease))
 }
 
-pub(super) fn tick(auth: &Auth, try_slot: impl FnOnce() -> bool) -> Result<()> {
-    if let Some(lease) = claim(auth, try_slot)? {
-        let progress = evaluate(&lease);
-        publish(auth, &lease, progress)?;
+#[cfg(test)]
+pub(super) fn tick(auth: &Auth, allow_stub: bool, try_slot: impl FnOnce() -> bool) -> Result<()> {
+    tick_with_cache(auth, allow_stub, &mut Checkpoints::default(), try_slot)
+}
+
+fn tick_with_cache(
+    auth: &Auth,
+    allow_stub: bool,
+    checkpoints: &mut Checkpoints,
+    try_slot: impl FnOnce() -> bool,
+) -> Result<()> {
+    if let Some(lease) = claim(auth, allow_stub, try_slot)? {
+        let (progress, verified) = evaluate_cached(&lease, checkpoints);
+        if publish(auth, &lease, progress)?
+            && let Some((digest, checkpoint)) = verified
+        {
+            checkpoints.remember(digest, checkpoint);
+        }
     }
     Ok(())
 }
@@ -167,15 +241,59 @@ pub(super) struct Progress {
     pub(super) failure: Option<&'static str>,
 }
 
+#[cfg(test)]
 pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
-    let bytes = lease.input.as_deref()?;
+    evaluate_cached(lease, &mut Checkpoints::default()).0
+}
+
+fn evaluate_cached(
+    lease: &Lease,
+    checkpoints: &mut Checkpoints,
+) -> (
+    Option<Progress>,
+    Option<(String, generation::VerifiedProgress)>,
+) {
+    let Some(bytes) = lease.input.as_deref() else {
+        return (None, None);
+    };
     if input_digest(lease.owner, &lease.id, bytes) != lease.input_digest
         || checkpoint_digest(&lease.input_digest, lease.cursor, &lease.ids)
             != lease.checkpoint_digest
     {
-        return None;
+        return (None, None);
     }
-    let Some(input) = Input::reopen(bytes, &lease.snapshot_hash) else {
+    if lease.real {
+        // A warm entry is only usable for the exact checkpoint that this
+        // worker published. A different process, cursor or input requires
+        // replay from the durable checkpoint.
+        let verified = checkpoints.take(&lease.checkpoint_digest);
+        let Ok((progress, verified)) = generation::evaluate(
+            bytes,
+            &lease.snapshot_hash,
+            lease.seed_count,
+            lease.cursor,
+            &lease.ids,
+            verified,
+        ) else {
+            return (None, None);
+        };
+        let pending = progress.result.is_none().then(|| {
+            (
+                checkpoint_digest(&lease.input_digest, progress.cursor, &progress.ids),
+                verified,
+            )
+        });
+        return (Some(progress), pending);
+    }
+    (evaluate_legacy(lease, bytes), None)
+}
+
+fn evaluate_legacy(lease: &Lease, bytes: &[u8]) -> Option<Progress> {
+    let stub = lease
+        .allow_stub
+        .then(|| Input::reopen(bytes, &lease.snapshot_hash))
+        .flatten();
+    let Some(input) = stub else {
         return super::optimizer::evaluate(
             bytes,
             &lease.snapshot_hash,
@@ -191,8 +309,8 @@ pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
     }
     let mut ids: Vec<u32> = serde_json::from_slice(&lease.ids).ok()?;
     let cursor = (lease.cursor + BATCH).min(settings.seed_count);
-    // The synthetic driver v1 visits the ascending stream and retains every
-    // retainModulo-th seed. Real evaluator work is bound in a later slice.
+    // The synthetic driver visits the ascending stream and retains every
+    // retainModulo-th seed.
     ids.extend(
         (lease.cursor..cursor)
             .map(|offset| settings.first_seed + offset)
@@ -229,8 +347,17 @@ fn still_owned(
         "SELECT j.reserved_bytes, a.disabled
          FROM generation_jobs j JOIN accounts a ON a.id = j.owner
          WHERE j.owner = ?1 AND j.id = ?2 AND j.state = 'running'
-           AND j.lease_epoch = ?3 AND j.cursor = ?4 AND j.lease_until > ?5",
-        (lease.owner, &lease.id, lease.epoch, lease.cursor, now),
+           AND j.lease_epoch = ?3 AND j.cursor = ?4 AND j.lease_until > ?5
+           AND j.input_digest = ?6 AND j.created_at = ?7",
+        (
+            lease.owner,
+            &lease.id,
+            lease.epoch,
+            lease.cursor,
+            now,
+            &lease.input_digest,
+            lease.created_at,
+        ),
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()
@@ -293,47 +420,39 @@ pub(super) fn publish(auth: &Auth, lease: &Lease, progress: Option<Progress>) ->
             ),
         )?;
         if let Some(result) = progress.result {
-            register(
-                tx,
-                lease.owner,
-                &lease.id,
-                "result",
-                &digest(&result),
-                &result,
-                Some(now.saturating_add(RETENTION_SECONDS)),
-            )?;
-            let state = if progress.failure.is_some() {
-                "failed"
-            } else {
-                "succeeded"
-            };
-            finish(tx, lease.owner, &lease.id, state, progress.failure, now)?;
+            publish_result(tx, lease.owner, &lease.id, &result, progress.failure, now)?;
         }
         Ok(true)
     })
 }
 
-pub(crate) async fn run(auth: Auth, run_limit: Arc<Semaphore>) {
+pub(crate) async fn run(auth: Auth, run_limit: Arc<Semaphore>, allow_stub: bool) {
     let poll_interval = Duration::from_millis(50);
     let mut waiting = None;
     let mut reserved = None;
+    let mut checkpoints = Checkpoints::default();
     loop {
         let auth = auth.clone();
         let limit = run_limit.clone();
         let queued = waiting.is_some();
         let mut permit = reserved.take();
+        let mut current_checkpoints = std::mem::take(&mut checkpoints);
         let result = tokio::task::spawn_blocking(move || {
             let mut needs_slot = false;
-            tick(&auth, || {
+            let tick = tick_with_cache(&auth, allow_stub, &mut current_checkpoints, || {
                 if permit.is_none() && !queued {
                     permit = limit.try_acquire_owned().ok();
                 }
                 needs_slot = permit.is_none();
                 !needs_slot
-            })?;
-            Ok::<_, super::Error>(needs_slot)
+            });
+            (tick.map(|()| needs_slot), current_checkpoints)
         })
         .await;
+        let result = result.map(|(result, updated)| {
+            checkpoints = updated;
+            result
+        });
         match result {
             Ok(Ok(true)) => {
                 // Join the semaphore queue only for eligible work. Keep polling

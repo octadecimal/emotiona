@@ -1,3 +1,4 @@
+mod generation;
 mod input;
 mod optimizer;
 mod retention;
@@ -21,11 +22,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use emotiona_contract::feasibility::{Blocker, PlanInput};
 use serde::Deserialize;
 
 use crate::{ApiError, AppState, Auth, auth::CurrentAccount};
 
-use self::input::{MAX_BODY, Submission, valid_id};
+use self::input::{Driver, MAX_BODY, Submission, valid_id};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -36,6 +38,7 @@ enum Error {
     WrongOwner,
     Missing,
     Conflict,
+    Infeasible(Vec<Blocker>),
     Limit(&'static str),
     Corrupt,
     Storage(String),
@@ -81,6 +84,20 @@ impl IntoResponse for Error {
                 "job_conflict",
                 "The job cannot be changed by this request.",
             ),
+            Self::Infeasible(blockers) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(serde_json::json!({
+                        "error": {
+                            "code": "infeasible_generation",
+                            "message": "The generation plan could not be frozen.",
+                            "path": "plan"
+                        },
+                        "blockers": blockers
+                    })),
+                )
+                    .into_response();
+            }
             Self::Limit(reason) => {
                 let status = if reason == "input_bytes" {
                     StatusCode::PAYLOAD_TOO_LARGE
@@ -110,6 +127,14 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/generation/jobs", post(enqueue))
         .route("/api/generation/jobs/{id}", get(status))
         .route("/api/generation/jobs/{id}/cancel", post(cancel))
+        .route("/api/generation/jobs/{id}/pause", post(pause))
+        .route("/api/generation/jobs/{id}/resume", post(resume))
+        .route("/api/generation/jobs/{id}/extend", post(extend))
+        .route("/api/generation/jobs/{id}/retry", post(retry))
+        .route("/api/generation/jobs/{id}/reclassify", post(reclassify))
+        .route("/api/generation/jobs/{id}/compatible", get(compatible))
+        .route("/api/generation/jobs/{id}/progress", get(progress))
+        .route("/api/generation/jobs/{id}/trace/{ordinal}", get(trace))
         .route("/api/generation/jobs/{id}/{kind}", get(artifact))
 }
 
@@ -157,30 +182,60 @@ async fn enqueue(
 ) -> Result<(StatusCode, Json<store::Job>)> {
     let input: Submission = body(request, MAX_BODY).await?;
     check_owner(&input.owner, &account)?;
-    let permit = state
-        .run_limit
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| Error::Limit("worker_slots"))?;
+    input.validate()?;
+    if !state.generation_stub && matches!(input.driver, None | Some(Driver::Stub)) {
+        return Err(Error::Missing);
+    }
+    let permit = slot(&state)?;
     blocking(move || {
         let _permit = permit;
         store::debit_input(&state.auth, &account)?;
-        let prepared = input.prepare()?;
-        let job = store::enqueue(&state.auth, &account, &input.id, prepared)?;
+        let job = if matches!(input.driver, Some(Driver::Generation)) {
+            let settings =
+                serde_json::from_str(input.settings.get()).map_err(|_| Error::Invalid)?;
+            let revision = input
+                .revision
+                .map(|revision| {
+                    if !crate::request::valid_game_id(&revision.game_id)
+                        || !crate::request::valid_game_id(&revision.revision_id)
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    store::revision(&state.auth, &account, revision)
+                })
+                .transpose()?;
+            let prepared = generation::prepare(
+                input.draft.as_deref(),
+                revision,
+                input.plan.ok_or(Error::Invalid)?,
+                settings,
+            )?;
+            store::enqueue_run(&state.auth, &account, &input.id, prepared, None)?
+        } else {
+            store::enqueue(&state.auth, &account, &input.id, input.prepare()?)?
+        };
         Ok((StatusCode::ACCEPTED, Json(job)))
     })
     .await
 }
 
+fn slot(state: &AppState) -> Result<tokio::sync::OwnedSemaphorePermit> {
+    state
+        .run_limit
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Error::Limit("worker_slots"))
+}
+
 async fn status(
-    State(auth): State<Auth>,
+    State(state): State<AppState>,
     Extension(account): Extension<CurrentAccount>,
     Path(id): Path<String>,
 ) -> Result<Json<store::Job>> {
     if !valid_id(&id) {
         return Err(Error::Missing);
     }
-    blocking(move || store::get(&auth, &account, &id).map(Json)).await
+    blocking(move || store::get(&state.auth, &account, &id, state.generation_stub).map(Json)).await
 }
 
 #[derive(Deserialize)]
@@ -190,7 +245,7 @@ struct Control {
 }
 
 async fn cancel(
-    State(auth): State<Auth>,
+    State(state): State<AppState>,
     Extension(account): Extension<CurrentAccount>,
     Path(id): Path<String>,
     request: Request,
@@ -200,18 +255,220 @@ async fn cancel(
     }
     let control: Control = body(request, 1024).await?;
     check_owner(&control.owner, &account)?;
-    blocking(move || store::cancel(&auth, &account, &id).map(Json)).await
+    blocking(move || store::cancel(&state.auth, &account, &id, state.generation_stub).map(Json))
+        .await
+}
+
+async fn pause(
+    State(auth): State<Auth>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<store::Job>> {
+    set_paused(auth, account, id, request, true).await
+}
+
+async fn resume(
+    State(auth): State<Auth>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<store::Job>> {
+    set_paused(auth, account, id, request, false).await
+}
+
+async fn set_paused(
+    auth: Auth,
+    account: CurrentAccount,
+    id: String,
+    request: Request,
+    paused: bool,
+) -> Result<Json<store::Job>> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let control: Control = body(request, 1024).await?;
+    check_owner(&control.owner, &account)?;
+    blocking(move || store::pause(&auth, &account, &id, paused).map(Json)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExtensionInput {
+    owner: String,
+    id: String,
+    seed_budget: u32,
+    max_retained: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RetryInput {
+    owner: String,
+    id: String,
+    seed_budget: Option<u32>,
+    max_retained: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReclassifyInput {
+    owner: String,
+    id: String,
+    math_hash: String,
+    plan: PlanInput,
+}
+
+async fn extend(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(source): Path<String>,
+    request: Request,
+) -> Result<(StatusCode, Json<store::Job>)> {
+    let input: ExtensionInput = body(request, 1024).await?;
+    check_owner(&input.owner, &account)?;
+    let action = generation::Action::Extend {
+        seed_budget: input.seed_budget,
+        max_retained: input.max_retained,
+    };
+    follow(state, account, source, input.id, action).await
+}
+
+async fn retry(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(source): Path<String>,
+    request: Request,
+) -> Result<(StatusCode, Json<store::Job>)> {
+    let input: RetryInput = body(request, 1024).await?;
+    check_owner(&input.owner, &account)?;
+    let action = match (input.seed_budget, input.max_retained) {
+        (Some(seed_budget), max_retained) => generation::Action::Extend {
+            seed_budget,
+            max_retained,
+        },
+        (None, None) => generation::Action::Retry,
+        (None, Some(_)) => return Err(Error::Invalid),
+    };
+    follow(state, account, source, input.id, action).await
+}
+
+async fn reclassify(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(source): Path<String>,
+    request: Request,
+) -> Result<(StatusCode, Json<store::Job>)> {
+    let input: ReclassifyInput = body(request, MAX_BODY).await?;
+    check_owner(&input.owner, &account)?;
+    let action = generation::Action::Reclassify {
+        plan: input.plan,
+        math_hash: input.math_hash,
+    };
+    follow(state, account, source, input.id, action).await
+}
+
+async fn follow(
+    state: AppState,
+    account: CurrentAccount,
+    source: String,
+    id: String,
+    action: generation::Action,
+) -> Result<(StatusCode, Json<store::Job>)> {
+    if !valid_id(&source) || !valid_id(&id) || source == id {
+        return Err(Error::Invalid);
+    }
+    let permit = slot(&state)?;
+    blocking(move || {
+        let _permit = permit;
+        store::debit_input(&state.auth, &account)?;
+        let evidence = store::evidence(&state.auth, &account, &source)?;
+        if evidence.job.expires_at.is_none() {
+            return Err(Error::Conflict);
+        }
+        let prepared = generation::follow(
+            source.clone(),
+            &evidence.input,
+            &evidence.job.snapshot_hash,
+            evidence.job.cursor,
+            &evidence.checkpoint,
+            action,
+        )?;
+        let job = store::enqueue_run(&state.auth, &account, &id, prepared, Some(&evidence))?;
+        Ok((StatusCode::ACCEPTED, Json(job)))
+    })
+    .await
+}
+
+async fn compatible(
+    State(auth): State<Auth>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<store::Job>>> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    blocking(move || store::compatible(&auth, &account, &id).map(Json)).await
+}
+
+async fn progress(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse> {
+    inspect(state, account, id, None).await
+}
+
+async fn trace(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path((id, ordinal)): Path<(String, u32)>,
+) -> Result<impl IntoResponse> {
+    inspect(state, account, id, Some(ordinal)).await
+}
+
+async fn inspect(
+    state: AppState,
+    account: CurrentAccount,
+    id: String,
+    ordinal: Option<u32>,
+) -> Result<(HeaderMap, Vec<u8>)> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let permit = slot(&state)?;
+    let bytes = blocking(move || {
+        let _permit = permit;
+        let evidence = store::evidence(&state.auth, &account, &id)?;
+        let bytes = generation::evidence(
+            &evidence.input,
+            &evidence.job.snapshot_hash,
+            evidence.job.cursor,
+            &evidence.checkpoint,
+            ordinal,
+        )?;
+        store::get(&state.auth, &account, &id, state.generation_stub)?;
+        Ok(bytes)
+    })
+    .await?;
+    json_artifact(&input::digest(&bytes), bytes)
 }
 
 async fn artifact(
-    State(auth): State<Auth>,
+    State(state): State<AppState>,
     Extension(account): Extension<CurrentAccount>,
     Path((id, kind)): Path<(String, String)>,
 ) -> Result<impl IntoResponse> {
     if !valid_id(&id) || !matches!(kind.as_str(), "input" | "result") {
         return Err(Error::Missing);
     }
-    let (digest, bytes) = blocking(move || store::artifact(&auth, &account, &id, &kind)).await?;
+    let (digest, bytes) =
+        blocking(move || store::artifact(&state.auth, &account, &id, &kind, state.generation_stub))
+            .await?;
+    json_artifact(&digest, bytes)
+}
+
+fn json_artifact(digest: &str, bytes: Vec<u8>) -> Result<(HeaderMap, Vec<u8>)> {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     let tag = HeaderValue::from_str(&format!("\"{digest}\"")).map_err(|_| Error::Corrupt)?;

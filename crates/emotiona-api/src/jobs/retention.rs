@@ -49,8 +49,34 @@ pub(crate) fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
             owner INTEGER PRIMARY KEY REFERENCES accounts(id),
             submissions INTEGER NOT NULL CHECK (submissions > 0),
             minute INTEGER NOT NULL
-        ) STRICT;",
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS generation_runs (
+            owner INTEGER NOT NULL,
+            job_id TEXT NOT NULL,
+            execution_key TEXT NOT NULL,
+            paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+            PRIMARY KEY (owner, job_id),
+            FOREIGN KEY (owner, job_id) REFERENCES generation_jobs(owner, id) ON DELETE CASCADE
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS generation_runs_compatibility
+            ON generation_runs(owner, execution_key, job_id);",
     )?;
+    let has_driver: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'driver')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_driver {
+        tx.execute_batch(
+            "ALTER TABLE generation_jobs ADD COLUMN driver TEXT;
+             UPDATE generation_jobs SET driver = (
+                 SELECT CASE WHEN json_valid(CAST(i.bytes AS TEXT))
+                        THEN json_extract(CAST(i.bytes AS TEXT), '$.driver') END
+                 FROM generation_artifacts i
+                 WHERE i.owner = generation_jobs.owner AND i.job_id = generation_jobs.id AND i.kind = 'input'
+             );",
+        )?;
+    }
     tx.commit()
 }
 

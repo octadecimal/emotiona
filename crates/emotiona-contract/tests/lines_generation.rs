@@ -331,6 +331,18 @@ fn bounded_probe_freezes_weighted_keys_even_after_other_payouts_are_witnessed() 
         changed_run.restore(&checkpoint),
         Err(Error::StaleIdentity)
     ));
+
+    let allocation = serde_json::to_value(run.allocation()).unwrap();
+    let previous_hash = run.run_hash().to_owned();
+    let (extended, carried) = run.extend(resumed, 47, 47).unwrap();
+    assert_ne!(extended.run_hash(), previous_hash);
+    assert_eq!(
+        serde_json::to_value(extended.allocation()).unwrap(),
+        allocation
+    );
+    assert_eq!(carried.searched(), 46);
+    let verified = extended.restore(&carried.checkpoint().unwrap()).unwrap();
+    assert!(verified.outcomes().eq(carried.outcomes()));
 }
 
 #[test]

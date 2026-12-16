@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, oneshot};
 use crate::{Auth, Clock};
 
 use super::{
-    Error, Result,
+    Error, Result, generation,
     input::Submission,
     retention::RETENTION_SECONDS,
     store::{self, write},
@@ -102,11 +102,11 @@ fn submit(auth: &Auth, owner: i64, job: usize, input: &Value) -> Result<store::J
 }
 
 fn claim(auth: &Auth) -> Result<Option<Lease>> {
-    worker::claim(auth, || true)
+    worker::claim(auth, true, || true)
 }
 
 fn tick(auth: &Auth) -> Result<()> {
-    worker::tick(auth, || true)
+    worker::tick(auth, true, || true)
 }
 
 fn checkpoint(auth: &Auth, owner: i64, job: usize) -> (u32, Vec<u8>, String, Option<String>) {
@@ -122,6 +122,34 @@ fn result(auth: &Auth, owner: i64, job: usize) -> Vec<u8> {
         "SELECT bytes FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2 AND kind = 'result'",
         (owner, id(job)), |row| row.get(0),
     ).unwrap()
+}
+
+fn real(
+    auth: &Auth,
+    account: &crate::auth::CurrentAccount,
+    job: usize,
+    seeds: u32,
+) -> Result<store::Job> {
+    let draft = serde_json::value::to_raw_value(&input(1, "A", 1)["draft"])?;
+    let plan = serde_json::from_value(json!({
+        "cap":"5000000",
+        "exacts":[{"payout":"2000000", "probability":{"numerator":"1","denominator":"1"}}],
+        "ranges":[]
+    }))?;
+    let settings = emotiona_contract::generation::Settings {
+        seed_prefix: [0; 24],
+        seed_budget: seeds,
+        evidence_seeds: 0,
+        enumeration_limit: 1,
+        max_retained: seeds,
+    };
+    let prepared = generation::prepare(Some(&draft), None, plan, settings)?;
+    store::enqueue_run(auth, account, &id(job), prepared, None)
+}
+
+fn account(auth: &Auth) -> crate::auth::CurrentAccount {
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    auth.authenticate(&session.token).unwrap().unwrap()
 }
 
 #[test]
@@ -145,6 +173,29 @@ fn hard_kill_recovers_exact_stream_position_and_result() {
     let owner = store.owner("a");
     let draft = input(130, "A", 1);
     submit(&store.auth, owner, 1, &draft).unwrap();
+    kill_after_checkpoint(&store);
+
+    let reopened = store.reopen();
+    assert_eq!(checkpoint(&reopened, owner, 1).0, 64);
+    assert!(claim(&reopened).unwrap().is_none());
+    store.advance(LEASE_SECONDS);
+    tick(&reopened).unwrap();
+    assert_eq!(checkpoint(&reopened, owner, 1).0, 128);
+    tick(&reopened).unwrap();
+
+    submit(&reopened, owner, 2, &draft).unwrap();
+    for _ in 0..3 {
+        tick(&reopened).unwrap();
+    }
+    let resumed = result(&reopened, owner, 1);
+    assert_eq!(resumed, result(&reopened, owner, 2));
+    let evidence: Value = serde_json::from_slice(&resumed).unwrap();
+    assert_eq!(evidence["cursor"], 130);
+    let expected: Vec<_> = (2..=34).map(|index| index * 4).collect();
+    assert_eq!(evidence["retainedIds"], json!(expected));
+}
+
+fn kill_after_checkpoint(store: &Store) {
     let mut child = Command::new(env::current_exe().unwrap())
         .args(["--ignored", "--exact", "jobs::tests::worker_process_entry"])
         .env(RECOVERY_BUFFER, store.dir.path())
@@ -170,25 +221,196 @@ fn hard_kill_recovers_exact_stream_position_and_result() {
         ready,
         "worker never committed the checkpoint and acquired the lost lease"
     );
+}
 
-    let reopened = store.reopen();
-    assert_eq!(checkpoint(&reopened, owner, 1).0, 64);
-    assert!(claim(&reopened).unwrap().is_none());
+#[test]
+fn production_recovers_real_evidence_byte_for_byte_after_a_hard_kill() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    let account = account(&store.auth);
+    real(&store.auth, &account, 1, 130).unwrap();
+    kill_after_checkpoint(&store);
+    let auth = store.reopen();
+    assert_eq!(checkpoint(&auth, owner, 1).0, 64);
+    assert!(worker::claim(&auth, false, || true).unwrap().is_none());
     store.advance(LEASE_SECONDS);
-    tick(&reopened).unwrap();
-    assert_eq!(checkpoint(&reopened, owner, 1).0, 128);
-    tick(&reopened).unwrap();
-
-    submit(&reopened, owner, 2, &draft).unwrap();
+    worker::tick(&auth, false, || true).unwrap();
+    worker::tick(&auth, false, || true).unwrap();
+    let resumed = result(&auth, owner, 1);
+    assert_eq!(report(&auth, owner, 1)["pool"]["searched"], 130);
+    real(&auth, &account, 2, 130).unwrap();
     for _ in 0..3 {
-        tick(&reopened).unwrap();
+        worker::tick(&auth, false, || true).unwrap();
     }
-    let resumed = result(&reopened, owner, 1);
-    assert_eq!(resumed, result(&reopened, owner, 2));
-    let evidence: Value = serde_json::from_slice(&resumed).unwrap();
-    assert_eq!(evidence["cursor"], 130);
-    let expected: Vec<_> = (2..=34).map(|index| index * 4).collect();
-    assert_eq!(evidence["retainedIds"], json!(expected));
+    assert_eq!(resumed, result(&auth, owner, 2));
+}
+
+#[test]
+fn real_pause_and_cancel_fence_concurrent_writes_and_retry_keeps_evidence() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let account = account(auth);
+    real(auth, &account, 1, 130).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    let before = checkpoint(auth, owner, 1);
+    let other = store.reopen();
+    let lease = worker::claim(&other, false, || true).unwrap().unwrap();
+    assert_eq!(
+        store::pause(auth, &account, &id(1), true).unwrap().state,
+        "paused"
+    );
+    assert!(worker::claim(&other, false, || true).unwrap().is_none());
+    assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
+    assert_eq!(
+        store::pause(auth, &account, &id(1), false).unwrap().state,
+        "queued"
+    );
+    let lease = worker::claim(&other, false, || true).unwrap().unwrap();
+    let cancelled = store::cancel(auth, &account, &id(1), false).unwrap();
+    assert_eq!(
+        (cancelled.state.as_str(), cancelled.cursor),
+        ("cancelled", 64)
+    );
+    assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
+    let evidence = store::evidence(auth, &account, &id(1)).unwrap();
+    assert_eq!(evidence.checkpoint, before.1);
+    let prepared = generation::follow(
+        id(1),
+        &evidence.input,
+        &cancelled.snapshot_hash,
+        cancelled.cursor,
+        &evidence.checkpoint,
+        generation::Action::Retry,
+    )
+    .unwrap();
+    let retried = store::enqueue_run(auth, &account, &id(2), prepared, Some(&evidence)).unwrap();
+    assert_eq!(retried.cursor, 64);
+    worker::tick(&other, false, || true).unwrap();
+    worker::tick(&other, false, || true).unwrap();
+    let generated = report(auth, owner, 2);
+    let outcomes = generated["pool"]["buckets"][0]["outcomes"]
+        .as_array()
+        .unwrap();
+    let ordinals: Vec<_> = outcomes
+        .iter()
+        .map(|outcome| outcome["ordinal"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ordinals, (0..130).collect::<Vec<_>>());
+}
+
+#[test]
+fn real_quota_refuses_growth_and_reclaims_only_expired_evidence() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let account = account(auth);
+    real(auth, &account, 1, 2400).unwrap();
+    let job = store::cancel(auth, &account, &id(1), false).unwrap();
+    let evidence = store::evidence(auth, &account, &id(1)).unwrap();
+    let prepared = generation::follow(
+        id(1),
+        &evidence.input,
+        &job.snapshot_hash,
+        job.cursor,
+        &evidence.checkpoint,
+        generation::Action::Extend {
+            seed_budget: 2500,
+            max_retained: Some(2500),
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        store::enqueue_run(auth, &account, &id(2), prepared, Some(&evidence)),
+        Err(Error::Limit("storage_bytes"))
+    ));
+    assert_eq!(
+        store::evidence(auth, &account, &id(1)).unwrap().checkpoint,
+        evidence.checkpoint
+    );
+    store.advance(RETENTION_SECONDS);
+    worker::tick(auth, false, || true).unwrap();
+    let account = self::account(auth);
+    real(auth, &account, 2, 2500).unwrap();
+    assert!(matches!(
+        store::evidence(auth, &account, &id(1)),
+        Err(Error::Missing)
+    ));
+}
+
+#[test]
+fn production_worker_skips_legacy_stub_even_when_claiming_older_work() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    submit(&store.auth, owner, 1, &input(70, "A", 1)).unwrap();
+    let lease = claim(&store.auth).unwrap().unwrap();
+    assert!(publish(&store.auth, &lease, evaluate(&lease)).unwrap());
+    let lost = claim(&store.auth).unwrap().unwrap();
+    assert_eq!(lost.cursor, 64);
+    store.advance(LEASE_SECONDS);
+    let auth = store.reopen();
+    submit(&auth, owner, 2, &optimizer_input(16, 2, 4)).unwrap();
+    worker::tick(&auth, false, || true).unwrap();
+    assert_eq!(checkpoint(&auth, owner, 1).0, 64);
+    assert_eq!(report(&auth, owner, 2)["stopReason"], "space-exhausted");
+    assert!(worker::claim(&auth, false, || true).unwrap().is_none());
+}
+
+#[test]
+fn reclassifying_completed_positions_can_retain_a_previously_unweighted_seed() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let account = account(auth);
+    // The shared reference round at ordinal zero credits 7× after the cap.
+    let draft: Box<serde_json::value::RawValue> = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+    ))
+    .unwrap();
+    let plan = |payout: &str| {
+        serde_json::from_value(json!({
+            "cap":"7000000",
+            "exacts":[{"payout":payout,"probability":{"numerator":"1","denominator":"1"}}],
+            "ranges":[]
+        }))
+        .unwrap()
+    };
+    let settings = emotiona_contract::generation::Settings {
+        seed_prefix: [0; 24],
+        seed_budget: 1,
+        evidence_seeds: 0,
+        enumeration_limit: 72,
+        max_retained: 1,
+    };
+    let prepared = generation::prepare(Some(&draft), None, plan("0"), settings).unwrap();
+    let source = store::enqueue_run(auth, &account, &id(1), prepared, None).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    assert_eq!(
+        report(auth, owner, 1)["pool"]["buckets"][0]["outcomes"],
+        json!([])
+    );
+    let evidence = store::evidence(auth, &account, &id(1)).unwrap();
+    let prepared = generation::follow(
+        id(1),
+        &evidence.input,
+        &source.snapshot_hash,
+        evidence.job.cursor,
+        &evidence.checkpoint,
+        generation::Action::Reclassify {
+            plan: plan("7000000"),
+            math_hash: source.snapshot_hash.clone(),
+        },
+    )
+    .unwrap();
+    let reclassified =
+        store::enqueue_run(auth, &account, &id(2), prepared, Some(&evidence)).unwrap();
+    assert_eq!(
+        (reclassified.state.as_str(), reclassified.cursor),
+        ("succeeded", 1)
+    );
+    assert_eq!(
+        report(auth, owner, 2)["pool"]["buckets"][0]["outcomes"][0]["payout"],
+        "7000000"
+    );
 }
 
 #[tokio::test]
@@ -210,7 +432,7 @@ async fn idle_poll_keeps_the_only_run_slot_free_and_reclaims_expired_jobs() {
         }
         UNIX_EPOCH + Duration::from_secs(time.load(Ordering::SeqCst).try_into().unwrap())
     }));
-    let task = tokio::spawn(run(auth, limit));
+    let task = tokio::spawn(run(auth, limit, true));
     let free_slots = tokio::time::timeout(Duration::from_secs(5), receive)
         .await
         .unwrap()
@@ -251,7 +473,7 @@ async fn contended_worker_cleans_up_and_queues_for_the_next_run_slot() {
         }
         UNIX_EPOCH + Duration::from_secs(time.load(Ordering::SeqCst).try_into().unwrap())
     }));
-    let task = tokio::spawn(run(auth, limit.clone()));
+    let task = tokio::spawn(run(auth, limit.clone(), true));
     tokio::time::timeout(Duration::from_secs(5), receive)
         .await
         .unwrap()
@@ -304,14 +526,14 @@ fn cancelling_a_claimed_job_frees_queue_capacity_but_fences_its_batch() {
     }
     let limit = Semaphore::new(1);
     let mut permit = None;
-    let lease = worker::claim(auth, || {
+    let lease = worker::claim(auth, true, || {
         permit = limit.try_acquire().ok();
         permit.is_some()
     })
     .unwrap()
     .unwrap();
 
-    let cancelled = store::cancel(auth, &account, &lease.id).unwrap();
+    let cancelled = store::cancel(auth, &account, &lease.id, true).unwrap();
     assert_eq!(
         (cancelled.state.as_str(), cancelled.cursor),
         ("cancelled", 0)
@@ -319,7 +541,7 @@ fn cancelling_a_claimed_job_frees_queue_capacity_but_fences_its_batch() {
     submit(auth, owner, 5, &draft).unwrap();
     assert!(!publish(auth, &lease, evaluate(&lease)).unwrap());
     assert!(
-        worker::claim(auth, || limit.try_acquire().is_ok())
+        worker::claim(auth, true, || limit.try_acquire().is_ok())
             .unwrap()
             .is_none()
     );
@@ -482,12 +704,12 @@ fn optimizer_all_locked_is_a_no_op_and_cancel_fences_publication() {
     let progress = evaluate(&lease).unwrap();
     let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
     let account = auth.authenticate(&session.token).unwrap().unwrap();
-    let cancelled = store::cancel(auth, &account, &lease.id).unwrap();
+    let cancelled = store::cancel(auth, &account, &lease.id, true).unwrap();
     assert_eq!(cancelled.state, "cancelled");
     assert_eq!(cancelled.cursor, 64);
     assert!(!publish(auth, &lease, Some(progress)).unwrap());
     assert!(matches!(
-        store::artifact(auth, &account, &lease.id, "result"),
+        store::artifact(auth, &account, &lease.id, "result", true),
         Err(Error::Missing)
     ));
 }

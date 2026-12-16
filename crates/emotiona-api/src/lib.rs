@@ -116,6 +116,7 @@ struct AppState {
     release: Arc<str>,
     run_limit: Arc<Semaphore>,
     run_gate: Option<RunGate>,
+    generation_stub: bool,
 }
 
 impl FromRef<AppState> for Auth {
@@ -156,7 +157,8 @@ pub async fn serve(
     drain: Duration,
 ) -> io::Result<bool> {
     let run_limit = config.run_limit.clone();
-    let generation_auth = config.generation_stub.then(|| config.auth.clone());
+    let generation_auth = config.auth.clone();
+    let generation_stub = config.generation_stub;
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
     let router = try_app(config)?;
@@ -183,12 +185,7 @@ pub async fn serve(
             Err(_) => std::future::pending().await,
         }
     };
-    let generation = async {
-        if let Some(auth) = generation_auth {
-            jobs::run(auth, run_limit.clone()).await;
-        }
-        std::future::pending::<()>().await;
-    };
+    let generation = jobs::run(generation_auth, run_limit.clone(), generation_stub);
     tokio::select! {
         result = drained => result.map(|()| true),
         () = deadline => Ok(false),
@@ -223,6 +220,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         release: config.release.into(),
         run_limit: config.run_limit,
         run_gate: config.run_gate,
+        generation_stub: config.generation_stub,
     };
     let router = Router::new()
         .route(
@@ -307,15 +305,11 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         }
         _ => router,
     };
-    let router = if config.generation_stub {
-        router
-            .merge(jobs::routes())
-            .with_state(state)
-            .layer(guard)
-            .layer(middleware::from_fn(jobs::cache_control))
-    } else {
-        router.with_state(state).layer(guard)
-    };
+    let router = router
+        .merge(jobs::routes())
+        .with_state(state)
+        .layer(guard)
+        .layer(middleware::from_fn(jobs::cache_control));
     Ok(router.layer(middleware::from_fn(changelog::private_responses)))
 }
 
