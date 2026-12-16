@@ -180,6 +180,7 @@ fn rejects_duplicate_keys_and_noncanonical_json_integers_before_normalization() 
     for (key, replacement) in [
         (r#""version":1"#, r#""version":1,"ver\u0073ion":1"#),
         (r#""count":3"#, r#""count":3,"count":3"#),
+        (r#""quantize":"exact""#, r#""quantize":{"exact":null}"#),
         (r#""count":3"#, r#""count":3e0"#),
         (r#""count":3"#, r#""count":3.0"#),
         (r#""count":3"#, r#""count":4294967296"#),

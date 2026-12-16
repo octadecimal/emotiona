@@ -246,6 +246,7 @@ it("rejects duplicate keys and noncanonical JSON integers before normalization",
   for (const [key, replacement] of [
     ['"version":1', '"version":1,"ver\\u0073ion":1'],
     ['"count":3', '"count":3,"count":3'],
+    ['"quantize":"exact"', '"quantize":{"exact":null}'],
     ['"count":3', '"count":3e0'],
     ['"count":3', '"count":3.0'],
     ['"count":3', '"count":4294967296'],

@@ -103,11 +103,24 @@ impl Ratio {
 }
 
 #[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(try_from = "String")]
 pub(super) enum Quantize {
     Exact,
     Floor,
     HalfUp,
+}
+
+impl TryFrom<String> for Quantize {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "exact" => Ok(Self::Exact),
+            "floor" => Ok(Self::Floor),
+            "half-up" => Ok(Self::HalfUp),
+            _ => Err("invalid award quantization"),
+        }
+    }
 }
 
 pub(super) fn award(tokens: &[String], policy: Quantize) -> Result<Amount, &'static str> {
