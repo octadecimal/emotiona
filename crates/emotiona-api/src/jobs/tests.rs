@@ -145,7 +145,7 @@ fn real(
         enumeration_limit: 1,
         max_retained: seeds,
     };
-    let prepared = generation::prepare(Some(&draft), None, plan, settings)?;
+    let prepared = generation::prepare(Some(&draft), None, plan, settings, None)?;
     store::enqueue_run(auth, account, &id(job), prepared, None)
 }
 
@@ -254,7 +254,7 @@ fn production_recovers_weighted_evidence_byte_for_byte_after_a_hard_kill() {
             enumeration_limit: 100,
             max_retained: 130,
         };
-        let prepared = generation::prepare(Some(&draft), None, plan, settings).unwrap();
+        let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
         store::enqueue_run(auth, &account, &id(job), prepared, None).unwrap()
     };
     assert_eq!(submit(&store.auth, 1).snapshot_hash, fixture["mathHash"]);
@@ -328,6 +328,7 @@ fn alternating_generation_owners_keep_their_checkpoints_warm() {
                 None,
                 serde_json::from_value(plan.clone()).unwrap(),
                 settings,
+                None,
             )
             .unwrap();
             let job = id(index + 1);
@@ -631,7 +632,7 @@ fn wide_generation_recovery_timing() {
         enumeration_limit: 10000,
         max_retained: 3000,
     };
-    let prepared = generation::prepare(Some(&draft), None, plan, settings).unwrap();
+    let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
     let bytes = &prepared.job.bytes;
     let hash = &prepared.job.snapshot_hash;
     let mut checkpoint = prepared.checkpoint;
@@ -762,7 +763,7 @@ fn reclassifying_completed_positions_can_retain_a_previously_unweighted_seed() {
         enumeration_limit: 72,
         max_retained: 1,
     };
-    let prepared = generation::prepare(Some(&draft), None, plan("0"), settings).unwrap();
+    let prepared = generation::prepare(Some(&draft), None, plan("0"), settings, None).unwrap();
     let source = store::enqueue_run(auth, &account, &id(1), prepared, None).unwrap();
     worker::tick(auth, false, || true).unwrap();
     assert_eq!(

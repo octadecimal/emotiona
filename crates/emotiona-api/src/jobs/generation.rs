@@ -24,7 +24,7 @@ use serde_json::value::RawValue;
 
 use super::{
     Error, Result,
-    input::{BATCH, MAX_INPUT, MAX_SEEDS, Prepared, digest},
+    input::{BATCH, MAX_INPUT, MAX_SEEDS, Prepared, digest, valid_id},
     worker::Progress,
 };
 
@@ -38,6 +38,43 @@ pub(super) struct Revision {
     pub(super) game_id: String,
     pub(super) revision_id: String,
     pub(super) math_hash: String,
+}
+
+/// Descriptive provenance for the three independently admitted generation jobs.
+/// It does not authorize access to the source draft or any other job.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Sweep {
+    study_id: String,
+    source_math_hash: String,
+    symbol_id: String,
+    match_count: u8,
+    point: u8,
+    award_units: Amount,
+}
+
+impl Sweep {
+    fn validate(&self, snapshot: &ResolvedSnapshot) -> Result<()> {
+        if !valid_id(&self.study_id)
+            || self.source_math_hash.len() != 64
+            || !self
+                .source_math_hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || !(1..=5).contains(&self.match_count)
+            || self.point > 2
+            || self.award_units.0 == 0
+            || (self.point == 1 && self.source_math_hash != snapshot.math_hash())
+            || !snapshot.snapshot().definition.awards.iter().any(|award| {
+                award.symbol_id == self.symbol_id
+                    && award.count == self.match_count as usize
+                    && award.amount == self.award_units
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -55,6 +92,8 @@ pub(super) struct Input {
     seed_budget: u32,
     max_retained: u32,
     source_job: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sweep: Option<Sweep>,
 }
 
 pub(super) struct PreparedRun {
@@ -214,6 +253,7 @@ pub(super) fn prepare(
     revision: Option<(Revision, String, Option<String>)>,
     plan: PlanInput,
     settings: Settings,
+    sweep: Option<Sweep>,
 ) -> Result<PreparedRun> {
     let (snapshot, revision, target_hash) = match (draft, revision) {
         (Some(draft), None) => {
@@ -230,6 +270,12 @@ pub(super) fn prepare(
         }
         _ => return Err(Error::Invalid),
     };
+    if let Some(sweep) = &sweep {
+        if revision.is_some() {
+            return Err(Error::Invalid);
+        }
+        sweep.validate(&snapshot)?;
+    }
     let run = freeze(&snapshot, &plan, settings)?;
     let discovery = run.start();
     let input = Input {
@@ -245,6 +291,7 @@ pub(super) fn prepare(
         seed_budget: settings.seed_budget,
         max_retained: settings.max_retained,
         source_job: None,
+        sweep,
     };
     input.prepared(&snapshot, &run, &discovery)
 }
@@ -462,6 +509,7 @@ pub(super) fn follow(
     let run = input.run(&snapshot)?;
     let discovery = restore(&run, cursor, checkpoint)?;
     input.source_job = Some(source_id);
+    input.sweep = None;
     // The source revision was checked at submission. The new job depends on
     // the source job's immutable copy, which can outlive that named revision.
     match action {

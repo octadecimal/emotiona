@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS artifact_reservation_leases (
     FOREIGN KEY (owner, reservation_key)
         REFERENCES artifact_reservations(owner, key) ON DELETE CASCADE
 ) STRICT;
-CREATE VIEW IF NOT EXISTS generation_live_history AS
+DROP VIEW IF EXISTS generation_live_history;
+CREATE VIEW generation_live_history AS
 SELECT j.owner, j.id, j.created_at, j.expires_at,
        CASE WHEN r.paused = 1 AND j.expires_at IS NULL THEN 'paused' ELSE j.state END AS state,
        j.snapshot_hash, j.seed_count, j.cursor, j.failure,
@@ -37,7 +38,8 @@ SELECT j.owner, j.id, j.created_at, j.expires_at,
                'revision', json_extract(CAST(i.bytes AS TEXT), '$.revision'),
                'targetHash', json_extract(CAST(i.bytes AS TEXT), '$.targetHash'),
                'planHash', json_extract(CAST(i.bytes AS TEXT), '$.planHash'),
-               'sourceJob', json_extract(CAST(i.bytes AS TEXT), '$.sourceJob')
+               'sourceJob', json_extract(CAST(i.bytes AS TEXT), '$.sourceJob'),
+               'sweep', json_extract(CAST(i.bytes AS TEXT), '$.sweep')
            )
        END AS provenance,
        i.digest AS artifact_input_digest, o.digest AS result_digest,

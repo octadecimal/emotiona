@@ -82,6 +82,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   const run = await createRun(page, owner, "4000000");
   const secondRun = await createRun(page, owner, "2000000");
+  const repeat = await createRun(page, owner, "4000000");
   // Seed the browser's saved-result reference as if this completed job had
   // been discovered earlier. The production picker authenticates both artifacts.
   await page.evaluate(
@@ -91,7 +92,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
         JSON.stringify({ runs, selected: null }),
       );
     },
-    { owner, runs: [run, secondRun] },
+    { owner, runs: [run, secondRun, repeat] },
   );
   await page.reload();
   await page.getByRole("button", { name: "Try Studio preview" }).click();
@@ -171,7 +172,36 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Overview" }).click();
   await expect(inspector).toContainText("4× per paid round");
 
+  await navigation.getByRole("button", { name: "Compare Runs" }).click();
+  const comparison = page.getByRole("region", { name: "Compare Runs" });
+  await comparison.getByLabel("Other run").selectOption(repeat.id);
+  await comparison
+    .getByRole("button", { name: "Compare selected runs" })
+    .click();
+  await expect(
+    comparison.getByText(
+      "Payout units, execution versions and limit policy align.",
+    ),
+  ).toBeVisible();
+  await expect(
+    comparison.getByRole("row", { name: /Natural RTP/u }),
+  ).toContainText("+0 pp");
+  await comparison.getByLabel("Other run").selectOption(secondRun.id);
+  await comparison
+    .getByRole("button", { name: "Compare selected runs" })
+    .click();
+  await expect(
+    comparison.getByText("Configured payout caps differ."),
+  ).toBeVisible();
+  await expect(
+    comparison.getByRole("row", { name: /Natural RTP/u }),
+  ).not.toContainText(" pp");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(first.width);
+
   await stages.getByRole("button", { name: "Generate" }).click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   const replacement = page
     .getByRole("region", { name: "Saved results" })
     .getByRole("button", { name: `Result ${secondRun.id.slice(0, 8)}` });

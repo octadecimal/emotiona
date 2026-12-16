@@ -3,6 +3,7 @@ import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { readRecord } from "../games/client";
 import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "./lines-draft";
+import { multiplier } from "./paytable-model";
 import {
   requireId,
   requireNumber,
@@ -28,6 +29,10 @@ function readRun(value: unknown) {
     wire.provenance === null ? {} : readRecord(wire.provenance);
   const revision =
     provenance.revision == null ? null : readRecord(provenance.revision);
+  const sweep = provenance.sweep == null ? null : readRecord(provenance.sweep);
+  const awardUnits = sweep && requireText(sweep.awardUnits);
+  if (awardUnits && !/^[1-9][0-9]{0,19}$/u.test(awardUnits))
+    throw new Error("Invalid swept award.");
   if (
     typeof wire.available !== "boolean" ||
     typeof wire.bookmarked !== "boolean"
@@ -52,6 +57,17 @@ function readRun(value: unknown) {
     plan: provenance.planHash == null ? null : digest(provenance.planHash),
     source: provenance.sourceJob == null ? null : runId(provenance.sourceJob),
     failure: wire.failure === null ? null : requireText(wire.failure),
+    sweep:
+      sweep && awardUnits
+        ? {
+            id: runId(sweep.studyId),
+            math: digest(sweep.sourceMathHash),
+            symbol: requireText(sweep.symbolId),
+            count: requireNumber(sweep.matchCount),
+            index: requireNumber(sweep.point),
+            award: multiplier(BigInt(awardUnits)),
+          }
+        : null,
   };
 }
 
@@ -350,6 +366,21 @@ export function RunHistory({
                       <>
                         <dt>Source run</dt>
                         <dd>{run.source}</dd>
+                      </>
+                    )}
+                    {run.sweep && (
+                      <>
+                        <dt>Parameter sweep</dt>
+                        <dd>
+                          {run.sweep.id} · point {run.sweep.index + 1}/3
+                        </dd>
+                        <dt>Award</dt>
+                        <dd>
+                          {run.sweep.symbol} · {run.sweep.count} matches ·{" "}
+                          {run.sweep.award}×
+                        </dd>
+                        <dt>Source snapshot</dt>
+                        <dd>{run.sweep.math}</dd>
                       </>
                     )}
                     {run.failure && (

@@ -29,7 +29,9 @@ const metrics = [
   { key: "varianceShare", label: "Variance share" },
 ] as const;
 type Metric = (typeof metrics)[number]["key"];
-type View = "Overview" | "Distribution";
+type ResultView = "Overview" | "Distribution";
+type View = ResultView | "Compare Runs" | "Parameter Sweep";
+type Experiments = { compare: ReactNode; sweep: ReactNode };
 type Source = {
   readonly label: string;
   readonly summary: ReturnSummary | null;
@@ -122,9 +124,11 @@ function Definition({ name, children }: { name: string; children: ReactNode }) {
 function Navigation({
   view,
   select,
+  enabledViews,
 }: {
   view: View;
   select: (view: View) => void;
+  enabledViews: ReadonlySet<string>;
 }) {
   return (
     <nav className="analysis-navigation" aria-label="Analysis views">
@@ -134,11 +138,11 @@ function Navigation({
           <ul>
             {group.views.map((name) => (
               <li key={name}>
-                {name === "Overview" || name === "Distribution" ? (
+                {enabledViews.has(name) ? (
                   <button
                     type="button"
                     aria-current={view === name ? "page" : undefined}
-                    onClick={() => select(name)}
+                    onClick={() => select(name as View)}
                   >
                     {name}
                   </button>
@@ -295,7 +299,7 @@ function Explorer({
   choosePayout,
 }: {
   sources: readonly Source[];
-  view: View;
+  view: ResultView;
   metric: Metric;
   setMetric: (metric: Metric) => void;
   selected: number;
@@ -536,14 +540,45 @@ function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
 export function AnalysisReport({
   analysis,
   runId,
+  experiments,
+  empty,
 }: {
-  analysis: Analysis;
-  runId: string;
+  analysis?: Analysis;
+  runId?: string;
+  experiments?: Experiments;
+  empty?: ReactNode;
 }) {
   const [view, setView] = useState<View>("Overview");
   const [metric, setMetric] = useState<Metric>("rtp");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
+  const enabledViews = new Set<View>(["Overview", "Distribution"]);
+  if (experiments) {
+    enabledViews.add("Compare Runs");
+    enabledViews.add("Parameter Sweep");
+  }
+  const navigation = (
+    <Navigation view={view} select={setView} enabledViews={enabledViews} />
+  );
+  const experimentPanels = experiments && (
+    <>
+      {view === "Compare Runs" && (
+        <div className="experiment-panel">{experiments.compare}</div>
+      )}
+      <div className="experiment-panel" hidden={view !== "Parameter Sweep"}>
+        {experiments.sweep}
+      </div>
+    </>
+  );
+  if (view === "Compare Runs" || view === "Parameter Sweep" || !analysis) {
+    return (
+      <div className="analysis-layout">
+        {navigation}
+        {experimentPanels}
+        {view !== "Compare Runs" && view !== "Parameter Sweep" && empty}
+      </div>
+    );
+  }
   const { natural, final } = analysis;
   const sources = [
     {
@@ -555,7 +590,8 @@ export function AnalysisReport({
   ];
   return (
     <div className="analysis-layout">
-      <Navigation view={view} select={setView} />
+      {navigation}
+      {experimentPanels}
       <div className="analysis-main">
         <section className="studio-preview-card analysis-evidence">
           <h2>{view}</h2>

@@ -1,0 +1,415 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  generationMessage,
+  newGenerationId,
+  requireGenerationOwner,
+} from "../generation/client";
+import { useGenerationSelection } from "../generation/selection";
+import { resolveLines } from "../round-contract/resolution";
+import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import {
+  adoptSweepPoint,
+  prepareSweep,
+  runSweep,
+  sweepBudgets,
+  sweepParameters,
+  type PreparedSweep,
+} from "./sweep";
+import { runSweepPoint, type PointResult } from "./sweep-jobs";
+
+const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+
+function percent(value: number | undefined) {
+  return value === undefined ? "—" : `${decimal.format(value)}%`;
+}
+
+function Point({
+  point,
+  label,
+  adopt,
+}: {
+  point: PointResult;
+  label: string;
+  adopt?: () => void;
+}) {
+  return (
+    <li>
+      <h3>
+        {label} · {point.value}×
+      </h3>
+      <p role="status">
+        {point.status === "ready" ? "Not started" : point.status}
+        {point.cursor !== undefined && ` · ${point.cursor} seeds searched`}
+      </p>
+      {point.issue && <p>{point.issue}</p>}
+      {point.resultDigest && (
+        <dl>
+          <dt>Natural RTP</dt>
+          <dd>{percent(point.naturalRtp)}</dd>
+          <dt>Final assigned RTP</dt>
+          <dd>{percent(point.assignedRtp)}</dd>
+          <dt>Represented probability</dt>
+          <dd>{percent(point.coverage)}</dd>
+        </dl>
+      )}
+      {point.id && (
+        <details>
+          <summary>Point provenance</summary>
+          <dl>
+            <dt>Run ID</dt>
+            <dd>
+              <code>{point.id}</code>
+            </dd>
+            {point.math && (
+              <>
+                <dt>Math snapshot</dt>
+                <dd>
+                  <code>{point.math}</code>
+                </dd>
+              </>
+            )}
+            {point.inputDigest && (
+              <>
+                <dt>Input digest</dt>
+                <dd>
+                  <code>{point.inputDigest}</code>
+                </dd>
+              </>
+            )}
+            {point.resultDigest && (
+              <>
+                <dt>Result digest</dt>
+                <dd>
+                  <code>{point.resultDigest}</code>
+                </dd>
+              </>
+            )}
+          </dl>
+        </details>
+      )}
+      {adopt && (
+        <button type="button" onClick={adopt}>
+          Adopt {point.value}×
+        </button>
+      )}
+    </li>
+  );
+}
+
+type Study = { id: string; sweep: PreparedSweep };
+
+export function ParameterSweep({
+  draft,
+  owner,
+}: {
+  draft: StudioDraft<LinesDraft>;
+  owner: string;
+}) {
+  const selection = useGenerationSelection();
+  const revision = useStudioValue(draft.revision);
+  const pending = useStudioValue(draft.pending);
+  const [target, setTarget] = useState("");
+  const [lower, setLower] = useState("");
+  const [upper, setUpper] = useState("");
+  const [budget, setBudget] = useState(64);
+  const [preview, setPreview] = useState<PreparedSweep>();
+  const [study, setStudy] = useState<Study>();
+  const [rows, setRows] = useState<readonly PointResult[]>([]);
+  const [repeat, setRepeat] = useState<PointResult>();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [issue, setIssue] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  const parameters = sweepParameters(revision.value);
+  const selected = parameters.find(({ key }) => key === target);
+  const center = rows[1];
+
+  function invalidate() {
+    setPreview(undefined);
+    setIssue("");
+  }
+
+  async function execute(study: Study, reproduce = false) {
+    if (active.current) return;
+    const request = new AbortController();
+    active.current = request;
+    const { signal } = request;
+    setBusy(true);
+    setIssue("");
+    setNotice("");
+    const { sweep, id: studyId } = study;
+    const centerPoint = sweep.points[1];
+    if (!reproduce) {
+      setStudy(study);
+      setRows(sweep.points.map(({ value }) => ({ value, status: "ready" })));
+      setRepeat(undefined);
+    }
+    function publish(index: number, result: PointResult) {
+      if (reproduce) setRepeat(result);
+      else
+        setRows((previous) =>
+          previous.map((row, i) => (i === index ? result : row)),
+        );
+    }
+    try {
+      if (!centerPoint) throw new Error("The sweep is missing its center.");
+      const { mathHash } = await resolveLines(centerPoint.authoring);
+      await requireGenerationOwner(owner, signal);
+      const run = async (
+        point: PreparedSweep["points"][number],
+        index: number,
+      ) => {
+        try {
+          const result = await runSweepPoint({
+            owner,
+            sweep,
+            point,
+            index,
+            studyId,
+            sourceMathHash: mathHash,
+            signal,
+            publish: (result) => publish(index, result),
+          });
+          publish(index, result);
+          const { id, inputDigest, resultDigest } = result;
+          if (id && inputDigest && resultDigest)
+            selection?.remember({ id, inputDigest, resultDigest });
+          return result;
+        } catch (error) {
+          // Keep the last known job ID and cursor visible if status is unavailable.
+          const failed = (row: PointResult): PointResult => ({
+            ...row,
+            status: "unconfirmed",
+            issue: generationMessage(error),
+          });
+          if (reproduce)
+            setRepeat((row) =>
+              failed(row ?? { value: point.value, status: "ready" }),
+            );
+          else
+            setRows((previous) =>
+              previous.map((row, i) => (i === index ? failed(row) : row)),
+            );
+          throw error;
+        }
+      };
+      if (reproduce) {
+        if (signal.aborted) return;
+        const replay = await run(centerPoint, 1);
+        if (!signal.aborted)
+          setNotice(
+            replay.inputDigest === center?.inputDigest &&
+              replay.resultDigest === center?.resultDigest &&
+              Boolean(replay.resultDigest)
+              ? "Center reproduced. Both artifact digests match."
+              : "Center reproduction did not match both artifact digests.",
+          );
+      } else {
+        await runSweep(sweep.points, signal, run);
+        setNotice(
+          signal.aborted
+            ? "Sweep cancelled. Started jobs remain in run history."
+            : "Sweep finished.",
+        );
+      }
+    } catch (error) {
+      if (signal.aborted)
+        setNotice("Sweep stopped. Check run history for any submitted point.");
+      else setIssue(generationMessage(error));
+    } finally {
+      active.current = null;
+      setBusy(false);
+    }
+  }
+
+  function adopt(point: PointResult) {
+    if (!study || busy || !point.resultDigest) return;
+    setIssue("");
+    try {
+      adoptSweepPoint(draft, study.sweep, point);
+      setNotice(`Adopted ${point.value}×. Use Undo to restore the draft.`);
+    } catch (error) {
+      setIssue(generationMessage(error));
+    }
+  }
+
+  return (
+    <section
+      className="studio-preview-card experiment-card"
+      aria-label="Parameter Sweep"
+    >
+      <h2>Parameter Sweep</h2>
+      <p>
+        Test one paytable award at a lower value, its current value and an upper
+        value. Each job uses its own snapshot and the same target plan and seed
+        stream.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!selected || pending || busy) return;
+          setIssue("");
+          try {
+            setPreview(
+              prepareSweep(revision, selected.cell, lower, upper, budget),
+            );
+          } catch (error) {
+            setPreview(undefined);
+            setIssue(generationMessage(error));
+          }
+        }}
+      >
+        <fieldset disabled={busy}>
+          <legend>Sweep settings</legend>
+          <div className="experiment-form">
+            <label>
+              Award
+              <select
+                value={target}
+                onChange={(event) => {
+                  setTarget(event.target.value);
+                  invalidate();
+                }}
+              >
+                <option value="">Choose an unlocked award</option>
+                {parameters.map(({ key, label }) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Lower award (× wager)
+              <input
+                inputMode="decimal"
+                maxLength={21}
+                required
+                value={lower}
+                onChange={(event) => {
+                  setLower(event.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
+            <label>
+              Upper award (× wager)
+              <input
+                inputMode="decimal"
+                maxLength={21}
+                required
+                value={upper}
+                onChange={(event) => {
+                  setUpper(event.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
+            <label>
+              Seeds per point
+              <select
+                value={budget}
+                onChange={(event) => {
+                  setBudget(Number(event.target.value));
+                  invalidate();
+                }}
+              >
+                {sweepBudgets.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {selected && (
+            <p>
+              Current award {selected.amount}× · increment {selected.increment}×
+              {selected.min &&
+                selected.max &&
+                ` · fit bounds ${selected.min}× to ${selected.max}×`}
+            </p>
+          )}
+          <button type="submit" disabled={!selected || pending}>
+            Preview sweep
+          </button>
+        </fieldset>
+      </form>
+      {preview && preview.source === revision && (
+        <div>
+          <p>{preview.points.map(({ value }) => `${value}×`).join(" · ")}</p>
+          <p>
+            Up to {preview.seedCost.toLocaleString()} search seeds across 3
+            jobs. Exact enumeration is limited to{" "}
+            {preview.settings.enumerationLimit.toLocaleString()} possibilities
+            per point.
+          </p>
+          <button
+            type="button"
+            disabled={busy || pending}
+            onClick={() =>
+              void execute({ id: newGenerationId(), sweep: preview })
+            }
+          >
+            Start sweep
+          </button>
+        </div>
+      )}
+      {busy && (
+        <button
+          type="button"
+          onClick={() => {
+            active.current?.abort();
+            setNotice("Stopping sweep…");
+          }}
+        >
+          Cancel sweep
+        </button>
+      )}
+      {issue && <p role="alert">{issue}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {study && (
+        <section aria-label="Sweep results">
+          <h3>Sweep results</h3>
+          <p>
+            Study <code>{study.id}</code> · fixed seed prefix ·{" "}
+            {study.sweep.settings.seedBudget} seeds per point.
+          </p>
+          {study.sweep.source !== revision && (
+            <p>
+              The draft changed. Preview a new sweep to adopt another value.
+            </p>
+          )}
+          <ol className="experiment-points">
+            {rows.map((point, index) => (
+              <Point
+                key={point.value}
+                point={point}
+                label={["Lower", "Center", "Upper"][index] ?? "Point"}
+                {...(!busy &&
+                  !pending &&
+                  study.sweep.source === revision &&
+                  point.status === "succeeded" &&
+                  point.resultDigest &&
+                  index !== 1 && { adopt: () => adopt(point) })}
+              />
+            ))}
+            {repeat && <Point point={repeat} label="Center reproduction" />}
+          </ol>
+          {center?.resultDigest && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void execute(study, true)}
+            >
+              Reproduce center ({study.sweep.settings.seedBudget} seeds)
+            </button>
+          )}
+        </section>
+      )}
+    </section>
+  );
+}

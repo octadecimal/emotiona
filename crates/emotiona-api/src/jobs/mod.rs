@@ -267,6 +267,7 @@ async fn enqueue(
                 revision,
                 input.plan.ok_or(Error::Invalid)?,
                 settings,
+                input.sweep,
             )?;
             store::enqueue_run(&state.auth, &account, &input.id, prepared, None)?
         } else {
