@@ -1,11 +1,24 @@
 use std::sync::Arc;
 
 use emotiona_contract::{
+    Amount,
     feasibility::{FrozenAllocation, PlanInput},
     generation::{Discovery, Error as EngineError, Generation, Pool, Settings},
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
     round::{GeneratedRound, ROUND_VERSION},
 };
+
+pub(super) fn analysis_input(
+    bytes: &[u8],
+    snapshot_hash: &str,
+) -> Result<(ResolvedSnapshot, Amount, u64)> {
+    let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
+    Ok((
+        snapshot,
+        input.plan.cap,
+        input.initial_settings.enumeration_limit,
+    ))
+}
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 

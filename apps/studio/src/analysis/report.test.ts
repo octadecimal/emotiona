@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { fraction } from "../targets/allocation-fraction";
+import { summarize } from "./report";
+
+const row = (payout: bigint, numerator: bigint, denominator: bigint) => ({
+  payout,
+  probability: fraction(numerator, denominator),
+});
+
+describe("weighted complete rounds", () => {
+  it("matches a two-point oracle and ignores the number of seeds", () => {
+    // Y is 4× with probability 1/4, yielding E[Y]=1 and E[Y²]=4.
+    const summary = summarize(
+      [row(0n, 3n, 4n), row(4_000_000n, 1n, 4n)],
+      4_000_000n,
+    );
+    expect(summary.mean).toEqual(fraction(1n));
+    expect(summary.variance).toEqual(fraction(3n));
+    expect(summary.standardDeviation).toBeCloseTo(Math.sqrt(3));
+    expect(summary.coefficientOfVariation).toBeCloseTo(Math.sqrt(3));
+    expect(summary.skew).toBeCloseTo(2 / Math.sqrt(3));
+    expect(summary.hit).toEqual(fraction(1n, 4n));
+    expect(summary.profit).toEqual(fraction(1n, 4n));
+    expect(summary.breakEven).toEqual(fraction(0n));
+    expect(summary.partialReturn).toEqual(fraction(0n));
+    expect(summary.quantiles).toEqual([0n, 4_000_000n, 4_000_000n]);
+    expect(summary.capFrequency).toEqual(fraction(1n, 4n));
+  });
+
+  it("keeps zero variance and undefined ratios distinct", () => {
+    const summary = summarize([row(0n, 1n, 1n)], 5_000_000n);
+    expect(summary.mean).toEqual(fraction(0n));
+    expect(summary.variance).toEqual(fraction(0n));
+    expect(summary.standardDeviation).toBe(0);
+    expect(summary.skew).toBeNull();
+    expect(summary.coefficientOfVariation).toBeNull();
+    expect(summary.maximum).toBe(0n);
+    expect(summary.ranges[0]?.varianceShare).toBeNull();
+    expect(summary.ranges[1]?.mean).toBeNull();
+  });
+
+  it("reconciles the independent 96% design study", () => {
+    const summary = summarize(
+      [
+        row(0n, 6500n, 10000n),
+        row(400_000n, 1500n, 10000n),
+        row(2_000_000n, 1700n, 10000n),
+        row(10_000_000n, 250n, 10000n),
+        row(40_000_000n, 45n, 10000n),
+        row(260_000_000n, 5n, 10000n),
+      ],
+      260_000_000n,
+    );
+    expect(summary.mean).toEqual(fraction(24n, 25n));
+    expect(summary.hit).toEqual(fraction(7n, 20n));
+    expect(summary.profit).toEqual(fraction(1n, 5n));
+    expect(summary.partialReturn).toEqual(fraction(3n, 20n));
+    expect(summary.variance).toEqual(fraction(270515n, 6250n));
+    expect(summary.quantiles).toEqual([0n, 2_000_000n, 10_000_000n]);
+    expect(summary.ranges.map(({ rtp }) => rtp)).toEqual([
+      fraction(0n),
+      fraction(6n, 100n),
+      fraction(34n, 100n),
+      fraction(25n, 100n),
+      fraction(18n, 100n),
+      fraction(13n, 100n),
+    ]);
+  });
+
+  it("shows represented contributions without renormalizing missing mass", () => {
+    const summary = summarize([row(1_000_000n, 1n, 4n)], 5_000_000n);
+    expect(summary.coverage).toEqual(fraction(1n, 4n));
+    expect(summary.rtp).toEqual(fraction(1n, 4n));
+    expect(summary.breakEven).toEqual(fraction(1n, 4n));
+    expect(summary.mean).toBeNull();
+    expect(summary.variance).toBeNull();
+    expect(summary.standardDeviation).toBeNull();
+    expect(summary.quantiles).toBeNull();
+    expect(summary.ranges[2]?.mean).toEqual(fraction(1n));
+  });
+});

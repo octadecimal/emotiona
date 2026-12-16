@@ -596,3 +596,76 @@ async fn wait_result(address: std::net::SocketAddr, path: &str, cookie: &str) ->
     .await
     .unwrap()
 }
+
+#[tokio::test]
+async fn analysis_uses_frozen_natural_odds_despite_targeted_retention() {
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let site = site();
+    site.auth.create_member("other", PASSWORD).unwrap();
+    let owner = site.sign_in().await;
+    let other = sign_in(emotiona_api::app(site.config()), "other", PASSWORD).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, shutdown) = oneshot::channel();
+    let server = tokio::spawn(emotiona_api::serve(
+        listener,
+        site.config(),
+        async move { shutdown.await.unwrap() },
+        Duration::from_secs(5),
+    ));
+    let mut input = real_submission();
+    let mode = &mut input["draft"]["modes"][0];
+    mode["symbols"] = json!(["A", "B"]);
+    mode["strips"][0] = json!(["A", "B", "B", "B"]);
+    mode["awards"][0]["amount"] = json!(["6"]);
+    input["plan"]["cap"] = json!("4000000");
+    input["plan"]["exacts"][0]["payout"] = json!("4000000");
+    input["plan"]["exacts"][0]["minima"] = json!({});
+    input["settings"] = json!({
+        "seedPrefix": vec![0;24], "seedBudget":64, "evidenceSeeds":0,
+        "enumerationLimit":4, "maxRetained":64
+    });
+    let (status, job) = network(address, "POST", PATH, &owner, input).await;
+    assert_eq!(status, 202, "{job}");
+    let path = format!("{PATH}/{ID}");
+    let result = wait_result(address, &path, &owner).await;
+    let buckets = result["pool"]["buckets"].as_array().unwrap();
+    assert_eq!(buckets.len(), 1);
+    assert_eq!(buckets[0]["payout"], "4000000");
+    assert!(!buckets[0]["outcomes"].as_array().unwrap().is_empty());
+    assert_eq!(
+        buckets[0]["probability"],
+        json!({"numerator":"1","denominator":"1"})
+    );
+
+    let analysis_path = format!("{path}/analysis");
+    assert_eq!(
+        network(address, "GET", &analysis_path, &other, Value::Null)
+            .await
+            .0,
+        404
+    );
+    let (status, report) = network(address, "GET", &analysis_path, &owner, Value::Null).await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["snapshotHash"], result["snapshotHash"]);
+    assert_eq!(report["cap"], "4000000");
+    assert_eq!(
+        report["distribution"],
+        json!({
+            "method":"enumerated","combinations":"4",
+            "counts":{"0":3,"4000000":1},"uncappedMaximum":"6000000"
+        })
+    );
+    for kind in ["input", "result"] {
+        let response = tcp_request(address, "GET", &format!("{path}/{kind}"), &owner, "").await;
+        let etag = response
+            .lines()
+            .find_map(|line| line.strip_prefix("etag: "))
+            .unwrap();
+        assert_eq!(report[format!("{kind}Digest")], etag.trim_matches('"'));
+    }
+    stop.send(()).unwrap();
+    assert!(server.await.unwrap().unwrap());
+}
