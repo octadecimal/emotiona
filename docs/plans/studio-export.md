@@ -64,14 +64,14 @@ Rules:
 
 ### Slice 4: Feature round interoperability
 
-- **Status:** in progress
+- **Status:** merged in #217
 - **Depends on:** Slice 3, studio-features/4, studio-features/5
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [v7 seeded feature archives](../../crates/emotiona-export/README.md#feature-archives-v7) and signed-in Studio replay for Free Spins, win-rule topology and grid effects. The consumer verifies the full 5× Free Spins study and rejects a ledger with a missing multiplier even when the final total and file evidence agree.
 
-**Outcome** External playback includes every feature transition (Decisions 1, 3).
+Rules:
 
-Extend fixtures through scoped accumulators, transformed grids, counter changes, refills, wins, retriggers and cap stops. Verify required event capabilities against reader versions. Maintain the original Lines vectors.
-
-**Verify** Play the 2× plus 1× plus 2× study in Studio and an independent consumer. Drop a multiplier event while preserving the final total and reject the package.
+- Feature archives require v7 and the exact ordered event capabilities of the frozen evaluator. Writers and readers reject unsupported evaluators. Keep the original Lines vectors and v1–5 formats. Reserve v6 for fitted distributions.
+- Preserve every scoped variable change, mode transition, win, grid transformation, refill and stop needed to play the round from the ledger. Verify the complete ledger even when optional replay evidence is omitted.
+- V7 takes precedence for feature archives. Independently verify distribution pins, maximum return policy and observed settlement evidence when present.
