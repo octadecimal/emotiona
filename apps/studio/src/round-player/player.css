@@ -192,3 +192,11 @@
     animation: none;
   }
 }
+.round-player-grid td[data-changed="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: -3px;
+}
+
+.round-player-grid td[data-held="true"] {
+  border-style: dashed;
+}

@@ -296,7 +296,7 @@ fn bounds_a_real_large_ledger_at_the_reserved_size() {
 }
 
 #[test]
-fn refuses_valid_free_spins_and_topology_definitions() {
+fn refuses_valid_free_spins_topology_and_grid_effects_definitions() {
     let free_spins = resolve_lines(include_str!(
         "../../../emotiona-contract/tests/fixtures/free-spins-v5.json"
     ))
@@ -316,9 +316,13 @@ fn refuses_valid_free_spins_and_topology_definitions() {
             "symbols":["a"],"awards":[{"count":3,"amount":"2000000"}]
         }]
     });
+    let mut effects = ways.clone();
+    effects["evaluatorVersion"] = json!(7);
+    effects["gridEffects"] = json!({"repeat":"respin","limit":1,"refill":[["a",1]],"actions":[]});
+    let effects = resolve_lines(&effects.to_string()).unwrap();
     let ways = resolve_lines(&ways.to_string()).unwrap();
     let base_archive = make(Kind::Verified, 1).unwrap();
-    for (version, snapshot) in [(5, free_spins), (6, ways)] {
+    for (version, snapshot) in [(5, free_spins), (6, ways), (7, effects)] {
         assert_eq!(snapshot.snapshot().evaluator_version, version);
         let plan = serde_json::from_value(json!({
             "rtp":null,"hitRate":null,"cap":"2000000","ranges":[],

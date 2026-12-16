@@ -43,6 +43,7 @@ pub enum RoundError {
     Evaluation(&'static str),
     Stream(StreamError),
     StepLimit,
+    GridRepeatLimit,
     LedgerLimit,
     Unfinished,
     FeatureDepth,
@@ -58,8 +59,12 @@ pub enum RoundError {
 
 impl RoundError {
     pub(crate) fn is_unclassified_attempt(self, snapshot: &ResolvedSnapshot) -> bool {
-        self == Self::StepLimit
-            && snapshot.snapshot().evaluator_version == crate::free_spins::EVALUATOR_VERSION
+        self == Self::GridRepeatLimit
+            || (self == Self::StepLimit
+                && matches!(
+                    snapshot.snapshot().evaluator_version,
+                    crate::free_spins::EVALUATOR_VERSION | crate::grid_effects::EVALUATOR_VERSION
+                ))
     }
 }
 
@@ -95,6 +100,8 @@ pub enum Effect {
     EvaluateWinRules {
         candidates: Vec<Candidate>,
     },
+    TransformGrid(Box<crate::grid_effects::Transformation>),
+    GridRepeatLimit,
     SetVariable {
         scope: Scope,
         id: String,
@@ -143,6 +150,7 @@ pub enum Payload {
     WinRulesEvaluated {
         candidates: Vec<Candidate>,
     },
+    GridTransformed(Box<crate::grid_effects::Transformation>),
     VariableSet {
         scope: Scope,
         id: String,
@@ -278,6 +286,9 @@ pub(crate) fn play_resolved_round_with_event_budget(
         ),
         crate::free_spins::EVALUATOR_VERSION => {
             crate::free_spins::play(resolved, seed, rules, event_bytes)
+        }
+        crate::grid_effects::EVALUATOR_VERSION => {
+            crate::grid_effects::play(resolved, seed, rules, event_bytes, None)
         }
         _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
@@ -507,6 +518,8 @@ impl State<'_> {
                 }
             }
             Effect::EvaluateWinRules { candidates } => Payload::WinRulesEvaluated { candidates },
+            Effect::TransformGrid(transformation) => Payload::GridTransformed(transformation),
+            Effect::GridRepeatLimit => return Err(RoundError::GridRepeatLimit),
             Effect::SetVariable { scope, id, value } => {
                 check_id(&id)?;
                 let variables = self.variables_mut(scope)?;

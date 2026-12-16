@@ -1,0 +1,180 @@
+use emotiona_contract::{
+    Amount,
+    feasibility::{DiversityMinima, ExactTarget, PlanInput, Share},
+    generation::{Generation, Settings},
+    resolution::{read_canonical_lines, resolve_lines},
+    round::{RoundError, Rules, play_resolved_round},
+};
+use serde_json::{Value, json, to_value};
+
+fn draft(loop_kind: &str, refill: &str, actions: Value) -> Value {
+    let mut draft: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    draft["evaluatorVersion"] = json!(7);
+    draft.as_object_mut().unwrap().remove("freeSpins");
+    draft["gridEffects"] = json!({
+        "repeat": loop_kind,
+        "limit": 1,
+        "refill": [[refill, 1]],
+        "actions": actions,
+    });
+    draft
+}
+
+#[test]
+fn cascades_remove_wins_and_replay_the_refill_from_canonical_math() {
+    let mut input = draft("cascade", "a", json!([]));
+    input["winRules"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let snapshot = resolve_lines(&input.to_string()).unwrap();
+    let replay = play_resolved_round(&snapshot, [0; 32], Rules::default()).unwrap();
+    assert_eq!(replay.total(), Amount(2_000_000));
+    let inspected = to_value(&replay).unwrap();
+    let transformed = inspected["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["payload"]["action"] == "cascade")
+        .unwrap();
+    assert_eq!(
+        transformed["payload"]["before"][0],
+        json!(["star", "star", "star"])
+    );
+    assert_eq!(transformed["payload"]["after"][0], json!(["a", "a", "a"]));
+    assert_eq!(
+        transformed["payload"]["drawSequences"]
+            .as_array()
+            .unwrap()
+            .len(),
+        15
+    );
+    let reopened = read_canonical_lines(snapshot.canonical_math()).unwrap();
+    assert_eq!(
+        inspected,
+        to_value(play_resolved_round(&reopened, [0; 32], Rules::default()).unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn respins_keep_sticky_cells_and_credit_weighted_coins_once() {
+    let snapshot = resolve_lines(
+        &draft(
+            "respin",
+            "a",
+            json!([
+                {"id":"hold", "kind":"hold", "select":{"kind":"position","column":0,"row":0}},
+                {"id":"coin", "kind":"collect", "select":{"kind":"random"},
+                    "values":[["3000000",1],["5000000",3]]}
+            ]),
+        )
+        .to_string(),
+    )
+    .unwrap();
+    let replay = play_resolved_round(&snapshot, [0; 32], Rules::default()).unwrap();
+    let ledger = to_value(replay).unwrap();
+    let events = ledger["events"].as_array().unwrap();
+    let respin = events
+        .iter()
+        .find(|event| event["payload"]["action"] == "respin")
+        .unwrap();
+    assert_eq!(respin["payload"]["after"][0], json!(["star", "a", "a"]));
+    let coin = events
+        .iter()
+        .find(|event| event["payload"]["action"] == "coin")
+        .unwrap();
+    let draws = coin["payload"]["drawSequences"].as_array().unwrap();
+    assert_eq!(draws.len(), 2);
+    let ticket = events[draws[1].as_u64().unwrap() as usize]["payload"]["value"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        coin["payload"]["collected"],
+        if ticket == 0 { "3000000" } else { "5000000" }
+    );
+}
+
+#[test]
+fn a_cascade_exceeding_its_limit_remains_unclassified() {
+    let mut input = draft("cascade", "star", json!([]));
+    input["winRules"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let snapshot = resolve_lines(&input.to_string()).unwrap();
+    assert!(matches!(
+        play_resolved_round(&snapshot, [0; 32], Rules::default()),
+        Err(RoundError::GridRepeatLimit)
+    ));
+    let run = generation(&snapshot, 4_000_000);
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..2).unwrap();
+    assert_eq!(discovery.unclassified_attempts(), 2);
+    assert_eq!(discovery.outcomes().count(), 0);
+}
+
+fn generation(
+    snapshot: &emotiona_contract::resolution::ResolvedSnapshot,
+    payout: u64,
+) -> Generation<'_> {
+    Generation::prepare(
+        snapshot,
+        &PlanInput {
+            cap: Amount(20_000_000),
+            hit_rate: None,
+            rtp: None,
+            exacts: vec![ExactTarget {
+                payout: Amount(payout),
+                probability: Share::new(1, 1).unwrap(),
+                minima: DiversityMinima::default(),
+            }],
+            ranges: vec![],
+        },
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 2,
+            evidence_seeds: 2,
+            enumeration_limit: 100,
+            max_retained: 2,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn actions_compose_in_order_and_topology_keeps_inactive_cells_fixed() {
+    let mut input = draft(
+        "respin",
+        "a",
+        json!([
+            {"id":"mystery", "kind":"mystery", "select":{"kind":"position","column":0,"row":0}},
+            {"id":"expand", "kind":"expand", "select":{"kind":"symbol","id":"a"}},
+            {"id":"remove", "kind":"remove", "select":{"kind":"position","column":0,"row":2}},
+            {"id":"refill", "kind":"refill", "select":{"kind":"all"}}
+        ]),
+    );
+    input["winRules"]["layout"] = json!({"heights":[3,3,3,3,3],"inactive":[[0,1]]});
+    input["winRules"]["rules"].as_array_mut().unwrap().remove(0);
+    let snapshot = resolve_lines(&input.to_string()).unwrap();
+    let ledger =
+        to_value(play_resolved_round(&snapshot, [0; 32], Rules::default()).unwrap()).unwrap();
+    let first_grid_changes: Vec<_> = ledger["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["payload"]["kind"] == "grid-transformed")
+        .take(5)
+        .map(|event| event["payload"]["after"][0].clone())
+        .collect();
+    assert_eq!(
+        first_grid_changes,
+        [
+            json!(["a", "star", "star"]),
+            json!(["a", "star", "a"]),
+            json!(["a", "star", null]),
+            json!(["a", "star", "a"]),
+            json!(["a", "star", "a"]),
+        ]
+    );
+}

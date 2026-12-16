@@ -1,0 +1,674 @@
+use crate::{
+    Amount, Definition,
+    independent::CellDraws,
+    lines::reveal_step,
+    require,
+    resolution::{ResolvedSnapshot, valid_id},
+    round::{
+        Context, Effect, Evaluation, GeneratedRound, Payload, RoundError, Rules,
+        play_round_with_event_budget,
+    },
+    stream::Seed,
+    win_rules::WinRules,
+};
+use serde::{Deserialize, Serialize};
+use std::{cell::RefCell, num::NonZeroU32};
+
+pub const EVALUATOR_VERSION: u32 = 7;
+const MAX_REPEATS: u8 = 8;
+const MAX_ACTIONS: usize = 8;
+const MAX_WEIGHT: u32 = 10_000;
+const MAX_COIN: u64 = 1_000_000_000_000;
+
+type Position = [usize; 2];
+type Grid = [[Option<String>; 3]; 5];
+type Mask = [[bool; 3]; 5];
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Config {
+    repeat: Repeat,
+    limit: u8,
+    refill: Vec<(String, u32)>,
+    actions: Vec<Action>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Repeat {
+    Cascade,
+    Respin,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Action {
+    id: String,
+    kind: ActionKind,
+    select: Selection,
+    #[serde(
+        default,
+        deserialize_with = "coin_values",
+        skip_serializing_if = "Option::is_none"
+    )]
+    values: Option<Vec<(Amount, u32)>>,
+}
+
+fn coin_values<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Vec<(Amount, u32)>>, D::Error> {
+    Vec::deserialize(input).map(Some)
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum ActionKind {
+    Mystery,
+    Expand,
+    Hold,
+    Collect,
+    Remove,
+    Refill,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+enum Selection {
+    All,
+    Symbol { id: String },
+    Position { column: usize, row: usize },
+    Random,
+}
+
+impl Config {
+    pub(crate) fn normalize(
+        &mut self,
+        definition: &Definition,
+        rules: &WinRules,
+    ) -> Result<(), &'static str> {
+        require(
+            (1..=MAX_REPEATS).contains(&self.limit),
+            "invalid grid repeat limit",
+        )?;
+        require(self.actions.len() <= MAX_ACTIONS, "too many grid actions")?;
+        require(
+            self.refill.len() <= definition.symbols.len()
+                && self
+                    .refill
+                    .iter()
+                    .all(|(id, _)| definition.symbols.contains(id)),
+            "unknown grid refill symbol",
+        )?;
+        normalize_weights(&mut self.refill)?;
+        let mut ids = std::collections::HashSet::new();
+        for action in &mut self.actions {
+            require(
+                valid_id(&action.id)
+                    && !matches!(action.id.as_str(), "cascade" | "respin" | "forced-grid")
+                    && ids.insert(action.id.as_str()),
+                "invalid or duplicate grid action ID",
+            )?;
+            match &action.select {
+                Selection::Symbol { id } => require(
+                    definition.symbols.contains(id) && !matches!(action.kind, ActionKind::Refill),
+                    "invalid grid action symbol",
+                )?,
+                Selection::Position { column, row } => {
+                    require(
+                        *column < 5
+                            && *row < 3
+                            && rules
+                                .layout()
+                                .is_none_or(|layout| layout.is_active([*column, *row])),
+                        "invalid grid position",
+                    )?;
+                }
+                _ => (),
+            }
+            match (action.kind, &mut action.values) {
+                (ActionKind::Collect, Some(values)) => {
+                    require(
+                        values.len() <= 8
+                            && values
+                                .iter()
+                                .all(|(amount, _)| (1..=MAX_COIN).contains(&amount.0)),
+                        "invalid weighted coin values",
+                    )?;
+                    normalize_weights(values)?;
+                }
+                (ActionKind::Collect, None) | (_, Some(_)) => {
+                    return Err("coin values are required only for collection");
+                }
+                _ => (),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn normalize_weights<T: Ord>(rows: &mut [(T, u32)]) -> Result<(), &'static str> {
+    require(
+        !rows.is_empty()
+            && rows
+                .iter()
+                .all(|(_, weight)| (1..=MAX_WEIGHT).contains(weight)),
+        "invalid grid choice weights",
+    )?;
+    rows.sort_unstable();
+    require(
+        rows.windows(2).all(|pair| pair[0].0 < pair[1].0),
+        "duplicate grid choice",
+    )?;
+    let divisor = rows.iter().fold(0, |mut a, &(_, mut b)| {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    });
+    for (_, weight) in rows {
+        *weight /= divisor;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transformation {
+    pub(crate) action: String,
+    operation: &'static str,
+    before: Grid,
+    pub(crate) after: Grid,
+    pub(crate) positions: Vec<Position>,
+    held: Vec<Position>,
+    draw_sequences: Vec<usize>,
+    pub(crate) collected: Amount,
+}
+
+pub(crate) fn play(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    event_bytes: Option<usize>,
+    forced: Option<&str>,
+) -> Result<GeneratedRound, RoundError> {
+    let config = resolved
+        .grid_effects()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let win_rules = resolved
+        .win_rules()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let definition = &resolved.snapshot().definition;
+    if forced.is_some_and(|symbol| !definition.symbols.iter().any(|id| id == symbol)) {
+        return Err(RoundError::InvalidId);
+    }
+    let evaluator = GridRound {
+        win_rules,
+        config,
+        cells: CellDraws::new(definition),
+        forced,
+        state: RefCell::new(State {
+            inactive: std::array::from_fn(|column| {
+                std::array::from_fn(|row| {
+                    win_rules
+                        .layout()
+                        .is_some_and(|layout| !layout.is_active([column, row]))
+                })
+            }),
+            ..State::default()
+        }),
+    };
+    play_round_with_event_budget(resolved, seed, rules, &evaluator, event_bytes)
+}
+
+/// The API exposes only the scenario events from a forced play.
+pub fn test_grid_effects(
+    resolved: &ResolvedSnapshot,
+    seed: Seed,
+    rules: Rules,
+    event_bytes: usize,
+    symbol: &str,
+) -> Result<impl AsRef<[crate::round::Event]>, RoundError> {
+    play(resolved, seed, rules, Some(event_bytes), Some(symbol)).map(Scenario)
+}
+
+struct Scenario(GeneratedRound);
+impl AsRef<[crate::round::Event]> for Scenario {
+    fn as_ref(&self) -> &[crate::round::Event] {
+        self.0.events()
+    }
+}
+
+struct GridRound<'a> {
+    win_rules: &'a WinRules,
+    config: &'a Config,
+    cells: Option<CellDraws<'a>>,
+    forced: Option<&'a str>,
+    state: RefCell<State<'a>>,
+}
+
+#[derive(Default)]
+struct State<'a> {
+    grid: Grid,
+    held: Mask,
+    inactive: Mask,
+    stage: Stage<'a>,
+    repeats: u8,
+}
+
+#[derive(Default)]
+enum Stage<'a> {
+    #[default]
+    Reveal,
+    Action(usize),
+    Select {
+        action: usize,
+        positions: Vec<Position>,
+    },
+    Work(Work<'a>),
+    Evaluate,
+    CollectCredit {
+        action: usize,
+        sequence: usize,
+        amount: Amount,
+    },
+    Credit {
+        trace: usize,
+        next: usize,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum Operation<'a> {
+    Action(&'a Action),
+    Repeat(Repeat),
+    Forced(&'a str),
+}
+
+struct Work<'a> {
+    operation: Operation<'a>,
+    positions: Vec<Position>,
+    drawn: Vec<usize>,
+    next: usize,
+}
+
+fn positions() -> impl Iterator<Item = Position> {
+    (0..5).flat_map(|column| (0..3).map(move |row| [column, row]))
+}
+
+fn weight_bound<T>(rows: &[(T, u32)]) -> NonZeroU32 {
+    NonZeroU32::new(rows.iter().map(|(_, weight)| weight).sum()).expect("validated distribution")
+}
+
+fn pick<T>(rows: &[(T, u32)], mut ticket: u32) -> &T {
+    for (value, weight) in rows {
+        if ticket < *weight {
+            return value;
+        }
+        ticket -= weight;
+    }
+    unreachable!("the draw is in range")
+}
+
+fn draw_value(context: &Context<'_>, sequence: usize) -> Result<u32, &'static str> {
+    match context.events().get(sequence).map(|event| &event.payload) {
+        Some(Payload::Drawn { value, .. }) => Ok(*value),
+        _ => Err("missing grid draw"),
+    }
+}
+
+fn drop_symbols(grid: &mut Grid, held: &Mask) {
+    for (column, locked) in grid.iter_mut().zip(held) {
+        // A sticky cell is a fixed barrier within its reel.
+        let mut bottom = column.len();
+        for row in (0..column.len()).rev() {
+            if locked[row] {
+                bottom = row;
+            } else if column[row].is_some() {
+                bottom -= 1;
+                column.swap(row, bottom);
+            }
+        }
+    }
+}
+
+impl<'a> GridRound<'a> {
+    fn advance(
+        &self,
+        state: &mut State<'a>,
+        context: &Context<'_>,
+    ) -> Result<Effect, &'static str> {
+        let sequence = context.events().len();
+        loop {
+            match std::mem::take(&mut state.stage) {
+                Stage::Reveal => {
+                    if let Some(effect) = reveal_step(context, self.cells.as_ref())? {
+                        state.stage = Stage::Reveal;
+                        return Ok(effect);
+                    }
+                    let columns = match &context.events()[sequence - 1].payload {
+                        Payload::GridRevealed { columns, .. }
+                        | Payload::CellsRevealed { columns } => columns,
+                        _ => return Err("missing starting grid"),
+                    };
+                    state.grid = columns
+                        .each_ref()
+                        .map(|column| column.each_ref().map(|id| Some(id.clone())));
+                    if let Some(symbol) = self.forced {
+                        state.stage = Stage::Work(Work {
+                            operation: Operation::Forced(symbol),
+                            positions: positions()
+                                .filter(|&[column, row]| !state.inactive[column][row])
+                                .collect(),
+                            drawn: Vec::new(),
+                            next: 0,
+                        });
+                    } else {
+                        state.stage = Stage::Action(0);
+                    }
+                }
+                Stage::Action(index) => {
+                    let Some(action) = self.config.actions.get(index) else {
+                        state.stage = Stage::Evaluate;
+                        continue;
+                    };
+                    let positions: Vec<_> = positions()
+                        .filter(|&[column, row]| {
+                            let symbol = &state.grid[column][row];
+                            if state.blocked([column, row])
+                                || (symbol.is_none() != matches!(action.kind, ActionKind::Refill))
+                            {
+                                return false;
+                            }
+                            match &action.select {
+                                Selection::All | Selection::Random => true,
+                                Selection::Symbol { id } => symbol.as_ref() == Some(id),
+                                Selection::Position { column: c, row: r } => {
+                                    (column, row) == (*c, *r)
+                                }
+                            }
+                        })
+                        .collect();
+                    if positions.is_empty() {
+                        state.stage = Stage::Action(index + 1);
+                    } else if matches!(action.select, Selection::Random) {
+                        let bound =
+                            NonZeroU32::new(positions.len() as u32).expect("eligible positions");
+                        state.stage = Stage::Select {
+                            action: index,
+                            positions,
+                        };
+                        return Ok(Effect::Draw {
+                            id: format!("grid-{sequence}-position"),
+                            bound,
+                        });
+                    } else {
+                        state.stage = action_work(action, index, positions, Vec::new());
+                    }
+                }
+                Stage::Select { action, positions } => {
+                    let ticket = draw_value(context, sequence - 1)? as usize;
+                    state.stage = action_work(
+                        &self.config.actions[action],
+                        action,
+                        vec![positions[ticket]],
+                        vec![sequence - 1],
+                    );
+                }
+                Stage::Work(mut work) => {
+                    let draw_start = usize::from(matches!(
+                        work.operation,
+                        Operation::Action(Action {
+                            select: Selection::Random,
+                            ..
+                        })
+                    ));
+                    let (mut after, targets, name, id) = work.prepare(state);
+                    let coin_values = match work.operation {
+                        Operation::Action(action) => action.values.as_deref(),
+                        _ => None,
+                    };
+                    let drawn = &work.drawn[draw_start..];
+                    let slots = if coin_values.is_some() {
+                        &work.positions
+                    } else {
+                        &targets
+                    };
+                    if let Some(&[column, row]) = slots.get(drawn.len()) {
+                        let bound = coin_values
+                            .map_or_else(|| weight_bound(&self.config.refill), weight_bound);
+                        work.drawn.push(sequence);
+                        state.stage = Stage::Work(work);
+                        return Ok(Effect::Draw {
+                            id: format!("grid-{sequence}-{column}-{row}"),
+                            bound,
+                        });
+                    }
+                    let mut collected = Amount(0);
+                    for (&slot, &draw) in slots.iter().zip(drawn) {
+                        let ticket = draw_value(context, draw)?;
+                        let [column, row] = slot;
+                        if let Some(values) = coin_values {
+                            collected.0 += pick(values, ticket).0;
+                            after[column][row] = None;
+                        } else {
+                            after[column][row] = Some(pick(&self.config.refill, ticket).clone());
+                        }
+                    }
+                    let before = std::mem::replace(&mut state.grid, after);
+                    let changed = positions()
+                        .filter(|&[column, row]| before[column][row] != state.grid[column][row])
+                        .collect();
+                    let held = positions()
+                        .filter(|&[column, row]| state.held[column][row])
+                        .collect();
+                    state.stage = if collected.0 > 0 {
+                        Stage::CollectCredit {
+                            action: work.next,
+                            sequence,
+                            amount: collected,
+                        }
+                    } else {
+                        Stage::Action(work.next)
+                    };
+                    return Ok(Effect::TransformGrid(Box::new(Transformation {
+                        action: id.to_owned(),
+                        operation: name,
+                        before,
+                        after: state.grid.clone(),
+                        positions: changed,
+                        held,
+                        draw_sequences: work.drawn,
+                        collected,
+                    })));
+                }
+                Stage::CollectCredit {
+                    action,
+                    sequence,
+                    amount,
+                } => {
+                    state.stage = Stage::Action(action);
+                    return Ok(Effect::Credit {
+                        id: format!("grid-{sequence}.collection"),
+                        amount,
+                    });
+                }
+                Stage::Evaluate => {
+                    let grid = state
+                        .grid
+                        .each_ref()
+                        .map(|column| column.each_ref().map(|id| id.as_deref().unwrap_or("")));
+                    let mut candidates = self.win_rules.evaluate(context.definition(), &grid);
+                    for candidate in &mut candidates {
+                        candidate.id = format!("grid-{sequence}.{}", candidate.id);
+                    }
+                    state.stage = Stage::Credit {
+                        trace: sequence,
+                        next: 0,
+                    };
+                    return Ok(Effect::EvaluateWinRules { candidates });
+                }
+                Stage::Credit { trace, next } => {
+                    let Payload::WinRulesEvaluated { candidates } =
+                        &context.events()[trace].payload
+                    else {
+                        return Err("missing grid win trace");
+                    };
+                    if let Some((index, candidate)) = candidates
+                        .iter()
+                        .enumerate()
+                        .skip(next)
+                        .find(|(_, win)| win.accepted())
+                    {
+                        state.stage = Stage::Credit {
+                            trace,
+                            next: index + 1,
+                        };
+                        return Ok(Effect::Credit {
+                            id: candidate.id.clone(),
+                            amount: candidate.amount,
+                        });
+                    }
+                    let repeat = self.config.repeat;
+                    let selected = match repeat {
+                        Repeat::Cascade => {
+                            let mut remove = [[false; 3]; 5];
+                            for winner in candidates.iter().filter(|win| win.accepted()) {
+                                for &[column, row] in &winner.positions {
+                                    remove[column][row] = true;
+                                }
+                            }
+                            positions()
+                                .filter(|&[column, row]| {
+                                    remove[column][row] && !state.blocked([column, row])
+                                })
+                                .collect::<Vec<_>>()
+                        }
+                        Repeat::Respin => positions()
+                            .filter(|&position| !state.blocked(position))
+                            .collect(),
+                    };
+                    if selected.is_empty()
+                        || (matches!(repeat, Repeat::Respin) && state.repeats == self.config.limit)
+                    {
+                        return Ok(Effect::Finish);
+                    }
+                    if state.repeats == self.config.limit {
+                        return Ok(Effect::GridRepeatLimit);
+                    }
+                    state.repeats += 1;
+                    state.stage = Stage::Work(Work {
+                        operation: Operation::Repeat(repeat),
+                        positions: selected,
+                        drawn: Vec::new(),
+                        next: 0,
+                    });
+                }
+            }
+        }
+    }
+}
+
+impl Evaluation for GridRound<'_> {
+    fn version(&self) -> u32 {
+        EVALUATOR_VERSION
+    }
+
+    fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str> {
+        self.advance(&mut self.state.borrow_mut(), context)
+            .map(Some)
+    }
+}
+
+impl State<'_> {
+    fn blocked(&self, [column, row]: Position) -> bool {
+        self.held[column][row] || self.inactive[column][row]
+    }
+}
+
+fn action_work<'a>(
+    action: &'a Action,
+    index: usize,
+    positions: Vec<Position>,
+    drawn: Vec<usize>,
+) -> Stage<'a> {
+    Stage::Work(Work {
+        operation: Operation::Action(action),
+        positions,
+        drawn,
+        next: index + 1,
+    })
+}
+
+impl<'a> Work<'a> {
+    fn prepare(&self, state: &mut State<'_>) -> (Grid, Vec<Position>, &'static str, &'a str) {
+        let mut after = state.grid.clone();
+        let mut draws = Vec::new();
+        let (name, id) = match self.operation {
+            Operation::Forced(symbol) => {
+                for &[column, row] in &self.positions {
+                    after[column][row] = Some(symbol.to_owned());
+                }
+                ("forced-grid", "forced-grid")
+            }
+            Operation::Repeat(Repeat::Respin) => {
+                draws.clone_from(&self.positions);
+                ("respin", "respin")
+            }
+            Operation::Repeat(Repeat::Cascade) => {
+                for &[column, row] in &self.positions {
+                    after[column][row] = None;
+                }
+                let barriers = std::array::from_fn(|column| {
+                    std::array::from_fn(|row| state.blocked([column, row]))
+                });
+                drop_symbols(&mut after, &barriers);
+                draws.extend(positions().filter(|&[column, row]| {
+                    !barriers[column][row] && after[column][row].is_none()
+                }));
+                ("cascade", "cascade")
+            }
+            Operation::Action(action) => {
+                let name = match action.kind {
+                    ActionKind::Mystery | ActionKind::Refill => {
+                        draws.clone_from(&self.positions);
+                        if matches!(action.kind, ActionKind::Mystery) {
+                            "mystery"
+                        } else {
+                            "refill"
+                        }
+                    }
+                    ActionKind::Hold => {
+                        for &[column, row] in &self.positions {
+                            state.held[column][row] = true;
+                        }
+                        "hold"
+                    }
+                    ActionKind::Remove => {
+                        for &[column, row] in &self.positions {
+                            after[column][row] = None;
+                        }
+                        "remove"
+                    }
+                    ActionKind::Collect => "collect",
+                    ActionKind::Expand => {
+                        for (column, cells) in after.iter_mut().enumerate() {
+                            if let Some(&[_, row]) =
+                                self.positions.iter().find(|position| position[0] == column)
+                            {
+                                let symbol = &state.grid[column][row];
+                                for (row, cell) in cells.iter_mut().enumerate() {
+                                    if !state.blocked([column, row]) {
+                                        cell.clone_from(symbol);
+                                    }
+                                }
+                            }
+                        }
+                        "expand"
+                    }
+                };
+                (name, action.id.as_str())
+            }
+        };
+        (after, draws, name, id)
+    }
+}

@@ -242,6 +242,9 @@ impl Generation<'_> {
         if self.snapshot.free_spins().is_some() {
             return self.describe_free_spins(index, round);
         }
+        if self.snapshot.grid_effects().is_some() {
+            return self.describe_grid_effects(index, round, grid);
+        }
         let credits: Vec<_> = round
             .events()
             .iter()
@@ -325,6 +328,91 @@ impl Generation<'_> {
             experience_hash: digest_hex(
                 b"emotiona-lines-experience-v1\0",
                 &(grid, &pattern, &credits, reason),
+            )?,
+        })
+    }
+
+    fn describe_grid_effects(
+        &self,
+        index: u32,
+        round: &GeneratedRound,
+        initial: &[[String; 3]; 5],
+    ) -> Result<Outcome, Error> {
+        let layout = self.snapshot.win_rules().and_then(|rules| rules.layout());
+        let active = (0..5)
+            .flat_map(|column| (0..3).map(move |row| [column, row]))
+            .filter(|&cell| layout.is_none_or(|layout| layout.is_active(cell)))
+            .collect::<Vec<_>>();
+        let mut grids = vec![
+            active
+                .iter()
+                .map(|&[column, row]| Some(initial[column][row].as_str()))
+                .collect::<Vec<_>>(),
+        ];
+        let mut awards = BTreeMap::new();
+        let mut credits = Vec::new();
+        let mut patterns = Vec::new();
+        let mut transforms = Vec::new();
+        for event in round.events() {
+            match &event.payload {
+                Payload::GridTransformed(change) => {
+                    grids.push(
+                        active
+                            .iter()
+                            .map(|&[column, row]| change.after[column][row].as_deref())
+                            .collect(),
+                    );
+                    transforms.push(&event.payload);
+                    if change.collected.0 > 0 {
+                        awards.insert(
+                            format!("grid-{}.collection", event.sequence),
+                            (
+                                change.action.as_str(),
+                                None,
+                                None,
+                                change.positions.as_slice(),
+                                grids.len(),
+                            ),
+                        );
+                    }
+                }
+                Payload::WinRulesEvaluated { candidates } => {
+                    for win in candidates.iter().filter(|win| win.accepted()) {
+                        awards.insert(
+                            win.id.clone(),
+                            (
+                                win.rule_id.as_str(),
+                                win.line_id.as_deref(),
+                                Some(win.symbol_id.as_str()),
+                                win.positions.as_slice(),
+                                grids.len(),
+                            ),
+                        );
+                    }
+                }
+                Payload::AwardApplied { id, requested } => {
+                    patterns.push(awards.remove(id).ok_or(Error::InvalidTrace)?);
+                    credits.push((requested, event.delta));
+                }
+                _ => {}
+            }
+        }
+        Ok(Outcome {
+            ordinal: index,
+            seed: self.settings.seed(index),
+            payout: round.total(),
+            trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+            grid_hash: digest_hex(b"emotiona-effects-grids-v7\0", &grids)?,
+            pattern_hash: digest_hex(b"emotiona-effects-pattern-v7\0", &patterns)?,
+            experience_hash: digest_hex(
+                b"emotiona-effects-experience-v7\0",
+                &(
+                    grids,
+                    patterns,
+                    credits,
+                    transforms,
+                    round.events().last().map(|event| &event.payload),
+                ),
             )?,
         })
     }

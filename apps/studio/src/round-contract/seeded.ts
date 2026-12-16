@@ -1,6 +1,11 @@
 import { amount, array, ensure, id, index, object, version } from "./wire";
 import { independentEvaluatorVersion, maxCellWeight } from "./independent";
 import { freeSpinsVersion, verifyFreeSpins } from "./free-spins";
+import {
+  gridEffectsVersion,
+  readGridTransformation,
+  verifyGridEffects,
+} from "./grid-effects";
 
 import { readWinCandidates, winRulesVersion } from "./win-rules";
 import { topologyEvaluatorVersion } from "./topology";
@@ -71,6 +76,8 @@ function readPayload(input: unknown) {
         columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
       };
     }
+    case "grid-transformed":
+      return readGridTransformation(input);
     case "variable-set": {
       const {
         scope,
@@ -268,6 +275,7 @@ export function readSeededLedger(input: unknown) {
       winRulesVersion,
       freeSpinsVersion,
       topologyEvaluatorVersion,
+      gridEffectsVersion,
     ].includes(evaluator),
     "unsupported evaluator version",
   );
@@ -290,7 +298,14 @@ export function readSeededLedger(input: unknown) {
   const ledger = readSeededEvents(wire.events);
   const { events, total, completion } = ledger;
   const freeSpins = evaluator === freeSpinsVersion;
+  const gridEffects = evaluator === gridEffectsVersion;
   if (freeSpins) verifyFreeSpins(ledger);
+  if (gridEffects) verifyGridEffects(ledger);
+  else
+    ensure(
+      events.every(({ payload }) => payload.kind !== "grid-transformed"),
+      "Unexpected grid transformation.",
+    );
   const withRules =
     evaluator === winRulesVersion || evaluator === topologyEvaluatorVersion;
   const weighted =
@@ -316,7 +331,7 @@ export function readSeededLedger(input: unknown) {
           .every(({ payload }) => payload.kind === "award-applied"),
       "invalid independent cell ledger",
     );
-  } else if (!freeSpins) {
+  } else if (!freeSpins && !gridEffects) {
     ensure(
       events.every(({ payload }) => payload.kind !== "cells-revealed"),
       "invalid grid source for evaluator",
@@ -372,7 +387,7 @@ export function readSeededLedger(input: unknown) {
         ),
       "Win Rules credits disagree with the accepted trace.",
     );
-  } else if (!freeSpins) {
+  } else if (!freeSpins && !gridEffects) {
     ensure(
       traces.length === 0,
       "Unexpected Win Rules trace for this evaluator.",

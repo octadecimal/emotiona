@@ -41,10 +41,12 @@ function readRecordedAwards(
   );
   const entries = new Map<string, unknown>(Object.entries(input));
   const awards: RecordedAwards = new Map();
-  let grid: { sequence: number; columns: string[][] } | undefined;
+  let grid: { sequence: number; columns: (string | null)[][] } | undefined;
   for (const { sequence, payload } of events) {
     if (payload.kind === "grid-revealed" || payload.kind === "cells-revealed") {
       grid = { sequence, columns: payload.columns };
+    } else if (payload.kind === "grid-transformed") {
+      grid = { sequence, columns: payload.after };
     }
     if (payload.kind !== "award-applied" || !entries.has(payload.id)) continue;
     const { gridSequence, positions } = object(
@@ -87,9 +89,14 @@ export function readPlayback(source: RoundSource) {
     const { events } = readSeededEvents(source.events);
     const forced = new Set(source.forcedGridSequences);
     ensure(
-      [...forced].every(
-        (sequence) => events[sequence]?.payload.kind === "grid-revealed",
-      ),
+      [...forced].every((sequence) => {
+        const payload = events[sequence]?.payload;
+        return (
+          payload?.kind === "grid-revealed" ||
+          (payload?.kind === "grid-transformed" &&
+            payload.operation === "forced-grid")
+        );
+      }),
       "forced positions must reference grid reveal events",
     );
     return { label, events, forced, awards };

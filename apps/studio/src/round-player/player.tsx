@@ -39,6 +39,30 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
           <Stat label="Rejected words" value={String(payload.rejected)} />
         </>
       );
+    case "grid-transformed":
+      return (
+        <>
+          <Stat
+            label="Changed cells"
+            value={String(payload.positions.length)}
+          />
+          <Stat label="Held cells" value={String(payload.held.length)} />
+          {payload.drawSequences.length > 0 && (
+            <Stat
+              label="Draw events"
+              value={payload.drawSequences
+                .map((sequence) => sequence + 1)
+                .join(", ")}
+            />
+          )}
+          {payload.collected > 0n && (
+            <Stat
+              label="Coin value collected"
+              value={formatAmount(payload.collected)}
+            />
+          )}
+        </>
+      );
     case "win-rules-evaluated":
       return payload.candidates.map((candidate) => (
         <Stat
@@ -64,6 +88,58 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
     default:
       return null;
   }
+}
+
+function Grid({
+  columns,
+  label,
+  accepted,
+  changed,
+  held,
+}: {
+  columns: (string | null)[][];
+  label: string;
+  accepted?: ReadonlySet<string>;
+  changed?: ReadonlySet<string>;
+  held?: ReadonlySet<string>;
+}) {
+  return (
+    <table aria-label={label} className="round-player-grid">
+      <tbody>
+        {[0, 1, 2].map((row) => (
+          <tr key={row}>
+            {columns.map((column, reel) => {
+              const symbol = column[row] ?? "Empty";
+              const position = `${reel},${row}`;
+              const win = accepted?.has(position);
+              const edited = changed?.has(position);
+              const sticky = held?.has(position);
+              return (
+                <td
+                  key={reel}
+                  data-accepted={win ?? false}
+                  data-changed={edited}
+                  data-held={sticky}
+                  aria-label={
+                    win
+                      ? `${symbol}, accepted position`
+                      : edited
+                        ? `${symbol}, changed cell`
+                        : sticky
+                          ? `${symbol}, held cell`
+                          : undefined
+                  }
+                >
+                  {win && <span aria-hidden="true">✓ </span>}
+                  {symbol}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
 export function RoundPlayer({ playback }: { playback: RoundPlayback }) {
@@ -126,7 +202,10 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
   }
 
   if (!current || !frame) return null;
-  const { grid, reveal, forced, positions, variables } = frame;
+  const { grid, reveal, forced, positions, variables, held } = frame;
+  const change =
+    current.payload.kind === "grid-transformed" ? current.payload : undefined;
+  const changed = new Set(change?.positions.map(String));
 
   return (
     <section className="round-player" aria-labelledby={titleId}>
@@ -143,36 +222,25 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
               {forced && (
                 <strong className="round-player-forced">Forced grid</strong>
               )}
-              <table
+              {change && (
+                <>
+                  <h4>Before action</h4>
+                  <Grid
+                    columns={change.before}
+                    label="Grid before action"
+                    changed={changed}
+                  />
+                  <h4>After action</h4>
+                </>
+              )}
+              <Grid
                 key={reveal}
-                aria-label="Visible grid"
-                className="round-player-grid"
-              >
-                <tbody>
-                  {[0, 1, 2].map((row) => (
-                    <tr key={row}>
-                      {grid.columns.map((column, reel) => {
-                        const symbol = column[row];
-                        const accepted = positions.has(`${reel},${row}`);
-                        return (
-                          <td
-                            key={reel}
-                            data-accepted={accepted}
-                            aria-label={
-                              accepted
-                                ? `${symbol}, accepted position`
-                                : undefined
-                            }
-                          >
-                            {accepted && <span aria-hidden="true">✓ </span>}
-                            {symbol}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                columns={grid.columns}
+                label="Visible grid"
+                accepted={positions}
+                changed={changed}
+                held={held}
+              />
               <dl className="round-player-stats">
                 {"stops" in grid && (
                   <Stat label="Accepted stops" value={grid.stops.join(", ")} />

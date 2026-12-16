@@ -6,7 +6,11 @@ import type { GameEntry } from "../games/client";
 import { validGameId } from "../targets/service";
 import { useStudioValue } from "./draft";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";
-import { decodeLinesDraft, withoutFreeSpins } from "./lines-draft";
+import {
+  decodeLinesDraft,
+  withoutFreeSpins,
+  withoutGridEffects,
+} from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
   createRevisionClient,
@@ -209,10 +213,12 @@ function parts(draft: LinesDraft) {
       paytable: draft.paytable,
       winRules: draft.winRules,
       autoFreeSpinsWinRules: draft.autoFreeSpinsWinRules,
+      autoGridEffectsWinRules: draft.autoGridEffectsWinRules,
     },
     features: {
       freeSpins: draft.freeSpins,
       featureWeights: draft.featureWeights,
+      gridEffects: draft.gridEffects,
     },
     targets: draft.targets,
   };
@@ -240,6 +246,10 @@ function adopt(
     throw new Error(
       "This revision has no Win Rules. Also adopt Free Spins to remove the feature, or keep the current Paytable and win rules.",
     );
+  if (adoptPayouts && !adoptFeatures && current.gridEffects && !source.winRules)
+    throw new Error(
+      "This revision has no Win Rules. Also adopt Grid Effects to remove the feature, or keep the current Paytable and win rules.",
+    );
   if (
     adoptPayouts &&
     source.awards.some(
@@ -252,14 +262,21 @@ function adopt(
     throw new Error(
       "Enable the symbols used by these awards before adopting the paytable.",
     );
-  const base =
+  const freeSpinsBase =
     adoptFeatures && !source.freeSpins ? withoutFreeSpins(current) : current;
+  const base =
+    adoptFeatures && !source.gridEffects
+      ? withoutGridEffects(freeSpinsBase)
+      : freeSpinsBase;
   return decodeLinesDraft({
     ...base,
     ...(adoptPayouts && {
       ...adopted.payouts,
       autoFreeSpinsWinRules: adoptFeatures
         ? source.autoFreeSpinsWinRules
+        : undefined,
+      autoGridEffectsWinRules: adoptFeatures
+        ? source.autoGridEffectsWinRules
         : undefined,
     }),
     ...(adoptFeatures && adopted.features),
@@ -657,8 +674,19 @@ function SavedHistory({
                   encodeEditor(currentParts[key]) !==
                     encodeEditor(compared[key]) ||
                   (key === "features" &&
-                    currentParts.payouts.autoFreeSpinsWinRules !==
-                      compared.payouts.autoFreeSpinsWinRules);
+                    (currentParts.payouts.autoFreeSpinsWinRules !==
+                      compared.payouts.autoFreeSpinsWinRules ||
+                      currentParts.payouts.autoGridEffectsWinRules !==
+                        compared.payouts.autoGridEffectsWinRules));
+                const name =
+                  key === "features" &&
+                  (currentParts.features.gridEffects ||
+                    compared.features.gridEffects)
+                    ? currentParts.features.freeSpins ||
+                      compared.features.freeSpins
+                      ? "Features"
+                      : "Grid Effects"
+                    : label;
                 return (
                   <label key={key}>
                     <input
@@ -673,7 +701,7 @@ function SavedHistory({
                         )
                       }
                     />
-                    {label} · {changed ? "Changed" : "Same"}
+                    {name} · {changed ? "Changed" : "Same"}
                   </label>
                 );
               })}

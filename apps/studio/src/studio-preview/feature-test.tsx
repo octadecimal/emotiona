@@ -3,6 +3,8 @@ import { RoundPlayer } from "../round-player/player";
 import { readPlayback } from "../round-player/source";
 import type { RoundPlayback } from "../round-player/source";
 import { resolveLines } from "../round-contract/resolution";
+import { verifyGridEffects } from "../round-contract/grid-effects";
+import { readSeededEvents } from "../round-contract/seeded";
 import { ensure, object } from "../round-contract/wire";
 import { sendStudioRequest } from "../service-transport";
 import { linesAuthoringJson } from "./lines-draft";
@@ -15,9 +17,14 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
   const request = useRef<AbortController>(null);
   useEffect(() => () => request.current?.abort(), []);
   const config = value.freeSpins;
+  const gridEffects = value.gridEffects;
   const name = value.symbols.find(({ id }) => id === config?.symbolId)?.name;
 
-  async function run(seedNumber: number, forced: boolean) {
+  async function run(
+    seedNumber: number,
+    forced: boolean,
+    symbol: FormDataEntryValue | null,
+  ) {
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -27,7 +34,11 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
       const bytes = new Uint8Array(32);
       new DataView(bytes.buffer).setUint32(28, seedNumber);
       const draft = linesAuthoringJson(value);
-      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":4096,"cap":"${value.targets.cap.toString()}"}}`;
+      const forcedSymbol =
+        forced && gridEffects && typeof symbol === "string"
+          ? `,"forcedSymbol":${JSON.stringify(symbol)}`
+          : "";
+      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":4096,"cap":"${value.targets.cap.toString()}"}${forcedSymbol}}`;
       const response = await sendStudioRequest(
         forced ? "/api/studio/feature-test" : "/api/studio/seeded-round",
         body,
@@ -51,14 +62,26 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
       if (forced) {
         const wire = object(data, "kind events");
         ensure(
-          wire.kind === "forced-final-spin",
+          wire.kind ===
+            (gridEffects ? "forced-grid-effects" : "forced-final-spin"),
           "Invalid forced test response.",
         );
+        const forcedGridSequences: number[] = [];
+        if (gridEffects) {
+          const ledger = readSeededEvents(wire.events);
+          verifyGridEffects(ledger, true);
+          for (const { sequence, payload } of ledger.events)
+            if (
+              payload.kind === "grid-transformed" &&
+              payload.operation === "forced-grid"
+            )
+              forcedGridSequences.push(sequence);
+        }
         setPlayback(
           readPlayback({
             kind: "scenario",
             events: wire.events,
-            forcedGridSequences: [],
+            forcedGridSequences,
           }),
         );
       } else {
@@ -88,10 +111,12 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
 
   return (
     <div className="studio-feature-test">
-      <p>
-        Entry needs {config?.entryThreshold} {name} symbols and a retrigger
-        needs {config?.retriggerThreshold}.
-      </p>
+      {config && (
+        <p>
+          Entry needs {config?.entryThreshold} {name} symbols and a retrigger
+          needs {config?.retriggerThreshold}.
+        </p>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -102,6 +127,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           void run(
             Number(fields.get("seed")),
             fields.get("scenario") === "forced",
+            fields.get("symbol"),
           );
         }}
       >
@@ -117,17 +143,31 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
             required
           />
         </label>
+        {gridEffects && (
+          <label>
+            Forced grid symbol
+            <select name="symbol">
+              {value.symbols
+                .filter(({ enabled }) => enabled)
+                .map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         <div className="studio-preview-actions">
           <button disabled={pending}>Run seeded round</button>
           <button name="scenario" value="forced" disabled={pending}>
-            Force final-spin retrigger
+            {gridEffects ? "Run forced grid" : "Force final-spin retrigger"}
           </button>
         </div>
       </form>
       <p className="studio-feature-notice">
-        Forced tests enter Free Spins and add one retrigger on the last starting
-        spin, with other retriggers suppressed. They cannot be used for
-        generation.
+        {gridEffects
+          ? "A forced grid fills the starting layout with the chosen symbol. Forced tests stay outside generation and the reusable library."
+          : "Forced tests enter Free Spins and add one retrigger on the last starting spin, with other retriggers suppressed. They cannot be used for generation."}
       </p>
       {pending && <p role="status">Running round…</p>}
       {error && <p role="alert">{error}</p>}
