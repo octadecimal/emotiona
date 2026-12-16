@@ -295,7 +295,8 @@ export function StudioShell<Draft>({
               in this tab.
             </p>
           )}
-          {available.map((id) => {
+          {/* Keep visited editors' unapplied input through capability rollback. */}
+          {stageOrder.map((id) => {
             const View = registry.editors[id]?.View;
             return (
               View &&

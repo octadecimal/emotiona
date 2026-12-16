@@ -1,4 +1,6 @@
 import { resolveLinesMath } from "../round-contract/resolution";
+import { decodePaytable, remapPayRules } from "./paytable-model";
+import type { PaytableSettings } from "./paytable-model";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
 export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
@@ -36,6 +38,7 @@ export interface LinesDraft {
   readonly strips: readonly (readonly string[])[];
   readonly lines: readonly { id: string; rows: readonly number[] }[];
   readonly awards: readonly LinesAward[];
+  readonly paytable?: PaytableSettings;
 }
 
 export const linesMode = { id: "base", label: "Base game" };
@@ -163,7 +166,9 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   });
   const draft = { symbols, strips, lines, awards };
   resolveLinesMath(linesAuthoringJson(draft));
-  return draft;
+  return wire.paytable === undefined
+    ? draft
+    : { ...draft, paytable: decodePaytable(wire.paytable, draft) };
 }
 
 export function symbolReferences(draft: LinesDraft, id: string) {
@@ -189,7 +194,14 @@ export function changeSymbolParticipation(
     if (item.id !== id) return [item];
     return action === "disable" ? [{ ...item, enabled: false }] : [];
   });
-  if (!stopCount && !awards.length) return { ...draft, symbols };
+  if (!stopCount && !awards.length)
+    return {
+      ...draft,
+      symbols,
+      ...(draft.paytable && {
+        paytable: remapPayRules(draft.paytable, id, replacement, new Set()),
+      }),
+    };
   if (
     replacement === id ||
     !draft.symbols.some((item) => item.id === replacement && item.enabled)
@@ -199,6 +211,11 @@ export function changeSymbolParticipation(
     );
   const occupied = new Set(
     symbolReferences(draft, replacement).awards.map(({ count }) => count),
+  );
+  const moved = new Set(
+    awards
+      .filter(({ count }) => !occupied.has(count))
+      .map(({ count }) => count),
   );
   return {
     ...draft,
@@ -211,6 +228,9 @@ export function changeSymbolParticipation(
       return occupied.has(award.count)
         ? []
         : [{ ...award, symbolId: replacement }];
+    }),
+    ...(draft.paytable && {
+      paytable: remapPayRules(draft.paytable, id, replacement, moved),
     }),
   };
 }

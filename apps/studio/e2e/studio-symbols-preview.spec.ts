@@ -14,7 +14,7 @@ async function openSymbols(page: Page) {
   await expect(page).toHaveURL(/studio-preview=game$/u);
 }
 
-test("opens Symbols alone, follows Diamond's references and undoes inspector changes", async ({
+test("opens Symbols, follows Diamond's references and undoes inspector changes", async ({
   page,
 }) => {
   await openSymbols(page);
@@ -39,10 +39,13 @@ test("opens Symbols alone, follows Diamond's references and undoes inspector cha
   await expect(library.getByRole("textbox")).toHaveCount(0);
   await page.getByRole("button", { name: "Reel references" }).click();
   await expect(page.getByText("1 of 10 stops · Positions 3")).toBeVisible();
-  await page.getByRole("button", { name: "Paytable references" }).click();
-  await expect(page.getByText("25×", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
+  ).toBeVisible();
   await expect(page.getByLabel("Game mode")).toHaveValue("base");
 
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
   await inspector
     .getByLabel("Groups", { exact: true })
@@ -75,6 +78,80 @@ test("opens Symbols alone, follows Diamond's references and undoes inspector cha
   );
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
   await expect(diamond).toHaveAttribute("aria-pressed", "true");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("previews constrained pay rows and applies or undoes one revision", async ({
+  page,
+}) => {
+  await openSymbols(page);
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  const table = page.getByRole("table", { name: "Paytable" });
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const diamond4 = table.getByRole("button", { name: /^Diamond, 4 matches/ });
+  const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await diamond5.click();
+  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByLabel("Award ×").fill("25.05");
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await expect(inspector.getByRole("alert")).toContainText("multiple of 0.1×");
+  await expect(undo).toBeDisabled();
+  await inspector.getByLabel("Cell increment ×").fill("0.01");
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await expect(diamond5).toHaveAccessibleName(
+    "Diamond, 5 matches, 25.05×, Locked",
+  );
+
+  await diamond4.click();
+  await inspector.getByLabel("Optimizer control").selectOption("Bounded");
+  await inspector.getByLabel("Minimum ×").fill("4");
+  await inspector.getByLabel("Maximum ×").fill("8");
+  await inspector.getByRole("button", { name: "Apply bounds" }).click();
+  await page.getByRole("button", { name: "Gentle" }).click();
+  await expect(diamond4).toHaveAccessibleName(
+    "Diamond, 4 matches, 5×, Bounded, proposed 8×",
+  );
+  await expect(diamond5).toHaveAccessibleName(
+    "Diamond, 5 matches, 25.05×, Locked",
+  );
+  await page.getByRole("button", { name: "Cancel preview" }).click();
+  await expect(diamond4).toHaveAccessibleName(
+    "Diamond, 4 matches, 5×, Bounded",
+  );
+  await page.getByRole("button", { name: "Gentle" }).click();
+  await page.getByRole("button", { name: "Apply row" }).click();
+  await expect(diamond4).toHaveAccessibleName(
+    "Diamond, 4 matches, 8×, Bounded",
+  );
+  await undo.click();
+  await expect(diamond4).toHaveAccessibleName(
+    "Diamond, 4 matches, 5×, Bounded",
+  );
+
+  const cherry4 = table.getByRole("button", { name: /^Cherry, 4 matches/ });
+  const cherry5 = table.getByRole("button", { name: /^Cherry, 5 matches/ });
+  await cherry5.click();
+  await page.getByRole("button", { name: "Steep" }).click();
+  await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
+  await expect(cherry5).toHaveAccessibleName(
+    "Cherry, 5 matches, 1×, Auto, proposed 2.5×",
+  );
+  await page.getByRole("button", { name: "Apply row" }).click();
+  await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 2.5×, Auto");
+  await undo.click();
+  await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 1×, Auto");
+
+  await cherry4.click();
+  await inspector.getByLabel("Optimizer control").selectOption("Disabled");
+  await inspector.getByRole("button", { name: "Disable award" }).click();
+  await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, —, Disabled");
+  await undo.click();
+  await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

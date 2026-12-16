@@ -1,0 +1,190 @@
+import { expect, it } from "vitest";
+import { resolveLines, resolveLinesMath } from "../round-contract/resolution";
+import { createStudioDraft } from "./draft";
+import {
+  changeSymbolParticipation,
+  decodeLinesDraft,
+  linesAuthoringJson,
+} from "./lines-draft";
+import { orchardLines } from "./lines-starter";
+import {
+  applyPayRow,
+  editPay,
+  proposePayRow,
+  readPayCell,
+  setDefaultIncrement,
+} from "./paytable-model";
+
+const diamond4 = { symbolId: "diamond", count: 4 };
+const diamond5 = { symbolId: "diamond", count: 5 };
+const edit = {
+  policy: "Locked",
+  increment: "",
+  amount: "25",
+  min: "",
+  max: "",
+  preference: "amount",
+} as const;
+
+function diamondIn(draft: typeof orchardLines) {
+  const diamond = draft.symbols.find(({ id }) => id === "diamond");
+  if (!diamond) throw new Error("Missing Diamond fixture.");
+  return diamond;
+}
+
+it("quantizes exactly and keeps the award the same across different line counts", async () => {
+  expect(() => setDefaultIncrement(orchardLines, "0.0000001")).toThrow(
+    "exactly representable",
+  );
+  expect(() => setDefaultIncrement(orchardLines, "0.15")).toThrow(
+    "multiple of 0.15×",
+  );
+  const updated = editPay(orchardLines, diamond5, {
+    ...edit,
+    amount: "25.005",
+    increment: "0.005",
+  });
+  const all = await resolveLines(linesAuthoringJson(updated));
+  const one = await resolveLines(
+    linesAuthoringJson({ ...updated, lines: updated.lines.slice(0, 1) }),
+  );
+  expect(all.snapshot.definition.lines).toHaveLength(5);
+  expect(one.snapshot.definition.lines).toHaveLength(1);
+  for (const snapshot of [all.snapshot, one.snapshot])
+    expect(snapshot.definition.awards).toContainEqual({
+      ...diamond5,
+      amount: "25005000",
+    });
+});
+
+it("preserves existing fine-grid awards and keeps policy-only edits outside math identity", async () => {
+  const prior = decodeLinesDraft({
+    ...orchardLines,
+    awards: orchardLines.awards.map((award) =>
+      award.symbolId === "diamond" && award.count === 5
+        ? { ...award, multiplier: "25.000001" }
+        : award,
+    ),
+  });
+  const locked = editPay(prior, diamond4, { ...edit, amount: "5" });
+  expect(readPayCell(locked, diamond5)).toMatchObject({
+    amount: "25.000001",
+    increment: "0.000001",
+  });
+  expect((await resolveLines(linesAuthoringJson(locked))).mathHash).toBe(
+    (await resolveLines(linesAuthoringJson(prior))).mathHash,
+  );
+});
+
+it("uses an exact common increment for tied matches and applies a preferred ratio within bounds", () => {
+  const initial = editPay(orchardLines, diamond4, { ...edit, amount: "1" });
+  const raisedTier = editPay(
+    initial,
+    { symbolId: "star", count: 4 },
+    { ...edit, amount: "3.1" },
+  );
+  const tied = editPay(raisedTier, diamond4, {
+    ...edit,
+    policy: "Auto",
+    increment: "0.25",
+  });
+  // Their shared 0.5× grid must clear Star's 3.1× award for four matches.
+  const bounded = editPay(tied, diamond5, {
+    ...edit,
+    policy: "Bounded",
+    min: "6",
+    max: "10",
+  });
+  const proposal = proposePayRow(bounded, diamondIn(bounded), "Steep");
+  expect(proposal.values).toEqual(
+    new Map([
+      [3, "3.5"],
+      [4, "3.5"],
+    ]),
+  );
+  expect(
+    readPayCell(
+      applyPayRow(bounded, "diamond", proposal.values ?? new Map()),
+      diamond5,
+    ),
+  ).toMatchObject({
+    amount: "10",
+    policy: "Bounded",
+    rule: { min: "6", max: "10" },
+  });
+
+  const preferred = editPay(orchardLines, diamond4, {
+    ...edit,
+    policy: "Preferred",
+    preference: "ratio",
+    amount: "4.25",
+  });
+  expect(
+    proposePayRow(preferred, diamondIn(preferred), "Gentle").values,
+  ).toEqual(
+    new Map([
+      [4, "4.3"],
+      [5, "10"],
+    ]),
+  );
+});
+
+it("reports infeasible order between locked awards without creating a revision", () => {
+  const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+  draft.edit("Lock Diamond", (value) =>
+    editPay(value, diamond4, { ...edit, amount: "2" }),
+  );
+  const { value } = draft.revision.get();
+  const result = proposePayRow(value, diamondIn(value), "Standard");
+  expect(result.error).toContain("no feasible progression");
+  expect(result.values).toBeUndefined();
+  expect(draft.history.get().position).toBe(1);
+  expect(readPayCell(value, diamond4)).toMatchObject({
+    amount: "2",
+    policy: "Locked",
+  });
+});
+
+it("removes disabled matches from math and can remap an award with its settings", () => {
+  const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+  draft.edit("Disable Star award", (value) =>
+    editPay(
+      value,
+      { symbolId: "star", count: 4 },
+      { ...edit, policy: "Disabled" },
+    ),
+  );
+  draft.edit("Lock Diamond award", (value) =>
+    editPay(value, diamond4, { ...edit, amount: "5.05", increment: "0.05" }),
+  );
+  const before = draft.revision.get().value;
+  const { definition } = resolveLinesMath(linesAuthoringJson(before));
+  expect(
+    definition.awards.find(
+      ({ symbolId, count }) => symbolId === "star" && count === 4,
+    ),
+  ).toBeUndefined();
+  draft.edit("Remap Diamond to Star", (value) =>
+    changeSymbolParticipation(value, "diamond", "delete", "star"),
+  );
+  expect(
+    readPayCell(draft.revision.get().value, { symbolId: "star", count: 4 }),
+  ).toMatchObject({ amount: "5.05", policy: "Locked", increment: "0.05" });
+  draft.undo();
+  expect(draft.revision.get().value).toBe(before);
+  expect(readPayCell(before, { symbolId: "star", count: 4 })).toMatchObject({
+    policy: "Disabled",
+    rule: { previous: "3" },
+  });
+
+  const restored = editPay(
+    before,
+    { symbolId: "star", count: 4 },
+    { ...edit, policy: "Auto" },
+  );
+  expect(readPayCell(restored, { symbolId: "star", count: 4 })).toMatchObject({
+    amount: "3",
+    policy: "Auto",
+  });
+  expect(applyPayRow(restored, "star", new Map())).toBe(restored);
+});

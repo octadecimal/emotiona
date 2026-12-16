@@ -11,6 +11,8 @@ import {
   weightRange,
 } from "./lines-draft";
 import type { LinesDraft, LinesSymbol, SymbolSetting } from "./lines-draft";
+import { paySelection } from "./paytable";
+import { PaytableInspector } from "./paytable-inspector";
 import type { EditorProps } from "./registry";
 import { SymbolGlyph, useSelectedSymbol } from "./symbols-library";
 
@@ -402,6 +404,8 @@ function InspectorFields({
 export function SymbolInspector({ draft }: EditorProps<LinesDraft>) {
   const symbol = useSelectedSymbol(draft);
   const { id, value } = useStudioValue(draft.revision);
+  const award = paySelection(useStudioValue(draft.selection));
+  if (award) return <PaytableInspector draft={draft} {...award} />;
   if (!symbol) return <p>Select a symbol to inspect it.</p>;
   return (
     <>

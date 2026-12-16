@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { useStudioSelector, useStudioValue } from "./draft";
 import { symbolReferences } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { Paytable, paySelection } from "./paytable";
 import type { EditorProps } from "./registry";
 import "./symbols.css";
 
@@ -93,16 +94,19 @@ const SymbolRow = memo(function SymbolRow({
   );
 });
 
-type LibraryView = "Symbols" | "Reel references" | "Paytable references";
+type LibraryView = "Symbols" | "Reel references" | "Paytable";
 
-export function SymbolsLibrary({ draft, inspect }: EditorProps<LinesDraft>) {
+export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
+  const { draft, inspect } = props;
   const { symbols, awards, strips, lines } = useStudioSelector(
     draft.revision,
     ({ value }) => value,
   );
   const [view, setView] = useState<LibraryView>("Symbols");
   const selected = useSelectedSymbol(draft);
-  const activeView = selected ? view : "Symbols";
+  const selection = useStudioValue(draft.selection);
+  const pending = useStudioValue(draft.pending);
+  const activeView = view === "Reel references" && !selected ? "Symbols" : view;
   const maxWeight = Math.max(1, ...symbols.map(({ weight }) => weight.value));
   const enabled = symbols.filter(({ enabled }) => enabled);
 
@@ -116,30 +120,37 @@ export function SymbolsLibrary({ draft, inspect }: EditorProps<LinesDraft>) {
         <button
           type="button"
           aria-pressed={activeView === "Symbols"}
-          onClick={() => setView("Symbols")}
+          disabled={pending}
+          onClick={() => {
+            const award = paySelection(selection);
+            if (award) draft.select({ kind: "symbol", id: award.symbolId });
+            setView("Symbols");
+          }}
         >
           Symbols
         </button>
         {selected && (
-          <>
-            <button
-              type="button"
-              aria-pressed={activeView === "Reel references"}
-              onClick={() => setView("Reel references")}
-            >
-              Reel references
-            </button>
-            <button
-              type="button"
-              aria-pressed={activeView === "Paytable references"}
-              onClick={() => setView("Paytable references")}
-            >
-              Paytable references
-            </button>
-          </>
+          <button
+            type="button"
+            aria-pressed={activeView === "Reel references"}
+            disabled={pending}
+            onClick={() => setView("Reel references")}
+          >
+            Reel references
+          </button>
         )}
+        <button
+          type="button"
+          aria-pressed={activeView === "Paytable"}
+          disabled={pending}
+          onClick={() => setView("Paytable")}
+        >
+          Paytable
+        </button>
       </div>
-      {activeView === "Symbols" || !selected ? (
+      {activeView === "Paytable" ? (
+        <Paytable {...props} />
+      ) : activeView === "Symbols" || !selected ? (
         <div className="studio-preview-card">
           <div className="studio-symbol-section-title">
             <h2>Symbol library</h2>
@@ -193,13 +204,7 @@ export function SymbolsLibrary({ draft, inspect }: EditorProps<LinesDraft>) {
               <SymbolGlyph symbol={selected} /> {selected.name}
             </small>
           </div>
-          {activeView === "Reel references" ? (
-            <ReelReferences draft={draft} selected={selected} />
-          ) : (
-            <AwardReferences
-              awards={awards.filter(({ symbolId }) => symbolId === selected.id)}
-            />
-          )}
+          <ReelReferences draft={draft} selected={selected} />
         </div>
       )}
       <p className="studio-symbol-note">
@@ -230,28 +235,6 @@ function ReelReferences({
         </div>
       ))}
     </dl>
-  );
-}
-
-function AwardReferences({ awards }: { awards: LinesDraft["awards"] }) {
-  return (
-    <>
-      <p className="studio-symbol-note">
-        Awards in multiples of the total wager.
-      </p>
-      {awards.length ? (
-        <dl className="studio-symbol-references">
-          {awards.map(({ count, multiplier }) => (
-            <div key={count}>
-              <dt>{count} matches</dt>
-              <dd>{multiplier}×</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p>No awards reference this symbol.</p>
-      )}
-    </>
   );
 }
 
