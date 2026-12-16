@@ -99,8 +99,7 @@ describe("AuthGate", () => {
     render(<AuthGate />);
     expect(
       await screen.findByRole("heading", {
-        name: "Emotiona Studio",
-        exact: true,
+        name: /^Emotiona Studio$/u,
       }),
     ).toBeVisible();
     expect(replace).not.toHaveBeenCalled();
@@ -132,8 +131,7 @@ describe("AuthGate", () => {
     stubApi(emptyWorkspace);
     render(<AuthGate />);
     await screen.findByRole("heading", {
-      name: "Emotiona Studio",
-      exact: true,
+      name: /^Emotiona Studio$/u,
     });
     act(() => reportUnauthenticated());
     expect(replace).toHaveBeenCalledWith("/sign-in?expired=1");
