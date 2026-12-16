@@ -1,8 +1,8 @@
 # Studio features and round state
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -16,6 +16,10 @@ A feature can retrigger on its last spin. Evaluating a static winning grid misse
 
 1. Share one definition across Flow, Rules and Test. Defer visual programming to its own design. (2026-12-15)
 2. Use replayable state and complete-round returns. Keep manual scenarios separate. (2026-12-15)
+3. Evaluate simultaneous guards on the same pre-action state. Execute matching rules by descending priority and ascending stable ID, and abort before applying actions if multiple controls match. (2026-12-15, [#178](https://github.com/octadecimal/emotiona/pull/178))
+4. Complete-round discovery classifies the final settled total across all modes. An interrupted round supplies no reusable outcome. A feature spin credits wins using its current multiplier. Advance the next multiplier and check retriggers before testing for feature exit. Hard caps clip the final credit exactly and terminate the round before another transition or draw. (2026-12-15, [#197](https://github.com/octadecimal/emotiona/pull/197))
+5. Forced feature traces have no seeded replay identity and are ineligible for generation or reusable evidence. (2026-12-16, [#203](https://github.com/octadecimal/emotiona/pull/203))
+6. Bind explicit settlement policies and their versions to canonical math. A policy change invalidates frozen allocation and replay evidence. Preserve the credited and raw award ledger alongside pool eligibility. Keep excluded natural outcomes out of allocated probability and block either package type when eligibility leaves an allocation uncovered. Use archive v4 for unpinned explicit policies with any supplement selection. Keep the v5 distribution hash independent of discovery checkpoint identity and verify maximum return evidence for pinned runs. (2026-12-16, [#214](https://github.com/octadecimal/emotiona/pull/214))
 
 ## Slices
 

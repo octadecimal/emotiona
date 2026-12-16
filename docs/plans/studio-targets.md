@@ -1,8 +1,8 @@
 # Studio payout targets
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -18,6 +18,9 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 2. Apply valid edits immediately with one undo for the whole rebalance. (2026-12-15)
 3. Separate probabilities, contributions and diversity from natural reachability. (2026-12-15)
 4. Include both broad ranges and individual exact payouts in the first playable milestone. (2026-12-15)
+5. When prior flexible shares provide no eligible allocation basis, carry unresolved probability forward explicitly. Development may disclose and relax a distinct-seed shortfall. Grid, pattern, and experience shortfalls remain blocking. (2026-12-15, [#170](https://github.com/octadecimal/emotiona/pull/170))
+6. Only positively weighted keys contribute coverage or diversity evidence. Discovery readiness and export eligibility remain separate. Whole-range minima include positive exact carve-outs, while remainder minima cover only positive remainder allocations. (2026-12-15, [#182](https://github.com/octadecimal/emotiona/pull/182))
+7. Reconcile feature, pattern, tail, and dispersion targets jointly over completed rounds. Attribute credited awards once. Treat overlapping tags as filters. Saved round-target intent contributes to target identity. Payout-only discovery requires explicit, revision-scoped opt-in when round targets are applied. (2026-12-16, [#206](https://github.com/octadecimal/emotiona/pull/206))
 
 ## Slices
 

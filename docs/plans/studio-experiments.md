@@ -1,8 +1,8 @@
 # Studio revisions and experiments
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -16,6 +16,9 @@ Changing a paytable can change feature flow. Previous results must remain attrib
 
 1. Keep drafts, immutable revisions, jobs and results distinct. (2026-12-15)
 2. Preserve private ownership and original saves. Support comparison, parameter sweeps and reusable components. (2026-12-15)
+3. Revision and result consumers should require the frozen mathematical identity and version tuple before reusing evidence. Target-dependent evidence also requires matching target identity. Access to revision material is granted by current game ownership or a live revision share, never by a digest. (2026-12-15, [#171](https://github.com/octadecimal/emotiona/pull/171))
+4. Reserve bytes and acquire leases through the shared owner-scoped ledger in the same immediate write transaction as the operation that needs them. Honor leases during collection and keep expired summaries separate from reusable evidence. Verified run selection carries the strong SHA-256 digests of both authorized artifacts and requires fresh terminal evidence. (2026-12-15, [#201](https://github.com/octadecimal/emotiona/pull/201))
+5. Verify artifact identity and comparison compatibility before showing deltas. Retain sweep provenance alongside immutable job inputs. The server verifies the reference hash on the center point and records the submitted source hash on the other points. Require current-revision consent and use the normal paytable validator for adoption. (2026-12-16, [#209](https://github.com/octadecimal/emotiona/pull/209))
 
 ## Slices
 

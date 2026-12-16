@@ -1,8 +1,8 @@
 # Studio workspace and integration
 
-**Status:** proposed
+**Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md). No work selected.
+Part of the [Studio 1.x design](../studio-design/README.md).
 
 [Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
 
@@ -19,6 +19,9 @@ The approved studies share selection and a utility panel. Integration needs one 
 3. Preserve original saves and public access during migration. (2026-12-15)
 4. Offer an opt-in preview as each editor becomes usable, before the whole journey is complete. (2026-12-15)
 5. The first playable milestone uses editable 5×3 Lines and both range and exact payout targets. Keep scatter and Free Spins for later 1.x slices. (2026-12-15)
+6. Keep selection, game mode, and panel layout out of draft revision history. Apply each complete editing gesture as one revision, including its dependent changes. (2026-12-15, [#169](https://github.com/octadecimal/emotiona/pull/169))
+7. Round playback renders recorded events, including credited awards and accepted positions when present. It never recomputes wins or fills gaps in a trace. Keep forced scenario grids explicitly labeled and separate from generated rounds. (2026-12-15, [#177](https://github.com/octadecimal/emotiona/pull/177))
+8. Keep default entry reversible independently of stored data. Authenticate legacy conversion again at commit time and write each confirmed conversion as a new private draft. (2026-12-16, [#215](https://github.com/octadecimal/emotiona/pull/215))
 
 ## Preview contract
 
