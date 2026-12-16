@@ -5,7 +5,7 @@ use common::{same_origin, signed_in, site};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
-const PATH: &str = "/api/lines/scenario";
+const PATH: &str = "/api/studio/lines-scenario";
 
 fn scenario() -> Value {
     json!({

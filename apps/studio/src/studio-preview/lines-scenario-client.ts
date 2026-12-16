@@ -6,6 +6,7 @@ import {
   index,
   object,
 } from "../round-contract/wire";
+import { sendStudioRequest } from "../service-transport";
 import type { Position } from "./path-board";
 
 function readPosition(input: unknown): Position {
@@ -57,12 +58,11 @@ function readScenario(input: unknown) {
 export type ScenarioResult = ReturnType<typeof readScenario>;
 
 export async function evaluateScenario(body: string, signal: AbortSignal) {
-  const response = await fetch("/api/lines/scenario", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+  const response = await sendStudioRequest(
+    "/api/studio/lines-scenario",
     body,
     signal,
-  });
+  );
   const data: unknown = await response.json();
   if (!response.ok) {
     if (

@@ -15,7 +15,7 @@ use serde_json::value::RawValue;
 use crate::{ApiError, AppState, request::json_body};
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/lines/scenario", post(evaluate))
+    Router::new().route("/api/studio/lines-scenario", post(evaluate))
 }
 
 #[derive(Deserialize)]
