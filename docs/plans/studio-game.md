@@ -93,21 +93,16 @@ Rules:
 
 ### Slice 6: Paths and scenario testing
 
-- **Status:** in progress
+- **Status:** merged in #189
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added opt-in [Paylines](../../apps/studio/src/studio-preview/paylines.tsx) and [Win Rules](../../apps/studio/src/studio-preview/lines-scenario.tsx) views. Members can draw paths, mirror or duplicate them, load presets, generate up to 243 distinct paths, inspect coverage and test a painted grid without running generation. Disabling line 4 changes the starter scenario from 26× to 1×.
 
-Mockup: [Paths and scenario testing](mockups/studio-game/6.html)
+Rules:
 
-**Outcome** A designer can change active lines and explain a paid grid (Decision 3).
-
-**Changes for members** Inspect path coverage and test a rule without running generation.
-
-Edit active cells, presets, mirror, duplicate disabled, distinct generation and heatmaps. Reject invalid paths and duplicate activation. Test painted scenarios through the evaluator with a trace of actual paying positions. Keep them separate from seed evidence.
-
-**Verify** Count 243 possible rectangular paths. Disable a line and compare totals on the same grid. Verify a manual grid cannot satisfy a quota.
+- Validate one position per reel and unique enabled geometry. Keep copies disabled until reshaped or the conflicting line is disabled. Count only enabled paths in the coverage heatmap and executable definition. Apply each path change as one undoable revision.
+- Use the Lines evaluator to trace qualifying matches and highlight the actual positions of each credited award. Painted scenarios may use unreachable grids. Only verified seeded outcomes count toward seed quotas.
 
 ### Slice 7: Weights, counts and clustering
 
