@@ -35,6 +35,8 @@ const accounts = [
   ["create-member", "mixed-reader-phone"],
   ["create-member", "export-desktop"],
   ["create-member", "export-phone"],
+  ["create-member", "journey-desktop"],
+  ["create-member", "journey-phone"],
 ] as const;
 
 function run(command: string, args: string[], cwd: string, shell = false) {
@@ -81,7 +83,19 @@ async function freePorts(): Promise<[number, number]> {
 if (process.env.EMOTIONA_E2E_PREBUILT_API !== "true") {
   run(
     "cargo",
-    ["build", "--locked", "--release", "-p", "emotiona-api"],
+    [
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "emotiona-api",
+      "--bin",
+      "emotiona-api",
+      "-p",
+      "emotiona-export",
+      "--example",
+      "inspect",
+    ],
     repoRoot,
   );
 }
@@ -89,10 +103,18 @@ if (process.env.EMOTIONA_E2E_PREBUILT_API !== "true") {
 const scratch = await mkdtemp(join(tmpdir(), "emotiona-e2e-"));
 const dataDir = join(scratch, "data");
 const staticDir = join(scratch, "dist");
-const binary = join(
+const releaseDir = join(
   process.env.CARGO_TARGET_DIR ?? join(repoRoot, "target"),
   "release",
+);
+const binary = join(
+  releaseDir,
   process.platform === "win32" ? "emotiona-api.exe" : "emotiona-api",
+);
+const consumer = join(
+  releaseDir,
+  "examples",
+  process.platform === "win32" ? "inspect.exe" : "inspect",
 );
 
 try {
@@ -142,6 +164,7 @@ try {
         EMOTIONA_E2E_STUDIO_PORT: String(studioPort),
         EMOTIONA_E2E_API_PORT: String(apiPort),
         EMOTIONA_E2E_API_BIN: binary,
+        EMOTIONA_E2E_PACKAGE_CONSUMER: consumer,
         EMOTIONA_DATA_DIR: dataDir,
         EMOTIONA_E2E_STATIC_DIR: staticDir,
         EMOTIONA_E2E_AUTH_FILE: join(scratch, "member.json"),
