@@ -715,6 +715,7 @@ fn real_quota_refuses_growth_and_reclaims_only_expired_evidence() {
         store::evidence(auth, &account, &id(1)),
         Err(Error::Missing)
     ));
+    assert!(matches!(real(auth, &account, 1, 1), Err(Error::Conflict)));
 }
 
 #[test]
@@ -1255,4 +1256,125 @@ fn byte_quota_recovers_at_expiry_but_preserves_leased_input() {
         .unwrap();
     assert_eq!((a_rows, b_rows), (1, 1));
     assert!(publish(&store.auth, &lease, evaluate(&lease)).unwrap());
+}
+
+#[test]
+fn history_replay_survives_cleanup_and_then_keeps_summary_only() {
+    let fixtures = Store::new();
+    let auth = &fixtures.auth;
+    let account = account(auth);
+    let other = fixtures.reopen();
+    real(auth, &account, 1, 1).unwrap();
+    real(auth, &account, 2, 1).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    super::history::bookmark(auth, &account, &id(2), true).unwrap();
+    fixtures.advance(RETENTION_SECONDS - 1);
+    let account = self::account(auth);
+
+    let checkpoints = worker::Checkpoints::default();
+    let replay = store::with_replay_lease(auth, &account, &id(1), |evidence| {
+        fixtures.advance(1);
+        worker::tick(&other, false, || true)?;
+        let retained: i64 = other.db().query_row(
+            "SELECT count(*) FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2",
+            (account.account_id, id(1)),
+            |row| row.get(0),
+        )?;
+        assert_eq!(retained, 2);
+        assert!(matches!(
+            store::evidence(&other, &account, &id(1)),
+            Err(Error::Missing)
+        ));
+        checkpoints.evidence(auth, &account, evidence, Some(0))
+    })
+    .unwrap();
+    let trace: Value = serde_json::from_slice(&replay).unwrap();
+    assert!(trace.is_object());
+    let history = serde_json::to_value(super::history::list(&other, &account).unwrap()).unwrap();
+    let archived = &history["runs"][1];
+    assert_eq!(archived["id"], id(1));
+    assert_eq!(archived["available"], false);
+    assert_eq!(archived["cursor"], 1);
+    assert_eq!(archived["bytes"], 0);
+    assert_eq!(archived["resultDigest"], Value::Null);
+    assert!(archived["provenance"]["planHash"].is_string());
+    assert!(matches!(
+        store::artifact(&other, &account, &id(1), "result", false),
+        Err(Error::Missing)
+    ));
+    assert!(store::artifact(&other, &account, &id(2), "result", false).is_ok());
+    super::history::bookmark(&other, &account, &id(2), false).unwrap();
+    assert!(matches!(
+        store::artifact(&other, &account, &id(2), "result", false),
+        Err(Error::Missing)
+    ));
+}
+
+#[test]
+fn idle_expiry_respects_download_leases_and_reclaims_shared_quota() {
+    use super::retention::{
+        OWNER_BYTES, acquire_reservation_lease, release_reservation, release_reservation_lease,
+        reserve, reserved,
+    };
+    let fixtures = Store::new();
+    let auth = &fixtures.auth;
+    let owner = fixtures.owner("a");
+    let account = account(auth);
+    let reaper = fixtures.reopen();
+    auth.db()
+        .execute_batch(
+            "CREATE TABLE staged_test_package (
+            owner INTEGER NOT NULL, key TEXT NOT NULL, bytes BLOB NOT NULL,
+            PRIMARY KEY (owner, key),
+            FOREIGN KEY (owner, key) REFERENCES artifact_reservations(owner, key) ON DELETE CASCADE
+         ) STRICT;",
+        )
+        .unwrap();
+    write(auth, |tx, now| {
+        reserve(tx, owner, "package", OWNER_BYTES, now + 1, now)?;
+        tx.execute(
+            "INSERT INTO staged_test_package VALUES (?1, 'package', X'0012')",
+            [owner],
+        )?;
+        acquire_reservation_lease(tx, owner, "package", "first", now + 3, now)?;
+        acquire_reservation_lease(tx, owner, "package", "second", now + 4, now)?;
+        release_reservation(tx, owner, "package")?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(matches!(
+        real(auth, &account, 1, 1),
+        Err(Error::Limit("storage_bytes"))
+    ));
+    fixtures.advance(1);
+    let connection = auth.db();
+    assert!(!super::history::has_expired_reservations(&connection, START + 1).unwrap());
+    drop(connection);
+    worker::tick(&reaper, false, || true).unwrap();
+    write(auth, |tx, now| {
+        assert!(matches!(
+            acquire_reservation_lease(tx, owner, "package", "late", now + 2, now),
+            Err(Error::Missing)
+        ));
+        release_reservation_lease(tx, owner, "package", "first")?;
+        assert_eq!(reserved(tx, owner, false)?.0, OWNER_BYTES);
+        assert_eq!(
+            tx.query_row("SELECT count(*) FROM staged_test_package", [], |row| row
+                .get::<_, i64>(0))?,
+            1
+        );
+        Ok(())
+    })
+    .unwrap();
+    fixtures.advance(3);
+    worker::tick(&reaper, false, || true).unwrap();
+    assert_eq!(
+        auth.db()
+            .query_row("SELECT count(*) FROM staged_test_package", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    real(auth, &account, 1, 1).unwrap();
 }

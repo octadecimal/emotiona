@@ -7,15 +7,13 @@ use super::{
     Error, Result,
     generation::{PreparedRun, Revision},
     input::{Prepared, checkpoint_digest, digest, input_digest},
-    retention::{RETENTION_SECONDS, expire, register},
+    retention::{self, RETENTION_SECONDS, expire, register},
 };
 
 const OWNER_QUEUED: i64 = 4;
 const TOTAL_QUEUED: i64 = 32;
 const OWNER_ROWS: i64 = 64;
 const TOTAL_ROWS: i64 = 512;
-const OWNER_BYTES: i64 = 2 * 1024 * 1024;
-const TOTAL_BYTES: i64 = 16 * 1024 * 1024;
 pub(super) const OWNER_BATCHES_PER_MINUTE: i64 = 128;
 pub(super) const TOTAL_BATCHES_PER_MINUTE: i64 = 512;
 const OWNER_INPUTS_PER_MINUTE: i64 = 32;
@@ -56,7 +54,8 @@ fn find(tx: &Transaction<'_>, owner: i64, id: &str, now: i64) -> Result<Option<J
                          THEN 'paused' ELSE j.state END,
                     j.input_digest, j.snapshot_hash, j.seed_count, j.cursor, j.expires_at, j.failure
              FROM generation_jobs j LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
-             WHERE j.owner = ?1 AND j.id = ?2 AND (j.expires_at IS NULL OR j.expires_at > ?3)",
+             WHERE j.owner = ?1 AND j.id = ?2 AND (j.expires_at IS NULL OR j.expires_at > ?3
+                 OR EXISTS (SELECT 1 FROM generation_bookmarks b WHERE b.owner = ?1 AND b.job_id = ?2))",
             (owner, id, now),
             view,
         )
@@ -74,7 +73,10 @@ pub(super) fn write<T>(
     Ok(result)
 }
 
-fn read<T>(auth: &Auth, operation: impl FnOnce(&Transaction<'_>, i64) -> Result<T>) -> Result<T> {
+pub(super) fn read<T>(
+    auth: &Auth,
+    operation: impl FnOnce(&Transaction<'_>, i64) -> Result<T>,
+) -> Result<T> {
     let mut db = auth.db();
     let tx = db.transaction()?;
     operation(&tx, auth.now_secs())
@@ -85,8 +87,6 @@ struct Usage {
     jobs: i64,
     owner_rows: i64,
     rows: i64,
-    owner_bytes: i64,
-    bytes: i64,
 }
 
 fn capacity(
@@ -101,9 +101,7 @@ fn capacity(
     let usage = tx.query_row(
         "SELECT count(*) FILTER (WHERE owner = ?1 AND expires_at IS NULL),
                 count(*) FILTER (WHERE expires_at IS NULL),
-                count(*) FILTER (WHERE owner = ?1), count(*),
-                coalesce(sum(reserved_bytes) FILTER (WHERE owner = ?1), 0),
-                coalesce(sum(reserved_bytes), 0)
+                count(*) FILTER (WHERE owner = ?1), count(*)
          FROM generation_jobs WHERE (driver IS 'seed-stub-v1') = ?2",
         (owner, stub),
         |row| {
@@ -112,8 +110,6 @@ fn capacity(
                 jobs: row.get(1)?,
                 owner_rows: row.get(2)?,
                 rows: row.get(3)?,
-                owner_bytes: row.get(4)?,
-                bytes: row.get(5)?,
             })
         },
     )?;
@@ -123,9 +119,8 @@ fn capacity(
     if usage.owner_rows >= OWNER_ROWS || usage.rows >= TOTAL_ROWS {
         return Err(Error::Limit("retained_jobs"));
     }
-    if reservation > OWNER_BYTES - usage.owner_bytes || reservation > TOTAL_BYTES - usage.bytes {
-        return Err(Error::Limit("storage_bytes"));
-    }
+    let (own_bytes, bytes) = retention::reserved(tx, owner, stub)?;
+    retention::check_bytes(own_bytes, bytes, reservation)?;
     let (own, total) = work_usage(tx, owner, now)?;
     if own >= OWNER_BATCHES_PER_MINUTE || total >= TOTAL_BATCHES_PER_MINUTE {
         return Err(Error::Limit("worker_budget"));
@@ -203,6 +198,13 @@ fn insert_checkpoint(
     checkpoint: &[u8],
 ) -> Result<Job> {
     expire(tx, now)?;
+    if tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM generation_expired_history WHERE owner = ?1 AND id = ?2)",
+        (owner, id),
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(Error::Conflict);
+    }
     let input_digest = input_digest(owner, id, &prepared.bytes);
     if let Some(existing) = find(tx, owner, id, now)? {
         return if existing.input_digest == input_digest {
@@ -355,29 +357,68 @@ pub(super) struct Evidence {
 }
 
 pub(super) fn evidence(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Evidence> {
-    read(auth, |tx, now| {
+    read(auth, |tx, now| read_evidence(tx, account, id, now))
+}
+
+pub(super) fn with_replay_lease<T>(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
+    inspect: impl FnOnce(Evidence) -> Result<T>,
+) -> Result<T> {
+    let mut token = [0u8; 16];
+    getrandom::fill(&mut token).map_err(|error| Error::Storage(error.to_string()))?;
+    let lease: String = token.iter().map(|byte| format!("{byte:02x}")).collect();
+    let owner = account.account_id;
+    let evidence = write(auth, |tx, now| {
+        let evidence = read_evidence(tx, account, id, now)?;
+        retention::acquire_run_lease(tx, owner, id, &lease, now.saturating_add(60), now)?;
+        Ok(evidence)
+    })?;
+    let result = inspect(evidence);
+    write(auth, |tx, now| {
         authorize(tx, account, now)?;
-        let owner = account.account_id;
-        let job = find(tx, owner, id, now)?.ok_or(Error::Missing)?;
-        let (input, checkpoint, saved_digest): (Vec<u8>, Vec<u8>, String) = tx.query_row(
+        let active = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM generation_read_leases
+             WHERE owner = ?1 AND job_id = ?2 AND lease_id = ?3 AND expires_at > ?4)",
+            (owner, id, &lease, now),
+            |row| row.get::<_, bool>(0),
+        )?;
+        retention::release_run_lease(tx, owner, id, &lease)?;
+        expire(tx, now)?;
+        Ok(active)
+    })?
+    .then_some(result)
+    .ok_or(Error::Missing)?
+}
+
+fn read_evidence(
+    tx: &Transaction<'_>,
+    account: &CurrentAccount,
+    id: &str,
+    now: i64,
+) -> Result<Evidence> {
+    authorize(tx, account, now)?;
+    let owner = account.account_id;
+    let job = find(tx, owner, id, now)?.ok_or(Error::Missing)?;
+    let (input, checkpoint, saved_digest): (Vec<u8>, Vec<u8>, String) = tx.query_row(
             "SELECT i.bytes, j.retained, j.checkpoint_digest
              FROM generation_runs r JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
              JOIN generation_artifacts i ON i.owner = r.owner AND i.job_id = r.job_id AND i.kind = 'input'
-             WHERE r.owner = ?1 AND r.job_id = ?2 AND (i.expires_at IS NULL OR i.expires_at > ?3)",
-            (owner, id, now),
+             WHERE r.owner = ?1 AND r.job_id = ?2",
+            (owner, id),
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?.ok_or(Error::Missing)?;
-        if input_digest(owner, id, &input) != job.input_digest
-            || checkpoint_digest(&job.input_digest, job.cursor, &checkpoint) != saved_digest
-        {
-            return Err(Error::Corrupt);
-        }
-        Ok(Evidence {
-            job,
-            input,
-            checkpoint,
-            checkpoint_digest: saved_digest,
-        })
+    if input_digest(owner, id, &input) != job.input_digest
+        || checkpoint_digest(&job.input_digest, job.cursor, &checkpoint) != saved_digest
+    {
+        return Err(Error::Corrupt);
+    }
+    Ok(Evidence {
+        job,
+        input,
+        checkpoint,
+        checkpoint_digest: saved_digest,
     })
 }
 
@@ -388,7 +429,8 @@ pub(super) fn evidence_is_current(
 ) -> Result<bool> {
     Ok(auth.db().query_row(
         "SELECT EXISTS (SELECT 1 FROM generation_jobs WHERE owner = ?1 AND id = ?2
-            AND checkpoint_digest = ?3 AND (expires_at IS NULL OR expires_at > ?4))",
+            AND checkpoint_digest = ?3 AND (expires_at IS NULL OR expires_at > ?4
+                OR EXISTS (SELECT 1 FROM generation_bookmarks WHERE owner = ?1 AND job_id = ?2)))",
         (
             account.account_id,
             &evidence.job.id,
@@ -416,7 +458,8 @@ pub(super) fn compatible(auth: &Auth, account: &CurrentAccount, id: &str) -> Res
             "SELECT j.id, j.state, j.input_digest, j.snapshot_hash, j.seed_count,
                     j.cursor, j.expires_at, j.failure
              FROM generation_runs r JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
-             WHERE r.owner = ?1 AND r.execution_key = ?2 AND j.expires_at > ?3
+             WHERE r.owner = ?1 AND r.execution_key = ?2 AND (j.expires_at > ?3 OR EXISTS (
+                 SELECT 1 FROM generation_bookmarks b WHERE b.owner = j.owner AND b.job_id = j.id))
                AND j.cursor > 0 AND j.id <> ?4
              ORDER BY j.cursor DESC, j.id",
         )?;
@@ -467,7 +510,7 @@ fn require_visible(tx: &Transaction<'_>, owner: i64, id: &str, allow_stub: bool)
     Ok(())
 }
 
-fn authorize(tx: &Transaction<'_>, account: &CurrentAccount, now: i64) -> Result<()> {
+pub(super) fn authorize(tx: &Transaction<'_>, account: &CurrentAccount, now: i64) -> Result<()> {
     if !account.is_active(tx, now)? {
         return Err(Error::Unauthenticated);
     }
@@ -499,7 +542,8 @@ pub(super) fn artifact(
         require_visible(tx, account.account_id, id, allow_stub)?;
         tx.query_row(
             "SELECT digest, bytes FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2
-             AND kind = ?3 AND (expires_at IS NULL OR expires_at > ?4)",
+             AND kind = ?3 AND (expires_at IS NULL OR expires_at > ?4
+                 OR EXISTS (SELECT 1 FROM generation_bookmarks WHERE owner = ?1 AND job_id = ?2))",
             (account.account_id, id, kind, now),
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
