@@ -4,7 +4,7 @@ use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{
     free_spins::{self, EVALUATOR_VERSION as FREE_SPINS_VERSION},
     stream::STREAM_VERSION,
-    win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, WinRules},
+    win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, TOPOLOGY_EVALUATOR_VERSION, WinRules},
 };
 use crate::{independent, lines::LINES_EVALUATOR_VERSION};
 use exact::Quantize;
@@ -373,7 +373,7 @@ const FREE_SPINS_MATH_TAG: &str = "emotiona-free-spins-math";
 fn bind_rules(base: &[u8], rules: &WinRules) -> Result<Vec<u8>, String> {
     let base = serde_json::from_slice::<&serde_json::value::RawValue>(base)
         .map_err(|error| error.to_string())?;
-    serde_json::to_vec(&(RULES_MATH_TAG, WIN_RULES_VERSION, base, rules))
+    serde_json::to_vec(&(RULES_MATH_TAG, rules.version(), base, rules))
         .map_err(|error| error.to_string())
 }
 
@@ -382,6 +382,10 @@ fn bind_free_spins(
     feature: Snapshot,
     config: free_spins::Config,
 ) -> Result<ResolvedSnapshot, String> {
+    require(
+        base.snapshot.evaluator_version == WIN_RULES_VERSION,
+        "Free Spins require evaluator 4 Win Rules",
+    )?;
     let multiplier = config.validate(&base.snapshot.definition, &feature.definition)?;
     base.win_rules
         .as_mut()
@@ -460,7 +464,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         require(
             tag == RULES_MATH_TAG
-                && evaluator == WIN_RULES_VERSION
+                && evaluator == rules.version()
                 && base.get().starts_with(r#"["emotiona-lines-math","#),
             "unsupported Win Rules math version",
         )?;
@@ -477,7 +481,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
             .definition
             .id
             .clone_from(&resolved.math_hash);
-        resolved.snapshot.evaluator_version = WIN_RULES_VERSION;
+        resolved.snapshot.evaluator_version = evaluator;
         resolved.canonical_math = bytes.to_vec();
         resolved.win_rules = Some(rules);
         return Ok(resolved);
@@ -585,7 +589,7 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
                     LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION,
                     false,
                     false
-                ) | (WIN_RULES_VERSION, true, false)
+                ) | (WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION, true, false)
                     | (FREE_SPINS_VERSION, true, true)
             ),
         "unsupported version",
@@ -620,9 +624,18 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         canonical_math(&snapshot, draft.stream_version).map_err(|error| error.to_string())?;
     let mut win_rules = draft.win_rules.map(|Object(rules)| rules);
     if let Some(rules) = &mut win_rules {
+        let expected = if draft.evaluator_version == FREE_SPINS_VERSION {
+            WIN_RULES_VERSION
+        } else {
+            draft.evaluator_version
+        };
+        require(
+            rules.version() == expected,
+            "Evaluator 6 requires a layout, and evaluators 4 and 5 use the original grid",
+        )?;
         rules.normalize(&snapshot.definition)?;
         canonical_math = bind_rules(&canonical_math, rules)?;
-        snapshot.evaluator_version = WIN_RULES_VERSION;
+        snapshot.evaluator_version = rules.version();
     }
     let math_hash = format!("{:x}", Sha256::digest(&canonical_math));
     snapshot.id = math_hash.clone();

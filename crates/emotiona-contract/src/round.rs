@@ -4,7 +4,9 @@ use crate::{
     lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
-    win_rules::{Candidate, EVALUATOR_VERSION as WIN_RULES_VERSION, RuleRound},
+    win_rules::{
+        Candidate, EVALUATOR_VERSION as WIN_RULES_VERSION, RuleRound, TOPOLOGY_EVALUATOR_VERSION,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -262,7 +264,7 @@ pub(crate) fn play_resolved_round_with_event_budget(
                 event_bytes,
             )
         }
-        WIN_RULES_VERSION => play_round_with_event_budget(
+        WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION => play_round_with_event_budget(
             resolved,
             seed,
             rules,

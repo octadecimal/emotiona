@@ -3,6 +3,7 @@ import { independentEvaluatorVersion, maxCellWeight } from "./independent";
 import { freeSpinsVersion, verifyFreeSpins } from "./free-spins";
 
 import { readWinCandidates, winRulesVersion } from "./win-rules";
+import { topologyEvaluatorVersion } from "./topology";
 
 const maxSteps = 4096;
 const maxModeDepth = 17;
@@ -259,7 +260,17 @@ export function readSeededLedger(input: unknown) {
   version(wire.version);
   version(wire.streamVersion);
   const evaluator = u32(wire.evaluatorVersion);
-  ensure(evaluator > 0, "invalid evaluator version");
+  ensure(
+    [
+      1,
+      2,
+      independentEvaluatorVersion,
+      winRulesVersion,
+      freeSpinsVersion,
+      topologyEvaluatorVersion,
+    ].includes(evaluator),
+    "unsupported evaluator version",
+  );
   ensure(
     /^[0-9a-f]{64}$/.test(seededId(wire.snapshotId)),
     "invalid snapshot identity",
@@ -280,7 +291,8 @@ export function readSeededLedger(input: unknown) {
   const { events, total, completion } = ledger;
   const freeSpins = evaluator === freeSpinsVersion;
   if (freeSpins) verifyFreeSpins(ledger);
-  const withRules = evaluator === winRulesVersion;
+  const withRules =
+    evaluator === winRulesVersion || evaluator === topologyEvaluatorVersion;
   const weighted =
     evaluator === independentEvaluatorVersion ||
     (withRules && events[17]?.payload.kind === "cells-revealed");

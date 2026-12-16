@@ -311,3 +311,35 @@ fn feature_source_and_threshold_are_bound_to_replay_identity() {
     draft["freeSpins"]["modeId"] = json!("base");
     assert!(resolve_lines(&draft.to_string()).is_err());
 }
+
+#[test]
+fn free_spins_and_topology_cannot_share_an_evaluator_contract() {
+    use serde_json::value::RawValue;
+
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["winRules"]["layout"] = json!({"heights": [3, 3, 3, 3, 3], "inactive": []});
+    assert!(
+        resolve_lines(&draft.to_string())
+            .unwrap_err()
+            .contains("original grid")
+    );
+    draft["evaluatorVersion"] = json!(6);
+    assert!(
+        resolve_lines(&draft.to_string())
+            .unwrap_err()
+            .contains("unsupported version")
+    );
+
+    draft.as_object_mut().unwrap().remove("freeSpins");
+    let topology = resolve_lines(&draft.to_string()).unwrap();
+    let free_spins = resolve_lines(DRAFT).unwrap();
+    let (tag, version, _, feature, config): (&str, u32, &RawValue, &RawValue, &RawValue) =
+        serde_json::from_slice(free_spins.canonical_math()).unwrap();
+    let topology = serde_json::from_slice::<&RawValue>(topology.canonical_math()).unwrap();
+    let mixed = to_vec(&(tag, version, topology, feature, config)).unwrap();
+    assert!(
+        read_canonical_lines(&mixed)
+            .unwrap_err()
+            .contains("Free Spins require evaluator 4 Win Rules")
+    );
+}

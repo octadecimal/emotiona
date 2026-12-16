@@ -1,3 +1,8 @@
+mod topology;
+
+use topology::{Adjacency, present, read_layout};
+pub use topology::{EVALUATOR_VERSION as TOPOLOGY_EVALUATOR_VERSION, Layout};
+
 use crate::{
     Amount, Definition,
     independent::CellDraws,
@@ -37,7 +42,10 @@ choices!(Stack {
 choices!(Kind {
     Line,
     Scatter,
-    Count
+    Count,
+    Ways,
+    Pattern,
+    Cluster
 });
 choices!(Direction {
     LeftToRight,
@@ -71,6 +79,12 @@ pub struct WinRules {
     multipliers: Vec<Multiplier>,
     #[serde(deserialize_with = "objects")]
     rules: Vec<Rule>,
+    #[serde(
+        default,
+        deserialize_with = "read_layout",
+        skip_serializing_if = "Option::is_none"
+    )]
+    layout: Option<Layout>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -103,6 +117,18 @@ struct Rule {
     symbols: Vec<String>,
     #[serde(deserialize_with = "objects")]
     awards: Vec<GridAward>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    adjacency: Option<Adjacency>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    patterns: Option<Vec<Vec<Position>>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -113,6 +139,32 @@ struct GridAward {
 }
 
 impl WinRules {
+    pub fn layout(&self) -> Option<&Layout> {
+        self.layout.as_ref()
+    }
+
+    pub(crate) fn version(&self) -> u32 {
+        if self.layout.is_some() {
+            TOPOLOGY_EVALUATOR_VERSION
+        } else {
+            EVALUATOR_VERSION
+        }
+    }
+
+    pub(crate) fn active_cells(&self) -> [bool; 15] {
+        std::array::from_fn(|cell| {
+            self.layout()
+                .is_none_or(|layout| layout.is_active([cell / 3, cell % 3]))
+        })
+    }
+
+    fn positions(&self) -> impl Iterator<Item = Position> + '_ {
+        all_positions().filter(|&position| {
+            self.layout()
+                .is_none_or(|layout| layout.is_active(position))
+        })
+    }
+
     pub(crate) fn normalize(&mut self, definition: &Definition) -> Result<(), &'static str> {
         self.normalize_with_multiplier(definition, 1)
     }
@@ -122,6 +174,10 @@ impl WinRules {
         definition: &Definition,
         multiplier: u32,
     ) -> Result<(), &'static str> {
+        if let Some(layout) = &mut self.layout {
+            layout.normalize()?;
+        }
+        let cell_count = self.positions().count();
         let enabled = |id: &String| definition.symbols.contains(id);
         let references = |ids: &mut Vec<String>| {
             ids.sort_unstable();
@@ -164,21 +220,36 @@ impl WinRules {
         let mut ids = BTreeSet::new();
         for rule in &mut self.rules {
             require(
-                valid_id(&rule.id) && ids.insert(&rule.id),
+                valid_id(&rule.id) && ids.insert(rule.id.clone()),
                 "Invalid or duplicate rule ID",
             )?;
             references(&mut rule.symbols)?;
-            let limit = if rule.kind == Kind::Line { 5 } else { 15 };
+            let limit = if matches!(rule.kind, Kind::Line | Kind::Ways) {
+                5
+            } else {
+                cell_count
+            };
             require(
                 (1..=limit).contains(&rule.minimum),
                 "Invalid minimum match count",
             )?;
             if rule.kind == Kind::Line {
                 require(rule.awards.is_empty(), "Line rules use the paytable")?;
+                require(
+                    self.layout.as_ref().is_none_or(|layout| {
+                        definition.lines.iter().all(|line| {
+                            line.rows
+                                .iter()
+                                .enumerate()
+                                .all(|(reel, &row)| layout.is_active([reel, row]))
+                        })
+                    }),
+                    "Enabled paylines must use active cells",
+                )?;
             } else {
                 require(
                     !rule.symbols.is_empty()
-                        && rule.direction == Direction::LeftToRight
+                        && (rule.kind == Kind::Ways || rule.direction == Direction::LeftToRight)
                         && !rule.awards.is_empty(),
                     "Grid rules need qualifying symbols and awards",
                 )?;
@@ -188,15 +259,16 @@ impl WinRules {
                         .windows(2)
                         .all(|pair| pair[0].count != pair[1].count)
                         && rule.awards.iter().all(|award| {
-                            (rule.minimum..=15).contains(&award.count) && award.amount.0 > 0
+                            (rule.minimum..=limit).contains(&award.count) && award.amount.0 > 0
                         }),
                     "Grid awards need unique qualifying counts and positive amounts",
                 )?;
             }
+            rule.normalize_topology(self.layout.as_ref())?;
         }
         require(
             self.work(definition) <= MAX_CANDIDATES,
-            "Win Rules exceed the candidate limit",
+            "Win Rules exceed the 4000 candidate limit",
         )?;
         let factor = |grid: bool| {
             self.multipliers
@@ -212,9 +284,9 @@ impl WinRules {
             Stack::Highest => match_factor,
             Stack::AdditiveBonus => {
                 1 + u128::from(count) * (match_factor - 1)
-                    + u128::from(15 - count) * (grid_factor - 1)
+                    + u128::from(cell_count as u32 - count) * (grid_factor - 1)
             }
-            Stack::Product => match_factor.pow(count) * grid_factor.pow(15 - count),
+            Stack::Product => match_factor.pow(count) * grid_factor.pow(cell_count as u32 - count),
         };
         require(
             self.rules.iter().all(|rule| {
@@ -254,6 +326,8 @@ impl WinRules {
                         } else {
                             1
                         }
+                } else if rule.is_topology() {
+                    rule.topology_work(self.layout().expect("validated topology layout"))
                 } else {
                     rule.awards.len() * rule.symbols.len()
                 }
@@ -268,6 +342,13 @@ impl WinRules {
         grid: &Grid<'_>,
         rule: &'a Rule,
     ) -> Vec<Candidate> {
+        if rule.is_topology() {
+            return self.topology_candidates(
+                self.layout().expect("validated topology layout"),
+                grid,
+                rule,
+            );
+        }
         let mut candidates = Vec::new();
         if rule.kind == Kind::Line {
             let mut lines: Vec<_> = definition.lines.iter().collect();
@@ -313,7 +394,8 @@ impl WinRules {
                 if !self.own_pay(symbol) {
                     continue;
                 }
-                let positions: Vec<_> = all_positions()
+                let positions: Vec<_> = self
+                    .positions()
                     .filter(|&[reel, row]| grid[reel][row] == symbol)
                     .collect();
                 for award in &rule.awards {
@@ -360,7 +442,7 @@ impl WinRules {
     ) -> Candidate {
         let mask = mask(&positions);
         let mut bonuses = Vec::new();
-        for position @ [reel, row] in all_positions() {
+        for position @ [reel, row] in self.positions() {
             let actual = grid[reel][row];
             let matched = mask & bit(position) != 0;
             if let Some(bonus) = self
@@ -412,16 +494,23 @@ impl WinRules {
             let mut occupied = 0_u16;
             for candidate in &mut candidates {
                 let cells = mask(&candidate.positions);
-                let path = candidate.line_id.as_deref().unwrap_or(&candidate.symbol_id);
+                let path = if rule.is_topology() {
+                    ("", cells)
+                } else {
+                    (
+                        candidate.line_id.as_deref().unwrap_or(&candidate.symbol_id),
+                        0,
+                    )
+                };
                 let group = if rule.within == Within::Highest {
-                    ""
+                    ("", 0)
                 } else {
                     path
                 };
                 candidate.disposition =
                     if !matches.insert((path, &candidate.symbol_id, cells, candidate.base)) {
                         Disposition::Duplicate
-                    } else if let Some(&amount) = best.get(group) {
+                    } else if let Some(&amount) = best.get(&group) {
                         if amount == candidate.amount {
                             Disposition::StableTie
                         } else {
@@ -558,7 +647,7 @@ impl<'a> RuleRound<'a> {
 
 impl crate::round::Evaluation for RuleRound<'_> {
     fn version(&self) -> u32 {
-        EVALUATOR_VERSION
+        self.rules.version()
     }
 
     fn step(
