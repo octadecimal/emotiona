@@ -1,0 +1,290 @@
+import { amount, array, ensure, id, index, object, version } from "./wire";
+
+const maxSteps = 4096;
+const maxModeDepth = 17;
+
+function seededId(input: unknown): string {
+  const value = id(input);
+  ensure(value.length <= 64 && !/[^A-Za-z0-9_.-]/.test(value), "invalid ID");
+  return value;
+}
+
+function u32(input: unknown): number {
+  const value = index(input);
+  ensure(value <= 0xffff_ffff, "invalid unsigned integer");
+  return value;
+}
+
+function readVariable(input: unknown) {
+  const { type, value } = object(input, "type value");
+  switch (type) {
+    case "counter":
+      return { type, value: u32(value) };
+    case "amount":
+      return { type, value: amount(value) };
+    case "flag":
+      ensure(typeof value === "boolean", "invalid flag");
+      return { type, value };
+    default:
+      throw new Error("unknown variable type");
+  }
+}
+
+function readPayload(input: unknown) {
+  ensure(
+    typeof input === "object" && input !== null && "kind" in input,
+    "missing event kind",
+  );
+  const { kind } = input;
+  switch (kind) {
+    case "round-started":
+    case "spin-started":
+    case "feature-entered":
+    case "feature-exited":
+      object(input, "kind");
+      return { kind };
+    case "drawn": {
+      const wire = object(input, "kind id bound value rejected");
+      const bound = u32(wire.bound);
+      const value = u32(wire.value);
+      const rejected = u32(wire.rejected);
+      ensure(value < bound && rejected < 64, "invalid accepted draw");
+      return { kind, id: seededId(wire.id), bound, value, rejected };
+    }
+    case "grid-revealed": {
+      const wire = object(input, "kind stops columns");
+      return {
+        kind,
+        stops: array(wire.stops, u32, 5),
+        columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
+      };
+    }
+    case "variable-set": {
+      const {
+        scope,
+        id: variableId,
+        previous,
+        value,
+      } = object(input, "kind scope id previous value");
+      ensure(
+        scope === "round" || scope === "feature" || scope === "spin",
+        "unknown variable scope",
+      );
+      const after = readVariable(value);
+      const before = previous === null ? null : readVariable(previous);
+      ensure(
+        before === null || before.type === after.type,
+        "variable type changed",
+      );
+      return {
+        kind,
+        scope,
+        id: seededId(variableId),
+        previous: before,
+        value: after,
+      } as const;
+    }
+    case "award-applied": {
+      const wire = object(input, "kind id requested");
+      return { kind, id: seededId(wire.id), requested: amount(wire.requested) };
+    }
+    case "round-completed": {
+      const { reason } = object(input, "kind reason");
+      ensure(
+        reason === "finished" || reason === "hard-cap",
+        "unknown completion reason",
+      );
+      return { kind, reason };
+    }
+    default:
+      throw new Error("unknown event kind");
+  }
+}
+
+function readEvent(input: unknown) {
+  const wire = object(input, "sequence modePath delta runningTotal payload");
+  return {
+    sequence: index(wire.sequence),
+    modePath: array(wire.modePath, seededId),
+    delta: amount(wire.delta),
+    runningTotal: amount(wire.runningTotal),
+    payload: readPayload(wire.payload),
+  };
+}
+
+type Variables = Map<string, ReturnType<typeof readVariable>>;
+type VariableSet = Extract<
+  ReturnType<typeof readPayload>,
+  { kind: "variable-set" }
+>;
+
+export class SeededVariableState {
+  private readonly round: Variables = new Map();
+  private readonly features: Variables[] = [];
+  private spin: Variables | undefined;
+
+  get scopes() {
+    return {
+      round: this.round,
+      feature: this.features.at(-1),
+      spin: this.spin,
+    };
+  }
+
+  startSpin() {
+    this.spin = new Map();
+  }
+
+  enterFeature() {
+    this.features.push(new Map());
+    this.spin = undefined;
+  }
+
+  exitFeature() {
+    this.features.pop();
+    this.spin = undefined;
+  }
+
+  set({ scope, id, previous, value }: VariableSet) {
+    const variables = this.scopes[scope];
+    ensure(variables, "inactive variable scope");
+    const actual = variables.get(id);
+    ensure(
+      actual?.type === previous?.type && actual?.value === previous?.value,
+      "variable previous value disagrees with scoped state",
+    );
+    variables.set(id, value);
+  }
+}
+
+export function readSeededEvents(input: unknown) {
+  ensure(
+    Array.isArray(input) && input.length >= 2 && input.length <= maxSteps + 2,
+    "expected a complete sequence of round events",
+  );
+  const events = array(input, readEvent);
+  const first = events[0];
+  const last = events.at(-1);
+  ensure(
+    first?.payload.kind === "round-started" &&
+      first.modePath.length === 1 &&
+      last?.payload.kind === "round-completed",
+    "missing round start or completion events",
+  );
+  let path = first.modePath;
+  const variables = new SeededVariableState();
+  let total = 0n;
+  const awards = new Set<string>();
+  for (const [sequence, event] of events.entries()) {
+    const { payload, delta, modePath, runningTotal } = event;
+    ensure(
+      event.sequence === sequence,
+      "missing or out-of-order event sequence",
+    );
+    ensure(
+      (payload.kind !== "round-started" || event === first) &&
+        (payload.kind !== "round-completed" || event === last),
+      "unexpected round boundary event",
+    );
+    if (payload.kind === "feature-entered") {
+      const mode = modePath.at(-1);
+      ensure(
+        mode !== undefined && path.length < maxModeDepth,
+        "invalid feature entry",
+      );
+      path = [...path, mode];
+      variables.enterFeature();
+    }
+    ensure(
+      modePath.length === path.length &&
+        modePath.every((mode, depth) => mode === path[depth]),
+      "invalid event mode path",
+    );
+    switch (payload.kind) {
+      case "feature-exited":
+        ensure(path.length > 1, "invalid feature exit");
+        path = path.slice(0, -1);
+        variables.exitFeature();
+        break;
+      case "spin-started":
+        variables.startSpin();
+        break;
+      case "variable-set":
+        variables.set(payload);
+        break;
+      case "award-applied":
+        ensure(
+          !awards.has(payload.id) && delta > 0n && delta <= payload.requested,
+          "invalid award credit",
+        );
+        awards.add(payload.id);
+        break;
+      case "round-completed":
+        ensure(
+          payload.reason !== "finished" || path.length === 1,
+          "unfinished feature path",
+        );
+        break;
+    }
+    ensure(
+      (payload.kind === "award-applied" || delta === 0n) &&
+        runningTotal === total + delta,
+      "inconsistent event totals",
+    );
+    total = runningTotal;
+  }
+  return { events, total, completion: last.payload.reason };
+}
+
+export function readSeededLedger(input: unknown) {
+  const wire = object(
+    input,
+    "version streamVersion evaluatorVersion snapshotId seed wager rules total events",
+  );
+  version(wire.version);
+  version(wire.streamVersion);
+  ensure(u32(wire.evaluatorVersion) > 0, "invalid evaluator version");
+  ensure(
+    /^[0-9a-f]{64}$/.test(seededId(wire.snapshotId)),
+    "invalid snapshot identity",
+  );
+  ensure(
+    array(wire.seed, u32, 32).every((byte) => byte <= 255),
+    "invalid seed",
+  );
+  ensure(amount(wire.wager) === 1_000_000n, "invalid total wager");
+  const rules = object(wire.rules, "stepLimit cap");
+  const limit = u32(rules.stepLimit);
+  const cap = rules.cap === null ? null : amount(rules.cap);
+  ensure(
+    limit >= 1 && limit <= maxSteps && cap !== 0n,
+    "invalid execution rules",
+  );
+  const { events, total, completion } = readSeededEvents(wire.events);
+  ensure(
+    events.length - (completion === "hard-cap" ? 2 : 1) <= limit,
+    "too many round events",
+  );
+  ensure(total === amount(wire.total), "round total disagrees with events");
+  if (completion === "hard-cap") {
+    const credit = events.at(-2);
+    ensure(
+      cap === total && credit?.payload.kind === "award-applied",
+      "missing hard-cap award event",
+    );
+  } else {
+    ensure(cap === null || total < cap, "round exceeded the hard cap");
+  }
+  for (const event of events) {
+    if (
+      event.payload.kind === "award-applied" &&
+      event.delta < event.payload.requested
+    ) {
+      ensure(
+        event === events.at(-2) && completion === "hard-cap",
+        "unexpected partial award",
+      );
+    }
+  }
+  return events;
+}
