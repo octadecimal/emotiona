@@ -156,7 +156,7 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
 }) => {
   await page.goto("/?studio-preview=game");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
-  await page.getByRole("button", { name: "Start 5�3 Lines" }).click();
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   const features = page.getByRole("button", { name: "Features", exact: true });
   const enable = page.getByRole("button", { name: "Enable Free Spins" });
   const disable = page.getByRole("button", { name: "Disable Free Spins" });
