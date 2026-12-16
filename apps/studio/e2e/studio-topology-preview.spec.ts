@@ -22,6 +22,12 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
 
   await page.getByText("rule-1 · Line", { exact: true }).click();
   await page.getByLabel("Match type").selectOption("ways");
+  const shared = page.getByLabel("Allow shared positions");
+  const warning = page.getByText(/Ways that reuse a paying cell/u);
+  await shared.uncheck();
+  await expect(warning).toBeVisible();
+  await shared.check();
+  await expect(warning).toBeHidden();
   const diamondOnly = async () => {
     const qualifying = page.getByRole("group", {
       name: "Qualifying symbols",

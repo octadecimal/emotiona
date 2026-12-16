@@ -264,8 +264,10 @@ function RuleFields({
       </div>
       {ways && (
         <p>
-          Pay one award per distinct combination on consecutive reels from the
-          selected edge, at the longest qualifying award count.
+          Check each distinct combination on consecutive reels from the selected
+          edge, at the longest qualifying award count.
+          {!rule.overlap &&
+            " Ways that reuse a paying cell are rejected. Allow shared positions to let those ways pay together."}
         </p>
       )}
       {rule.kind === "cluster" && (
@@ -297,9 +299,11 @@ function RuleFields({
         <p>
           {line
             ? "Sum adds distinct prefixes and wild substitutes. Allow shared positions to pay wins that use the same cells."
-            : rule.kind === "scatter"
-              ? "Allow shared positions to add every qualifying scatter threshold."
-              : "Sum adds the awards for all qualifying exact counts."}
+            : ways
+              ? "Sum adds every qualifying way, including distinct wild substitutions."
+              : rule.kind === "scatter"
+                ? "Allow shared positions to add every qualifying scatter threshold."
+                : "Sum adds the awards for all qualifying exact counts."}
         </p>
       )}
       <Symbols
