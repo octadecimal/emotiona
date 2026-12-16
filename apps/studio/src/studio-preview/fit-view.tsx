@@ -3,6 +3,17 @@ import { fraction } from "../targets/allocation-fraction";
 import { decimalText, multiplier } from "../targets/live-mix-display";
 import { useStudioValue } from "./draft";
 import { useStudioPreviewViewer } from "./host";
+import {
+  fitEditCount,
+  fitGoals,
+  fitHit as hit,
+  fitLosses,
+  fitPresets,
+  fitRtp as rtp,
+  fitWeightTotal,
+  weightedFitLoss,
+} from "./fit-ranking";
+import type { FitWeights } from "./fit-ranking";
 import { fitSession } from "./fit-session";
 import {
   fitArrangementHelp,
@@ -11,7 +22,6 @@ import {
   fitTargets,
 } from "./fit-settings";
 import type { FitScope } from "./fit-settings";
-import { compareFitDistance } from "./fit-service";
 import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
 import type { LinesDraft } from "./lines-draft";
 import type { EditorProps } from "./registry";
@@ -20,12 +30,8 @@ import "./fit.css";
 
 const percent = (format: ReturnType<typeof fraction> | null) =>
   format === null ? "—" : `${decimalText(format, 100n, 2)}%`;
-const rtp = ({ totalUnits, rounds }: FitMetrics) =>
-  fraction(BigInt(totalUnits), BigInt(rounds) * 1_000_000n);
-const hit = ({ hits, rounds }: FitMetrics) =>
-  fraction(BigInt(hits), BigInt(rounds));
-const edits = (candidate: FitCandidate) =>
-  candidate.edits.awards.length + candidate.edits.counts.length;
+const lossText = (value: ReturnType<typeof fraction> | null) =>
+  decimalText(value, 1n, 4);
 const candidateName = (candidate: FitCandidate) =>
   `Candidate ${candidate.iteration}`;
 const name = (draft: LinesDraft, id: string) =>
@@ -152,7 +158,8 @@ function Convergence({
         />
       </svg>
       <p>
-        Leading {metric === "rtp" ? "RTP" : "hit rate"} {percent(latest.value)}
+        Search leader {metric === "rtp" ? "RTP" : "hit rate"}{" "}
+        {percent(latest.value)}
         {target && ` · Target ${percent(target)}`}
       </p>
       <details>
@@ -299,8 +306,12 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
   const stale =
     state.kind === "stale" || (!!comparison && current !== comparison.revision);
   const running = state.kind === "running";
+  const applying = useStudioValue(session.applying);
   const blocked = fitBlockReason(current.value);
   const applied = useStudioValue(session.appliedRevision) === current;
+  const { weights } = useStudioValue(session.priority);
+  const hasRtp = fitTargets(current.value).rtp !== null;
+  const canRank = fitWeightTotal(weights, hasRtp) > 0;
   const { included, excluded } = fitCountScope(current.value, scope);
   const mayFitAwards =
     scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
@@ -336,7 +347,9 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
               disabled={
                 !viewer ||
                 pending ||
+                applying ||
                 Boolean(blocked) ||
+                !canRank ||
                 (!mayFitAwards && included.length === 0)
               }
               onClick={() => void session.start(viewer)}
@@ -346,6 +359,18 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
           )}
         </div>
         {blocked && <p>{blocked}</p>}
+        <PriorityControls
+          actions={session}
+          hasRtp={hasRtp}
+          disabled={applying}
+        />
+        {!canRank && (
+          <p role="alert">
+            {hasRtp
+              ? "Give at least one objective a weight."
+              : "Give at least one available objective a weight."}
+          </p>
+        )}
         {!blocked && excluded.length > 0 && (
           <p>
             Applied arrangement limits exclude{" "}
@@ -353,7 +378,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
             count changes. {fitArrangementHelp}
           </p>
         )}
-        <fieldset disabled={running || pending || Boolean(blocked)}>
+        <fieldset disabled={running || pending || applying || Boolean(blocked)}>
           <legend>Allowed changes</legend>
           {scope.kind === "all" ? (
             <div className="studio-preview-actions">
@@ -450,7 +475,11 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
         {applied && (
           <div className="studio-fit-heading">
             <p role="status">Candidate applied to the draft.</p>
-            <button type="button" disabled={pending} onClick={session.undo}>
+            <button
+              type="button"
+              disabled={pending || applying}
+              onClick={session.undo}
+            >
               Undo fit
             </button>
           </div>
@@ -474,7 +503,13 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
         </p>
       </section>
       {state.kind === "report" && !stale && (
-        <ReportView state={state} actions={session} pending={pending} />
+        <ReportView
+          state={state}
+          actions={session}
+          applying={applying}
+          pending={pending}
+          weights={weights}
+        />
       )}
     </div>
   );
@@ -486,46 +521,131 @@ type ResultState = Extract<
   { kind: "report" }
 >;
 
+function PriorityControls({
+  actions,
+  hasRtp,
+  disabled,
+}: {
+  actions: FitSession;
+  hasRtp: boolean;
+  disabled: boolean;
+}) {
+  const { mode, preset, weights, custom } = useStudioValue(actions.priority);
+  const presets = Object.entries(fitPresets);
+  return (
+    <fieldset disabled={disabled}>
+      <legend>Priorities</legend>
+      <div
+        className="studio-preview-actions"
+        role="group"
+        aria-label="Priority mode"
+      >
+        <button
+          type="button"
+          aria-pressed={mode === "basic"}
+          onClick={() => actions.setMode("basic")}
+        >
+          Basic
+        </button>
+        <button
+          type="button"
+          aria-pressed={mode === "advanced"}
+          onClick={() => actions.setMode("advanced")}
+        >
+          Advanced
+        </button>
+      </div>
+      {mode === "basic" ? (
+        <label className="studio-fit-preset">
+          Priority preset
+          <select
+            value={preset}
+            onChange={(event) => {
+              const key = event.currentTarget.value;
+              if (
+                key === "custom" ||
+                key === "rtp" ||
+                key === "edits" ||
+                key === "hit" ||
+                key === "diversity"
+              )
+                actions.setPreset(key);
+            }}
+          >
+            {presets.map(([key, entry]) => (
+              <option key={key} value={key}>
+                {entry.label}
+              </option>
+            ))}
+            {custom && <option value="custom">Custom weights</option>}
+          </select>
+        </label>
+      ) : (
+        <>
+          <p>Relative weights. Zero ignores an objective.</p>
+          <div className="studio-fit-sliders">
+            {fitGoals.map(({ key, label }) => (
+              <label key={key}>
+                <span>
+                  {label}
+                  <span aria-hidden="true">{weights[key]}</span>
+                </span>
+                <input
+                  aria-label={label}
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={weights[key]}
+                  disabled={key === "rtp" && !hasRtp}
+                  onChange={(event) =>
+                    actions.setWeight(key, event.currentTarget.valueAsNumber)
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <button type="button" onClick={() => actions.setPreset("rtp")}>
+            Reset weights
+          </button>
+        </>
+      )}
+      <p className="studio-fit-note">
+        Changing priorities reranks the existing search.
+      </p>
+      {!hasRtp && (
+        <p className="studio-fit-note">
+          RTP accuracy is unavailable without a planned RTP.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 function ReportView({
   state,
   actions,
+  applying,
   pending,
+  weights,
 }: {
   state: ResultState;
   actions: FitSession;
+  applying: boolean;
   pending: boolean;
+  weights: FitWeights;
 }) {
-  const { comparison, selected, preview, problem } = state;
+  const { comparison, ranking, selected, preview, problem } = state;
   const {
     report,
+    scoring,
+    evidence,
     revision: { value: original },
   } = comparison;
-  const byHash = new Map<string, FitCandidate>();
-  for (const row of report.ranked) {
-    if (
-      row.snapshotHash !== comparison.identity.mathHash &&
-      !byHash.has(row.snapshotHash)
-    )
-      byHash.set(row.snapshotHash, row);
-  }
-  const candidates = Array.from(byHash.values());
-  const best = candidates[0];
-  const currentIsClosest =
-    report.baseline &&
-    report.ranked.some(
-      (row) => row.snapshotHash === comparison.identity.mathHash,
-    ) &&
-    (!best ||
-      compareFitDistance(report.baseline, best.metrics, comparison.settings) <=
-        0);
-  const selectedDistance =
-    selected && report.baseline
-      ? compareFitDistance(
-          selected.metrics,
-          report.baseline,
-          comparison.settings,
-        )
-      : undefined;
+  const best = ranking[0]?.candidate;
+  const chosen = ranking.find((row) => row.candidate === selected);
+  const baselineLoss = report.baseline
+    ? weightedFitLoss(fitLosses(report.baseline, 0, scoring), weights)
+    : null;
   return (
     <div className="studio-fit-results">
       <section
@@ -538,8 +658,8 @@ function ReportView({
           {report.method === "exact"
             ? "enumerated stop tuples"
             : "shared sampled stop tuples"}{" "}
-          per trial · {candidates.length}{" "}
-          {candidates.length === 1 ? "candidate" : "candidates"}
+          per trial · {evidence.length}{" "}
+          {evidence.length === 1 ? "candidate" : "candidates"}
         </p>
         {report.baseline === null ? (
           <p>
@@ -553,19 +673,18 @@ function ReportView({
             candidate={selected}
           />
         )}
-        {currentIsClosest && (
+        {best && (
           <p>
-            The current draft is already closest to the targets among eligible
-            trials.
+            Leading fit · <strong>{candidateName(best)}</strong>
           </p>
         )}
         {report.stopReason === "time-limit" && report.baseline && (
           <p>You can review the trials that finished before the time limit.</p>
         )}
-        {report.baseline && candidates.length === 0 && (
+        {report.baseline && evidence.length === 0 && (
           <p>No eligible change was found in this search.</p>
         )}
-        {candidates.length > 0 && (
+        {ranking.length > 0 && (
           <div
             className="studio-fit-ranked"
             role="region"
@@ -579,15 +698,17 @@ function ReportView({
                   <th scope="col">RTP</th>
                   <th scope="col">Hit rate</th>
                   <th scope="col">Edits</th>
+                  <th scope="col">Loss</th>
                 </tr>
               </thead>
               <tbody>
-                {candidates.map((row) => (
+                {ranking.map(({ candidate: row, loss }) => (
                   <tr key={row.snapshotHash}>
                     <th scope="row">
                       <button
                         type="button"
                         aria-pressed={selected === row}
+                        disabled={applying}
                         onClick={() => actions.select(row)}
                       >
                         {candidateName(row)}
@@ -595,7 +716,8 @@ function ReportView({
                     </th>
                     <td>{percent(rtp(row.metrics))}</td>
                     <td>{percent(hit(row.metrics))}</td>
-                    <td>{edits(row)}</td>
+                    <td>{fitEditCount(row)}</td>
+                    <td>{lossText(loss)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -627,14 +749,32 @@ function ReportView({
           aria-label="Candidate changes"
         >
           <h2>{candidateName(selected)} changes</h2>
-          {selectedDistance !== undefined && (
-            <p>
-              {selectedDistance < 0
-                ? "This proposal is closer to the targets than the current draft."
-                : selectedDistance > 0
-                  ? "This proposal is farther from the targets than the current draft."
-                  : "This proposal is equally close to the targets."}
-            </p>
+          {chosen && (
+            <details className="studio-fit-losses" open>
+              <summary>Priority loss · {lossText(chosen.loss)}</summary>
+              <dl>
+                {fitGoals.map(({ key, short }) => (
+                  <div key={key}>
+                    <dt>{short}</dt>
+                    <dd>
+                      {lossText(chosen.losses[key])} · weight{" "}
+                      {chosen.losses[key] === null ? "—" : weights[key]}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {baselineLoss && (
+                <p>Current draft loss · {lossText(baselineLoss)}</p>
+              )}
+              <p className="studio-fit-note">
+                Lower is better. RTP and hit rate losses divide each absolute
+                gap by {decimalText(scoring.oddsGapScale, 100n, 0)} percentage
+                points, so larger gaps can score above 1. The weighted mean also
+                uses edits per {scoring.eligibleEdits} eligible parameters and
+                the share of the {scoring.diversityGoal} distinct payout goal
+                still missing. Zero payout counts toward coverage.
+              </p>
+            </details>
           )}
           {report.method === "sampled" && report.baseline && (
             <p className="studio-fit-note">
@@ -661,10 +801,10 @@ function ReportView({
           <button
             type="button"
             className="studio-fit-primary"
-            disabled={!preview || pending || !!problem}
+            disabled={!chosen || !preview || applying || pending || !!problem}
             onClick={() => void actions.apply()}
           >
-            Apply candidate
+            {applying ? "Applying candidate…" : "Apply candidate"}
           </button>
         </section>
       )}

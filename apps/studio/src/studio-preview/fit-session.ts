@@ -1,9 +1,17 @@
 import { signal } from "./draft";
 import type { StudioDraft } from "./draft";
 import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
+import {
+  fitEvidence,
+  fitPresets,
+  fitScoring,
+  fitWeightTotal,
+  rankFits,
+} from "./fit-ranking";
+import type { FitGoal, FitPreset, FitWeights } from "./fit-ranking";
 import { cancelFit, runFit } from "./fit-service";
 import type { FitCandidate, FitReport } from "./fit-service";
-import { fitBlockReason, fitSettings } from "./fit-settings";
+import { fitBlockReason, fitSettings, fitTargets } from "./fit-settings";
 import type { FitScope, FitSettings } from "./fit-settings";
 import type { LinesDraft } from "./lines-draft";
 
@@ -14,7 +22,16 @@ interface Comparison {
   identity: Awaited<ReturnType<typeof fitIdentity>>;
   settings: FitSettings;
   report: FitReport;
+  scoring: ReturnType<typeof fitScoring>;
+  evidence: ReturnType<typeof fitEvidence>;
 }
+
+type Priority = {
+  mode: "basic" | "advanced";
+  preset: FitPreset;
+  weights: FitWeights;
+  custom?: FitWeights;
+};
 
 type State =
   | { kind: "idle" | "stale" | "cancelled" }
@@ -23,7 +40,9 @@ type State =
   | {
       kind: "report";
       comparison: Comparison;
+      ranking: ReturnType<typeof rankFits>;
       selected?: FitCandidate;
+      manualSelection?: true;
       preview?: LinesDraft;
       problem?: string;
     };
@@ -38,7 +57,13 @@ function errorMessage(error: unknown) {
 function createFitSession(draft: Draft) {
   const scope = signal<FitScope>(defaultScope);
   const state = signal<State>({ kind: "idle" });
+  const applying = signal(false);
   const appliedRevision = signal<Revision | undefined>(undefined);
+  const priority = signal<Priority>({
+    mode: "basic",
+    preset: "rtp",
+    weights: fitPresets.rtp.weights,
+  });
   let activeJob: { id: string; owner: string } | undefined;
 
   function reset(kind: "idle" | "stale" | "cancelled") {
@@ -46,40 +71,108 @@ function createFitSession(draft: Draft) {
     state.set({ kind });
   }
 
-  async function select(comparison: Comparison, candidate: FitCandidate) {
-    const loading: State = { kind: "report", comparison, selected: candidate };
-    state.set(loading);
+  async function select(
+    current: Extract<State, { kind: "report" }>,
+    candidate: FitCandidate,
+  ) {
+    if (current.selected === candidate) {
+      state.set(current);
+      return;
+    }
+    const { comparison, ranking, manualSelection } = current;
+    state.set({
+      kind: "report",
+      comparison,
+      ranking,
+      selected: candidate,
+      ...(manualSelection && { manualSelection }),
+    });
+    function settle(result: { preview: LinesDraft } | { problem: string }) {
+      const latest = state.get();
+      if (
+        latest.kind !== "report" ||
+        latest.comparison !== comparison ||
+        latest.selected !== candidate ||
+        latest.preview ||
+        latest.problem
+      )
+        return;
+      state.set(
+        draft.revision.get() === comparison.revision
+          ? { ...latest, ...result }
+          : { kind: "stale" },
+      );
+    }
     try {
       const preview = await resolveFitCandidate(
         comparison.revision.value,
         candidate,
         comparison.settings,
       );
-      if (state.get() === loading)
-        state.set(
-          draft.revision.get() === comparison.revision
-            ? { ...loading, preview }
-            : { kind: "stale" },
-        );
+      settle({ preview });
     } catch (error) {
-      if (state.get() === loading)
-        state.set({ ...loading, problem: errorMessage(error) });
+      settle({ problem: errorMessage(error) });
     }
+  }
+
+  function updatePriority(next: Priority) {
+    if (applying.get()) return;
+    priority.set(next);
+    const current = state.get();
+    if (
+      current.kind !== "report" ||
+      draft.revision.get() !== current.comparison.revision
+    )
+      return;
+    const ranking = rankFits(current.comparison.evidence, next.weights);
+    const leader = ranking[0]?.candidate;
+    if (leader && !current.manualSelection)
+      void select({ ...current, ranking }, leader);
+    else state.set({ ...current, ranking });
   }
 
   return {
     scope,
     state,
     appliedRevision,
+    applying,
+    priority,
+    setMode(mode: Priority["mode"]) {
+      priority.set({ ...priority.get(), mode });
+    },
+    setPreset(preset: FitPreset) {
+      const current = priority.get();
+      const weights =
+        preset === "custom" ? current.custom : fitPresets[preset].weights;
+      if (weights) updatePriority({ ...current, preset, weights });
+    },
+    setWeight(goal: FitGoal, value: number) {
+      if (!Number.isInteger(value) || value < 0 || value > 100) return;
+      const current = priority.get();
+      const weights = { ...current.weights, [goal]: value };
+      updatePriority({
+        ...current,
+        preset: "custom",
+        weights,
+        custom: weights,
+      });
+    },
     setScope(next: FitScope) {
-      if (state.get().kind === "running") return;
+      if (applying.get() || state.get().kind === "running") return;
       reset("idle");
       scope.set(next);
     },
     async start(owner: string) {
-      if (!owner || activeJob || draft.pending.get()) return;
+      if (!owner || activeJob || applying.get() || draft.pending.get()) return;
       draft.finishEdit();
       const revision = draft.revision.get();
+      if (
+        fitWeightTotal(
+          priority.get().weights,
+          fitTargets(revision.value).rtp !== null,
+        ) === 0
+      )
+        return;
       const message = fitBlockReason(revision.value);
       if (message) {
         state.set({ kind: "error", message });
@@ -100,6 +193,7 @@ function createFitSession(draft: Draft) {
           scope.get(),
           Array.from(crypto.getRandomValues(new Uint8Array(32))),
         );
+        const scoring = fitScoring(revision.value, settings);
         const identity = await fitIdentity(revision.value);
         if (!active()) return;
         submitted = true;
@@ -120,12 +214,14 @@ function createFitSession(draft: Draft) {
           identity,
           settings,
           report: outcome.report,
+          scoring,
+          evidence: fitEvidence(outcome.report, identity.mathHash, scoring),
         };
-        const first = outcome.report.ranked.find(
-          (row) => row.snapshotHash !== identity.mathHash,
-        );
-        if (first) await select(comparison, first);
-        else state.set({ kind: "report", comparison });
+        const ranking = rankFits(comparison.evidence, priority.get().weights);
+        const first = ranking[0]?.candidate;
+        const result = { kind: "report", comparison, ranking } as const;
+        if (first) await select(result, first);
+        else state.set(result);
       } catch (error) {
         if (active())
           state.set({ kind: "error", message: errorMessage(error) });
@@ -143,14 +239,15 @@ function createFitSession(draft: Draft) {
       const current = state.get();
       if (
         current.kind !== "report" ||
-        !current.comparison.report.ranked.includes(candidate)
+        applying.get() ||
+        !current.ranking.some((row) => row.candidate === candidate)
       )
         return;
       if (draft.revision.get() !== current.comparison.revision) {
         reset("stale");
         return;
       }
-      void select(current.comparison, candidate);
+      void select({ ...current, manualSelection: true }, candidate);
     },
     cancel(this: void) {
       if (state.get().kind === "running") reset("cancelled");
@@ -161,6 +258,8 @@ function createFitSession(draft: Draft) {
         current.kind !== "report" ||
         !current.preview ||
         !current.selected ||
+        !current.ranking.length ||
+        applying.get() ||
         draft.pending.get()
       )
         return;
@@ -171,6 +270,7 @@ function createFitSession(draft: Draft) {
         reset("stale");
         return;
       }
+      applying.set(true);
       try {
         const live = await fitIdentity(draft.revision.get().value);
         if (state.get() !== current || draft.pending.get()) return;
@@ -189,10 +289,16 @@ function createFitSession(draft: Draft) {
       } catch (error) {
         if (state.get() === current)
           state.set({ ...current, problem: errorMessage(error) });
+      } finally {
+        applying.set(false);
       }
     },
     undo(this: void) {
-      if (appliedRevision.get() !== draft.revision.get() || draft.pending.get())
+      if (
+        applying.get() ||
+        appliedRevision.get() !== draft.revision.get() ||
+        draft.pending.get()
+      )
         return;
       draft.undo();
       appliedRevision.set(undefined);

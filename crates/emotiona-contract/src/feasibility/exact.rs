@@ -79,6 +79,23 @@ impl Serialize for Share {
 
 impl<'de> Deserialize<'de> for Share {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::deserialize_bounded(deserializer, 4096)
+    }
+}
+
+impl Share {
+    /// Decode a generated archive ratio. The generation denominator can
+    /// reach 16,384 bits before multiplication by a payout or division among seeds.
+    pub fn deserialize_archive<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        Self::deserialize_bounded(deserializer, 5000)
+    }
+
+    fn deserialize_bounded<'de, D: Deserializer<'de>>(
+        deserializer: D,
+        digits: usize,
+    ) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Wire {
@@ -86,11 +103,11 @@ impl<'de> Deserialize<'de> for Share {
             denominator: String,
         }
 
-        fn integer(value: &str) -> Option<BigUint> {
-            (value.len() <= 4096 && value.bytes().all(|byte| byte.is_ascii_digit()))
+        let integer = |value: &str| -> Option<BigUint> {
+            (value.len() <= digits && value.bytes().all(|byte| byte.is_ascii_digit()))
                 .then(|| value.parse().ok())
                 .flatten()
-        }
+        };
 
         let wire = Wire::deserialize(deserializer)?;
         let numerator = integer(&wire.numerator)

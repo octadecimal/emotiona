@@ -7,6 +7,95 @@ async function openDraft(page: Page) {
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
 }
 
+test("reranks real eligible fits without another job or draft edit", async ({
+  page,
+}) => {
+  let jobs = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/generation/jobs"
+    )
+      jobs += 1;
+  });
+  // Hold the sampled stop tuples steady while exercising the real optimizer.
+  await page.route("**/api/generation/jobs", async (route) => {
+    const body = route.request().postData();
+    if (!body) throw new Error("Missing fit request.");
+    await route.continue({
+      postData: body.replace(
+        /"sampleSeed":\[[\d,]+\]/u,
+        '"sampleSeed":[' + Array<number>(32).fill(7).join(",") + "]",
+      ),
+    });
+  });
+  await openDraft(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Optimize").click();
+  await button("Run comparison").click();
+  const ranked = page.getByRole("region", { name: "Ranked candidates" });
+  const rows = ranked
+    .getByRole("row")
+    .filter({ has: page.getByRole("button") });
+  await expect(rows.first()).toBeVisible();
+  const evidence = () =>
+    rows.evaluateAll((entries) =>
+      entries
+        .map((row) =>
+          Array.from(row.children, (cell) => cell.textContent).slice(0, 4),
+        )
+        .sort(),
+    );
+  const original = await evidence();
+  await expect(page.getByText(/5 percentage points/u)).toBeVisible();
+
+  const order = () =>
+    ranked.getByRole("button", { name: /Candidate (7|49)$/u });
+  await expect(order()).toHaveText(["Candidate 49", "Candidate 7"]);
+
+  await page.getByLabel("Priority preset").selectOption("edits");
+  await expect(order()).toHaveText(["Candidate 7", "Candidate 49"]);
+  await button("Candidate 49").click();
+  await page.getByLabel("Priority preset").selectOption("rtp");
+  await expect(order()).toHaveText(["Candidate 49", "Candidate 7"]);
+  await expect(button("Candidate 49")).toHaveAttribute("aria-pressed", "true");
+  await button("Advanced").click();
+  const goals = [
+    "RTP accuracy",
+    "Hit rate accuracy",
+    "Fewer edits",
+    "Outcome diversity",
+  ];
+  for (const goal of goals)
+    await page.getByLabel(goal, { exact: true }).fill("0");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Give at least one objective a weight.",
+  );
+  await expect(button("Run comparison")).toBeDisabled();
+  await expect(button("Apply candidate")).toBeDisabled();
+  await page.getByLabel("Outcome diversity", { exact: true }).fill("73");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(button("Apply candidate")).toBeEnabled();
+  expect(await evidence()).toEqual(original);
+
+  await button("Basic").click();
+  await expect(page.getByLabel("Priority preset")).toHaveValue("custom");
+  await page.getByLabel("Priority preset").selectOption("rtp");
+  await page.getByLabel("Priority preset").selectOption("custom");
+  await button("Advanced").click();
+  await expect(
+    page.getByLabel("Outcome diversity", { exact: true }),
+  ).toHaveValue("73");
+  expect(jobs).toBe(1);
+  await expect(button("Undo")).toBeDisabled();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
 test("checks a real reel fit and restores the original strip with one undo", async ({
   page,
 }) => {
