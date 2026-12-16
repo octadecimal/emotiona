@@ -5,12 +5,15 @@ import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { sum } from "./allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
+import { feasibilityPlan } from "./feasibility-client";
 import { buildAllocationLedger } from "./lines-allocation";
 import type {
   AllocationFraction,
   LinesAllocationLedger,
 } from "./lines-allocation";
 import { mixHitRate, sameValue } from "./live-mix";
+import { RoundPartitionView } from "./round-partition-view";
+import type { TargetRequest } from "./round-target-intent";
 import { one, zero } from "./live-mix-starter";
 import {
   decimalText,
@@ -138,6 +141,10 @@ export function LiveMix({
     [revision.before.targets],
   );
   const [open, setOpen] = useState<number | null>(1);
+  const authoring = useMemo(
+    () => linesAuthoringJson(revision.value),
+    [revision.value],
+  );
   const title = useId();
   const seedTotal = [ledger.zero, ...ledger.ranges].reduce(
     (total, bucket) => total + (bucket.minima.distinctSeeds ?? 0),
@@ -147,6 +154,18 @@ export function LiveMix({
     (total, bucket) => sum(total, bucket.probability),
     zero,
   );
+  function changeRoundTargets(requests: readonly TargetRequest[]) {
+    draft.edit("Edit complete-round targets", (value) => {
+      const { roundTargets: previous, ...targets } = value.targets;
+      if (!previous?.length && requests.length === 0) return value;
+      return {
+        ...value,
+        targets: requests.length
+          ? { ...targets, roundTargets: requests }
+          : targets,
+      };
+    });
+  }
   return (
     <div className="studio-mix">
       <dl className="studio-mix-kpis" aria-label="Planned totals">
@@ -295,9 +314,19 @@ export function LiveMix({
         </div>
       </section>
       <LinesFeasibility
-        authoring={linesAuthoringJson(revision.value)}
+        authoring={authoring}
         independent={revision.value.source === "independent"}
         ledger={ledger}
+        payoutOnly={Boolean(revision.value.targets.roundTargets?.length)}
+      />
+      <RoundPartitionView
+        authoring={authoring}
+        applied={{
+          ledger,
+          requests: revision.value.targets.roundTargets ?? [],
+          change: changeRoundTargets,
+        }}
+        revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
       />
       {available.includes("generate") && (
         <div className="studio-preview-actions">

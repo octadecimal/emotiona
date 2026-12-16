@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useStudioSelector } from "../studio-preview/draft";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
@@ -47,13 +48,19 @@ function BudgetForm({
   start,
   extend,
   clear,
+  roundTargetsRevision,
 }: {
   source?: Extension;
   busy: boolean;
-  start: (budget: Budget) => void;
+  start: (budget: Budget, approvedRevision?: number) => void;
   extend: (source: Extension, budget: Budget) => void;
   clear?: () => void;
+  roundTargetsRevision?: number | undefined;
 }) {
+  const [approvedRevision, setApprovedRevision] = useState<number>();
+  const payoutOnly = roundTargetsRevision !== undefined;
+  const payoutOnlyApproved =
+    payoutOnly && approvedRevision === roundTargetsRevision;
   const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Preview");
   const [custom, setCustom] = useState<Budget>(() =>
     source
@@ -80,9 +87,9 @@ function BudgetForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || (payoutOnly && !source && !payoutOnlyApproved)) return;
     if (source) extend(source, budget);
-    else start(budget);
+    else start(budget, approvedRevision);
   }
 
   return (
@@ -176,9 +183,32 @@ function BudgetForm({
       {source && (
         <p>Increase at least one limit to continue from this checkpoint.</p>
       )}
+      {payoutOnly && !source && (
+        <label>
+          <input
+            type="checkbox"
+            checked={payoutOnlyApproved}
+            onChange={({ currentTarget }) =>
+              setApprovedRevision(
+                currentTarget.checked ? roundTargetsRevision : undefined,
+              )
+            }
+          />{" "}
+          Search payout targets only
+        </label>
+      )}
       <div className="studio-preview-actions generation-actions">
-        <button type="submit" disabled={!canSubmit || busy}>
-          {source ? "Extend search" : "Start search"}
+        <button
+          type="submit"
+          disabled={
+            !canSubmit || busy || (payoutOnly && !source && !payoutOnlyApproved)
+          }
+        >
+          {source
+            ? "Extend search"
+            : payoutOnly
+              ? "Start payout-only search"
+              : "Start search"}
         </button>
         {clear && (
           <button type="button" onClick={clear}>
@@ -214,13 +244,15 @@ function LiveJob({
   start,
   extend,
   busy,
+  roundTargetsRevision,
 }: {
   live: LiveGeneration;
   owner: string;
   forget: () => void;
-  start: (budget: Budget) => void;
+  start: (budget: Budget, approvedRevision?: number) => void;
   extend: (source: Extension, budget: Budget) => void;
   busy: boolean;
+  roundTargetsRevision: number | undefined;
 }) {
   const selection = useGenerationSelection();
   const run = useLiveGeneration(live, owner, (ref) => selection?.remember(ref));
@@ -360,7 +392,12 @@ function LiveJob({
       )}
       {run.ownerVerified && <Discovery frames={frames} />}
       {terminal && !extension && (
-        <BudgetForm busy={busy} start={start} extend={extend} />
+        <BudgetForm
+          busy={busy}
+          start={start}
+          extend={extend}
+          roundTargetsRevision={roundTargetsRevision}
+        />
       )}
       {run.ownerVerified && <SavedResults />}
     </>
@@ -440,6 +477,10 @@ function GenerateWorkspace({
   draft: EditorProps<LinesDraft>["draft"];
   owner: string;
 }) {
+  const roundTargetsRevision = useStudioSelector(
+    draft.revision,
+    ({ value, id }) => (value.targets.roundTargets?.length ? id : undefined),
+  );
   const [live, setLive] = useState(() => readLiveGeneration(owner));
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
@@ -510,8 +551,17 @@ function GenerateWorkspace({
     }
   }
 
-  function start(budget: Budget) {
-    const current = draft.revision.get().value;
+  function start(budget: Budget, approvedRevision?: number) {
+    const { id: revisionId, value: current } = draft.revision.get();
+    if (
+      current.targets.roundTargets?.length &&
+      revisionId !== approvedRevision
+    ) {
+      setIssue(
+        "Choose payout-only search to proceed with complete-round targets applied.",
+      );
+      return;
+    }
     const id = newGenerationId();
     const authoring: unknown = JSON.parse(linesAuthoringJson(current));
     const plan = feasibilityPlan(buildAllocationLedger(current.targets));
@@ -545,6 +595,12 @@ function GenerateWorkspace({
 
   return (
     <div className="generation-workspace">
+      {roundTargetsRevision !== undefined && (
+        <p role="status">
+          Searches and saved results cover payout targets only. Check
+          complete-round targets in Targets.
+        </p>
+      )}
       {issue && <p role="alert">{issue}</p>}
       {live ? (
         <LiveJob
@@ -554,11 +610,17 @@ function GenerateWorkspace({
           start={start}
           extend={extend}
           busy={busy}
+          roundTargetsRevision={roundTargetsRevision}
           forget={() => publish(null)}
         />
       ) : (
         <>
-          <BudgetForm busy={busy} start={start} extend={extend} />
+          <BudgetForm
+            busy={busy}
+            start={start}
+            extend={extend}
+            roundTargetsRevision={roundTargetsRevision}
+          />
           <SavedResults />
         </>
       )}

@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
+import { decodeLinesDraft } from "../studio-preview/lines-draft";
+import { orchardLines } from "../studio-preview/lines-starter";
+import { fraction } from "./allocation-fraction";
 
 it("opens discovery directly from the unchanged production Targets draft", async () => {
   const user = userEvent.setup();
@@ -19,6 +22,78 @@ it("opens discovery directly from the unchanged production Targets draft", async
   expect(screen.getByRole("heading", { name: "Search budget" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Start search" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+it("requires fresh payout-only approval after a round target edit while preserving the search budget", async () => {
+  const user = userEvent.setup();
+  const initial = decodeLinesDraft(orchardLines);
+  const registry = {
+    ...studioPreviewRegistry,
+    sources: studioPreviewRegistry.sources.map((source) => ({
+      ...source,
+      input: () => ({
+        ...initial,
+        targets: {
+          ...initial.targets,
+          roundTargets: [
+            {
+              label: "Entry chance",
+              constraints: [
+                { metric: "visits", relation: ">=", value: fraction(1n, 150n) },
+              ],
+            },
+            {
+              label: "Feature contribution",
+              constraints: [
+                { metric: "bonus", relation: "=", value: fraction(1n, 4n) },
+              ],
+            },
+          ],
+        },
+      }),
+    })),
+  };
+  render(
+    <StudioPreviewHost registry={registry} viewer="payout-only-approval">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  await user.click(
+    screen.getByRole("button", { name: "Continue to Generate" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Custom" }));
+  const seedLimit = screen.getByRole("spinbutton", { name: "Seed limit" });
+  await user.clear(seedLimit);
+  await user.type(seedLimit, "150");
+  await user.click(
+    screen.getByRole("checkbox", { name: "Search payout targets only" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Start payout-only search" }),
+  ).toBeEnabled();
+
+  await user.click(screen.getByRole("button", { name: /^Targets$/u }));
+  await user.click(
+    screen.getByText("Current game's round targets", { exact: true }),
+  );
+  await user.click(
+    screen.getByText("Joint round targets · 2", { exact: true }),
+  );
+  await user.click(screen.getByRole("button", { name: "Remove target 1" }));
+  await user.click(
+    screen.getByRole("button", { name: "Continue to Generate" }),
+  );
+  expect(
+    screen.getByRole("checkbox", { name: "Search payout targets only" }),
+  ).not.toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Start payout-only search" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("spinbutton", { name: "Seed limit" })).toHaveValue(
+    150,
+  );
 });
 
 it("offers feasibility on the production Targets draft without clearing invalid input", async () => {
