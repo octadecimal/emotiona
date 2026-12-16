@@ -25,6 +25,7 @@ use super::{
 
 const START: i64 = 1_800_000_000;
 const RECOVERY_BUFFER: &str = "EMOTIONA_GENERATION_TEST_DATA";
+const RECOVERY_STUB: &str = "EMOTIONA_GENERATION_TEST_STUB";
 
 fn open(dir: &Path, now: impl Fn() -> i64 + Send + Sync + 'static) -> Auth {
     Auth::open(dir).unwrap().with_clock(Clock::new(move || {
@@ -158,8 +159,9 @@ fn worker_process_entry() {
     let data = env::var_os(RECOVERY_BUFFER).unwrap();
     let data = Path::new(&data);
     let auth = open(data, || START);
-    tick(&auth).unwrap();
-    let lost = claim(&auth).unwrap().unwrap();
+    let allow_stub = env::var(RECOVERY_STUB).as_deref() == Ok("1");
+    worker::tick(&auth, allow_stub, || true).unwrap();
+    let lost = worker::claim(&auth, allow_stub, || true).unwrap().unwrap();
     assert_eq!(lost.cursor, 64);
     fs::write(data.join("checkpoint-saved"), []).unwrap();
     loop {
@@ -173,7 +175,7 @@ fn hard_kill_recovers_exact_stream_position_and_result() {
     let owner = store.owner("a");
     let draft = input(130, "A", 1);
     submit(&store.auth, owner, 1, &draft).unwrap();
-    kill_after_checkpoint(&store);
+    kill_after_checkpoint(&store, true);
 
     let reopened = store.reopen();
     assert_eq!(checkpoint(&reopened, owner, 1).0, 64);
@@ -195,10 +197,11 @@ fn hard_kill_recovers_exact_stream_position_and_result() {
     assert_eq!(evidence["retainedIds"], json!(expected));
 }
 
-fn kill_after_checkpoint(store: &Store) {
+fn kill_after_checkpoint(store: &Store, allow_stub: bool) {
     let mut child = Command::new(env::current_exe().unwrap())
         .args(["--ignored", "--exact", "jobs::tests::worker_process_entry"])
         .env(RECOVERY_BUFFER, store.dir.path())
+        .env(RECOVERY_STUB, if allow_stub { "1" } else { "0" })
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
@@ -224,12 +227,37 @@ fn kill_after_checkpoint(store: &Store) {
 }
 
 #[test]
-fn production_recovers_real_evidence_byte_for_byte_after_a_hard_kill() {
+fn production_recovers_weighted_evidence_byte_for_byte_after_a_hard_kill() {
     let store = Store::new();
     let owner = store.owner("a");
     let account = account(&store.auth);
-    real(&store.auth, &account, 1, 130).unwrap();
-    kill_after_checkpoint(&store);
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/independent-lines.json"
+    ))
+    .unwrap();
+    let draft = serde_json::value::to_raw_value(&fixture["authoring"]).unwrap();
+    let submit = |auth: &Auth, job| {
+        let plan = serde_json::from_value(json!({
+            "cap":"2000000", "ranges":[],
+            "exacts":[
+                {"payout":"0", "probability":{"numerator":"1", "denominator":"9"}},
+                {"payout":"1000000", "probability":{"numerator":"4", "denominator":"9"}},
+                {"payout":"2000000", "probability":{"numerator":"4", "denominator":"9"}}
+            ]
+        }))
+        .unwrap();
+        let settings = emotiona_contract::generation::Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 130,
+            evidence_seeds: 0,
+            enumeration_limit: 100,
+            max_retained: 130,
+        };
+        let prepared = generation::prepare(Some(&draft), None, plan, settings).unwrap();
+        store::enqueue_run(auth, &account, &id(job), prepared, None).unwrap()
+    };
+    assert_eq!(submit(&store.auth, 1).snapshot_hash, fixture["mathHash"]);
+    kill_after_checkpoint(&store, false);
     let auth = store.reopen();
     assert_eq!(checkpoint(&auth, owner, 1).0, 64);
     assert!(worker::claim(&auth, false, || true).unwrap().is_none());
@@ -238,11 +266,25 @@ fn production_recovers_real_evidence_byte_for_byte_after_a_hard_kill() {
     worker::tick(&auth, false, || true).unwrap();
     let resumed = result(&auth, owner, 1);
     assert_eq!(report(&auth, owner, 1)["pool"]["searched"], 130);
-    real(&auth, &account, 2, 130).unwrap();
+    submit(&auth, 2);
     for _ in 0..3 {
         worker::tick(&auth, false, || true).unwrap();
     }
     assert_eq!(resumed, result(&auth, owner, 2));
+    let evidence = store::evidence(&auth, &account, &id(1)).unwrap();
+    let cache = worker::Checkpoints::default();
+    let trace = cache.evidence(evidence, Some(0)).unwrap();
+    let round: Value = serde_json::from_slice(&trace).unwrap();
+    assert_eq!(
+        round["events"][17]["payload"]["columns"],
+        fixture["zeroSeedColumns"]
+    );
+    assert_eq!(
+        cache
+            .evidence(store::evidence(&auth, &account, &id(2)).unwrap(), Some(0))
+            .unwrap(),
+        trace
+    );
 }
 
 #[test]

@@ -229,12 +229,11 @@ async fn production_admits_optimizer_and_rejects_an_unsupported_source() {
         "awards": [{"symbolId":"A", "count":5, "min":"1000000", "max":"4000000", "increment":"1000000"}]
     });
     let mut unsupported = input.clone();
-    let mode = unsupported["draft"]["modes"][0].as_object_mut().unwrap();
-    mode.remove("strips");
-    mode.insert(
-        "independentWeights".into(),
-        json!(vec![json!({"A":1,"B":1}); 5]),
-    );
+    let weighted: Value = serde_json::from_str(include_str!(
+        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+    ))
+    .unwrap();
+    unsupported["draft"] = weighted["authoring"].clone();
     assert_eq!(call(router.clone(), "POST", PATH, unsupported).await.0, 400);
     let (status, body) = call(router, "POST", PATH, input).await;
     assert_eq!(status, 202, "{body}");

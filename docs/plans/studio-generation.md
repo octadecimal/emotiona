@@ -63,6 +63,7 @@ Rules:
 - Match round, evaluator, stream, math and cap before reclassification. Replay completed seed positions under the new plan so previously unweighted payouts can enter the pool. Generate full traces on demand from verified retained seeds.
 - Preserve the last committed checkpoint on quota or retention failure. Reclaim terminal evidence only after expiry when it has no active lease.
 - Enable the real Lines optimizer alongside generation so [Studio Targets optimization](studio-targets.md) can submit it in production. Keep the synthetic driver behind its loopback-only test opt-in and isolate its queue and storage reservations.
+- Run both cyclic and independent-cell Lines through the same generation, recovery, and trace paths. The optimizer continues to accept cyclic Lines inputs.
 - A pause revokes an unexpired lease without spending the job's crash allowance. Every claim still spends account and installation work quota, and an expired lease still counts against the job.
 
 ### Slice 4: Live generation
