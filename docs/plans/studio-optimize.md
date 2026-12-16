@@ -49,21 +49,27 @@ Rules:
 
 ### Slice 3: Priority controls
 
-- **Status:** in progress
+- **Status:** merged in #199
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The Optimize editor ranks measured candidates with four Basic presets and
+Advanced weights. The selected candidate shows each normalized loss, its
+weight, and the weighted mean.
 
-Mockup: [Priority controls](mockups/studio-optimize/3.html)
+Rules:
 
-**Outcome** Presets and sliders rank the same eligible set (Decision 2).
-
-**Changes for members** Switch between Basic and Advanced and see why the ranking changed.
-
-Normalize absolute RTP and hit gaps by fixed positive scales stored at search start, edits by eligible count and diversity by a declared coverage goal. Show component losses and weighted mean. Resolve ties by stable candidate identity. Keep the custom vector when switching. Reject all-zero weights. Rerank without a fresh search.
-
-**Verify** Check a hand-scored tie, zeroed goal and an infeasible high scorer. Move sliders without generating a job or mutating accepted results.
+- Filter by frozen scope and hard constraints before ranking. Priority changes
+  reorder the existing eligible evidence locally. The preview follows the
+  leader until the designer selects a candidate. Apply verifies the selected
+  candidate against the live draft and records a separate, undoable edit.
+- Freeze the scales at search start. Divide absolute RTP and hit-rate gaps by
+  5 percentage points without clipping, and divide changed parameters by
+  eligible parameters. Diversity loss is the fraction missing from a goal of
+  16 distinct round payouts, including zero.
+- Compare exact weighted means and resolve ties by snapshot hash. Keep custom
+  weights across modes and preset changes. Give at least one available goal
+  a nonzero weight to rank or apply a candidate.
 
 ### Slice 4: Arrangement and distribution fitting
 
