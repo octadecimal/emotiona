@@ -33,11 +33,18 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeVisible();
-  await page.goto("/e2e/studio-shell.html?studio-preview=export");
+  await page.goto(
+    "/e2e/studio-shell.html?studio-preview=export&capability=lines-export",
+  );
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/studio-preview=game$/);
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("studio-preview") === "game",
+  );
+  await expect(
+    page.getByRole("button", { name: /Export.*Unavailable/u }),
+  ).toBeDisabled();
   await page.evaluate(() =>
     sessionStorage.removeItem(
       "emotiona:studio-preview:lines-vector-test:stage:lines-quick",
