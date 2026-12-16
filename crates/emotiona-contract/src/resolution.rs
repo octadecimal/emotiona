@@ -1,8 +1,11 @@
 mod exact;
 
-use crate::stream::STREAM_VERSION;
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{independent, lines::LINES_EVALUATOR_VERSION};
+use crate::{
+    stream::STREAM_VERSION,
+    win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, WinRules},
+};
 use exact::Quantize;
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -24,7 +27,7 @@ struct Bounded<T, const N: usize>(Vec<T>);
 
 // Derived serde structs also accept positional arrays. This wire format only
 // accepts objects, so enter their derived visitors through the map boundary.
-struct Object<T>(T);
+pub(crate) struct Object<T>(pub(crate) T);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -87,6 +90,14 @@ struct Draft {
     modes: Bounded<Object<Mode>, MAX_MODES>,
     presentation: Option<Object<Presentation>>,
     target_hash: Option<String>,
+    #[serde(default, deserialize_with = "present_rules")]
+    win_rules: Option<Object<WinRules>>,
+}
+
+fn present_rules<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Object<WinRules>>, D::Error> {
+    Object::deserialize(input).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
@@ -133,9 +144,14 @@ pub struct ResolvedSnapshot {
     math_hash: String,
     presentation: Option<Presentation>,
     target_hash: Option<String>,
+    win_rules: Option<WinRules>,
 }
 
 impl ResolvedSnapshot {
+    pub fn win_rules(&self) -> Option<&WinRules> {
+        self.win_rules.as_ref()
+    }
+
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
     }
@@ -343,6 +359,15 @@ struct CanonicalMath(
     Bounded<(String, usize, Amount), MAX_AWARDS>,
 );
 
+const RULES_MATH_TAG: &str = "emotiona-win-rules-math";
+
+fn bind_rules(base: &[u8], rules: &WinRules) -> Result<Vec<u8>, String> {
+    let base = serde_json::from_slice::<&serde_json::value::RawValue>(base)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_vec(&(RULES_MATH_TAG, WIN_RULES_VERSION, base, rules))
+        .map_err(|error| error.to_string())
+}
+
 /// Reopens canonical v1 executable math without the authoring document.
 /// The definition ID is set to the math digest because authoring provenance is
 /// absent from this format. Mode and event-path identities are retained.
@@ -351,6 +376,37 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         bytes.len() <= MAX_BYTES,
         "canonical math exceeds byte limit",
     )?;
+    if bytes.starts_with(br#"["emotiona-win-rules-math","#) {
+        let (tag, evaluator, base, Object(mut rules)): (
+            String,
+            u32,
+            &serde_json::value::RawValue,
+            Object<WinRules>,
+        ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        require(
+            tag == RULES_MATH_TAG
+                && evaluator == WIN_RULES_VERSION
+                && base.get().starts_with(r#"["emotiona-lines-math","#),
+            "unsupported Win Rules math version",
+        )?;
+        let mut resolved = read_canonical_lines(base.get().as_bytes())?;
+        rules.normalize(&resolved.snapshot.definition)?;
+        require(
+            bind_rules(&resolved.canonical_math, &rules)? == bytes,
+            "noncanonical math bytes",
+        )?;
+        resolved.math_hash = format!("{:x}", Sha256::digest(bytes));
+        resolved.snapshot.id.clone_from(&resolved.math_hash);
+        resolved
+            .snapshot
+            .definition
+            .id
+            .clone_from(&resolved.math_hash);
+        resolved.snapshot.evaluator_version = WIN_RULES_VERSION;
+        resolved.canonical_math = bytes.to_vec();
+        resolved.win_rules = Some(rules);
+        return Ok(resolved);
+    }
     let CanonicalMath(
         tag,
         version,
@@ -431,6 +487,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         math_hash,
         presentation: None,
         target_hash: None,
+        win_rules: None,
     })
 }
 
@@ -440,10 +497,14 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
     let Object(draft): Object<Draft> =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
     require(
-        (draft.version, draft.stream_version) == (1, STREAM_VERSION)
+        draft.version == 1
+            && draft.stream_version == STREAM_VERSION
             && matches!(
-                draft.evaluator_version,
-                LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION
+                (draft.evaluator_version, draft.win_rules.is_some()),
+                (
+                    LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION,
+                    false
+                ) | (WIN_RULES_VERSION, true)
             ),
         "unsupported version",
     )?;
@@ -463,15 +524,31 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
             "invalid target hash",
         )?;
     }
+    let definition = definition(&draft)?;
+    let source_version = if definition.independent_weights.is_some() {
+        independent::EVALUATOR_VERSION
+    } else {
+        LINES_EVALUATOR_VERSION
+    };
+    require(
+        draft.evaluator_version == WIN_RULES_VERSION || draft.evaluator_version == source_version,
+        "unsupported version or Lines source",
+    )?;
     let mut snapshot = Snapshot {
         version: 1,
         id: draft.id.clone(),
-        evaluator_version: draft.evaluator_version,
-        definition: definition(&draft)?,
+        evaluator_version: source_version,
+        definition,
     };
     snapshot.validate()?;
-    let canonical_math =
+    let mut canonical_math =
         canonical_math(&snapshot, draft.stream_version).map_err(|error| error.to_string())?;
+    let mut win_rules = draft.win_rules.map(|Object(rules)| rules);
+    if let Some(rules) = &mut win_rules {
+        rules.normalize(&snapshot.definition)?;
+        canonical_math = bind_rules(&canonical_math, rules)?;
+        snapshot.evaluator_version = WIN_RULES_VERSION;
+    }
     let math_hash = format!("{:x}", Sha256::digest(&canonical_math));
     snapshot.id = math_hash.clone();
     Ok(ResolvedSnapshot {
@@ -481,5 +558,6 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         math_hash,
         presentation: draft.presentation.map(|Object(value)| value),
         target_hash: draft.target_hash,
+        win_rules,
     })
 }

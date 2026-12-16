@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import { dispositionLabel } from "../round-contract/win-rules";
 import { eventTitle, formatAmount, projectFrame } from "./frame";
 import type { PlaybackEvent, RoundPlayback } from "./source";
 import "./player.css";
@@ -38,6 +39,22 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
           <Stat label="Rejected words" value={String(payload.rejected)} />
         </>
       );
+    case "win-rules-evaluated":
+      return payload.candidates.map((candidate) => (
+        <Stat
+          key={candidate.id}
+          label={[candidate.ruleId, candidate.lineId, candidate.symbolId]
+            .filter(Boolean)
+            .join(" · ")}
+          value={
+            formatAmount(candidate.amount) +
+            " · " +
+            (candidate.disposition === "accepted"
+              ? "Accepted"
+              : dispositionLabel[candidate.disposition])
+          }
+        />
+      ));
     case "wins-evaluated":
       return payload.wins.map(({ lineId, amount }) => (
         <Stat key={lineId} label={lineId} value={formatAmount(amount)} />

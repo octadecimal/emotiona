@@ -130,3 +130,43 @@ async fn scenario_requires_json_content_type() {
         StatusCode::UNSUPPORTED_MEDIA_TYPE
     );
 }
+
+#[tokio::test]
+async fn configured_rules_use_the_same_member_gate_and_return_only_manual_evidence() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../emotiona-contract/tests/fixtures/win-rules-v4.json"
+    ))
+    .unwrap();
+    let mut input = json!({
+        "draft": fixture["draft"],
+        "columns": fixture["round"]["events"][7]["payload"]["columns"]
+    });
+    let site = site();
+    let router = emotiona_api::app(site.config());
+    assert_eq!(
+        post(router.clone(), PATH, &input).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let router = signed_in(router, &site.sign_in().await);
+    let (status, result) = post(router.clone(), PATH, &input).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["total"], "20000000");
+    assert_eq!(
+        result["candidates"],
+        fixture["round"]["events"][8]["payload"]["candidates"]
+    );
+    assert_eq!(result["kind"], "manual-scenario");
+    assert!(result.get("seed").is_none() && result.get("events").is_none());
+
+    input["draft"]["winRules"]["between"] = json!("sum");
+    input["draft"]["winRules"]["multipliers"] = json!([]);
+    input["draft"]["winRules"]["rules"][1]["awards"][0]["amount"] = json!(u64::MAX.to_string());
+    let (status, result) = post(router, PATH, &input).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(result["error"]["code"], "invalid_scenario");
+    assert_eq!(
+        result["error"]["message"],
+        "The scenario award exceeds the exact payout limit."
+    );
+    assert!(result.get("candidates").is_none());
+}

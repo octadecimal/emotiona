@@ -2,8 +2,7 @@
 use super::DiversityMinima;
 use crate::{
     Amount,
-    independent::{CellDraws, NaturalCells},
-    lines::{EnumerationError, enumerate},
+    lines::{EnumerationError, enumerate, natural_cells},
     resolution::ResolvedSnapshot,
     round::{MAX_STEPS, RoundError, Rules, play_resolved_round},
     stream::Seed,
@@ -118,6 +117,17 @@ fn natural_support(
             combinations,
             limit,
         }) => {
+            if snapshot.win_rules().is_some() {
+                // Legacy prefix bounds cannot exclude payouts from substitutions,
+                // reverse paths, grid matches or their multipliers.
+                return Ok(NaturalSupport::Bounded {
+                    combinations,
+                    limit,
+                    maximum: cap,
+                    payout_step: Amount(1),
+                    cap_possible: true,
+                });
+            }
             let definition = &snapshot.snapshot().definition;
             let symbols = match &definition.independent_weights {
                 Some(weights) => std::array::from_fn(|_| {
@@ -187,9 +197,8 @@ pub fn inspect_support(
         replays,
         searched: seeds.len(),
         unused_completions: {
-            let definition = &snapshot.snapshot().definition;
-            CellDraws::new(definition)
-                .map(|draws| NaturalCells::new(draws, definition).unused_completions())
+            natural_cells(snapshot)
+                .map(|cells| cells.unused_completions())
                 .unwrap_or(1)
         },
     })

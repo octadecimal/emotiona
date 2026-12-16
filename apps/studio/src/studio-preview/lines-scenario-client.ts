@@ -6,6 +6,7 @@ import {
   index,
   object,
 } from "../round-contract/wire";
+import { readWinCandidates } from "../round-contract/win-rules";
 import { sendStudioRequest } from "../service-transport";
 import type { Position } from "./path-board";
 
@@ -50,9 +51,27 @@ function readLine(input: unknown) {
 }
 
 function readScenario(input: unknown) {
-  const wire = object(input, "kind total trace");
+  const hasCandidates =
+    typeof input === "object" && input !== null && "candidates" in input;
+  const wire = object(
+    input,
+    hasCandidates ? "kind total trace candidates" : "kind total trace",
+  );
   ensure(wire.kind === "manual-scenario", "invalid scenario result");
-  return { total: amount(wire.total), trace: array(wire.trace, readLine) };
+  const total = amount(wire.total);
+  const trace = array(wire.trace, readLine);
+  const candidates = hasCandidates
+    ? readWinCandidates(wire.candidates)
+    : undefined;
+  if (candidates)
+    ensure(
+      trace.length === 0 &&
+        candidates
+          .filter(({ disposition }) => disposition === "accepted")
+          .reduce((value, win) => value + win.amount, 0n) === total,
+      "Invalid scenario awards.",
+    );
+  return { total, trace, candidates };
 }
 
 export type ScenarioResult = ReturnType<typeof readScenario>;
@@ -65,13 +84,15 @@ export async function evaluateScenario(body: string, signal: AbortSignal) {
   );
   const data: unknown = await response.json();
   if (!response.ok) {
+    const error =
+      data && typeof data === "object" && "error" in data ? data.error : data;
     if (
-      data &&
-      typeof data === "object" &&
-      "message" in data &&
-      typeof data.message === "string"
+      error &&
+      typeof error === "object" &&
+      "message" in error &&
+      typeof error.message === "string"
     )
-      throw new Error(data.message);
+      throw new Error(error.message);
     throw new Error("The scenario could not be evaluated.");
   }
   return readScenario(data);
