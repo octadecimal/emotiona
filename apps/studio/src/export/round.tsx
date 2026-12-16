@@ -22,7 +22,21 @@ const eventNames = {
   "round-completed": "Round completed",
 } satisfies Record<Event["payload"]["kind"], string>;
 
-type Grid = string[][];
+function eventName({ payload }: Event) {
+  const name = eventNames[payload.kind];
+  switch (payload.kind) {
+    case "grid-transformed":
+      return `${name} · ${payload.operation}`;
+    case "variable-set":
+      return `${name} · ${payload.id}`;
+    case "round-completed":
+      return payload.reason === "hard-cap" ? `${name} · Hard cap` : name;
+    default:
+      return name;
+  }
+}
+
+type Grid = (string | null)[][];
 
 function classicPositions(
   definition: readonly unknown[],
@@ -71,6 +85,10 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
       case "grid-revealed":
       case "cells-revealed":
         grid = payload.columns;
+        break;
+      case "grid-transformed":
+        grid = payload.after;
+        wins = undefined;
         break;
       case "win-rules-evaluated":
         wins = payload;
@@ -224,7 +242,7 @@ function ReplayFrames({
   const { grid, positions } = frame(review, events, event);
   const rawEvents: unknown = raw.events;
   const wire: unknown = Array.isArray(rawEvents) ? rawEvents[index] : undefined;
-  const title = eventNames[event.payload.kind];
+  const title = eventName(event);
   return (
     <div className="studio-export-flow">
       {grid ? (
@@ -237,7 +255,7 @@ function ReplayFrames({
                   const win = positions.has(`${reel},${row}`);
                   return (
                     <td key={reel} data-win={win}>
-                      {column[row]}
+                      {column[row] ?? "Empty"}
                       {win && <span>Win</span>}
                     </td>
                   );
@@ -253,6 +271,7 @@ function ReplayFrames({
         <strong>{title}</strong> · Running total{" "}
         {multiplier(event.runningTotal)}
       </p>
+      {event.modePath.length > 1 && <p>Mode {event.modePath.join(" / ")}</p>}
       <label className="studio-export-field">
         Event position
         <input
@@ -293,9 +312,9 @@ function ReplayFrames({
           value={index}
           onChange={(event) => setIndex(Number(event.currentTarget.value))}
         >
-          {events.map(({ sequence, payload }) => (
-            <option key={sequence} value={sequence}>
-              {sequence + 1} · {eventNames[payload.kind]}
+          {events.map((event) => (
+            <option key={event.sequence} value={event.sequence}>
+              {event.sequence + 1} · {eventName(event)}
             </option>
           ))}
         </select>

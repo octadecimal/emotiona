@@ -533,13 +533,19 @@ function PackageFiles({
     name: "manifest.json",
     description: "Manifest field summary",
     value: {
-      version: review.distributionHash
-        ? 5
-        : review.maximumReturnPolicy
-          ? 4
-          : options.mathReport || options.replayEvidence
-            ? 3
-            : 2,
+      version:
+        review.requiredEventCapabilities.length > 0
+          ? 7
+          : review.distributionHash
+            ? 5
+            : review.maximumReturnPolicy
+              ? 4
+              : options.mathReport || options.replayEvidence
+                ? 3
+                : 2,
+      ...(review.requiredEventCapabilities.length > 0 && {
+        requiredEventCapabilities: review.requiredEventCapabilities,
+      }),
       kind,
       origin: {
         runId: run.id,

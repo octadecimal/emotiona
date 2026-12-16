@@ -23,6 +23,13 @@ fn main() -> io::Result<()> {
             .map_err(io::Error::other)?;
         let package = read_run_package(File::open(path)?, ordinal)?;
         println!("Run {} ({:?})", package.origin.run_id, package.kind);
+        if !package.required_event_capabilities.is_empty() {
+            println!("Archive version {}", package.version);
+            println!(
+                "Required event capabilities {}",
+                serde_json::to_string(&package.required_event_capabilities)?
+            );
+        }
         println!(
             "{} rounds, {} events",
             package.pool.len(),

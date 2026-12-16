@@ -117,6 +117,10 @@ function readReadiness(value: unknown) {
       data.distributionHash == null ? null : digest(data.distributionHash),
     planHash: digest(data.planHash),
     evaluatorVersion: count(data.evaluatorVersion),
+    requiredEventCapabilities:
+      data.requiredEventCapabilities === null
+        ? []
+        : list(data.requiredEventCapabilities, 16).map(text),
     streamVersion: count(data.streamVersion),
     rounds,
     cap: quantity(data.cap),
