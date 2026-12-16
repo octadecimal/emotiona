@@ -22,6 +22,23 @@ fn draft(loop_kind: &str, refill: &str, actions: Value) -> Value {
 }
 
 #[test]
+fn topology_and_normalized_grid_choices_match_the_shared_identity() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/grid-effects-v7-identity.json")).unwrap();
+    let snapshot = resolve_lines(&fixture["draft"].to_string()).unwrap();
+    assert_eq!(snapshot.math_hash(), fixture["hash"].as_str().unwrap());
+    let math: Value = serde_json::from_slice(snapshot.canonical_math()).unwrap();
+    assert_eq!(math[2][1], 6);
+    assert_eq!(math[3]["refill"], json!([["a", 1], ["star", 3]]));
+    assert_eq!(
+        math[3]["actions"][1]["values"],
+        json!([["3000000", 1], ["5000000", 3]])
+    );
+    let reopened = read_canonical_lines(snapshot.canonical_math()).unwrap();
+    assert_eq!(reopened.math_hash(), snapshot.math_hash());
+}
+
+#[test]
 fn cascades_remove_wins_and_replay_the_refill_from_canonical_math() {
     let mut input = draft("cascade", "a", json!([]));
     input["winRules"]["rules"]

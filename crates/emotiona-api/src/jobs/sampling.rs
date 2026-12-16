@@ -163,11 +163,25 @@ fn summarize(round: &GeneratedRound, events_left: &mut usize) -> Result<Draw> {
 
 fn natural_error(error: RoundError) -> Error {
     match error {
-        RoundError::StepLimit | RoundError::LedgerLimit | RoundError::Unfinished => {
-            Error::SampleUnavailable(
-                "A sampled round did not complete within its limits. No estimate is available for this sample.",
-            )
-        }
+        RoundError::StepLimit
+        | RoundError::GridRepeatLimit
+        | RoundError::LedgerLimit
+        | RoundError::Unfinished => Error::SampleUnavailable(
+            "A sampled round did not complete within its limits. No estimate is available for this sample.",
+        ),
         _ => Error::Corrupt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cascade_that_exceeds_its_repeat_limit_has_no_sample_estimate() {
+        assert!(matches!(
+            natural_error(RoundError::GridRepeatLimit),
+            Error::SampleUnavailable(_)
+        ));
     }
 }

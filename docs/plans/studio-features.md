@@ -80,10 +80,10 @@ sticky holds, draw identities and credited awards.
 
 Rules:
 
-- Run up to eight ordered actions before evaluating Win Rules on the starting grid and each repeat. Select cells by position, symbol, eligibility or a seeded draw. Mystery and refill use the authored symbol weights. Collection removes selected coins and credits their weighted values.
-- A respin redraws unheld cells up to its configured limit. A cascade removes the unheld positions of accepted wins, drops survivors and refills gaps. Sticky and inactive cells stay fixed. A cascade that still needs to repeat at its limit remains unclassified.
-- Set a repeat limit from one to eight. The round driver enforces its own step and award limits. Grid Effects and Free Spins are separate active round programs.
-- Forced grids remain test scenarios outside the reusable library. Export requires consumer parity in studio-export/4.
+- Run up to eight ordered actions before evaluating Win Rules on the starting grid and each repeat. Select cells by position, symbol, eligibility or a seeded draw. Mystery draws each selected replacement independently from the authored refill weights. Collection removes selected coins and credits their weighted values.
+- A respin redraws each unheld cell from the same refill weights up to the repeat limit. A cascade removes the unheld positions of accepted wins, drops survivors and draws from those weights to fill the gaps. Sticky and inactive cells stay fixed. A cascade that still needs to repeat at its limit remains unclassified.
+- Set a repeat limit from one to eight. The round driver enforces its own step and award limits. A draft can activate Grid Effects or Free Spins.
+- Forced grids remain test scenarios outside the reusable library. Evaluator 7 is outside the Free Spins Targets evidence contract. Export requires consumer parity in studio-export/4.
 
 ### Slice 5: Configurable maximum return
 

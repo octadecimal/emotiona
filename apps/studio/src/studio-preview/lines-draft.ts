@@ -358,6 +358,10 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     wire.featureWeights === undefined
       ? undefined
       : decodeCellWeights(wire.featureWeights, { symbols });
+  if (wire.gridEffects !== undefined && wire.winRules === undefined)
+    throw new Error(
+      "Grid Effects need Win Rules. Enable Win Rules or also adopt Paytable and win rules.",
+    );
   const features = {
     ...(freeSpins && { freeSpins }),
     ...(featureWeights && { featureWeights }),
