@@ -1,0 +1,323 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { decodeAnalysis } from "./evidence";
+import { AnalysisReport } from "./view";
+
+const identity = { inputDigest: "a".repeat(64), resultDigest: "b".repeat(64) };
+const snapshotHash = "c".repeat(64);
+const planHash = "d".repeat(64);
+const runHash = "e".repeat(64);
+const cap = "4000000";
+const one = { numerator: "1", denominator: "1" };
+const zero = { numerator: "0", denominator: "1" };
+const four = { numerator: "4", denominator: "1" };
+const input = {
+  digest: identity.inputDigest,
+  data: {
+    driver: "lines-generation-v1",
+    snapshotHash,
+    planHash,
+    runHash,
+    seedBudget: 5,
+    maxRetained: 5,
+    plan: { cap },
+  },
+};
+const target = { payout: cap, probability: one };
+const result = {
+  digest: identity.resultDigest,
+  data: {
+    version: 1,
+    driver: "lines-generation-v1",
+    snapshotHash,
+    allocation: {
+      version: 1,
+      identity: { mathHash: snapshotHash, cap },
+      exacts: [target],
+      rtp: four,
+      hitRate: one,
+    },
+    pool: {
+      planHash,
+      runHash,
+      searched: 5,
+      seedBudget: 5,
+      buckets: [
+        {
+          ...target,
+          conditionalShare: one,
+          missingStatus: null,
+          outcomes: [{ payout: cap, ordinal: 2 }],
+        },
+      ],
+      assignedRtp: four,
+      assignedHitRate: one,
+      missingProbability: zero,
+      shortfalls: [],
+    },
+  },
+};
+const natural = {
+  version: 1,
+  ...identity,
+  snapshotHash,
+  cap,
+  distribution: {
+    method: "enumerated",
+    combinations: "4",
+    counts: { "0": 3, [cap]: 1 },
+    uncappedMaximum: "6000000",
+  },
+};
+
+function claim(numerator: bigint, denominator: bigint) {
+  return {
+    numerator: numerator.toString(),
+    denominator: denominator.toString(),
+  };
+}
+
+describe("analysis evidence", () => {
+  it("rejects mixed artifacts and stale natural evidence", () => {
+    expect(() =>
+      decodeAnalysis(identity, { ...input, digest: runHash }, result, natural),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(identity, input, { ...result, digest: planHash }, natural),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(identity, input, result, {
+        ...natural,
+        resultDigest: planHash,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        { ...result, data: { ...result.data, snapshotHash: runHash } },
+        natural,
+      ),
+    ).toThrow();
+  });
+
+  it("rejects a retained outcome against a different payout", () => {
+    const pool = {
+      ...result.data.pool,
+      buckets: [
+        {
+          ...result.data.pool.buckets[0],
+          outcomes: [{ payout: "0", ordinal: 2 }],
+        },
+      ],
+    };
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        { ...result, data: { ...result.data, pool } },
+        natural,
+      ),
+    ).toThrow();
+  });
+
+  it("preserves a 16,384-bit denominator and the extra digits in RTP", () => {
+    const denominator = 1n << 16_383n;
+    const maximum = 18_446_744_073_709_551_613n;
+    const payout = maximum.toString();
+    const hitRate = claim(denominator - 1n, denominator);
+    const rtp = claim((denominator - 1n) * maximum, denominator * 1_000_000n);
+    const exacts = [
+      { payout: "0", probability: claim(1n, denominator) },
+      { payout, probability: hitRate },
+    ];
+    const allocation = {
+      ...result.data.allocation,
+      identity: { mathHash: snapshotHash, cap: payout },
+      rtp,
+      hitRate,
+      exacts,
+    };
+    const pool = {
+      ...result.data.pool,
+      assignedRtp: rtp,
+      assignedHitRate: hitRate,
+      buckets: exacts.map((row, ordinal) => ({
+        ...row,
+        conditionalShare: one,
+        missingStatus: null,
+        outcomes: [{ ordinal, payout: row.payout }],
+      })),
+    };
+    const analysis = decodeAnalysis(
+      identity,
+      { ...input, data: { ...input.data, plan: { cap: payout } } },
+      { ...result, data: { ...result.data, allocation, pool } },
+      {
+        ...natural,
+        cap: payout,
+        distribution: { method: "unsupported", evaluatorVersion: 5 },
+      },
+    );
+    expect(analysis.final.rtp).toEqual({
+      numerator: (denominator - 1n) * maximum,
+      denominator: denominator * 1_000_000n,
+    });
+    expect(analysis.final.skew).toMatchObject({ exponent: 2465 });
+    expect(analysis.natural).toEqual({
+      method: "unsupported",
+      evaluatorVersion: 5,
+    });
+  });
+
+  it("rejects oversized weights, coprime weight sets and excess mass", () => {
+    const d = 1n << 16_382n;
+    const e = d - 1n;
+    const withWeights = (probabilities: (typeof one)[]) => ({
+      ...result,
+      data: {
+        ...result.data,
+        allocation: {
+          ...result.data.allocation,
+          exacts: probabilities.map((probability, payout) => ({
+            payout: payout.toString(),
+            probability,
+          })),
+        },
+      },
+    });
+    const invalid = /selected run evidence is invalid/u;
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        withWeights([claim(1n, 1n << 16_384n)]),
+        natural,
+      ),
+    ).toThrow(invalid);
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        withWeights([{ numerator: "1", denominator: "9".repeat(4934) }]),
+        natural,
+      ),
+    ).toThrow(invalid);
+    // Each pair sums to 1/2, but their combined LCM exceeds the sampler budget.
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        withWeights([
+          claim(1n, d * 2n),
+          claim(d - 1n, d * 2n),
+          claim(1n, e * 2n),
+          claim((e - 1n) / 2n, e),
+        ]),
+        natural,
+      ),
+    ).toThrow(invalid);
+    expect(() =>
+      decodeAnalysis(identity, input, withWeights([one, one]), natural),
+    ).toThrow(invalid);
+    expect(() =>
+      decodeAnalysis(identity, input, result, {
+        ...natural,
+        distribution: { ...natural.distribution, counts: { "0": 4, [cap]: 1 } },
+      }),
+    ).toThrow(invalid);
+  });
+
+  it("does not use biased retained seeds for natural odds", () => {
+    const analysis = decodeAnalysis(identity, input, result, natural);
+    expect(analysis.final.rtp).toEqual({ numerator: 4n, denominator: 1n });
+    expect(analysis.final.hit).toEqual({ numerator: 1n, denominator: 1n });
+    expect(analysis.natural).toMatchObject({
+      method: "enumerated",
+      uncappedMaximum: 6_000_000n,
+      summary: {
+        rtp: { numerator: 1n, denominator: 1n },
+        hit: { numerator: 1n, denominator: 4n },
+      },
+    });
+    const bounded = decodeAnalysis(identity, input, result, {
+      ...natural,
+      distribution: { method: "unavailable", combinations: "4", limit: 1 },
+    });
+    expect(bounded.natural).toEqual({
+      method: "unavailable",
+      combinations: 4n,
+      limit: 1,
+    });
+  });
+
+  it("counts unclassified attempts only in search progress", () => {
+    const withAttempts = (unclassifiedAttempts: number) => ({
+      ...result,
+      data: {
+        ...result.data,
+        pool: { ...result.data.pool, unclassifiedAttempts },
+      },
+    });
+    const ordinary = decodeAnalysis(identity, input, result, natural);
+    const analysis = decodeAnalysis(identity, input, withAttempts(4), natural);
+    expect(analysis).toMatchObject({
+      unclassifiedAttempts: 4,
+      searched: 5,
+      retained: 1,
+      final: ordinary.final,
+      natural: ordinary.natural,
+    });
+    expect(() =>
+      decodeAnalysis(identity, input, withAttempts(5), natural),
+    ).toThrow(/selected run evidence is invalid/u);
+  });
+
+  it("displays unknown natural limits for an unsupported evaluator", () => {
+    const analysis = decodeAnalysis(identity, input, result, {
+      ...natural,
+      distribution: { method: "unsupported", evaluatorVersion: 5 },
+    });
+    render(<AnalysisReport analysis={analysis} runId="selected-id" />);
+    expect(
+      screen.getByText(/complete-round enumeration is unavailable/iu),
+    ).toBeVisible();
+    expect(screen.queryByText(/exact enumeration of/iu)).toBeNull();
+    expect(screen.getByText("400%", { exact: true })).toBeVisible();
+  });
+
+  it("keeps the inspector and selected exact payout across views and metrics", async () => {
+    const user = userEvent.setup();
+    render(
+      <AnalysisReport
+        analysis={decodeAnalysis(identity, input, result, natural)}
+        runId="selected-id"
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Analysis views" });
+    expect(
+      within(nav).getByRole("button", { name: "Sessions" }),
+    ).toBeDisabled();
+    const inspector = screen.getByRole("complementary", {
+      name: "Range inspector",
+    });
+    await user.click(within(nav).getByRole("button", { name: "Distribution" }));
+    const range = screen.getByRole("button", { name: "Payout range 1–5×" });
+    expect(range).toHaveAccessibleDescription(
+      "Natural RTP contribution, 100 pp Planned RTP contribution, 400 pp Final RTP contribution, 400 pp",
+    );
+    await user.click(range);
+    const exacts = screen.getByRole("group", { name: "Exact returns in 1–5×" });
+    await user.click(
+      within(exacts).getByRole("button", { name: "Inspect 4× return" }),
+    );
+    expect(inspector).toHaveTextContent("4× per paid round");
+    expect(within(inspector).getByText("25%")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Variance share$/u }));
+    expect(within(inspector).getByText("75%")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Overview" }));
+    expect(inspector).toHaveTextContent("4× per paid round");
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+});

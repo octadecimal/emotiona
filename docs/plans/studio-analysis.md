@@ -21,21 +21,19 @@ Targeted discovery biases observations. Designers need the denominator, method a
 
 ### Slice 1: Overview and distribution
 
-- **Status:** in progress
+- **Status:** merged in #196
 - **Depends on:** studio-generation/3, studio-shell/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
-
-Mockup: [Overview and distribution](mockups/studio-analysis/1.html)
-
-**Outcome** A result has an exact weighted summary and a distribution explorer (Decisions 1, 2).
+Analyze opens the selected generation result with exact weighted round statistics, a responsive grouped list and a persistent return inspector. The explorer compares Natural, Planned and Final chance, RTP and variance by range and exact payout.
 
 **Changes for members** Review a short summary and drill into exact returns and contributions.
 
-Compute expectation, hit, profit, break-even, partial returns, tails, quantiles, variance and skew from weighted complete rounds. Use wager units for standard deviation. Mark undefined ratios, provisional mass, the configured cap, observed maximum, cap frequency and any provable uncapped maximum. Keep unknown limits explicit. Label natural enumeration or unbiased simulation and confidence separately. Show Results, Breakdowns and Experiments through one responsive list. Enable only connected views.
+Rules:
 
-**Verify** Check an independent two-point distribution, all-zero case, 96% study and a deliberately biased search. Change width and selection without a duplicate dropdown or lost inspector.
+- Use authorized, digest-bound generation evidence. Retained search frequencies never substitute for natural probabilities.
+- Unrepresented mass stays unassigned. Full-pool moments and quantiles require complete probability coverage. Undefined ratios and unsupported natural limits stay explicit.
+- Distinguish the configured cap, cap frequency, observed maximum and any proven natural uncapped maximum.
 
 ### Slice 2: Sessions and convergence
 

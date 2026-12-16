@@ -1,11 +1,24 @@
 use std::sync::Arc;
 
 use emotiona_contract::{
+    Amount,
     feasibility::{FrozenAllocation, PlanInput},
     generation::{Discovery, Error as EngineError, Generation, Pool, Settings},
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
     round::{ROUND_VERSION, RoundError},
 };
+
+pub(super) fn analysis_input(
+    bytes: &[u8],
+    snapshot_hash: &str,
+) -> Result<(ResolvedSnapshot, Amount, u64)> {
+    let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
+    Ok((
+        snapshot,
+        input.plan.cap,
+        input.initial_settings.enumeration_limit,
+    ))
+}
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -81,12 +94,7 @@ impl VerifiedProgress {
     }
 
     pub(super) fn evidence(&self, ordinal: Option<u32>) -> Result<Vec<u8>> {
-        let run = Generation::from_allocation(
-            &self.snapshot,
-            self.allocation.clone(),
-            self.input.settings(),
-        )
-        .map_err(|_| Error::Corrupt)?;
+        let run = self.frozen_run()?;
         if let Some(ordinal) = ordinal {
             let outcome = self
                 .discovery
@@ -110,6 +118,68 @@ impl VerifiedProgress {
         Ok(serde_json::to_vec(
             &self.input.report(&run, &self.discovery)?,
         )?)
+    }
+
+    pub(super) fn stage_package(
+        &self,
+        kind: emotiona_export::Kind,
+        mut origin: emotiona_export::Origin,
+        max_bytes: usize,
+    ) -> Result<(emotiona_export::Origin, Vec<u8>)> {
+        origin.revision_id = self
+            .input
+            .revision
+            .as_ref()
+            .map(|revision| revision.revision_id.clone());
+        let run = self.frozen_run()?;
+        let bytes = emotiona_export::encode_run_package(
+            kind,
+            origin.clone(),
+            &run,
+            &self.snapshot,
+            &self.discovery,
+            max_bytes,
+        )
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::FileTooLarge {
+                Error::ExportSize
+            } else {
+                Error::ExportBlocked(error.to_string())
+            }
+        })?;
+        Ok((origin, bytes))
+    }
+
+    pub(super) fn check_package(
+        &self,
+        bytes: &[u8],
+        kind: emotiona_export::Kind,
+        origin: &emotiona_export::Origin,
+    ) -> Result<()> {
+        let package = emotiona_export::read_run_package(bytes, None)
+            .map_err(|error| Error::ExportBlocked(error.to_string()))?;
+        let run = self.frozen_run()?;
+        if package.kind != kind
+            || &package.origin != origin
+            || package.math_hash != self.snapshot.math_hash()
+            || package.plan_hash != run.plan_hash()
+            || package.run_hash != run.run_hash()
+            || package.checkpoint != self.discovery.checkpoint().map_err(|_| Error::Corrupt)?
+        {
+            return Err(Error::ExportBlocked(
+                "Package differs from the authorized frozen run.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn frozen_run(&self) -> Result<Generation<'_>> {
+        Generation::from_allocation(
+            &self.snapshot,
+            self.allocation.clone(),
+            self.input.settings(),
+        )
+        .map_err(|_| Error::Corrupt)
     }
 }
 
