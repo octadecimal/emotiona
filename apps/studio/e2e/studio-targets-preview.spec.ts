@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 async function choosePreview(page: Page, source: string) {
   await page.goto("/?studio-preview=export");
@@ -97,6 +97,12 @@ test("game-first and Targets share a draft and returning never writes a legacy s
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
   await inspector.getByRole("button", { name: "Apply changes" }).click();
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await page
+    .getByRole("button", { name: /^Reel 1, stop 3, Sapphire/u })
+    .click();
+  const swapStop = inspector.getByRole("button", { name: "Swap this stop" });
+  await expect(swapStop).toBeVisible();
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   for (const name of ["Below 1×", "5× to <20×", "20× to <100×"]) {
     await page.getByRole("button", { name, exact: true }).click();
@@ -109,6 +115,7 @@ test("game-first and Targets share a draft and returning never writes a legacy s
   const chance = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
+  await expect(swapStop).toBeHidden();
   await chance.fill("8");
   await expect(inspector.getByRole("alert")).toContainText(
     "unlock another range",
@@ -119,9 +126,15 @@ test("game-first and Targets share a draft and returning never writes a legacy s
   await chance.press("Escape");
   await expect(chance).toHaveValue("7");
   await page.getByRole("button", { name: "Game", exact: true }).click();
+  await expect(chance).toBeHidden();
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Sapphire", exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Sapphire", exact: true }).click();
+  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
+    "Sapphire",
+  );
   await page.getByRole("button", { name: "Return to existing Studio" }).click();
   await page
     .getByRole("alertdialog")
@@ -133,13 +146,68 @@ test("game-first and Targets share a draft and returning never writes a legacy s
   expect(writes).toEqual([]);
 });
 
-test("phone slider commits a touch drag and rolls back a canceled touch", async ({
+async function checkMouseDrag(
+  page: Page,
+  slider: Locator,
+  value: Locator,
+  undo: Locator,
+) {
+  const box = await slider.boundingBox();
+  if (!box) throw new Error("Expected the slider to be visible.");
+  const x = (chance: number) => box.x + 8 + ((box.width - 16) * chance) / 35;
+  const y = box.y + box.height / 2;
+
+  // Playwright exposes no mouse cancel. Deliver it to the live pointer gesture.
+  await slider.evaluate((input) => {
+    if (!(input instanceof HTMLInputElement))
+      throw new Error("Expected a native range input.");
+    input.addEventListener(
+      "pointerdown",
+      (event) => {
+        input.addEventListener(
+          "test-cancel-mouse-drag",
+          () => {
+            input.dispatchEvent(
+              new PointerEvent("pointercancel", {
+                bubbles: true,
+                pointerId: event.pointerId,
+                pointerType: "mouse",
+              }),
+            );
+          },
+          { once: true },
+        );
+      },
+      { once: true },
+    );
+  });
+  await value.focus();
+  await page.mouse.move(x(7), y);
+  await page.mouse.down();
+  await page.mouse.move(x(10), y);
+  await expect(value).toHaveValue("10");
+  await slider.dispatchEvent("test-cancel-mouse-drag");
+  await expect(value).toHaveValue("7");
+  await page.mouse.up();
+  await expect(value).toHaveValue("7");
+  await expect(undo).toBeDisabled();
+
+  await page.mouse.move(x(7), y);
+  await page.mouse.down();
+  await page.mouse.move(x(10), y);
+  await expect(value).toHaveValue("10");
+  await page.mouse.up();
+  await expect(value).toHaveValue("10");
+}
+
+test("slider commits a drag and rolls back an interrupted drag", async ({
   page,
-  isMobile,
+  hasTouch,
 }) => {
-  test.skip(!isMobile, "Uses Chromium touch input at phone width.");
   await choosePreview(page, "Quick start");
-  await page.getByRole("button", { name: "2× payout", exact: true }).tap();
+  const payout = page.getByRole("button", { name: "2× payout", exact: true });
+  if (hasTouch) await payout.tap();
+  else await payout.click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   const slider = inspector.getByRole("slider", { name: "Adjust chance" });
   const value = inspector.getByRole("textbox", {
@@ -147,6 +215,20 @@ test("phone slider commits a touch drag and rolls back a canceled touch", async 
   });
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   await slider.scrollIntoViewIfNeeded();
+  if (hasTouch) await checkTouchDrag(page, inspector, slider, value, undo);
+  else await checkMouseDrag(page, slider, value, undo);
+  await undo.click();
+  await expect(value).toHaveValue("7");
+  await expect(undo).toBeDisabled();
+});
+
+async function checkTouchDrag(
+  page: Page,
+  inspector: Locator,
+  slider: Locator,
+  value: Locator,
+  undo: Locator,
+) {
   const touch = await page.context().newCDPSession(page);
   // A vertical swipe starting on the slider should still scroll the page.
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -204,7 +286,5 @@ test("phone slider commits a touch drag and rolls back a canceled touch", async 
     await expect(value).toHaveValue(end === "touchCancel" ? "7" : "10");
     if (end === "touchCancel") await expect(undo).toBeDisabled();
   }
-  await undo.click();
-  await expect(value).toHaveValue("7");
-  await expect(undo).toBeDisabled();
-});
+  await touch.detach();
+}
