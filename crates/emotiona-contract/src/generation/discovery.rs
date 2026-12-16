@@ -188,6 +188,9 @@ impl Generation<'_> {
         else {
             return Err(Error::InvalidTrace);
         };
+        if self.snapshot.free_spins().is_some() {
+            return self.describe_free_spins(index, round);
+        }
         let credits: Vec<_> = round
             .events()
             .iter()
@@ -257,6 +260,68 @@ impl Generation<'_> {
             experience_hash: digest_hex(
                 b"emotiona-lines-experience-v1\0",
                 &(grid, &pattern, &credits, reason),
+            )?,
+        })
+    }
+
+    fn describe_free_spins(&self, index: u32, round: &GeneratedRound) -> Result<Outcome, Error> {
+        let mut grids = Vec::new();
+        let mut candidates = BTreeMap::new();
+        let mut pattern = Vec::new();
+        let mut state = Vec::new();
+        for event in round.events() {
+            match &event.payload {
+                Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
+                    grids.push(columns.as_ref());
+                }
+                Payload::WinRulesEvaluated {
+                    candidates: evaluated,
+                } => {
+                    candidates.clear();
+                    candidates.extend(
+                        evaluated
+                            .iter()
+                            .filter(|win| win.accepted())
+                            .map(|win| (win.id.as_str(), win)),
+                    );
+                }
+                Payload::AwardApplied { id, requested } => {
+                    let win = candidates.get(id.as_str()).ok_or(Error::InvalidTrace)?;
+                    pattern.push((
+                        grids.len(),
+                        &win.rule_id,
+                        &win.line_id,
+                        &win.symbol_id,
+                        &win.positions,
+                        *requested,
+                        event.delta,
+                    ));
+                }
+                Payload::VariableSet { .. }
+                | Payload::FeatureEntered
+                | Payload::FeatureExited
+                | Payload::RoundCompleted { .. } => {
+                    state.push((grids.len(), &event.mode_path, &event.payload));
+                }
+                _ => {}
+            }
+        }
+        // Keep credits separate from winning patterns so amounts alone do not
+        // create new patterns. Spin ordinals associate wins with their grids.
+        let positions: Vec<_> = pattern
+            .iter()
+            .map(|(spin, rule, line, symbol, cells, _, _)| (spin, rule, line, symbol, cells))
+            .collect();
+        Ok(Outcome {
+            ordinal: index,
+            seed: self.settings.seed(index),
+            payout: round.total(),
+            trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+            grid_hash: digest_hex(b"emotiona-free-spins-grids-v5\0", &grids)?,
+            pattern_hash: digest_hex(b"emotiona-free-spins-pattern-v5\0", &positions)?,
+            experience_hash: digest_hex(
+                b"emotiona-free-spins-experience-v5\0",
+                &(grids, &pattern, state),
             )?,
         })
     }

@@ -1,0 +1,258 @@
+use emotiona_contract::{
+    Amount,
+    feasibility::{DiversityMinima, ExactTarget, PlanInput, Share},
+    generation::{Error, Generation, Settings},
+    lines::{EnumerationError, enumerate},
+    resolution::{read_canonical_lines, resolve_lines},
+    round::{Completion, Payload, RoundError, Rules, Scope, Variable, play_resolved_round},
+};
+use serde_json::{Value, json, to_vec};
+
+const DRAFT: &str = include_str!("fixtures/free-spins-v5.json");
+
+fn seed() -> [u8; 32] {
+    let mut seed = [0; 32];
+    seed[31] = 3;
+    seed
+}
+
+#[test]
+fn the_last_spin_retriggers_and_the_next_multiplier_does_not_apply_early() {
+    let snapshot = resolve_lines(DRAFT).expect("resolve the Free Spins definition");
+    let round = play_resolved_round(&snapshot, seed(), Rules::default()).unwrap();
+    let mut checkpoints = Vec::new();
+    for event in round.events() {
+        match &event.payload {
+            Payload::AwardApplied { .. } => checkpoints.push(("credit", event.delta.0 / 1_000_000)),
+            Payload::FeatureEntered => checkpoints.push(("enter", 0)),
+            Payload::FeatureExited => checkpoints.push(("exit", 0)),
+            Payload::VariableSet {
+                scope: Scope::Feature,
+                id,
+                value: Variable::Counter(value),
+                ..
+            }
+            | Payload::VariableSet {
+                scope: Scope::Spin,
+                id,
+                value: Variable::Counter(value),
+                ..
+            } => checkpoints.push((id.as_str(), u64::from(*value))),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        checkpoints,
+        [
+            ("credit", 2),
+            ("enter", 0),
+            ("spins-remaining", 2),
+            ("next-multiplier", 1),
+            ("spins-remaining", 1),
+            ("current-multiplier", 1),
+            ("credit", 1),
+            ("next-multiplier", 2),
+            ("spins-remaining", 0),
+            ("current-multiplier", 2),
+            ("credit", 2),
+            ("next-multiplier", 3),
+            ("spins-remaining", 3),
+            ("spins-remaining", 2),
+            ("current-multiplier", 3),
+            ("credit", 3),
+            ("next-multiplier", 4),
+            ("spins-remaining", 1),
+            ("current-multiplier", 4),
+            ("credit", 4),
+            ("next-multiplier", 5),
+            ("spins-remaining", 0),
+            ("current-multiplier", 5),
+            ("credit", 5),
+            ("next-multiplier", 6),
+            ("exit", 0),
+        ]
+    );
+    assert_eq!(round.total(), Amount(17_000_000));
+}
+
+#[test]
+fn stops_at_the_exact_cap_before_the_entry_or_next_multiplier() {
+    let snapshot = resolve_lines(DRAFT).unwrap();
+    for (cap, requested, credit, mode) in [
+        (2_000_000, 2_000_000, 2_000_000, "base"),
+        (1_500_000, 2_000_000, 1_500_000, "base"),
+        (4_500_000, 2_000_000, 1_500_000, "free-spins"),
+    ] {
+        let round = play_resolved_round(
+            &snapshot,
+            seed(),
+            Rules {
+                cap: Some(Amount(cap)),
+                ..Rules::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(round.total(), Amount(cap));
+        let [award, end] = &round.events()[round.events().len() - 2..] else {
+            panic!()
+        };
+        assert!(
+            matches!(award.payload, Payload::AwardApplied { requested: amount, .. } if amount == Amount(requested))
+        );
+        assert_eq!(award.delta, Amount(credit));
+        assert_eq!(end.mode_path.last().unwrap(), mode);
+        assert!(matches!(
+            end.payload,
+            Payload::RoundCompleted {
+                reason: Completion::HardCap
+            }
+        ));
+        assert_eq!(
+            round
+                .events()
+                .iter()
+                .filter(|event| matches!(event.payload, Payload::FeatureEntered))
+                .count(),
+            usize::from(mode == "free-spins"),
+        );
+    }
+}
+
+#[test]
+fn exact_step_budget_includes_completion_and_interruptions_never_settle() {
+    let snapshot = resolve_lines(DRAFT).unwrap();
+    let round = play_resolved_round(&snapshot, seed(), Rules::default()).unwrap();
+    let limit = u32::try_from(round.events().len() - 1).unwrap();
+    let rules = |step_limit| Rules {
+        step_limit,
+        cap: None,
+    };
+    assert!(matches!(
+        play_resolved_round(&snapshot, seed(), rules(limit - 1)),
+        Err(RoundError::StepLimit)
+    ));
+    assert_eq!(
+        play_resolved_round(&snapshot, seed(), rules(limit))
+            .unwrap()
+            .total(),
+        round.total()
+    );
+    assert!(matches!(
+        play_resolved_round(&snapshot, seed(), rules(30)),
+        Err(RoundError::StepLimit)
+    ));
+}
+
+fn settings() -> Settings {
+    Settings {
+        seed_prefix: [0; 24],
+        seed_budget: 4,
+        evidence_seeds: 4,
+        enumeration_limit: 100,
+        max_retained: 4,
+    }
+}
+
+fn plan(cap: u64, payout: u64) -> PlanInput {
+    PlanInput {
+        cap: Amount(cap),
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![ExactTarget {
+            payout: Amount(payout),
+            probability: Share::new(1, 1).unwrap(),
+            minima: DiversityMinima::default(),
+        }],
+        ranges: vec![],
+    }
+}
+
+#[test]
+fn discovery_classifies_the_whole_round_and_replay_reopens_identical_events() {
+    let snapshot = resolve_lines(DRAFT).unwrap();
+    assert_eq!(
+        enumerate(&snapshot, None, 100),
+        Err(EnumerationError::MultiSpin)
+    );
+    let reopened = read_canonical_lines(snapshot.canonical_math()).unwrap();
+    assert_eq!(snapshot.math_hash(), reopened.math_hash());
+    let target = plan(20_000_000, 17_000_000);
+    let run = Generation::prepare(&snapshot, &target, settings()).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..4).unwrap();
+    let outcome = discovery
+        .outcomes()
+        .find(|outcome| outcome.ordinal == 3)
+        .unwrap();
+    assert_eq!(outcome.payout, Amount(17_000_000));
+    let generated = run.replay(outcome).unwrap();
+    let replayed =
+        play_resolved_round(&reopened, seed(), run.allocation().identity().rules()).unwrap();
+    assert_eq!(to_vec(&generated).unwrap(), to_vec(&replayed).unwrap());
+    let restored = Generation::prepare(&reopened, &target, settings())
+        .unwrap()
+        .restore(&discovery.checkpoint().unwrap())
+        .unwrap();
+    assert!(restored.outcomes().eq(discovery.outcomes()));
+}
+
+#[test]
+fn an_unbounded_retrigger_ends_at_the_budget_without_advancing_discovery() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    draft["freeSpins"]["retriggerThreshold"] = json!(1);
+    draft["freeSpins"]["multiplierIncrement"] = json!(0);
+    draft["winRules"]["rules"][1]["awards"][0]["amount"] = json!("1");
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan(20_000_000, 17_000_000),
+        Settings {
+            evidence_seeds: 0,
+            ..settings()
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    assert!(matches!(
+        run.scan(&mut discovery, 0..4),
+        Err(Error::Replay(RoundError::StepLimit))
+    ));
+    assert_eq!(discovery.searched(), 0);
+    assert_eq!(discovery.outcomes().len(), 0);
+}
+
+#[test]
+fn feature_source_and_threshold_are_bound_to_replay_identity() {
+    let mut draft: Value = serde_json::from_str(DRAFT).unwrap();
+    let original = resolve_lines(DRAFT).unwrap();
+    draft["freeSpins"]["entryThreshold"] = json!(14);
+    let changed = resolve_lines(&draft.to_string()).unwrap();
+    assert_ne!(original.math_hash(), changed.math_hash());
+    draft["modes"][0]["strips"][0] = json!(["a"]);
+    let no_trigger = resolve_lines(&draft.to_string()).unwrap();
+    let round = play_resolved_round(&no_trigger, seed(), Rules::default()).unwrap();
+    assert!(
+        !round
+            .events()
+            .iter()
+            .any(|event| matches!(event.payload, Payload::FeatureEntered))
+    );
+    // Give the feature its own weighted source. The base still draws reels.
+    draft["modes"][0]["strips"][0] = json!(["star"]);
+    draft["modes"][1]["strips"] = Value::Null;
+    draft["modes"][1]["independentWeights"] = json!([["a", 1]]);
+    let weighted = resolve_lines(&draft.to_string()).unwrap();
+    assert_ne!(changed.math_hash(), weighted.math_hash());
+    let round = play_resolved_round(&weighted, seed(), Rules::default()).unwrap();
+    assert_eq!(round.total(), Amount(5_000_000));
+    assert_eq!(
+        round
+            .events()
+            .iter()
+            .filter(|event| matches!(event.payload, Payload::CellsRevealed { .. }))
+            .count(),
+        2
+    );
+    draft["freeSpins"]["modeId"] = json!("base");
+    assert!(resolve_lines(&draft.to_string()).is_err());
+}

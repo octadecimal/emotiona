@@ -114,6 +114,14 @@ struct GridAward {
 
 impl WinRules {
     pub(crate) fn normalize(&mut self, definition: &Definition) -> Result<(), &'static str> {
+        self.normalize_with_multiplier(definition, 1)
+    }
+
+    pub(crate) fn normalize_with_multiplier(
+        &mut self,
+        definition: &Definition,
+        multiplier: u32,
+    ) -> Result<(), &'static str> {
         let enabled = |id: &String| definition.symbols.contains(id);
         let references = |ids: &mut Vec<String>| {
             ids.sort_unstable();
@@ -211,7 +219,8 @@ impl WinRules {
         require(
             self.rules.iter().all(|rule| {
                 self.amounts(rule, definition).all(|(count, amount)| {
-                    u128::from(amount.0) * scale(count as u32) <= u128::from(u64::MAX)
+                    u128::from(amount.0) * scale(count as u32)
+                        <= u128::from(u64::MAX / u64::from(multiplier))
                 })
             }),
             "A multiplied award can exceed the exact payout limit",

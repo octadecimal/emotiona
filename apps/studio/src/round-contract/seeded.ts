@@ -1,5 +1,6 @@
 import { amount, array, ensure, id, index, object, version } from "./wire";
 import { independentEvaluatorVersion, maxCellWeight } from "./independent";
+import { freeSpinsVersion, verifyFreeSpins } from "./free-spins";
 
 import { readWinCandidates, winRulesVersion } from "./win-rules";
 
@@ -275,7 +276,10 @@ export function readSeededLedger(input: unknown) {
     limit >= 1 && limit <= maxSteps && cap !== 0n,
     "invalid execution rules",
   );
-  const { events, total, completion } = readSeededEvents(wire.events);
+  const ledger = readSeededEvents(wire.events);
+  const { events, total, completion } = ledger;
+  const freeSpins = evaluator === freeSpinsVersion;
+  if (freeSpins) verifyFreeSpins(ledger);
   const withRules = evaluator === winRulesVersion;
   const weighted =
     evaluator === independentEvaluatorVersion ||
@@ -300,7 +304,7 @@ export function readSeededLedger(input: unknown) {
           .every(({ payload }) => payload.kind === "award-applied"),
       "invalid independent cell ledger",
     );
-  } else {
+  } else if (!freeSpins) {
     ensure(
       events.every(({ payload }) => payload.kind !== "cells-revealed"),
       "invalid grid source for evaluator",
@@ -356,7 +360,7 @@ export function readSeededLedger(input: unknown) {
         ),
       "Win Rules credits disagree with the accepted trace.",
     );
-  } else {
+  } else if (!freeSpins) {
     ensure(
       traces.length === 0,
       "Unexpected Win Rules trace for this evaluator.",

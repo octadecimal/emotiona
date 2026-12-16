@@ -6,7 +6,7 @@ use crate::{
     stream::{DrawStream, Seed, StreamError},
     win_rules::{Candidate, EVALUATOR_VERSION as WIN_RULES_VERSION, RuleRound},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     mem::discriminant,
@@ -17,8 +17,8 @@ pub const ROUND_VERSION: u32 = 1;
 pub const MAX_STEPS: u32 = 4096;
 pub const MAX_FEATURE_DEPTH: usize = 16;
 
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Rules {
     pub step_limit: u32,
     pub cap: Option<Amount>,
@@ -189,7 +189,7 @@ pub struct Context<'a> {
 
 impl Context<'_> {
     pub fn definition(&self) -> &Definition {
-        self.state.definition
+        self.state.active_definition()
     }
 
     pub fn events(&self) -> &[Event] {
@@ -241,6 +241,7 @@ pub fn play_resolved_round(
                     .ok_or(RoundError::UnsupportedEvaluatorVersion)?,
             ),
         ),
+        crate::free_spins::EVALUATOR_VERSION => crate::free_spins::play(resolved, seed, rules),
         _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
 }
@@ -306,6 +307,7 @@ fn play_identified_round(
     let stream_version = resolved.stream_version();
     let mut state = State {
         definition: &resolved.snapshot().definition,
+        free_spins_definition: resolved.free_spins().map(|feature| &feature.definition),
         stream: DrawStream::new(stream_version, seed).map_err(RoundError::Stream)?,
         cap: rules.cap,
         total: Amount(0),
@@ -348,6 +350,7 @@ struct Feature {
 
 struct State<'a> {
     definition: &'a Definition,
+    free_spins_definition: Option<&'a Definition>,
     stream: DrawStream,
     cap: Option<Amount>,
     total: Amount,
@@ -359,6 +362,13 @@ struct State<'a> {
 }
 
 impl State<'_> {
+    fn active_definition(&self) -> &Definition {
+        match (self.features.last(), self.free_spins_definition) {
+            (Some(frame), Some(definition)) if frame.mode == definition.mode_id => definition,
+            _ => self.definition,
+        }
+    }
+
     fn variables(&self, scope: Scope) -> Option<&Variables> {
         match scope {
             Scope::Round => Some(&self.round),
@@ -413,7 +423,7 @@ impl State<'_> {
             }
             Effect::RevealLines { stops } => self.reveal(stops)?,
             Effect::RevealCells { tickets } => {
-                let columns = CellDraws::new(self.definition)
+                let columns = CellDraws::new(self.active_definition())
                     .and_then(|draws| draws.grid(tickets))
                     .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
                     .map(|column| column.map(str::to_owned));
@@ -499,7 +509,7 @@ impl State<'_> {
 
     fn reveal(&self, stops: [u32; 5]) -> Result<Payload, RoundError> {
         let columns =
-            cyclic_window(self.definition, stops)?.map(|column| column.map(str::to_owned));
+            cyclic_window(self.active_definition(), stops)?.map(|column| column.map(str::to_owned));
         Ok(Payload::GridRevealed {
             stops,
             columns: Box::new(columns),

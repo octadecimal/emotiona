@@ -188,7 +188,8 @@ export async function checkFeasibility(request: string, signal: AbortSignal) {
     throw new Error("Studio could not check feasibility. Try again.");
   const result = record(await response.json());
   const { method } = record(result.support);
-  if (method !== "enumerated" && method !== "bounded") invalidReport();
+  if (method !== "enumerated" && method !== "bounded" && method !== "seeded")
+    invalidReport();
   const assessment = record(result.assessment);
   if (
     !Array.isArray(assessment.blockers) ||

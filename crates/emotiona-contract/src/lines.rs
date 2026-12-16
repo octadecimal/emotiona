@@ -145,6 +145,7 @@ pub enum EnumerationError {
     InvalidCap,
     CombinationLimit { combinations: u64, limit: u64 },
     AwardOverflow,
+    MultiSpin,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -162,6 +163,9 @@ pub fn enumerate(
 ) -> Result<ExactDistribution, EnumerationError> {
     if cap == Some(Amount(0)) {
         return Err(EnumerationError::InvalidCap);
+    }
+    if snapshot.free_spins().is_some() {
+        return Err(EnumerationError::MultiSpin);
     }
     let definition = &snapshot.snapshot().definition;
     // Resolution bounds each of the five strip lengths at 4,096, so this fits u64.
@@ -362,19 +366,27 @@ pub(crate) fn reveal_step(
     context: &Context<'_>,
     cells: Option<&CellDraws<'_>>,
 ) -> Result<Option<Effect>, &'static str> {
-    let events = context.events();
-    let reveal = reveal_sequence(cells.is_some());
+    spin_reveal_step(context.definition(), cells, &context.events()[1..])
+}
+
+/// The slice starts with the spin event, or is empty before starting the spin.
+pub(crate) fn spin_reveal_step(
+    definition: &Definition,
+    cells: Option<&CellDraws<'_>>,
+    events: &[crate::round::Event],
+) -> Result<Option<Effect>, &'static str> {
+    let reveal = reveal_sequence(cells.is_some()) - 1;
     let effect = match events.len() {
-        1 => Effect::BeginSpin,
+        0 => Effect::BeginSpin,
         step if step < reveal => {
-            let reel = step - 2;
+            let reel = step - 1;
             if let Some(cells) = cells {
                 return Ok(Some(Effect::Draw {
                     id: format!("cell-{}-{}", reel / 3, reel % 3),
                     bound: cells.bound,
                 }));
             }
-            let length = context.definition().strips[reel].len();
+            let length = definition.strips[reel].len();
             Effect::Draw {
                 id: format!("reel-{reel}"),
                 bound: NonZeroU32::new(length as u32).ok_or("empty Lines strip")?,
@@ -382,7 +394,7 @@ pub(crate) fn reveal_step(
         }
         step if step == reveal => {
             let mut draws = [0; CELLS];
-            for (draw, event) in draws.iter_mut().zip(&events[2..reveal]) {
+            for (draw, event) in draws.iter_mut().zip(&events[1..reveal]) {
                 let Payload::Drawn { value, .. } = event.payload else {
                     return Err("missing Lines draw");
                 };
