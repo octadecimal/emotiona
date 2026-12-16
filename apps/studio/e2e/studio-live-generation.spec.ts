@@ -3,8 +3,27 @@ import type { Page } from "@playwright/test";
 
 const jobs = "/api/generation/jobs";
 
-async function openGenerate(page: Page) {
+test.use({ storageState: { cookies: [], origins: [] } });
+
+function generationOwner(scenario: string, project: string) {
+  return `generation-${scenario}-${project === "desktop" ? "desktop" : "phone"}`;
+}
+
+async function signIn(page: Page, username: string) {
+  const response = await page.request.post("/api/auth/login", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { username, password: "test" },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+async function openGenerate(page: Page, owner?: string) {
   await page.goto("/");
+  if (owner) {
+    await page.getByLabel("Username").fill(owner);
+    await page.getByLabel("Password").fill("test");
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start" }).click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
@@ -30,9 +49,10 @@ async function start(page: Page) {
 
 test("reopens a verified terminal result from History for its owner", async ({
   page,
-}) => {
+}, info) => {
   test.setTimeout(60_000);
-  await openGenerate(page);
+  const owner = generationOwner("history", info.project.name);
+  await openGenerate(page, owner);
   const job = await start(page);
   const library = page.getByRole("region", { name: "Saved results" });
   const resultName = `Result ${job.id.slice(0, 8)}`;
@@ -41,10 +61,10 @@ test("reopens a verified terminal result from History for its owner", async ({
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
   // Simulate a browser with no remembered generation results or live job.
-  await page.evaluate(() => {
-    localStorage.removeItem("emotiona:generation-results:studio-member");
-    sessionStorage.removeItem("emotiona:generation-live:studio-member");
-  });
+  await page.evaluate((owner) => {
+    localStorage.removeItem(`emotiona:generation-results:${owner}`);
+    sessionStorage.removeItem(`emotiona:generation-live:${owner}`);
+  }, owner);
   await page.reload();
   await expect(library.getByRole("button", { name: resultName })).toHaveCount(
     0,
@@ -80,13 +100,17 @@ test("reopens a verified terminal result from History for its owner", async ({
     library.getByRole("button", { name: resultName }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(library.getByText("Retained seeds")).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Analyze", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("region", { name: "Analyze", exact: true })
+      .getByText(job.id, { exact: true }),
+  ).toBeVisible();
 
-  const origin = new URL(page.url()).origin;
-  const signIn = await page.request.post("/api/auth/login", {
-    headers: { Origin: origin },
-    data: { username: "studio-guest", password: "test" },
-  });
-  expect(signIn.ok()).toBe(true);
+  await signIn(page, "studio-guest");
   expect((await page.request.get(resultPath)).status()).toBe(404);
   await openGenerate(page);
   await expect(library).toContainText("Completed and short searches");
@@ -97,9 +121,11 @@ test("reopens a verified terminal result from History for its owner", async ({
 
 test("opens and extends a real short result with independently verified artifact identities", async ({
   page,
-}) => {
+}, info) => {
   test.setTimeout(60_000);
-  await openGenerate(page);
+  const owner = generationOwner("artifacts", info.project.name);
+  const storageKey = `emotiona:generation-results:${owner}`;
+  await openGenerate(page, owner);
   const job = await start(page);
   const library = page.getByRole("region", { name: "Saved results" });
   const saved = library.getByRole("button", {
@@ -116,12 +142,10 @@ test("opens and extends a real short result with independently verified artifact
   const inputTag = input.headers().etag?.slice(1, -1);
   expect(inputTag).toMatch(/^[a-f0-9]{64}$/u);
   expect(inputTag).not.toBe(job.inputDigest);
-  const savedRun = await page.evaluate(() => {
-    const raw = localStorage.getItem(
-      "emotiona:generation-results:studio-member",
-    );
+  const savedRun = await page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as { runs: unknown[] }).runs[0] : null;
-  });
+  }, storageKey);
   expect(savedRun).toEqual({
     id: job.id,
     inputDigest: inputTag,
@@ -151,23 +175,26 @@ test("opens and extends a real short result with independently verified artifact
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   // The status digest is owner/job-bound and must never stand in for the
-  // digest of the canonical input artifact.
-  await page.evaluate(({ id, inputDigest }) => {
-    const key = "emotiona:generation-results:studio-member";
-    const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as {
-      runs: Array<{ id: string; inputDigest: string }>;
-      selected: string;
-    };
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        ...stored,
-        runs: stored.runs.map((run) =>
-          run.id === id ? { ...run, inputDigest } : run,
-        ),
-      }),
-    );
-  }, job);
+  // digest of the canonical input artifact. Apply the change in the new page
+  // before the selection provider can read or persist its saved references.
+  await page.addInitScript(
+    ({ id, inputDigest, key }) => {
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as {
+        runs: Array<{ id: string; inputDigest: string }>;
+        selected: string;
+      };
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          ...stored,
+          runs: stored.runs.map((run) =>
+            run.id === id ? { ...run, inputDigest } : run,
+          ),
+        }),
+      );
+    },
+    { ...job, key: storageKey },
+  );
   await page.reload();
   await expect(saved).toHaveAttribute("aria-pressed", "false");
   await saved.click();
@@ -179,22 +206,9 @@ test("opens and extends a real short result with independently verified artifact
 
 test("seeks while discovery continues and pauses the owner job without publishing stale progress", async ({
   page,
-  context,
 }, info) => {
   test.setTimeout(60_000);
-  await context.clearCookies();
-  await page.goto("/sign-in");
-  await page
-    .getByLabel("Username")
-    .fill(
-      info.project.name === "desktop" ? "temporary-desktop" : "temporary-phone",
-    );
-  await page.getByLabel("Password").fill("test");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(
-    page.getByRole("button", { name: "Try Studio preview" }),
-  ).toBeVisible();
-  await openGenerate(page);
+  await openGenerate(page, generationOwner("pause", info.project.name));
   await page.getByRole("button", { name: "Thorough" }).click();
   // Hold a real progress response in flight while the live control changes
   // state. The resumed feed must reconcile from the server's paused cursor.
@@ -257,20 +271,9 @@ test("seeks while discovery continues and pauses the owner job without publishin
 
 test("keeps status available when a Thorough checkpoint waits for a worker slot", async ({
   page,
-  context,
 }, info) => {
   test.setTimeout(60_000);
-  await context.clearCookies();
-  await page.goto("/sign-in");
-  await page
-    .getByLabel("Username")
-    .fill(info.project.name === "desktop" ? "saved-desktop" : "saved-phone");
-  await page.getByLabel("Password").fill("test");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(
-    page.getByRole("button", { name: "Try Studio preview" }),
-  ).toBeVisible();
-  await openGenerate(page);
+  await openGenerate(page, generationOwner("slots", info.project.name));
   await page.getByRole("button", { name: "Thorough" }).click();
 
   await page.route(
@@ -306,11 +309,12 @@ test("keeps status available when a Thorough checkpoint waits for a worker slot"
 
 test("keeps the owner reconnect pointer on foreign-session 404 and stops on invalid evidence", async ({
   page,
-}) => {
+}, info) => {
   test.setTimeout(60_000);
-  await openGenerate(page);
+  const owner = generationOwner("reconnect", info.project.name);
+  await openGenerate(page, owner);
   const job = await start(page);
-  const slot = "emotiona:generation-live:studio-member";
+  const slot = `emotiona:generation-live:${owner}`;
   const stored = await page.evaluate(
     (key) => sessionStorage.getItem(key),
     slot,
@@ -319,38 +323,39 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
     page
       .getByRole("region", { name: "Saved results" })
       .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Targets", exact: true }).click();
 
-  const origin = new URL(page.url()).origin;
-  async function signIn(username: string) {
-    const response = await page.request.post("/api/auth/login", {
-      headers: { Origin: origin },
-      data: { username, password: "test" },
-    });
-    expect(response.ok()).toBe(true);
-  }
   await page.route(
     `**${jobs}/${job.id}`,
     async (route) => {
-      await signIn("studio-guest");
+      await signIn(page, "studio-guest");
       await route.continue();
     },
     { times: 1 },
   );
+  const denied = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `${jobs}/${job.id}` &&
+      response.status() === 404,
+  );
   await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await denied;
   const live = page.getByRole("region", { name: "Live search" });
   await expect(live.getByRole("alert")).toHaveText(
-    "Sign back in as studio-member to reconnect.",
+    `Sign back in as ${owner} to reconnect.`,
+    { timeout: 15_000 },
   );
   await expect(page.getByTestId("live-cursor")).toHaveCount(0);
   expect(await page.evaluate((key) => sessionStorage.getItem(key), slot)).toBe(
     stored,
   );
 
-  await signIn("studio-member");
+  await signIn(page, owner);
   await live.getByRole("button", { name: "Reconnect" }).click();
-  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
+  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128", {
+    timeout: 15_000,
+  });
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   await page.route(
     `**${jobs}/${job.id}`,

@@ -1,0 +1,614 @@
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+import { sum, type AllocationFraction } from "../targets/allocation-fraction";
+import type { Analysis } from "./evidence";
+import {
+  approximate,
+  ranges,
+  scientific,
+  wager,
+  type ReturnSummary,
+  type ScientificNumber,
+} from "./report";
+import "./analysis.css";
+
+const groups = [
+  { title: "Results", views: ["Overview", "Distribution", "Sessions"] },
+  {
+    title: "Breakdowns",
+    views: ["Symbols & Lines", "Features", "Pool Diversity"],
+  },
+  {
+    title: "Experiments",
+    views: ["Convergence", "Compare Runs", "Parameter Sweep"],
+  },
+];
+const metrics = [
+  { key: "probability", label: "Chance" },
+  { key: "rtp", label: "RTP contribution" },
+  { key: "varianceShare", label: "Variance share" },
+] as const;
+type Metric = (typeof metrics)[number]["key"];
+type View = "Overview" | "Distribution";
+type Source = {
+  readonly label: string;
+  readonly summary: ReturnSummary | null;
+};
+
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+const significant = new Intl.NumberFormat(undefined, {
+  maximumSignificantDigits: 3,
+});
+
+function display({ coefficient, exponent }: ScientificNumber, scale = 1) {
+  if (!coefficient) return "0";
+  const scaledExponent = exponent + (scale === 100 ? 2 : 0);
+  return scaledExponent < -4 || scaledExponent >= 21
+    ? `${significant.format(coefficient)}e${scaledExponent}`
+    : number.format(coefficient * 10 ** scaledExponent);
+}
+
+function ratio(
+  value: AllocationFraction | null | undefined,
+  scale = 100,
+  suffix = "%",
+  exactTitle = true,
+) {
+  return value ? (
+    <span
+      title={
+        exactTitle
+          ? `${value.numerator}/${value.denominator}${scale === 100 ? " × 100" : ""}`
+          : undefined
+      }
+    >
+      {display(scientific(value), scale)}
+      {suffix}
+    </span>
+  ) : (
+    "—"
+  );
+}
+
+function payout(value: bigint | null | undefined) {
+  if (value == null) return "—";
+  const decimals = (value % wager)
+    .toString()
+    .padStart(6, "0")
+    .replace(/0+$/u, "");
+  return `${(value / wager).toLocaleString()}${decimals ? `.${decimals}` : ""}×`;
+}
+
+function valueText(
+  metric: Metric,
+  value: AllocationFraction | null | undefined,
+  exactTitle = true,
+) {
+  return ratio(value, 100, metric === "rtp" ? " pp" : "%", exactTitle);
+}
+
+function MetricDescription({
+  id,
+  source,
+  metric,
+  value,
+}: {
+  id: string;
+  source: string;
+  metric: Metric;
+  value: AllocationFraction | null | undefined;
+}) {
+  const label = metrics.find(({ key }) => key === metric)?.label;
+  const formatted = value
+    ? `${display(scientific(value), 100)}${metric === "rtp" ? " pp" : "%"}`
+    : "unavailable";
+  return (
+    <span
+      className="analysis-visually-hidden"
+      id={id}
+    >{`${source} ${label}, ${formatted}`}</span>
+  );
+}
+
+function Definition({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Navigation({
+  view,
+  select,
+}: {
+  view: View;
+  select: (view: View) => void;
+}) {
+  return (
+    <nav className="analysis-navigation" aria-label="Analysis views">
+      {groups.map((group) => (
+        <div key={group.title} className="analysis-nav-group">
+          <h2>{group.title}</h2>
+          <ul>
+            {group.views.map((name) => (
+              <li key={name}>
+                {name === "Overview" || name === "Distribution" ? (
+                  <button
+                    type="button"
+                    aria-current={view === name ? "page" : undefined}
+                    onClick={() => select(name)}
+                  >
+                    {name}
+                  </button>
+                ) : (
+                  <button type="button" disabled>
+                    {name}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function Overview({
+  analysis,
+  sources,
+}: {
+  analysis: Analysis;
+  sources: readonly Source[];
+}) {
+  const { final, cap, natural } = analysis;
+  return (
+    <>
+      <dl className="analysis-kpis">
+        <Definition name={final.mean ? "Final RTP" : "Assigned RTP"}>
+          {ratio(final.rtp)}
+        </Definition>
+        <Definition name={final.mean ? "Hit rate" : "Assigned hit probability"}>
+          {ratio(final.hit)}
+        </Definition>
+        <Definition name="Standard deviation">
+          {final.standardDeviation === null
+            ? "—"
+            : `${display(final.standardDeviation)}×`}
+        </Definition>
+      </dl>
+      <details className="studio-preview-card analysis-math">
+        <summary>Round statistics and limits</summary>
+        <div className="analysis-source-stats">
+          {sources.map(({ label, summary }) => (
+            <section key={label}>
+              <h3>{label}</h3>
+              {summary ? (
+                <dl>
+                  <Definition name="Expectation">
+                    {ratio(summary.mean, 1, "×")}
+                  </Definition>
+                  <Definition name="Hit (>0×)">
+                    {ratio(summary.mean && summary.hit)}
+                  </Definition>
+                  <Definition name="Profit (>1×)">
+                    {ratio(summary.mean && summary.profit)}
+                  </Definition>
+                  <Definition name="Break-even (=1×)">
+                    {ratio(summary.mean && summary.breakEven)}
+                  </Definition>
+                  <Definition name="Partial return (0–1×)">
+                    {ratio(summary.mean && summary.partialReturn)}
+                  </Definition>
+                  <Definition name="Variance (wager²)">
+                    {ratio(summary.variance, 1, "")}
+                  </Definition>
+                  <Definition name="Std. deviation (wager)">
+                    {summary.standardDeviation === null
+                      ? "—"
+                      : `${display(summary.standardDeviation)}×`}
+                  </Definition>
+                  <Definition name="Coefficient of variation">
+                    {summary.coefficientOfVariation === null
+                      ? "—"
+                      : display(summary.coefficientOfVariation)}
+                  </Definition>
+                  <Definition name="Skew">
+                    {summary.skew === null ? "—" : display(summary.skew)}
+                  </Definition>
+                  {summary.quantiles?.map((quantile, index) => (
+                    <Definition
+                      key={index}
+                      name={["P50", "P95", "P99"][index] ?? ""}
+                    >
+                      {payout(quantile)}
+                    </Definition>
+                  )) ?? <Definition name="P50 / P95 / P99">—</Definition>}
+                  {ranges.slice(-3).map(({ label }, offset) => {
+                    const tail = summary.ranges
+                      .slice(offset + 3)
+                      .map((range) => range.probability)
+                      .reduce(sum);
+                    return (
+                      <Definition
+                        key={label}
+                        name={`At least ${label.split(/[–+]/u)[0] ?? ""}${label.includes("–") ? "×" : ""}`}
+                      >
+                        {ratio(summary.mean && tail)}
+                      </Definition>
+                    );
+                  })}
+                  <Definition
+                    name={
+                      label === "Final"
+                        ? "Observed maximum"
+                        : label === "Natural"
+                          ? "Reachable capped maximum"
+                          : "Highest allocated return"
+                    }
+                  >
+                    {payout(summary.maximum)}
+                  </Definition>
+                  <Definition
+                    name={
+                      summary.mean
+                        ? "Cap frequency"
+                        : "Assigned cap probability"
+                    }
+                  >
+                    {ratio(summary.capFrequency)}
+                  </Definition>
+                </dl>
+              ) : (
+                <p>Unavailable</p>
+              )}
+            </section>
+          ))}
+        </div>
+        <dl>
+          <Definition name="Configured cap">{payout(cap)}</Definition>
+          <Definition name="Provable uncapped maximum">
+            {natural.method === "enumerated" && natural.uncappedMaximum !== null
+              ? payout(natural.uncappedMaximum)
+              : "Unknown"}
+          </Definition>
+        </dl>
+        <p>
+          — indicates an undefined or unavailable value. Percentiles use the
+          first return at or above the cumulative probability shown.
+        </p>
+      </details>
+    </>
+  );
+}
+
+function Explorer({
+  sources,
+  view,
+  metric,
+  setMetric,
+  selected,
+  chooseRange,
+  selectedPayout,
+  choosePayout,
+}: {
+  sources: readonly Source[];
+  view: View;
+  metric: Metric;
+  setMetric: (metric: Metric) => void;
+  selected: number;
+  chooseRange: (index: number) => void;
+  selectedPayout: bigint | null;
+  choosePayout: (payout: bigint) => void;
+}) {
+  const descriptionId = useId();
+  const max = Math.max(
+    0,
+    ...sources.flatMap(
+      ({ summary }) =>
+        summary?.ranges.map((range) => {
+          const value = range[metric];
+          return value ? approximate(value) : 0;
+        }) ?? [],
+    ),
+  );
+  const exacts = sources.map(
+    ({ summary }) =>
+      new Map(
+        summary?.ranges[selected]?.returns.map((row) => [row.payout, row]),
+      ),
+  );
+  const keys = [...new Set(exacts.flatMap((rows) => [...rows.keys()]))].sort(
+    (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+  );
+  return (
+    <section
+      className="studio-preview-card analysis-explorer"
+      aria-labelledby="analysis-ranges"
+    >
+      <div className="analysis-toolbar">
+        <h2 id="analysis-ranges">Payout ranges</h2>
+        <div role="group" aria-label="Distribution metric">
+          {metrics.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={metric === key}
+              onClick={() => setMetric(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="analysis-comparison analysis-columns">
+        <span>Return</span>
+        {sources.map(({ label }) => (
+          <span key={label} data-source={label}>
+            {label}
+          </span>
+        ))}
+      </div>
+      {ranges.map(({ label }, index) => (
+        <div key={label}>
+          <button
+            className="analysis-comparison analysis-range"
+            type="button"
+            aria-pressed={index === selected}
+            aria-label={`Payout range ${label}`}
+            aria-describedby={sources
+              .map(({ label }) => `${descriptionId}-${index}-${label}`)
+              .join(" ")}
+            onClick={() => chooseRange(index)}
+          >
+            <b>{label}</b>
+            {sources.map(({ summary, label }) => {
+              const value = summary?.ranges[index]?.[metric];
+              return (
+                <span
+                  key={label}
+                  className="analysis-bar-cell"
+                  data-source={label}
+                >
+                  <i
+                    aria-hidden="true"
+                    style={{
+                      width:
+                        value && max > 0
+                          ? `${(100 * approximate(value)) / max}%`
+                          : 0,
+                    }}
+                  />
+                  <MetricDescription
+                    id={`${descriptionId}-${index}-${label}`}
+                    source={label}
+                    metric={metric}
+                    value={value}
+                  />
+                  {valueText(metric, value)}
+                </span>
+              );
+            })}
+          </button>
+          {view === "Distribution" && index === selected && (
+            <div
+              className="analysis-exacts"
+              role="group"
+              aria-label={`Exact returns in ${label}`}
+            >
+              {keys.length ? (
+                keys.map((key) => (
+                  <button
+                    key={key.toString()}
+                    className="analysis-comparison"
+                    type="button"
+                    aria-pressed={key === selectedPayout}
+                    aria-label={`Inspect ${payout(key)} return`}
+                    aria-describedby={sources
+                      .map(
+                        ({ label }) => `${descriptionId}-exact-${key}-${label}`,
+                      )
+                      .join(" ")}
+                    onClick={() => choosePayout(key)}
+                  >
+                    <b>{payout(key)}</b>
+                    {exacts.map((rows, index) => {
+                      const from = sources[index];
+                      if (!from) return null;
+                      const summary = from?.summary;
+                      const row = rows.get(key);
+                      const zero = { numerator: 0n, denominator: 1n };
+                      const absent =
+                        summary &&
+                        (metric !== "varianceShare" ||
+                          summary.variance?.numerator)
+                          ? zero
+                          : null;
+                      const value = row ? row[metric] : absent;
+                      return (
+                        <span key={from.label}>
+                          <MetricDescription
+                            id={`${descriptionId}-exact-${key}-${from.label}`}
+                            source={from.label}
+                            metric={metric}
+                            value={value}
+                          />
+                          {valueText(metric, value, false)}
+                        </span>
+                      );
+                    })}
+                  </button>
+                ))
+              ) : (
+                <p>No represented returns in this range.</p>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      <p>
+        Ranges include the lower edge and exclude the upper edge. Zero has its
+        own row.
+      </p>
+    </section>
+  );
+}
+
+function Inspector({
+  sources,
+  selected,
+  selectedPayout,
+}: {
+  sources: readonly Source[];
+  selected: number;
+  selectedPayout: bigint | null;
+}) {
+  return (
+    <aside
+      className="studio-preview-card analysis-inspector"
+      aria-label="Range inspector"
+    >
+      <h2>Range inspector</h2>
+      <p>
+        {selectedPayout === null
+          ? ranges[selected]?.label
+          : payout(selectedPayout)}{" "}
+        per paid round
+      </p>
+      {sources.map(({ label, summary }) => {
+        const range = summary?.ranges[selected];
+        const row =
+          selectedPayout === null
+            ? range
+            : range?.returns.find((row) => row.payout === selectedPayout);
+        return (
+          <section key={label}>
+            <h3>{label}</h3>
+            <dl>
+              <Definition name="Chance">{ratio(row?.probability)}</Definition>
+              <Definition name="Mean award">
+                {ratio(row?.mean, 1, "×")}
+              </Definition>
+              <Definition name="RTP contribution">
+                {ratio(row?.rtp, 100, " pp")}
+              </Definition>
+              <Definition name="Variance share">
+                {ratio(row?.varianceShare)}
+              </Definition>
+            </dl>
+          </section>
+        );
+      })}
+    </aside>
+  );
+}
+
+function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
+  switch (natural.method) {
+    case "enumerated":
+      return (
+        <p>
+          Natural · Exact enumeration of {natural.combinations.toLocaleString()}{" "}
+          possibilities. Sampling confidence does not apply.
+        </p>
+      );
+    case "unavailable":
+      return (
+        <p>
+          Natural · Unknown. {natural.combinations.toLocaleString()}{" "}
+          possibilities exceed the enumeration limit of{" "}
+          {natural.limit.toLocaleString()}. Search observations do not estimate
+          natural odds.
+        </p>
+      );
+    case "unsupported":
+      return (
+        <p>
+          Natural · Unknown. Complete-round enumeration is unavailable for this
+          game’s evaluator.
+        </p>
+      );
+  }
+}
+
+export function AnalysisReport({
+  analysis,
+  runId,
+}: {
+  analysis: Analysis;
+  runId: string;
+}) {
+  const [view, setView] = useState<View>("Overview");
+  const [metric, setMetric] = useState<Metric>("rtp");
+  const [selected, setSelected] = useState(0);
+  const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
+  const { natural, final } = analysis;
+  const sources = [
+    {
+      label: "Natural",
+      summary: natural.method === "enumerated" ? natural.summary : null,
+    },
+    { label: "Planned", summary: analysis.planned },
+    { label: "Final", summary: final },
+  ];
+  return (
+    <div className="analysis-layout">
+      <Navigation view={view} select={setView} />
+      <div className="analysis-main">
+        <section className="studio-preview-card analysis-evidence">
+          <h2>{view}</h2>
+          <p className="analysis-run-id">
+            Run <code>{runId}</code>
+          </p>
+          <NaturalMethod natural={natural} />
+          <p>
+            Planned · Exact frozen allocation. Final · Exact weight of
+            replayable complete rounds.
+          </p>
+          <p>
+            Probability represented {ratio(final.coverage)} · Missing{" "}
+            {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
+            retained from {analysis.searched.toLocaleString()} searched
+            {analysis.unclassifiedAttempts > 0 &&
+              ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
+          </p>
+          {final.missing.numerator > 0n && (
+            <p role="status">
+              Provisional pool. Final chances and RTP show assigned mass.
+              Full-pool moments and percentiles are unavailable.
+            </p>
+          )}
+          {analysis.shortfalls > 0 && (
+            <p>
+              {analysis.shortfalls} diversity{" "}
+              {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
+            </p>
+          )}
+        </section>
+        {view === "Overview" && (
+          <Overview analysis={analysis} sources={sources} />
+        )}
+        <Explorer
+          sources={sources}
+          view={view}
+          metric={metric}
+          setMetric={setMetric}
+          selected={selected}
+          chooseRange={(index) => {
+            setSelected(index);
+            setSelectedPayout(null);
+          }}
+          selectedPayout={selectedPayout}
+          choosePayout={setSelectedPayout}
+        />
+      </div>
+      <Inspector
+        sources={sources}
+        selected={selected}
+        selectedPayout={selectedPayout}
+      />
+    </div>
+  );
+}
