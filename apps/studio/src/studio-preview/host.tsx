@@ -224,7 +224,7 @@ export function StudioPreviewHost<Draft>({
     window.history.replaceState(window.history.state, "", url);
   }
 
-  function openSaved(saved: SavedDraft<Draft>) {
+  function openSaved(saved: SavedDraft<Draft>, requestedStage?: Stage) {
     const source: StudioSource = {
       id: saved.id,
       name: saved.title,
@@ -235,7 +235,7 @@ export function StudioPreviewHost<Draft>({
     const requested = landingStage(
       available,
       source.kind,
-      undefined,
+      requestedStage,
       readStage(savedPosition(stageKey(source))),
     );
     if (!requested) return;
@@ -262,12 +262,14 @@ export function StudioPreviewHost<Draft>({
       window.location.pathname !== entryPath
     )
       return;
-    const id = new URLSearchParams(window.location.search).get(savedKey);
+    const search = new URLSearchParams(window.location.search);
+    const id = search.get(savedKey);
+    const requested = readStage(search.get(routeKey));
     if (!id) return;
     const abort = new AbortController();
     void persistence.load(id, abort.signal).then(
       (saved) => {
-        if (!abort.signal.aborted) restoreSaved(saved);
+        if (!abort.signal.aborted) restoreSaved(saved, requested);
       },
       (error: unknown) => {
         if (abort.signal.aborted) return;
@@ -507,6 +509,7 @@ export function StudioPreviewHost<Draft>({
                     Return to existing Studio
                   </button>
                 }
+                saved={savedId !== undefined}
               />
             </PreviewViewer.Provider>
           </GenerationSelectionProvider>
@@ -556,19 +559,18 @@ export function StudioPreviewHost<Draft>({
           </h1>
           <p>
             {persistence
-              ? "Start a Lines draft or open a saved game."
+              ? "Start with an editable example or open a saved game. Examples are separate drafts. Save one to reopen your changes after refresh."
               : "Draft changes are session-only."}
           </p>
           {SavedChooser && <SavedChooser open={openSaved} />}
-          <div className="studio-preview-actions">
+          <div className="studio-preview-sources">
             {registry.sources.map((source) => (
-              <button
-                key={source.id}
-                type="button"
-                onClick={() => start(source)}
-              >
-                {source.label}
-              </button>
+              <div key={source.id}>
+                <button type="button" onClick={() => start(source)}>
+                  {source.label}
+                </button>
+                {source.description && <p>{source.description}</p>}
+              </div>
             ))}
             {recent && (
               <button type="button" onClick={() => start(recent, true)}>

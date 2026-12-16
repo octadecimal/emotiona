@@ -1,8 +1,10 @@
+import { classicWinRules } from "../round-contract/win-rules";
 import { fraction } from "../targets/allocation-fraction";
 import { noWin, share, wagerUnits, zero } from "../targets/live-mix-starter";
 import type { PayoutRangeInput } from "../targets/lines-allocation";
 import type { LinesDraft } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
+import { defaultIncrement } from "./paytable-model";
 
 const symbols = orchardLines.symbols.filter(
   ({ id }) => id === "cherry" || id === "lemon",
@@ -56,5 +58,29 @@ export const pocketLines: LinesDraft = {
       range(2n, 4n, [7n, 9n]),
       range(4n, 8n, [12n]),
     ],
+  },
+};
+
+// Every three-stop window contains a cherry. One extra spin makes the
+// feature easy to find in retained rounds, and 15 cherries cannot retrigger.
+export const pocketFreeSpins: LinesDraft = {
+  ...pocketLines,
+  paytable: {
+    increment: defaultIncrement,
+    rules: [
+      { symbolId: "cherry", count: 3, policy: "Auto", independent: true },
+    ],
+  },
+  winRules: classicWinRules,
+  autoFreeSpinsWinRules: true,
+  freeSpins: {
+    modeId: "free-spins",
+    symbolId: "cherry",
+    entryThreshold: 1,
+    retriggerThreshold: 15,
+    initialSpins: 1,
+    retriggerSpins: 1,
+    initialMultiplier: 1,
+    multiplierIncrement: 0,
   },
 };

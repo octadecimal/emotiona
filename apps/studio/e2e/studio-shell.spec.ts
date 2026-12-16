@@ -20,7 +20,15 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
   await expect(
     page.getByRole("button", { name: /Optimize.*Unavailable/ }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "Game", exact: true }).click();
+  const game = page.getByRole("button", { name: "Game", exact: true });
+  const targets = page.getByRole("button", { name: "Targets", exact: true });
+  await game.focus();
+  await page.keyboard.press("Tab");
+  await expect(targets).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(game).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(game).toHaveAttribute("aria-current", "page");
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeFocused();
@@ -84,7 +92,15 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   await page.getByRole("button", { name: "Edit award and lock" }).click();
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
-  await expect(page.getByText("Draft changed · estimates stale")).toBeVisible();
+  await expect(
+    page.getByText("Session-only draft", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Estimates stale", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   await page.getByRole("button", { name: "History", exact: true }).click();
@@ -95,7 +111,10 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   ).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(inspector.getByText("0.75× · Unlocked")).toBeVisible();
-  await expect(page.getByText("Draft changed · estimates stale")).toHaveCount(
+  await expect(page.getByText("Unsaved changes", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("Estimates stale", { exact: true })).toHaveCount(
     0,
   );
   await expect(
@@ -224,7 +243,12 @@ test("capability rollback holds session edits when no editors remain", async ({
   await expect(
     page.getByRole("heading", { name: "Editors unavailable" }),
   ).toBeVisible();
-  await expect(page.getByText("Draft changed · estimates stale")).toBeVisible();
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Estimates stale", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Restore Game capability" }).click();
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),

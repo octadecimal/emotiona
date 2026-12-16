@@ -1,0 +1,314 @@
+import { expect, test, type Page } from "@playwright/test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { validGameId } from "../src/targets/service";
+
+const jobs = "/api/generation/jobs";
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+
+async function fitsViewport(page: Page) {
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+}
+
+async function startAndPause(page: Page) {
+  const data = process.env.EMOTIONA_DATA_DIR;
+  if (!data || !process.env.EMOTIONA_E2E_AUTH_FILE)
+    throw new Error("Expected disposable E2E data.");
+  const db = new DatabaseSync(join(data, "accounts.sqlite3"), {
+    timeout: 5000,
+  });
+  let id: string | undefined;
+  try {
+    await page.route(
+      `**${jobs}`,
+      async (route) => {
+        const wire: unknown = route.request().postDataJSON();
+        if (
+          !wire ||
+          typeof wire !== "object" ||
+          !("id" in wire) ||
+          typeof wire.id !== "string" ||
+          !/^[a-f0-9]{32}$/u.test(wire.id)
+        )
+          throw new Error("Expected a generation job ID.");
+        id = wire.id;
+        // Let the real worker commit its first batch, then leave time for the UI
+        // to pause the job. Resume uses the production checkpoint and worker.
+        db.exec(`CREATE TRIGGER workflow_${id}
+        AFTER UPDATE OF cursor ON generation_jobs
+        WHEN NEW.id = '${id}' AND NEW.state = 'running'
+          AND OLD.cursor = 0 AND NEW.cursor > 0 AND NEW.cursor < NEW.seed_count
+        BEGIN
+          UPDATE generation_jobs SET lease_until = unixepoch() + 120 WHERE id = NEW.id;
+        END`);
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await button(page, "Start payout-only search").click();
+    const live = page.getByRole("region", { name: "Live search" });
+    await expect(live.getByTestId("live-cursor")).toHaveText(
+      /^[1-9][\d,]* \/ 192$/u,
+    );
+    if (!id) throw new Error("Expected the submitted job ID.");
+    await button(page, "Pause job").click();
+    await expect(live.getByRole("status")).toContainText("Job paused");
+    const before = await page.request.get(`${jobs}/${id}`);
+    expect(await before.json()).toMatchObject({
+      id,
+      state: "paused",
+      cursor: expect.any(Number),
+    });
+    await page.reload();
+    await expect(live).toContainText(id.slice(0, 8));
+    await expect(live.getByRole("status")).toContainText("Job paused");
+    await button(page, "Resume job").click();
+    const result = page
+      .getByRole("region", { name: "Saved results" })
+      .getByRole("button", { name: `Result ${id.slice(0, 8)}`, exact: true });
+    await expect(result).toBeVisible({ timeout: 30_000 });
+    await result.click();
+    await expect(result).toHaveAttribute("aria-pressed", "true");
+    return id;
+  } finally {
+    if (id) db.exec(`DROP TRIGGER IF EXISTS workflow_${id}`);
+    db.close();
+  }
+}
+
+test.use({
+  actionTimeout: 15_000,
+  storageState: { cookies: [], origins: [] },
+  reducedMotion: "reduce",
+});
+
+test("fits, forks, resumes, sweeps and exports the original feature run", async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  await page.goto("/studio/1");
+  await page
+    .getByLabel("Username")
+    .fill(
+      info.project.name === "desktop" ? "workflow-desktop" : "workflow-phone",
+    );
+  await page.getByLabel("Password").fill("test");
+  await button(page, "Sign in").click();
+  await button(page, "Start Pocket Free Spins").click();
+  const help = button(page, "Help");
+  await help.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Game help" })).toBeVisible();
+  await fitsViewport(page);
+  await page.keyboard.press("Escape");
+  await expect(help).toBeFocused();
+
+  await button(page, "Features").click();
+  await page
+    .getByRole("group", { name: "Feature flow" })
+    .getByRole("button", { name: /^Free Spins/u })
+    .click();
+  await button(page, "Override with cell weights").click();
+  const hash = page.getByLabel("Math hash");
+  await expect(hash).toHaveText(/^[a-f0-9]{64}$/u);
+  const originalHash = await hash.innerText();
+  await button(page, "Test").click();
+  await button(page, "Run seeded round").click();
+  const player = page.getByRole("region", { name: "Natural round" });
+  const playerStream = player.getByLabel("Event stream");
+  const firstReveal = playerStream
+    .getByRole("option", { name: /Grid revealed/u })
+    .first();
+  await playerStream.selectOption(
+    (await firstReveal.getAttribute("value")) ?? "",
+  );
+  const playedGrid = player.getByRole("table", { name: "Visible grid" });
+  await expect(playedGrid).toBeVisible();
+  expect(
+    await playedGrid.evaluate(
+      (element) => getComputedStyle(element).animationName,
+    ),
+  ).toBe("none");
+  await button(page, "Continue to Targets").click();
+  const partitions = page.getByRole("region", {
+    name: "Complete-round partitions",
+  });
+  await partitions
+    .getByText("Current game's round targets", { exact: true })
+    .click();
+  await partitions
+    .locator("summary")
+    .filter({ hasText: "Joint round targets" })
+    .click();
+  await partitions.getByLabel("Target metric").selectOption("visits");
+  await partitions.getByLabel("Target value").fill("1");
+  await button(page, "Apply target to planned mix").click();
+  await button(page, "Save draft").click();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  const originalGame = new URL(page.url()).searchParams.get("studio-draft");
+  expect(validGameId(originalGame)).toBe(true);
+
+  await button(page, "Open Optimize").click();
+  await page.getByLabel("Search scope").selectOption("feature");
+  await page.getByLabel("Symbol weight").selectOption("cherry");
+  await button(page, "Run comparison").click();
+  await expect(
+    page.getByRole("heading", { name: "Compare candidates" }),
+  ).toBeVisible();
+  await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
+  await button(page, "Apply candidate").click();
+  await expect(page.getByText("Candidate applied to the draft.")).toBeVisible();
+  await button(page, "Undo fit").click();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  await fitsViewport(page);
+
+  await button(page, "Continue to Generate").click();
+  await help.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Generate help" }),
+  ).toContainText("Resume job");
+  await page.keyboard.press("Escape");
+  await button(page, "Custom").click();
+  await page.getByLabel("Seed limit", { exact: true }).fill("192");
+  await page.getByLabel("Retained seed limit").fill("192");
+  await expect(button(page, "Start payout-only search")).toBeDisabled();
+  await page.getByLabel("Search payout targets only").check();
+  const id = await startAndPause(page);
+  const artifacts = async () => {
+    return Promise.all(
+      ["input", "result"].map(async (kind) => {
+        const response = await page.request.get(`${jobs}/${id}/${kind}`);
+        expect(response.ok()).toBe(true);
+        expect(response.headers().etag).toMatch(/^"[a-f0-9]{64}"$/u);
+        return { etag: response.headers().etag, body: await response.text() };
+      }),
+    );
+  };
+  const frozen = await artifacts();
+  expect(frozen[0]?.body).toContain(originalHash);
+  await button(page, "Analyze selected result").click();
+  const analysis = page.getByRole("navigation", { name: "Analysis views" });
+  await analysis.getByRole("button", { name: "Features", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "base / free-spins" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Inspect feature entry event/u })
+    .first()
+    .click();
+  const recorded = page.getByRole("complementary", { name: "Recorded event" });
+  await expect(
+    recorded.getByRole("heading", { name: "Feature entered" }),
+  ).toBeVisible();
+  await fitsViewport(page);
+
+  await button(page, "Saved history").click();
+  await page.getByLabel("Revision name").fill("Original feature game");
+  await button(page, "Name revision").click();
+  await expect(
+    page
+      .getByRole("combobox", { name: "Revision", exact: true })
+      .locator("option:checked"),
+  ).toHaveText("Original feature game");
+  await page.getByLabel("Fork name").fill("Feature sweep fork");
+  await button(page, "Fork revision").click();
+  await expect(
+    page.getByText("Feature sweep fork", { exact: true }),
+  ).toBeVisible();
+  const fork = new URL(page.url()).searchParams.get("studio-draft");
+  expect(validGameId(fork)).toBe(true);
+  expect(fork).not.toBe(originalGame);
+
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Analyze", exact: true })
+    .click();
+  await analysis.getByRole("button", { name: "Parameter Sweep" }).click();
+  const sweep = page.getByRole("region", { name: "Parameter Sweep" });
+  await sweep
+    .getByRole("combobox", { name: "Award", exact: true })
+    .selectOption({ label: "Cherry · 3 matches" });
+  await sweep
+    .getByRole("combobox", { name: "Seeds per point" })
+    .selectOption("256");
+  await sweep.getByLabel("Lower award").fill("0.5");
+  await sweep.getByLabel("Upper award").fill("1.5");
+  await expect(button(page, "Preview sweep")).toBeDisabled();
+  await sweep
+    .getByLabel("Sweep payout targets only for this draft revision")
+    .check();
+  await button(page, "Preview sweep").click();
+  await button(page, "Start sweep").click();
+  await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
+    { timeout: 30_000 },
+  );
+  await expect(
+    sweep.getByText(/^succeeded · 256 seeds searched$/u),
+  ).toHaveCount(3);
+  await button(page, "Adopt 1.5×").click();
+  await expect(
+    sweep.getByText("Adopted 1.5×. Use Undo to restore the draft."),
+  ).toBeVisible();
+  await button(page, "Save draft").click();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  await fitsViewport(page);
+
+  await button(page, "Review selected run for export").click();
+  await page.reload();
+  await expect(page.getByLabel("Generation run")).toHaveValue(id);
+  await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  await expect(
+    page.getByText(/frozen evidence differs from the current draft’s game/u),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("studio-draft")).toBe(fork);
+  await button(page, "Round replay").click();
+  const stream = page.getByLabel("Event stream");
+  const position = page.getByRole("slider", { name: "Event position" });
+  await position.press("Home");
+  await position.press("ArrowRight");
+  await expect(position).toHaveValue("1");
+  const reveal = stream.getByRole("option", { name: /Grid revealed/u }).first();
+  await stream.selectOption((await reveal.getAttribute("value")) ?? "");
+  const grid = page.getByRole("table", { name: "Revealed grid" });
+  await expect(grid).toBeVisible();
+  await fitsViewport(page);
+
+  const ordinal = await page.getByLabel("Retained round").inputValue();
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30_000 }),
+    button(page, "Verify and download").click(),
+  ]);
+  const path = info.outputPath("original.tar");
+  await download.saveAs(path);
+  const consumer = process.env.EMOTIONA_E2E_PACKAGE_CONSUMER;
+  if (!consumer) throw new Error("Expected the built Rust package consumer.");
+  const reopened = spawnSync(consumer, ["--run", path, ordinal], {
+    encoding: "utf8",
+  });
+  expect(reopened.status, reopened.error?.message ?? reopened.stderr).toBe(0);
+  expect(reopened.stdout).toContain(`Run ${id} (Verified)`);
+  expect(reopened.stdout).toContain("Mean gross return 24/25 times wager");
+  const trace = await page.request.get(`${jobs}/${id}/trace/${ordinal}`);
+  expect(trace.ok()).toBe(true);
+  expect(
+    JSON.parse(reopened.stdout.slice(reopened.stdout.indexOf("\n{"))),
+  ).toEqual(await trace.json());
+  expect(await artifacts()).toEqual(frozen);
+
+  // The explicit stage in a saved link takes precedence over remembered Analyze.
+  await page.goto(`/studio/1?studio-draft=${originalGame}&studio-preview=game`);
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeVisible();
+  await button(page, "Features").click();
+  await expect(hash).toHaveText(originalHash);
+});

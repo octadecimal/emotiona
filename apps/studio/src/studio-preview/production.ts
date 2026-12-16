@@ -7,7 +7,7 @@ import { decodeLinesDraft, linesMode } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { orchardLines } from "./lines-starter";
-import { pocketLines } from "./pocket-lines";
+import { pocketFreeSpins, pocketLines } from "./pocket-lines";
 import type { StudioEditor, StudioRegistry } from "./registry";
 import { LinesPreview, SymbolsLibrary } from "./symbols-library";
 
@@ -52,11 +52,13 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
   ]),
   decode: decodeLinesDraft,
   modes: () => [linesMode],
+  contextualHelp: true,
   sources: [
     {
       id: "orchard-quick",
       name: "Orchard Lines",
       label: "Quick start",
+      description: "Open Orchard Lines in Targets to explore the payout mix.",
       kind: "quick",
       input: () => orchardLines,
     },
@@ -64,6 +66,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       id: "orchard-lines",
       name: "Orchard Lines",
       label: "Start 5×3 Lines",
+      description: "Edit Orchard Lines with six symbols and five paylines.",
       kind: "template",
       input: () => orchardLines,
     },
@@ -71,8 +74,18 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       id: "pocket-lines",
       name: "Pocket Lines",
       label: "Start Pocket Lines",
+      description: "Generate a small two-symbol game with exact payouts.",
       kind: "template",
       input: () => pocketLines,
+    },
+    {
+      id: "pocket-free-spins",
+      name: "Pocket Free Spins",
+      label: "Start Pocket Free Spins",
+      description:
+        "Follow a Free Spins round from generation to verified export.",
+      kind: "template",
+      input: () => pocketFreeSpins,
     },
   ],
   editors: {

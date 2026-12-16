@@ -126,16 +126,25 @@ export function Analyze({
   if (!selection) return empty;
   const run = selection.current;
   return (
-    <SelectedAnalysis
-      key={
-        run
-          ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
-          : selection.owner
-      }
-      owner={selection.owner}
-      run={run}
-      draft={draft}
-      empty={empty}
-    />
+    <>
+      <SelectedAnalysis
+        key={
+          run
+            ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
+            : selection.owner
+        }
+        owner={selection.owner}
+        run={run}
+        draft={draft}
+        empty={empty}
+      />
+      {run && available.includes("export") && (
+        <div className="studio-preview-actions studio-preview-next">
+          <button type="button" onClick={() => openStage("export")}>
+            Review selected run for export
+          </button>
+        </div>
+      )}
+    </>
   );
 }
