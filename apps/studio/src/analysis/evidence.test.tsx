@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { readBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
 import { AnalysisReport } from "./view";
 
@@ -77,6 +78,101 @@ function claim(numerator: bigint, denominator: bigint) {
     denominator: denominator.toString(),
   };
 }
+
+describe("breakdown evidence", () => {
+  const analysis = decodeAnalysis(identity, input, result, natural);
+  const selection = { owner: "test", run: { id: "f".repeat(32), ...identity } };
+  const event = { ordinal: 2, sequence: 8 };
+  const awardKey = { mode: ["base"], rule: null, line: "middle", symbol: "A" };
+  const report = {
+    coverage: one,
+    missing: zero,
+    unexamined: zero,
+    unexaminedRtp: zero,
+    creditedRtp: four,
+    seeds: 1,
+    grids: 1,
+    patterns: 1,
+    awards: [[awardKey, { rtp: four, events: [event] }]],
+    tags: [],
+    features: [],
+    experiences: [
+      { fingerprint: "f".repeat(64), chance: one, events: [event] },
+    ],
+  };
+  const decode = (breakdown: unknown) =>
+    readBreakdown(
+      { version: 1, ...identity, payout: cap, breakdown },
+      selection,
+      analysis,
+      cap,
+    );
+  const two = claim(2n, 1n);
+  const halfCredit = { rtp: two, events: [event] };
+
+  it("keeps the weight of an unexamined experience without offering an invented event", () => {
+    expect(
+      decode({
+        ...report,
+        unexamined: one,
+        unexaminedRtp: four,
+        awards: [],
+        experiences: [
+          {
+            ...report.experiences[0],
+            events: [{ ordinal: 2, sequence: null }],
+          },
+        ],
+      }).experiences[0]?.events[0],
+    ).toEqual({ ordinal: 2, sequence: null });
+  });
+
+  it.each([
+    [
+      "unexamined RTP without unexamined probability",
+      {
+        unexaminedRtp: two,
+        awards: [[awardKey, halfCredit]],
+      },
+    ],
+    [
+      "duplicate exclusive award keys that still sum to credited RTP",
+      {
+        awards: [
+          [awardKey, halfCredit],
+          [awardKey, halfCredit],
+        ],
+      },
+    ],
+    [
+      "an unknown diagnostic tag",
+      {
+        tags: [["Unrecognized tag", halfCredit]],
+      },
+    ],
+    [
+      "fewer visits than entry probability",
+      {
+        features: [
+          [
+            ["base", "free-spins"],
+            {
+              entryProbability: one,
+              visitsPerRound: claim(1n, 2n),
+              retriggersPerRound: zero,
+              rtp: zero,
+              entries: [event],
+              retriggers: [],
+            },
+          ],
+        ],
+      },
+    ],
+  ])("rejects %s", (_description, fields) => {
+    expect(() => decode(report)).not.toThrow();
+    expect(() => decode({ ...report, ...fields })).toThrow();
+  });
+});
 
 describe("analysis evidence", () => {
   it("keeps the exclusion's full natural distribution and rejects missing or swapped policies", () => {

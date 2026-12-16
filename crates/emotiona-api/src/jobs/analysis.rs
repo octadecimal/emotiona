@@ -2,22 +2,102 @@ use std::collections::BTreeMap;
 
 use axum::{
     Extension,
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::HeaderMap,
 };
 use emotiona_contract::{
-    Amount, independent,
+    Amount,
+    generation::Breakdown,
+    independent,
     lines::{EnumerationError, LINES_EVALUATOR_VERSION, enumerate_round_awards},
     maximum_return::{MaximumReturnPolicy, PolicyKind, RoundAward},
     resolution::ResolvedSnapshot,
     win_rules,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{
-    Error, Result, blocking, generation, input::digest, json_artifact, slot, store, valid_id,
+    Error, Result, blocking, body, check_owner, generation, input::digest, json_artifact, slot,
+    store, valid_id,
 };
 use crate::{AppState, auth::CurrentAccount};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BreakdownInput {
+    owner: String,
+    input_digest: String,
+    result_digest: String,
+    payout: Option<Amount>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BreakdownReport {
+    version: u8,
+    input_digest: String,
+    result_digest: String,
+    payout: Option<Amount>,
+    breakdown: Breakdown,
+}
+
+pub(super) async fn breakdown(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<(HeaderMap, Vec<u8>)> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let input: BreakdownInput = body(request, 1024).await?;
+    check_owner(&input.owner, &account)?;
+    let permit = slot(&state)?;
+    let bytes = blocking(move || {
+        let _permit = permit;
+        let confirm = || {
+            store::confirm_analysis_artifacts(
+                &state.auth,
+                &account,
+                &id,
+                &input.input_digest,
+                &input.result_digest,
+            )
+        };
+        confirm()?;
+        store::with_replay_lease(&state.auth, &account, &id, |evidence| {
+            let verified =
+                state
+                    .generation_checkpoints
+                    .verified(&state.auth, &account, evidence)?;
+            let run = verified.frozen_run()?;
+            let breakdown = run
+                .breakdown(verified.discovery(), input.payout)
+                .map_err(|error| match error {
+                    emotiona_contract::generation::Error::InvalidRange => Error::Invalid,
+                    _ => Error::Corrupt,
+                })?;
+            let bytes = crate::encode_round(&BreakdownReport {
+                version: 1,
+                input_digest: input.input_digest.clone(),
+                result_digest: input.result_digest.clone(),
+                payout: input.payout,
+                breakdown,
+            })
+            .map_err(|error| {
+                if error.is_io() {
+                    Error::ResponseTooLarge
+                } else {
+                    Error::Corrupt
+                }
+            })?;
+            confirm()?;
+            Ok(bytes)
+        })
+    })
+    .await?;
+    json_artifact(&digest(&bytes), bytes)
+}
 
 #[derive(Serialize)]
 #[serde(

@@ -2,6 +2,7 @@ import { readDiversityFits, verifyFittedMix } from "../generation/diversity";
 import { readWeightPins, verifyPatternMix } from "../generation/weights";
 import {
   fraction,
+  product,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 import { combineDenominators, summarize, type WeightedReturn } from "./report";
@@ -265,7 +266,14 @@ export function decodeAnalysis(
     return invalid();
   const represented: WeightedReturn[] = [];
   const buckets = new Set<bigint>();
-  const ordinals = new Set<number>();
+  const outcomesByOrdinal = new Map<
+    number,
+    {
+      payout: bigint;
+      traceHash: string | null;
+      probability: AllocationFraction;
+    }
+  >();
   let refinedPayouts = 0;
   let fittedPayouts = 0;
   for (const value of list(pool.buckets, plannedRows.size)) {
@@ -298,11 +306,14 @@ export function decodeAnalysis(
     }
     if (bucket.missingStatus !== null) return invalid();
     if (!fit && bucket.seedShares !== undefined) return invalid();
+    let conditionalShares: Record<string, unknown> | undefined;
     if (fit) {
       verifyFittedMix(bucket, outcomes, bucketPins ?? {}, fit);
+      conditionalShares = record(bucket.seedShares);
       fittedPayouts++;
     } else if (bucketPins) {
       verifyPatternMix(bucket, outcomes, bucketPins);
+      conditionalShares = record(bucket.patternSharePerSeed);
     } else {
       const conditional = record(bucket.conditionalShare);
       if (
@@ -326,7 +337,7 @@ export function decodeAnalysis(
           ? cap
           : raw;
       if (
-        ordinals.has(ordinal) ||
+        outcomesByOrdinal.has(ordinal) ||
         amount(outcome.payout) !== row.payout ||
         (policy
           ? raw === undefined || credited !== row.payout
@@ -335,11 +346,27 @@ export function decodeAnalysis(
           (maximumReturn?.rawMaximum == null || raw > maximumReturn.rawMaximum))
       )
         return invalid();
-      ordinals.add(ordinal);
+      outcomesByOrdinal.set(ordinal, {
+        payout: row.payout,
+        probability: product(
+          row.probability,
+          conditionalShares
+            ? readRatio(
+                conditionalShares[
+                  fit ? ordinal.toString() : hash(outcome.patternHash)
+                ],
+              )
+            : fraction(1n, BigInt(outcomes.length)),
+        ),
+        traceHash:
+          outcome.traceHash === undefined ? null : hash(outcome.traceHash),
+      });
     }
     if (
-      ordinals.size > maxRetained ||
-      ordinals.size + unclassifiedAttempts + (maximumReturn?.excluded ?? 0) >
+      outcomesByOrdinal.size > maxRetained ||
+      outcomesByOrdinal.size +
+        unclassifiedAttempts +
+        (maximumReturn?.excluded ?? 0) >
         searched
     )
       return invalid();
@@ -368,7 +395,9 @@ export function decodeAnalysis(
     cap,
     maximumReturn,
     natural: naturalEvidence(natural, identity, mathHash, cap, policy),
-    retained: ordinals.size,
+    retained: outcomesByOrdinal.size,
+    outcomesByOrdinal,
+    mathHash,
     searched,
     unclassifiedAttempts,
     shortfalls: list(pool.shortfalls, 30_000).length,

@@ -182,6 +182,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/generation/jobs/{id}/compatible", get(compatible))
         .route("/api/generation/jobs/{id}/progress", get(progress))
         .route("/api/generation/jobs/{id}/analysis", get(analysis::natural))
+        .route(
+            "/api/generation/jobs/{id}/breakdown",
+            post(analysis::breakdown),
+        )
         .route("/api/generation/jobs/{id}/sample", post(sampling::sample))
         .route("/api/generation/jobs/{id}/trace/{ordinal}", get(trace))
         .route("/api/generation/jobs/{id}/{kind}", get(artifact))

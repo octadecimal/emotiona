@@ -27,11 +27,11 @@ impl Share {
         self.0.is_zero()
     }
 
-    pub(super) fn zero() -> Self {
+    pub(crate) fn zero() -> Self {
         Self(Ratio::zero())
     }
 
-    pub(super) fn wager(amount: Amount) -> Self {
+    pub(crate) fn wager(amount: Amount) -> Self {
         Self(Ratio::new(amount.0.into(), 1_000_000u64.into()))
     }
 

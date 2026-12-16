@@ -18,7 +18,7 @@ use std::cell::Cell;
 pub use crate::round::ForcedRound;
 
 pub const EVALUATOR_VERSION: u32 = 5;
-const REMAINING: &str = "spins-remaining";
+pub(crate) const REMAINING: &str = "spins-remaining";
 const CURRENT: &str = "current-multiplier";
 const NEXT: &str = "next-multiplier";
 

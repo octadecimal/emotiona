@@ -53,16 +53,15 @@ Rules:
 
 ### Slice 3: Breakdown reconciliation
 
-- **Status:** in progress
+- **Status:** merged in #218
 - **Depends on:** Slice 1, studio-generation/6
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Symbols & Lines, Features and Pool Diversity share the selected run and payout filter in Analyze. Exclusive award rows reconcile to credited RTP using the frozen effective pool weights. Feature entry probability, visits and retriggers use paid-round denominators. Pool Diversity shows distinct seeds, grids, patterns and experiences, with an independent natural comparison for a selected payout.
 
-**Outcome** Symbols and Lines, Features and Pool Diversity reconcile to the run (Decisions 1, 2).
+**Changes for members** Follow credited awards, feature entries and repeated experiences to the recorded events in a saved generation result.
 
-**Changes for members** Trace contributions and repeated experiences back to individual rounds.
+Rules:
 
-Allocate each credited award once, label overlapping diagnostic tags and distinguish entry probability from visits per round. Show the gap between seeds, grids, patterns and experiences. Link to the recorded event and preserve source filters.
-
-**Verify** Check a shared wild, repeated grid, retrigger and truncated award. All exclusive contributions must sum to credited RTP.
+- Attribute every credited award once. Overlapping diagnostic tags describe their associated credits. Keep missing probability and any unexamined credited RTP visible.
+- Use the retained pool for exact Final weights. Estimate natural composition from an independent sample of complete rounds with the matching payout.
