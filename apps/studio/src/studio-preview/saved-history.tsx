@@ -512,6 +512,7 @@ function SavedHistory({
         client={library}
         draft={draft}
         name={name}
+        {...(saved && { sourceGameId: saved.id })}
         open={async (id) => {
           const copy = await client.load(id);
           draft.finishEdit();

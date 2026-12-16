@@ -10,6 +10,7 @@ import {
   previewDefinition,
   previewTable,
 } from "./imports";
+import { preserveFeatureTrigger } from "./feature-trigger";
 
 describe("Studio library imports", () => {
   const source = decodeLinesDraft({
@@ -63,12 +64,37 @@ describe("Studio library imports", () => {
     expect(() => previewDefinition(file)).toThrow();
   });
 
+  it("keeps a reachable Free Spins trigger across reel changes", () => {
+    const before = {
+      ...source,
+      freeSpins: {
+        symbolId: "seven",
+        entryThreshold: 3,
+        retriggerThreshold: 3,
+      },
+    };
+    const after = {
+      ...before,
+      strips: before.strips.map((strip) =>
+        strip.map((id) => (id === "seven" ? "cherry" : id)),
+      ),
+    };
+    expect(() => preserveFeatureTrigger(before, after)).toThrow(
+      /Free Spins entry/u,
+    );
+    const independent = { ...before, source: "independent" as const };
+    expect(
+      preserveFeatureTrigger(independent, { ...after, source: "independent" }),
+    ).toMatchObject({ strips: after.strips });
+  });
+
   it("maps symbol IDs for selected dependencies without modifying either draft", () => {
     const destination = decodeLinesDraft({
       ...orchardLines,
       symbols: [
         ...orchardLines.symbols,
         { ...orchardLines.symbols[0], id: "berry" },
+        { ...orchardLines.symbols[0], id: "disabled", enabled: false },
       ],
     });
     const mapped = adoptLibraryParts(destination, source, ["reels"], {
@@ -83,6 +109,9 @@ describe("Studio library imports", () => {
     expect(() =>
       adoptLibraryParts(destination, source, ["reels"], { cherry: "lemon" }),
     ).toThrow(/distinct/i);
+    expect(() =>
+      adoptLibraryParts(destination, source, ["reels"], { cherry: "disabled" }),
+    ).toThrow(/enabled symbol/i);
   });
 
   it("requires explicit units and refuses formula cells, missing symbols and duplicate stops", () => {

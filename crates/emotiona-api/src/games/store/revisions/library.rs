@@ -36,6 +36,7 @@ pub(in crate::games) enum Action {
     },
     SaveStudioTemplate {
         template_id: String,
+        source_game_id: Option<String>,
         title: String,
         definition: String,
         editor: String,
@@ -106,11 +107,13 @@ impl Action {
             }
             Self::SaveStudioTemplate {
                 template_id,
+                source_game_id,
                 title,
                 definition,
                 editor,
             } => {
                 valid_game_id(template_id)
+                    && source_game_id.as_deref().is_none_or(valid_game_id)
                     && valid_title(title)
                     && valid_material(definition, editor)
             }
@@ -208,6 +211,7 @@ pub(in crate::games) fn execute(
             }
             Action::SaveStudioTemplate {
                 template_id,
+                source_game_id,
                 title,
                 definition,
                 editor,
@@ -216,7 +220,7 @@ pub(in crate::games) fn execute(
                     Material {
                         definition,
                         editor,
-                        origin: json!({"kind":"draft"}),
+                        origin: template_draft_origin(tx, member, source_game_id.as_deref())?,
                     },
                     dependencies.ok_or(StoreError::InvalidDefinition)?,
                 ))
@@ -279,6 +283,26 @@ pub(in crate::games) fn execute(
             }
         },
     )
+}
+
+fn template_draft_origin(tx: &Transaction<'_>, member: i64, id: Option<&str>) -> Result<Value> {
+    let Some(id) = id else {
+        return Ok(json!({"kind":"draft"}));
+    };
+    read::owned_game(tx, member, id)?;
+    let mut origin = json!({"kind":"draft","gameId":id,"title":read::title(tx, id)?});
+    if let Some(prior) = draft_origin(tx, id)? {
+        // Keep the original revision or import and the immediate parent.
+        // Repeated template forks cannot append an unbounded ancestry chain.
+        let mut root = &prior;
+        while let Some(source) = root.get("source") {
+            root = source;
+        }
+        if matches!(root["kind"].as_str(), Some("revision" | "import")) {
+            origin["source"] = root.clone();
+        }
+    }
+    Ok(origin)
 }
 
 fn save_template(

@@ -42,20 +42,30 @@ export function createLibraryClient(owner: string) {
       const wire = await call({ type: "studioTemplate", templateId });
       if (wire.id !== templateId) throw new Error("Invalid template response.");
       const origin = readRecord(wire.origin);
+      const source =
+        origin.source === undefined ? origin : readRecord(origin.source);
       return {
         value: await readEditor(wire),
         title: requireText(wire.title),
         origin:
-          origin.kind === "revision"
-            ? requireText(origin.title)
-            : "Studio draft",
+          source.kind === "revision"
+            ? requireText(source.title)
+            : typeof origin.title === "string"
+              ? origin.title
+              : "Studio draft",
       };
     },
-    async save(templateId: string, title: string, value: LinesDraft) {
+    async save(
+      templateId: string,
+      title: string,
+      value: LinesDraft,
+      sourceGameId?: string,
+    ) {
       await call({
         type: "saveStudioTemplate",
         templateId,
         title,
+        ...(sourceGameId && { sourceGameId }),
         ...(await material(value)),
       });
     },

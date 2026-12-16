@@ -114,8 +114,8 @@ test("previews imports and forks authorized templates as independent private dra
   await expect(library.getByRole("status")).toHaveText("Components applied");
   const history = page.getByRole("region", { name: "Saved draft and history" });
   await expect(history.getByText("Draft saved", { exact: true })).toBeVisible();
-  const edited = await read(page, original);
-  expect(JSON.parse(edited.definition ?? "{}")).toMatchObject({
+  const adopted = await read(page, original);
+  expect(JSON.parse(adopted.definition ?? "{}")).toMatchObject({
     modes: [
       {
         strips: [
@@ -128,6 +128,38 @@ test("previews imports and forks authorized templates as independent private dra
       },
     ],
   });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  const definition = async () => (await read(page, original)).definition;
+  await undo.click();
+  await expect.poll(definition).toBe(imported.definition);
+  await redo.click();
+  await expect.poll(definition).toBe(adopted.definition);
+
+  await page.getByText("Import definition or table", { exact: true }).click();
+  await library.getByLabel("Import format").selectOption("reelTable");
+  await library
+    .getByLabel("Import text")
+    .fill(header + stops.replace("lemon", "star"));
+  await library.getByRole("button", { name: "Preview import" }).click();
+  await library
+    .getByRole("button", { name: "Apply table to current draft" })
+    .click();
+  await expect(library.getByRole("status")).toHaveText("Import applied");
+  await expect(history.getByText("Draft saved", { exact: true })).toBeVisible();
+  const table = await read(page, original);
+  expect(JSON.parse(table.definition ?? "{}")).toMatchObject({
+    modes: [
+      {
+        strips: [["cherry"], ["star", "cherry"], ["bell"], ["star"], ["seven"]],
+      },
+    ],
+  });
+  await undo.click();
+  await expect.poll(definition).toBe(adopted.definition);
+  await redo.click();
+  await expect.poll(definition).toBe(table.definition);
+  const edited = await read(page, original);
 
   await library.getByRole("button", { name: "Preview template" }).click();
   await library.getByLabel("New draft name").fill(`${title} fork`);

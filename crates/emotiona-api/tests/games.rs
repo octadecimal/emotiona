@@ -2674,3 +2674,129 @@ async fn studio_library_keeps_private_templates_and_imports_atomic() {
         .await;
     assert_eq!(games["games"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn studio_templates_preserve_owned_draft_provenance_and_retry_revoked_shares() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let game = owner
+        .create(&router, "library-source", "Source", "private")
+        .await;
+    let definition = lines_definition("Original", "1");
+    owner
+        .ok(
+            &router,
+            json!({
+                "type":"saveVersionedDraft","operationId":"save","gameId":game,
+                "expectedDraftVersion":0,"definition":definition,"editor":"{}"
+            }),
+        )
+        .await;
+    let named = owner
+        .ok(
+            &router,
+            json!({
+                "type":"nameRevision","operationId":"name","gameId":game,
+                "expectedDraftVersion":1,"name":"Shared origin"
+            }),
+        )
+        .await;
+    let revision = &named["revisionId"];
+    let share = |operation: &str, expected: u32, shared: bool| {
+        json!({
+            "type":"setRevisionSharing","gameId":game,"revisionId":revision,"operationId":operation,
+            "expectedVisibilityRevision":2,"expectedShareVersion":expected,"shared":shared
+        })
+    };
+    let save_revision = |template: &str| {
+        json!({
+            "type":"saveStudioRevisionTemplate","gameId":game,"revisionId":revision,
+            "templateId":template,"title":"Revision template"
+        })
+    };
+    assert_eq!(
+        reader.send(&router, save_revision(UNKNOWN)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    owner.ok(&router, save_revision(UNKNOWN)).await;
+    owner
+        .ok(&router, visibility("public-library", &game, 1, 1, "public"))
+        .await;
+    owner.ok(&router, share("share-library", 0, true)).await;
+    let receipt = reader.ok(&router, save_revision(UNKNOWN)).await;
+    let copy = reader
+        .ok(
+            &router,
+            json!({
+                "type":"copyRevision","gameId":game,"revisionId":revision,"title":"Copy",
+                "operationId":"copy-for-library","requireEditor":true
+            }),
+        )
+        .await;
+    let other = "00000000-0000-4000-8000-000000000002";
+    owner.ok(&router, share("revoke-library", 1, false)).await;
+    assert_eq!(reader.ok(&router, save_revision(UNKNOWN)).await, receipt);
+    assert_eq!(
+        reader.send(&router, save_revision(other)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    owner.ok(&router, save_revision(other)).await;
+
+    let save_draft = |source: &Value, template: &str| {
+        json!({
+            "type":"saveStudioTemplate","templateId":template,"sourceGameId":source,
+            "title":"Draft template","definition":definition,"editor":"{}"
+        })
+    };
+    assert_eq!(
+        reader
+            .send(&router, save_draft(&json!(game), other))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let saved = reader.ok(&router, save_draft(&copy["gameId"], other)).await;
+    assert_eq!(
+        reader.ok(&router, save_draft(&copy["gameId"], other)).await,
+        saved
+    );
+    let fork = reader.ok(&router, json!({
+        "type":"forkStudioTemplate","templateId":other,"title":"Fork","operationId":"fork-library"
+    })).await;
+    let original =
+        json!({"kind":"revision","gameId":game,"revisionId":revision,"title":"Shared origin"});
+    let draft = reader
+        .ok(
+            &router,
+            json!({"type":"versionedDraft","gameId":fork["gameId"]}),
+        )
+        .await;
+    assert_eq!(draft["origin"]["source"]["gameId"], copy["gameId"]);
+    assert_eq!(draft["origin"]["source"]["source"], original);
+    let renewed = "00000000-0000-4000-8000-000000000003";
+    reader
+        .ok(&router, save_draft(&fork["gameId"], renewed))
+        .await;
+    let template = reader
+        .ok(
+            &router,
+            json!({"type":"studioTemplate","templateId":renewed}),
+        )
+        .await;
+    assert_eq!(template["origin"]["source"], original);
+    assert_eq!(
+        reader
+            .send(
+                &router,
+                json!({
+                    "type":"revision","gameId":game,"revisionId":revision
+                })
+            )
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}

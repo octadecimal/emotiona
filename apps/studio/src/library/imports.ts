@@ -13,6 +13,7 @@ import {
 } from "../studio-preview/revision-client";
 import { readImportJson, readTable, requireBoundedImport } from "./input";
 import type { TableKind } from "./input";
+import { preserveFeatureTrigger } from "./feature-trigger";
 
 const format = "emotiona-lines-editor";
 const version = 1;
@@ -138,7 +139,10 @@ export function previewTable(text: string, draft: LinesDraft, kind: TableKind) {
         `Unlock stop ${stop + 1} on reel ${reel + 1} to change it.`,
       );
   }
-  return decodeLinesDraft({ ...draft, strips: ordered });
+  return preserveFeatureTrigger(
+    draft,
+    decodeLinesDraft({ ...draft, strips: ordered }),
+  );
 }
 
 function tableInteger(value: string, max: number) {
@@ -196,8 +200,12 @@ export function adoptLibraryParts(
     );
   const pairs = referencedSymbols(source, parts).map((id) => {
     const destination = Object.hasOwn(mapping, id) ? mapping[id] : id;
-    if (!current.symbols.some((symbol) => symbol.id === destination))
-      throw new Error(`Map symbol “${id}” to a symbol in this draft.`);
+    if (
+      !current.symbols.some(
+        (symbol) => symbol.enabled && symbol.id === destination,
+      )
+    )
+      throw new Error(`Map symbol “${id}” to an enabled symbol in this draft.`);
     return [id, destination] as const;
   });
   if (new Set(pairs.map(([, id]) => id)).size !== pairs.length)
@@ -218,7 +226,7 @@ export function adoptLibraryParts(
           })),
         }
       : undefined;
-  return decodeLinesDraft({
+  const adopted = decodeLinesDraft({
     ...current,
     ...(parts.includes("symbols") && {
       symbols: current.symbols.map((symbol) => {
@@ -260,4 +268,7 @@ export function adoptLibraryParts(
       })),
     }),
   });
+  return parts.includes("reels")
+    ? preserveFeatureTrigger(current, adopted)
+    : adopted;
 }

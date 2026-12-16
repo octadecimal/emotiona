@@ -67,6 +67,7 @@ interface LibraryPanelProps {
   open: (id: string) => Promise<void>;
   shared?: LibraryRevision;
   name?: string;
+  sourceGameId?: string;
 }
 
 export function PersonalLibrary(
@@ -95,6 +96,7 @@ function LibraryPanel({
   open,
   shared,
   name,
+  sourceGameId,
   current,
   pending,
   dirty,
@@ -126,6 +128,7 @@ function LibraryPanel({
   const busyRef = useRef(false);
   const retry = useRef<{ key: string; id: string } | undefined>(undefined);
   const ids = preview ? referencedSymbols(preview.value, parts) : [];
+  const destinations = current?.symbols.filter(({ enabled }) => enabled) ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -200,11 +203,12 @@ function LibraryPanel({
   async function saveTemplate(revision?: LibraryRevision) {
     const title = (revision?.title ?? templateName).trim();
     const source = revision?.revisionId ?? (current && encodeEditor(current));
-    const id = keyFor(`template:${title}:${source ?? ""}`, () =>
-      crypto.randomUUID(),
+    const id = keyFor(
+      `template:${title}:${sourceGameId ?? ""}:${source ?? ""}`,
+      () => crypto.randomUUID(),
     );
     if (revision) await client.saveRevision(id, revision);
-    else if (current) await client.save(id, title, current);
+    else if (current) await client.save(id, title, current, sourceGameId);
     const entries = await client.list();
     retry.current = undefined;
     setTemplates(entries);
@@ -513,8 +517,10 @@ function LibraryPanel({
                     Map symbol {id}
                     <select
                       value={
-                        mapping[id] ??
-                        (current.symbols.some((symbol) => symbol.id === id)
+                        (Object.hasOwn(mapping, id)
+                          ? mapping[id]
+                          : undefined) ??
+                        (destinations.some((symbol) => symbol.id === id)
                           ? id
                           : "")
                       }
@@ -524,7 +530,7 @@ function LibraryPanel({
                       }}
                     >
                       <option value="">Choose destination symbol</option>
-                      {current.symbols.map((symbol) => (
+                      {destinations.map((symbol) => (
                         <option key={symbol.id} value={symbol.id}>
                           {symbol.name} ({symbol.id})
                         </option>
