@@ -35,21 +35,18 @@ Rules:
 
 ### Slice 2: Writer and verification gate
 
-- **Status:** in progress
+- **Status:** merged in #202
 - **Depends on:** Slice 1, studio-generation/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [seeded v2 packages](../../crates/emotiona-export/README.md) for authorized, completed Lines generation runs. The server reopens the privately staged archive with the consumer reader and releases only the bytes that passed.
 
-**Outcome** Only verified bytes become downloadable (Decisions 2, 3).
+Rules:
 
-Write to private staging. Reopen with the reader and compare against the frozen run and trusted targets. Hash the decoded definition with its pinned engine and stream versions and compare with the trusted snapshot identity. Replay every seed from that decoded definition and compare all delivered events and totals. Recompute exact mass, payout shares, RTP and hit rate from the delivered weights. Check cap, required coverage, tolerances and mandatory counts against the frozen plan.
-
-The server applies identical checks to both package types except for a shortfall in required distinct seeds. Verified blocks every mandatory shortfall. Development must list each affected allocation with its required and actual seed counts in the manifest. Refuse missing or inaccurate disclosure and enforce all mandatory grid, pattern and experience minima in both modes.
-
-Register staged and released artifacts in the studio-generation/2 retention ledger. Reserve space before writing, lease through verification and download, and release the lease on expiry or failure. Reject missing, extra or corrupted records. Bind authorization, package type and digest to immutable output. Fail closed on cancellation or unavailable evidence. Expire temporary files.
-
-**Verify** Call the server directly for Runs 08, 09 and 10. Allow both types, only disclosed Development, and neither respectively. Reject a missing disclosure, a mandatory pattern shortfall and a substituted definition. Mutate one weight, remove a round, swap an award and omit a required payout while preserving RTP. Recompute file digests in adversarial fixtures. Each fails. Test replacement after verification and another account’s download.
+- Bind the decoded definition, evaluator and stream versions, frozen allocation and source artifacts to the authorized run. Replay every delivered seed and recompute exact payout mass, RTP and hit rate from the delivered weights.
+- Both package types require complete payout coverage and all mandatory grid, pattern and experience minima. Only Development can carry a distinct-seed shortfall, with the required and actual counts for each affected allocation in the manifest.
+- Reserve shared retention capacity before encoding. Lease source evidence through verification and reserve the verified archive through expiry and active downloads. Fence cancelled requests and authenticate each download.
+- The seeded v2 event contract supports evaluators 1, 3 and 4. Later evaluators require explicit event support.
 
 ### Slice 3: Readiness and package inspection
 
