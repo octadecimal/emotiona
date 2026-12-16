@@ -22,16 +22,16 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 
 ### Slice 1: First versioned fixture
 
-- **Status:** in progress
+- **Status:** merged in #165
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added a pure Rust contract and a strict TypeScript reader for the same [5×3 cyclic Lines vectors](../../crates/emotiona-contract/tests/fixtures/README.md). The two rounds pin a 2.75× return and a loss. Version 1.0.0 lays the groundwork for Studio while keeping the existing workspace available.
 
-**Outcome** A pure Rust engine contract and shared consumer vectors anchor 1.0.0 (Decisions 1, 2).
+Rules:
 
-Confirm main is still 0.x before the version transition. Use the major marker on this squash alone. Add an I/O-free crate beside emotiona-core. Specify versioned definition, resolved snapshot and round envelopes. Pin hand-written cyclic Lines vectors with known stops, winning positions and an award ledger. Leave seed derivation to Slice 3 and the archive to studio-export/1. Describe 1.0.0 in release history as groundwork for Studio with the existing workspace still available. Include mode path, event ID, sequence, deltas and running total. Reserve unknown required versions as errors.
-
-**Verify** Read the same vectors in Rust and strict TypeScript. Reject an unknown event, dangling symbol and unrepresentable wager. Confirm the existing app still opens its own sample.
+- Reuse the v1 vectors and their identifiers across resolution, Studio and export. Reject unsupported definition, snapshot, evaluator and round versions.
+- Encode v1 amounts as unsigned decimal integer strings in millionths of the original total wager. Credit each winning line once and check every running total.
+- Use the major version marker only on this slice’s squash for the 1.0.0 transition.
 
 ### Slice 2: Exact resolution and identity
 
