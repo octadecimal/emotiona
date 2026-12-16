@@ -36,6 +36,12 @@ export interface LinesDraft {
   readonly strips: readonly (readonly string[])[];
   readonly lines: readonly { id: string; rows: readonly number[] }[];
   readonly awards: readonly LinesAward[];
+  readonly lockedStops?: readonly ReelStop[];
+}
+
+export interface ReelStop {
+  readonly reel: number;
+  readonly stop: number;
 }
 
 export const linesMode = { id: "base", label: "Base game" };
@@ -138,6 +144,22 @@ export function linesAuthoringJson(draft: LinesDraft) {
   });
 }
 
+function decodeLockedStops(input: unknown, strips: LinesDraft["strips"]) {
+  if (input === undefined) return [];
+  const locks = list(input, 5 * 4096, (input) => {
+    const position = record(input);
+    const reel = integer(position.reel, 0, strips.length - 1);
+    const stop = integer(position.stop, 0, (strips[reel]?.length ?? 0) - 1);
+    return { reel, stop };
+  });
+  if (
+    new Set(locks.map(({ reel, stop }) => `${reel}:${stop}`)).size !==
+    locks.length
+  )
+    throw new Error("Locked reel positions must be unique.");
+  return locks;
+}
+
 export function decodeLinesDraft(input: unknown): LinesDraft {
   const wire = record(input);
   const symbols = list(wire.symbols, 128, decodeSymbol);
@@ -163,7 +185,7 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   });
   const draft = { symbols, strips, lines, awards };
   resolveLinesMath(linesAuthoringJson(draft));
-  return draft;
+  return { ...draft, lockedStops: decodeLockedStops(wire.lockedStops, strips) };
 }
 
 export function symbolReferences(draft: LinesDraft, id: string) {
@@ -185,6 +207,12 @@ export function changeSymbolParticipation(
   replacement: string,
 ): LinesDraft {
   const { stopCount, awards } = symbolReferences(draft, id);
+  if (
+    draft.lockedStops?.some(
+      ({ reel, stop }) => draft.strips[reel]?.[stop] === id,
+    )
+  )
+    throw new Error("Unlock this symbol's reel stops before removing it.");
   const symbols = draft.symbols.flatMap((item) => {
     if (item.id !== id) return [item];
     return action === "disable" ? [{ ...item, enabled: false }] : [];
