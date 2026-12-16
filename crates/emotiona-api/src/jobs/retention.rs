@@ -1,6 +1,10 @@
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
+
+use super::{Error, Result};
 
 pub(super) const RETENTION_SECONDS: i64 = 24 * 60 * 60;
+pub(super) const OWNER_BYTES: i64 = 2 * 1024 * 1024;
+pub(super) const TOTAL_BYTES: i64 = 16 * 1024 * 1024;
 
 pub(crate) fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -77,15 +81,34 @@ pub(crate) fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
              );",
         )?;
     }
+    tx.execute_batch(include_str!("history.sql"))?;
     tx.commit()
 }
 
 pub(super) fn expire(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
-    // Artifacts inherit their job's lease. SQLite deletes the ledger entries
-    // with the expired job, in the same write transaction as any new admission.
+    tx.execute(
+        "DELETE FROM generation_read_leases WHERE expires_at <= ?1",
+        [now],
+    )?;
+    tx.execute(
+        "DELETE FROM artifact_reservation_leases WHERE expires_at <= ?1",
+        [now],
+    )?;
+    tx.execute(
+        "DELETE FROM artifact_reservations
+         WHERE expires_at <= ?1 AND NOT EXISTS (
+             SELECT 1 FROM artifact_reservation_leases l
+             WHERE l.owner = artifact_reservations.owner AND l.reservation_key = artifact_reservations.key
+         )",
+        [now],
+    )?;
     tx.execute(
         "DELETE FROM generation_jobs WHERE expires_at <= ?1
           AND (lease_until IS NULL OR lease_until <= ?1)
+          AND NOT EXISTS (SELECT 1 FROM generation_bookmarks b
+              WHERE b.owner = generation_jobs.owner AND b.job_id = generation_jobs.id)
+          AND NOT EXISTS (SELECT 1 FROM generation_read_leases l
+              WHERE l.owner = generation_jobs.owner AND l.job_id = generation_jobs.id)
           AND NOT EXISTS (
             SELECT 1 FROM generation_artifacts a
             WHERE a.owner = generation_jobs.owner AND a.job_id = generation_jobs.id
@@ -100,6 +123,158 @@ pub(super) fn expire(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
     tx.execute(
         "DELETE FROM generation_input_usage WHERE minute < ?1",
         [now / 60],
+    )?;
+    Ok(())
+}
+
+pub(super) fn reserved(
+    tx: &Transaction<'_>,
+    owner: i64,
+    stub: bool,
+) -> rusqlite::Result<(i64, i64)> {
+    tx.query_row(
+        "SELECT coalesce(sum(bytes) FILTER (WHERE owner = ?1), 0), coalesce(sum(bytes), 0)
+         FROM (
+             SELECT owner, reserved_bytes AS bytes
+             FROM generation_jobs WHERE (driver IS 'seed-stub-v1') = ?2
+             UNION ALL SELECT owner, bytes FROM artifact_reservations WHERE NOT ?2
+         )",
+        (owner, stub),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+}
+
+pub(super) fn check_bytes(own: i64, total: i64, requested: i64) -> Result<()> {
+    if requested > OWNER_BYTES - own || requested > TOTAL_BYTES - total {
+        return Err(Error::Limit("storage_bytes"));
+    }
+    Ok(())
+}
+
+// Export stages external artifacts in the transaction that reserves their bytes.
+#[allow(dead_code)]
+pub(crate) fn reserve(
+    tx: &Transaction<'_>,
+    owner: i64,
+    key: &str,
+    bytes: i64,
+    expires_at: i64,
+    now: i64,
+) -> Result<()> {
+    if bytes <= 0 || expires_at <= now {
+        return Err(Error::Invalid);
+    }
+    expire(tx, now)?;
+    let prior: Option<(i64, i64)> = tx
+        .query_row(
+            "SELECT bytes, expires_at FROM artifact_reservations WHERE owner = ?1 AND key = ?2",
+            (owner, key),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some(prior) = prior {
+        return if prior == (bytes, expires_at) {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        };
+    }
+    let (own, total) = reserved(tx, owner, false)?;
+    check_bytes(own, total, bytes)?;
+    tx.execute(
+        "INSERT INTO artifact_reservations VALUES (?1, ?2, ?3, ?4)",
+        (owner, key, bytes, expires_at),
+    )?;
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub(crate) fn release_reservation(
+    tx: &Transaction<'_>,
+    owner: i64,
+    key: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM artifact_reservations WHERE owner = ?1 AND key = ?2 AND NOT EXISTS (
+            SELECT 1 FROM artifact_reservation_leases WHERE owner = ?1 AND reservation_key = ?2
+         )",
+        (owner, key),
+    )?;
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub(crate) fn acquire_reservation_lease(
+    tx: &Transaction<'_>,
+    owner: i64,
+    key: &str,
+    lease_id: &str,
+    expires_at: i64,
+    now: i64,
+) -> Result<()> {
+    if expires_at <= now {
+        return Err(Error::Invalid);
+    }
+    let changed = tx.execute(
+        "INSERT INTO artifact_reservation_leases
+         SELECT owner, key, ?3, ?4 FROM artifact_reservations
+         WHERE owner = ?1 AND key = ?2 AND expires_at > ?5
+         ON CONFLICT DO NOTHING",
+        (owner, key, lease_id, expires_at, now),
+    )?;
+    if changed != 1 {
+        return Err(Error::Missing);
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub(crate) fn release_reservation_lease(
+    tx: &Transaction<'_>,
+    owner: i64,
+    key: &str,
+    lease_id: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM artifact_reservation_leases WHERE owner = ?1 AND reservation_key = ?2 AND lease_id = ?3",
+        (owner, key, lease_id),
+    )?;
+    Ok(())
+}
+
+pub(crate) fn acquire_run_lease(
+    tx: &Transaction<'_>,
+    owner: i64,
+    job_id: &str,
+    lease_id: &str,
+    expires_at: i64,
+    now: i64,
+) -> Result<()> {
+    if expires_at <= now {
+        return Err(Error::Invalid);
+    }
+    let changed = tx.execute(
+        "INSERT INTO generation_read_leases
+         SELECT owner, id, ?3, ?4 FROM generation_live_history
+         WHERE owner = ?1 AND id = ?2 AND (expires_at IS NULL OR expires_at > ?5 OR bookmarked)
+         ON CONFLICT DO NOTHING",
+        (owner, job_id, lease_id, expires_at, now),
+    )?;
+    if changed != 1 {
+        return Err(Error::Missing);
+    }
+    Ok(())
+}
+
+pub(crate) fn release_run_lease(
+    tx: &Transaction<'_>,
+    owner: i64,
+    job_id: &str,
+    lease_id: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM generation_read_leases WHERE owner = ?1 AND job_id = ?2 AND lease_id = ?3",
+        (owner, job_id, lease_id),
     )?;
     Ok(())
 }

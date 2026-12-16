@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-async function choosePreview(page: Page, source: string) {
+async function openPreviewChooser(page: Page) {
   await page.goto("/?studio-preview=export");
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
@@ -10,6 +10,10 @@ async function choosePreview(page: Page, source: string) {
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Try Studio preview" }).click();
+}
+
+async function choosePreview(page: Page, source: string) {
+  await openPreviewChooser(page);
   await page.getByRole("button", { name: source, exact: true }).click();
 }
 
@@ -80,18 +84,35 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   ).toBe(true);
 });
 
-test("game-first and Targets share a draft and returning never writes a legacy save", async ({
+test("game-first and Targets share a session-only draft without writing a save", async ({
   page,
 }) => {
-  const writes: string[] = [];
+  const gameRequests: object[] = [];
   page.on("request", (request) => {
-    if (
-      new URL(request.url()).pathname.startsWith("/api/games") &&
-      request.method() !== "GET"
-    )
-      writes.push(request.method());
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    if (!path.startsWith("/api/games") || method === "GET") return;
+    const body = request.postDataJSON() as {
+      version?: unknown;
+      operation?: unknown;
+    } | null;
+    gameRequests.push({
+      path,
+      method,
+      version: body?.version,
+      operation: body?.operation,
+    });
   });
-  await choosePreview(page, "Start 5×3 Lines");
+  const chooserRead = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/games" &&
+      response.request().method() === "POST",
+  );
+  await openPreviewChooser(page);
+  expect((await chooserRead).ok()).toBe(true);
+  await page
+    .getByRole("button", { name: "Start 5×3 Lines", exact: true })
+    .click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });
@@ -135,6 +156,9 @@ test("game-first and Targets share a draft and returning never writes a legacy s
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Sapphire",
   );
+  await expect(
+    page.getByText("Session-only draft", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Return to existing Studio" }).click();
   await page
     .getByRole("alertdialog")
@@ -143,7 +167,14 @@ test("game-first and Targets share a draft and returning never writes a legacy s
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();
-  expect(writes).toEqual([]);
+  expect(gameRequests).toEqual([
+    {
+      path: "/api/games",
+      method: "POST",
+      version: 1,
+      operation: { type: "list", scope: "owned" },
+    },
+  ]);
 });
 
 async function checkMouseDrag(

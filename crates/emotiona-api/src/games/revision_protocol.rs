@@ -5,7 +5,7 @@ use serde_json::value::RawValue;
 
 pub(super) const MAX_DEFINITION_BYTES: usize = 256 * 1024;
 // The definition arrives as JSON source text, which may itself need escaping.
-const MAX_REQUEST_BYTES: usize = 6 * MAX_DEFINITION_BYTES + 2 * 1024;
+const MAX_REQUEST_BYTES: usize = 12 * MAX_DEFINITION_BYTES + 2 * 1024;
 pub(super) const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -21,6 +21,8 @@ pub(super) enum Action {
         operation_id: String,
         expected_draft_version: u32,
         definition: String,
+        #[serde(default)]
+        editor: Option<String>,
     },
     NameRevision {
         operation_id: String,
@@ -45,6 +47,8 @@ pub(super) enum Action {
         operation_id: String,
         revision_id: String,
         title: String,
+        #[serde(default)]
+        require_editor: bool,
     },
 }
 
@@ -94,7 +98,18 @@ impl Input {
 impl Action {
     fn valid(&self) -> bool {
         let valid = match self {
-            Self::SaveVersionedDraft { definition, .. } => definition.len() <= MAX_DEFINITION_BYTES,
+            Self::SaveVersionedDraft {
+                definition, editor, ..
+            } => {
+                definition.len() <= MAX_DEFINITION_BYTES
+                    && editor.as_ref().is_none_or(|source| {
+                        source.len() <= MAX_DEFINITION_BYTES
+                            && serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(
+                                source,
+                            )
+                            .is_ok()
+                    })
+            }
             Self::NameRevision { name, .. } => protocol::valid_title(name),
             Self::Revisions { before } => before.is_none_or(|value| value > 0),
             Self::Revision { revision_id } => valid_game_id(revision_id),

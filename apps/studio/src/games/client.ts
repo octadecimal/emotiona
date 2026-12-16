@@ -781,6 +781,11 @@ export function createGamesClient(
   const symbols = new Set<string>();
   const reels = new Set<string>();
   return {
+    versioned: (
+      context: string,
+      operation: object,
+      signal?: AbortSignal,
+    ): Promise<unknown> => read(context, operation, signal, 2 * 1024 * 1024),
     supportsReels: (context: string) => reels.has(context),
     supportsSymbols: (context: string) => symbols.has(context),
     async connect(username: string, signal?: AbortSignal): Promise<string> {

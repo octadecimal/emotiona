@@ -234,6 +234,11 @@ impl From<StoreError> for Failure {
                 "The change exceeds a saved-game storage limit.",
             ),
             StoreError::Invalid => Self::invalid(),
+            StoreError::EditorUnavailable => Self::api(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "studio_editor_unavailable",
+                "This revision predates the saved Lines editor.",
+            ),
             StoreError::InvalidDefinition => Self::api(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_studio_definition",

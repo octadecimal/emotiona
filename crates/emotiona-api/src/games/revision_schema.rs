@@ -90,5 +90,24 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), AuthError> {
     } else {
         tx.execute_batch(SCHEMA)?;
     }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_draft_editor (
+            game_id TEXT PRIMARY KEY NOT NULL REFERENCES workspace_versioned_drafts(game_id) ON DELETE CASCADE,
+            source TEXT NOT NULL
+         ) STRICT;
+         CREATE TABLE IF NOT EXISTS workspace_revision_editor (
+            game_id TEXT NOT NULL,
+            revision_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            PRIMARY KEY (game_id, revision_id),
+            FOREIGN KEY (game_id, revision_id)
+                REFERENCES workspace_named_revisions(game_id, id) ON DELETE CASCADE
+         ) STRICT;
+         CREATE TRIGGER IF NOT EXISTS invalidate_draft_editor_after_update
+         AFTER UPDATE OF version, definition ON workspace_versioned_drafts
+         BEGIN
+             DELETE FROM workspace_draft_editor WHERE game_id = old.game_id;
+         END;",
+    )?;
     Ok(())
 }
