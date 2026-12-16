@@ -13,7 +13,16 @@ function FeasibilityCheck({ body }: { body: string }) {
   const heading = useId();
   const currentCheck = useRef<AbortController | null>(null);
   const [result, setResult] = useState<Result>({ kind: "idle" });
-  useEffect(() => () => currentCheck.current?.abort(), []);
+  useEffect(
+    () => () => {
+      currentCheck.current?.abort();
+      // A hidden Activity keeps its state when the user returns to Targets.
+      setResult((previous) =>
+        previous.kind === "checking" ? { kind: "idle" } : previous,
+      );
+    },
+    [],
+  );
 
   async function check() {
     currentCheck.current?.abort();

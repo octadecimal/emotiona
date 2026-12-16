@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import {
   act,
   cleanup,
@@ -114,4 +115,29 @@ test("labels remainder and whole-range gaps even when their bounds match", async
   expect(
     screen.getByText(/Whole range 2× to 7×.*Search budget exhausted/u),
   ).toBeInTheDocument();
+});
+
+test("can retry after hiding Targets cancels a pending check", async () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementationOnce(() => new Promise<Response>(() => {}))
+    .mockResolvedValueOnce(rejection());
+  const panel = (visible: boolean) => (
+    <Activity mode={visible ? "visible" : "hidden"}>
+      <LinesFeasibility authoring={authoring} ledger={plan} />
+    </Activity>
+  );
+  const view = render(panel(true));
+  const button = () =>
+    screen.getByRole("button", { name: "Check feasibility" });
+  fireEvent.click(button());
+  expect(button()).toBeDisabled();
+  view.rerender(panel(false));
+  expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  view.rerender(panel(true));
+  expect(button()).toBeEnabled();
+  fireEvent.click(button());
+  expect(
+    await screen.findByText(/This mix allows 150% to 210% RTP/u),
+  ).toBeVisible();
 });
