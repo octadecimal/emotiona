@@ -198,7 +198,7 @@ impl Generation<'_> {
                 _ => None,
             })
             .collect();
-        if self.snapshot.win_rules().is_some() {
+        if let Some(win_rules) = self.snapshot.win_rules() {
             let candidates = round
                 .events()
                 .iter()
@@ -224,6 +224,20 @@ impl Generation<'_> {
                     ))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
+            if let Some(active_grid) = win_rules.project_grid(grid) {
+                return Ok(Outcome {
+                    ordinal: index,
+                    seed: self.settings.seed(index),
+                    payout: round.total(),
+                    trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+                    grid_hash: digest_hex(b"emotiona-topology-grid-v6\0", &active_grid)?,
+                    pattern_hash: digest_hex(b"emotiona-topology-pattern-v6\0", &pattern)?,
+                    experience_hash: digest_hex(
+                        b"emotiona-topology-experience-v6\0",
+                        &(active_grid, &pattern, &credits, reason),
+                    )?,
+                });
+            }
             return Ok(Outcome {
                 ordinal: index,
                 seed: self.settings.seed(index),

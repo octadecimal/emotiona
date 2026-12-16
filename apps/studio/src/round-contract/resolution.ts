@@ -5,6 +5,7 @@ import {
   readIndependentWeights,
 } from "./independent";
 import { readWinRules, winRulesVersion } from "./win-rules";
+import { topologyEvaluatorVersion } from "./topology";
 import { awardUnits } from "./resolution-exact";
 import { readDraftJson, requireValue } from "./resolution-json";
 
@@ -154,7 +155,8 @@ export function resolveLinesMath(json: string) {
       (draft.winRules === undefined
         ? evaluatorVersion === 1 ||
           evaluatorVersion === independentEvaluatorVersion
-        : evaluatorVersion === winRulesVersion),
+        : evaluatorVersion === winRulesVersion ||
+          evaluatorVersion === topologyEvaluatorVersion),
     "unsupported version",
   );
   const definitionId = id(draft.id);
@@ -193,7 +195,7 @@ export function resolveLinesMath(json: string) {
     normalizeIndependentWeights(source.independentWeights, symbols);
   const sourceVersion = independentWeights ? independentEvaluatorVersion : 1;
   requireValue(
-    evaluatorVersion === winRulesVersion || evaluatorVersion === sourceVersion,
+    draft.winRules !== undefined || evaluatorVersion === sourceVersion,
     "unsupported version or Lines source",
   );
   const strips = source.strips ?? [[], [], [], [], []];
@@ -227,7 +229,11 @@ export function resolveLinesMath(json: string) {
   const winRules =
     draft.winRules === undefined
       ? undefined
-      : readWinRules(draft.winRules, definition);
+      : readWinRules(
+          draft.winRules,
+          definition,
+          evaluatorVersion === topologyEvaluatorVersion,
+        );
   const baseMath = [
     "emotiona-lines-math",
     version,
@@ -242,7 +248,7 @@ export function resolveLinesMath(json: string) {
   ];
   const canonicalMath = JSON.stringify(
     winRules
-      ? ["emotiona-win-rules-math", winRulesVersion, baseMath, winRules]
+      ? ["emotiona-win-rules-math", evaluatorVersion, baseMath, winRules]
       : baseMath,
   );
   return {

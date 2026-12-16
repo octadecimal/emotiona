@@ -1,6 +1,10 @@
 import { decodePaytable, remapPayRules } from "./paytable-model";
 import type { PaytableSettings } from "./paytable-model";
 import { winRulesVersion } from "../round-contract/win-rules";
+import {
+  topologyEvaluatorVersion,
+  usesTopology,
+} from "../round-contract/topology";
 import type { WinRules } from "../round-contract/win-rules";
 import { resolveLinesMath } from "../round-contract/resolution";
 import { independentEvaluatorVersion } from "../round-contract/independent";
@@ -165,7 +169,12 @@ export function linesAuthoringJson(
   const sourceVersion = independent ? independentEvaluatorVersion : 1;
   return JSON.stringify({
     version: 1,
-    evaluatorVersion: winRules === undefined ? sourceVersion : winRulesVersion,
+    evaluatorVersion:
+      winRules === undefined
+        ? sourceVersion
+        : usesTopology(winRules)
+          ? topologyEvaluatorVersion
+          : winRulesVersion,
     winRules,
     streamVersion: 1,
     id: "orchard-lines",

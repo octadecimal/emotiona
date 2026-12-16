@@ -2,6 +2,7 @@ import { useState } from "react";
 import { awardUnits } from "../round-contract/resolution-exact";
 import {
   betweenModes,
+  classicRuleKinds,
   choice,
   directions,
   multiplierScopes,
@@ -14,6 +15,18 @@ import { formatAmount } from "../round-player/frame";
 import { signal, useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import {
+  activeCells,
+  adjacencies,
+  fullLayout,
+  topologyKinds,
+} from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
+import {
+  CandidateBudget,
+  LayoutFields,
+  PatternFields,
+} from "./topology-editor";
 
 type Rule = WinRules["rules"][number];
 
@@ -26,6 +39,11 @@ const labels: Record<string, string> = {
   line: "Line",
   scatter: "Scatter · at least the award count",
   count: "Count · exactly the award count",
+  ways: "Consecutive reel ways",
+  pattern: "Custom patterns",
+  cluster: "Connected clusters",
+  orthogonal: "Edges only",
+  diagonal: "Edges and corners",
   "left-to-right": "Left to right",
   "right-to-left": "Right to left",
   both: "Both directions",
@@ -47,6 +65,8 @@ function newRule(id: string, kind: Rule["kind"], symbol = ""): Rule {
     within: "highest-per-path",
     symbols: kind === "line" || !symbol ? [] : [symbol],
     awards: kind === "line" ? [] : [{ count: 3, amount: "5" }],
+    ...(kind === "cluster" && { adjacency: "orthogonal" as const }),
+    ...(kind === "pattern" && { patterns: [[]] }),
   };
 }
 
@@ -180,28 +200,32 @@ function Symbols({
 function RuleFields({
   rule,
   symbols,
+  layout,
   change,
 }: {
   rule: Rule;
   symbols: readonly LinesSymbol[];
-  change: (patch: Partial<Rule>) => void;
+  layout: Layout | undefined;
+  change: (patch: Partial<Rule> | ((current: Rule) => Rule)) => void;
 }) {
   const line = rule.kind === "line";
+  const ways = rule.kind === "ways";
+  const maxCount = line || ways ? 5 : layout ? activeCells(layout).length : 15;
   return (
     <>
       <div className="studio-win-fields">
         <Mode
           label="Match type"
-          options={ruleKinds}
+          options={layout ? ruleKinds : classicRuleKinds}
           value={rule.kind}
           change={(kind) =>
-            change({
+            change(() => ({
               ...newRule(rule.id, kind, symbols[0]?.id),
               priority: rule.priority,
-            })
+            }))
           }
         />
-        {line && (
+        {(line || ways) && (
           <Mode
             label="Direction"
             options={directions}
@@ -209,10 +233,18 @@ function RuleFields({
             change={(direction) => change({ direction })}
           />
         )}
+        {rule.kind === "cluster" && rule.adjacency && (
+          <Mode
+            label="Cluster adjacency"
+            options={adjacencies}
+            value={rule.adjacency}
+            change={(adjacency) => change({ adjacency })}
+          />
+        )}
         <Whole
           label="Minimum matches"
           min={1}
-          max={line ? 5 : 15}
+          max={maxCount}
           value={rule.minimum}
           change={(minimum) => change({ minimum })}
         />
@@ -230,6 +262,18 @@ function RuleFields({
           change={(within) => change({ within })}
         />
       </div>
+      {ways && (
+        <p>
+          Pay one award per distinct combination on consecutive reels from the
+          selected edge, at the longest qualifying award count.
+        </p>
+      )}
+      {rule.kind === "cluster" && (
+        <p>
+          Pay each connected group at its exact size. Inactive cells break
+          connections.
+        </p>
+      )}
       <div className="studio-win-options">
         <Toggle
           label="Allow shared positions"
@@ -242,6 +286,13 @@ function RuleFields({
           change={(exclusive) => change({ exclusive })}
         />
       </div>
+      {rule.kind === "pattern" && layout && rule.patterns && (
+        <PatternFields
+          layout={layout}
+          patterns={rule.patterns}
+          change={(patterns) => change({ patterns })}
+        />
+      )}
       {rule.within === "sum" && (
         <p>
           {line
@@ -275,7 +326,7 @@ function RuleFields({
                   label="Award count"
                   value={award.count}
                   min={rule.minimum}
-                  max={15}
+                  max={maxCount}
                   change={(count) => update({ count })}
                 />
                 <label>
@@ -305,10 +356,10 @@ function RuleFields({
           })}
           <button
             type="button"
-            disabled={rule.awards.length >= 15}
+            disabled={rule.awards.length >= maxCount}
             onClick={() => {
               const count = Array.from(
-                { length: 15 },
+                { length: maxCount },
                 (_, index) => index + 1,
               ).find(
                 (count) =>
@@ -512,6 +563,35 @@ export function WinRulesEditor({
   return (
     <details className="studio-win-editor">
       <summary>Configure win rules</summary>
+      {settings.layout ? (
+        <>
+          <LayoutFields
+            layout={settings.layout}
+            change={(layout) => change({ ...settings, layout })}
+          />
+          <button
+            type="button"
+            disabled={settings.rules.some(({ kind }) =>
+              topologyKinds.some((topology) => topology === kind),
+            )}
+            onClick={() => {
+              const classic = { ...settings };
+              delete classic.layout;
+              change(classic);
+            }}
+          >
+            Use classic 5×3 layout
+          </button>
+          <CandidateBudget value={value} settings={settings} />
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => change({ ...settings, layout: fullLayout })}
+        >
+          Enable custom layout
+        </button>
+      )}
       <div className="studio-win-fields">
         <Mode
           label="Between rules"
@@ -535,11 +615,16 @@ export function WinRulesEditor({
           <RuleFields
             rule={rule}
             symbols={symbols}
+            layout={settings.layout}
             change={(patch) =>
               change({
                 ...settings,
                 rules: settings.rules.map((entry) =>
-                  entry.id === rule.id ? { ...entry, ...patch } : entry,
+                  entry.id === rule.id
+                    ? typeof patch === "function"
+                      ? patch(entry)
+                      : { ...entry, ...patch }
+                    : entry,
                 ),
               })
             }

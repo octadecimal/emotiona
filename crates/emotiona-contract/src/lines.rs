@@ -217,8 +217,8 @@ pub fn enumerate(
 pub(crate) fn natural_cells(snapshot: &ResolvedSnapshot) -> Option<NaturalCells<'_>> {
     let definition = &snapshot.snapshot().definition;
     let draws = CellDraws::new(definition)?;
-    Some(if snapshot.win_rules().is_some() {
-        NaturalCells::full_grid(draws)
+    Some(if let Some(rules) = snapshot.win_rules() {
+        NaturalCells::with_active_cells(draws, rules.active_cells())
     } else {
         NaturalCells::new(draws, definition)
     })

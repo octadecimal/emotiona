@@ -54,3 +54,43 @@ provide the uncapped trace without seed evidence. Exact natural support and
 seed discovery use the same grid rules for cyclic strips and weighted cells. When exact enumeration
 exceeds its budget, support treats payouts up to the cap as unproven until
 seeded evidence establishes them.
+
+## Topology evaluator v6
+
+Evaluator 6 adds a required `winRules.layout` with five `heights` (1–3)
+and an `inactive` array of zero-based `[reel, row]` pairs inside those heights.
+Every reel needs at least one active cell. Inactive cells cannot match, connect
+a cluster, receive a multiplier, or increase visible outcome diversity.
+Existing paylines can coexist with topology rules when every position on
+every enabled line is active. Scatter and Count keep their existing behavior
+on the active cells. Both cyclic strips and independent weighted cells are
+supported. Cyclic layouts use the original cyclic row offsets, including wrap.
+
+- **Ways** start at the selected outside reel and stop at the first reel
+  without a qualifying symbol. For each symbol and direction, take the longest
+  award count within that run. Credit one candidate for every combination of one
+  matching cell per reel in that prefix. Identical cell sets for the same
+  symbol and award from both directions are traced as duplicates.
+- **Patterns** use a set of distinct active cells. A rule can contain 1–32
+  patterns. Each pattern needs an award at its size and all its cells need
+  to match the same qualifying symbol. Equivalent geometry is rejected at
+  validation. Two different patterns may share cells if overlap is enabled.
+- **Clusters** use maximal connected components of matching active cells and
+  pay the exact component size. Select `orthogonal` for edge neighbors or
+  `diagonal` for edge and corner neighbors. No wraparound adjacency applies.
+- Wild substitution, multipliers and priority use the shared Win Rules
+  resolution. Highest per path groups topology matches by their cell sets.
+  Equal candidates are resolved deterministically in normalized order.
+
+The layout, sorted pattern geometry and adjacency participate in canonical
+math identity. The seed ledger retains the fixed reveal frame so existing
+event shapes can be decoded. The evaluator uses the layout to project that
+frame. Exact independent enumeration sums out inactive draws. Discovery hashes
+use the projected grid for grid and experience diversity. Full traces still
+authenticate the seed and draw events. Painted scenarios use null for inactive
+positions and return the shared production trace as manual evidence.
+
+The editor displays the conservative candidate count and the 4,000-candidate
+limit. The resolver rejects an oversized configuration before evaluation.
+Exact natural enumeration also limits the product of source outcomes and
+candidate work. Within admitted work, resolution evaluates every candidate.

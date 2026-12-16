@@ -251,3 +251,20 @@
   outline: 2px dashed #e9a66a;
   outline-offset: -3px;
 }
+
+.studio-layout-heights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+  gap: 0.5rem;
+}
+
+.studio-layout-heights label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.studio-inactive-cell {
+  min-height: clamp(2.65rem, 10vw, 4.75rem);
+  border: 1px dashed var(--preview-border);
+  border-radius: 0.45rem;
+}

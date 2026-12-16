@@ -11,6 +11,8 @@ export const linesLimits = {
   awards: 640,
   amount: 31,
   rules: 8,
+  patterns: 32,
+  pattern: 15,
   wilds: 128,
   multipliers: 128,
   excludes: 128,
@@ -55,11 +57,12 @@ export function readDraftJson(text: string): unknown {
     return value;
   }
 
-  function readObject(depth: number): Record<string, unknown> {
+  function readObject(depth: number, field: string): Record<string, unknown> {
     const result = Object.create(null) as Record<string, unknown>;
     let token = next();
     if (token === "}") return result;
-    for (let count = 0; count < 10; count++) {
+    const max = field === "rule" ? 11 : 10;
+    for (let count = 0; count < max; count++) {
       const key = string(token);
       requireValue(!Object.hasOwn(result, key), "duplicate JSON key");
       requireValue(next() === ":", "expected colon");
@@ -79,8 +82,16 @@ export function readDraftJson(text: string): unknown {
       : linesLimits.stops;
     let token = next();
     if (token === "]") return result;
+    const item =
+      field === "strips"
+        ? "stops"
+        : field === "rules"
+          ? "rule"
+          : field === "patterns"
+            ? "pattern"
+            : "";
     while (result.length < max) {
-      result.push(readValue(token, depth, field === "strips" ? "stops" : ""));
+      result.push(readValue(token, depth, item));
       token = next();
       if (token === "]") return result;
       requireValue(token === ",", "expected array separator");
@@ -91,7 +102,7 @@ export function readDraftJson(text: string): unknown {
 
   function readValue(token: string, depth: number, field: string): unknown {
     requireValue(depth < 12, "draft exceeds nesting limit");
-    if (token === "{") return readObject(depth + 1);
+    if (token === "{") return readObject(depth + 1, field);
     if (token === "[") return readArray(depth + 1, field);
     if (token === "null") return null;
     if (token === "true" || token === "false") return token === "true";

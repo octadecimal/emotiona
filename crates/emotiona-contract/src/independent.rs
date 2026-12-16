@@ -71,6 +71,7 @@ impl<'a> CellDraws<'a> {
 pub(crate) struct NaturalCells<'a> {
     draws: CellDraws<'a>,
     active: [bool; CELLS],
+    unused: usize,
 }
 
 impl<'a> NaturalCells<'a> {
@@ -89,14 +90,20 @@ impl<'a> NaturalCells<'a> {
                 active[column * 3 + row] = true;
             }
         }
-        Self { draws, active }
-    }
-
-    pub(crate) fn full_grid(draws: CellDraws<'a>) -> Self {
-        // Grid matches and grid-scoped bonuses can depend on any visible cell.
+        let unused = active.iter().filter(|&&used| !used).count();
         Self {
             draws,
-            active: [true; CELLS],
+            active,
+            unused,
+        }
+    }
+
+    pub(crate) fn with_active_cells(draws: CellDraws<'a>, active: [bool; CELLS]) -> Self {
+        // Inactive topology positions are outside the visible outcome.
+        Self {
+            draws,
+            active,
+            unused: 0,
         }
     }
 
@@ -106,8 +113,7 @@ impl<'a> NaturalCells<'a> {
     }
 
     pub(crate) fn unused_completions(&self) -> u64 {
-        (self.draws.weights.len() as u64)
-            .saturating_pow(self.active.iter().filter(|&&used| !used).count() as u32)
+        (self.draws.weights.len() as u64).saturating_pow(self.unused as u32)
     }
 
     pub(crate) fn grid(&self, mut index: u64) -> [[&'a str; 3]; 5] {
