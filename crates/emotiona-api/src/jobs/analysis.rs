@@ -6,9 +6,10 @@ use axum::{
     http::HeaderMap,
 };
 use emotiona_contract::{
-    Amount,
-    lines::{EnumerationError, enumerate},
+    Amount, independent,
+    lines::{EnumerationError, LINES_EVALUATOR_VERSION, enumerate},
     resolution::ResolvedSnapshot,
+    win_rules,
 };
 use serde::Serialize;
 
@@ -32,6 +33,9 @@ enum Distribution {
     Unavailable {
         combinations: String,
         limit: u64,
+    },
+    Unsupported {
+        evaluator_version: u32,
     },
 }
 
@@ -63,10 +67,17 @@ pub(super) async fn natural(
             generation::analysis_input(&evidence.input, &evidence.job.snapshot_hash)?;
         let distribution = distribution(&snapshot, cap, limit)?;
         // Account access or run retention may have changed during computation.
-        store::get(&state.auth, &account, &id, false)?;
+        let input_digest = digest(&evidence.input);
+        store::confirm_analysis_artifacts(
+            &state.auth,
+            &account,
+            &id,
+            &input_digest,
+            &result_digest,
+        )?;
         Ok(serde_json::to_vec(&Report {
             version: 1,
-            input_digest: digest(&evidence.input),
+            input_digest,
             result_digest,
             snapshot_hash: evidence.job.snapshot_hash,
             cap,
@@ -78,6 +89,13 @@ pub(super) async fn natural(
 }
 
 fn distribution(snapshot: &ResolvedSnapshot, cap: Amount, limit: u64) -> Result<Distribution> {
+    let evaluator_version = snapshot.snapshot().evaluator_version;
+    if !matches!(
+        evaluator_version,
+        LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION | win_rules::EVALUATOR_VERSION
+    ) {
+        return Ok(Distribution::Unsupported { evaluator_version });
+    }
     // Current generation executes one complete paid Lines grid. The cap clips
     // its total nonnegative award. Derive capped counts and the uncapped maximum
     // in one enumeration, without using the targeted discovery stream.

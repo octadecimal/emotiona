@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { fraction } from "../targets/allocation-fraction";
-import { summarize } from "./report";
+import { summarize, type ScientificNumber } from "./report";
 
 const row = (payout: bigint, numerator: bigint, denominator: bigint) => ({
   payout,
   probability: fraction(numerator, denominator),
 });
+const numeric = (value: ScientificNumber | null) =>
+  value === null ? null : value.coefficient * 10 ** value.exponent;
 
 describe("weighted complete rounds", () => {
   it("matches a two-point oracle and ignores the number of seeds", () => {
@@ -16,9 +18,9 @@ describe("weighted complete rounds", () => {
     );
     expect(summary.mean).toEqual(fraction(1n));
     expect(summary.variance).toEqual(fraction(3n));
-    expect(summary.standardDeviation).toBeCloseTo(Math.sqrt(3));
-    expect(summary.coefficientOfVariation).toBeCloseTo(Math.sqrt(3));
-    expect(summary.skew).toBeCloseTo(2 / Math.sqrt(3));
+    expect(numeric(summary.standardDeviation)).toBeCloseTo(Math.sqrt(3));
+    expect(numeric(summary.coefficientOfVariation)).toBeCloseTo(Math.sqrt(3));
+    expect(numeric(summary.skew)).toBeCloseTo(2 / Math.sqrt(3));
     expect(summary.hit).toEqual(fraction(1n, 4n));
     expect(summary.profit).toEqual(fraction(1n, 4n));
     expect(summary.breakEven).toEqual(fraction(0n));
@@ -31,7 +33,7 @@ describe("weighted complete rounds", () => {
     const summary = summarize([row(0n, 1n, 1n)], 5_000_000n);
     expect(summary.mean).toEqual(fraction(0n));
     expect(summary.variance).toEqual(fraction(0n));
-    expect(summary.standardDeviation).toBe(0);
+    expect(numeric(summary.standardDeviation)).toBe(0);
     expect(summary.skew).toBeNull();
     expect(summary.coefficientOfVariation).toBeNull();
     expect(summary.maximum).toBe(0n);

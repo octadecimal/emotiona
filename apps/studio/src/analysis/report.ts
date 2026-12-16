@@ -32,7 +32,18 @@ function subtract(a: AllocationFraction, b: AllocationFraction) {
   );
 }
 
-export function approximate({ numerator, denominator }: AllocationFraction) {
+export interface ScientificNumber {
+  readonly coefficient: number;
+  readonly exponent: number;
+}
+
+function normalized(coefficient: number, exponent: number): ScientificNumber {
+  if (!coefficient) return { coefficient: 0, exponent: 0 };
+  const shift = Math.floor(Math.log10(Math.abs(coefficient)));
+  return { coefficient: coefficient / 10 ** shift, exponent: exponent + shift };
+}
+
+export function scientific({ numerator, denominator }: AllocationFraction) {
   // Scale both integers before Number conversion to avoid Infinity / Infinity.
   const digits = (value: bigint) => {
     const decimal = value.toString();
@@ -41,7 +52,18 @@ export function approximate({ numerator, denominator }: AllocationFraction) {
   };
   const [n, nPower] = digits(numerator);
   const [d, dPower] = digits(denominator);
-  return (n / d) * 10 ** (nPower - dPower);
+  return normalized(n / d, nPower - dPower);
+}
+
+function root(value: AllocationFraction) {
+  const { coefficient, exponent } = scientific(value);
+  const half = Math.floor(exponent / 2);
+  return normalized(Math.sqrt(coefficient * 10 ** (exponent - 2 * half)), half);
+}
+
+export function approximate(value: AllocationFraction) {
+  const { coefficient, exponent } = scientific(value);
+  return coefficient * 10 ** exponent;
 }
 
 function chance(rows: readonly WeightedReturn[]) {
@@ -81,7 +103,7 @@ function quantiles(rows: readonly WeightedReturn[]) {
   return result;
 }
 
-export function contribution(
+function contribution(
   rows: readonly WeightedReturn[],
   mean: AllocationFraction | null,
   variance: AllocationFraction | null,
@@ -114,7 +136,7 @@ export function contribution(
 function skewness(
   rows: readonly WeightedReturn[],
   mean: AllocationFraction,
-  standardDeviation: number,
+  variance: AllocationFraction,
 ) {
   const [numerator, denominator] = rows.reduce(
     ([n, d], row) => {
@@ -134,12 +156,15 @@ function skewness(
     },
     [0n, 1n] as readonly [bigint, bigint],
   );
-  const centralMoment = approximate(
-    fraction(numerator < 0n ? -numerator : numerator, denominator),
+  const absolute = root(
+    fraction(
+      numerator ** 2n * variance.denominator ** 3n,
+      denominator ** 2n * variance.numerator ** 3n,
+    ),
   );
-  return (
-    (numerator < 0n ? -centralMoment : centralMoment) / standardDeviation ** 3
-  );
+  return numerator < 0n
+    ? { ...absolute, coefficient: -absolute.coefficient }
+    : absolute;
 }
 
 export function summarize(weights: readonly WeightedReturn[], cap: bigint) {
@@ -152,8 +177,7 @@ export function summarize(weights: readonly WeightedReturn[], cap: bigint) {
   const mean = complete ? rtp : null;
   const variance =
     mean === null ? null : subtract(rawMoment(rows, 2n), product(mean, mean));
-  const standardDeviation =
-    variance === null ? null : Math.sqrt(approximate(variance));
+  const standardDeviation = variance === null ? null : root(variance);
   const hit = chance(rows.filter((row) => row.payout > 0n));
   const profit = chance(rows.filter((row) => row.payout > wager));
   const breakEven = chance(rows.filter((row) => row.payout === wager));
@@ -165,13 +189,10 @@ export function summarize(weights: readonly WeightedReturn[], cap: bigint) {
     variance,
     standardDeviation,
     coefficientOfVariation:
-      standardDeviation !== null && mean?.numerator
-        ? standardDeviation / approximate(mean)
+      variance !== null && mean?.numerator
+        ? root(quotient(variance, product(mean, mean)))
         : null,
-    skew:
-      standardDeviation && mean
-        ? skewness(rows, mean, standardDeviation)
-        : null,
+    skew: variance?.numerator && mean ? skewness(rows, mean, variance) : null,
     hit,
     profit,
     breakEven,

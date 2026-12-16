@@ -71,6 +71,13 @@ const natural = {
   },
 };
 
+function claim(numerator: bigint, denominator: bigint) {
+  return {
+    numerator: numerator.toString(),
+    denominator: denominator.toString(),
+  };
+}
+
 describe("analysis evidence", () => {
   it("rejects mixed artifacts and stale natural evidence", () => {
     expect(() =>
@@ -115,6 +122,113 @@ describe("analysis evidence", () => {
     ).toThrow();
   });
 
+  it("preserves a 16,384-bit denominator and the extra digits in RTP", () => {
+    const denominator = 1n << 16_383n;
+    const maximum = 18_446_744_073_709_551_613n;
+    const payout = maximum.toString();
+    const hitRate = claim(denominator - 1n, denominator);
+    const rtp = claim((denominator - 1n) * maximum, denominator * 1_000_000n);
+    const exacts = [
+      { payout: "0", probability: claim(1n, denominator) },
+      { payout, probability: hitRate },
+    ];
+    const allocation = {
+      ...result.data.allocation,
+      identity: { mathHash: snapshotHash, cap: payout },
+      rtp,
+      hitRate,
+      exacts,
+    };
+    const pool = {
+      ...result.data.pool,
+      assignedRtp: rtp,
+      assignedHitRate: hitRate,
+      buckets: exacts.map((row, ordinal) => ({
+        ...row,
+        conditionalShare: one,
+        missingStatus: null,
+        outcomes: [{ ordinal, payout: row.payout }],
+      })),
+    };
+    const analysis = decodeAnalysis(
+      identity,
+      { ...input, data: { ...input.data, plan: { cap: payout } } },
+      { ...result, data: { ...result.data, allocation, pool } },
+      {
+        ...natural,
+        cap: payout,
+        distribution: { method: "unsupported", evaluatorVersion: 5 },
+      },
+    );
+    expect(analysis.final.rtp).toEqual({
+      numerator: (denominator - 1n) * maximum,
+      denominator: denominator * 1_000_000n,
+    });
+    expect(analysis.final.skew).toMatchObject({ exponent: 2465 });
+    expect(analysis.natural).toEqual({
+      method: "unsupported",
+      evaluatorVersion: 5,
+    });
+  });
+
+  it("rejects oversized weights, coprime weight sets and excess mass", () => {
+    const d = 1n << 16_382n;
+    const e = d - 1n;
+    const withWeights = (probabilities: (typeof one)[]) => ({
+      ...result,
+      data: {
+        ...result.data,
+        allocation: {
+          ...result.data.allocation,
+          exacts: probabilities.map((probability, payout) => ({
+            payout: payout.toString(),
+            probability,
+          })),
+        },
+      },
+    });
+    const invalid = /selected run evidence is invalid/u;
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        withWeights([claim(1n, 1n << 16_384n)]),
+        natural,
+      ),
+    ).toThrow(invalid);
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        withWeights([{ numerator: "1", denominator: "9".repeat(4934) }]),
+        natural,
+      ),
+    ).toThrow(invalid);
+    // Each pair sums to 1/2, but their combined LCM exceeds the sampler budget.
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        input,
+        withWeights([
+          claim(1n, d * 2n),
+          claim(d - 1n, d * 2n),
+          claim(1n, e * 2n),
+          claim((e - 1n) / 2n, e),
+        ]),
+        natural,
+      ),
+    ).toThrow(invalid);
+    expect(() =>
+      decodeAnalysis(identity, input, withWeights([one, one]), natural),
+    ).toThrow(invalid);
+    expect(() =>
+      decodeAnalysis(identity, input, result, {
+        ...natural,
+        distribution: { ...natural.distribution, counts: { "0": 4, [cap]: 1 } },
+      }),
+    ).toThrow(invalid);
+  });
+
   it("does not use biased retained seeds for natural odds", () => {
     const analysis = decodeAnalysis(identity, input, result, natural);
     expect(analysis.final.rtp).toEqual({ numerator: 4n, denominator: 1n });
@@ -154,8 +268,15 @@ describe("analysis evidence", () => {
       name: "Range inspector",
     });
     await user.click(within(nav).getByRole("button", { name: "Distribution" }));
-    await user.click(screen.getByRole("button", { name: "Payout range 1–5×" }));
-    await user.click(screen.getByRole("button", { name: "Inspect 4× return" }));
+    const range = screen.getByRole("button", { name: "Payout range 1–5×" });
+    expect(range).toHaveAccessibleDescription(
+      "Natural RTP contribution, 100 pp Planned RTP contribution, 400 pp Final RTP contribution, 400 pp",
+    );
+    await user.click(range);
+    const exacts = screen.getByRole("group", { name: "Exact returns in 1–5×" });
+    await user.click(
+      within(exacts).getByRole("button", { name: "Inspect 4× return" }),
+    );
     expect(inspector).toHaveTextContent("4× per paid round");
     expect(within(inspector).getByText("25%")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Variance share$/u }));

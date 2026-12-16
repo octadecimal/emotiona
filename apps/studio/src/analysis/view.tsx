@@ -1,8 +1,15 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { sum, type AllocationFraction } from "../targets/allocation-fraction";
 import type { Analysis } from "./evidence";
-import { approximate, ranges, wager, type ReturnSummary } from "./report";
+import {
+  approximate,
+  ranges,
+  scientific,
+  wager,
+  type ReturnSummary,
+  type ScientificNumber,
+} from "./report";
 import "./analysis.css";
 
 const groups = [
@@ -29,15 +36,16 @@ type Source = {
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
-const small = new Intl.NumberFormat(undefined, {
+const significant = new Intl.NumberFormat(undefined, {
   maximumSignificantDigits: 3,
-  notation: "scientific",
 });
 
-function display(value: number) {
-  return value !== 0 && Math.abs(value) < 0.0001
-    ? small.format(value)
-    : number.format(value);
+function display({ coefficient, exponent }: ScientificNumber, scale = 1) {
+  if (!coefficient) return "0";
+  const scaledExponent = exponent + (scale === 100 ? 2 : 0);
+  return scaledExponent < -4 || scaledExponent >= 21
+    ? `${significant.format(coefficient)}e${scaledExponent}`
+    : number.format(coefficient * 10 ** scaledExponent);
 }
 
 function ratio(
@@ -49,7 +57,7 @@ function ratio(
     <span
       title={`${value.numerator}/${value.denominator}${scale === 100 ? " × 100" : ""}`}
     >
-      {display(approximate(value) * scale)}
+      {display(scientific(value), scale)}
       {suffix}
     </span>
   ) : (
@@ -71,6 +79,29 @@ function valueText(
   value: AllocationFraction | null | undefined,
 ) {
   return metric === "rtp" ? ratio(value, 100, " pp") : ratio(value);
+}
+
+function MetricDescription({
+  id,
+  source,
+  metric,
+  value,
+}: {
+  id: string;
+  source: string;
+  metric: Metric;
+  value: AllocationFraction | null | undefined;
+}) {
+  const label = metrics.find(({ key }) => key === metric)?.label;
+  const formatted = value
+    ? `${display(scientific(value), 100)}${metric === "rtp" ? " pp" : "%"}`
+    : "unavailable";
+  return (
+    <span
+      className="analysis-visually-hidden"
+      id={id}
+    >{`${source} ${label}, ${formatted}`}</span>
+  );
 }
 
 function Definition({ name, children }: { name: string; children: ReactNode }) {
@@ -266,6 +297,7 @@ function Explorer({
   selectedPayout: bigint | null;
   choosePayout: (payout: bigint) => void;
 }) {
+  const descriptionId = useId();
   const max = Math.max(
     0,
     ...sources.flatMap(
@@ -319,10 +351,10 @@ function Explorer({
             className="analysis-comparison analysis-range"
             type="button"
             aria-pressed={index === selected}
-            aria-expanded={
-              view === "Distribution" ? index === selected : undefined
-            }
             aria-label={`Payout range ${label}`}
+            aria-describedby={sources
+              .map(({ label }) => `${descriptionId}-${index}-${label}`)
+              .join(" ")}
             onClick={() => chooseRange(index)}
           >
             <b>{label}</b>
@@ -343,6 +375,12 @@ function Explorer({
                           : 0,
                     }}
                   />
+                  <MetricDescription
+                    id={`${descriptionId}-${index}-${label}`}
+                    source={label}
+                    metric={metric}
+                    value={value}
+                  />
                   {valueText(metric, value)}
                 </span>
               );
@@ -351,6 +389,7 @@ function Explorer({
           {view === "Distribution" && index === selected && (
             <div
               className="analysis-exacts"
+              role="group"
               aria-label={`Exact returns in ${label}`}
             >
               {keys.length ? (
@@ -361,11 +400,17 @@ function Explorer({
                     type="button"
                     aria-pressed={key === selectedPayout}
                     aria-label={`Inspect ${payout(key)} return`}
+                    aria-describedby={sources
+                      .map(
+                        ({ label }) => `${descriptionId}-exact-${key}-${label}`,
+                      )
+                      .join(" ")}
                     onClick={() => choosePayout(key)}
                   >
                     <b>{payout(key)}</b>
                     {exacts.map((rows, index) => {
                       const from = sources[index];
+                      if (!from) return null;
                       const summary = from?.summary;
                       const row = rows.get(key);
                       const zero = { numerator: 0n, denominator: 1n };
@@ -375,9 +420,16 @@ function Explorer({
                           summary.variance?.numerator)
                           ? zero
                           : null;
+                      const value = row ? row[metric] : absent;
                       return (
-                        <span key={from?.label}>
-                          {valueText(metric, row ? row[metric] : absent)}
+                        <span key={from.label}>
+                          <MetricDescription
+                            id={`${descriptionId}-exact-${key}-${from.label}`}
+                            source={from.label}
+                            metric={metric}
+                            value={value}
+                          />
+                          {valueText(metric, value)}
                         </span>
                       );
                     })}
@@ -447,6 +499,34 @@ function Inspector({
   );
 }
 
+function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
+  switch (natural.method) {
+    case "enumerated":
+      return (
+        <p>
+          Natural · Exact enumeration of {natural.combinations.toLocaleString()}{" "}
+          possibilities. Sampling confidence does not apply.
+        </p>
+      );
+    case "unavailable":
+      return (
+        <p>
+          Natural · Unknown. {natural.combinations.toLocaleString()}{" "}
+          possibilities exceed the enumeration limit of{" "}
+          {natural.limit.toLocaleString()}. Search observations do not estimate
+          natural odds.
+        </p>
+      );
+    case "unsupported":
+      return (
+        <p>
+          Natural · Unknown. Complete-round enumeration is unavailable for this
+          game’s evaluator.
+        </p>
+      );
+  }
+}
+
 export function AnalysisReport({
   analysis,
   runId,
@@ -476,22 +556,7 @@ export function AnalysisReport({
           <p className="analysis-run-id">
             Run <code>{runId}</code>
           </p>
-          <p>
-            {natural.method === "enumerated" ? (
-              <>
-                Natural · Exact enumeration of{" "}
-                {natural.combinations.toLocaleString()} possibilities. Sampling
-                confidence does not apply.
-              </>
-            ) : (
-              <>
-                Natural · Unknown. {natural.combinations.toLocaleString()}{" "}
-                possibilities exceed the enumeration limit of{" "}
-                {natural.limit.toLocaleString()}. Search observations do not
-                estimate natural odds.
-              </>
-            )}
-          </p>
+          <NaturalMethod natural={natural} />
           <p>
             Planned · Exact frozen allocation. Final · Exact weight of
             replayable complete rounds.

@@ -512,6 +512,35 @@ pub(super) fn artifact(
     Ok((hash, bytes))
 }
 
+/// Reauthorize the same immutable artifacts after analysis completes. Match
+/// both digests in a single read if the original job expired and its ID was reused.
+pub(super) fn confirm_analysis_artifacts(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
+    input_digest: &str,
+    result_digest: &str,
+) -> Result<()> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        require_visible(tx, account.account_id, id, false)?;
+        let matches = tx.query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM generation_artifacts i
+                JOIN generation_artifacts r ON r.owner = i.owner AND r.job_id = i.job_id
+                WHERE i.owner = ?1 AND i.job_id = ?2
+                  AND i.kind = 'input' AND i.digest = ?3
+                  AND r.kind = 'result' AND r.digest = ?4
+                  AND (i.expires_at IS NULL OR i.expires_at > ?5)
+                  AND (r.expires_at IS NULL OR r.expires_at > ?5)
+            )",
+            (account.account_id, id, input_digest, result_digest, now),
+            |row| row.get::<_, bool>(0),
+        )?;
+        if matches { Ok(()) } else { Err(Error::Missing) }
+    })
+}
+
 pub(super) fn cancel(
     auth: &Auth,
     account: &CurrentAccount,

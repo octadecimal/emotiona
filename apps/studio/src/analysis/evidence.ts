@@ -4,6 +4,12 @@ import {
 } from "../targets/allocation-fraction";
 import { summarize, type WeightedReturn } from "./report";
 
+// Match the v1 generation sampler's integer-weight budget. RTP also has an
+// unsigned 64-bit payout and a 1,000,000-unit wager in its exact ratio.
+const weightLimit = 1n << 16_384n;
+const rtpNumeratorLimit = weightLimit << 64n;
+const rtpDenominatorLimit = weightLimit * 1_000_000n;
+
 export interface EvidenceArtifact {
   readonly data: unknown;
   readonly digest: string;
@@ -56,12 +62,20 @@ function count(value: unknown, limit: number) {
   return value;
 }
 
-function share(value: unknown): AllocationFraction {
+function readRatio(value: unknown, rtp = false): AllocationFraction {
   const { numerator, denominator } = record(value);
-  const n = exactInteger(numerator, 301_050);
-  const d = exactInteger(denominator, 301_050);
-  if (!d) return invalid();
-  return fraction(n, d);
+  const n = exactInteger(numerator, rtp ? 4952 : 4933);
+  const d = exactInteger(denominator, rtp ? 4939 : 4933);
+  if (
+    d === 0n ||
+    n >= (rtp ? rtpNumeratorLimit : weightLimit) ||
+    d >= (rtp ? rtpDenominatorLimit : weightLimit) ||
+    (!rtp && n > d)
+  )
+    return invalid();
+  // The service serializes normalized ratios. Match claimed totals and pool
+  // weights against our normalized values without reducing untrusted claims.
+  return { numerator: n, denominator: d };
 }
 
 function equals(a: AllocationFraction, b: AllocationFraction) {
@@ -77,8 +91,8 @@ function hash(value: unknown): string {
 function weighted(value: unknown, cap: bigint): WeightedReturn {
   const { payout, probability } = record(value);
   const units = amount(payout);
-  const weight = share(probability);
-  if (units > cap || weight.numerator > weight.denominator) return invalid();
+  const weight = readRatio(probability);
+  if (units > cap) return invalid();
   return { payout: units, probability: weight };
 }
 
@@ -99,6 +113,11 @@ function naturalEvidence(
     return invalid();
 
   const distribution = record(wire.distribution);
+  if (distribution.method === "unsupported") {
+    const evaluatorVersion = count(distribution.evaluatorVersion, 2 ** 32 - 1);
+    if (!evaluatorVersion) return invalid();
+    return { method: "unsupported", evaluatorVersion } as const;
+  }
   const combinations = exactInteger(distribution.combinations);
   if (!combinations) return invalid();
   if (distribution.method === "unavailable") {
@@ -109,16 +128,19 @@ function naturalEvidence(
   if (distribution.method !== "enumerated" || combinations > 10_000n)
     return invalid();
 
+  let assigned = 0;
   const rows = Object.entries(record(distribution.counts)).map(
     ([key, occurrences]) => {
       const payout = amount(key);
       const frequency = count(occurrences, Number(combinations));
-      if (!frequency || payout > cap) return invalid();
+      assigned += frequency;
+      if (!frequency || payout > cap || assigned > Number(combinations))
+        return invalid();
       return { payout, probability: fraction(BigInt(frequency), combinations) };
     },
   );
+  if (assigned !== Number(combinations)) return invalid();
   const summary = summarize(rows, cap);
-  if (summary.missing.numerator) return invalid();
   const uncappedMaximum =
     distribution.uncappedMaximum === null
       ? null
@@ -171,16 +193,33 @@ export function decodeAnalysis(
     return invalid();
 
   const plannedRows = new Map<bigint, WeightedReturn>();
+  let commonDenominator = 1n;
   for (const value of list(allocation.exacts, 1024)) {
     const row = weighted(value, cap);
-    if (plannedRows.has(row.payout)) return invalid();
+    const { numerator, denominator } = row.probability;
+    if (
+      plannedRows.has(row.payout) ||
+      !equals(row.probability, fraction(numerator, denominator))
+    )
+      return invalid();
+    if (numerator) {
+      commonDenominator =
+        fraction(commonDenominator, denominator).numerator * denominator;
+      if (commonDenominator >= weightLimit) return invalid();
+    }
     plannedRows.set(row.payout, row);
   }
-  const planned = summarize([...plannedRows.values()], cap);
+  const weights = [...plannedRows.values()];
+  const mass = weights.reduce(
+    (total, { probability: { numerator, denominator } }) =>
+      total + (commonDenominator / denominator) * numerator,
+    0n,
+  );
+  if (mass !== commonDenominator) return invalid();
+  const planned = summarize(weights, cap);
   if (
-    planned.missing.numerator ||
-    !equals(planned.rtp, share(allocation.rtp)) ||
-    !equals(planned.hit, share(allocation.hitRate))
+    !equals(planned.rtp, readRatio(allocation.rtp, true)) ||
+    !equals(planned.hit, readRatio(allocation.hitRate))
   )
     return invalid();
 
@@ -214,12 +253,11 @@ export function decodeAnalysis(
         return invalid();
       continue;
     }
+    const conditional = record(bucket.conditionalShare);
     if (
       bucket.missingStatus !== null ||
-      !equals(
-        share(bucket.conditionalShare),
-        fraction(1n, BigInt(outcomes.length)),
-      )
+      conditional.numerator !== "1" ||
+      conditional.denominator !== outcomes.length.toString()
     )
       return invalid();
     for (const value of outcomes) {
@@ -242,9 +280,9 @@ export function decodeAnalysis(
     return invalid();
   const final = summarize(represented, cap);
   if (
-    !equals(final.rtp, share(pool.assignedRtp)) ||
-    !equals(final.hit, share(pool.assignedHitRate)) ||
-    !equals(final.missing, share(pool.missingProbability))
+    !equals(final.rtp, readRatio(pool.assignedRtp, true)) ||
+    !equals(final.hit, readRatio(pool.assignedHitRate)) ||
+    !equals(final.missing, readRatio(pool.missingProbability))
   )
     return invalid();
 
