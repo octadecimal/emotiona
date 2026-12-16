@@ -1,0 +1,212 @@
+.studio-preview {
+  --preview-bg: #0d121b;
+  --preview-surface: #131923;
+  --preview-border: #304054;
+  --preview-text: #eef5ff;
+  --preview-muted: #afbed1;
+  --preview-accent: #80f0d7;
+  box-sizing: border-box;
+  max-width: 90rem;
+  min-height: 100dvh;
+  margin: auto;
+  color: var(--preview-text);
+  background: var(--preview-bg);
+}
+
+.studio-preview button,
+.studio-preview select {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.45rem;
+  background: var(--preview-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.studio-preview button:hover:not(:disabled) {
+  border-color: var(--preview-accent);
+}
+
+.studio-preview button[aria-current],
+.studio-preview button[aria-expanded="true"],
+.studio-preview button[aria-pressed="true"] {
+  background: #203c41;
+  border-color: #5dc7b8;
+  color: var(--preview-accent);
+}
+
+.studio-preview button:disabled {
+  cursor: default;
+  color: #9aabc1;
+}
+
+.studio-preview-header,
+.studio-preview-actions,
+.studio-preview-hero,
+.studio-preview-panel-header,
+.studio-preview-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.studio-preview-header,
+.studio-preview-actions,
+.studio-preview-status {
+  flex-wrap: wrap;
+}
+
+.studio-preview-header {
+  justify-content: space-between;
+  padding: 0.7rem 1rem;
+}
+
+.studio-preview-stages {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.5rem 1rem;
+  background: #101621;
+}
+
+.studio-preview-stages small {
+  display: block;
+  font-size: 0.6875rem;
+}
+
+.studio-preview-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  justify-content: space-between;
+  min-height: 6.5rem;
+  padding: 1rem 1.25rem;
+  background: #1b313d;
+}
+
+.studio-preview-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg, #0b2027d9 20%, #12233060 100%);
+  content: "";
+}
+
+.studio-preview-hero .landscape-art {
+  z-index: -2;
+}
+
+.studio-preview-hero p {
+  margin: 0 0 0.25rem;
+  color: var(--preview-accent);
+}
+
+.studio-preview h1 {
+  margin: 0;
+  font-size: clamp(1.25rem, 3vw, 1.75rem);
+}
+
+.studio-preview h2 {
+  font-size: 1rem;
+}
+
+.studio-preview-mode {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+.studio-preview-history {
+  padding: 0.75rem 1rem 0;
+}
+
+.studio-preview-history ol {
+  max-height: 11rem;
+  overflow: auto;
+  padding-inline-start: 1.5rem;
+}
+
+.studio-preview-history li[aria-current] {
+  color: var(--preview-accent);
+}
+
+.studio-preview-work {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.studio-preview-work[data-panel-open="true"] {
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, 27%);
+}
+
+.studio-preview-content,
+.studio-preview-card {
+  min-width: 0;
+}
+
+.studio-preview-card {
+  align-self: start;
+  padding: 1rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.625rem;
+  background: var(--preview-surface);
+}
+
+.studio-preview-panel-header {
+  justify-content: space-between;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--preview-border);
+}
+
+.studio-preview-panel-header h2 {
+  margin: 0;
+  color: var(--preview-accent);
+}
+
+.studio-preview-panel-header button {
+  min-width: 2.5rem;
+}
+
+.studio-preview-status {
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--preview-border);
+  color: var(--preview-muted);
+}
+
+.studio-preview-status [role="status"] {
+  color: #ffc88f;
+}
+
+.studio-preview-start {
+  padding: 1.25rem;
+}
+
+.studio-preview-start .studio-preview-actions {
+  margin-block: 1rem;
+}
+
+@media (max-width: 640px) {
+  .studio-preview-header > [role="group"] {
+    order: 1;
+    width: 100%;
+  }
+
+  .studio-preview-stages {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .studio-preview-work[data-panel-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-preview-panel {
+    grid-row: 1;
+  }
+
+  .studio-preview-hero {
+    flex-wrap: wrap;
+  }
+}

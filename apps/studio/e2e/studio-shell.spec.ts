@@ -1,0 +1,180 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+
+test("opts in, opens contextual stages and restores a reopened editor", async ({
+  page,
+}) => {
+  await page.goto("/e2e/studio-shell.html?studio-preview=export");
+  await expect(
+    page.getByRole("heading", { name: "Studio shell test" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Studio stages" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Quick start" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Optimize.*Unavailable/ }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await expect(
+    page.getByRole("button", { name: "Try Studio preview" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Reopen draft" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeVisible();
+  await page.goto("/e2e/studio-shell.html?studio-preview=export");
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/studio-preview=game$/);
+});
+
+test("restores panel focus and keeps selection while undoing one grouped edit", async ({
+  page,
+}) => {
+  await page.goto("/e2e/studio-shell.html");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "From template" }).click();
+  await page
+    .getByRole("button", { name: "Amber", exact: true })
+    .first()
+    .click();
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
+  await inspector.getByRole("button", { name: "Close Inspector" }).click();
+  const inspectorButton = page.getByRole("button", {
+    name: "Inspector",
+    exact: true,
+  });
+  await expect(inspectorButton).toBeFocused();
+  await inspectorButton.click();
+  await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit award and lock" }).click();
+  await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
+  await expect(page.getByText("Draft changed · estimates stale")).toBeVisible();
+  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(
+    page
+      .getByRole("list", { name: "Draft revisions" })
+      .getByText("Edit Amber award"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(inspector.getByText("0.75× · Unlocked")).toBeVisible();
+  await expect(page.getByText("Draft changed · estimates stale")).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
+  const fits = await page.evaluate(
+    () => document.documentElement.scrollWidth <= innerWidth,
+  );
+  expect(fits).toBe(true);
+  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  const discard = page.getByRole("alertdialog");
+  await expect(discard).toContainText("session-only");
+  await discard.getByRole("button", { name: "Cancel" }).click();
+  await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
+  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await discard.getByRole("button", { name: "Discard and return" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Studio shell test" }),
+  ).toBeVisible();
+});
+
+test("a release serves neither the fixture route nor an opt-in flag", async ({
+  page,
+}) => {
+  const origin = `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`;
+  await page.goto(`${origin}/?studio-preview=game&fixture=1`);
+  // Reuse the same stored member session on the API origin.
+  await expect(
+    page.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Try Studio preview" }),
+  ).toHaveCount(0);
+  await page.goto(`${origin}/e2e/studio-shell.html?studio-preview=game`);
+  // The release server falls back to the installed Studio for unknown pages.
+  await expect(
+    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Studio shell test" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Studio stages" }),
+  ).toHaveCount(0);
+});
+
+test("capability rollback holds session edits when no editors remain", async ({
+  page,
+}) => {
+  await page.goto("/e2e/studio-shell.html");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Create custom" }).click();
+  await page
+    .getByRole("button", { name: "Amber", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Edit award and lock" }).click();
+  await page.getByRole("button", { name: "Withdraw Game capability" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Game.*Unavailable/ }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Withdraw Targets capability" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Editors unavailable" }),
+  ).toBeVisible();
+  await expect(page.getByText("Draft changed · estimates stale")).toBeVisible();
+  await page.getByRole("button", { name: "Restore Game capability" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Inspector" })
+      .getByText("1.75× · Locked"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Inspector" })
+      .getByText("0.75× · Unlocked"),
+  ).toBeVisible();
+});
+
+test("the built scripts contain no shell fixture registration", async () => {
+  const directory = process.env.EMOTIONA_E2E_STATIC_DIR;
+  if (!directory) throw new Error("Missing release build path");
+  const assets = join(directory, "assets");
+  const scripts = (await readdir(assets)).filter((file) =>
+    file.endsWith(".js"),
+  );
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const script of scripts) {
+    const contents = await readFile(join(assets, script), "utf8");
+    expect(contents).not.toContain("lines-vector-test");
+    expect(contents).not.toContain("studio-shell-fixture");
+  }
+});
