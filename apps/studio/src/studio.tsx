@@ -170,6 +170,10 @@ function StudioLayout() {
   );
   const game = temporary ?? saved.entry?.game ?? null;
   const previewActive = useStudioPreviewActive();
+  const prepareConversion = useCallback(
+    () => saved.controller.flush(),
+    [saved.controller],
+  );
   const setSymbolWork = useCallback(
     (dirty: boolean) => {
       setSessionOnlyDirty(dirty);
@@ -568,7 +572,9 @@ function StudioLayout() {
       )}
       {conversion && account && !suspended && (
         <ConversionDialog
+          key={JSON.stringify([conversion.gameId, conversion.runId])}
           viewer={account.username}
+          {...(owner && { prepareSource: prepareConversion })}
           gameId={conversion.gameId}
           runId={conversion.runId}
           trigger={conversion.trigger}

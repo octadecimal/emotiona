@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reportUnauthenticated } from "../auth/client";
 import { GamesError, isSessionFailure } from "../games/client";
 import { errorText } from "../games/game-views";
@@ -25,12 +25,14 @@ export function ConversionDialog({
   viewer,
   gameId,
   runId,
+  prepareSource,
   onClose,
   trigger,
 }: {
   viewer: string;
   gameId: string;
   runId: string | null;
+  prepareSource?: () => Promise<boolean>;
   onClose: () => void;
   trigger: HTMLButtonElement;
 }) {
@@ -39,12 +41,22 @@ export function ConversionDialog({
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const pending = useRef(false);
+  const pending = useRef<AbortController>(null);
   const retryId = useRef<string>(null);
+
+  useLayoutEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
     const abort = new AbortController();
-    void client.preview(gameId, runId, abort.signal).then(
+    async function read() {
+      if (prepareSource && !(await prepareSource()))
+        throw new Error(
+          "Finish saving the original, then reopen this preview.",
+        );
+      abort.signal.throwIfAborted();
+      return client.preview(gameId, runId, abort.signal);
+    }
+    void read().then(
       (value) => {
         if (!abort.signal.aborted) setPreview(value);
       },
@@ -55,11 +67,12 @@ export function ConversionDialog({
       },
     );
     return () => abort.abort();
-  }, [client, gameId, runId]);
+  }, [client, gameId, runId, prepareSource]);
 
   async function copy() {
     if (!preview || !confirmed || pending.current) return;
-    pending.current = true;
+    const request = new AbortController();
+    pending.current = request;
     setBusy(true);
     setError("");
     retryId.current ??= operationId();
@@ -69,12 +82,14 @@ export function ConversionDialog({
         preview.title,
         preview.draft,
         retryId.current,
+        request.signal,
       );
-      window.location.assign(studioDraftUrl(id));
+      if (!request.signal.aborted) window.location.assign(studioDraftUrl(id));
     } catch (error) {
+      if (request.signal.aborted) return;
       setError(conversionError(error));
       setBusy(false);
-      pending.current = false;
+      pending.current = null;
       if (isSessionFailure(error)) reportUnauthenticated();
     }
   }
@@ -123,6 +138,16 @@ export function ConversionDialog({
                 Original targets · {preview.rtp}% RTP · {preview.hit}% hits ·{" "}
                 {preview.poolSize} pool entries
               </p>
+              <ul aria-label="Converted awards">
+                {preview.draft.awards.map(({ symbolId, count, multiplier }) => (
+                  <li key={`${symbolId}:${count}`}>
+                    {preview.draft.symbols.find(({ id }) => id === symbolId)
+                      ?.name ?? symbolId}
+                    {" · "}
+                    {count} matches · {multiplier}× total wager
+                  </li>
+                ))}
+              </ul>
               <label>
                 <input
                   type="checkbox"
@@ -133,20 +158,6 @@ export function ConversionDialog({
                 Convert amounts from one stake per payline to a share of the
                 total wager.
               </label>
-              {confirmed && (
-                <ul aria-label="Converted awards">
-                  {preview.draft.awards.map(
-                    ({ symbolId, count, multiplier }) => (
-                      <li key={`${symbolId}:${count}`}>
-                        {preview.draft.symbols.find(({ id }) => id === symbolId)
-                          ?.name ?? symbolId}
-                        {" · "}
-                        {count} matches · {multiplier}× total wager
-                      </li>
-                    ),
-                  )}
-                </ul>
-              )}
             </>
           )}
           {error && <p role="alert">{error}</p>}

@@ -74,6 +74,15 @@ function gcd(first: number, second: number): number {
   return second === 0 ? first : gcd(second, first % second);
 }
 
+function symbolLabel(name: string) {
+  let label = "";
+  for (const character of name) {
+    if (label.length + character.length > 48) break;
+    label += character;
+  }
+  return label;
+}
+
 function previewGrid(spec: GridSpec) {
   const { rules, source, symbols, awards, issues } = describeLegacyGrid(
     spec.model,
@@ -84,7 +93,8 @@ function previewGrid(spec: GridSpec) {
     );
 
   const gaps = [
-    "Starter payout targets are added for editing. Review and check them for feasibility before generating. Legacy targets, quotas, seeds and results stay with the original.",
+    "Starter payout targets and the default Hard stop maximum return policy apply to this copy. Review them and check feasibility before generating. Legacy targets, quotas, seeds and results stay with the original.",
+    "Symbol colors, tiers, groups and fit settings start with Studio defaults.",
   ];
   if (symbols.some(({ name, art }) => name.length > 48 || art.length > 12))
     gaps.push(
@@ -112,7 +122,7 @@ function previewGrid(spec: GridSpec) {
   const draft = decodeLinesDraft({
     symbols: symbols.map(({ id, name, art }) => ({
       id,
-      name: name.slice(0, 48),
+      name: symbolLabel(name),
       icon: art && art.length <= 12 ? art : "◆",
       color: "#64748b",
       tier: "Medium",
@@ -203,19 +213,25 @@ export function createLegacyConversionClient(owner: string) {
       title: string,
       draft: LinesDraft,
       operationId: string,
+      signal: AbortSignal,
     ) {
       const definition = await revisionDefinition(draft);
-      const context = await games.connect(owner);
+      signal.throwIfAborted();
+      const context = await games.connect(owner, signal);
       return requireId(
         readRecord(
-          await games.versioned(context, {
-            type: "copyLegacyDraft",
-            operationId,
-            title,
-            source,
-            definition,
-            editor: encodeEditor(draft),
-          }),
+          await games.versioned(
+            context,
+            {
+              type: "copyLegacyDraft",
+              operationId,
+              title,
+              source,
+              definition,
+              editor: encodeEditor(draft),
+            },
+            signal,
+          ),
         ).gameId,
       );
     },

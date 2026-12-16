@@ -102,9 +102,11 @@ test("previews a private legacy result before making an independent Lines copy",
     dialog.getByRole("button", { name: "Create private Lines copy" }),
   ).toBeDisabled();
   await expect(dialog.getByText(/one stake per payline/u)).toBeVisible();
-  await dialog.getByRole("checkbox").check();
   await expect(dialog.getByText(/Starter payout targets/u)).toBeVisible();
+  await expect(dialog.getByText(/default Hard stop/u)).toBeVisible();
+  await expect(dialog.getByText(/Symbol colors, tiers, groups/u)).toBeVisible();
   await expect(dialog.getByText(/1.375×/u)).toBeVisible();
+  await dialog.getByRole("checkbox").check();
   expect(
     (await operation(page, { type: "versionedDraft", gameId })).data
       .draftVersion,
@@ -151,11 +153,65 @@ test("previews a private legacy result before making an independent Lines copy",
   expect(
     (await operation(page, { type: "versionedDraft", gameId: copyId })).data,
   ).toEqual(edited.data);
+
+  const apiPort = process.env.EMOTIONA_E2E_API_PORT;
+  if (!apiPort) throw new Error("Expected the isolated Studio API.");
+  const { createServer } = await import("vite");
+  const alternate = await createServer({
+    cacheDir: test.info().outputPath("alternate-vite-cache"),
+    define: {
+      "import.meta.env.VITE_STUDIO_DEFAULT": JSON.stringify(
+        process.env.VITE_STUDIO_DEFAULT === "0" ? "1" : "0",
+      ),
+    },
+    server: {
+      host: "127.0.0.1",
+      port: 0,
+      watch: null,
+      proxy: { "/api": { target: `http://127.0.0.1:${apiPort}` } },
+    },
+  });
+  try {
+    await alternate.listen();
+    const listener = alternate.httpServer?.address();
+    if (!listener || typeof listener === "string")
+      throw new Error("Expected the alternate Studio HTTP listener.");
+    const origin = `http://127.0.0.1:${listener.port}`;
+    await page.goto(origin);
+    await expect(
+      button(
+        page,
+        process.env.VITE_STUDIO_DEFAULT === "0"
+          ? "Start Pocket Lines"
+          : "Take the guided tour",
+      ),
+    ).toBeVisible();
+    await page.goto(`${origin}/games/${gameId}`);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(button(page, "Preview Lines copy")).toBeVisible();
+    expect(
+      (await operation(page, { type: "detail", gameId })).data.working,
+    ).toEqual(source.data.working);
+    await page.goto(`${origin}/studio/1?studio-draft=${copyId}`);
+    await expect(
+      symbols.getByRole("button", { name: "Copy Cherry", exact: true }),
+    ).toBeVisible();
+    expect(
+      (await operation(page, { type: "versionedDraft", gameId: copyId })).data,
+    ).toEqual(edited.data);
+  } finally {
+    await alternate.close();
+  }
 });
 
 test("routes the root default while both explicit Studio routes remain available", async ({
   page,
 }) => {
+  await page.goto("/?studio-preview=game");
+  await expect(button(page, "Try Studio preview")).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Studio stages" }),
+  ).toHaveCount(0);
   await page.goto("/");
   if (process.env.VITE_STUDIO_DEFAULT === "0") {
     await expect(button(page, "Take the guided tour")).toBeVisible();
@@ -164,12 +220,51 @@ test("routes the root default while both explicit Studio routes remain available
       page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
     ).toBeVisible();
     await expect(button(page, "Start Pocket Lines")).toBeVisible();
+    await button(page, "Start Pocket Lines").click();
+    await expect(
+      page.getByRole("heading", { name: "Symbol library", exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Symbol library", exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(
+      page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    ).toBeVisible({ timeout: 3_000 });
     await button(page, "Return to existing Studio").click();
     await expect(page).toHaveURL(/\/studio\/0$/u);
   }
   await expect(button(page, "Try Studio preview")).toBeVisible();
   await page.goto("/studio/1");
   await expect(button(page, "Start Pocket Lines")).toBeVisible();
+});
+
+test("requires a fresh preview after the owner saves a different legacy selection", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const { gameId, receipt } = await legacyGame(page, "private");
+  await page.goto(`/games/${gameId}`);
+  await button(page, "Preview Lines copy").click();
+  const dialog = conversion(page);
+  await dialog.getByRole("checkbox").check();
+  const selection = await operation(page, {
+    type: "setSelection",
+    operationId: randomUUID(),
+    gameId,
+    expectedContentRevision: receipt.contentRevision,
+    activeModel: "reels",
+    reelDraftVersion: 1,
+    view: "targets",
+    selectedRunId: null,
+  });
+  expect(selection.status).toBe(200);
+  await dialog
+    .getByRole("button", { name: "Create private Lines copy" })
+    .click();
+  await expect(dialog.getByRole("alert")).toContainText("The original changed");
+  await expect(page).toHaveURL(new RegExp(`/games/${gameId}$`, "u"));
 });
 
 test("keeps the original Symbols result and only converts supported Lines rules", async ({
@@ -319,6 +414,7 @@ test("keeps the original public reader and blocks a new copy after revocation", 
 }, info) => {
   await page.goto("/");
   const { gameId, title, receipt } = await legacyGame(page, "public");
+  const privateSource = await legacyGame(page, "private");
   const publicLink = new URL(`/games/${gameId}`, page.url()).href;
   const visitor = await browser.newContext({
     storageState: { cookies: [], origins: [] },
@@ -359,6 +455,25 @@ test("keeps the original public reader and blocks a new copy after revocation", 
     expect(
       (await operation(page, { type: "detail", gameId: copyId })).status,
     ).toBe(404);
+    const material = await operation(reader, {
+      type: "versionedDraft",
+      gameId: copyId,
+    });
+    const published = await operation(reader, { type: "detail", gameId });
+    const outOfScope = await operation(reader, {
+      type: "copyLegacyDraft",
+      operationId: randomUUID(),
+      title: "Unavailable source",
+      definition: material.data.definition,
+      editor: material.data.editor,
+      source: {
+        kind: "run",
+        gameId,
+        revision: published.data.publicRevision,
+        runId: privateSource.runId,
+      },
+    });
+    expect(outOfScope.status).toBe(404);
     await reader.goto(publicLink);
     await button(reader, "Preview Lines copy").click();
     await conversion(reader).getByRole("checkbox").check();

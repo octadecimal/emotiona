@@ -18,7 +18,8 @@ async function signIn(page: Page) {
     throw new Error("Use the isolated Studio E2E runner.");
   const account = `symbols-${randomUUID().slice(0, 12)}`;
   execFileSync(binary, ["create-member", account], { input: "test\n" });
-  await page.goto("/sign-in");
+  await page.goto("/studio/0");
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fstudio%2F0$/u);
   await page.getByLabel("Username").fill(account);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).press("Enter");

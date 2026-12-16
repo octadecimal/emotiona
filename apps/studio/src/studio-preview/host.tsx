@@ -115,8 +115,10 @@ function writeRoute(
   stage?: Stage,
   draftId?: string,
   method: "pushState" | "replaceState" = "replaceState",
+  pathname?: string,
 ) {
   const url = new URL(window.location.href);
+  if (pathname) url.pathname = pathname;
   const current: unknown = window.history.state;
   const state = typeof current === "object" && current ? current : {};
   const previousId = historyKey in state ? state[historyKey] : undefined;
@@ -136,6 +138,7 @@ export function StudioPreviewHost<Draft>({
   viewer,
   entryPath = "/",
   directEntry = false,
+  directPath,
   legacyHref,
   chooserAccount,
   persistence,
@@ -145,6 +148,7 @@ export function StudioPreviewHost<Draft>({
   viewer: string;
   entryPath?: string;
   directEntry?: boolean;
+  directPath?: string;
   legacyHref?: string;
   chooserAccount?: ReactNode;
   persistence?: PreviewPersistence<Draft>;
@@ -361,7 +365,12 @@ export function StudioPreviewHost<Draft>({
       remember(optedInKey, "1");
       remember(sourceKey, source.id);
       routeSaved(undefined);
-      writeRoute(requested, next.id, "pushState");
+      writeRoute(
+        requested,
+        next.id,
+        "pushState",
+        directEntry ? directPath : undefined,
+      );
       setSourceError("");
       setOpened(next);
       setSurface("draft");
@@ -433,7 +442,7 @@ export function StudioPreviewHost<Draft>({
       >
         <div hidden={surface !== "legacy"} inert={surface !== "legacy"}>
           <PreviewActive.Provider
-            value={opened !== null || (surface === "chooser" && !directEntry)}
+            value={opened !== null || surface !== "legacy"}
           >
             {children}
           </PreviewActive.Provider>

@@ -131,8 +131,7 @@ impl LegacySource {
                 revision,
                 run_id,
             } => {
-                runs::accessible_revision(tx, member, &game_id, Some(revision))?;
-                runs::require_run(tx, &game_id, &run_id)?;
+                runs::detail(tx, member, &game_id, &run_id, Some(revision))?;
                 Ok(json!({"kind":"legacyRun","gameId":game_id,"revision":revision,"runId":run_id}))
             }
         }

@@ -154,6 +154,7 @@ export function AuthGate() {
             window.location.pathname,
             window.location.search,
           )}
+          directPath={linesStudioPath}
           legacyHref={legacyStudioPath}
           chooserAccount={
             <>
