@@ -1,3 +1,4 @@
+import { StudioPreviewEntry } from "./studio-preview/host";
 import { useEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { Landscape } from "./landscape";
@@ -253,6 +254,7 @@ export function Welcome({
               <SunIcon /> Explore Solar Ridge <ExampleBadge />
             </button>
             <ReplayLauncher onOpenChange={onReplayOpenChange} />
+            <StudioPreviewEntry />
           </div>
           {onOpen ? (
             <p className="session-note">

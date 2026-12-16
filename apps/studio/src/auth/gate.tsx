@@ -4,6 +4,8 @@ import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
 import type { RecoveryAccess } from "../games/use-saved-games";
 import { SignIn } from "./sign-in";
+import { StudioPreviewHost } from "../studio-preview/host";
+import { studioPreviewRegistry } from "../studio-preview/production";
 
 type State =
   | { readonly kind: "checking" }
@@ -112,15 +114,20 @@ export function AuthGate() {
         </p>
       )}
       <div hidden={recovering} inert={recovering}>
-        <Studio
+        <StudioPreviewHost
           key={state.account.username}
-          account={state.account}
-          onSignOut={handleSignOut}
-          signingOut={signingOut}
-          savedGames
-          suspended={recovering}
-          registerRecovery={registerRecovery}
-        />
+          registry={studioPreviewRegistry}
+          viewer={state.account.username}
+        >
+          <Studio
+            account={state.account}
+            onSignOut={handleSignOut}
+            signingOut={signingOut}
+            savedGames
+            suspended={recovering}
+            registerRecovery={registerRecovery}
+          />
+        </StudioPreviewHost>
       </div>
       {recovering && (
         <SignIn

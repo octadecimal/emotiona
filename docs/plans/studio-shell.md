@@ -30,21 +30,18 @@ Until revision storage is available, label changes as session-only and warn befo
 
 ### Slice 1: Workspace and history
 
-- **Status:** in progress
+- **Status:** merged in #169
 - **Depends on:** studio-foundation/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [Studio preview shell](../../apps/studio/src/studio-preview/shell.tsx) with capability-aware navigation, five utility panels, shared selection and grouped draft history. An isolated test registry exercises the #165 Lines vectors. The existing Studio remains the default while the production registry awaits a validated editor.
 
-Mockup: [Workspace and history](mockups/studio-shell/1.html)
+Rules:
 
-**Outcome** A capability-aware shell owns preview access, routing and draft history (Decisions 1, 3, 4).
-
-**Internal verification** Use a test registry to exercise navigation before the first real editor registers.
-
-Use the existing React Studio, strict runtime decoders and scoped subscriptions. Keep selection, mode, layout and inspector distinct from math, draft history and job identity. Offer Game, Targets, Optimize, Generate, Analyze and Export with honest unavailable states, plus Inspector, Preview, Math, Issues and Jobs. Exclude fixture providers from release bundles. Resolve routes from available capabilities. Open the first ready editor when the requested stage is unavailable. Once enabled, Quick start opens Targets with a valid editable example. Custom creation and templates open Game. Reopening restores the last stage. Keep these routes testable against the shared fixture.
-
-**Verify** On desktop and phone navigate, collapse, restore focus and undo a grouped edit. Verify stale badges and selection persist. Recheck the current guided tour. Verify a release build cannot reach the test route by URL or flag.
+- Register each editor with its required capabilities and a validated starting draft. For an unavailable stage in a direct link, try the remembered stage, then the starting source’s default, then the first ready stage. Preserve any open draft across capability changes and browser Back and Forward within the tab.
+- Open Quick start in Targets and custom creation or templates in Game when those stages are ready. Remember only the starting source and last stage in the viewer's tab. Warn before discarding session-only edits.
+- Keep selection, game mode and panel layout out of draft revision history. Apply each complete editing gesture as one revision, including its dependent changes.
+- Associate estimates with the revision they describe. Keep snapshot and job identities in the services and editors that own them. Keep the test registry outside release entry points.
 
 ### Slice 2: Round player
 
