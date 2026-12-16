@@ -2,6 +2,8 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { sum, type AllocationFraction } from "../targets/allocation-fraction";
 import type { Analysis } from "./evidence";
+import type { SampleSelection } from "./sampling";
+import { SamplingView } from "./sampling-view";
 import {
   approximate,
   ranges,
@@ -30,7 +32,12 @@ const metrics = [
 ] as const;
 type Metric = (typeof metrics)[number]["key"];
 type ResultView = "Overview" | "Distribution";
-type View = ResultView | "Compare Runs" | "Parameter Sweep";
+const sampleViews = ["Sessions", "Convergence"] as const;
+type View =
+  | ResultView
+  | (typeof sampleViews)[number]
+  | "Compare Runs"
+  | "Parameter Sweep";
 type Experiments = { compare: ReactNode; sweep: ReactNode };
 type Source = {
   readonly label: string;
@@ -540,11 +547,13 @@ function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
 export function AnalysisReport({
   analysis,
   runId,
+  selection,
   experiments,
   empty,
 }: {
   analysis?: Analysis;
   runId?: string;
+  selection?: SampleSelection;
   experiments?: Experiments;
   empty?: ReactNode;
 }) {
@@ -553,6 +562,9 @@ export function AnalysisReport({
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
   const enabledViews = new Set<View>(["Overview", "Distribution"]);
+  if (selection && analysis) {
+    for (const name of sampleViews) enabledViews.add(name);
+  }
   if (experiments) {
     enabledViews.add("Compare Runs");
     enabledViews.add("Parameter Sweep");
@@ -570,12 +582,26 @@ export function AnalysisReport({
       </div>
     </>
   );
-  if (view === "Compare Runs" || view === "Parameter Sweep" || !analysis) {
+  const samplingPanels =
+    selection &&
+    analysis &&
+    sampleViews.map((name) => (
+      <SamplingView
+        key={name}
+        selection={selection}
+        analysis={analysis}
+        view={name}
+        hidden={view !== name}
+      />
+    ));
+  const showResults = view === "Overview" || view === "Distribution";
+  if (!showResults || !analysis) {
     return (
       <div className="analysis-layout">
         {navigation}
         {experimentPanels}
-        {view !== "Compare Runs" && view !== "Parameter Sweep" && empty}
+        {samplingPanels}
+        {showResults && empty}
       </div>
     );
   }
@@ -592,6 +618,7 @@ export function AnalysisReport({
     <div className="analysis-layout">
       {navigation}
       {experimentPanels}
+      {samplingPanels}
       <div className="analysis-main">
         <section className="studio-preview-card analysis-evidence">
           <h2>{view}</h2>

@@ -73,7 +73,11 @@ function SelectedAnalysis({
     <AnalysisReport
       {...(run &&
         state &&
-        "analysis" in state && { analysis: state.analysis, runId: run.id })}
+        "analysis" in state && {
+          analysis: state.analysis,
+          runId: run.id,
+          selection: { owner, run },
+        })}
       empty={run ? waiting : empty}
       experiments={{
         compare: <CompareRuns baseline={run} />,

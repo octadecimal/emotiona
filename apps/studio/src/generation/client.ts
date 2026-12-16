@@ -138,6 +138,16 @@ export async function requestGeneration(
   throw new GenerationRequestError(response.status, message, code, resource);
 }
 
+export async function readGenerationSample(
+  id: string,
+  input: object,
+  signal: AbortSignal,
+) {
+  return readGenerationJson(
+    await requestGeneration(`${path(id)}/sample`, signal, input),
+  );
+}
+
 async function jobRequest(
   url: string,
   expectedId: string,
