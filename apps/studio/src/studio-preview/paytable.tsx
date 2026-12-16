@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { FormEvent } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { FormEvent, RefObject } from "react";
 import { useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
@@ -7,6 +7,7 @@ import {
   applyPayRow,
   defaultIncrement,
   payKey,
+  payRowIssues,
   progressions,
   proposePayRow,
   readPayCell,
@@ -127,15 +128,18 @@ function Curve({
 function DefaultIncrement({
   draft,
   initial,
+  restoreFocus,
 }: {
   draft: Draft;
   initial: string;
+  restoreFocus: RefObject<boolean>;
 }) {
   const pending = useStudioValue(draft.pending);
   const [input, setInput] = useState(initial);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   function reset() {
+    restoreFocus.current = true;
     setInput(initial);
     setEditing(false);
     setError("");
@@ -158,6 +162,12 @@ function DefaultIncrement({
       <label>
         Default increment ×
         <input
+          ref={(element) => {
+            if (element && restoreFocus.current) {
+              element.focus();
+              restoreFocus.current = false;
+            }
+          }}
           inputMode="decimal"
           value={input}
           disabled={pending && !editing}
@@ -191,6 +201,9 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
     shape: Progression;
   }>();
   const [applyError, setApplyError] = useState("");
+  const shapes = useRef<HTMLDivElement>(null);
+  const restoreIncrementFocus = useRef(false);
+  const issues = useMemo(() => payRowIssues(value), [value]);
   const selection = paySelection(selected);
   const symbols = value.symbols.filter(({ enabled }) => enabled);
   const symbol =
@@ -210,11 +223,21 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
   const result =
     shape && symbol ? proposePayRow(value, symbol, shape) : undefined;
   const proposed = result?.values;
+  const otherIssues = [...issues].filter(
+    ([rowId]) => !shape || rowId !== symbol?.id,
+  );
   const activeCount = selection?.count ?? 5;
   function pick(symbolId: string, count: number) {
     setPreview(undefined);
     setApplyError("");
     inspect({ kind: "paytable", id: payKey({ symbolId, count }) });
+  }
+  function closePreview() {
+    shapes.current
+      ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+      ?.focus();
+    setPreview(undefined);
+    setApplyError("");
   }
   function apply() {
     if (
@@ -228,8 +251,7 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
       draft.edit(`Fit ${symbol.name} paytable row`, (current) =>
         applyPayRow(current, symbol.id, proposed),
       );
-      setPreview(undefined);
-      setApplyError("");
+      closePreview();
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       setApplyError(error.message);
@@ -309,12 +331,23 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
           ),
         )}
       </div>
+      {otherIssues.length > 0 && (
+        <ul
+          className="studio-pay-issues"
+          aria-label="Paytable progression issues"
+        >
+          {otherIssues.map(([rowId, error]) => (
+            <li key={rowId}>{error}</li>
+          ))}
+        </ul>
+      )}
       {symbol && (
         <section className="studio-pay-progression">
           <h3>{symbol.name} progression</h3>
           <div
             className="studio-preview-actions"
             role="group"
+            ref={shapes}
             aria-label="Progression shapes"
           >
             {progressions.map((option) => (
@@ -350,6 +383,13 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
             <>
               {result?.error && <p role="alert">{result.error}</p>}
               {applyError && <p role="alert">{applyError}</p>}
+              {result?.tied && (
+                <p className="studio-symbol-note">
+                  Existing equal awards are kept tied. Clear “Keep equal awards
+                  tied” in the Inspector to let that award move within match and
+                  tier order.
+                </p>
+              )}
               {proposed && (
                 <p aria-live="polite">
                   {proposed.size
@@ -358,7 +398,7 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
                 </p>
               )}
               <div className="studio-preview-actions">
-                <button type="button" onClick={() => setPreview(undefined)}>
+                <button type="button" disabled={pending} onClick={closePreview}>
                   Cancel preview
                 </button>
                 <button
@@ -383,6 +423,7 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
         key={id}
         draft={draft}
         initial={value.paytable?.increment ?? defaultIncrement}
+        restoreFocus={restoreIncrementFocus}
       />
     </section>
   );

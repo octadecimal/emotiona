@@ -227,3 +227,79 @@ test("falls back from an unfinished direct route in an opted-in tab", async ({
   ).toBeDisabled();
   await expect(page.getByRole("link", { name: /download/i })).toHaveCount(0);
 });
+
+test("reviews exact bounds and can undo opting out of an existing award tie", async ({
+  page,
+}) => {
+  await openSymbols(page);
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  const table = page.getByRole("table", { name: "Paytable" });
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const lemon = table.getByRole("button", { name: /^Lemon, 4 matches/ });
+  const steep = page.getByRole("button", { name: "Steep" });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+
+  await lemon.click();
+  await steep.press("Enter");
+  await expect(page.getByText(/equal awards are kept tied/i)).toBeVisible();
+  await expect(lemon).toHaveText("0.5×");
+  await page.getByRole("button", { name: "Cancel preview" }).press("Enter");
+  await expect(steep).toBeFocused();
+  const ties = inspector.getByRole("checkbox", {
+    name: "Keep equal awards tied",
+  });
+  const policy = inspector.getByLabel("Optimizer control");
+  await ties.uncheck();
+  await inspector.getByRole("button", { name: "Set automatic" }).press("Enter");
+  await expect(policy).toBeFocused();
+  await steep.press("Enter");
+  await expect(lemon).toHaveAccessibleName(/proposed 1×/u);
+  await page.getByRole("button", { name: "Apply row" }).press("Enter");
+  await expect(steep).toBeFocused();
+  await expect(lemon).toHaveText("1×");
+  await undo.click();
+  await expect(ties).not.toBeChecked();
+  await undo.click();
+  await expect(ties).toBeChecked();
+  await expect(lemon).toHaveText("0.5×");
+
+  const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
+  await diamond5.click();
+  await policy.selectOption("Bounded");
+  await inspector.getByLabel("Cell increment ×").fill("0.05");
+  await inspector.getByLabel("Maximum ×").fill("27");
+  await inspector.getByLabel("Minimum ×").fill("26.01");
+  await expect(inspector.getByRole("status")).toHaveText(
+    "Award changes from 25× to 26.05×.",
+  );
+  await expect(diamond5).toHaveText("25×");
+  const apply = inspector.getByRole("button", { name: "Apply bounds" });
+  await apply.press("Enter");
+  await expect(policy).toBeFocused();
+  await expect(diamond5).toHaveAccessibleName(
+    "Diamond, 5 matches, 26.05×, Bounded",
+  );
+
+  const diamond4 = table.getByRole("button", { name: /^Diamond, 4 matches/ });
+  await diamond4.click();
+  await policy.selectOption("Bounded");
+  await inspector.getByLabel("Minimum ×").fill("2");
+  await inspector.getByLabel("Maximum ×").fill("2.2");
+  await expect(inspector.getByRole("alert")).toContainText(/Tier order.*Star/u);
+  await expect(apply).toBeDisabled();
+  await inspector.getByRole("button", { name: "Cancel edit" }).press("Enter");
+  await expect(policy).toBeFocused();
+  await expect(diamond4).toHaveText("5×");
+  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByLabel("Award ×").fill("2");
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await lemon.click();
+  await expect(
+    page.getByText(/Diamond has no feasible progression/u),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

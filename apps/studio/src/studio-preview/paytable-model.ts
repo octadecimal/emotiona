@@ -29,17 +29,13 @@ interface PayRule extends PayCell {
   readonly target?: string;
   readonly ratio?: string;
   readonly previous?: string;
+  readonly independent?: true;
 }
 
 export interface PaytableSettings {
   readonly increment: string;
   readonly rules: readonly PayRule[];
 }
-
-const defaultSettings: PaytableSettings = {
-  increment: defaultIncrement,
-  rules: [],
-};
 
 function units(text: string) {
   const value = BigInt(awardUnits([text.trim()], "exact"));
@@ -78,22 +74,26 @@ export function readPayCell(draft: LinesDraft, cell: PayCell) {
   const amount = draft.awards.find((award) =>
     sameCell(award, cell),
   )?.multiplier;
-  const settings = draft.paytable ?? defaultSettings;
-  const rule = settings.rules.find((item) => sameCell(item, cell));
+  const rule = draft.paytable?.rules.find((item) => sameCell(item, cell));
   const current = amount ?? rule?.previous;
   // Existing drafts can contain fine-grid awards before increments were authored.
-  const inherited =
-    current &&
-    !draft.paytable &&
-    units(current) % units(defaultIncrement) !== 0n
-      ? "0.000001"
-      : settings.increment;
+  const inherited = inheritedIncrement(current, draft.paytable);
   return {
     amount,
     rule,
     policy: rule?.policy ?? (amount ? "Auto" : "Disabled"),
     increment: rule?.increment ?? inherited,
   } as const;
+}
+
+function inheritedIncrement(
+  amount: string | undefined,
+  settings: PaytableSettings | undefined,
+) {
+  if (settings) return settings.increment;
+  return amount && units(amount) % units(defaultIncrement) !== 0n
+    ? "0.000001"
+    : defaultIncrement;
 }
 
 function settingsForEdit(draft: LinesDraft): PaytableSettings {
@@ -189,11 +189,14 @@ export function decodePaytable(
       throw new Error("The award and its paytable policy disagree.");
     const value = amount === undefined ? undefined : units(amount);
     if (value !== undefined) requireMultiple(value, step, "Award");
-    const rule = {
+    if (cell.independent !== undefined && typeof cell.independent !== "boolean")
+      throw new Error("Invalid award tie setting.");
+    const rule: PayRule = {
       symbolId,
       count,
       policy,
       ...(cell.increment === undefined ? {} : { increment: multiplier(step) }),
+      ...(cell.independent === true ? { independent: true } : {}),
     };
     if (policy === "Bounded") {
       const min = readUnits(cell.min, "Minimum");
@@ -250,6 +253,7 @@ interface PayEdit {
   readonly min: string;
   readonly max: string;
   readonly preference: "amount" | "ratio";
+  readonly independent?: boolean;
 }
 
 export function editPay(
@@ -264,10 +268,15 @@ export function editPay(
     : undefined;
   const step = override ?? units(settings.increment);
   const previous = current.amount ?? current.rule?.previous;
+  const before =
+    current.amount === undefined ? undefined : units(current.amount);
   const rule: PayRule = {
     ...cell,
     policy: input.policy,
     ...(override === undefined ? {} : { increment: multiplier(override) }),
+    ...((input.independent ?? current.rule?.independent)
+      ? { independent: true }
+      : {}),
   };
   let amount = previous === undefined ? step : units(previous);
   let updatedRule = rule;
@@ -283,6 +292,21 @@ export function editPay(
       if (lower > upper)
         throw new Error("The bounds contain no award on this increment.");
       amount = highest(lower, lowest(upper, floor(amount + step / 2n, step)));
+      if (before !== amount) {
+        const table = fitAwards(draft);
+        const symbol = table.symbols.get(cell.symbolId);
+        if (!symbol) throw new Error("Select an enabled award.");
+        requirePeerOrder(
+          table,
+          {
+            ...cell,
+            current: before,
+            rule,
+          },
+          symbol,
+          amount,
+        );
+      }
       updatedRule = { ...rule, min: multiplier(min), max: multiplier(max) };
       break;
     }
@@ -299,17 +323,28 @@ export function editPay(
       break;
   }
   if (input.policy !== "Disabled") requireMultiple(amount, step, "Award");
-  const nextAward =
-    input.policy === "Disabled"
-      ? undefined
-      : { ...cell, multiplier: multiplier(amount) };
-  if (
-    current.amount === nextAward?.multiplier &&
-    JSON.stringify(current.rule) === JSON.stringify(updatedRule)
-  )
-    return draft;
-  const awards = draft.awards.filter((award) => !sameCell(award, cell));
-  if (nextAward) awards.push(nextAward);
+  const next = input.policy === "Disabled" ? undefined : amount;
+  if (before === next) {
+    if (JSON.stringify(current.rule) === JSON.stringify(updatedRule))
+      return draft;
+    if (
+      !current.rule &&
+      current.policy === input.policy &&
+      !updatedRule.independent &&
+      step === units(current.increment) &&
+      (override === undefined || current.increment !== settings.increment)
+    )
+      return draft;
+  }
+  const awards =
+    before === next
+      ? draft.awards
+      : [
+          ...draft.awards.filter((award) => !sameCell(award, cell)),
+          ...(next === undefined
+            ? []
+            : [{ ...cell, multiplier: multiplier(next) }]),
+        ];
   const paytable = decodePaytable(
     {
       ...settings,
@@ -344,38 +379,123 @@ export function remapPayRules(
   };
 }
 
-interface FitCell {
-  readonly count: number;
-  readonly current: bigint;
+interface FitInput extends PayCell {
+  readonly current: bigint | undefined;
   readonly rule: PayRule | undefined;
-  readonly step: bigint;
-  readonly min: bigint;
-  readonly max: bigint;
 }
 
-function fitCells(draft: LinesDraft, symbol: LinesSymbol) {
-  const tier = tiers.indexOf(symbol.tier);
-  const ranks = new Map(
-    draft.symbols.map((item) => [item.id, tiers.indexOf(item.tier)]),
+interface FitAward extends FitInput {
+  readonly current: bigint;
+  readonly step: bigint;
+}
+
+function fitAwards(draft: LinesDraft) {
+  const rules = new Map(
+    draft.paytable?.rules.map((rule) => [payKey(rule), rule]),
   );
-  return draft.awards
+  return {
+    symbols: new Map(
+      draft.symbols
+        .filter(({ enabled }) => enabled)
+        .map((symbol) => [symbol.id, symbol]),
+    ),
+    awards: draft.awards.map((award): FitAward => {
+      const rule = rules.get(payKey(award));
+      return {
+        symbolId: award.symbolId,
+        count: award.count,
+        current: units(award.multiplier),
+        rule,
+        step: units(
+          rule?.increment ??
+            inheritedIncrement(award.multiplier, draft.paytable),
+        ),
+      };
+    }),
+  };
+}
+
+type FitTable = ReturnType<typeof fitAwards>;
+
+function peerConstraint(
+  cell: FitInput,
+  symbol: LinesSymbol,
+  peer: FitAward,
+  peerSymbol: LinesSymbol,
+) {
+  if (sameCell(cell, peer)) return;
+  const sameRow = cell.symbolId === peer.symbolId;
+  if (!sameRow && cell.count !== peer.count) return;
+  if (
+    cell.current === peer.current &&
+    !cell.rule?.independent &&
+    !peer.rule?.independent
+  )
+    return "equal";
+  const order = sameRow
+    ? cell.count - peer.count
+    : tiers.indexOf(symbol.tier) - tiers.indexOf(peerSymbol.tier);
+  if (order > 0) return "at least";
+  if (order < 0) return "at most";
+}
+
+function requirePeerOrder(
+  table: FitTable,
+  cell: FitInput,
+  symbol: LinesSymbol,
+  amount: bigint,
+  row?: ReadonlyMap<number, bigint>,
+) {
+  for (const peer of table.awards) {
+    const peerSymbol = table.symbols.get(peer.symbolId);
+    if (!peerSymbol) continue;
+    const constraint = peerConstraint(cell, symbol, peer, peerSymbol);
+    const sameRow = cell.symbolId === peer.symbolId;
+    const pay = (sameRow ? row?.get(peer.count) : undefined) ?? peer.current;
+    const label = sameRow
+      ? `${peer.count} matches`
+      : `${peerSymbol.name} · ${peer.count} matches`;
+    if (constraint === "equal" && amount !== pay)
+      throw new Error(
+        `Keep this award tied to ${label} or turn off Keep equal awards tied.`,
+      );
+    if (
+      (constraint === "at least" && amount < pay) ||
+      (constraint === "at most" && amount > pay)
+    )
+      throw new Error(
+        `${sameRow ? "Match order" : "Tier order"} requires this award to be ${constraint} ${multiplier(pay)}× (${label}).`,
+      );
+  }
+}
+
+interface FitCell extends FitAward {
+  readonly min: bigint;
+  readonly max: bigint;
+  readonly tiedToPeer: boolean;
+}
+
+function fitCells(table: FitTable, symbol: LinesSymbol) {
+  return table.awards
     .filter(({ symbolId }) => symbolId === symbol.id)
     .map((award): FitCell => {
-      const { rule, increment } = readPayCell(draft, award);
-      const current = units(award.multiplier);
-      const step = units(increment);
+      const { rule, current, step } = award;
       let min = rule?.min ? units(rule.min) : step;
       let max = rule?.max ? units(rule.max) : maxUnits;
+      let tiedToPeer = false;
       if (rule?.policy === "Locked") min = max = current;
-      for (const peer of draft.awards) {
+      for (const peer of table.awards) {
         if (peer.symbolId === symbol.id || peer.count !== award.count) continue;
-        const rank = ranks.get(peer.symbolId);
-        const pay = units(peer.multiplier);
-        if (rank === undefined) continue;
-        if (rank < tier || pay === current) min = highest(min, pay);
-        if (rank > tier || pay === current) max = lowest(max, pay);
+        const peerSymbol = table.symbols.get(peer.symbolId);
+        if (!peerSymbol) continue;
+        const constraint = peerConstraint(award, symbol, peer, peerSymbol);
+        if (constraint === "equal") tiedToPeer = true;
+        if (constraint === "at least" || constraint === "equal")
+          min = highest(min, peer.current);
+        if (constraint === "at most" || constraint === "equal")
+          max = lowest(max, peer.current);
       }
-      return { count: award.count, current, rule, step, min, max };
+      return { ...award, min, max, tiedToPeer };
     })
     .sort((left, right) => left.count - right.count);
 }
@@ -388,10 +508,14 @@ interface FitGroup {
 }
 
 function groupTies(cells: readonly FitCell[]) {
+  const lastTiedIndex = new Map<bigint, number>();
+  for (const [index, cell] of cells.entries())
+    if (!cell.rule?.independent) lastTiedIndex.set(cell.current, index);
   const groups: FitGroup[] = [];
-  for (const cell of cells) {
+  let through = -1;
+  for (const [index, cell] of cells.entries()) {
     const last = groups.at(-1);
-    if (last?.cells[0]?.current === cell.current) {
+    if (last && index <= through) {
       last.cells.push(cell);
       last.step = commonIncrement(last.step, cell.step);
       last.min = highest(last.min, cell.min);
@@ -404,8 +528,42 @@ function groupTies(cells: readonly FitCell[]) {
         max: cell.max,
       });
     }
+    // Nondecreasing order forces the cells between tied awards to match as well.
+    if (!cell.rule?.independent)
+      through = Math.max(through, lastTiedIndex.get(cell.current) ?? index);
   }
   return groups;
+}
+
+function fitRow(table: FitTable, symbol: LinesSymbol) {
+  const cells = fitCells(table, symbol);
+  const groups = groupTies(cells);
+  const tied =
+    cells.some(({ tiedToPeer }) => tiedToPeer) ||
+    groups.some((group) => group.cells.length > 1);
+  // Leave room for all later groups before choosing the nearest legal value.
+  let upper = maxUnits;
+  for (const group of [...groups].reverse()) {
+    group.max = floor(lowest(upper, group.max), group.step);
+    group.min = ceil(group.min, group.step);
+    if (group.min > group.max)
+      return {
+        tied,
+        error: `${symbol.name} has no feasible progression. Check its locks, bounds, increments, ties and tier order.`,
+      };
+    upper = group.max;
+  }
+  return { tied, cells, groups };
+}
+
+export function payRowIssues(draft: LinesDraft) {
+  const table = fitAwards(draft);
+  const issues = new Map<string, string>();
+  for (const symbol of table.symbols.values()) {
+    const { error } = fitRow(table, symbol);
+    if (error) issues.set(symbol.id, error);
+  }
+  return issues;
 }
 
 function suggestedAmount(
@@ -448,20 +606,9 @@ export function proposePayRow(
   symbol: LinesSymbol,
   shape: Progression,
 ) {
-  const cells = fitCells(draft, symbol);
-  const groups = groupTies(cells);
+  const { cells, groups, tied, error } = fitRow(fitAwards(draft), symbol);
+  if (error !== undefined) return { tied, error };
   const values = new Map<number, string>();
-  // Leave room for all later groups before choosing the nearest legal value.
-  let upper = maxUnits;
-  for (const group of [...groups].reverse()) {
-    group.max = floor(lowest(upper, group.max), group.step);
-    group.min = ceil(group.min, group.step);
-    if (group.min > group.max)
-      return {
-        error: `${symbol.name} has no feasible progression. Check its locks, bounds, increments and tier order.`,
-      };
-    upper = group.max;
-  }
   let previous: bigint | undefined;
   for (const group of groups) {
     const minimum = ceil(highest(group.min, previous ?? 0n), group.step);
@@ -478,7 +625,7 @@ export function proposePayRow(
       if (fitted !== cell.current) values.set(cell.count, multiplier(fitted));
     previous = fitted;
   }
-  return { values };
+  return { values, tied };
 }
 
 export function applyPayRow(
@@ -487,14 +634,36 @@ export function applyPayRow(
   values: ReadonlyMap<number, string>,
 ): LinesDraft {
   if (values.size === 0) return draft;
+  const table = fitAwards(draft);
+  const symbol = table.symbols.get(symbolId);
+  if (!symbol) throw new Error("Select an enabled paytable row.");
+  const cells = fitCells(table, symbol);
+  const row = new Map(cells.map(({ count, current }) => [count, current]));
+  for (const [count, input] of values) {
+    if (!row.has(count)) throw new Error("The proposed award is disabled.");
+    row.set(count, readUnits(input, "Award"));
+  }
+  if (cells.every((cell) => row.get(cell.count) === cell.current)) return draft;
+  for (const cell of cells) {
+    const amount = row.get(cell.count) ?? cell.current;
+    requireMultiple(amount, cell.step, "Award");
+    if (cell.rule?.policy === "Locked" && amount !== cell.current)
+      throw new Error("The proposed award is locked.");
+    if (
+      (cell.rule?.min && amount < units(cell.rule.min)) ||
+      (cell.rule?.max && amount > units(cell.rule.max))
+    )
+      throw new Error("The proposed award is outside its bounds.");
+    requirePeerOrder(table, cell, symbol, amount, row);
+  }
   return {
     ...draft,
     awards: draft.awards.map((award) => {
-      const proposed =
-        award.symbolId === symbolId ? values.get(award.count) : undefined;
-      return proposed === undefined
+      const amount =
+        award.symbolId === symbolId ? row.get(award.count) : undefined;
+      return amount === undefined || amount === units(award.multiplier)
         ? award
-        : { ...award, multiplier: proposed };
+        : { ...award, multiplier: multiplier(amount) };
     }),
   };
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, RefObject } from "react";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import {
   defaultIncrement,
@@ -41,11 +41,13 @@ function PayFields({
   value,
   symbol,
   count,
+  restoreFocus,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   value: LinesDraft;
   symbol: LinesSymbol;
   count: number;
+  restoreFocus: RefObject<boolean>;
 }) {
   const cell = { symbolId: symbol.id, count };
   const current = readPayCell(value, cell);
@@ -64,6 +66,27 @@ function PayFields({
   const initialOverride =
     current.rule?.increment ??
     (inherited === current.increment ? "" : current.increment);
+  const initialMin = current.rule?.min ?? basis;
+  const initialMax = current.rule?.max ?? basis;
+  const [increment, setIncrement] = useState(initialOverride);
+  const [min, setMin] = useState(initialMin);
+  const [max, setMax] = useState(initialMax);
+  const [independent, setIndependent] = useState(
+    current.rule?.independent === true,
+  );
+  const input = { policy, increment, min, max, preference, independent };
+  let boundsError = "";
+  let movedAward: string | undefined;
+  if (editing && policy === "Bounded") {
+    try {
+      const next = editPay(value, cell, { ...input, amount: "" });
+      const { amount } = readPayCell(next, cell);
+      if (amount !== current.amount) movedAward = amount;
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      boundsError = error.message;
+    }
+  }
 
   function touch() {
     setEditing(true);
@@ -72,7 +95,12 @@ function PayFields({
   }
 
   function reset() {
+    restoreFocus.current = true;
     setPolicy(current.policy);
+    setIncrement(initialOverride);
+    setMin(initialMin);
+    setMax(initialMax);
+    setIndependent(current.rule?.independent === true);
     setPreference(current.rule?.ratio ? "ratio" : "amount");
     setEditing(false);
     setError("");
@@ -86,12 +114,8 @@ function PayFields({
     try {
       draft.edit(`Edit ${symbol.name} · ${count} matches`, (current) =>
         editPay(current, cell, {
-          policy,
-          increment: field(form, "increment"),
+          ...input,
           amount: field(form, "amount"),
-          min: field(form, "min"),
-          max: field(form, "max"),
-          preference,
         }),
       );
       reset();
@@ -120,6 +144,12 @@ function PayFields({
           <label>
             Optimizer control
             <select
+              ref={(element) => {
+                if (element && restoreFocus.current) {
+                  element.focus();
+                  restoreFocus.current = false;
+                }
+              }}
               value={policy}
               onChange={(event) => {
                 const selected = payPolicies.find(
@@ -141,7 +171,8 @@ function PayFields({
                 <input
                   name="min"
                   inputMode="decimal"
-                  defaultValue={current.rule?.min ?? basis}
+                  value={min}
+                  onChange={(event) => setMin(event.currentTarget.value)}
                 />
               </label>
               <label>
@@ -149,7 +180,8 @@ function PayFields({
                 <input
                   name="max"
                   inputMode="decimal"
-                  defaultValue={current.rule?.max ?? basis}
+                  value={max}
+                  onChange={(event) => setMax(event.currentTarget.value)}
                 />
               </label>
             </div>
@@ -219,14 +251,38 @@ function PayFields({
               name="increment"
               inputMode="decimal"
               placeholder={inherited}
-              defaultValue={initialOverride}
+              value={increment}
+              onChange={(event) => setIncrement(event.currentTarget.value)}
             />
           </label>
           <small>Leave empty to use the default increment.</small>
-          {error && <p role="alert">{error}</p>}
+          {policy !== "Disabled" && (
+            <label className="studio-pay-tie">
+              <input
+                type="checkbox"
+                checked={!independent}
+                onChange={(event) =>
+                  setIndependent(!event.currentTarget.checked)
+                }
+              />
+              Keep equal awards tied
+            </label>
+          )}
+          {movedAward && (
+            <p role="status">
+              Award changes from{" "}
+              {current.amount ? `${current.amount}×` : "no award"} to{" "}
+              {movedAward}×.
+            </p>
+          )}
+          {(boundsError || error) && <p role="alert">{boundsError || error}</p>}
           <div className="studio-preview-actions">
             {editing && (
-              <button type="submit" className="studio-symbol-primary">
+              <button
+                type="submit"
+                className="studio-symbol-primary"
+                disabled={Boolean(boundsError)}
+              >
                 {actions[policy]}
               </button>
             )}
@@ -263,6 +319,7 @@ export function PaytableInspector({
   count: number;
 }) {
   const { id, value } = useStudioValue(draft.revision);
+  const restoreFocus = useRef(false);
   const symbol = value.symbols.find(
     (item) => item.id === symbolId && item.enabled,
   );
@@ -273,6 +330,7 @@ export function PaytableInspector({
       value={value}
       symbol={symbol}
       count={count}
+      restoreFocus={restoreFocus}
     />
   ) : (
     <p>Select an enabled symbol’s award to inspect it.</p>

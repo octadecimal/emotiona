@@ -137,3 +137,18 @@
     font-size: 0.68rem;
   }
 }
+
+.studio-pay-form .studio-pay-tie {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.studio-pay-form .studio-pay-tie input {
+  width: auto;
+}
+
+.studio-pay-issues {
+  margin-block: 0.6rem;
+  padding-inline-start: 1.25rem;
+}

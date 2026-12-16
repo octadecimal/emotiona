@@ -86,3 +86,98 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
     screen.getByRole("button", { name: "Cherry, 3 matches, 0.3×, Locked" }),
   ).toBeVisible();
 });
+
+it("discloses ties and restores focus when applying or canceling a progression or Inspector edit", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="paytable-tie">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const lemon = screen.getByRole("button", { name: /^Lemon, 4 matches/ });
+  await user.click(lemon);
+  const steep = screen.getByRole("button", { name: "Steep" });
+  await user.click(steep);
+  expect(screen.getByText(/equal awards are kept tied/i)).toBeVisible();
+  expect(lemon).toHaveTextContent("0.5×");
+  await user.click(screen.getByRole("button", { name: "Cancel preview" }));
+  expect(steep).toHaveFocus();
+  const policy = () => screen.getByLabelText("Optimizer control");
+  const tie = () =>
+    screen.getByRole("checkbox", { name: "Keep equal awards tied" });
+  await user.click(tie());
+  await user.click(screen.getByRole("button", { name: "Cancel edit" }));
+  expect(policy()).toHaveFocus();
+  expect(tie()).toBeChecked();
+  await user.click(tie());
+  await user.click(screen.getByRole("button", { name: "Set automatic" }));
+  expect(policy()).toHaveFocus();
+  expect(tie()).not.toBeChecked();
+  await user.click(steep);
+  expect(lemon).toHaveAccessibleName(/proposed 1×/);
+  await user.click(screen.getByRole("button", { name: "Apply row" }));
+  expect(steep).toHaveFocus();
+  expect(lemon).toHaveTextContent("1×");
+});
+
+it("previews an exact moved bound, rejects tier conflicts and identifies an unselected infeasible row", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="paytable-bounds"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const diamond = (count: number) =>
+    screen.getByRole("button", {
+      name: new RegExp(`^Diamond, ${count} matches`, "u"),
+    });
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const fill = async (name: string, value: string) => {
+    const input = inspector.getByLabelText(name);
+    await user.clear(input);
+    await user.type(input, value);
+  };
+  await user.click(diamond(5));
+  await user.selectOptions(
+    inspector.getByLabelText("Optimizer control"),
+    "Bounded",
+  );
+  await fill("Cell increment ×", "0.05");
+  await fill("Maximum ×", "27");
+  await fill("Minimum ×", "26.01");
+  expect(inspector.getByText(/25×.*26.05×/)).toBeVisible();
+  expect(diamond(5)).toHaveTextContent("25×");
+  await user.click(inspector.getByRole("button", { name: "Apply bounds" }));
+  expect(diamond(5)).toHaveTextContent("26.05×");
+  await user.click(diamond(4));
+  await user.selectOptions(
+    inspector.getByLabelText("Optimizer control"),
+    "Bounded",
+  );
+  await fill("Minimum ×", "2");
+  await fill("Maximum ×", "2.2");
+  expect(inspector.getByRole("alert")).toHaveTextContent(/tier.*Star/i);
+  expect(
+    inspector.getByRole("button", { name: "Apply bounds" }),
+  ).toBeDisabled();
+  expect(diamond(4)).toHaveTextContent("5×");
+  await user.click(inspector.getByRole("button", { name: "Cancel edit" }));
+  await user.click(
+    inspector.getByRole("button", { name: "Enter exact award" }),
+  );
+  await fill("Award ×", "2");
+  await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
+  await user.click(screen.getByRole("button", { name: /^Cherry, 4 matches/ }));
+  expect(screen.getByText(/Diamond has no feasible progression/)).toBeVisible();
+});

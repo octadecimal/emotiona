@@ -155,7 +155,12 @@ it("removes disabled matches from math and can remap an award with its settings"
     ),
   );
   draft.edit("Lock Diamond award", (value) =>
-    editPay(value, diamond4, { ...edit, amount: "5.05", increment: "0.05" }),
+    editPay(value, diamond4, {
+      ...edit,
+      amount: "5.05",
+      increment: "0.05",
+      independent: true,
+    }),
   );
   const before = draft.revision.get().value;
   const { definition } = resolveLinesMath(linesAuthoringJson(before));
@@ -169,7 +174,12 @@ it("removes disabled matches from math and can remap an award with its settings"
   );
   expect(
     readPayCell(draft.revision.get().value, { symbolId: "star", count: 4 }),
-  ).toMatchObject({ amount: "5.05", policy: "Locked", increment: "0.05" });
+  ).toMatchObject({
+    amount: "5.05",
+    policy: "Locked",
+    increment: "0.05",
+    rule: { independent: true },
+  });
   draft.undo();
   expect(draft.revision.get().value).toBe(before);
   expect(readPayCell(before, { symbolId: "star", count: 4 })).toMatchObject({
@@ -187,4 +197,94 @@ it("removes disabled matches from math and can remap an award with its settings"
     policy: "Auto",
   });
   expect(applyPayRow(restored, "star", new Map())).toBe(restored);
+});
+
+// Equal awards from old drafts participate without authoring a rule.
+it("keeps cross-symbol ties by default and lets a single award opt out through undo", async () => {
+  const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+  const lemon4 = { symbolId: "lemon", count: 4 };
+  const lemonFit = () => {
+    const { value } = draft.revision.get();
+    const lemon = value.symbols.find(({ id }) => id === "lemon");
+    if (!lemon) throw new Error("Missing Lemon fixture.");
+    return proposePayRow(value, lemon, "Steep");
+  };
+  expect(lemonFit().values?.get(4)).toBeUndefined();
+  const optOut = { ...edit, policy: "Auto", independent: true } as const;
+  draft.edit("Allow independent award", (value) =>
+    editPay(value, lemon4, optOut),
+  );
+  const independent = draft.revision.get().value;
+  expect((await resolveLines(linesAuthoringJson(independent))).mathHash).toBe(
+    (await resolveLines(linesAuthoringJson(orchardLines))).mathHash,
+  );
+  const { values } = lemonFit();
+  expect(values?.get(4)).toBe("1");
+  draft.edit("Apply row", (value) =>
+    applyPayRow(value, "lemon", values ?? new Map()),
+  );
+  expect(readPayCell(draft.revision.get().value, lemon4).amount).toBe("1");
+  draft.undo();
+  expect(lemonFit().values?.get(4)).toBe("1");
+  draft.undo();
+  expect(lemonFit().values?.get(4)).toBeUndefined();
+});
+
+it("rejects a moving bound that crosses a tier or the next match award", () => {
+  const bounded = { ...edit, policy: "Bounded" } as const;
+  expect(() =>
+    editPay(orchardLines, diamond4, { ...bounded, min: "2", max: "2.2" }),
+  ).toThrow(/tier.*Star/iu);
+  expect(() =>
+    editPay(orchardLines, diamond4, { ...bounded, min: "26", max: "27" }),
+  ).toThrow(/5 matches/iu);
+  const lemon4 = { symbolId: "lemon", count: 4 };
+  expect(() =>
+    editPay(orchardLines, lemon4, { ...bounded, min: "0.9", max: "1.1" }),
+  ).toThrow(/tie.*Cherry/iu);
+  const raisedLemon5 = editPay(
+    orchardLines,
+    { symbolId: "lemon", count: 5 },
+    { ...edit, amount: "3" },
+  );
+  expect(() =>
+    editPay(raisedLemon5, lemon4, {
+      ...bounded,
+      min: "2.1",
+      max: "2.2",
+      independent: true,
+    }),
+  ).toThrow(/tier.*Bell/iu);
+});
+
+it("does not revise an implicit Auto or Disabled award when no settings change", () => {
+  expect(editPay(orchardLines, diamond4, { ...edit, policy: "Auto" })).toBe(
+    orchardLines,
+  );
+  expect(
+    editPay(
+      orchardLines,
+      { symbolId: "diamond", count: 1 },
+      {
+        ...edit,
+        policy: "Disabled",
+      },
+    ),
+  ).toBe(orchardLines);
+});
+
+it("rejects a row application that breaks a tie, a lock, or the increment", () => {
+  expect(() => applyPayRow(orchardLines, "lemon", new Map([[4, "1"]]))).toThrow(
+    /tie/iu,
+  );
+  const locked = editPay(orchardLines, diamond5, edit);
+  expect(() => applyPayRow(locked, "diamond", new Map([[5, "26"]]))).toThrow(
+    /locked/iu,
+  );
+  expect(() =>
+    applyPayRow(orchardLines, "diamond", new Map([[5, "25.05"]])),
+  ).toThrow(/multiple/iu);
+  expect(applyPayRow(orchardLines, "diamond", new Map([[5, "25"]]))).toBe(
+    orchardLines,
+  );
 });
