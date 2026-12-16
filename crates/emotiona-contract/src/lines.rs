@@ -209,10 +209,10 @@ impl<'a> CyclicLines<'a> {
 }
 
 fn highest<'a>(candidates: &[&'a Award]) -> Option<&'a Award> {
-    candidates.iter().copied().max_by_key(|award| {
-        // All candidates share a symbol ID. Prefer the lowest count for equal amounts.
-        (award.amount, std::cmp::Reverse(award.count))
-    })
+    candidates
+        .iter()
+        .copied()
+        .max_by_key(|award| (award.amount, award.count))
 }
 
 impl Evaluation for CyclicLines<'_> {

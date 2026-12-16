@@ -32,7 +32,7 @@ The [v1 Lines evaluator](../../crates/emotiona-contract/ROUND.md#cyclic-lines-ev
 Rules:
 
 - Draw each reel independently over its own cyclic strip length. Count distinct stop tuples separately even when their visible symbols repeat.
-- Select the highest qualifying left-to-right award per enabled geometry. Break ties by canonical award key. Credit distinct lines in ascending ID order in original-total-wager units until the round finishes or reaches its hard cap.
+- Select the highest qualifying left-to-right award per enabled geometry. Break ties by choosing the longest qualifying match. Credit distinct lines in ascending ID order in original-total-wager units until the round finishes or reaches its hard cap.
 - Keep pre-cap match traces separate from credited amounts and reject exact enumeration above the reported work limit.
 
 ### Slice 2: Symbols and parameter inspector

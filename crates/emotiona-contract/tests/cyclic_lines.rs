@@ -122,7 +122,7 @@ fn reference(definition: &Definition, stops: [u32; 5]) -> BTreeMap<&str, Vec<Can
                         })
                 })
                 .collect();
-            candidates.sort_unstable_by(|a, b| b.amount.cmp(&a.amount).then(a.count.cmp(&b.count)));
+            candidates.sort_unstable_by(|a, b| b.amount.cmp(&a.amount).then(b.count.cmp(&a.count)));
             (line.id.as_str(), candidates)
         })
         .collect()
