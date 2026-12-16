@@ -67,3 +67,90 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
   expect(chance).toHaveValue("7");
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
+
+it("discards just the invalid Targets text while Targets is unavailable", async () => {
+  const user = userEvent.setup();
+  const host = (available: boolean) => (
+    <StudioPreviewHost
+      registry={{
+        ...studioPreviewRegistry,
+        capabilities: available
+          ? studioPreviewRegistry.capabilities
+          : new Set(["lines-symbols"]),
+      }}
+      viewer="targets-discard-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>
+  );
+  const { rerender } = render(host(true));
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Diamond" }));
+  const name = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Sapphire");
+  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  await user.click(screen.getByRole("button", { name: "Targets" }));
+  await user.click(screen.getByRole("button", { name: "2× payout" }));
+  const chanceLabel = "Chance (% of paid rounds)";
+  const chance = screen.getByRole("textbox", { name: chanceLabel });
+  await user.clear(chance);
+  // Withdraw the editor with a valid live change and invalid text in the same gesture.
+  await user.type(chance, "8x");
+  expect(chance).toHaveValue("8x");
+  await act(() => Promise.resolve(rerender(host(false))));
+  await user.click(
+    screen.getByRole("button", { name: "Discard unapplied target input" }),
+  );
+  expect(screen.getByRole("button", { name: "Sapphire" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+
+  await act(() => Promise.resolve(rerender(host(true))));
+  await user.click(screen.getByRole("button", { name: "Targets" }));
+  expect(screen.getByRole("textbox", { name: chanceLabel })).toHaveValue("8");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("textbox", { name: chanceLabel })).toHaveValue("7");
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  expect(screen.getByRole("button", { name: "Sapphire" })).toBeVisible();
+});
+
+it("restores a zero-chance range using its known RTP points and highlights seed edits", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="targets-zero-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  const range = screen.getByRole("button", { name: "1× to <5×" });
+  await user.click(range);
+  const chance = screen.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await user.clear(chance);
+  await user.type(chance, "0");
+  await user.keyboard("{Enter}");
+  expect(range).toHaveAccessibleDescription(/0% chance/u);
+  await user.click(screen.getByRole("button", { name: "RTP share" }));
+  const points = screen.getByRole("textbox", { name: "RTP points" });
+  await user.clear(points);
+  await user.type(points, "34");
+  await user.keyboard("{Enter}");
+  expect(range).toHaveAccessibleDescription(/17% chance. 34 RTP points/u);
+
+  const seeds = screen.getByRole("textbox", { name: "Minimum unique seeds" });
+  await user.clear(seeds);
+  await user.type(seeds, "19000");
+  await user.keyboard("{Enter}");
+  expect(range).toHaveAccessibleDescription(
+    /19,000 minimum seeds.*Changed in this edit/u,
+  );
+  expect(range.querySelector(".studio-mix-moved")).toHaveTextContent("19,000");
+  expect(screen.getByText("18,000 → 19,000")).toBeVisible();
+});

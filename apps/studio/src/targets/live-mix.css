@@ -173,6 +173,7 @@
 }
 .studio-mix-inspector input[type="range"] {
   min-height: 1.75rem;
+  touch-action: pan-y pinch-zoom;
   accent-color: var(--preview-accent);
 }
 .studio-mix-add {

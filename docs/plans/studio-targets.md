@@ -46,9 +46,9 @@ Added the [live Lines mix editor](../../apps/studio/src/targets/live-mix-view.ts
 
 Rules:
 
-- Rebalance with the exact ledger. Range locks preserve round chance and exact locks reserve conditional share inside their range. The Orchard starter keeps 35% hits and 96% planned RTP through edits.
-- Apply each valid change immediately and highlight its effects. One undo restores a complete gesture. Keep invalid input in the inspector and retain the last valid allocation.
-- Keep seed minima independent of probability. Reachability and seed coverage require their own evidence.
+- Rebalance with the exact ledger. A locked range keeps its round chance while an editable exact return can move within it. Reserve locked conditional shares first and redistribute the remaining chance proportionally among flexible siblings. The Orchard starter keeps 35% hits and 96% planned RTP through edits. A range at zero chance can be restored in RTP points when its conditional mean is known.
+- Apply each valid change immediately. One undo restores a complete gesture, and a canceled slider drag rolls back only that gesture. On touch screens the slider allows vertical page scrolling. Keep invalid input and the last valid allocation when an editor is withdrawn. Explicit discard removes only unapplied input and preserves the validated draft and its history.
+- Show changed seed minima in amber and list their before and after counts alongside changes to range chance. Seed minima stay independent of probability. Reachability and seed coverage require their own evidence.
 
 ### Slice 3: Feasibility and handoff
 

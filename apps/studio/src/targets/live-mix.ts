@@ -59,6 +59,14 @@ function conditionalMix(input: LinesAllocationInput) {
   });
 }
 
+export function mixRangeMean(
+  input: LinesAllocationInput,
+  current: Range,
+  index: number,
+) {
+  return current.mean ?? conditionalMix(input).ranges[index]?.mean ?? null;
+}
+
 function revisedExact(
   range: RangeInput,
   current: Range,
@@ -87,14 +95,24 @@ function revisedExact(
     throw new RangeError(
       "Unlock another exact payout to make room within this range.",
     );
-  const probability = quotient(sum(chance, flexible), difference(one, locked));
-  if (
-    range.share.kind === "locked" &&
-    !sameValue(probability, current.probability)
-  ) {
-    throw new RangeError(
-      "Unlock the range to change this exact payout while preserving its siblings.",
-    );
+  const budget = difference(one, locked);
+  const probability =
+    range.share.kind === "locked"
+      ? current.probability
+      : quotient(sum(chance, flexible), budget);
+  let siblingScale = one;
+  if (range.share.kind === "locked") {
+    const available = product(probability, budget);
+    if (lessThan(available, chance))
+      throw new RangeError(
+        "This payout exceeds the available chance in the locked range.",
+      );
+    const remaining = difference(available, chance);
+    if (flexible.numerator > 0n) siblingScale = quotient(remaining, flexible);
+    else if (remaining.numerator > 0n)
+      throw new RangeError(
+        "Unlock the range to free chance with no flexible sibling allocation.",
+      );
   }
   function rescale(previous: typeof range.share, mass: AllocationFraction) {
     return previous.kind === "locked" || probability.numerator === 0n
@@ -108,12 +126,17 @@ function revisedExact(
       ...leaf,
       share: rescale(
         leaf.share,
-        leaf === exact ? chance : (current.exacts[index]?.probability ?? zero),
+        leaf === exact
+          ? chance
+          : product(current.exacts[index]?.probability ?? zero, siblingScale),
       ),
     })),
     remainder: {
       ...range.remainder,
-      share: rescale(range.remainder.share, current.remainder.probability),
+      share: rescale(
+        range.remainder.share,
+        product(current.remainder.probability, siblingScale),
+      ),
     },
   };
 }
@@ -123,6 +146,7 @@ function chooseBalance(
   measured: readonly Pick<Range, "probability" | "mean" | "contribution">[],
   zeroProbability: AllocationFraction,
   edited: number,
+  lockedRangeEditRtp: AllocationFraction | null,
 ) {
   const flexible = measured.flatMap((bucket, index) =>
     index !== edited && ranges[index]?.share.kind === "flexible" && bucket.mean
@@ -183,11 +207,43 @@ function chooseBalance(
       }
     }
   }
-  if (!best)
-    throw new RangeError(
-      "This edit cannot keep 35% hits and 96% RTP. Try a smaller change or unlock another range.",
-    );
-  return best.values;
+  if (best) return best.values;
+  if (lockedRangeEditRtp) {
+    // A large change can need probability from several donor ranges.
+    // Moving all flexible mass to an extreme bounds the reachable RTP;
+    // interpolate toward that allocation while preserving the hit total.
+    let mass = zero;
+    let actual = zero;
+    let lowest = flexible[0];
+    let highest = flexible[0];
+    for (const entry of flexible) {
+      mass = sum(mass, entry.bucket.probability);
+      actual = sum(actual, product(entry.bucket.probability, entry.mean));
+      if (lowest && lessThan(entry.mean, lowest.mean)) lowest = entry;
+      if (highest && lessThan(highest.mean, entry.mean)) highest = entry;
+    }
+    const extreme = lessThan(lockedRangeEditRtp, targetRtp) ? highest : lowest;
+    if (extreme) {
+      const needed = magnitude(lockedRangeEditRtp, targetRtp);
+      const capacity = magnitude(actual, product(mass, extreme.mean));
+      if (capacity.numerator > 0n && !lessThan(capacity, needed)) {
+        const transfer = quotient(needed, capacity);
+        const stay = difference(one, transfer);
+        return new Map(
+          flexible.map(({ index, bucket }) => [
+            index,
+            sum(
+              product(bucket.probability, stay),
+              index === extreme.index ? product(mass, transfer) : zero,
+            ),
+          ]),
+        );
+      }
+    }
+  }
+  throw new RangeError(
+    "This edit cannot keep 35% hits and 96% RTP. Try a smaller change or unlock another range.",
+  );
 }
 
 export function editMix(
@@ -209,7 +265,7 @@ export function editMix(
     throw new RangeError("Select an exact payout within the range.");
   const mean =
     payout === undefined
-      ? (current.mean ?? conditionalMix(input).ranges[index]?.mean)
+      ? mixRangeMean(input, current, index)
       : fraction(payout, wagerUnits);
   if (quantity === "contribution" && (!mean || mean.numerator === 0n)) {
     throw new RangeError("Enter chance when the mean payout is undefined.");
@@ -262,7 +318,13 @@ export function editMix(
   const updates =
     sameValue(total, one) && rtp && sameValue(rtp, targetRtp)
       ? new Map<number, AllocationFraction>()
-      : chooseBalance(ranges, measured, before.zero.probability, index);
+      : chooseBalance(
+          ranges,
+          measured,
+          before.zero.probability,
+          index,
+          range.share.kind === "locked" ? rtp : null,
+        );
   return checkedMix({
     ...input,
     ranges: ranges.map((bucket, position) => {

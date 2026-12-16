@@ -39,7 +39,7 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   await page.mouse.down();
   await page.mouse.move(x(7.5), y, { steps: 3 });
   await expect(
-    inspector.locator('dl[aria-label="Changes to range chances"]'),
+    inspector.locator('dl[aria-label="Changes to mix"]'),
   ).toContainText("17% →");
   await expect(page.locator('dl[aria-label="Planned totals"]')).toContainText(
     "96%",
@@ -49,9 +49,9 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   );
   await page.mouse.move(x(8), y, { steps: 3 });
   await expect(value).toHaveValue("8");
-  await expect(
-    page.locator('dl[aria-label="Changes to range chances"]'),
-  ).toContainText("17% → 18%");
+  await expect(page.locator('dl[aria-label="Changes to mix"]')).toContainText(
+    "17% → 18%",
+  );
   await page.mouse.up();
   await undo.click();
   await expect(value).toHaveValue("7");
@@ -60,7 +60,7 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   await value.press("Enter");
   await expect(exact).toContainText("8%");
   await expect(
-    inspector.locator('dl[aria-label="Changes to range chances"]'),
+    inspector.locator('dl[aria-label="Changes to mix"]'),
   ).toContainText("17% → 18%");
   await slider.press("ArrowRight");
   await expect(value).toHaveValue("8.01");
@@ -131,4 +131,80 @@ test("game-first and Targets share a draft and returning never writes a legacy s
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+test("phone slider commits a touch drag and rolls back a canceled touch", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "Uses Chromium touch input at phone width.");
+  await choosePreview(page, "Quick start");
+  await page.getByRole("button", { name: "2× payout", exact: true }).tap();
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const slider = inspector.getByRole("slider", { name: "Adjust chance" });
+  const value = inspector.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await slider.scrollIntoViewIfNeeded();
+  const touch = await page.context().newCDPSession(page);
+  // A vertical swipe starting on the slider should still scroll the page.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await slider.scrollIntoViewIfNeeded();
+  // Keep an invalid edit while a vertical swipe takes over the slider.
+  await value.fill("7x");
+  await value.press("Enter");
+  await slider.scrollIntoViewIfNeeded();
+  const startY = await page.evaluate(() => scrollY);
+  const scrollBox = await slider.boundingBox();
+  if (!scrollBox) throw new Error("Expected the slider to be visible.");
+  const swipe = { x: scrollBox.x + 40, y: scrollBox.y + scrollBox.height / 2 };
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [swipe],
+  });
+  for (const offset of [15, 40, 80]) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ ...swipe, y: swipe.y + offset }],
+    });
+  }
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(startY);
+  await expect(value).toHaveValue("7x");
+  await inspector.getByRole("button", { name: "Restore valid values" }).click();
+  await expect(value).toHaveValue("7");
+  await expect(undo).toBeDisabled();
+  await slider.scrollIntoViewIfNeeded();
+  const dragBox = await slider.boundingBox();
+  if (!dragBox) throw new Error("Expected the slider to be visible.");
+
+  const point = (chance: number) => ({
+    x: dragBox.x + 8 + ((dragBox.width - 16) * chance) / 35,
+    y: dragBox.y + dragBox.height / 2,
+  });
+  for (const end of ["touchCancel", "touchEnd"] as const) {
+    await value.focus();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [point(7)],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [point(10)],
+    });
+    await expect(value).toHaveValue("10");
+    await touch.send("Input.dispatchTouchEvent", {
+      type: end,
+      touchPoints: [],
+    });
+    await expect(value).toHaveValue(end === "touchCancel" ? "7" : "10");
+    if (end === "touchCancel") await expect(undo).toBeDisabled();
+  }
+  await undo.click();
+  await expect(value).toHaveValue("7");
+  await expect(undo).toBeDisabled();
 });

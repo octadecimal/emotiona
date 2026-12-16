@@ -10,6 +10,7 @@ import {
   changeMixSeeds,
   editMix,
   lockMix,
+  mixRangeMean,
   sameValue,
 } from "./live-mix";
 import type { MixQuantity, MixSelection } from "./live-mix";
@@ -27,6 +28,7 @@ import { wagerUnits } from "./live-mix-starter";
 
 type InputName = "allocation" | "seeds";
 type Invalid = { field: InputName; message: string };
+type RawInput = { field: InputName; text: string };
 
 function TargetControls<Draft extends TargetDraft>({
   draft,
@@ -58,7 +60,7 @@ function TargetControls<Draft extends TargetDraft>({
       ? rangeLabel(ledger, range)
       : multiplier(payout) + " payout";
   const [quantity, setQuantity] = useState<MixQuantity>("chance");
-  const [raw, setRaw] = useState<{ field: InputName; text: string }>();
+  const [raw, setRaw] = useState<RawInput>();
   const [invalid, setInvalid] = useState<Invalid>();
   const [newPayout, setNewPayout] = useState("");
   const [addError, setAddError] = useState("");
@@ -66,7 +68,11 @@ function TargetControls<Draft extends TargetDraft>({
     transaction: ReturnType<typeof draft.beginEdit>;
     base: Draft;
   } | null>(null);
-  const sliding = useRef(false);
+  const slide = useRef<{
+    pointerId: number;
+    raw: RawInput | undefined;
+    invalid: Invalid | undefined;
+  } | null>(null);
 
   if (!bucket || !definition) return null;
   const locked = definition.share.kind === "locked";
@@ -74,16 +80,29 @@ function TargetControls<Draft extends TargetDraft>({
     quantity === "chance" ? bucket.probability : bucket.contribution;
   const displayed = decimalText(metric, 100n);
   const seeds = bucket.minima.distinctSeeds ?? 0;
-  const chances = [ledger.zero, ...ledger.ranges].flatMap((entry, position) => {
-    const prior = [previous.zero, ...previous.ranges][position];
-    if (!prior || sameValue(prior.probability, entry.probability)) return [];
-    return [
-      {
-        label: rangeLabel(ledger, position - 1),
+  const changes = [ledger.zero, ...ledger.ranges].flatMap((entry, position) => {
+    const prior =
+      position === 0 ? previous.zero : previous.ranges[position - 1];
+    if (!prior) return [];
+    const label = rangeLabel(ledger, position - 1);
+    const rows = [];
+    if (!sameValue(prior.probability, entry.probability)) {
+      rows.push({
+        label,
         before: percent(prior.probability),
         after: percent(entry.probability),
-      },
-    ];
+      });
+    }
+    const beforeSeeds = prior.minima.distinctSeeds ?? 0;
+    const afterSeeds = entry.minima.distinctSeeds ?? 0;
+    if (beforeSeeds !== afterSeeds) {
+      rows.push({
+        label: label + " minimum seeds",
+        before: beforeSeeds.toLocaleString(),
+        after: afterSeeds.toLocaleString(),
+      });
+    }
+    return rows;
   });
 
   function start(label: string) {
@@ -100,14 +119,28 @@ function TargetControls<Draft extends TargetDraft>({
     if (cancel) edit.current?.transaction.cancel();
     else edit.current?.transaction.commit();
     edit.current = null;
-    sliding.current = false;
   }
 
   function restore() {
+    slide.current = null;
     finish();
     setRaw(undefined);
     setInvalid(undefined);
     draft.setPending(false);
+  }
+
+  function completeSlide(pointerId: number, canceled: boolean) {
+    const previous = slide.current;
+    if (previous?.pointerId !== pointerId) return;
+    slide.current = null;
+    finish(canceled);
+    if (canceled) {
+      setRaw(previous.raw);
+      setInvalid(previous.invalid);
+      draft.setPending(!!previous.invalid, "targets");
+    } else if (!invalid) {
+      setRaw(undefined);
+    }
   }
 
   function update(field: InputName, text: string) {
@@ -154,8 +187,11 @@ function TargetControls<Draft extends TargetDraft>({
   const numericLabel =
     quantity === "chance" ? "Chance (% of paid rounds)" : "RTP points";
   const showAllocation = range >= 0 && !locked;
-  const unavailableContribution =
-    !exact && (!bucket.mean || bucket.mean.numerator === 0n);
+  const editableMean =
+    showAllocation && !exact && parent
+      ? mixRangeMean(input, parent, range)
+      : null;
+  const unavailableContribution = !exact && !editableMean?.numerator;
   return (
     <div
       className="studio-mix-inspector"
@@ -252,22 +288,27 @@ function TargetControls<Draft extends TargetDraft>({
             value={displayed.replace(/^</u, "")}
             disabled={invalid?.field === "seeds"}
             onPointerDown={(event) => {
-              if (event.button !== 0) return;
-              sliding.current = true;
+              if (event.button !== 0 || slide.current) return;
+              // A pointer drag starts after any focused text edit is committed.
+              finish();
+              slide.current = {
+                pointerId: event.pointerId,
+                raw: invalid ? raw : undefined,
+                invalid,
+              };
               event.currentTarget.setPointerCapture(event.pointerId);
             }}
-            onPointerUp={() => {
-              finish();
-              if (!invalid) setRaw(undefined);
+            onPointerUp={(event) => completeSlide(event.pointerId, false)}
+            onPointerCancel={(event) => completeSlide(event.pointerId, true)}
+            onLostPointerCapture={(event) =>
+              completeSlide(event.pointerId, true)
+            }
+            onBlur={() => {
+              if (!slide.current) blur();
             }}
-            onPointerCancel={() => {
-              finish(true);
-              restore();
-            }}
-            onBlur={blur}
             onChange={(event) => {
               update("allocation", event.currentTarget.value);
-              if (!sliding.current) finish();
+              if (!slide.current) finish();
             }}
           />
         </>
@@ -322,12 +363,12 @@ function TargetControls<Draft extends TargetDraft>({
           ? "Exact locks reserve a share within the range."
           : "Amber shows changed values."}
       </p>
-      {chances.length > 0 && (
+      {changes.length > 0 && (
         <dl
           className="studio-mix-details studio-mix-changes"
-          aria-label="Changes to range chances"
+          aria-label="Changes to mix"
         >
-          {chances.map((change) => (
+          {changes.map((change) => (
             <div key={change.label}>
               <dt>{change.label}</dt>
               <dd>

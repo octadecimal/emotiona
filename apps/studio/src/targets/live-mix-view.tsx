@@ -96,11 +96,13 @@ function MetricValues({
   contribution,
   seeds,
   moved,
+  seedsChanged,
 }: {
   probability: AllocationFraction;
   contribution: AllocationFraction | null;
   seeds: number | undefined;
   moved: boolean;
+  seedsChanged?: boolean;
 }) {
   return (
     <>
@@ -110,7 +112,9 @@ function MetricValues({
       <span className={moved ? "studio-mix-moved" : undefined}>
         {decimalText(contribution, 100n)}
       </span>
-      <span>{seeds?.toLocaleString() ?? "—"}</span>
+      <span className={seedsChanged ? "studio-mix-moved" : undefined}>
+        {seeds?.toLocaleString() ?? "—"}
+      </span>
     </>
   );
 }
@@ -185,6 +189,9 @@ export function LiveMix<Draft extends TargetDraft>({
               : revision.value.targets.ranges[range];
           const prior = range < 0 ? before.zero : before.ranges[range];
           const moved = changed(prior, bucket);
+          const seedsChanged =
+            (prior?.minima.distinctSeeds ?? 0) !==
+            (bucket.minima.distinctSeeds ?? 0);
           const locked = definition?.share.kind === "locked";
           const children = "exacts" in bucket ? bucket.exacts : [];
           const expanded = open === range;
@@ -194,7 +201,11 @@ export function LiveMix<Draft extends TargetDraft>({
                 type="button"
                 className="studio-mix-row"
                 aria-label={label}
-                aria-description={describe(bucket, locked, moved)}
+                aria-description={describe(
+                  bucket,
+                  locked,
+                  moved || seedsChanged,
+                )}
                 aria-expanded={range < 0 ? undefined : expanded}
                 aria-current={
                   selection?.range === range && selection.payout === undefined
@@ -225,6 +236,7 @@ export function LiveMix<Draft extends TargetDraft>({
                   {...bucket}
                   seeds={bucket.minima.distinctSeeds}
                   moved={moved}
+                  seedsChanged={seedsChanged}
                 />
               </button>
               {expanded &&
