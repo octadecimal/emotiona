@@ -11,6 +11,7 @@ axum = "0.8"
 base64 = "0.22"
 emotiona-contract = { path = "../emotiona-contract" }
 emotiona-core = { path = "../emotiona-core" }
+emotiona-export = { path = "../emotiona-export" }
 getrandom = "0.3"
 http-body-util = "0.1"
 mime = "0.3"

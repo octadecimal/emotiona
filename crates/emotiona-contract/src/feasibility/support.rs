@@ -7,13 +7,13 @@ use crate::{
     round::{MAX_STEPS, RoundError, Rules, play_resolved_round},
     stream::Seed,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_SEARCH_SEEDS: usize = 10_000;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SnapshotIdentity {
     math_hash: String,
     round_version: u32,
