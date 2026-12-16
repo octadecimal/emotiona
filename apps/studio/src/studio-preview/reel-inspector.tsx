@@ -1,4 +1,10 @@
-import { useStudioValue } from "./draft";
+import { useStudioSelector, useStudioValue } from "./draft";
+import { fitSession } from "./fit-session";
+import {
+  fitArrangementHelp,
+  fitBlockReason,
+  fitCountScope,
+} from "./fit-settings";
 import { isLocked, toggleStopLock } from "./reel-edits";
 import {
   countStops,
@@ -14,10 +20,17 @@ import { SymbolGlyph } from "./symbol-glyph";
 export function ReelInspector({
   draft,
   inspect,
+  openStage,
+  available,
   position,
 }: EditorProps<LinesDraft> & { position: ReelStop }) {
   const { id, value } = useStudioValue(draft.revision);
   const pending = useStudioValue(draft.pending);
+  const fit = fitSession(draft);
+  const searching = useStudioSelector(
+    fit.state,
+    (state) => state.kind === "running",
+  );
   const symbolId = value.strips[position.reel]?.[position.stop];
   const symbol = value.symbols.find((item) => item.id === symbolId);
   if (!symbol) return null;
@@ -29,6 +42,11 @@ export function ReelInspector({
   const strip = value.strips[position.reel] ?? [];
   const count = countStops(strip, symbol.id);
   const view = reelViewing(draft);
+  const showFit =
+    available.includes("optimize") && value.source !== "independent";
+  const fitBlocked = fitBlockReason(value);
+  const scope = { kind: "reel", reel: position.reel } as const;
+  const fitExcluded = fitCountScope(value, scope).excluded.length > 0;
 
   function arm(action: StopEdit) {
     if (!draft.pending.get())
@@ -63,6 +81,20 @@ export function ReelInspector({
         {countLocked && " · Count locked"}
       </p>
       <div className="studio-preview-actions">
+        {showFit && (
+          <button
+            type="button"
+            disabled={
+              pending || Boolean(fitBlocked) || (fitExcluded && !searching)
+            }
+            onClick={() => {
+              fit.setScope(scope);
+              openStage("optimize");
+            }}
+          >
+            {searching ? "View active search" : "Fit this reel"}
+          </button>
+        )}
         <button
           type="button"
           disabled={pending}
@@ -128,6 +160,14 @@ export function ReelInspector({
           {countLocked ? "Unlock count" : "Lock count"}
         </button>
       </div>
+      {showFit && fitBlocked && (
+        <p className="studio-symbol-note">{fitBlocked}</p>
+      )}
+      {showFit && !fitBlocked && fitExcluded && (
+        <p className="studio-symbol-note">
+          This reel has applied arrangement limits. {fitArrangementHelp}
+        </p>
+      )}
     </div>
   );
 }

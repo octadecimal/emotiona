@@ -1,4 +1,5 @@
 import { LiveMix } from "../targets/live-mix-view";
+import { FitView } from "./fit-view";
 import { decodeLinesDraft, linesMode } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
@@ -16,8 +17,17 @@ const targetsEditor = {
   View: LiveMix,
 } satisfies StudioEditor<LinesDraft>;
 
+const optimizeEditor = {
+  requires: ["lines-optimizer"],
+  View: FitView,
+} satisfies StudioEditor<LinesDraft>;
+
 export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
-  capabilities: new Set([...symbolsEditor.requires, ...targetsEditor.requires]),
+  capabilities: new Set([
+    ...symbolsEditor.requires,
+    ...targetsEditor.requires,
+    ...optimizeEditor.requires,
+  ]),
   decode: decodeLinesDraft,
   modes: () => [linesMode],
   sources: [
@@ -36,7 +46,11 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       input: () => orchardLines,
     },
   ],
-  editors: { game: symbolsEditor, targets: targetsEditor },
+  editors: {
+    game: symbolsEditor,
+    targets: targetsEditor,
+    optimize: optimizeEditor,
+  },
   panels: { inspector: LinesInspector, preview: LinesPreview },
   panelCapabilities: {
     preview: symbolsEditor.requires,
