@@ -38,11 +38,27 @@ type Draft = StudioDraft<LinesDraft>;
 function createReelViewing(draft: Draft) {
   // Stop positions are session view state. Only the edit actions touch history.
   const centers = signal<readonly number[]>(
-    draft.revision.get().value.strips.map(() => 1),
+    draft.revision.get().value.strips.map((strip) => wrap(1, strip.length)),
   );
   const activeReel = signal(0);
   const linked = signal(true);
   const tool = signal<StopTool | null>(null);
+  let lengths = draft.revision.get().value.strips.map((strip) => strip.length);
+
+  draft.revision.subscribe(() => {
+    tool.set(null);
+    const nextLengths = draft.revision
+      .get()
+      .value.strips.map((strip) => strip.length);
+    if (nextLengths.some((length, index) => length !== lengths[index])) {
+      centers.set(
+        nextLengths.map((length, index) =>
+          wrap(centers.get()[index] ?? 1, length),
+        ),
+      );
+      lengths = nextLengths;
+    }
+  });
 
   return {
     centers,
@@ -78,21 +94,38 @@ export function reelViewing(draft: Draft) {
 
 export function findOnReel(draft: Draft, symbol: string) {
   const view = reelViewing(draft);
-  const { strips } = draft.revision.get().value;
+  const value = draft.revision.get().value;
+  const { strips } = value;
   const active = view.activeReel.get();
-  const reel = !strips[active]?.includes(symbol)
-    ? strips.findIndex((strip) => strip.includes(symbol))
-    : active;
-  const strip = strips[reel];
-  if (!strip?.includes(symbol)) return;
+  const selected = selectedStop(value, draft.selection.get());
+  const current =
+    selected && strips[selected.reel]?.[selected.stop] === symbol
+      ? selected
+      : undefined;
+  const start = current?.reel ?? active;
 
-  const center = wrap(view.centers.get()[reel] ?? 1, strip.length);
-  for (let delta = 1; delta <= strip.length; delta += 1) {
-    const stop = wrap(center + delta, strip.length);
-    if (strip[stop] === symbol) {
+  function seek(reel: number, skip?: number) {
+    const strip = strips[reel];
+    if (!strip) return;
+    const center = wrap(view.centers.get()[reel] ?? 1, strip.length);
+    const origin = skip ?? center;
+    for (
+      let step = skip === undefined ? 0 : 1;
+      step < strip.length;
+      step += 1
+    ) {
+      const stop = wrap(origin + step, strip.length);
+      if (strip[stop] !== symbol) continue;
       view.activeReel.set(reel);
-      view.shift(reel, delta === strip.length ? 0 : delta);
+      view.shift(reel, wrap(stop - center, strip.length));
       return stopSelection({ reel, stop });
     }
   }
+
+  for (let index = 0; index < strips.length; index += 1) {
+    const reel = wrap(start + index, strips.length);
+    const match = seek(reel, index === 0 ? current?.stop : undefined);
+    if (match) return match;
+  }
+  if (current) return stopSelection(current);
 }

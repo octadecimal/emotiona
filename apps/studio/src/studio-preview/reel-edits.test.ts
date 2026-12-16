@@ -8,6 +8,125 @@ import {
 } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { editStops, toggleStopLock } from "./reel-edits";
+import { resizeReels, setReelConstraints } from "./reel-constraints";
+import { findOnReel, reelViewing, stopSelection } from "./reel-viewing";
+
+it("loads independent length bounds and enforces count locks on copies and symbol remaps", () => {
+  const constraints = [
+    {
+      reel: 0,
+      min: 2,
+      max: 10,
+      fixed: 10,
+      counts: [{ symbolId: "diamond", count: 1 }],
+    },
+  ];
+  const value = decodeLinesDraft({
+    ...orchardLines,
+    reelConstraints: constraints,
+  });
+  expect(value).toMatchObject({ reelConstraints: constraints });
+  expect(() =>
+    decodeLinesDraft({
+      ...orchardLines,
+      reelConstraints: [{ reel: 0, min: 11, counts: [] }],
+    }),
+  ).toThrow(/reel 1/i);
+  expect(() =>
+    editStops(value, "copy", { reel: 1, stop: 0 }, { reel: 0, stop: 2 }),
+  ).toThrow(/Diamond/i);
+  expect(() =>
+    changeSymbolParticipation(value, "lemon", "delete", "diamond"),
+  ).toThrow(/Diamond/i);
+});
+
+it("finds a Diamond on another reel when the current reel has only the selected occurrence", () => {
+  const draft = createStudioDraft(
+    decodeLinesDraft(orchardLines),
+    decodeLinesDraft,
+    "base",
+  );
+  draft.select(stopSelection({ reel: 0, stop: 2 }));
+  const view = reelViewing(draft);
+  view.shift(0, 1);
+  expect(findOnReel(draft, "diamond")).toEqual(
+    stopSelection({ reel: 1, stop: 1 }),
+  );
+  expect(view.activeReel.get()).toBe(1);
+});
+
+it("clears the armed tool when history moves away from its revision", () => {
+  const draft = createStudioDraft(
+    decodeLinesDraft(orchardLines),
+    decodeLinesDraft,
+    "base",
+  );
+  const from = { reel: 0, stop: 2 };
+  draft.edit("Lock stop", (value) => toggleStopLock(value, from));
+  const view = reelViewing(draft);
+  view.tool.set({ action: "copy", from, revision: draft.revision.get().id });
+  draft.undo();
+  draft.redo();
+  expect(view.tool.get()).toBeNull();
+});
+
+it("rejects a conflicting bank resize atomically and keeps constraints out of math identity", async () => {
+  const initial = decodeLinesDraft(orchardLines);
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  const end = { reel: 1, stop: 9 };
+  draft.edit("Lock end", (value) => toggleStopLock(value, end));
+  draft.edit("Lock Diamond count", (value) =>
+    setReelConstraints(value, {
+      reel: 0,
+      min: 2,
+      max: 12,
+      counts: [{ symbolId: "diamond", count: 1 }],
+    }),
+  );
+  const locked = draft.revision.get();
+  const mathHash = async (value: typeof initial) =>
+    (await resolveLines(linesAuthoringJson(value))).mathHash;
+  expect(await mathHash(locked.value)).toBe(await mathHash(initial));
+  expect(() =>
+    draft.edit("Resize bank", (value) =>
+      resizeReels(
+        value,
+        new Map([
+          [0, 6],
+          [1, 9],
+        ]),
+        "cherry",
+      ),
+    ),
+  ).toThrow("Unlock reel 2, stop 10");
+  expect(() => resizeReels(locked.value, new Map([[0, 2]]), "cherry")).toThrow(
+    /Diamond/,
+  );
+  expect(() =>
+    resizeReels(locked.value, new Map([[0, 11]]), "diamond"),
+  ).toThrow(/Diamond/);
+  expect(() => resizeReels(locked.value, new Map([[0, 13]]), "cherry")).toThrow(
+    /2 to 12/,
+  );
+  expect(draft.revision.get()).toBe(locked);
+  expect(draft.history.get().position).toBe(2);
+
+  draft.recordEstimate(locked);
+  draft.edit("Resize reel 1", (value) =>
+    resizeReels(value, new Map([[0, 6]]), "cherry"),
+  );
+  expect(draft.revision.get().value.strips[0]).toEqual(
+    initial.strips[0]?.slice(0, 6),
+  );
+  expect(draft.revision.get().value.lockedStops).toEqual([end]);
+  expect(draft.estimatesStale.get()).toBe(true);
+  expect(await mathHash(draft.revision.get().value)).not.toBe(
+    await mathHash(initial),
+  );
+  draft.undo();
+  expect(draft.revision.get()).toBe(locked);
+  expect(draft.estimatesStale.get()).toBe(false);
+});
 
 it("validates authoring locks without changing executable identity", async () => {
   const value = decodeLinesDraft(orchardLines);

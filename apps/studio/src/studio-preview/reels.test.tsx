@@ -7,6 +7,53 @@ import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import { StudioShell } from "./shell";
+import { ReelsEditor } from "./reels-editor";
+
+it("resizes a mixed bank atomically and shows a two-stop strip in all three rows", async () => {
+  const user = userEvent.setup();
+  const initial = decodeLinesDraft(orchardLines);
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  render(
+    <ReelsEditor
+      draft={draft}
+      inspect={draft.select}
+      openStage={() => undefined}
+    />,
+  );
+  await user.click(screen.getByText("Configure lengths"));
+  await user.selectOptions(screen.getByLabelText("Resize scope"), "all");
+  const lengths = [6, 72, 100, 48, 120];
+  for (const [reel, length] of lengths.entries()) {
+    fireEvent.change(screen.getByLabelText(`Reel ${reel + 1} length`), {
+      target: { value: String(length) },
+    });
+  }
+  await user.click(screen.getByRole("button", { name: "Apply lengths" }));
+  expect(
+    draft.revision.get().value.strips.map((strip) => strip.length),
+  ).toEqual(lengths);
+  expect(draft.history.get().position).toBe(1);
+  expect(draft.revision.get().value.strips[0]).toEqual(
+    initial.strips[0]?.slice(0, 6),
+  );
+  await user.selectOptions(screen.getByLabelText("Resize scope"), "one");
+  fireEvent.change(screen.getByLabelText("Reel 1 length"), {
+    target: { value: "2" },
+  });
+  await user.click(screen.getByRole("button", { name: "Apply lengths" }));
+  const bank = within(screen.getByRole("group", { name: "Reel bank" }));
+  expect(
+    bank.getByRole("button", { name: /Reel 1, stop 1, Cherry, visible top/ }),
+  ).toBeVisible();
+  expect(
+    bank.getByRole("button", { name: /Reel 1, stop 2, Bell, visible middle/ }),
+  ).toBeVisible();
+  expect(
+    bank.getByRole("button", {
+      name: /Reel 1, stop 1, Cherry, visible bottom/,
+    }),
+  ).toBeVisible();
+});
 
 it("scrubs across the seam without changing the draft, then swaps and undoes one revision", async () => {
   const user = userEvent.setup();

@@ -1,3 +1,8 @@
+import {
+  assertSymbolRemapCounts,
+  decodeReelConstraints,
+} from "./reel-constraints";
+import type { ReelConstraints } from "./reel-constraints";
 import { resolveLinesMath } from "../round-contract/resolution";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
@@ -33,6 +38,7 @@ interface LinesAward {
 
 export interface LinesDraft {
   readonly symbols: readonly LinesSymbol[];
+  readonly reelConstraints?: readonly ReelConstraints[];
   readonly strips: readonly (readonly string[])[];
   readonly lines: readonly { id: string; rows: readonly number[] }[];
   readonly awards: readonly LinesAward[];
@@ -183,7 +189,11 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
       multiplier: text(award.multiplier, 64),
     };
   });
-  const draft = { symbols, strips, lines, awards };
+  const reelConstraints = decodeReelConstraints(wire.reelConstraints, {
+    symbols,
+    strips,
+  });
+  const draft = { symbols, strips, lines, awards, reelConstraints };
   resolveLinesMath(linesAuthoringJson(draft));
   return { ...draft, lockedStops: decodeLockedStops(wire.lockedStops, strips) };
 }
@@ -213,6 +223,7 @@ export function changeSymbolParticipation(
     )
   )
     throw new Error("Unlock this symbol's reel stops before removing it.");
+  assertSymbolRemapCounts(draft, id, replacement);
   const symbols = draft.symbols.flatMap((item) => {
     if (item.id !== id) return [item];
     return action === "disable" ? [{ ...item, enabled: false }] : [];

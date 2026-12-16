@@ -166,3 +166,114 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   ).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+test("resizes mixed reels, wraps them by the same delta and protects each reel's constraints", async ({
+  page,
+}) => {
+  const bank = await openReels(page);
+  await page.getByText("Configure lengths").click();
+  await page.getByLabel("Resize scope").selectOption("all");
+  const lengths = [6, 72, 100, 48, 120];
+  for (const [reel, length] of lengths.entries()) {
+    await page
+      .getByLabel(`Reel ${reel + 1} length`, { exact: true })
+      .fill(String(length));
+  }
+  const apply = page.getByRole("button", { name: "Apply lengths" });
+  await apply.click();
+  for (const [reel, length] of lengths.entries()) {
+    await expect(
+      bank.getByRole("button", {
+        name: `Reel ${reel + 1}, ${length} stops`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
+
+  const previous = page.getByRole("button", { name: "Previous center stop" });
+  await previous.click();
+  await previous.click();
+  for (const [reel, length] of lengths.entries()) {
+    await expect(
+      bank.getByRole("button", {
+        name: new RegExp(
+          `^Reel ${reel + 1}, stop ${length}, .*visible middle`,
+          "u",
+        ),
+      }),
+    ).toBeVisible();
+  }
+
+  await bank
+    .getByRole("button", { name: "Reel 1, stop 6, Star, visible middle" })
+    .click();
+  await page.getByRole("button", { name: "Lock stop", exact: true }).click();
+  await page.getByLabel("Reel 1 length", { exact: true }).fill("5");
+  await page.getByLabel("Reel 2 length", { exact: true }).fill("71");
+  await apply.click();
+  await expect(page.getByRole("alert")).toContainText("Unlock reel 1, stop 6");
+  await expect(
+    bank.getByRole("button", { name: "Reel 2, 72 stops", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Unlock stop", exact: true }).click();
+
+  await page.getByRole("button", { name: "Link reels" }).click();
+  const center = page.getByRole("slider", { name: "Center stop" });
+  await center.focus();
+  await center.press("Home");
+  await expect(
+    bank.getByRole("button", { name: /Reel 5, stop 120, .*visible middle/u }),
+  ).toBeVisible();
+  await bank
+    .getByRole("button", { name: /^Reel 1, stop 3, Diamond, offset 2/u })
+    .click();
+  await expect(
+    page.getByText("Diamond share on reel 1 · 1/6 (16.67%)"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Lock count", exact: true }).click();
+
+  await page.getByLabel("Resize scope").selectOption("one");
+  const first = page.getByLabel("Reel 1 length", { exact: true });
+  await first.fill("2");
+  await apply.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Unlock the Diamond count on reel 1",
+  );
+  await page.getByRole("button", { name: "Unlock count", exact: true }).click();
+  await page.getByLabel("Minimum length", { exact: true }).fill("2");
+  await page.getByLabel("Maximum length", { exact: true }).fill("6");
+  await page.getByLabel("Fix length at 6 stops").check();
+  const constraints = page.getByRole("button", { name: "Apply constraints" });
+  await constraints.click();
+  await first.fill("2");
+  await apply.click();
+  await expect(page.getByRole("alert")).toContainText("fixed at 6 stops");
+  await page.getByLabel("Fix length at 6 stops").uncheck();
+  await constraints.click();
+  await first.fill("2");
+  await apply.click();
+  await expect(
+    bank.getByRole("button", { name: /Reel 1, stop 2, Bell, visible top/u }),
+  ).toBeVisible();
+  await expect(
+    bank.getByRole("button", {
+      name: /Reel 1, stop 1, Cherry, visible middle/u,
+    }),
+  ).toBeVisible();
+  await expect(
+    bank.getByRole("button", { name: /Reel 1, stop 2, Bell, visible bottom/u }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(
+    bank.getByRole("button", { name: "Reel 1, 6 stops", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(
+    bank.getByRole("button", { name: "Reel 1, 2 stops", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
