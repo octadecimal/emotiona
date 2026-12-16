@@ -210,6 +210,7 @@ function BudgetForm({
       <div className="studio-preview-actions generation-actions">
         <button
           type="submit"
+          className="studio-preview-primary"
           disabled={!canSubmit || busy || (payoutOnly && !payoutOnlyApproved)}
         >
           {source
@@ -405,7 +406,12 @@ function LiveJob({
           roundTargetsRevision={roundTargetsRevision}
         />
       )}
-      {run.ownerVerified && <Discovery frames={frames} />}
+      {run.ownerVerified && (
+        <Discovery
+          frames={frames}
+          liveRunning={Boolean(job && isWorking(job))}
+        />
+      )}
       {terminal && !extension && (
         <BudgetForm
           busy={busy}

@@ -135,6 +135,61 @@ function Definition({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+function NavIcon({ name }: { name: string }) {
+  const paths: Record<string, ReactNode> = {
+    Overview: (
+      <>
+        <rect x="2" y="2" width="5" height="5" rx="1" />
+        <rect x="9" y="2" width="5" height="5" rx="1" />
+        <rect x="2" y="9" width="5" height="5" rx="1" />
+        <rect x="9" y="9" width="5" height="5" rx="1" />
+      </>
+    ),
+    Distribution: <path d="M3 13V8M8 13V4M13 13V6" />,
+    Sessions: (
+      <>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="M8 5v3.5l2.5 1.5" />
+      </>
+    ),
+    "Symbols & Lines": <path d="M3 6l2.5-3h5L13 6l-5 7.5L3 6zM3 6h10" />,
+    Features: (
+      <>
+        <rect x="5" y="2" width="6" height="3" rx="1" />
+        <rect x="2" y="11" width="5" height="3" rx="1" />
+        <rect x="9" y="11" width="5" height="3" rx="1" />
+        <path d="M8 5v3M4.5 8h7M4.5 8v3M11.5 8v3" />
+      </>
+    ),
+    "Pool Diversity": (
+      <path d="M2 5.5L8 2.5l6 3-6 3-6-3zm0 3.5l6 3 6-3m-12 3l6 3 6-3" />
+    ),
+    Convergence: <path d="M2 4c4 0 5 4 12 4M2 12c4 0 5-4 12-4" />,
+    "Compare Runs": (
+      <>
+        <rect x="2.5" y="3" width="4.5" height="10" rx="1" />
+        <rect x="9" y="3" width="4.5" height="10" rx="1" />
+      </>
+    ),
+    "Parameter Sweep": <path d="M2 5h12M2 11h12M6 3v4M10 9v4" />,
+  };
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name] ?? <circle cx="8" cy="8" r="4" />}
+    </svg>
+  );
+}
+
 function Navigation({
   view,
   select,
@@ -158,11 +213,13 @@ function Navigation({
                     aria-current={view === name ? "page" : undefined}
                     onClick={() => select(name as View)}
                   >
-                    {name}
+                    <NavIcon name={name} />
+                    <span>{name}</span>
                   </button>
                 ) : (
                   <button type="button" disabled>
-                    {name}
+                    <NavIcon name={name} />
+                    <span>{name}</span>
                   </button>
                 )}
               </li>
@@ -381,7 +438,11 @@ function Explorer({
     >
       <div className="analysis-toolbar">
         <h2 id="analysis-ranges">Payout ranges</h2>
-        <div role="group" aria-label="Distribution metric">
+        <div
+          className="analysis-metric-switch"
+          role="group"
+          aria-label="Distribution metric"
+        >
           {metrics.map(({ key, label }) => (
             <button
               key={key}
@@ -393,6 +454,64 @@ function Explorer({
             </button>
           ))}
         </div>
+      </div>
+      <div className="analysis-legend" aria-hidden="true">
+        <span>
+          <b style={{ background: "#a18aff" }} />
+          Natural
+        </span>
+        <span>
+          <b style={{ background: "#f9c67e" }} />
+          Planned
+        </span>
+        <span>
+          <b style={{ background: "#68e5ca" }} />
+          Final
+        </span>
+      </div>
+      <div className="analysis-bars-chart" aria-hidden="true">
+        {ranges.map(({ label }, index) => {
+          const naturalVal = sources[0]?.summary?.ranges[index]?.[metric];
+          const plannedVal = sources[1]?.summary?.ranges[index]?.[metric];
+          const finalVal = sources[2]?.summary?.ranges[index]?.[metric];
+          const natPct =
+            naturalVal && max > 0 ? (100 * approximate(naturalVal)) / max : 0;
+          const planPct =
+            plannedVal && max > 0 ? (100 * approximate(plannedVal)) / max : 0;
+          const finPct =
+            finalVal && max > 0 ? (100 * approximate(finalVal)) / max : 0;
+          return (
+            <div
+              key={label}
+              className={`analysis-bar-col${index === selected ? " active" : ""}`}
+              onClick={() => chooseRange(index)}
+            >
+              <strong>{valueText(metric, finalVal, false)}</strong>
+              <div className="analysis-bar-pair">
+                <i
+                  style={{
+                    height: `${Math.max(0, Math.min(100, natPct))}%`,
+                    background: "#a18aff",
+                  }}
+                />
+                <i
+                  style={{
+                    height: `${Math.max(0, Math.min(100, finPct))}%`,
+                    background: "#68e5ca",
+                  }}
+                />
+                {plannedVal && (
+                  <em
+                    style={{
+                      bottom: `${Math.max(0, Math.min(100, planPct))}%`,
+                    }}
+                  />
+                )}
+              </div>
+              <span>{label}</span>
+            </div>
+          );
+        })}
       </div>
       <div className="analysis-comparison analysis-columns">
         <span>Return</span>

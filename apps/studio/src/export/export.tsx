@@ -267,19 +267,32 @@ function RunEvidence({
           <h2>Export settings</h2>
           <fieldset disabled={pending}>
             <legend>Package type</legend>
-            {kinds.map(({ id, label }) => (
-              <label key={id}>
-                <input
-                  type="radio"
-                  name="export-kind"
-                  value={id}
-                  disabled={review.blocked[id] !== null}
-                  checked={kind === id && review.blocked[id] === null}
-                  onChange={() => setKind(id)}
-                />
-                {label}
-              </label>
-            ))}
+            {kinds.map(({ id, label }) => {
+              const checked = kind === id && review.blocked[id] === null;
+              return (
+                <div
+                  key={id}
+                  className={`studio-export-choice${checked ? " active" : ""}`}
+                >
+                  <label>
+                    <input
+                      type="radio"
+                      name="export-kind"
+                      value={id}
+                      disabled={review.blocked[id] !== null}
+                      checked={checked}
+                      onChange={() => setKind(id)}
+                    />
+                    <strong>{label}</strong>
+                  </label>
+                  <small>
+                    {id === "verified"
+                      ? "Requires all mandatory checks."
+                      : "Integration testing with disclosed gaps."}
+                  </small>
+                </div>
+              );
+            })}
           </fieldset>
           <fieldset disabled={pending || review.blocked[kind] !== null}>
             <legend>Optional files</legend>
@@ -328,15 +341,18 @@ function RunEvidence({
 function Check({
   label,
   result,
+  ok = true,
   children,
 }: {
   label: string;
   result: string;
+  ok?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className="studio-export-check">
+    <details className="studio-export-check" data-ok={ok ? "true" : "false"}>
       <summary>
+        <i className="studio-export-dot" aria-hidden="true" />
         <strong>{label}</strong>
         <span>{result}</span>
       </summary>
@@ -360,12 +376,38 @@ const diversityKeys = [
 
 function Checks({ review }: { review: Readiness }) {
   const { blocked, shortfalls, rounds } = review;
+  const verifiedReady = blocked.verified === null;
   return (
     <section className="studio-preview-card">
-      <h2>Readiness</h2>
-      <p>
-        Checks apply to this run’s frozen payout plan and resolved definition.
-      </p>
+      <div className="studio-export-seal-head">
+        <span
+          className={`studio-export-seal${verifiedReady ? "" : " attention"}`}
+          aria-hidden="true"
+        >
+          {verifiedReady ? "✓" : "!"}
+        </span>
+        <div>
+          <h2>Readiness</h2>
+          <p>
+            Checks apply to this run’s frozen payout plan and resolved
+            definition.
+          </p>
+        </div>
+      </div>
+      <dl className="studio-export-kpis" aria-hidden="true">
+        <div>
+          <dt>Weighted RTP</dt>
+          <dd>{percentage(review.assignedRtp)}</dd>
+        </div>
+        <div>
+          <dt>Hit rate</dt>
+          <dd>{percentage(review.assignedHitRate)}</dd>
+        </div>
+        <div>
+          <dt>Seeds</dt>
+          <dd>{rounds.length.toLocaleString()}</dd>
+        </div>
+      </dl>
       <p
         className="studio-export-result"
         data-blocked={blocked.verified !== null}
@@ -379,6 +421,7 @@ function Checks({ review }: { review: Readiness }) {
       <Check
         label="Exact payout mix"
         result={review.coverageComplete ? "100% covered" : "Uncovered payout"}
+        ok={review.coverageComplete}
       >
         <p>
           {percentage(review.retainedMass)} of required probability is
@@ -397,6 +440,7 @@ function Checks({ review }: { review: Readiness }) {
       <Check
         label="RTP and hit rate"
         result={`${percentage(review.assignedRtp)} · ${percentage(review.assignedHitRate)}`}
+        ok={review.coverageComplete}
       >
         <p>
           Planned RTP {percentage(review.plannedRtp)}. Planned hit rate{" "}
@@ -411,6 +455,7 @@ function Checks({ review }: { review: Readiness }) {
         result={
           shortfalls.length ? `${shortfalls.length} shortfalls` : "Complete"
         }
+        ok={shortfalls.length === 0}
       >
         {shortfalls.length ? (
           <ul>
@@ -434,6 +479,7 @@ function Checks({ review }: { review: Readiness }) {
       <Check
         label="Deterministic replay"
         result={`${rounds.length} reproduced`}
+        ok={rounds.length > 0}
       >
         <p>
           The server replayed the frozen run and matched the retained result.
@@ -446,6 +492,7 @@ function Checks({ review }: { review: Readiness }) {
             ? "No retained rounds"
             : multiplier(BigInt(review.maximum))
         }
+        ok={review.maximum !== null}
       >
         <p>
           {review.maximumReturnPolicy
@@ -459,6 +506,7 @@ function Checks({ review }: { review: Readiness }) {
         result={
           blocked.development === null ? "Checked on download" : "Blocked"
         }
+        ok={blocked.development === null}
       >
         {blocked.development === null ? (
           <p>The server writes and reopens the archive before releasing it.</p>

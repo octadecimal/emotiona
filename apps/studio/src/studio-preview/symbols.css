@@ -2,7 +2,7 @@
 .studio-symbol-form {
   display: grid;
   min-width: 0;
-  gap: 0.75rem;
+  gap: 10px;
 }
 
 .studio-symbol-section-title,
@@ -10,21 +10,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .studio-symbol-heading {
   justify-content: flex-start;
-  gap: 0.65rem;
-  font-size: 1.0625rem;
-  letter-spacing: -0.02em;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.35px;
 }
 
 .studio-symbol-heading .studio-symbol-glyph {
-  min-width: 2.25rem;
-  min-height: 2.25rem;
-  border-radius: 0.5rem;
-  font-size: 1.15rem;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 18px;
 }
 
 .studio-symbol-section-title small,
@@ -36,20 +38,21 @@
 
 .studio-symbol-note {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 11px;
 }
 
 .studio-symbol-section-title small {
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .studio-symbol-mix {
   display: flex;
-  height: 0.75rem;
+  height: 15px;
   overflow: hidden;
-  gap: 0.2rem;
-  margin: 0.85rem 0 0.75rem;
-  border-radius: 0.3rem;
+  gap: 3px;
+  margin: 4px 0 8px;
+  border-radius: 4px;
 }
 
 .studio-symbol-table {
@@ -59,14 +62,15 @@
 }
 
 .studio-symbol-table thead th {
+  padding: 6px 6px 8px;
   color: var(--preview-muted);
-  font-size: 0.75rem;
-  font-weight: 560;
+  font-size: 11px;
+  font-weight: 550;
 }
 
 .studio-symbol-table th,
 .studio-symbol-table td {
-  padding: 0.6rem 0.4rem;
+  padding: 10px 6px;
   border-bottom: 1px solid var(--preview-border);
   text-align: start;
   vertical-align: middle;
@@ -77,6 +81,7 @@
 }
 
 .studio-symbol-table td {
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -86,11 +91,11 @@
 }
 
 .studio-symbol-table tbody tr:hover {
-  background: #161f2b;
+  background: #182332;
 }
 
 .studio-symbol-table tbody tr[data-selected="true"] {
-  background: #172e33;
+  background: #192e36;
   box-shadow: inset 2px 0 var(--preview-accent);
 }
 
@@ -103,13 +108,14 @@
 .studio-preview .studio-symbol-table button[aria-pressed="true"] {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 8px;
   min-height: 0;
-  padding: 0.15rem;
+  padding: 0;
   border-color: transparent;
   background: none;
   color: var(--preview-text);
-  font-size: 0.875rem;
+  font-size: 13px;
+  font-weight: 600;
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -120,114 +126,145 @@
 
 .studio-symbol-table small {
   display: block;
-  margin-top: 0.1rem;
-  font-size: 0.75rem;
-  font-weight: 500;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .studio-symbol-meter {
-  height: 0.25rem;
+  height: 4px;
   min-width: 2rem;
   max-width: 11rem;
-  margin-top: 0.4rem;
-  border-radius: 1rem;
-  background: #243143;
+  margin-top: 5px;
+  border-radius: 5px;
+  background: #263447;
+  overflow: hidden;
 }
 
 .studio-symbol-meter span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #7d93ae;
+  background: #7894ac;
 }
+
+/* Symbol glyph: crisp borderless vector art for known icons, clean badge for custom text */
 
 .studio-symbol-glyph {
   display: inline-grid;
-  min-width: 1.65rem;
-  min-height: 1.65rem;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
   place-items: center;
-  padding: 0.12rem;
-  border: 1px solid color-mix(in srgb, var(--symbol-ink), transparent 60%);
-  border-radius: 0.35rem;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--symbol-ink), transparent 55%);
+  border-radius: 6px;
   background: color-mix(in srgb, var(--symbol-ink), #111923 84%);
+  font-size: 13px;
+  line-height: 1;
   overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+
+.studio-symbol-glyph-art {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.studio-symbol-glyph-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .studio-symbol-table .studio-symbol-glyph {
-  min-width: 2.1rem;
-  min-height: 2.1rem;
-  border-radius: 0.5rem;
-  font-size: 1.05rem;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
 }
 
 .studio-symbol-form label {
   display: grid;
   min-width: 0;
-  gap: 0.25rem;
+  gap: 4px;
   align-content: start;
-  font-size: 0.82rem;
+  color: var(--preview-secondary);
+  font-size: 12px;
+  font-weight: 550;
 }
 
 .studio-symbol-form input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 2.5rem;
-  padding: 0.35rem 0.55rem;
+  min-height: 32px;
+  padding: 5px 8px;
   border: 1px solid #374963;
-  border-radius: 0.4rem;
+  border-radius: 6px;
   background: var(--preview-input);
   color: inherit;
   font: inherit;
 }
 
+.studio-symbol-form input[type="color"] {
+  padding: 3px 4px;
+  height: 32px;
+}
+
 .studio-symbol-fit {
   min-width: 0;
-  padding: 0.75rem;
+  padding: 10px;
   border: 1px solid var(--preview-border);
-  border-radius: 0.625rem;
+  border-radius: 8px;
 }
 
 .studio-symbol-fit-inputs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .studio-symbol-fit-inputs + .studio-symbol-fit-inputs {
-  margin-top: 0.5rem;
+  margin-top: 8px;
 }
 
 .studio-symbol-fit-inputs select {
   min-width: 0;
-  padding-inline: 0.25rem;
+  padding-inline: 6px;
 }
 
 .studio-preview .studio-symbol-primary:not(:disabled) {
   border-color: var(--preview-accent);
   background: var(--preview-accent);
   color: var(--preview-ink);
+  font-weight: 600;
 }
 
 .studio-symbol-impact {
-  margin-top: 1rem;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--preview-border);
 }
 
 .studio-symbol-impact h4 {
-  margin-bottom: 0;
+  margin-bottom: 4px;
 }
 
 .studio-symbol-impact p,
 .studio-symbol-form p {
   overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--preview-muted);
 }
 
 .studio-symbol-references div {
   display: flex;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.5rem 0;
+  gap: 10px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--preview-border);
 }
 
@@ -243,7 +280,7 @@
 .studio-symbol-window {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.25rem;
+  gap: 4px;
 }
 
 .studio-symbol-window button {
@@ -252,15 +289,22 @@
 
 @media (max-width: 640px) {
   .studio-symbol-library .studio-preview-card {
-    padding: 0.65rem;
+    padding: 11px;
   }
 
   .studio-symbol-table {
-    font-size: 0.78rem;
+    font-size: 12px;
   }
 
   .studio-symbol-table td,
   .studio-symbol-table th {
-    padding-inline: 0.2rem;
+    padding: 9px 3px;
+  }
+
+  .studio-symbol-table .studio-symbol-glyph {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    min-height: 22px;
   }
 }

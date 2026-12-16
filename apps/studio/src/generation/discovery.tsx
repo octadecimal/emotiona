@@ -1,16 +1,52 @@
-import { useEffect, useState } from "react";
-import { multiplier, rangeColor } from "../targets/live-mix-display";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
+import { multiplier } from "../targets/live-mix-display";
 import type { Frame } from "./live-run";
 import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
 
 const pageSize = 12;
+const vesselShades = [
+  "#84aedb",
+  "#60d3ee",
+  "#68e5ca",
+  "#b79cf9",
+  "#ffbd75",
+  "#ff869f",
+] as const;
+const chimeFrequencies = [392, 440, 523, 587, 659, 784] as const;
+const particleIndices = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
 const percent = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 const formatTime = (ms: number) => {
   const seconds = Math.floor(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${Math.floor(ms / 100) % 10}`;
 };
+
+function vesselShade(index: number): string {
+  return vesselShades[index % vesselShades.length] ?? "#68e5ca";
+}
+
+function playChime(context: AudioContext | null, index: number) {
+  if (!context) return;
+  try {
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    const now = context.currentTime;
+    osc.frequency.value =
+      chimeFrequencies[index % chimeFrequencies.length] ?? 523;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    osc.connect(gain);
+    gain.connect(context.destination);
+    osc.start();
+    osc.stop(now + 0.56);
+  } catch {
+    // Ignore audio context restrictions in headless or locked audio environments.
+  }
+}
 
 export function PoolSummary({ report }: { report: GenerationReport }) {
   const evidence = report.maximumReturn;
@@ -117,14 +153,16 @@ function Pages({
 
 function ExactOutcomes({
   group,
+  shade,
 }: {
   group: GenerationReport["groups"][number];
+  shade: string;
 }) {
   const [page, setPage] = useState(0);
   const start = page * pageSize;
   return (
     <div className="generation-inspector">
-      <h3>{group.name}</h3>
+      <h3 style={{ color: shade }}>{group.name}</h3>
       <p>
         {percent.format(group.chance)}% planned chance ·{" "}
         {group.retained.toLocaleString()} retained
@@ -137,8 +175,10 @@ function ExactOutcomes({
           .slice(start, start + pageSize)
           .map(({ payout, probability, diversity }) => (
             <li key={payout.toString()}>
-              <strong>{multiplier(payout)}</strong> ·{" "}
-              {percent.format(probability)}% chance
+              <div className="generation-detail-row">
+                <strong>{multiplier(payout)}</strong>
+                <span>{percent.format(probability)}% chance</span>
+              </div>
               <small>
                 {diversity.distinctSeeds} seeds · {diversity.grids} grids ·{" "}
                 {diversity.patterns} patterns · {diversity.experiences}{" "}
@@ -195,12 +235,91 @@ function Shortfalls({ items }: { items: GenerationReport["shortfalls"] }) {
   );
 }
 
-export function Discovery({ frames }: { frames: readonly Frame[] }) {
+function HistoryChart({
+  frames,
+  metric,
+  time,
+  firstTime,
+  endTime,
+}: {
+  frames: readonly Frame[];
+  metric: "retained" | "missingKeys";
+  time: number;
+  firstTime: number;
+  endTime: number;
+}) {
+  const max = Math.max(1, ...frames.map(({ report }) => report[metric]));
+  const span = Math.max(1, endTime - firstTime);
+  const visible = frames.filter((frame) => frame.time <= time);
+  const points = (visible.length > 0 ? visible : frames.slice(0, 1)).map(
+    (frame) => {
+      const ratioX = frames.length <= 1 ? 1 : (frame.time - firstTime) / span;
+      const x = 4 + Math.max(0, Math.min(1, ratioX)) * 492;
+      const y = 95 - (frame.report[metric] / max) * 88;
+      return { x, y };
+    },
+  );
+  const firstPoint = points[0] ?? { x: 4, y: 95 };
+  const lastPoint = points.at(-1) ?? firstPoint;
+  const line =
+    points.length === 1
+      ? `M4 ${lastPoint.y.toFixed(1)} L${lastPoint.x.toFixed(1)} ${lastPoint.y.toFixed(1)}`
+      : points
+          .map(
+            (point, index) =>
+              `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`,
+          )
+          .join(" ");
+  const area = `${line} L${lastPoint.x.toFixed(1)} 96 L4 96 Z`;
+  const midpoint = firstTime + (endTime - firstTime) / 2;
+  return (
+    <>
+      <svg
+        className="generation-history-svg"
+        viewBox="0 0 500 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="generation-history-wash" x2="0" y2="1">
+            <stop offset="0%" stopColor="#68e5ca" stopOpacity="0.39" />
+            <stop offset="100%" stopColor="#68e5ca" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M4 7H496M4 51H496M4 95H496"
+          stroke="#394759"
+          strokeDasharray="4 5"
+          fill="none"
+        />
+        <path d={area} fill="url(#generation-history-wash)" />
+        <path d={line} fill="none" stroke="#68e5ca" strokeWidth="2.5" />
+        <circle cx={lastPoint.x} cy={lastPoint.y} r="4" fill="#b1ffee" />
+      </svg>
+      <div className="generation-time" aria-hidden="true">
+        <span>{formatTime(firstTime)}</span>
+        <span>{formatTime(midpoint)}</span>
+        <span>{formatTime(endTime)}</span>
+      </div>
+    </>
+  );
+}
+
+export function Discovery({
+  frames,
+  liveRunning = false,
+}: {
+  frames: readonly Frame[];
+  liveRunning?: boolean;
+}) {
   const first = frames[0];
   const latest = frames.at(-1);
   const [cursor, setCursor] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [sound, setSound] = useState(false);
+  const audioRef = useRef<AudioContext | null>(null);
+  const completedRef = useRef<Set<string>>(new Set());
   const [reduced, setReduced] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -225,65 +344,208 @@ export function Discovery({ frames }: { frames: readonly Frame[] }) {
     return () => window.clearInterval(timer);
   }, [advancing, end, reduced, speed]);
 
-  if (!first || !latest) return null;
-  const time = Math.min(end, Math.max(first.time, cursor ?? end));
+  const time =
+    first && latest ? Math.min(end, Math.max(first.time, cursor ?? end)) : 0;
   const after = frames.findIndex((sample) => sample.time > time);
-  const shown = after === -1 ? latest : (frames[after - 1] ?? first);
+  const shown =
+    first && latest
+      ? after === -1
+        ? latest
+        : (frames[after - 1] ?? first)
+      : undefined;
+
+  useEffect(() => {
+    if (!shown) return;
+    const nextDone = new Set<string>();
+    shown.report.groups.forEach((item, index) => {
+      const fill =
+        item.minimum === 0
+          ? item.covered / Math.max(1, item.buckets.length)
+          : item.retained / item.minimum;
+      if (fill >= 1) {
+        nextDone.add(item.id);
+        if (sound && !completedRef.current.has(item.id)) {
+          playChime(audioRef.current, index);
+        }
+      }
+    });
+    completedRef.current = nextDone;
+  }, [shown, sound]);
+
+  if (!first || !latest || !shown) return null;
+
+  const visibleGroups = shown.report.groups.slice(
+    page * pageSize,
+    (page + 1) * pageSize,
+  );
+  const selectedIndex = visibleGroups.findIndex(({ id }) => id === selection);
   const group =
-    shown.report.groups.find(({ id }) => id === selection) ??
-    shown.report.groups[page * pageSize];
-  const max = Math.max(1, ...frames.map(({ report }) => report[metric]));
+    (selectedIndex >= 0 ? visibleGroups[selectedIndex] : undefined) ??
+    visibleGroups[0];
+  const groupShade = vesselShade(
+    page * pageSize + (selectedIndex >= 0 ? selectedIndex : 0),
+  );
+  const fullBucketCount = shown.report.groups.filter((item) => {
+    const fill =
+      item.minimum === 0
+        ? item.covered / Math.max(1, item.buckets.length)
+        : item.retained / item.minimum;
+    return fill >= 1;
+  }).length;
+  const allFilled =
+    shown.report.groups.length > 0 &&
+    fullBucketCount === shown.report.groups.length;
+  const activeMotion = (liveRunning && cursor === null) || advancing;
+  const statusEyebrow = allFilled
+    ? "Quotas filled"
+    : activeMotion
+      ? "● Discovering outcomes"
+      : "Discovery replay";
+
+  function toggleChimes() {
+    if (typeof AudioContext !== "undefined") {
+      if (!audioRef.current) audioRef.current = new AudioContext();
+      void audioRef.current.resume().catch(() => undefined);
+    }
+    setSound((current) => !current);
+  }
 
   return (
     <section
-      className={`studio-preview-card generation-card${reduced ? " generation-reduced" : ""}`}
+      className={`studio-preview-card generation-card generation-runbox${reduced ? " generation-reduced" : ""}${!activeMotion ? " generation-stopped" : ""}`}
       aria-label="Recorded discovery"
     >
-      <h2>Recorded discovery</h2>
-      <div className="studio-preview-actions generation-actions">
-        <button
-          type="button"
-          disabled={first === latest}
-          onClick={() => {
-            if (playing && time < end) setPlaying(false);
-            else {
-              if (cursor === null || time >= end) setCursor(first.time);
-              setPlaying(true);
-            }
-          }}
-        >
-          {playing && time < end ? "Pause playback" : "Play recording"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPlaying(false);
-            setCursor(null);
-          }}
-          disabled={cursor === null}
-        >
-          Follow live
-        </button>
-        <label>
-          Speed{" "}
-          <select
-            value={speed}
-            onChange={(event) => setSpeed(Number(event.currentTarget.value))}
+      <div className="generation-runbox-head">
+        <div>
+          <div className="studio-preview-eyebrow">{statusEyebrow}</div>
+          <h2>Recorded discovery</h2>
+          <div className="generation-hero-count">
+            <strong>{shown.report.retained.toLocaleString()}</strong>{" "}
+            <small>
+              retained · {fullBucketCount} of {shown.report.groups.length}{" "}
+              buckets full
+            </small>
+          </div>
+        </div>
+        <div className="studio-preview-actions generation-actions generation-controls">
+          <button
+            type="button"
+            className="studio-preview-primary"
+            disabled={first === latest}
+            onClick={() => {
+              if (playing && time < end) setPlaying(false);
+              else {
+                if (cursor === null || time >= end) setCursor(first.time);
+                setPlaying(true);
+              }
+            }}
           >
-            <option value={1}>1×</option>
-            <option value={2}>2×</option>
-            <option value={4}>4×</option>
-          </select>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={reduced}
-            onChange={(event) => setReduced(event.currentTarget.checked)}
-          />{" "}
-          Reduced motion
-        </label>
+            {playing && time < end ? "Pause playback" : "Play recording"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPlaying(false);
+              setCursor(null);
+            }}
+            disabled={cursor === null}
+          >
+            Follow live
+          </button>
+          <label>
+            Speed{" "}
+            <select
+              value={speed}
+              onChange={(event) => setSpeed(Number(event.currentTarget.value))}
+            >
+              <option value={1}>1×</option>
+              <option value={2}>2×</option>
+              <option value={4}>4×</option>
+            </select>
+          </label>
+          <label className="generation-motion-toggle">
+            <input
+              type="checkbox"
+              checked={reduced}
+              onChange={(event) => setReduced(event.currentTarget.checked)}
+            />{" "}
+            Reduced motion
+          </label>
+        </div>
       </div>
+
+      <div className="generation-buckets" aria-label="Payout buckets">
+        {visibleGroups.map((item, index) => {
+          const fill =
+            item.minimum === 0
+              ? item.covered / Math.max(1, item.buckets.length)
+              : item.retained / item.minimum;
+          const pct = Math.min(100, Math.floor(fill * 100));
+          const isDone = fill >= 1;
+          const color = vesselShade(page * pageSize + index);
+          return (
+            <button
+              type="button"
+              key={item.id}
+              aria-pressed={item.id === group?.id}
+              style={{ "--vessel-color": color } as CSSProperties}
+              onClick={() => setSelection(item.id)}
+            >
+              <span className="generation-bucket-pct">
+                {fill > 0 && fill < 0.01 ? "<1" : pct}%
+              </span>
+              <span
+                className={`generation-vessel${isDone ? " generation-vessel-done" : ""}`}
+                aria-hidden="true"
+              >
+                {!reduced &&
+                  !isDone &&
+                  particleIndices.map((j) => (
+                    <em
+                      key={j}
+                      style={{
+                        left: `${7 + ((j * 37) % 86)}%`,
+                        animationDelay: `-${((j * 41 + index * 17) % 165) / 100}s`,
+                      }}
+                    />
+                  ))}
+                <i
+                  style={{
+                    height:
+                      fill > 0 ? `max(2px, ${Math.min(1, fill) * 100}%)` : "0",
+                  }}
+                />
+              </span>
+              <small>{item.name}</small>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="generation-vessel-foot">
+        <p>
+          Fill shows minimum seeds or exact payout coverage when a bucket has no
+          seed minimum.
+        </p>
+        <button
+          type="button"
+          className="generation-chimes"
+          aria-pressed={sound}
+          onClick={toggleChimes}
+        >
+          Chimes {sound ? "on" : "off"}
+        </button>
+      </div>
+
+      <Pages
+        page={page}
+        count={Math.ceil(shown.report.groups.length / pageSize)}
+        onPage={(next) => {
+          setSelection(undefined);
+          setPage(next);
+        }}
+      />
+
       <label className="generation-seek">
         Discovery position
         <input
@@ -308,61 +570,24 @@ export function Discovery({ frames }: { frames: readonly Frame[] }) {
           {shown.report.searched.toLocaleString()} seeds searched
         </span>
       </div>
+
       <PoolSummary report={shown.report} />
-      <div className="generation-buckets" aria-label="Payout buckets">
-        {shown.report.groups
-          .slice(page * pageSize, (page + 1) * pageSize)
-          .map((item, index) => {
-            const fill =
-              item.minimum === 0
-                ? item.covered / item.buckets.length
-                : item.retained / item.minimum;
-            return (
-              <button
-                type="button"
-                key={item.id}
-                aria-pressed={item.id === group?.id}
-                onClick={() => setSelection(item.id)}
-              >
-                <span>
-                  {fill > 0 && fill < 0.01
-                    ? "<1"
-                    : Math.min(100, Math.floor(fill * 100))}
-                  %
-                </span>
-                <span className="generation-vessel" aria-hidden="true">
-                  <i
-                    style={{
-                      height:
-                        fill > 0
-                          ? `max(1px, ${Math.min(1, fill) * 100}%)`
-                          : "0",
-                      background: rangeColor(page * pageSize + index - 1),
-                    }}
-                  />
-                </span>
-                <small>{item.name}</small>
-              </button>
-            );
-          })}
-      </div>
-      <Pages
-        page={page}
-        count={Math.ceil(shown.report.groups.length / pageSize)}
-        onPage={(next) => {
-          setSelection(undefined);
-          setPage(next);
-        }}
-      />
-      <p>
-        Fill shows minimum seeds or exact payout coverage when a bucket has no
-        seed minimum.
-      </p>
-      {group && <ExactOutcomes key={group.id} group={group} />}
+      {group && (
+        <ExactOutcomes key={group.id} group={group} shade={groupShade} />
+      )}
       <Shortfalls items={shown.report.shortfalls} />
-      <div className="generation-inspector">
-        <div className="studio-preview-actions generation-actions">
-          <h3>Discovery history</h3>
+
+      <div className="generation-inspector generation-history-card">
+        <div className="generation-history-head">
+          <div>
+            <h3>Discovery history</h3>
+            <small>
+              {metric === "retained"
+                ? `${shown.report.retained.toLocaleString()} retained seeds`
+                : `${shown.report.missingKeys} missing payouts`}{" "}
+              · {fullBucketCount} of {shown.report.groups.length} buckets full
+            </small>
+          </div>
           <label>
             Measure{" "}
             <select
@@ -380,15 +605,13 @@ export function Discovery({ frames }: { frames: readonly Frame[] }) {
             </select>
           </label>
         </div>
-        <div className="generation-chart" aria-hidden="true">
-          {frames.map((frame) => (
-            <i
-              key={frame.time}
-              className={frame.time <= time ? "recorded" : ""}
-              style={{ height: `${(frame.report[metric] / max) * 100}%` }}
-            />
-          ))}
-        </div>
+        <HistoryChart
+          frames={frames}
+          metric={metric}
+          time={time}
+          firstTime={first.time}
+          endTime={end}
+        />
       </div>
     </section>
   );

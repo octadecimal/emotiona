@@ -313,6 +313,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await page.getByLabel("Retained seed limit").fill("1");
   const short = await startSearch(page);
   await short.result.click();
+  await expect(short.result).toHaveAttribute("aria-pressed", "true");
   await stage(page, "Export");
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
   await expect(
