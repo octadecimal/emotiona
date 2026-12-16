@@ -23,17 +23,18 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 
 ### Slice 1: Allocation ledger
 
-- **Status:** in progress
+- **Status:** merged in #170
 - **Depends on:** studio-foundation/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added an [exact Lines allocation ledger](../../apps/studio/src/targets/lines-allocation.ts) for zero, positive payout ranges and exact payouts. The six published ranges reproduce 96% RTP exactly.
 
-**Outcome** A disjoint tree accounts for every unit of probability (Decisions 1, 3).
+Rules:
 
-Define a zero leaf, explicit lower-inclusive intervals, a final inclusive cap and exact keys carved out of ranges. Multiply conditional weights down paths. Subtract locked allocations first, allocate residual in proportion to prior flexible shares and leave unresolved mass visible when no basis exists. Store distinct-seed, grid, pattern and experience minima as separate typed requirements. Only distinct-seed minima can be relaxed for Development. Mandatory grid, pattern and experience counts always apply. Derive contribution from the conditional mean only when known.
-
-**Verify** Reproduce the six ranges in the [math example](../studio-design/math.md) at exactly 96%. Test 0×, 1×, cap, a pinned 100%, no eligible siblings, empty ranges and overlapping endpoints.
+- Use v1 Lines millionth-of-wager payout keys. Positive ranges include their lower endpoint and exclude the upper endpoint except at the cap. Each exact payout is assigned to its own leaf within its range.
+- Reserve locked conditional shares before distributing the remainder in proportion to prior flexible shares. Multiply conditional shares along the path and carry probability with no eligible basis as unresolved.
+- Compute contributions from known conditional means. Zero-mass leaves have no conditional mean and contribute zero.
+- Keep distinct-seed, grid, pattern and experience minima independent of probability. Development may disclose and relax distinct-seed shortfalls. Grid, pattern and experience shortfalls remain blocking.
 
 ### Slice 2: Live mix editor
 
