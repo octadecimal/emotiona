@@ -1,0 +1,138 @@
+.studio-export-flow,
+.studio-export-work {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.studio-export-work {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  align-items: start;
+}
+
+.studio-export-toolbar,
+.studio-export-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.studio-export-toolbar {
+  justify-content: space-between;
+}
+
+.studio-export-controls button[aria-pressed="true"] {
+  border-color: #71d8ca;
+  background: #173b3c;
+  color: #befff1;
+}
+
+.studio-export-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  margin-block: 0.5rem;
+}
+
+.studio-preview .studio-export-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid #566578;
+  border-radius: 0.45rem;
+  background: #172538;
+  color: #e8f3ff;
+}
+
+.studio-export-settings {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.studio-export-settings fieldset {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.studio-export-settings label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+}
+
+.studio-preview .studio-export-primary:not(:disabled) {
+  background: #6ee7d1;
+  color: #10232f;
+}
+
+.studio-export-result {
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.45rem;
+  background: #173b3c;
+  color: #befff1;
+}
+
+.studio-export-result[data-blocked="true"] {
+  background: #443520;
+  color: #ffe0a5;
+}
+
+.studio-export-check {
+  border-block-end: 1px solid #3c4a5b;
+}
+
+.studio-export-check summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+}
+
+.studio-export-check summary strong {
+  margin-inline: 0.35rem;
+}
+
+.studio-export-check summary span {
+  color: #b8cbe2;
+}
+
+.studio-export-code {
+  max-block-size: 24rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 0.45rem;
+  background: #111c2d;
+  color: #d9eefc;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio-export-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0.25rem;
+}
+
+.studio-export-grid caption {
+  text-align: start;
+}
+
+.studio-export-grid td {
+  height: 2.7rem;
+  border: 1px solid #566578;
+  border-radius: 0.35rem;
+  background: #172538;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.studio-export-grid td[data-win="true"] {
+  border-color: #6ee7d1;
+  background: #173b3c;
+}
+
+.studio-export-grid td span {
+  display: block;
+  font-size: 0.7rem;
+}

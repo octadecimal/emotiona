@@ -1,32 +1,39 @@
 # Studio consumer archives
 
-The server produces seeded v2 archives. Use `read_run_package` to verify and
+The server produces seeded v2 and v3 archives. Use `read_run_package` to verify and
 read one, or run the consumer example with `--run`.
 
 ~~~sh
 cargo run --locked -p emotiona-export --example inspect -- --run emotiona-rounds.tar 0
 ~~~
 
-## Seeded archive v2
+## Seeded archives v2 and v3
 
-The archive uses the same five USTAR paths and ordering as v1. The manifest
+The archive starts with the same five USTAR paths and ordering as v1. The manifest
 limit is 256 KiB. Each entry keeps the same length and SHA-256 checks. Records
 use compact JSON with sorted object keys and one final LF, except
 `definition.json`, which uses the engine's canonical executable math bytes
 and a final LF. Their SHA-256 before the LF is the snapshot's math identity
 and covers the pinned evaluator and stream versions.
 
-The v2 event contract allows evaluators 1 (cyclic Lines), 3 (independent
+Both archive versions allow evaluators 1 (cyclic Lines), 3 (independent
 cells) and 4 (win rules). Free Spins and later evaluators require an archive
 event contract that covers their capabilities.
 
 | Path | Seeded archive contents |
 | --- | --- |
-| `manifest.json` | Version 2, package kind, run and revision provenance, input and result artifact digests, math/plan/run identities, file digests, exact mass/hit probability/RTP, counts and `seedShortfalls`. |
+| `manifest.json` | Archive version, package kind, run and revision provenance, input and result artifact digests, math/plan/run identities, file digests, exact mass/hit probability/RTP, counts and `seedShortfalls`. |
 | `definition.json` | Executable Lines math, including resolved symbol sources and win rules when configured. |
 | `targets.json` | Frozen allocation, generation settings and the complete run checkpoint. The allocation includes cap, payout probabilities and mandatory diversity requirements. |
 | `pool.ndjson` | Ordinal, 32-byte seed, payout in millionths of the wager, and exact unconditional weight. Rows are ordered by payout and then by ordinal. |
 | `events.ndjson` | One complete generated round per pool row, in the same order. Playback can use the recorded sequence, including grid reveals, award deltas and running totals. |
+| `math-report.json` (optional) | Exact odds and the payout-weight distribution recomputed from the pool. |
+| `replay-evidence.json` (optional) | Round and event counts, plus SHA-256 fingerprints of the checkpoint and event ledger. |
+
+V2 contains exactly the five core entries. V3 adds at least one optional entry
+after them in the order shown. The manifest includes its length and digest.
+The reader checks each optional entry against the verified core data. Leave
+both optional files unchecked for consumers that expect v2.
 
 Weights and odds use reduced rational values with decimal-string numerators
 and denominators. The reader reopens the definition, restores the checkpoint,

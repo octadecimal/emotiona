@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const jobs = "/api/generation/jobs";
 
@@ -30,13 +32,15 @@ async function request(page: Page, path: string, body?: object) {
   );
 }
 
-test("reconnects to real generation evidence and extends a short pool", async ({
+test("reviews live runs, replays a round and downloads eligible packages", async ({
   page,
 }, testInfo) => {
   const owner =
     testInfo.project.name === "desktop" ? "export-desktop" : "export-phone";
   const id = randomBytes(16).toString("hex");
   const extended = randomBytes(16).toString("hex");
+  const uncovered = randomBytes(16).toString("hex");
+  const mismatch = randomBytes(16).toString("hex");
   await page.goto("/");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
@@ -44,49 +48,52 @@ test("reconnects to real generation evidence and extends a short pool", async ({
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();
-  const submission = await request(page, jobs, {
+  const draft = {
+    version: 1,
+    evaluatorVersion: 1,
+    streamVersion: 1,
+    id: "generation-demo",
+    modeId: "base",
+    modes: [
+      {
+        id: "base",
+        symbols: ["A"],
+        strips: [["A"], ["A"], ["A"], ["A"], ["A"]],
+        lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+        awards: [{ symbolId: "A", count: 5, amount: ["2"], quantize: "exact" }],
+      },
+    ],
+  };
+  const settings = {
+    seedPrefix: Array<number>(24).fill(0),
+    seedBudget: 1,
+    evidenceSeeds: 0,
+    enumerationLimit: 1,
+    maxRetained: 1,
+  };
+  const winningPayout = {
+    payout: "2000000",
+    probability: { numerator: "1", denominator: "1" },
+  };
+  const submission = {
     version: 1,
     driver: "lines-generation-v1",
     owner,
     id,
-    draft: {
-      version: 1,
-      evaluatorVersion: 1,
-      streamVersion: 1,
-      id: "generation-demo",
-      modeId: "base",
-      modes: [
-        {
-          id: "base",
-          symbols: ["A"],
-          strips: [["A"], ["A"], ["A"], ["A"], ["A"]],
-          lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
-          awards: [
-            { symbolId: "A", count: 5, amount: ["2"], quantize: "exact" },
-          ],
-        },
-      ],
-    },
+    draft,
     plan: {
       cap: "5000000",
       exacts: [
         {
-          payout: "2000000",
-          probability: { numerator: "1", denominator: "1" },
+          ...winningPayout,
           minima: { distinctSeeds: 2 },
         },
       ],
       ranges: [],
     },
-    settings: {
-      seedPrefix: Array<number>(24).fill(0),
-      seedBudget: 1,
-      evidenceSeeds: 0,
-      enumerationLimit: 1,
-      maxRetained: 1,
-    },
-  });
-  expect(submission.status).toBe(202);
+    settings,
+  };
+  expect((await request(page, jobs, submission)).status).toBe(202);
   await page.reload();
   await expect
     .poll(() => request(page, `${jobs}/${id}`))
@@ -104,7 +111,6 @@ test("reconnects to real generation evidence and extends a short pool", async ({
     status: 201,
     data: { kind: "development" },
   });
-  await downloadPackage(page, id, development.id);
   expect(
     await request(page, `${jobs}/${id}/extend`, {
       owner,
@@ -129,10 +135,262 @@ test("reconnects to real generation evidence and extends a short pool", async ({
   expect(await request(page, `${jobs}/${extended}/trace/0`)).toMatchObject({
     status: 200,
   });
-  const verified = await requestPackage(page, owner, extended, "verified");
-  expect(verified).toMatchObject({ status: 201, data: { kind: "verified" } });
-  await downloadPackage(page, extended, verified.id);
+  expect(
+    (
+      await request(page, jobs, {
+        ...submission,
+        id: uncovered,
+        draft: {
+          ...draft,
+          modes: draft.modes.map((mode) => ({
+            ...mode,
+            symbols: ["A", "B"],
+            strips: [["A", "B"], ...mode.strips.slice(1)],
+          })),
+        },
+        plan: {
+          ...submission.plan,
+          exacts: ["0", "2000000"].map((payout) => ({
+            payout,
+            probability: { numerator: "1", denominator: "2" },
+          })),
+        },
+        settings: { ...settings, enumerationLimit: 2 },
+      })
+    ).status,
+  ).toBe(202);
+  expect(
+    (
+      await request(page, jobs, {
+        ...submission,
+        id: mismatch,
+        plan: { ...submission.plan, exacts: [winningPayout] },
+      })
+    ).status,
+  ).toBe(202);
+  for (const run of [uncovered, mismatch]) {
+    await expect
+      .poll(async () => (await request(page, `${jobs}/${run}/result`)).status)
+      .toBe(200);
+  }
+  changeRetainedPayout(mismatch);
+  const runs = await Promise.all(
+    [extended, id, uncovered, mismatch].map((run) => artifacts(page, run)),
+  );
+  const { inputDigest, resultDigest } = await artifacts(page, extended);
+  const binding = { owner, inputDigest, resultDigest };
+  const readiness = `${jobs}/${extended}/package-readiness`;
+  expect(
+    (
+      await request(page, readiness, {
+        ...binding,
+        resultDigest: "0".repeat(64),
+      })
+    ).status,
+  ).toBe(409);
+  expect(
+    await request(page, readiness, { ...binding, owner: "studio-guest" }),
+  ).toMatchObject({
+    status: 409,
+    data: { error: { code: "job_owner_changed" } },
+  });
+  expect(
+    (await request(page, `${jobs}/run-08/package-readiness`, binding)).status,
+  ).toBe(400);
+  await page.evaluate(
+    ({ owner, extended, runs }) => {
+      localStorage.setItem(
+        `emotiona:generation-results:${owner}`,
+        JSON.stringify({
+          selected: extended,
+          runs,
+        }),
+      );
+    },
+    { owner, extended, runs },
+  );
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: /Quick start/u }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  await expect(
+    page.getByText(/Checks apply to this run’s frozen payout plan/u),
+  ).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Development" })).toBeEnabled();
+  await page
+    .locator("summary")
+    .filter({ hasText: "Exact payout mix" })
+    .press("Enter");
+  await expect(page.getByText(/100% of required probability/u)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Package", exact: true })
+    .press("Enter");
+  const file = page.getByLabel("Package file");
+  await file.selectOption("events.ndjson");
+  await expect(page.locator(".studio-export-code")).toContainText(
+    "round-completed",
+  );
+  await page
+    .getByRole("button", { name: "Step through a round" })
+    .press("Enter");
+  const position = page.getByRole("slider", { name: "Event position" });
+  await expect(position).toHaveAttribute("aria-valuetext", /Event 1 of/u);
+  await position.press("End");
+  await expect(page.getByText(/Running total 2×/u)).toBeVisible();
+  await position.press("ArrowLeft");
+  await expect(
+    page
+      .getByRole("table", { name: "Revealed grid" })
+      .getByText("Win", { exact: true }),
+  ).toHaveCount(5);
+  await expect(page.locator(".studio-export-code")).toContainText(
+    '"id": "middle"',
+  );
+
+  const readyArchive = testInfo.outputPath("verified-core.tar");
+  await page.getByRole("checkbox", { name: "Math report" }).uncheck();
+  await page.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
+  const verified = await downloadInStudio(page, readyArchive);
+  expect([...verified.keys()]).toEqual([
+    "manifest.json",
+    "definition.json",
+    "targets.json",
+    "pool.ndjson",
+    "events.ndjson",
+  ]);
+  expect(manifest(verified)).toMatchObject({
+    version: 2,
+    kind: "verified",
+    origin: { runId: extended },
+    odds: {
+      roundCount: 2,
+      totalMass: { numerator: "1", denominator: "1" },
+      rtp: { numerator: "2", denominator: "1" },
+    },
+  });
+  expect(verified.get("events.ndjson")?.toString()).toContain(
+    '"runningTotal":"2000000"',
+  );
+
+  const selector = page.getByLabel("Generation run");
+  await selector.selectOption(id);
+  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(
+    page.getByText("Development only. Distinct seeds fall short."),
+  ).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Verified" })).toBeDisabled();
+  await page
+    .locator("summary")
+    .filter({ hasText: "Mandatory diversity" })
+    .press("Enter");
+  await expect(page.getByText(/1 of 2 required distinct seeds/u)).toBeVisible();
+  await page.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
+  const dev = await downloadInStudio(
+    page,
+    testInfo.outputPath("development-math.tar"),
+  );
+  expect(dev.has("math-report.json")).toBe(true);
+  expect(dev.has("replay-evidence.json")).toBe(false);
+  expect(manifest(dev)).toMatchObject({
+    version: 3,
+    kind: "development",
+    seedShortfalls: [
+      { lower: "2000000", upper: "2000000", actual: "1", required: "2" },
+    ],
+  });
+
+  await selector.selectOption(uncovered);
+  await expect(page.getByText("Both package types are blocked.")).toBeVisible();
+  await expect(
+    page.getByText("Uncovered payout", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Verify and download" }),
+  ).toBeDisabled();
+  expect(
+    (await requestPackage(page, owner, uncovered, "development")).status,
+  ).toBe(422);
+
+  await selector.selectOption(mismatch);
+  await expect(
+    page.getByRole("alert").filter({
+      hasText: "Frozen result disagrees with deterministic replay.",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Verify and download" }),
+  ).toHaveCount(0);
+  expect(
+    (await requestPackage(page, owner, mismatch, "development")).status,
+  ).toBe(422);
+  await selector.selectOption(extended);
+  await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  changeRetainedPayout(extended);
+  await page
+    .getByRole("button", { name: "Verify and download" })
+    .press("Enter");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Export blocked." }),
+  ).toBeVisible();
+  await expect(page.getByText("Mandatory checks passed.")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Verify and download" }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
 });
+
+function changeRetainedPayout(run: string) {
+  const dir = process.env.EMOTIONA_DATA_DIR;
+  if (!dir) throw new Error("Expected disposable E2E data");
+  const db = new DatabaseSync(join(dir, "accounts.sqlite3"), {
+    timeout: 5_000,
+  });
+  try {
+    const artifact = db
+      .prepare(
+        "SELECT bytes FROM generation_artifacts WHERE job_id = ? AND kind = 'result'",
+      )
+      .get(run)?.bytes;
+    if (!(artifact instanceof Uint8Array))
+      throw new Error("Missing run artifact");
+    const original = Buffer.from(artifact).toString();
+    const changed = original.replace(
+      /("ordinal":0,"seed":\[[^\]]+\],"payout":)"2000000"/u,
+      '$1"1000000"',
+    );
+    expect(changed).not.toBe(original);
+    const bytes = Buffer.from(changed);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    expect(
+      db
+        .prepare(
+          "UPDATE generation_artifacts SET bytes = ?, digest = ? WHERE job_id = ? AND kind = 'result'",
+        )
+        .run(bytes, digest, run).changes,
+    ).toBe(1);
+  } finally {
+    db.close();
+  }
+}
+
+async function artifacts(page: Page, run: string) {
+  const [input, result] = await Promise.all([
+    request(page, `${jobs}/${run}/input`),
+    request(page, `${jobs}/${run}/result`),
+  ]);
+  expect(input.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  expect(result.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  return {
+    id: run,
+    inputDigest: input.etag?.slice(1, -1),
+    resultDigest: result.etag?.slice(1, -1),
+  };
+}
 
 async function requestPackage(
   page: Page,
@@ -142,47 +400,42 @@ async function requestPackage(
 ) {
   const id = randomBytes(16).toString("hex");
   const path = `${jobs}/${run}`;
-  const [input, result] = await Promise.all([
-    request(page, `${path}/input`),
-    request(page, `${path}/result`),
-  ]);
-  expect(input.etag).toMatch(/^"[a-f0-9]{64}"$/u);
-  expect(result.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  const { inputDigest, resultDigest } = await artifacts(page, run);
   return {
     id,
     ...(await request(page, `${path}/packages`, {
       owner,
       id,
       kind,
-      inputDigest: input.etag?.slice(1, -1),
-      resultDigest: result.etag?.slice(1, -1),
+      inputDigest,
+      resultDigest,
     })),
   };
 }
 
-async function downloadPackage(page: Page, run: string, id: string) {
-  const path = `${jobs}/${run}/packages/${id}`;
-  const response = await page.request.head(path);
-  expect(response.status()).toBe(200);
-  await page.evaluate((href) => {
-    const link = document.createElement("a");
-    link.href = href;
-    link.textContent = "Download test package";
-    document.body.prepend(link);
-  }, path);
+async function downloadInStudio(page: Page, saveTo: string) {
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("link", { name: "Download test package" }).click(),
+    page.getByRole("button", { name: "Verify and download" }).press("Enter"),
   ]);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
-  const bytes = await readFile(await download.path());
-  expect(bytes.subarray(0, "manifest.json".length).toString()).toBe(
-    "manifest.json",
-  );
-  expect(response.headers().etag).toBe(
-    `"${createHash("sha256").update(bytes).digest("hex")}"`,
-  );
-  await page
-    .getByRole("link", { name: "Download test package" })
-    .evaluate((link) => link.remove());
+  await download.saveAs(saveTo);
+  const bytes = await readFile(saveTo);
+  const files = new Map<string, Buffer>();
+  for (let offset = 0; bytes[offset];) {
+    const header = bytes.subarray(offset, offset + 512);
+    const name = header.subarray(0, 100).toString().replace(/\0.*$/u, "");
+    const size = parseInt(header.subarray(124, 135).toString(), 8);
+    expect(size).toBeGreaterThan(0);
+    expect(files.has(name)).toBe(false);
+    files.set(name, bytes.subarray(offset + 512, offset + 512 + size));
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  return files;
+}
+
+function manifest(files: ReadonlyMap<string, Buffer>): unknown {
+  const body = files.get("manifest.json");
+  if (!body) throw new Error("Missing manifest");
+  return JSON.parse(body.toString());
 }

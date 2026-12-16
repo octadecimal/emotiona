@@ -20,7 +20,7 @@ pub(super) fn analysis_input(
     ))
 }
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
+use serde_json::{Value, json, value::RawValue};
 
 use super::{
     Error, Result,
@@ -120,10 +120,68 @@ impl VerifiedProgress {
         )?)
     }
 
+    pub(super) fn package_readiness(&self) -> Result<Value> {
+        let run = self.frozen_run()?;
+        let pool = run
+            .build_pool(&self.discovery)
+            .map_err(|_| Error::Corrupt)?;
+        let evaluator = self.snapshot.snapshot().evaluator_version;
+        let check = |kind| emotiona_export::check_run_eligibility(kind, evaluator, &pool);
+        let verified = check(emotiona_export::Kind::Verified);
+        let development = check(emotiona_export::Kind::Development);
+        let message = |result: &std::io::Result<_>| result.as_ref().err().map(ToString::to_string);
+        let checkpoint = self.discovery.checkpoint().map_err(|_| Error::Corrupt)?;
+        let sample_pool: Vec<_> = pool.buckets().iter().flat_map(|bucket| {
+            bucket.outcomes.iter().zip(bucket.probability_per_outcome().into_iter().cycle())
+        }).take(5).map(|(round, weight)| json!({
+            "ordinal": round.ordinal, "seed": round.seed, "payout": round.payout, "weight": weight,
+        })).collect();
+        let payout_weights: Vec<_> = pool
+            .buckets()
+            .iter()
+            .filter(|bucket| !bucket.outcomes.is_empty())
+            .map(|bucket| (bucket.payout, &bucket.probability))
+            .collect();
+        Ok(json!({
+            "verifiedBlock": message(&verified),
+            "developmentBlock": message(&development),
+            "developmentGaps": development.ok(),
+            "revision": self.input.revision,
+            "mathHash": self.snapshot.math_hash(),
+            "planHash": run.plan_hash(),
+            "runHash": run.run_hash(),
+            "evaluatorVersion": evaluator,
+            "streamVersion": self.snapshot.stream_version(),
+            "roundCount": self.discovery.outcomes().len(),
+            "maximum": self.discovery.outcomes().map(|outcome| outcome.payout).max(),
+            "cap": self.input.plan.cap,
+            "coverageComplete": pool.missing_probability().is_zero(),
+            "missingProbability": pool.missing_probability(),
+            "missingPayouts": pool.buckets().iter().filter(|bucket|
+                bucket.outcomes.is_empty() && !bucket.probability.is_zero()
+            ).map(|bucket| bucket.payout).collect::<Vec<_>>(),
+            "assignedRtp": pool.assigned_rtp(),
+            "assignedHitRate": pool.assigned_hit_rate(),
+            "plannedRtp": run.allocation().rtp(),
+            "plannedHitRate": run.allocation().hit_rate(),
+            "shortfalls": pool.shortfalls(),
+            "definition": self.input.snapshot,
+            "targets": {
+                "allocation": run.allocation(), "settings": run.settings(),
+                "checkpoint": serde_json::from_slice::<Value>(&checkpoint)?,
+            },
+            "samplePool": sample_pool,
+            "rounds": self.discovery.outcomes().map(|round| (round.ordinal, round.payout)).collect::<Vec<_>>(),
+            "payoutWeights": payout_weights,
+            "checkpointSha256": digest(&checkpoint),
+        }))
+    }
+
     pub(super) fn stage_package(
         &self,
         kind: emotiona_export::Kind,
         mut origin: emotiona_export::Origin,
+        supplements: emotiona_export::Supplements,
         max_bytes: usize,
     ) -> Result<(emotiona_export::Origin, Vec<u8>)> {
         origin.revision_id = self
@@ -132,12 +190,13 @@ impl VerifiedProgress {
             .as_ref()
             .map(|revision| revision.revision_id.clone());
         let run = self.frozen_run()?;
-        let bytes = emotiona_export::encode_run_package(
+        let bytes = emotiona_export::encode_run_package_with_supplements(
             kind,
             origin.clone(),
             &run,
             &self.snapshot,
             &self.discovery,
+            supplements,
             max_bytes,
         )
         .map_err(|error| {
@@ -155,11 +214,13 @@ impl VerifiedProgress {
         bytes: &[u8],
         kind: emotiona_export::Kind,
         origin: &emotiona_export::Origin,
+        supplements: emotiona_export::Supplements,
     ) -> Result<()> {
         let package = emotiona_export::read_run_package(bytes, None)
             .map_err(|error| Error::ExportBlocked(error.to_string()))?;
         let run = self.frozen_run()?;
         if package.kind != kind
+            || package.supplements != supplements
             || &package.origin != origin
             || package.math_hash != self.snapshot.math_hash()
             || package.plan_hash != run.plan_hash()

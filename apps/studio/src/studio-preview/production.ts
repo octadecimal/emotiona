@@ -1,4 +1,5 @@
 import { Analyze } from "../analysis/analyze";
+import { Export } from "../export/export";
 import { Generate } from "../generation/generate";
 import { LiveMix } from "../targets/live-mix-view";
 import { FitView } from "./fit-view";
@@ -34,6 +35,11 @@ const analyzeEditor = {
   View: Analyze,
 } satisfies StudioEditor<LinesDraft>;
 
+const exportEditor = {
+  requires: ["lines-export"],
+  View: Export,
+} satisfies StudioEditor<LinesDraft>;
+
 export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
   capabilities: new Set([
     ...symbolsEditor.requires,
@@ -41,6 +47,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
     ...optimizeEditor.requires,
     ...generateEditor.requires,
     ...analyzeEditor.requires,
+    ...exportEditor.requires,
   ]),
   decode: decodeLinesDraft,
   modes: () => [linesMode],
@@ -66,6 +73,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
     optimize: optimizeEditor,
     generate: generateEditor,
     analyze: analyzeEditor,
+    export: exportEditor,
   },
   panels: { inspector: LinesInspector, preview: LinesPreview },
   panelCapabilities: {
