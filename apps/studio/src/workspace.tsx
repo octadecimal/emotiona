@@ -353,6 +353,8 @@ interface WorkspaceProps {
   active?: boolean;
   guide?: WorkspaceGuide | undefined;
   saved?: SavedWorkspace | undefined;
+  onConvertRun?:
+    ((runId: string, trigger: HTMLButtonElement) => void) | undefined;
 }
 
 export function Workspace(props: WorkspaceProps) {
@@ -367,6 +369,7 @@ function GameWorkspace({
   active = true,
   guide,
   saved,
+  onConvertRun,
 }: WorkspaceProps) {
   const suspendedRef = useRef(!active || Boolean(guide));
   useLayoutEffect(() => {
@@ -1706,6 +1709,17 @@ function GameWorkspace({
                     onClick={() => saved.onCopy?.(visibleEntry.id)}
                   >
                     Copy run
+                  </button>
+                )}
+                {visibleEntry && onConvertRun && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={(event) =>
+                      onConvertRun(visibleEntry.id, event.currentTarget)
+                    }
+                  >
+                    Preview Lines copy
                   </button>
                 )}
                 {visibleEntry && view === "Playback" && experimentAction && (

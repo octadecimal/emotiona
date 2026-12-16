@@ -19,15 +19,15 @@ import { StudioShell } from "./shell";
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
 const PreviewEntry = createContext<ReactNode>(null);
-const PreviewActive = createContext(false);
+const PreviewActivity = createContext({ active: false, legacyVisible: true });
 const PreviewViewer = createContext("");
 
 export function StudioPreviewEntry() {
   return useContext(PreviewEntry);
 }
 
-export function useStudioPreviewActive() {
-  return useContext(PreviewActive);
+export function useStudioPreviewActivity() {
+  return useContext(PreviewActivity);
 }
 
 export function useStudioPreviewViewer() {
@@ -115,8 +115,10 @@ function writeRoute(
   stage?: Stage,
   draftId?: string,
   method: "pushState" | "replaceState" = "replaceState",
+  pathname?: string,
 ) {
   const url = new URL(window.location.href);
+  if (pathname) url.pathname = pathname;
   const current: unknown = window.history.state;
   const state = typeof current === "object" && current ? current : {};
   const previousId = historyKey in state ? state[historyKey] : undefined;
@@ -135,12 +137,20 @@ export function StudioPreviewHost<Draft>({
   registry,
   viewer,
   entryPath = "/",
+  directEntry = false,
+  directPath,
+  legacyHref,
+  chooserAccount,
   persistence,
   children,
 }: {
   registry: StudioRegistry<Draft>;
   viewer: string;
   entryPath?: string;
+  directEntry?: boolean;
+  directPath?: string;
+  legacyHref?: string;
+  chooserAccount?: ReactNode;
   persistence?: PreviewPersistence<Draft>;
   children: ReactNode;
 }) {
@@ -156,7 +166,7 @@ export function StudioPreviewHost<Draft>({
       !canEnter ||
       window.location.pathname !== entryPath ||
       !search.has(routeKey) ||
-      preference(optedInKey) !== "1"
+      (!directEntry && preference(optedInKey) !== "1")
     )
       return null;
     if (persistence && search.has(savedKey)) return null;
@@ -181,15 +191,18 @@ export function StudioPreviewHost<Draft>({
   const [surface, setSurface] = useState<"legacy" | "chooser" | "draft">(
     opened
       ? "draft"
-      : persistence &&
-          preference(optedInKey) === "1" &&
-          window.location.pathname === entryPath &&
-          new URLSearchParams(window.location.search).has(savedKey)
+      : directEntry && canEnter
         ? "chooser"
-        : "legacy",
+        : persistence &&
+            preference(optedInKey) === "1" &&
+            window.location.pathname === entryPath &&
+            new URLSearchParams(window.location.search).has(savedKey)
+          ? "chooser"
+          : "legacy",
   );
   const [confirmExit, setConfirmExit] = useState(false);
   const [sourceError, setSourceError] = useState("");
+  const [leavingForLegacy, setLeavingForLegacy] = useState(false);
   const entryButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const exitButton = useRef<HTMLButtonElement>(null);
@@ -200,6 +213,9 @@ export function StudioPreviewHost<Draft>({
   const draftId = opened?.id;
   const lastStageKey = opened && stageKey(opened.source);
   const savedId = opened?.saved?.id;
+  useEffect(() => {
+    if (leavingForLegacy && legacyHref) window.location.assign(legacyHref);
+  }, [leavingForLegacy, legacyHref]);
 
   function routeSaved(id: string | undefined) {
     const url = new URL(window.location.href);
@@ -242,7 +258,7 @@ export function StudioPreviewHost<Draft>({
     if (
       !persistence ||
       surface !== "chooser" ||
-      preference(optedInKey) !== "1" ||
+      (!directEntry && preference(optedInKey) !== "1") ||
       window.location.pathname !== entryPath
     )
       return;
@@ -271,7 +287,7 @@ export function StudioPreviewHost<Draft>({
       },
     );
     return () => abort.abort();
-  }, [persistence, entryPath, optedInKey, surface]);
+  }, [persistence, entryPath, directEntry, optedInKey, surface]);
 
   useEffect(() => {
     if (!savedId || !opened) return;
@@ -325,7 +341,7 @@ export function StudioPreviewHost<Draft>({
       writeRoute();
     if (surface !== "legacy") {
       returnFocus.current = true;
-      setSurface("legacy");
+      setSurface(directEntry ? "chooser" : "legacy");
     }
   });
 
@@ -349,7 +365,12 @@ export function StudioPreviewHost<Draft>({
       remember(optedInKey, "1");
       remember(sourceKey, source.id);
       routeSaved(undefined);
-      writeRoute(requested, next.id, "pushState");
+      writeRoute(
+        requested,
+        next.id,
+        "pushState",
+        directEntry ? directPath : undefined,
+      );
       setSourceError("");
       setOpened(next);
       setSurface("draft");
@@ -376,6 +397,11 @@ export function StudioPreviewHost<Draft>({
 
   function exit() {
     remember(optedInKey, null);
+    if (directEntry && legacyHref) {
+      setOpened(null);
+      setLeavingForLegacy(true);
+      return;
+    }
     writeRoute();
     routeSaved(undefined);
     setConfirmExit(false);
@@ -415,11 +441,14 @@ export function StudioPreviewHost<Draft>({
         }
       >
         <div hidden={surface !== "legacy"} inert={surface !== "legacy"}>
-          <PreviewActive.Provider
-            value={surface !== "legacy" || opened !== null}
+          <PreviewActivity.Provider
+            value={{
+              active: opened !== null || surface !== "legacy",
+              legacyVisible: surface === "legacy",
+            }}
           >
             {children}
-          </PreviewActive.Provider>
+          </PreviewActivity.Provider>
         </div>
       </PreviewEntry.Provider>
       {opened && (
@@ -523,7 +552,7 @@ export function StudioPreviewHost<Draft>({
       {surface === "chooser" && (
         <main className="studio-preview studio-preview-start">
           <h1 ref={choiceHeading} tabIndex={-1}>
-            Studio preview
+            {directEntry ? "Emotiona Studio" : "Studio preview"}
           </h1>
           <p>
             {persistence
@@ -554,6 +583,7 @@ export function StudioPreviewHost<Draft>({
           <button type="button" onClick={exit}>
             Return to existing Studio
           </button>
+          {chooserAccount}
         </main>
       )}
     </>

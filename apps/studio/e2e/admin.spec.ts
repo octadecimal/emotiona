@@ -14,8 +14,8 @@ async function signIn(page: Page, username: string, password: string) {
 }
 
 async function signInAtRoot(page: Page, username: string, password: string) {
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/sign-in$/u);
+  await page.goto("/studio/0");
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fstudio%2F0$/u);
   await signIn(page, username, password);
   await expect(welcome(page)).toBeVisible();
 }
@@ -78,7 +78,7 @@ test("root creates a member who changes their password and cannot manage account
 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in\?signed-out=1$/u);
-  await signIn(page, member, "first-pass");
+  await signInAtRoot(page, member, "first-pass");
   await expect(welcome(page)).toBeVisible();
   await expectMemberCannotManage(page);
 
@@ -98,7 +98,7 @@ test("root creates a member who changes their password and cannot manage account
 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in\?signed-out=1$/u);
-  await signIn(page, member, "second-pass");
+  await signInAtRoot(page, member, "second-pass");
   await expect(welcome(page)).toBeVisible();
   await expectMemberCannotManage(page);
 });
@@ -131,7 +131,9 @@ test("root disables a member, who is signed out on the next request", async ({
     await memberPage
       .getByRole("button", { name: /Explore Solar Ridge/ })
       .click();
-    await expect(memberPage).toHaveURL(/\/sign-in\?expired=1$/u);
+    await expect(memberPage).toHaveURL(
+      /\/sign-in\?expired=1&next=%2Fstudio%2F0$/u,
+    );
   } finally {
     await memberContext.close();
   }

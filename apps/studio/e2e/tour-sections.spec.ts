@@ -21,7 +21,7 @@ function launcher(page: Page) {
 
 async function openWorkspace(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");
@@ -139,7 +139,7 @@ test("Welcome launches full mode directly and Back crosses section boundaries", 
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   const welcome = page.getByRole("button", {
     name: "Take the guided tour",
     exact: true,

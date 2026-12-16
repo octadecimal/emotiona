@@ -44,7 +44,7 @@ test("asks before searching an edited run and keeps its seeds separate from the 
   });
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");

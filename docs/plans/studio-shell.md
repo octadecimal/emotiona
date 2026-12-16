@@ -83,19 +83,17 @@ Rules:
 
 ### Slice 4: Migration and default entry
 
-- **Status:** in progress
+- **Status:** merged in #215
 - **Depends on:** Slice 3, studio-foundation/4, studio-experiments/2, studio-game/7
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Studio opens the Lines workspace by default, with explicit entries at `/studio/0` and `/studio/1`. Existing game links open with their original readers, tour and help. Compatible 5×3 Lines configurations offer a [conversion preview](../../apps/studio/src/legacy-conversion/conversion-dialog.tsx) with exact converted awards and gaps before making a private copy. The [browser journeys](../../apps/studio/e2e/studio-migration.spec.ts) cover original results, unreadable drafts, public access and revocation, independent copies, and routing rollback at desktop and 320px widths.
 
-**Outcome** Compatible copies open in the new workspace and legacy links remain readable (Decision 3).
+Rules:
 
-**Changes for members** Open old results or make an editable copy and review any conversion gaps.
-
-Route by stored version. Preview conversion, preserve account boundaries, require confirmation for a new copy and provide actionable unsupported states. Switch the default only after conversion, public link, rollback and recovery checks. Retain read-only archives. Keep the shipped 0.x tour and help on their original versioned routes with the original sample until replacements are available. Roll back routing without rewriting saves.
-
-**Verify** Exercise private drafts, public copies, revoked links, old runs and malformed data. After switching, exercise the already shipped tour sections and open the matching help from a legacy link. Roll back and reopen both generations without overwrites.
+- Confirm the conversion from stakes per payline to total wager. Preserve supported rules, relative cell weights and cyclic stop order and origin. Review starter payout targets before generating.
+- Recheck the account, source access and reviewed revision in the same transaction that creates the private draft. Keep original configurations and results readable through their stored versions.
+- Roll back the default by building with `VITE_STUDIO_DEFAULT=0`. Keep the same API and storage, and keep both explicit entries and saved links available.
 
 ### Slice 5: Guidance and full workflow
 

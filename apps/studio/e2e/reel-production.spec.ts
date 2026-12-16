@@ -25,7 +25,7 @@ const settings = (page: Page) =>
   page.getByRole("dialog", { name: "Game settings", exact: true });
 
 async function signIn(page: Page, username: string) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
