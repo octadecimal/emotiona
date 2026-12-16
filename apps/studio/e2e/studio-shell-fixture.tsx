@@ -3,7 +3,10 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import "../src/styles.css";
 import vectors from "../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";
+import seeded from "../../../crates/emotiona-contract/tests/fixtures/seeded-cap-v1.json";
 import { readRound, readSnapshot } from "../src/round-contract/consumer";
+import { RoundPlayer } from "../src/round-player/player";
+import { readPlayback } from "../src/round-player/source";
 import { useStudioValue } from "../src/studio-preview/draft";
 import {
   StudioPreviewEntry,
@@ -173,6 +176,16 @@ function Jobs() {
   return <p>No jobs.</p>;
 }
 
+const selectedRound = readPlayback({
+  kind: "selected",
+  protocol: "seeded-v1",
+  round: seeded,
+});
+
+function Preview() {
+  return <RoundPlayer playback={selectedRound} />;
+}
+
 function Fixture() {
   const [game, setGame] = useState(true);
   const [targets, setTargets] = useState(true);
@@ -212,7 +225,7 @@ function Fixture() {
     },
     panels: {
       inspector: Inspector,
-      preview: SampleGrid,
+      preview: Preview,
       math: MathPanel,
       issues: Issues,
       jobs: Jobs,
