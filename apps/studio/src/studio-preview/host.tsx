@@ -19,15 +19,15 @@ import { StudioShell } from "./shell";
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
 const PreviewEntry = createContext<ReactNode>(null);
-const PreviewActive = createContext(false);
+const PreviewActivity = createContext({ active: false, legacyVisible: true });
 const PreviewViewer = createContext("");
 
 export function StudioPreviewEntry() {
   return useContext(PreviewEntry);
 }
 
-export function useStudioPreviewActive() {
-  return useContext(PreviewActive);
+export function useStudioPreviewActivity() {
+  return useContext(PreviewActivity);
 }
 
 export function useStudioPreviewViewer() {
@@ -441,11 +441,14 @@ export function StudioPreviewHost<Draft>({
         }
       >
         <div hidden={surface !== "legacy"} inert={surface !== "legacy"}>
-          <PreviewActive.Provider
-            value={opened !== null || surface !== "legacy"}
+          <PreviewActivity.Provider
+            value={{
+              active: opened !== null || surface !== "legacy",
+              legacyVisible: surface === "legacy",
+            }}
           >
             {children}
-          </PreviewActive.Provider>
+          </PreviewActivity.Provider>
         </div>
       </PreviewEntry.Provider>
       {opened && (

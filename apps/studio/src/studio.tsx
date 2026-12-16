@@ -41,7 +41,7 @@ import { GameSettings } from "./games/game-settings";
 import type { Visibility } from "./games/client";
 import { linkedGame, useSavedGames } from "./games/use-saved-games";
 import type { RecoveryAccess } from "./games/use-saved-games";
-import { useStudioPreviewActive } from "./studio-preview/host";
+import { useStudioPreviewActivity } from "./studio-preview/host";
 import { ConversionDialog } from "./legacy-conversion/conversion-dialog";
 import "./games/saved-games.css";
 
@@ -169,7 +169,10 @@ function StudioLayout() {
     registerRecovery,
   );
   const game = temporary ?? saved.entry?.game ?? null;
-  const previewActive = useStudioPreviewActive();
+  const { active: previewActive, legacyVisible } = useStudioPreviewActivity();
+  useEffect(() => {
+    if (!legacyVisible || suspended) setConversion(null);
+  }, [legacyVisible, suspended]);
   const prepareConversion = useCallback(
     () => saved.controller.flush(),
     [saved.controller],
@@ -570,7 +573,7 @@ function StudioLayout() {
           />
         </div>
       )}
-      {conversion && account && !suspended && (
+      {conversion && account && legacyVisible && !suspended && (
         <ConversionDialog
           key={JSON.stringify([conversion.gameId, conversion.runId])}
           viewer={account.username}

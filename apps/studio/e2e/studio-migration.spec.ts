@@ -267,6 +267,30 @@ test("requires a fresh preview after the owner saves a different legacy selectio
   await expect(page).toHaveURL(new RegExp(`/games/${gameId}$`, "u"));
 });
 
+test("closes a legacy conversion when browser Forward restores a Lines draft", async ({
+  page,
+}) => {
+  await page.goto("/studio/0");
+  const { title } = await legacyGame(page, "private");
+  await button(page, "Try Studio preview").click();
+  await button(page, "Start Pocket Lines").click();
+  await expect(
+    page.getByRole("heading", { name: "Symbol library", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await button(page, "Open game").click();
+  const catalog = page.getByRole("dialog", { name: "Open game" });
+  await catalog.getByRole("searchbox").fill(title);
+  await catalog.getByRole("button", { name: new RegExp(title, "u") }).click();
+  await button(page, "Preview Lines copy").click();
+  await expect(conversion(page)).toBeVisible();
+  await page.goForward();
+  await expect(conversion(page)).toHaveCount(0, { timeout: 3000 });
+  await expect(
+    page.getByRole("heading", { name: "Symbol library", exact: true }),
+  ).toBeVisible();
+});
+
 test("keeps the original Symbols result and only converts supported Lines rules", async ({
   page,
 }) => {
@@ -474,6 +498,36 @@ test("keeps the original public reader and blocks a new copy after revocation", 
       },
     });
     expect(outOfScope.status).toBe(404);
+    const laterRunId = randomUUID();
+    const later = await operation(page, {
+      type: "appendRun",
+      gameId,
+      runId: laterRunId,
+      model: "reels",
+      origin: "generated",
+      spec: reels.bundle.spec,
+      operationId: randomUUID(),
+      expectedContentRevision: receipt.contentRevision,
+      expectedAudience: {
+        visibility: "public",
+        visibilityRevision: receipt.visibilityRevision,
+      },
+    });
+    expect(later.status).toBe(200);
+    const stale = await operation(reader, {
+      type: "copyLegacyDraft",
+      operationId: randomUUID(),
+      title: "Stale public source",
+      definition: material.data.definition,
+      editor: material.data.editor,
+      source: {
+        kind: "run",
+        gameId,
+        revision: published.data.publicRevision,
+        runId: laterRunId,
+      },
+    });
+    expect(stale.status).toBe(409);
     await reader.goto(publicLink);
     await button(reader, "Preview Lines copy").click();
     await conversion(reader).getByRole("checkbox").check();
