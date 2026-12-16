@@ -1,12 +1,16 @@
 import { TargetInspector } from "../targets/live-mix-inspector";
 import { useStudioValue } from "./draft";
+import { gameView } from "./lines-game-view";
 import type { LinesDraft } from "./lines-draft";
+import { ScenarioInspector } from "./lines-scenario";
+import { PathInspector } from "./paylines";
 import type { EditorProps } from "./registry";
 import { SymbolInspector } from "./symbol-inspector";
 
 export function LinesInspector(props: EditorProps<LinesDraft>) {
   const { draft, stage, available } = props;
   const pending = useStudioValue(draft.pending);
+  const view = useStudioValue(gameView(draft));
   const pendingStage = pending ? draft.pendingEditor() : undefined;
   const targetsAvailable = available.includes("targets");
   const gameAvailable = available.includes("game");
@@ -22,7 +26,13 @@ export function LinesInspector(props: EditorProps<LinesDraft>) {
       )}
       {(gameAvailable || gamePending) && (
         <div hidden={!gameAvailable || targets || targetPending}>
-          <SymbolInspector {...props} />
+          {view === "Paylines" ? (
+            <PathInspector draft={draft} />
+          ) : view === "Win Rules" ? (
+            <ScenarioInspector draft={draft} />
+          ) : (
+            <SymbolInspector {...props} />
+          )}
         </div>
       )}
       {!stage && !pending && <p>Inspector is unavailable in this preview.</p>}

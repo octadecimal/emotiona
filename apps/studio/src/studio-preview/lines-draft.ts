@@ -40,11 +40,24 @@ interface LinesAward {
   readonly multiplier: string;
 }
 
+export interface DraftLine {
+  readonly id: string;
+  readonly rows: readonly number[];
+  readonly enabled?: boolean;
+}
+
+export const possibleLines = 3 ** 5;
+export const maxDraftLines = 2 * possibleLines;
+
+export function activeLines(lines: readonly DraftLine[]) {
+  return lines.filter(({ enabled }) => enabled !== false);
+}
+
 export interface LinesDraft extends TargetDraft {
   readonly symbols: readonly LinesSymbol[];
   readonly reelConstraints?: readonly ReelConstraints[];
   readonly strips: readonly (readonly string[])[];
-  readonly lines: readonly { id: string; rows: readonly number[] }[];
+  readonly lines: readonly DraftLine[];
   readonly awards: readonly LinesAward[];
   readonly paytable?: PaytableSettings;
   readonly lockedStops?: readonly ReelStop[];
@@ -143,7 +156,7 @@ export function linesAuthoringJson(draft: LinesDraft) {
           .filter(({ enabled }) => enabled)
           .map(({ id }) => id),
         strips: draft.strips,
-        lines: draft.lines,
+        lines: activeLines(draft.lines).map(({ id, rows }) => ({ id, rows })),
         awards: draft.awards.map(({ symbolId, count, multiplier }) => ({
           symbolId,
           count,
@@ -179,13 +192,25 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   const strips = list(wire.strips, 5, (strip) =>
     list(strip, 4096, (id) => text(id, 64)),
   );
-  const lines = list(wire.lines, 243, (input) => {
+  const lines = list(wire.lines, maxDraftLines, (input) => {
     const line = record(input);
+    const id = text(line.id, 64);
+    const rows = list(line.rows, 5, (row) => integer(row, 0, 2));
+    if (!/^[A-Za-z0-9_.-]+$/u.test(id) || rows.length !== 5)
+      throw new Error("Each path needs a valid ID and one row per reel.");
+    if (line.enabled !== undefined && typeof line.enabled !== "boolean")
+      throw new Error("Invalid path enabled state.");
     return {
-      id: text(line.id, 64),
-      rows: list(line.rows, 5, (row) => integer(row, 0, 2)),
+      id,
+      rows,
+      ...(line.enabled !== undefined && { enabled: line.enabled }),
     };
   });
+  if (new Set(lines.map(({ id }) => id)).size !== lines.length)
+    throw new Error("Path IDs must be unique.");
+  const active = activeLines(lines);
+  if (new Set(active.map(({ rows }) => rows.join(""))).size !== active.length)
+    throw new Error("This path already matches an enabled line.");
   const awards = list(wire.awards, 640, (input) => {
     const award = record(input);
     return {
