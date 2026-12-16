@@ -51,6 +51,7 @@ pub(super) fn prepare(draft: &RawValue, settings: &RawValue) -> Result<Prepared>
     let attempt_bytes = 512 + 128 * edit_limit;
     let reservation = bytes.len() + 2 * attempt_bytes * seed_count as usize + 16 * 1024;
     Ok(Prepared {
+        driver: DRIVER,
         snapshot_hash,
         seed_count,
         bytes,
