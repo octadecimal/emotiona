@@ -60,7 +60,8 @@ export default defineConfig({
           },
           {
             name: "Studio Vite",
-            command: `corepack pnpm exec vite --host 127.0.0.1 --port ${studioPort} --strictPort`,
+            // The test server uses its own ports and can run beside a review preview.
+            command: `corepack pnpm exec vite --host 127.0.0.1 --port ${studioPort} --strictPort --bypass-lock`,
             env: { EMOTIONA_API_ORIGIN: `http://${apiAddress}` },
             url,
           },

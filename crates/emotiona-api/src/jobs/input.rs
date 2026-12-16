@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-use super::{Error, Result};
+use super::{Error, Result, generation::Revision};
+use emotiona_contract::feasibility::PlanInput;
 
 pub(super) const MAX_BODY: usize = 272 * 1024;
 pub(super) const MAX_INPUT: usize = MAX_BODY;
@@ -15,19 +16,23 @@ const DRIVER: &str = "seed-stub-v1";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Submission {
     version: u8,
-    driver: Option<Driver>,
+    pub(super) driver: Option<Driver>,
     pub(super) id: String,
     pub(super) owner: String,
-    draft: Box<RawValue>,
-    settings: Box<RawValue>,
+    pub(super) draft: Option<Box<RawValue>>,
+    pub(super) settings: Box<RawValue>,
+    pub(super) plan: Option<PlanInput>,
+    pub(super) revision: Option<Revision>,
 }
 
 #[derive(Deserialize)]
-enum Driver {
+pub(super) enum Driver {
     #[serde(rename = "seed-stub-v1")]
     Stub,
     #[serde(rename = "lines-optimizer-v1")]
     Optimizer,
+    #[serde(rename = "lines-generation-v1")]
+    Generation,
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -64,6 +69,7 @@ pub(super) struct Input {
 }
 
 pub(super) struct Prepared {
+    pub(super) driver: &'static str,
     pub(super) snapshot_hash: String,
     pub(super) seed_count: u32,
     pub(super) bytes: Vec<u8>,
@@ -71,19 +77,29 @@ pub(super) struct Prepared {
 }
 
 impl Submission {
+    pub(super) fn validate(&self) -> Result<()> {
+        if self.version == 1 && valid_id(&self.id) && self.settings.get().starts_with('{') {
+            Ok(())
+        } else {
+            Err(Error::Invalid)
+        }
+    }
+
     pub(super) fn prepare(&self) -> Result<Prepared> {
-        if self.version != 1 || !valid_id(&self.id) || !self.settings.get().starts_with('{') {
+        self.validate()?;
+        if self.plan.is_some() || self.revision.is_some() {
             return Err(Error::Invalid);
         }
+        let draft = self.draft.as_deref().ok_or(Error::Invalid)?;
         if matches!(self.driver, Some(Driver::Optimizer)) {
-            return super::optimizer::prepare(&self.draft, &self.settings);
+            return super::optimizer::prepare(draft, &self.settings);
         }
         let settings: Settings =
             serde_json::from_str(self.settings.get()).map_err(|_| Error::Invalid)?;
         if !settings.valid() {
             return Err(Error::Invalid);
         }
-        let resolved = resolve_lines(self.draft.get()).map_err(|_| Error::Invalid)?;
+        let resolved = resolve_lines(draft.get()).map_err(|_| Error::Invalid)?;
         let snapshot =
             serde_json::from_slice(resolved.canonical_math()).map_err(|_| Error::Invalid)?;
         let input = Input {
@@ -105,6 +121,7 @@ impl Submission {
             .div_ceil(input.settings.retain_modulo) as usize;
         let reservation = bytes.len() + 2 * 11 * retained + 8192;
         Ok(Prepared {
+            driver: DRIVER,
             snapshot_hash: input.snapshot_hash,
             seed_count: input.settings.seed_count,
             bytes,
