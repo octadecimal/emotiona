@@ -1,6 +1,7 @@
-//! The v1 cyclic Lines evaluator and its natural stop distribution.
+//! Lines payout rules and the natural distributions of supported sources.
 use crate::{
     Amount, Award, Definition, Line,
+    independent::{CELLS, CellDraws, NaturalCells},
     resolution::ResolvedSnapshot,
     round::{Context, Effect, Evaluation, Payload, RoundError},
 };
@@ -68,12 +69,48 @@ pub fn trace_stops(
 ) -> Result<Vec<LineTrace<'_>>, RoundError> {
     let definition = &snapshot.snapshot().definition;
     let grid = cyclic_window(definition, stops)?;
+    Ok(trace_grid(definition, &grid))
+}
+
+/// A rule check on a painted grid. It carries no seed or natural stop evidence.
+#[derive(Debug, Serialize)]
+pub struct Scenario<'a> {
+    pub total: Amount,
+    pub trace: Vec<LineTrace<'a>>,
+}
+
+pub fn evaluate_scenario<'a>(
+    snapshot: &'a ResolvedSnapshot,
+    columns: Grid<'_>,
+) -> Result<Scenario<'a>, &'static str> {
+    let definition = &snapshot.snapshot().definition;
+    if columns
+        .iter()
+        .flatten()
+        .any(|symbol| !definition.symbols.iter().any(|enabled| enabled == symbol))
+    {
+        return Err("Paint every position with an enabled symbol.");
+    }
+    let trace = trace_grid(definition, &columns);
+    let total = trace
+        .iter()
+        .flat_map(|line| &line.matches)
+        .filter(|candidate| candidate.disposition == MatchDisposition::Accepted)
+        .try_fold(0_u64, |sum, candidate| sum.checked_add(candidate.amount.0))
+        .ok_or("The scenario award exceeds the exact payout limit.")?;
+    Ok(Scenario {
+        total: Amount(total),
+        trace,
+    })
+}
+
+fn trace_grid<'a>(definition: &'a Definition, grid: &Grid<'_>) -> Vec<LineTrace<'a>> {
     let evaluator = CyclicLines::new(definition);
-    Ok(evaluator
+    evaluator
         .lines
         .iter()
         .map(|line| {
-            let (matched_prefix, candidates) = evaluator.candidates(line, &grid);
+            let (matched_prefix, candidates) = evaluator.candidates(line, grid);
             let winner = highest(candidates);
             let matches = candidates
                 .iter()
@@ -100,7 +137,7 @@ pub fn trace_stops(
                 matches,
             }
         })
-        .collect())
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,7 +166,11 @@ pub fn enumerate(
     let definition = &snapshot.snapshot().definition;
     // Resolution bounds each of the five strip lengths at 4,096, so this fits u64.
     let lengths = definition.strips.each_ref().map(|strip| strip.len() as u32);
-    let combinations = lengths.into_iter().map(u64::from).product::<u64>();
+    let cells = CellDraws::new(definition).map(|draws| NaturalCells::new(draws, definition));
+    let combinations = cells.as_ref().map_or_else(
+        || lengths.into_iter().map(u64::from).product::<u64>(),
+        NaturalCells::combinations,
+    );
     let limit = max_combinations
         .min(MAX_EXACT_COMBINATIONS)
         .min(MAX_EXACT_PATH_CHECKS / definition.lines.len().max(1) as u64);
@@ -142,8 +183,11 @@ pub fn enumerate(
     let evaluator = CyclicLines::new(definition);
     let mut stops = [0; 5];
     let mut counts = BTreeMap::new();
-    for _ in 0..combinations {
-        let amount = evaluator.total_at(definition, stops, cap)?;
+    for index in 0..combinations {
+        let amount = match &cells {
+            Some(cells) => evaluator.total_on_grid(&cells.grid(index), cap)?,
+            None => evaluator.total_at(definition, stops, cap)?,
+        };
         *counts.entry(amount).or_default() += 1;
         for (stop, length) in stops.iter_mut().zip(lengths).rev() {
             *stop += 1;
@@ -172,10 +216,18 @@ impl<'a> CyclicLines<'a> {
         cap: Option<Amount>,
     ) -> Result<Amount, EnumerationError> {
         let grid = cyclic_window(definition, stops).expect("internal stops are in bounds");
+        self.total_on_grid(&grid, cap)
+    }
+
+    fn total_on_grid(
+        &self,
+        grid: &Grid<'_>,
+        cap: Option<Amount>,
+    ) -> Result<Amount, EnumerationError> {
         let sum = self
             .lines
             .iter()
-            .filter_map(|line| self.winner(line, &grid))
+            .filter_map(|line| self.winner(line, grid))
             .map(|award| u128::from(award.amount.0))
             .sum::<u128>();
         let total = cap.map_or(sum, |amount| sum.min(u128::from(amount.0)));
@@ -223,54 +275,90 @@ fn highest<'a>(candidates: &[&'a Award]) -> Option<&'a Award> {
         .max_by_key(|award| (award.amount, award.count))
 }
 
-impl Evaluation for CyclicLines<'_> {
+pub(crate) struct LinesEvaluator<'a> {
+    cells: Option<CellDraws<'a>>,
+    payouts: CyclicLines<'a>,
+}
+
+impl<'a> LinesEvaluator<'a> {
+    pub(crate) fn new(definition: &'a Definition) -> Self {
+        Self {
+            cells: CellDraws::new(definition),
+            payouts: CyclicLines::new(definition),
+        }
+    }
+}
+
+impl Evaluation for LinesEvaluator<'_> {
     fn version(&self) -> u32 {
-        LINES_EVALUATOR_VERSION
+        if self.cells.is_some() {
+            crate::independent::EVALUATOR_VERSION
+        } else {
+            LINES_EVALUATOR_VERSION
+        }
     }
 
     fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str> {
         let events = context.events();
+        let reveal = 2 + if self.cells.is_some() { CELLS } else { 5 };
         let effect = match events.len() {
             1 => Effect::BeginSpin,
-            step @ 2..=6 => {
+            step if step < reveal => {
                 let reel = step - 2;
+                if let Some(cells) = &self.cells {
+                    return Ok(Some(Effect::Draw {
+                        id: format!("cell-{}-{}", reel / 3, reel % 3),
+                        bound: cells.bound,
+                    }));
+                }
                 let length = context.definition().strips[reel].len();
                 Effect::Draw {
                     id: format!("reel-{reel}"),
                     bound: NonZeroU32::new(length as u32).ok_or("empty Lines strip")?,
                 }
             }
-            7 => {
-                let mut stops = [0; 5];
-                for (stop, event) in stops.iter_mut().zip(&events[2..7]) {
+            step if step == reveal => {
+                let mut draws = [0; CELLS];
+                for (draw, event) in draws.iter_mut().zip(&events[2..reveal]) {
                     let Payload::Drawn { value, .. } = event.payload else {
                         return Err("missing Lines draw");
                     };
-                    *stop = value;
+                    *draw = value;
                 }
-                Effect::RevealLines { stops }
+                if self.cells.is_some() {
+                    Effect::RevealCells { tickets: draws }
+                } else {
+                    Effect::RevealLines {
+                        stops: draws[..5].try_into().expect("five stops"),
+                    }
+                }
             }
             _ => {
-                let Payload::GridRevealed { columns, .. } = &events[7].payload else {
-                    return Err("missing Lines grid");
+                let columns = match &events[reveal].payload {
+                    Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
+                        columns
+                    }
+                    _ => return Err("missing Lines grid"),
                 };
                 let grid = columns
                     .each_ref()
                     .map(|column| column.each_ref().map(String::as_str));
                 let next = match &events[events.len() - 1].payload {
-                    Payload::GridRevealed { .. } => 0,
+                    Payload::GridRevealed { .. } | Payload::CellsRevealed { .. } => 0,
                     Payload::AwardApplied { id, .. } => {
-                        self.lines.partition_point(|line| line.id <= *id)
+                        self.payouts.lines.partition_point(|line| line.id <= *id)
                     }
                     _ => return Err("unexpected Lines event"),
                 };
-                self.lines[next..]
+                self.payouts.lines[next..]
                     .iter()
                     .find_map(|line| {
-                        self.winner(line, &grid).map(|award| Effect::Credit {
-                            id: line.id.clone(),
-                            amount: award.amount,
-                        })
+                        self.payouts
+                            .winner(line, &grid)
+                            .map(|award| Effect::Credit {
+                                id: line.id.clone(),
+                                amount: award.amount,
+                            })
                     })
                     .unwrap_or(Effect::Finish)
             }

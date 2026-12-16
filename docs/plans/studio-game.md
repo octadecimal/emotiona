@@ -93,37 +93,30 @@ Rules:
 
 ### Slice 6: Paths and scenario testing
 
-- **Status:** in progress
+- **Status:** merged in #189
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added opt-in [Paylines](../../apps/studio/src/studio-preview/paylines.tsx) and [Win Rules](../../apps/studio/src/studio-preview/lines-scenario.tsx) views. Members can draw paths, mirror or duplicate them, load presets, generate up to 243 distinct paths, inspect coverage and test a painted grid without running generation. Disabling line 4 changes the starter scenario from 26× to 1×.
 
-Mockup: [Paths and scenario testing](mockups/studio-game/6.html)
+Rules:
 
-**Outcome** A designer can change active lines and explain a paid grid (Decision 3).
-
-**Changes for members** Inspect path coverage and test a rule without running generation.
-
-Edit active cells, presets, mirror, duplicate disabled, distinct generation and heatmaps. Reject invalid paths and duplicate activation. Test painted scenarios through the evaluator with a trace of actual paying positions. Keep them separate from seed evidence.
-
-**Verify** Count 243 possible rectangular paths. Disable a line and compare totals on the same grid. Verify a manual grid cannot satisfy a quota.
+- Validate one position per reel and unique enabled geometry. Keep copies disabled until reshaped or the conflicting line is disabled. Count only enabled paths in the coverage heatmap and executable definition. Apply each path change as one undoable revision.
+- Use the Lines evaluator to trace qualifying matches and highlight the actual positions of each credited award. Painted scenarios may use unreachable grids. Only verified seeded outcomes count toward seed quotas.
 
 ### Slice 7: Weights, counts and clustering
 
-- **Status:** in progress
+- **Status:** merged in #192
 - **Depends on:** Slice 4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The opt-in [Reels editor](../../apps/studio/src/studio-preview/reels-editor.tsx) compares requested and achieved frequencies, regenerates unlocked stops, and switches between cyclic reels and independent cells. Both source configurations remain available when switching or undoing.
 
-**Outcome** Reels and independent cell draws share authoring controls (Decisions 1, 2).
+Rules:
 
-**Changes for members** Adjust frequencies, regenerate unlocked portions and see rounding or conflicts.
-
-Give the active source sole authority over natural probabilities. Convert relative weights into constrained integer counts with stable remainder ties and show requested versus achieved frequencies. Arrange unlocked positions subject to cyclic separation, stacks and visible limits. Preserve the inactive source for undo.
-
-**Verify** Compare equal counts with different adjacency. Test boundary stacks, impossible separation and a source switch. Independent cell draws must use the selected weights alone.
+- The active source supplies natural odds and executable identity. Cyclic stops retain their historical evaluator and replay identity. Independent cells use normalized relative weights and a separate seeded reveal.
+- Resolve reel weights to integer counts with stable symbol ID ties while respecting locked counts and positions. Validate cyclic separation, stack limits and every visible window across the seam. Apply settings and stops in one undoable revision, and distinguish infeasibility from search exhaustion.
+- Source switches invalidate prior math evidence. A painted grid uses the same payout rules under either source and remains separate from seeded evidence.
 
 ### Slice 8: Wilds, scatter and award resolution
 

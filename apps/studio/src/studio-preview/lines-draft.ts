@@ -1,6 +1,7 @@
 import { decodePaytable, remapPayRules } from "./paytable-model";
 import type { PaytableSettings } from "./paytable-model";
 import { resolveLinesMath } from "../round-contract/resolution";
+import { independentEvaluatorVersion } from "../round-contract/independent";
 import { decodeMix } from "../targets/live-mix-draft";
 import type { TargetDraft } from "../targets/live-mix-display";
 import {
@@ -8,6 +9,14 @@ import {
   decodeReelConstraints,
 } from "./reel-constraints";
 import type { ReelConstraints } from "./reel-constraints";
+import {
+  cellWeightRows,
+  decodeCellWeights,
+  decodeReelSource,
+} from "./reel-source";
+import type { CellWeights, ReelSource } from "./reel-source";
+import { decodeReelWeights } from "./reel-weighting";
+import type { ReelWeighting } from "./reel-weighting";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
 export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
@@ -40,14 +49,30 @@ interface LinesAward {
   readonly multiplier: string;
 }
 
+export interface DraftLine {
+  readonly id: string;
+  readonly rows: readonly number[];
+  readonly enabled?: boolean;
+}
+
+export const possibleLines = 3 ** 5;
+export const maxDraftLines = 2 * possibleLines;
+
+export function activeLines(lines: readonly DraftLine[]) {
+  return lines.filter(({ enabled }) => enabled !== false);
+}
+
 export interface LinesDraft extends TargetDraft {
   readonly symbols: readonly LinesSymbol[];
   readonly reelConstraints?: readonly ReelConstraints[];
   readonly strips: readonly (readonly string[])[];
-  readonly lines: readonly { id: string; rows: readonly number[] }[];
+  readonly lines: readonly DraftLine[];
   readonly awards: readonly LinesAward[];
   readonly paytable?: PaytableSettings;
   readonly lockedStops?: readonly ReelStop[];
+  readonly source?: ReelSource;
+  readonly cellWeights?: CellWeights;
+  readonly reelWeights?: readonly ReelWeighting[];
 }
 
 export interface ReelStop {
@@ -130,9 +155,10 @@ export function decodeSymbol(input: unknown): LinesSymbol {
 }
 
 export function linesAuthoringJson(draft: LinesDraft) {
+  const independent = draft.source === "independent";
   return JSON.stringify({
     version: 1,
-    evaluatorVersion: 1,
+    evaluatorVersion: independent ? independentEvaluatorVersion : 1,
     streamVersion: 1,
     id: "orchard-lines",
     modeId: linesMode.id,
@@ -142,8 +168,14 @@ export function linesAuthoringJson(draft: LinesDraft) {
         symbols: draft.symbols
           .filter(({ enabled }) => enabled)
           .map(({ id }) => id),
-        strips: draft.strips,
-        lines: draft.lines,
+        ...(independent
+          ? {
+              independentWeights: cellWeightRows(draft).filter(
+                ([, weight]) => weight > 0,
+              ),
+            }
+          : { strips: draft.strips }),
+        lines: activeLines(draft.lines).map(({ id, rows }) => ({ id, rows })),
         awards: draft.awards.map(({ symbolId, count, multiplier }) => ({
           symbolId,
           count,
@@ -179,13 +211,36 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   const strips = list(wire.strips, 5, (strip) =>
     list(strip, 4096, (id) => text(id, 64)),
   );
-  const lines = list(wire.lines, 243, (input) => {
+  // Validate the stored strips even while another source supplies the odds.
+  const enabled = new Set(
+    symbols.filter((symbol) => symbol.enabled).map(({ id }) => id),
+  );
+  if (
+    strips.length !== 5 ||
+    strips.some(
+      (strip) => !strip.length || strip.some((id) => !enabled.has(id)),
+    )
+  )
+    throw new Error("invalid strip");
+  const lines = list(wire.lines, maxDraftLines, (input) => {
     const line = record(input);
+    const id = text(line.id, 64);
+    const rows = list(line.rows, 5, (row) => integer(row, 0, 2));
+    if (!/^[A-Za-z0-9_.-]+$/u.test(id) || rows.length !== 5)
+      throw new Error("Each path needs a valid ID and one row per reel.");
+    if (line.enabled !== undefined && typeof line.enabled !== "boolean")
+      throw new Error("Invalid path enabled state.");
     return {
-      id: text(line.id, 64),
-      rows: list(line.rows, 5, (row) => integer(row, 0, 2)),
+      id,
+      rows,
+      ...(line.enabled !== undefined && { enabled: line.enabled }),
     };
   });
+  if (new Set(lines.map(({ id }) => id)).size !== lines.length)
+    throw new Error("Path IDs must be unique.");
+  const active = activeLines(lines);
+  if (new Set(active.map(({ rows }) => rows.join(""))).size !== active.length)
+    throw new Error("This path already matches an enabled line.");
   const awards = list(wire.awards, 640, (input) => {
     const award = record(input);
     return {
@@ -204,8 +259,16 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     lines,
     awards,
     reelConstraints,
+    source: decodeReelSource(wire.source),
+    cellWeights: decodeCellWeights(wire.cellWeights, { symbols }),
+    reelWeights: decodeReelWeights(wire.reelWeights, { symbols, strips }),
     targets: decodeMix(wire.targets),
   };
+  if (
+    draft.source === "independent" &&
+    !cellWeightRows(draft).some(([, weight]) => weight > 0)
+  )
+    throw new Error("Enter at least one positive independent weight.");
   resolveLinesMath(linesAuthoringJson(draft));
   return {
     ...draft,
@@ -246,9 +309,19 @@ export function changeSymbolParticipation(
     if (item.id !== id) return [item];
     return action === "disable" ? [{ ...item, enabled: false }] : [];
   });
+  const sources = {
+    cellWeights:
+      draft.cellWeights?.filter(([symbolId]) => symbolId !== id) ?? [],
+    reelWeights:
+      draft.reelWeights?.map(({ reel, rows }) => ({
+        reel,
+        rows: rows.filter(({ symbolId }) => symbolId !== id),
+      })) ?? [],
+  };
   if (!stopCount && !awards.length)
     return {
       ...draft,
+      ...sources,
       symbols,
       ...(draft.paytable && {
         paytable: remapPayRules(
@@ -277,6 +350,7 @@ export function changeSymbolParticipation(
   );
   return {
     ...draft,
+    ...sources,
     symbols,
     strips: draft.strips.map((strip) =>
       strip.map((value) => (value === id ? replacement : value)),

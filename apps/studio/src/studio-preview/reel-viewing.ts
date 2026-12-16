@@ -16,7 +16,11 @@ export function selectedStop(
   value: LinesDraft,
   selection: StudioSelection | null,
 ) {
-  if (selection?.kind !== "reel-stop" || !/^\d+:\d+$/u.test(selection.id))
+  if (
+    value.source === "independent" ||
+    selection?.kind !== "reel-stop" ||
+    !/^\d+:\d+$/u.test(selection.id)
+  )
     return;
   const [reel, stop] = selection.id.split(":").map(Number);
   if (
@@ -100,8 +104,9 @@ export function reelViewing(draft: Draft) {
 }
 
 export function findOnReel(draft: Draft, symbol: string) {
-  const view = reelViewing(draft);
   const value = draft.revision.get().value;
+  if (value.source === "independent") return;
+  const view = reelViewing(draft);
   const { strips } = value;
   const active = view.activeReel.get();
   const selected = selectedStop(value, draft.selection.get());

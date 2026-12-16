@@ -242,7 +242,9 @@ fn revealed_grid(round: &GeneratedRound) -> Option<&[[String; 3]; 5]> {
         .events()
         .iter()
         .find_map(|event| match &event.payload {
-            Payload::GridRevealed { columns, .. } => Some(columns.as_ref()),
+            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
+                Some(columns.as_ref())
+            }
             _ => None,
         })
 }
