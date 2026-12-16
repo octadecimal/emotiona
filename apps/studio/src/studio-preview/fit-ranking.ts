@@ -1,0 +1,144 @@
+import {
+  fraction,
+  lessThan,
+  product,
+  quotient,
+  sum,
+} from "../targets/allocation-fraction";
+import type { AllocationFraction } from "../targets/allocation-fraction";
+import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
+import { fitTargets } from "./fit-settings";
+import type { FitSettings } from "./fit-settings";
+import type { LinesDraft } from "./lines-draft";
+
+export const fitGoals = [
+  { key: "rtp", label: "RTP accuracy", short: "RTP" },
+  { key: "hit", label: "Hit rate accuracy", short: "Hit rate" },
+  { key: "edits", label: "Fewer edits", short: "Edits" },
+  { key: "diversity", label: "Outcome diversity", short: "Diversity" },
+] as const;
+
+export type FitGoal = (typeof fitGoals)[number]["key"];
+export type FitWeights = Readonly<Record<FitGoal, number>>;
+
+export const fitPresets = {
+  rtp: {
+    label: "Closest RTP",
+    weights: { rtp: 85, hit: 25, edits: 10, diversity: 10 },
+  },
+  edits: {
+    label: "Fewest edits",
+    weights: { rtp: 10, hit: 5, edits: 90, diversity: 5 },
+  },
+  hit: {
+    label: "Closest hit rate",
+    weights: { rtp: 10, hit: 90, edits: 5, diversity: 5 },
+  },
+  diversity: {
+    label: "Most diverse",
+    weights: { rtp: 5, hit: 10, edits: 5, diversity: 95 },
+  },
+} satisfies Record<string, { label: string; weights: FitWeights }>;
+
+export type FitPreset = keyof typeof fitPresets | "custom";
+
+export function fitScoring(draft: LinesDraft, settings: FitSettings) {
+  const { rtp, hit } = fitTargets(draft);
+  return {
+    rtp,
+    hit,
+    rtpScale: fraction(1n),
+    hitScale: fraction(1n),
+    eligibleEdits: settings.awards.length + settings.counts.length,
+    diversityGoal: 16,
+  };
+}
+
+type FitScoring = ReturnType<typeof fitScoring>;
+type FitLosses = Record<FitGoal, AllocationFraction | null>;
+
+export function fitWeightTotal(weights: FitWeights, hasRtp: boolean) {
+  return (
+    (hasRtp ? weights.rtp : 0) + weights.hit + weights.edits + weights.diversity
+  );
+}
+
+export const fitRtp = ({ totalUnits, rounds }: FitMetrics) =>
+  fraction(BigInt(totalUnits), BigInt(rounds) * 1_000_000n);
+export const fitHit = ({ hits, rounds }: FitMetrics) =>
+  fraction(BigInt(hits), BigInt(rounds));
+export const fitEditCount = ({ edits }: FitCandidate) =>
+  edits.awards.length + edits.counts.length;
+
+function gap(value: AllocationFraction, target: AllocationFraction) {
+  const difference =
+    value.numerator * target.denominator - target.numerator * value.denominator;
+  return fraction(
+    difference < 0n ? -difference : difference,
+    value.denominator * target.denominator,
+  );
+}
+
+export function fitLosses(
+  metrics: FitMetrics,
+  edits: number,
+  scoring: FitScoring,
+): FitLosses {
+  const { rtp, hit, rtpScale, hitScale, eligibleEdits, diversityGoal } =
+    scoring;
+  return {
+    rtp: rtp === null ? null : quotient(gap(fitRtp(metrics), rtp), rtpScale),
+    hit: quotient(gap(fitHit(metrics), hit), hitScale),
+    edits: fraction(BigInt(edits), BigInt(eligibleEdits)),
+    diversity: fraction(
+      BigInt(Math.max(0, diversityGoal - metrics.distinctPayouts)),
+      BigInt(diversityGoal),
+    ),
+  };
+}
+
+export function weightedFitLoss(losses: FitLosses, weights: FitWeights) {
+  const total = fitWeightTotal(weights, losses.rtp !== null);
+  if (!total) return null;
+  const weighted = fitGoals.reduce((value, { key }) => {
+    const loss = losses[key];
+    return loss === null || !weights[key]
+      ? value
+      : sum(value, product(loss, fraction(BigInt(weights[key]))));
+  }, fraction(0n));
+  return quotient(weighted, fraction(BigInt(total)));
+}
+
+export function fitEvidence(
+  report: FitReport,
+  sourceHash: string,
+  scoring: FitScoring,
+) {
+  const seen = new Set([sourceHash]);
+  return report.ranked.flatMap((candidate) => {
+    if (seen.has(candidate.snapshotHash)) return [];
+    seen.add(candidate.snapshotHash);
+    return [
+      {
+        candidate,
+        losses: fitLosses(candidate.metrics, fitEditCount(candidate), scoring),
+      },
+    ];
+  });
+}
+
+export function rankFits(
+  evidence: ReturnType<typeof fitEvidence>,
+  weights: FitWeights,
+) {
+  return evidence
+    .flatMap((entry) => {
+      const loss = weightedFitLoss(entry.losses, weights);
+      return loss === null ? [] : [{ ...entry, loss }];
+    })
+    .sort((a, b) => {
+      if (lessThan(a.loss, b.loss)) return -1;
+      if (lessThan(b.loss, a.loss)) return 1;
+      return a.candidate.snapshotHash.localeCompare(b.candidate.snapshotHash);
+    });
+}

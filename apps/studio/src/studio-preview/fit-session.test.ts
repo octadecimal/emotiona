@@ -4,7 +4,15 @@ import { resolveLines } from "../round-contract/resolution";
 import type { WinRules } from "../round-contract/win-rules";
 import { createStudioDraft } from "./draft";
 import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
-import { compareFitDistance, decodeFitReport } from "./fit-service";
+import {
+  fitEvidence,
+  fitLosses,
+  fitScoring,
+  rankFits,
+  weightedFitLoss,
+} from "./fit-ranking";
+import { decodeFitReport } from "./fit-service";
+import { fraction } from "../targets/allocation-fraction";
 import { fitSession } from "./fit-session";
 import { fitSettings } from "./fit-settings";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
@@ -421,36 +429,71 @@ it("budgets samples from enabled paylines only", () => {
   );
 });
 
-it("orders proposals by distance to target RTP, then distance to target hit rate", async () => {
-  const { settings } = await fixture();
-  const targets = { ...settings, targetRtp: "250000", targetHitPpm: 250_000 };
-  const baseline = {
-    rounds: 4,
-    totalUnits: "800000",
-    hits: 2,
-    distinctPayouts: 2,
+it("ranks exact weighted losses, breaks a hand-scored tie by hash and excludes a rejected perfect trial", async () => {
+  const { original, identity, settings, report, candidate, second } =
+    await fixture();
+  const scoring = {
+    ...fitScoring(original, settings),
+    rtp: fraction(1n, 2n),
+    hit: fraction(1n, 4n),
+    eligibleEdits: 4,
   };
+  const baseline = {
+    rounds: 64,
+    totalUnits: "32000000",
+    hits: 16,
+    distinctPayouts: 16,
+  };
+  const first = {
+    ...candidate,
+    snapshotHash: "f".repeat(64),
+    edits: { counts: candidate.edits.counts.slice(0, 1), awards: [] },
+    metrics: { ...baseline, totalUnits: "48000000", distinctPayouts: 8 },
+  };
+  const other = {
+    ...second,
+    snapshotHash: "a".repeat(64),
+    edits: first.edits,
+    metrics: { ...baseline, hits: 32, distinctPayouts: 8 },
+  };
+  const decoded = decodeFitReport(
+    {
+      ...report,
+      roundsPerCandidate: 64,
+      baselineMetrics: baseline,
+      ranked: [first, other],
+      convergence: [],
+    },
+    { ...identity, settings },
+    { cursor: 3, seedCount: 3, failure: null },
+  );
+  const evidence = fitEvidence(decoded, identity.mathHash, scoring);
+  const weights = { rtp: 1, hit: 1, edits: 1, diversity: 1 };
+  const ranked = rankFits(evidence, weights);
+  expect(weightedFitLoss(fitLosses(baseline, 0, scoring), weights)).toEqual(
+    fraction(0n),
+  );
+  expect(ranked.map((row) => row.candidate.snapshotHash)).toEqual([
+    other.snapshotHash,
+    first.snapshotHash,
+  ]);
+  // Each has one 1/4 odds gap, a 1/4 edit loss and a 1/2 diversity loss.
+  expect(ranked.map((row) => row.loss)).toEqual([
+    fraction(1n, 4n),
+    fraction(1n, 4n),
+  ]);
+  expect(ranked[0]?.losses).toEqual({
+    rtp: fraction(0n),
+    hit: fraction(1n, 4n),
+    edits: fraction(1n, 4n),
+    diversity: fraction(1n, 2n),
+  });
   expect(
-    compareFitDistance(
-      { ...baseline, totalUnits: "1300000", hits: 1 },
-      baseline,
-      targets,
-    ),
-  ).toBe(1);
+    rankFits(evidence, { ...weights, rtp: 0 }).map((row) => row.loss),
+  ).toEqual([fraction(1n, 4n), fraction(1n, 3n)]);
   expect(
-    compareFitDistance(
-      { ...baseline, totalUnits: "1200000" },
-      baseline,
-      targets,
-    ),
-  ).toBe(0);
-  expect(
-    compareFitDistance(
-      { ...baseline, totalUnits: "1200000", hits: 1 },
-      baseline,
-      targets,
-    ),
-  ).toBe(-1);
+    rankFits(evidence, { rtp: 0, hit: 0, edits: 0, diversity: 0 }),
+  ).toEqual([]);
 });
 
 it("offers a retry when the fitting service times out", async () => {
