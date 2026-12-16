@@ -2,7 +2,7 @@ import {
   fraction,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
-import { summarize, type WeightedReturn } from "./report";
+import { combineDenominators, summarize, type WeightedReturn } from "./report";
 
 // Match the v1 generation sampler's integer-weight budget. RTP also has an
 // unsigned 64-bit payout and a 1,000,000-unit wager in its exact ratio.
@@ -140,7 +140,7 @@ function naturalEvidence(
     },
   );
   if (assigned !== Number(combinations)) return invalid();
-  const summary = summarize(rows, cap);
+  const summary = summarize(rows, cap, combinations);
   const uncappedMaximum =
     distribution.uncappedMaximum === null
       ? null
@@ -197,14 +197,9 @@ export function decodeAnalysis(
   for (const value of list(allocation.exacts, 1024)) {
     const row = weighted(value, cap);
     const { numerator, denominator } = row.probability;
-    if (
-      plannedRows.has(row.payout) ||
-      !equals(row.probability, fraction(numerator, denominator))
-    )
-      return invalid();
+    if (plannedRows.has(row.payout)) return invalid();
     if (numerator) {
-      commonDenominator =
-        fraction(commonDenominator, denominator).numerator * denominator;
+      commonDenominator = combineDenominators(commonDenominator, denominator);
       if (commonDenominator >= weightLimit) return invalid();
     }
     plannedRows.set(row.payout, row);
@@ -216,7 +211,7 @@ export function decodeAnalysis(
     0n,
   );
   if (mass !== commonDenominator) return invalid();
-  const planned = summarize(weights, cap);
+  const planned = summarize(weights, cap, commonDenominator);
   if (
     !equals(planned.rtp, readRatio(allocation.rtp, true)) ||
     !equals(planned.hit, readRatio(allocation.hitRate))
@@ -286,7 +281,7 @@ export function decodeAnalysis(
     )
   )
     return invalid();
-  const final = summarize(represented, cap);
+  const final = summarize(represented, cap, commonDenominator);
   if (
     !equals(final.rtp, readRatio(pool.assignedRtp, true)) ||
     !equals(final.hit, readRatio(pool.assignedHitRate)) ||

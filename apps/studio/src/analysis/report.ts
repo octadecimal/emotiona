@@ -1,15 +1,9 @@
 import {
   fraction,
-  lessThan,
-  product,
-  quotient,
-  sum,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 
 export const wager = 1_000_000n;
-const zero = fraction(0n);
-const one = fraction(1n);
 
 export interface WeightedReturn {
   readonly payout: bigint;
@@ -25,13 +19,6 @@ export const ranges = [
   { label: "100×+", lower: 100n * wager },
 ];
 
-function subtract(a: AllocationFraction, b: AllocationFraction) {
-  return fraction(
-    a.numerator * b.denominator - b.numerator * a.denominator,
-    a.denominator * b.denominator,
-  );
-}
-
 export interface ScientificNumber {
   readonly coefficient: number;
   readonly exponent: number;
@@ -44,15 +31,18 @@ function normalized(coefficient: number, exponent: number): ScientificNumber {
 }
 
 export function scientific({ numerator, denominator }: AllocationFraction) {
-  // Scale both integers before Number conversion to avoid Infinity / Infinity.
-  const digits = (value: bigint) => {
-    const decimal = value.toString();
-    const leading = decimal.slice(0, 16);
-    return [Number(leading), decimal.length - leading.length] as const;
+  if (numerator === 0n) return { coefficient: 0, exponent: 0 };
+  // Keep the leading 53 bits of each integer. Converting the whole ratio to
+  // decimal for each visible payout would repeat work on tens of thousands of bits.
+  const leading = (value: bigint) => {
+    const shift = Math.max(0, value.toString(2).length - 53);
+    return [Number(value >> BigInt(shift)), shift] as const;
   };
-  const [n, nPower] = digits(numerator);
-  const [d, dPower] = digits(denominator);
-  return normalized(n / d, nPower - dPower);
+  const [n, nPower] = leading(numerator);
+  const [d, dPower] = leading(denominator);
+  const decimalPower = (nPower - dPower) * Math.log10(2);
+  const exponent = Math.floor(decimalPower);
+  return normalized((n / d) * 10 ** (decimalPower - exponent), exponent);
 }
 
 function root(value: AllocationFraction) {
@@ -66,153 +56,158 @@ export function approximate(value: AllocationFraction) {
   return coefficient * 10 ** exponent;
 }
 
-function chance(rows: readonly WeightedReturn[]) {
-  return rows.reduce((total, row) => sum(total, row.probability), zero);
+export function combineDenominators(left: bigint, right: bigint) {
+  return left % right === 0n ? left : fraction(left, right).numerator * right;
 }
 
-function rawMoment(rows: readonly WeightedReturn[], power: bigint) {
-  return rows.reduce(
-    (total, row) =>
-      sum(
-        total,
-        product(row.probability, fraction(row.payout ** power, wager ** power)),
-      ),
-    zero,
-  );
+interface Tickets {
+  readonly payout: bigint;
+  readonly tickets: bigint;
 }
 
-function quantiles(rows: readonly WeightedReturn[]) {
-  const thresholds = [
-    fraction(1n, 2n),
-    fraction(95n, 100n),
-    fraction(99n, 100n),
-  ];
-  let cumulative = zero;
-  const unsatisfied = [...thresholds];
+function quantiles(rows: readonly Tickets[], denominator: bigint) {
+  const thresholds = [50n, 95n, 99n];
+  let cumulative = 0n;
+  let index = 0;
   const result: bigint[] = [];
   for (const row of rows) {
-    cumulative = sum(cumulative, row.probability);
-    let next = unsatisfied[0];
-    while (next && !lessThan(cumulative, next)) {
+    cumulative += row.tickets;
+    let next = thresholds[index];
+    while (next !== undefined && cumulative * 100n >= next * denominator) {
       result.push(row.payout);
-      unsatisfied.shift();
-      next = unsatisfied[0];
+      next = thresholds[++index];
     }
-    if (!next) break;
+    if (next === undefined) break;
   }
   return result;
 }
 
-function contribution(
-  rows: readonly WeightedReturn[],
-  mean: AllocationFraction | null,
-  variance: AllocationFraction | null,
+export function summarize(
+  weights: readonly WeightedReturn[],
+  cap: bigint,
+  denominator = weights.reduce(
+    (common, { probability }) =>
+      probability.numerator
+        ? combineDenominators(common, probability.denominator)
+        : common,
+    1n,
+  ),
 ) {
-  const probability = chance(rows);
-  const rtp = rawMoment(rows, 1n);
-  const within =
-    mean === null
-      ? null
-      : rows.reduce((total, row) => {
-          const residual =
-            row.payout * mean.denominator - mean.numerator * wager;
-          const squared = fraction(
-            residual ** 2n,
-            (wager * mean.denominator) ** 2n,
-          );
-          return sum(total, product(row.probability, squared));
-        }, zero);
-  return {
-    probability,
-    rtp,
-    mean: probability.numerator === 0n ? null : quotient(rtp, probability),
-    varianceShare:
-      within === null || !variance?.numerator
-        ? null
-        : quotient(within, variance),
-  };
-}
-
-function skewness(
-  rows: readonly WeightedReturn[],
-  mean: AllocationFraction,
-  variance: AllocationFraction,
-) {
-  const [numerator, denominator] = rows.reduce(
-    ([n, d], row) => {
-      const residual = row.payout * mean.denominator - mean.numerator * wager;
-      const magnitude = fraction(
-        (residual < 0n ? -residual : residual) ** 3n,
-        (wager * mean.denominator) ** 3n,
-      );
-      const { numerator, denominator } = product(row.probability, magnitude);
-      const common =
-        n * denominator + (residual < 0n ? -numerator : numerator) * d;
-      const reduced = fraction(common < 0n ? -common : common, d * denominator);
-      return [
-        common < 0n ? -reduced.numerator : reduced.numerator,
-        reduced.denominator,
-      ] as const;
-    },
-    [0n, 1n] as readonly [bigint, bigint],
-  );
-  const absolute = root(
-    fraction(
-      numerator ** 2n * variance.denominator ** 3n,
-      denominator ** 2n * variance.numerator ** 3n,
-    ),
-  );
-  return numerator < 0n
-    ? { ...absolute, coefficient: -absolute.coefficient }
-    : absolute;
-}
-
-export function summarize(weights: readonly WeightedReturn[], cap: bigint) {
   const rows = weights
-    .filter((row) => row.probability.numerator > 0n)
+    .filter(({ probability }) => probability.numerator > 0n)
+    .map(({ payout, probability }) => ({
+      payout,
+      tickets: (denominator / probability.denominator) * probability.numerator,
+    }))
     .sort((a, b) => (a.payout < b.payout ? -1 : a.payout > b.payout ? 1 : 0));
-  const coverage = chance(rows);
-  const complete = coverage.numerator === coverage.denominator;
-  const rtp = rawMoment(rows, 1n);
-  const mean = complete ? rtp : null;
-  const variance =
-    mean === null ? null : subtract(rawMoment(rows, 2n), product(mean, mean));
-  const standardDeviation = variance === null ? null : root(variance);
-  const hit = chance(rows.filter((row) => row.payout > 0n));
-  const profit = chance(rows.filter((row) => row.payout > wager));
-  const breakEven = chance(rows.filter((row) => row.payout === wager));
+
+  let mass = 0n;
+  let first = 0n;
+  let second = 0n;
+  let third = 0n;
+  let profit = 0n;
+  let breakEven = 0n;
+  let partialReturn = 0n;
+  let capFrequency = 0n;
+  for (const { payout, tickets } of rows) {
+    mass += tickets;
+    const weightedPayout = tickets * payout;
+    const weightedSquare = weightedPayout * payout;
+    first += weightedPayout;
+    second += weightedSquare;
+    third += weightedSquare * payout;
+    if (payout > wager) profit += tickets;
+    else if (payout === wager) breakEven += tickets;
+    else if (payout > 0n) partialReturn += tickets;
+    if (payout === cap) capFrequency += tickets;
+  }
+
+  // With D tickets and raw sums M_k, the variance numerator is D M_2 − M_1².
+  // Each exact return contributes t (D x − M_1)² / (D (D M_2 − M_1²)).
+  // Keeping the common denominator avoids reducing a large ratio per outcome.
+  const complete = mass === denominator;
+  const scale = denominator * wager;
+  const rtp = fraction(first, scale);
+  const varianceNumerator = complete ? denominator * second - first ** 2n : 0n;
+  const variance = complete ? fraction(varianceNumerator, scale ** 2n) : null;
+  const varianceShare =
+    varianceNumerator > 0n ? denominator * varianceNumerator : null;
+  const thirdCentral =
+    varianceShare === null
+      ? 0n
+      : denominator ** 2n * third -
+        3n * denominator * first * second +
+        2n * first ** 3n;
+  const magnitude =
+    varianceShare === null
+      ? null
+      : root({
+          numerator: thirdCentral ** 2n,
+          denominator: varianceNumerator ** 3n,
+        });
+  const skew =
+    magnitude && thirdCentral < 0n
+      ? { ...magnitude, coefficient: -magnitude.coefficient }
+      : magnitude;
+
   return {
-    coverage,
-    missing: subtract(one, coverage),
+    coverage: fraction(mass, denominator),
+    missing: fraction(denominator - mass, denominator),
     rtp,
-    mean,
+    mean: complete ? rtp : null,
     variance,
-    standardDeviation,
+    standardDeviation: variance === null ? null : root(variance),
     coefficientOfVariation:
-      variance !== null && mean?.numerator
-        ? root(quotient(variance, product(mean, mean)))
+      complete && first > 0n
+        ? root({ numerator: varianceNumerator, denominator: first ** 2n })
         : null,
-    skew: variance?.numerator && mean ? skewness(rows, mean, variance) : null,
-    hit,
-    profit,
-    breakEven,
-    partialReturn: subtract(subtract(hit, profit), breakEven),
+    skew,
+    hit: fraction(profit + breakEven + partialReturn, denominator),
+    profit: fraction(profit, denominator),
+    breakEven: fraction(breakEven, denominator),
+    partialReturn: fraction(partialReturn, denominator),
     maximum: rows.at(-1)?.payout ?? null,
-    capFrequency: chance(rows.filter((row) => row.payout === cap)),
-    quantiles: complete ? quantiles(rows) : null,
+    capFrequency: fraction(capFrequency, denominator),
+    quantiles: complete ? quantiles(rows, denominator) : null,
     ranges: ranges.map((range, index) => {
       const upper = ranges[index + 1]?.lower;
-      const returns = rows.filter(
-        (row) =>
-          row.payout >= range.lower &&
-          (upper === undefined || row.payout < upper),
-      );
+      let rangeMass = 0n;
+      let rangeTotal = 0n;
+      let rangeSquaredResiduals = 0n;
+      const returns = rows
+        .filter(
+          ({ payout }) =>
+            payout >= range.lower && (upper === undefined || payout < upper),
+        )
+        .map(({ payout, tickets }) => {
+          const weightedPayout = tickets * payout;
+          const squaredResidual =
+            varianceShare === null
+              ? 0n
+              : tickets * (denominator * payout - first) ** 2n;
+          rangeMass += tickets;
+          rangeTotal += weightedPayout;
+          rangeSquaredResiduals += squaredResidual;
+          return {
+            payout,
+            probability: { numerator: tickets, denominator },
+            rtp: { numerator: weightedPayout, denominator: scale },
+            mean: fraction(payout, wager),
+            varianceShare:
+              varianceShare === null
+                ? null
+                : { numerator: squaredResidual, denominator: varianceShare },
+          };
+        });
       return {
-        ...contribution(returns, mean, variance),
-        returns: returns.map((row) => ({
-          payout: row.payout,
-          ...contribution([row], mean, variance),
-        })),
+        probability: fraction(rangeMass, denominator),
+        rtp: fraction(rangeTotal, scale),
+        mean: rangeMass === 0n ? null : fraction(rangeTotal, rangeMass * wager),
+        varianceShare:
+          varianceShare === null
+            ? null
+            : { numerator: rangeSquaredResiduals, denominator: varianceShare },
+        returns,
       };
     }),
   };

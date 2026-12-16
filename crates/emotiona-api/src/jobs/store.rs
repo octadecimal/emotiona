@@ -523,7 +523,11 @@ pub(super) fn confirm_analysis_artifacts(
 ) -> Result<()> {
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
-        require_visible(tx, account.account_id, id, false)?;
+        let owner = account.account_id;
+        require_visible(tx, owner, id, false)?;
+        let expires_at = find(tx, owner, id, now)?
+            .and_then(|job| job.expires_at)
+            .ok_or(Error::Missing)?;
         let matches = tx.query_row(
             "SELECT EXISTS (
                 SELECT 1 FROM generation_artifacts i
@@ -531,10 +535,9 @@ pub(super) fn confirm_analysis_artifacts(
                 WHERE i.owner = ?1 AND i.job_id = ?2
                   AND i.kind = 'input' AND i.digest = ?3
                   AND r.kind = 'result' AND r.digest = ?4
-                  AND (i.expires_at IS NULL OR i.expires_at > ?5)
-                  AND (r.expires_at IS NULL OR r.expires_at > ?5)
+                  AND i.expires_at = ?5 AND r.expires_at = ?5
             )",
-            (account.account_id, id, input_digest, result_digest, now),
+            (owner, id, input_digest, result_digest, expires_at),
             |row| row.get::<_, bool>(0),
         )?;
         if matches { Ok(()) } else { Err(Error::Missing) }

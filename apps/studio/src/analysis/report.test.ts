@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as fractions from "../targets/allocation-fraction";
 import { fraction } from "../targets/allocation-fraction";
 import { summarize, type ScientificNumber } from "./report";
 
@@ -10,6 +11,61 @@ const numeric = (value: ScientificNumber | null) =>
   value === null ? null : value.coefficient * 10 ** value.exponent;
 
 describe("weighted complete rounds", () => {
+  it("keeps large uneven weights exact with a bounded number of fraction reductions", () => {
+    const denominator = (1n << 16_000n) - 1n;
+    const rows = Array.from({ length: 127 }, (_, index) => ({
+      payout: BigInt(index) * 1_000_000n,
+      probability: {
+        numerator: (denominator >> 8n) + BigInt(7 * index),
+        denominator,
+      },
+    }));
+    const lastWeight =
+      denominator -
+      rows.reduce((total, row) => total + row.probability.numerator, 0n);
+    rows.push({
+      payout: 127_000_000n,
+      probability: { numerator: lastWeight, denominator },
+    });
+    const meanNumerator = rows.reduce(
+      (total, row) =>
+        total + row.probability.numerator * (row.payout / 1_000_000n),
+      0n,
+    );
+    const weightedSquaredResiduals = rows.map(
+      (row) =>
+        row.probability.numerator *
+        ((row.payout / 1_000_000n) * denominator - meanNumerator) ** 2n,
+    );
+    const varianceNumerator = weightedSquaredResiduals.reduce(
+      (total, squared) => total + squared,
+      0n,
+    );
+    const calls = vi.spyOn(fractions, "fraction");
+    try {
+      const summary = summarize(rows, 127_000_000n);
+      expect(summary.coverage).toEqual({ numerator: 1n, denominator: 1n });
+      const mean = summary.mean!;
+      const variance = summary.variance!;
+      expect(mean.numerator * denominator).toBe(
+        meanNumerator * mean.denominator,
+      );
+      expect(variance.numerator * denominator ** 3n).toBe(
+        varianceNumerator * variance.denominator,
+      );
+      const last = summary.ranges.at(-1)?.returns.at(-1)?.varianceShare;
+      expect(last && last.numerator * varianceNumerator).toBe(
+        (weightedSquaredResiduals.at(-1) ?? 0n) * (last?.denominator ?? 0n),
+      );
+      expect(
+        calls.mock.calls.filter(
+          ([, divisor]) => divisor && divisor >= denominator,
+        ).length,
+      ).toBeLessThan(48);
+    } finally {
+      calls.mockRestore();
+    }
+  }, 60_000);
   it("matches a two-point oracle and ignores the number of seeds", () => {
     // Y is 4× with probability 1/4, yielding E[Y]=1 and E[Y²]=4.
     const summary = summarize(

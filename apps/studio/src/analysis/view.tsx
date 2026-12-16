@@ -52,10 +52,15 @@ function ratio(
   value: AllocationFraction | null | undefined,
   scale = 100,
   suffix = "%",
+  exactTitle = true,
 ) {
   return value ? (
     <span
-      title={`${value.numerator}/${value.denominator}${scale === 100 ? " × 100" : ""}`}
+      title={
+        exactTitle
+          ? `${value.numerator}/${value.denominator}${scale === 100 ? " × 100" : ""}`
+          : undefined
+      }
     >
       {display(scientific(value), scale)}
       {suffix}
@@ -77,8 +82,9 @@ function payout(value: bigint | null | undefined) {
 function valueText(
   metric: Metric,
   value: AllocationFraction | null | undefined,
+  exactTitle = true,
 ) {
-  return metric === "rtp" ? ratio(value, 100, " pp") : ratio(value);
+  return ratio(value, 100, metric === "rtp" ? " pp" : "%", exactTitle);
 }
 
 function MetricDescription({
@@ -429,7 +435,7 @@ function Explorer({
                             metric={metric}
                             value={value}
                           />
-                          {valueText(metric, value)}
+                          {valueText(metric, value, false)}
                         </span>
                       );
                     })}
