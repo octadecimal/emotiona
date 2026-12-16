@@ -1412,3 +1412,83 @@ fn revoked_replay_session_releases_lease_without_returning_evidence() {
         .unwrap();
     assert_eq!(remaining, 0);
 }
+
+#[test]
+fn analysis_artifacts_require_the_same_terminal_lifetime_and_active_owner() {
+    let fixtures = Store::new();
+    let auth = &fixtures.auth;
+    let owner = account(auth);
+    auth.create_member("other", "test").unwrap();
+    real(auth, &owner, 1, 1).unwrap();
+    tick(auth).unwrap();
+    let job = id(1);
+    let (input_digest, _) = store::artifact(auth, &owner, &job, "input", false).unwrap();
+    let (result_digest, _) = store::artifact(auth, &owner, &job, "result", false).unwrap();
+    let confirm = |owner: &crate::auth::CurrentAccount, input: &str, result: &str| {
+        store::confirm_analysis_artifacts(auth, owner, &job, input, result)
+    };
+    confirm(&owner, &input_digest, &result_digest).unwrap();
+    let session = auth.sign_in("other", "test", "127.0.0.1").unwrap();
+    let other = auth.authenticate(&session.token).unwrap().unwrap();
+    assert!(matches!(
+        confirm(&other, &input_digest, &result_digest),
+        Err(Error::Missing)
+    ));
+    assert!(matches!(
+        confirm(&owner, &result_digest, &input_digest),
+        Err(Error::Missing)
+    ));
+    auth.db()
+        .execute(
+            "UPDATE generation_artifacts SET expires_at = expires_at + 1
+         WHERE job_id = ?1 AND kind = 'result'",
+            [&job],
+        )
+        .unwrap();
+    assert!(matches!(
+        confirm(&owner, &input_digest, &result_digest),
+        Err(Error::Missing)
+    ));
+    auth.db()
+        .execute(
+            "UPDATE generation_artifacts SET expires_at = expires_at - 1
+         WHERE job_id = ?1 AND kind = 'result'",
+            [&job],
+        )
+        .unwrap();
+    auth.revoke_sessions("a").unwrap();
+    assert!(matches!(
+        confirm(&owner, &input_digest, &result_digest),
+        Err(Error::Unauthenticated)
+    ));
+    fixtures.advance(RETENTION_SECONDS);
+    assert!(matches!(
+        confirm(&account(auth), &input_digest, &result_digest),
+        Err(Error::Missing)
+    ));
+}
+
+#[test]
+fn analysis_artifacts_follow_bookmarked_run_visibility_after_expiry() {
+    let fixtures = Store::new();
+    let auth = &fixtures.auth;
+    let owner = account(auth);
+    let job = id(1);
+    real(auth, &owner, 1, 1).unwrap();
+    tick(auth).unwrap();
+    let (input, _) = store::artifact(auth, &owner, &job, "input", false).unwrap();
+    let (result, _) = store::artifact(auth, &owner, &job, "result", false).unwrap();
+    super::history::bookmark(auth, &owner, &job, true).unwrap();
+
+    fixtures.advance(RETENTION_SECONDS);
+    let owner = account(auth);
+    assert!(store::evidence(auth, &owner, &job).is_ok());
+    assert!(store::artifact(auth, &owner, &job, "result", false).is_ok());
+    store::confirm_analysis_artifacts(auth, &owner, &job, &input, &result).unwrap();
+
+    super::history::bookmark(auth, &owner, &job, false).unwrap();
+    assert!(matches!(
+        store::confirm_analysis_artifacts(auth, &owner, &job, &input, &result),
+        Err(Error::Missing)
+    ));
+}

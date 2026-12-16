@@ -35,7 +35,7 @@ Open the linked HTML studies in a browser. Use **Reset sample** or reload to res
 | [10 · Optimize](../plans/studio-optimize.md#slice-2-comparison-and-adoption) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
 | [11 · Priorities](../plans/studio-optimize.md#slice-3-priority-controls) | Switch from Basic to Advanced, raise Fewer edits and return to Basic. | Presets and sliders share settings. Live ranking leaves the game untouched. |
 | [12 · Generate inspector](../plans/mockups/studio-generation/5.html) | Select 10× to explore pattern weights. Review a shortfall and extend the search. | Keep advanced weighting inside each exact payout. Separate replay from the job checkpoint. No sound control here. |
-| [13 · Analyze](../plans/mockups/studio-analysis/1.html) | Compare distributions, change metrics and replay sessions. | Keep Overview concise. |
+| [13 · Analyze](../plans/studio-analysis.md#slice-1-overview-and-distribution) | Compare distributions, change metrics and inspect exact returns. | Keep Overview concise. |
 | [14 · Analyze navigation](../plans/mockups/studio-analysis/2.html) | Use B, the grouped list, to explore all nine views. | One navigation component, with no separate dropdown for advanced analysis. |
 | [15 · Export](../plans/mockups/studio-export/3.html) | Switch among three runs, expand checks, inspect files and step through the 5× round. | Always open on Readiness. Keep Package and Round replay directly accessible. |
 
