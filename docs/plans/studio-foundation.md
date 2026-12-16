@@ -63,14 +63,14 @@ Publish fixed seed-to-draw vectors, algorithm, seed width, stream derivation, re
 
 ### Slice 4: Legacy conversion boundary
 
-- **Status:** in progress
+- **Status:** merged in #173
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added a Studio adapter that verifies Fixed Payouts v1, Symbols v2 and Reel Strips v3 with their original readers and creates a separate authoring draft and report. The [synthetic fixtures](../../apps/studio/src/legacy-conversion/fixtures/README.md) pin legacy units, short cyclic reels and an unsupported rule.
 
-**Outcome** A format-aware adapter produces a conversion report and a separate draft (Decision 3).
+Rules:
 
-Read versioned fixtures from Fixed Payouts, Symbols and Reel Strips with original readers. Preserve stop order, weights, origin and convertible awards. Require explicit known stake semantics. Treat direct studies as targets needing rules. Keep unconvertible inputs and historical events readable under their original version.
-
-**Verify** Round-trip known units, short reels and an unsupported rule. Compare original bytes before and after a conversion failure. Reject any attempt to attach historical evidence to a new evaluator.
+- Preserve original bytes and open historical replay with its original version. Convert into a new draft ID and keep the historical evidence outside the new definition.
+- Confirm legacy stake semantics before conversion. Keep exact award ratios, symbol weights and the original reel stop order and origin. Report unsupported rules, sources, layouts and awards that cannot resolve to whole wager millionths.
+- Copy direct payout studies as targets that need rules and feasibility checks.
