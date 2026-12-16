@@ -4,7 +4,7 @@ use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{independent, lines::LINES_EVALUATOR_VERSION};
 use crate::{
     stream::STREAM_VERSION,
-    win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, WinRules},
+    win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, TOPOLOGY_EVALUATOR_VERSION, WinRules},
 };
 use exact::Quantize;
 use serde::{
@@ -364,7 +364,7 @@ const RULES_MATH_TAG: &str = "emotiona-win-rules-math";
 fn bind_rules(base: &[u8], rules: &WinRules) -> Result<Vec<u8>, String> {
     let base = serde_json::from_slice::<&serde_json::value::RawValue>(base)
         .map_err(|error| error.to_string())?;
-    serde_json::to_vec(&(RULES_MATH_TAG, WIN_RULES_VERSION, base, rules))
+    serde_json::to_vec(&(RULES_MATH_TAG, rules.version(), base, rules))
         .map_err(|error| error.to_string())
 }
 
@@ -385,7 +385,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         require(
             tag == RULES_MATH_TAG
-                && evaluator == WIN_RULES_VERSION
+                && evaluator == rules.version()
                 && base.get().starts_with(r#"["emotiona-lines-math","#),
             "unsupported Win Rules math version",
         )?;
@@ -402,7 +402,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
             .definition
             .id
             .clone_from(&resolved.math_hash);
-        resolved.snapshot.evaluator_version = WIN_RULES_VERSION;
+        resolved.snapshot.evaluator_version = evaluator;
         resolved.canonical_math = bytes.to_vec();
         resolved.win_rules = Some(rules);
         return Ok(resolved);
@@ -504,7 +504,7 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
                 (
                     LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION,
                     false
-                ) | (WIN_RULES_VERSION, true)
+                ) | (WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION, true)
             ),
         "unsupported version",
     )?;
@@ -531,7 +531,7 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         LINES_EVALUATOR_VERSION
     };
     require(
-        draft.evaluator_version == WIN_RULES_VERSION || draft.evaluator_version == source_version,
+        draft.win_rules.is_some() || draft.evaluator_version == source_version,
         "unsupported version or Lines source",
     )?;
     let mut snapshot = Snapshot {
@@ -545,9 +545,13 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         canonical_math(&snapshot, draft.stream_version).map_err(|error| error.to_string())?;
     let mut win_rules = draft.win_rules.map(|Object(rules)| rules);
     if let Some(rules) = &mut win_rules {
+        require(
+            rules.version() == draft.evaluator_version,
+            "Evaluator 6 requires a layout, and evaluator 4 uses the original grid",
+        )?;
         rules.normalize(&snapshot.definition)?;
         canonical_math = bind_rules(&canonical_math, rules)?;
-        snapshot.evaluator_version = WIN_RULES_VERSION;
+        snapshot.evaluator_version = rules.version();
     }
     let math_hash = format!("{:x}", Sha256::digest(&canonical_math));
     snapshot.id = math_hash.clone();
