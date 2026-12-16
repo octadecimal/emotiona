@@ -38,6 +38,16 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeVisible();
   await expect(page).toHaveURL(/studio-preview=game$/);
+  await page.evaluate(() =>
+    sessionStorage.removeItem(
+      "emotiona:studio-preview:lines-vector-test:stage:lines-quick",
+    ),
+  );
+  await page.goto("/e2e/studio-shell.html?studio-preview=bogus");
+  await expect(
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/studio-preview=targets$/);
 });
 
 test("restores panel focus and keeps selection while undoing one grouped edit", async ({
@@ -52,6 +62,11 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
     .click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
+  if (page.viewportSize()?.width === 320) {
+    const heading = inspector.getByRole("heading", { name: "Inspector" });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+  }
   await inspector.getByRole("button", { name: "Close Inspector" }).click();
   const inspectorButton = page.getByRole("button", {
     name: "Inspector",
@@ -117,6 +132,54 @@ test("a release serves neither the fixture route nor an opt-in flag", async ({
   await expect(
     page.getByRole("heading", { name: "Studio shell test" }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Studio stages" }),
+  ).toHaveCount(0);
+});
+
+test("browser Back and Forward restore stages and keep the session draft", async ({
+  page,
+}) => {
+  await page.goto("/e2e/studio-shell.html");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "From template" }).click();
+  await expect(page).toHaveURL(/studio-preview=game$/);
+  await page.getByRole("button", { name: "Edit award and lock" }).click();
+  await page.getByRole("button", { name: "Edit payout mix" }).click();
+  await expect(page).toHaveURL(/studio-preview=targets$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/studio-preview=game$/);
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(/studio-shell\.html$/);
+  await expect(
+    page.getByRole("button", { name: "Try Studio preview" }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("navigation", { name: "Studio stages" }),
+  ).toHaveCount(0);
+  await page.goForward();
+  await expect(
+    page.getByRole("heading", { name: "Game configuration" }),
+  ).toBeVisible();
+  await page.goForward();
+  await expect(
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Inspect Amber" }).click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Inspector" })
+      .getByText("1.75× · Locked"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  const discard = page.getByRole("alertdialog");
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "Discard and return" }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/studio-shell\.html$/);
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);

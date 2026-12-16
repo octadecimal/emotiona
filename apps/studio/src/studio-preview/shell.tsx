@@ -12,13 +12,7 @@ import { Brand } from "../brand";
 import { Landscape } from "../landscape";
 import { useStudioValue } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
-import {
-  landingStage,
-  panelOrder,
-  panels,
-  stageOrder,
-  stages,
-} from "./registry";
+import { panelOrder, panels, stageOrder, stages } from "./registry";
 import type {
   EditorProps,
   Panel,
@@ -137,7 +131,8 @@ export function StudioShell<Draft>({
   registry,
   source,
   modes,
-  requested,
+  stage,
+  visible,
   onStage,
   exitButton,
 }: {
@@ -146,12 +141,11 @@ export function StudioShell<Draft>({
   registry: StudioRegistry<Draft>;
   source: StudioSource;
   modes: readonly { id: string; label: string }[];
-  requested: Stage | undefined;
+  stage: Stage | undefined;
+  visible: boolean;
   onStage: (stage: Stage) => void;
   exitButton: ReactNode;
 }) {
-  const [preferred, setPreferred] = useState(requested);
-  const stage = landingStage(available, source.kind, preferred);
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
     stage ? [stage] : [],
   );
@@ -163,6 +157,7 @@ export function StudioShell<Draft>({
         : "math",
   );
   const heading = useRef<HTMLHeadingElement>(null);
+  const panelHeading = useRef<HTMLHeadingElement>(null);
   const panelButtons = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>(
     {},
   );
@@ -170,31 +165,39 @@ export function StudioShell<Draft>({
     (next: Stage) => {
       if (!available.includes(next)) return;
       draft.finishEdit();
-      setPreferred(next);
+      onStage(next);
     },
-    [available, draft],
+    [available, draft, onStage],
   );
   const inspect = useCallback(
     (selected: StudioSelection) => {
       draft.select(selected);
       setPanel("inspector");
+      if (
+        panel === "inspector" &&
+        window.matchMedia("(max-width: 640px)").matches
+      )
+        panelHeading.current?.focus();
     },
-    [draft],
+    [draft, panel],
   );
   const editorProps: EditorProps<Draft> = { draft, inspect, openStage };
 
   useLayoutEffect(() => {
+    if (!visible) return;
     draft.finishEdit();
     heading.current?.focus();
-  }, [draft, stage]);
+  }, [draft, stage, visible]);
+  useLayoutEffect(() => {
+    if (panel && window.matchMedia("(max-width: 640px)").matches)
+      panelHeading.current?.focus();
+  }, [panel]);
   useEffect(() => {
     if (!stage) return;
-    setPreferred(stage);
     setVisited((previous) =>
       previous.includes(stage) ? previous : [...previous, stage],
     );
-    onStage(stage);
-  }, [stage, onStage]);
+  }, [stage]);
 
   function closePanel() {
     if (!panel) return;
@@ -301,7 +304,9 @@ export function StudioShell<Draft>({
             }}
           >
             <div className="studio-preview-panel-header">
-              <h2>{panels[panel]}</h2>
+              <h2 ref={panelHeading} tabIndex={-1}>
+                {panels[panel]}
+              </h2>
               <button
                 type="button"
                 aria-label={`Close ${panels[panel]}`}

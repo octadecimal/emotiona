@@ -143,8 +143,9 @@ export function createStudioDraft<Draft>(
       publishHistory();
     },
     redo(this: void) {
+      finishEdit?.();
       const next = revisions[position + 1];
-      if (!next || finishEdit) return;
+      if (!next) return;
       position += 1;
       show(next);
       publishHistory();

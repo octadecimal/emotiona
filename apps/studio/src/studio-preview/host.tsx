@@ -1,41 +1,50 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft } from "./draft";
-import { availableStages, readStage } from "./registry";
+import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
 
 const routeKey = "studio-preview";
+const historyKey = "emotionaStudioPreviewDraft";
 const PreviewEntry = createContext<ReactNode>(null);
+const PreviewActive = createContext(false);
 
 export function StudioPreviewEntry() {
   return useContext(PreviewEntry);
 }
 
+export function useStudioPreviewActive() {
+  return useContext(PreviewActive);
+}
+
 interface OpenDraft<Draft> {
+  id: string;
   source: StudioSource;
   draft: StudioDraft<Draft>;
   modes: ReturnType<StudioRegistry<Draft>["modes"]>;
-  requested: Stage | undefined;
+  requested: Stage;
 }
 
 function openDraft<Draft>(
   registry: StudioRegistry<Draft>,
   source: StudioSource,
-  requested?: Stage,
+  requested: Stage,
 ): OpenDraft<Draft> {
   const initial = registry.decode(source.input());
   const modes = registry.modes(initial);
   return {
+    id: crypto.randomUUID(),
     source,
     draft: createStudioDraft(initial, registry.decode, modes[0]?.id ?? ""),
     modes,
@@ -60,12 +69,24 @@ function remember(key: string, value: string | null) {
   }
 }
 
-function writeRoute(stage?: Stage) {
+function writeRoute(
+  stage?: Stage,
+  draftId?: string,
+  method: "pushState" | "replaceState" = "replaceState",
+) {
   const url = new URL(window.location.href);
+  const current: unknown = window.history.state;
+  const state = typeof current === "object" && current ? current : {};
+  const previousId = historyKey in state ? state[historyKey] : undefined;
   if (stage) url.searchParams.set(routeKey, stage);
   else url.searchParams.delete(routeKey);
-  if (url.href !== window.location.href)
-    window.history.replaceState(window.history.state, "", url);
+  const next = { ...state, [historyKey]: draftId };
+  if (
+    method === "pushState" ||
+    url.href !== window.location.href ||
+    previousId !== draftId
+  )
+    window.history[method](next, "", url);
 }
 
 export function StudioPreviewHost<Draft>({
@@ -84,6 +105,7 @@ export function StudioPreviewHost<Draft>({
   const optedInKey = `${key}:active`;
   const available = availableStages(registry);
   const canEnter = available.length > 0 && registry.sources.length > 0;
+  const stageKey = (source: StudioSource) => `${key}:stage:${source.id}`;
   const [opened, setOpened] = useState<OpenDraft<Draft> | null>(() => {
     const search = new URLSearchParams(window.location.search);
     if (
@@ -97,53 +119,111 @@ export function StudioPreviewHost<Draft>({
       ({ id }) => id === preference(sourceKey),
     );
     if (!source) return null;
+    const requested = landingStage(
+      available,
+      source.kind,
+      readStage(search.get(routeKey)),
+      readStage(preference(stageKey(source))),
+    );
+    if (!requested) return null;
     try {
-      return openDraft(
-        registry,
-        source,
-        readStage(search.get(routeKey)) ?? available[0],
-      );
+      return openDraft(registry, source, requested);
     } catch {
       // A retired or invalid starter cannot resume.
       return null;
     }
   });
-  const [choosing, setChoosing] = useState(false);
+  const [surface, setSurface] = useState<"legacy" | "chooser" | "draft">(
+    opened ? "draft" : "legacy",
+  );
   const [confirmExit, setConfirmExit] = useState(false);
   const [sourceError, setSourceError] = useState(false);
+  const entryButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const exitButton = useRef<HTMLButtonElement>(null);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
-  const entryRef = useCallback((node: HTMLButtonElement | null) => {
-    if (node && returnFocus.current) {
+  const stage = opened
+    ? landingStage(available, opened.source.kind, opened.requested)
+    : undefined;
+  const draftId = opened?.id;
+  const lastStageKey = opened && stageKey(opened.source);
+
+  useLayoutEffect(() => {
+    if (surface === "chooser") choiceHeading.current?.focus();
+    if (surface === "legacy" && returnFocus.current) {
       returnFocus.current = false;
-      node.focus();
+      entryButton.current?.focus();
     }
-  }, []);
-  const stageChanged = useCallback(
-    (stage: Stage) => {
-      if (!opened) return;
-      remember(`${key}:stage:${opened.source.id}`, stage);
-      writeRoute(stage);
-    },
-    [key, opened],
-  );
+  }, [surface]);
+
+  useLayoutEffect(() => {
+    if (surface !== "draft" || !stage || !opened || !lastStageKey) return;
+    remember(lastStageKey, stage);
+    writeRoute(stage, opened.id);
+  }, [surface, stage, opened, lastStageKey]);
+
+  const onPopState = useEffectEvent((event: PopStateEvent) => {
+    const url = new URL(window.location.href);
+    const historyState: unknown = event.state;
+    const historyDraftId =
+      typeof historyState === "object" &&
+      historyState &&
+      historyKey in historyState
+        ? historyState[historyKey]
+        : undefined;
+    const requested = readStage(url.searchParams.get(routeKey));
+    setConfirmExit(false);
+    opened?.draft.finishEdit();
+    if (opened && requested && historyDraftId === opened.id) {
+      setOpened({ ...opened, requested });
+      setSurface("draft");
+      return;
+    }
+    if (
+      historyDraftId ||
+      (url.pathname === entryPath && url.searchParams.has(routeKey))
+    )
+      writeRoute();
+    if (surface !== "legacy") {
+      returnFocus.current = true;
+      setSurface("legacy");
+    }
+  });
+
   useEffect(() => {
-    if (choosing && !opened) choiceHeading.current?.focus();
-  }, [choosing, opened]);
+    if (!canEnter && !draftId) return;
+    const onPop = (event: PopStateEvent) => onPopState(event);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [canEnter, draftId]);
 
   function start(source: StudioSource, reopen = false) {
+    const requested = landingStage(
+      available,
+      source.kind,
+      undefined,
+      reopen ? readStage(preference(stageKey(source))) : undefined,
+    );
+    if (!requested) return;
     try {
-      const requested = reopen
-        ? readStage(preference(`${key}:stage:${source.id}`))
-        : undefined;
       const next = openDraft(registry, source, requested);
       remember(optedInKey, "1");
       remember(sourceKey, source.id);
+      writeRoute(requested, next.id, "pushState");
       setSourceError(false);
       setOpened(next);
+      setSurface("draft");
     } catch {
       setSourceError(true);
+    }
+  }
+
+  function enter() {
+    if (opened) {
+      writeRoute(stage ?? opened.requested, opened.id, "pushState");
+      setSurface("draft");
+    } else {
+      setSurface("chooser");
     }
   }
 
@@ -151,119 +231,137 @@ export function StudioPreviewHost<Draft>({
     remember(optedInKey, null);
     writeRoute();
     setConfirmExit(false);
-    setChoosing(false);
+    setSurface("legacy");
     setSourceError(false);
     setOpened(null);
     returnFocus.current = true;
   }
 
   function requestExit() {
+    opened?.draft.finishEdit();
     if (opened?.draft.dirty.get()) setConfirmExit(true);
     else exit();
   }
 
-  if (opened) {
-    return (
-      <>
-        <StudioShell
-          available={available}
-          draft={opened.draft}
-          registry={registry}
-          source={opened.source}
-          modes={opened.modes}
-          requested={opened.requested}
-          onStage={stageChanged}
-          exitButton={
-            <button ref={exitButton} type="button" onClick={requestExit}>
-              Return to existing Studio
-            </button>
-          }
-        />
-        <AlertDialog.Root open={confirmExit} onOpenChange={setConfirmExit}>
-          <AlertDialog.Portal>
-            <AlertDialog.Overlay className="dialog-overlay" />
-            <AlertDialog.Content
-              className="dialog-card"
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                exitButton.current?.focus();
-              }}
+  const recentId = surface === "chooser" ? preference(sourceKey) : null;
+  const recent = registry.sources.find(({ id }) => id === recentId);
+  const showDraft = surface === "draft";
+
+  return (
+    <>
+      <PreviewEntry.Provider
+        value={
+          (canEnter || opened) && (
+            <button
+              ref={entryButton}
+              type="button"
+              className="button button-secondary"
+              onClick={enter}
             >
-              <AlertDialog.Title className="dialog-title">
-                Discard session-only changes?
-              </AlertDialog.Title>
-              <AlertDialog.Description className="dialog-description">
-                Returning to the existing Studio clears the draft changes in
-                this tab.
-              </AlertDialog.Description>
-              <div className="dialog-actions">
-                <AlertDialog.Cancel className="button button-secondary">
-                  Cancel
-                </AlertDialog.Cancel>
-                <AlertDialog.Action
-                  className="button button-danger"
-                  onClick={exit}
-                >
-                  Discard and return
-                </AlertDialog.Action>
-              </div>
-            </AlertDialog.Content>
-          </AlertDialog.Portal>
-        </AlertDialog.Root>
-      </>
-    );
-  }
-
-  if (choosing && canEnter) {
-    const recentId = preference(sourceKey);
-    const recent = registry.sources.find(({ id }) => id === recentId);
-    return (
-      <main className="studio-preview studio-preview-start">
-        <h1 ref={choiceHeading} tabIndex={-1}>
-          Studio preview
-        </h1>
-        <p>Draft changes are session-only.</p>
-        <div className="studio-preview-actions">
-          {registry.sources.map((source) => (
-            <button key={source.id} type="button" onClick={() => start(source)}>
-              {source.label}
+              Try Studio preview
             </button>
-          ))}
-          {recent && (
-            <button type="button" onClick={() => start(recent, true)}>
-              Reopen draft
-            </button>
-          )}
+          )
+        }
+      >
+        <div hidden={surface !== "legacy"} inert={surface !== "legacy"}>
+          <PreviewActive.Provider
+            value={surface !== "legacy" || opened !== null}
+          >
+            {children}
+          </PreviewActive.Provider>
         </div>
-        {recent && (
-          <p>Reopening restores the last stage using the starting draft.</p>
-        )}
-        {sourceError && (
-          <p role="alert">This starting draft could not be validated.</p>
-        )}
-        <button type="button" onClick={exit}>
-          Return to existing Studio
-        </button>
-      </main>
-    );
-  }
+      </PreviewEntry.Provider>
+      {opened && (
+        <div hidden={!showDraft} inert={!showDraft}>
+          <StudioShell
+            available={available}
+            draft={opened.draft}
+            registry={registry}
+            source={opened.source}
+            modes={opened.modes}
+            stage={stage}
+            visible={showDraft}
+            onStage={(requested) => {
+              if (requested === stage) return;
+              writeRoute(requested, opened.id, "pushState");
+              setOpened({ ...opened, requested });
+            }}
+            exitButton={
+              <button ref={exitButton} type="button" onClick={requestExit}>
+                Return to existing Studio
+              </button>
+            }
+          />
+          <AlertDialog.Root
+            open={showDraft && confirmExit}
+            onOpenChange={setConfirmExit}
+          >
+            <AlertDialog.Portal>
+              <AlertDialog.Overlay className="dialog-overlay" />
+              <AlertDialog.Content
+                className="dialog-card"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  exitButton.current?.focus();
+                }}
+              >
+                <AlertDialog.Title className="dialog-title">
+                  Discard session-only changes?
+                </AlertDialog.Title>
+                <AlertDialog.Description className="dialog-description">
+                  Returning to the existing Studio clears the draft changes in
+                  this tab.
+                </AlertDialog.Description>
+                <div className="dialog-actions">
+                  <AlertDialog.Cancel className="button button-secondary">
+                    Cancel
+                  </AlertDialog.Cancel>
+                  <AlertDialog.Action
+                    className="button button-danger"
+                    onClick={exit}
+                  >
+                    Discard and return
+                  </AlertDialog.Action>
+                </div>
+              </AlertDialog.Content>
+            </AlertDialog.Portal>
+          </AlertDialog.Root>
+        </div>
+      )}
 
-  return canEnter ? (
-    <PreviewEntry.Provider
-      value={
-        <button
-          ref={entryRef}
-          type="button"
-          className="button button-secondary"
-          onClick={() => setChoosing(true)}
-        >
-          Try Studio preview
-        </button>
-      }
-    >
-      {children}
-    </PreviewEntry.Provider>
-  ) : (
-    children
+      {surface === "chooser" && (
+        <main className="studio-preview studio-preview-start">
+          <h1 ref={choiceHeading} tabIndex={-1}>
+            Studio preview
+          </h1>
+          <p>Draft changes are session-only.</p>
+          <div className="studio-preview-actions">
+            {registry.sources.map((source) => (
+              <button
+                key={source.id}
+                type="button"
+                onClick={() => start(source)}
+              >
+                {source.label}
+              </button>
+            ))}
+            {recent && (
+              <button type="button" onClick={() => start(recent, true)}>
+                Reopen draft
+              </button>
+            )}
+          </div>
+          {recent && (
+            <p>Reopening restores the last stage using the starting draft.</p>
+          )}
+          {sourceError && (
+            <p role="alert">This starting draft could not be validated.</p>
+          )}
+          <button type="button" onClick={exit}>
+            Return to existing Studio
+          </button>
+        </main>
+      )}
+    </>
   );
 }

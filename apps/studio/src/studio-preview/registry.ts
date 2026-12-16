@@ -88,7 +88,12 @@ export function landingStage(
   available: readonly Stage[],
   kind: StudioSource["kind"],
   requested?: Stage,
+  remembered?: Stage,
 ): Stage | undefined {
-  const preferred = requested ?? (kind === "quick" ? "targets" : "game");
-  return available.includes(preferred) ? preferred : available[0];
+  const startingStage: Stage = kind === "quick" ? "targets" : "game";
+  return (
+    [requested, remembered, startingStage].find(
+      (stage) => stage !== undefined && available.includes(stage),
+    ) ?? available[0]
+  );
 }
