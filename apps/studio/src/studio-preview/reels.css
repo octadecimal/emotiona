@@ -188,3 +188,17 @@
   align-items: center;
   font-size: 0.82rem;
 }
+
+.studio-reel-source {
+  max-width: 18rem;
+}
+
+.studio-reel-frequency {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.studio-reel-frequency small {
+  color: var(--preview-muted);
+}

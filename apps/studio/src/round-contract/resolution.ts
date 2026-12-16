@@ -1,4 +1,9 @@
-import { readSnapshot } from "./consumer";
+import { readDefinition } from "./consumer";
+import {
+  independentEvaluatorVersion,
+  normalizeIndependentWeights,
+  readIndependentWeights,
+} from "./independent";
 import { awardUnits } from "./resolution-exact";
 import { readDraftJson, requireValue } from "./resolution-json";
 
@@ -59,14 +64,31 @@ function readAward(value: unknown) {
 }
 
 function readMode(value: unknown) {
-  const wire = object(value, "id parent symbols strips lines awards");
+  const wire = object(
+    value,
+    "id parent symbols strips independentWeights lines awards",
+  );
+  const strips = optional(wire.strips, (value) =>
+    list(value, (strip) => list(strip, string), 5),
+  );
+  const independentWeights = optional(
+    wire.independentWeights,
+    readIndependentWeights,
+  );
+  requireValue(
+    strips === null || independentWeights === null,
+    "mixed Lines sources",
+  );
   return {
     id: id(wire.id),
     parent: optional(wire.parent, string),
     symbols: optional(wire.symbols, (value) => list(value, string)),
-    strips: optional(wire.strips, (value) =>
-      list(value, (strip) => list(strip, string), 5),
-    ),
+    source:
+      strips !== null
+        ? { strips }
+        : independentWeights !== null
+          ? { independentWeights }
+          : null,
     lines: optional(wire.lines, (value) =>
       list(value, (item) => {
         const line = object(item, "id rows");
@@ -126,7 +148,10 @@ export function resolveLinesMath(json: string) {
   );
   const { version, evaluatorVersion, streamVersion } = draft;
   requireValue(
-    version === 1 && evaluatorVersion === 1 && streamVersion === 1,
+    version === 1 &&
+      (evaluatorVersion === 1 ||
+        evaluatorVersion === independentEvaluatorVersion) &&
+      streamVersion === 1,
     "unsupported version",
   );
   const definitionId = id(draft.id);
@@ -159,7 +184,16 @@ export function resolveLinesMath(json: string) {
   const symbols = inherited(chain, (mode) => mode.symbols)
     .map(id)
     .sort();
-  const strips = inherited(chain, (mode) => mode.strips);
+  const source = inherited(chain, (mode) => mode.source);
+  const independentWeights =
+    source.independentWeights &&
+    normalizeIndependentWeights(source.independentWeights, symbols);
+  requireValue(
+    Boolean(independentWeights) ===
+      (evaluatorVersion === independentEvaluatorVersion),
+    "unsupported version or Lines source",
+  );
+  const strips = source.strips ?? [[], [], [], [], []];
   const lines = inherited(chain, (mode) => mode.lines)
     .map((line) => ({ id: id(line.id), rows: line.rows }))
     .sort((left, right) => byId(left.id, right.id));
@@ -173,7 +207,7 @@ export function resolveLinesMath(json: string) {
       (left, right) =>
         byId(left.symbolId, right.symbolId) || left.count - right.count,
     );
-  const definition = {
+  const executable = {
     version,
     id: definitionId,
     modeId,
@@ -182,8 +216,11 @@ export function resolveLinesMath(json: string) {
     lines,
     awards,
   };
-  // Apply the same executable Lines rules as the v1 round reader.
-  readSnapshot({ version, id: definitionId, evaluatorVersion, definition });
+  readDefinition(executable, Boolean(independentWeights));
+  const definition = {
+    ...executable,
+    ...(independentWeights && { independentWeights }),
+  };
   const canonicalMath = JSON.stringify([
     "emotiona-lines-math",
     version,
@@ -192,7 +229,7 @@ export function resolveLinesMath(json: string) {
     streamVersion,
     modeId,
     symbols,
-    strips,
+    independentWeights ? { independentWeights } : strips,
     lines.map(({ id, rows }) => [id, rows]),
     awards.map(({ symbolId, count, amount }) => [symbolId, count, amount]),
   ]);

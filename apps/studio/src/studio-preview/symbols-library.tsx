@@ -4,6 +4,7 @@ import { gameView, gameViews } from "./lines-game-view";
 import type { GameView } from "./lines-game-view";
 import { findOnReel, reelViewing, selectedStop, wrap } from "./reel-viewing";
 import { ReelsEditor } from "./reels-editor";
+import { cellWeightRows } from "./reel-source";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { Paytable, paySelection } from "./paytable";
 import { Paylines } from "./paylines";
@@ -89,7 +90,7 @@ const SymbolRow = memo(function SymbolRow({
 
 export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
-  const { symbols, awards, strips, lines } = useStudioSelector(
+  const { symbols, awards, strips, lines, source } = useStudioSelector(
     draft.revision,
     ({ value }) => value,
   );
@@ -195,14 +196,14 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
             </tbody>
           </table>
           <p className="studio-symbol-note">
-            Select a symbol to edit it in the Inspector. Weights and clustering
-            guide a future fit. Current odds come from the reel strips.
+            Select a symbol to edit it in the Inspector. Reels shows the active
+            draw source and its current frequencies.
           </p>
         </div>
       )}
       <p className="studio-symbol-note">
-        5×3 cyclic Lines · {strips.length} reels · {activeLines(lines).length}{" "}
-        enabled paylines
+        5×3 {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}
+        {strips.length} reels · {activeLines(lines).length} enabled paylines
       </p>
     </div>
   );
@@ -211,6 +212,25 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
 export function LinesPreview({ draft, inspect }: EditorProps<LinesDraft>) {
   const { value } = useStudioValue(draft.revision);
   const centers = useStudioValue(reelViewing(draft).centers);
+  if (value.source === "independent") {
+    const weights = cellWeightRows(value);
+    const total = weights.reduce((sum, [, weight]) => sum + weight, 0);
+    return (
+      <>
+        <p className="studio-symbol-note">Natural odds per independent cell</p>
+        <ul>
+          {weights
+            .filter(([, weight]) => weight > 0)
+            .map(([id, weight]) => (
+              <li key={id}>
+                {value.symbols.find((symbol) => symbol.id === id)?.name} ·{" "}
+                {((100 * weight) / total).toFixed(2)}%
+              </li>
+            ))}
+        </ul>
+      </>
+    );
+  }
   return (
     <>
       <p className="studio-symbol-note">Visible stops on each cyclic reel.</p>

@@ -291,6 +291,7 @@ export function LiveMix({ draft, inspect }: EditorProps<LinesDraft>) {
       </section>
       <LinesFeasibility
         authoring={linesAuthoringJson(revision.value)}
+        independent={revision.value.source === "independent"}
         ledger={ledger}
       />
     </div>

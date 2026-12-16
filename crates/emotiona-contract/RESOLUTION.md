@@ -4,9 +4,9 @@ The Rust `resolution::resolve_lines` and Studio `resolveLines` functions read au
 
 ## Authoring input
 
-The root object requires `version`, `evaluatorVersion` and `streamVersion` (all currently 1), `id` (definition ID), `modeId` (selected mode) and `modes`. Optional `presentation` has string fields `label` and `layout` of at most 1,024 UTF-8 bytes each. Optional `targetHash` is a 64-character lowercase hexadecimal digest supplied by the caller. The resolver returns both metadata fields separately from the executable snapshot.
+The root object requires `version` and `streamVersion` (both 1), `evaluatorVersion` (1 for cyclic Lines or 3 for independent Lines), `id` (definition ID), `modeId` (selected mode) and `modes`. Optional `presentation` has string fields `label` and `layout` of at most 1,024 UTF-8 bytes each. Optional `targetHash` is a 64-character lowercase hexadecimal digest supplied by the caller. The resolver returns both metadata fields separately from the executable snapshot.
 
-Each mode has an `id` and optional `parent`, `symbols`, `strips`, `lines` and `awards`. Omission or JSON null inherits that entire collection from the nearest ancestor. An empty collection replaces the inherited collection and is subject to the v1 Lines rules. Mode IDs are unique across the document. Every parent reference must exist and the entire inheritance graph must be acyclic. The resolver validates the effective mathematics of the selected mode. Abstract or unselected profiles may leave collections unresolved.
+Each mode has an `id` and optional `parent`, `symbols`, `strips`, `independentWeights`, `lines` and `awards`. Omission or JSON null inherits the nearest defined collection. A mode can specify one source. The nearest mode with either source defines the complete active source, including when it replaces a different source type from an ancestor. The independent source supplies one or more `[symbolId, weight]` pairs with unique enabled IDs and integer weights from 1 to 60. Omit a symbol to give it zero draw probability. Mode IDs are unique across the document. Every parent reference must exist and the entire inheritance graph must be acyclic. The resolver validates the effective mathematics of the selected mode. Abstract or unselected profiles may leave collections unresolved.
 
 The effective `symbols`, `strips` and `lines` use the [v1 Lines definition](tests/fixtures/lines-v1.json) shape. Award entries have `symbolId`, `count`, `amount` and `quantize`. The 5×3 window uses five nonempty cyclic strips, including strips shorter than three stops. Every stop and award refers to a defined symbol, line rows are 0 through 2, and counts are 1 through 5. Reject duplicate symbol IDs, line IDs, line geometries and award keys (symbol ID and count). Definition, mode, symbol and line IDs use 1 to 64 ASCII letters, digits, underscores, periods or hyphens.
 
@@ -25,11 +25,11 @@ Reduce each literal and each operation to a numerator and a positive denominator
 Encode this tuple as compact JSON in UTF-8, with no BOM, whitespace or trailing newline.
 
 ```text
-["emotiona-lines-math",snapshotVersion,definitionVersion,evaluatorVersion,streamVersion,modeId,symbolIds,strips,lines,awards]
+["emotiona-lines-math",snapshotVersion,definitionVersion,evaluatorVersion,streamVersion,modeId,symbolIds,source,lines,awards]
 ```
 
 - Sort `symbolIds` and line tuples by ascending ASCII ID. A line tuple is `[lineId,[row0,row1,row2,row3,row4]]`.
-- Keep the five strips in reel order and each strip in original stop order. Keep row positions in reel order.
+- For cyclic Lines, encode the source as the historical array of five strips. Keep the strips and stops in their original order. For independent Lines, encode the source as `{"independentWeights":[[symbolId,weight],…]}` with pairs sorted by ASCII symbol ID. Divide all weights by their greatest common divisor before encoding. Keep row positions in reel order.
 - Sort award tuples by ascending ASCII symbol ID, then ascending numeric count. An award tuple is `[symbolId,count,"millionths"]`.
 - Use ordinary JSON unsigned integers and double-quoted ASCII IDs and amount strings. The domain tag and admitted IDs require no escape sequences. Hash the bytes with SHA-256 and encode the digest as 64 lowercase hexadecimal characters.
 

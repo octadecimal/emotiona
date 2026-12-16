@@ -43,7 +43,7 @@ function readRecordedAwards(
   const awards: RecordedAwards = new Map();
   let grid: { sequence: number; columns: string[][] } | undefined;
   for (const { sequence, payload } of events) {
-    if (payload.kind === "grid-revealed") {
+    if (payload.kind === "grid-revealed" || payload.kind === "cells-revealed") {
       grid = { sequence, columns: payload.columns };
     }
     if (payload.kind !== "award-applied" || !entries.has(payload.id)) continue;

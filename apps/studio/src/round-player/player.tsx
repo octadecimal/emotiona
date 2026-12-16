@@ -157,7 +157,9 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
                 </tbody>
               </table>
               <dl className="round-player-stats">
-                <Stat label="Accepted stops" value={grid.stops.join(", ")} />
+                {"stops" in grid && (
+                  <Stat label="Accepted stops" value={grid.stops.join(", ")} />
+                )}
               </dl>
             </>
           ) : (

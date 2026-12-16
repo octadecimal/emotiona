@@ -276,8 +276,9 @@ function ReferenceImpact({
     <section className="studio-symbol-impact" aria-label="Reference impact">
       <h4>Reference impact</h4>
       <p>
-        {stopCount} reel stops · {awards.length} awards · {symbol.groups.length}{" "}
-        groups
+        {stopCount}{" "}
+        {value.source === "independent" ? "stored cyclic stops" : "reel stops"}{" "}
+        · {awards.length} awards · {symbol.groups.length} groups
       </p>
       {action ? (
         <div className="studio-symbol-form">

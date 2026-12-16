@@ -1,4 +1,5 @@
 import { amount, array, ensure, id, index, object, version } from "./wire";
+import { independentEvaluatorVersion, maxCellWeight } from "./independent";
 
 const maxSteps = 4096;
 const maxModeDepth = 17;
@@ -56,6 +57,13 @@ function readPayload(input: unknown) {
       return {
         kind,
         stops: array(wire.stops, u32, 5),
+        columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
+      };
+    }
+    case "cells-revealed": {
+      const wire = object(input, "kind columns");
+      return {
+        kind,
         columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
       };
     }
@@ -243,7 +251,8 @@ export function readSeededLedger(input: unknown) {
   );
   version(wire.version);
   version(wire.streamVersion);
-  ensure(u32(wire.evaluatorVersion) > 0, "invalid evaluator version");
+  const evaluator = u32(wire.evaluatorVersion);
+  ensure(evaluator > 0, "invalid evaluator version");
   ensure(
     /^[0-9a-f]{64}$/.test(seededId(wire.snapshotId)),
     "invalid snapshot identity",
@@ -261,6 +270,32 @@ export function readSeededLedger(input: unknown) {
     "invalid execution rules",
   );
   const { events, total, completion } = readSeededEvents(wire.events);
+  if (evaluator === independentEvaluatorVersion) {
+    const draws = events.slice(2, 17);
+    const firstDraw = draws[0]?.payload;
+    ensure(
+      events[1]?.payload.kind === "spin-started" &&
+        firstDraw?.kind === "drawn" &&
+        firstDraw.bound <= 128 * maxCellWeight &&
+        draws.length === 15 &&
+        draws.every(
+          ({ payload }, cell) =>
+            payload.kind === "drawn" &&
+            payload.id === `cell-${Math.floor(cell / 3)}-${cell % 3}` &&
+            payload.bound === firstDraw.bound,
+        ) &&
+        events[17]?.payload.kind === "cells-revealed" &&
+        events
+          .slice(18, -1)
+          .every(({ payload }) => payload.kind === "award-applied"),
+      "invalid independent cell ledger",
+    );
+  } else {
+    ensure(
+      events.every(({ payload }) => payload.kind !== "cells-revealed"),
+      "invalid grid source for evaluator",
+    );
+  }
   ensure(
     events.length - (completion === "hard-cap" ? 2 : 1) <= limit,
     "too many round events",
