@@ -42,6 +42,7 @@ mod v3;
 
 mod games;
 mod jobs;
+mod lines_feasibility;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
 use site::Site;
@@ -283,6 +284,10 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         .route("/api/v3/compare", post(v3::compare))
         .route("/api/v3/export", post(v3::export))
         .route("/api/v3/replay", post(v3::replay))
+        .route(
+            "/api/studio/lines-feasibility",
+            post(lines_feasibility::check),
+        )
         .route("/api/games", get(games::context).post(games::operation))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
