@@ -8,6 +8,7 @@ import { cellWeightRows } from "./reel-source";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { Paytable, paySelection } from "./paytable";
 import { Paylines } from "./paylines";
+import { FeatureEditor } from "./feature-editor";
 import { LinesScenario } from "./lines-scenario";
 import { activeLines } from "./lines-draft";
 import type { EditorProps } from "./registry";
@@ -112,7 +113,12 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         : paySelection(selection)?.symbolId;
 
     reelViewing(draft).tool.set(null);
-    if (symbolId && next !== "Paylines" && next !== "Win Rules") {
+    if (
+      symbolId &&
+      next !== "Paylines" &&
+      next !== "Win Rules" &&
+      next !== "Features"
+    ) {
       const symbol = { kind: "symbol", id: symbolId };
       if (next === "Reels") {
         draft.select(findOnReel(draft, symbolId) ?? symbol);
@@ -148,6 +154,8 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         <Paytable {...props} />
       ) : view === "Paylines" ? (
         <Paylines draft={draft} testRules={() => open("Win Rules")} />
+      ) : view === "Features" ? (
+        <FeatureEditor draft={draft} />
       ) : view === "Win Rules" ? (
         <LinesScenario
           draft={draft}

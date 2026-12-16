@@ -208,6 +208,8 @@ export type FitSettings = ReturnType<typeof fitSettings>;
 
 // The optimizer accepts only cyclic strips with the classic v1 evaluator.
 export function fitBlockReason(draft: LinesDraft) {
+  if (draft.freeSpins)
+    return "Optimization is unavailable with Free Spins. Use generation to evaluate settled rounds.";
   if (draft.winRules !== undefined)
     return draft.source === "independent"
       ? `${fitWinRulesHelp} ${fitSourceHelp}`

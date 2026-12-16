@@ -80,6 +80,7 @@ export function readWinRules(
   input: unknown,
   definition: RuleDefinition,
   topology: boolean,
+  roundMultiplier = 1,
 ) {
   const wire = object(
     input,
@@ -245,7 +246,13 @@ export function readWinRules(
             ? definition.lines.length * (rule.direction === "both" ? 2 : 1)
             : rule.symbols.length);
     for (const award of awards)
-      amount((BigInt(award.amount) * scale(BigInt(award.count))).toString());
+      amount(
+        (
+          BigInt(award.amount) *
+          scale(BigInt(award.count)) *
+          BigInt(roundMultiplier)
+        ).toString(),
+      );
   }
   ensure(work <= candidateLimit, "Win Rules exceed the 4000 candidate limit.");
   return {
@@ -259,6 +266,26 @@ export function readWinRules(
 }
 
 export type WinRules = ReturnType<typeof readWinRules>;
+export const classicWinRules: WinRules = {
+  between: "sum",
+  stack: "highest",
+  wilds: [],
+  multipliers: [],
+  rules: [
+    {
+      id: "rule-1",
+      kind: "line",
+      direction: "left-to-right",
+      minimum: 1,
+      priority: 0,
+      exclusive: false,
+      overlap: true,
+      within: "highest-per-path",
+      symbols: [],
+      awards: [],
+    },
+  ],
+};
 
 export const readWinPosition = readCell;
 
