@@ -458,7 +458,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   const owner =
     info.project.name === "desktop" ? "export-desktop" : "export-phone";
   const id = randomBytes(16).toString("hex");
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -628,7 +628,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     baseURL: new URL(page.url()).origin,
   });
   try {
-    await foreign.goto("/");
+    await foreign.goto("/studio/0");
     await foreign.getByLabel("Username").fill("studio-guest");
     await foreign.getByLabel("Password").fill("test");
     await foreign.getByRole("button", { name: "Sign in" }).click();
