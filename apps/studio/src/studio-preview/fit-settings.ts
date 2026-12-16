@@ -2,10 +2,11 @@ import { awardUnits } from "../round-contract/resolution-exact";
 import type { AllocationFraction } from "../targets/allocation-fraction";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
-import { tiers } from "./lines-draft";
+import { activeLines, tiers } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { readPayCell } from "./paytable-model";
 import { countStops, reelConstraints } from "./reel-constraints";
+import { hasArrangementLimits } from "./reel-weighting";
 
 export type FitScope =
   | { kind: "all"; awards: boolean; reels: boolean; reel?: number }
@@ -19,6 +20,25 @@ const max = (a: bigint, b: bigint) => (a > b ? a : b);
 const budget = 64;
 const maxSeconds = 20;
 const parameterLimit = 32;
+
+export const fitSourceHelp =
+  "In Reels, switch Draw source to Cyclic reel strips to use fitting.";
+export const fitArrangementHelp =
+  "Use Clear arrangement limits in Reels to fit those counts.";
+
+export function fitCountScope(draft: LinesDraft, scope: FitScope) {
+  const included: number[] = [];
+  const excluded: number[] = [];
+  if (scope.kind === "paytable" || (scope.kind === "all" && !scope.reels))
+    return { included, excluded };
+
+  for (const reel of draft.strips.keys()) {
+    if (scope.reel !== undefined && scope.reel !== reel) continue;
+    const rows = draft.reelWeights?.find((entry) => entry.reel === reel)?.rows;
+    (rows?.some(hasArrangementLimits) ? excluded : included).push(reel);
+  }
+  return { included, excluded };
+}
 
 function goal(value: AllocationFraction) {
   const numerator = value.numerator * 1_000_000n;
@@ -126,14 +146,9 @@ export function fitSettings(
   const countLocks = (draft.reelConstraints ?? []).flatMap(({ reel, counts }) =>
     counts.map((lock) => ({ reel, ...lock })),
   );
+  const { included, excluded } = fitCountScope(draft, scope);
   const counts = draft.strips.flatMap((strip, reel) => {
-    if (
-      scope.kind === "paytable" ||
-      (scope.kind === "reel"
-        ? scope.reel !== reel
-        : !scope.reels || (scope.reel !== undefined && scope.reel !== reel))
-    )
-      return [];
+    if (!included.includes(reel)) return [];
     const locks = stopLocks.filter((lock) => lock.reel === reel);
     const fixedCounts = reelConstraints(draft, reel).counts;
     const adjustable = draft.symbols.filter(
@@ -165,14 +180,16 @@ export function fitSettings(
     );
   if (!pay.awards.length && !counts.length)
     throw new Error(
-      "There are no adjustable awards or reel counts in this scope.",
+      excluded.length
+        ? `There are no adjustable awards or reel counts in this scope. ${fitArrangementHelp}`
+        : "There are no adjustable awards or reel counts in this scope.",
     );
   return {
     iterations: budget,
     maxSeconds,
     samples: Math.min(
       128,
-      Math.floor(16_384 / Math.max(1, draft.lines.length)),
+      Math.floor(16_384 / Math.max(1, activeLines(draft.lines).length)),
     ),
     sampleSeed,
     cap: target.cap.toString(),
@@ -189,9 +206,5 @@ export type FitSettings = ReturnType<typeof fitSettings>;
 
 // Untagged drafts use cyclic strips. Only that source has a v1 search driver.
 export function supportsFit(draft: LinesDraft) {
-  return (
-    !("source" in draft) ||
-    draft.source === undefined ||
-    draft.source === "cyclic"
-  );
+  return draft.source === undefined || draft.source === "cyclic";
 }

@@ -4,8 +4,15 @@ import { decimalText, multiplier } from "../targets/live-mix-display";
 import { useStudioValue } from "./draft";
 import { useStudioPreviewViewer } from "./host";
 import { fitSession } from "./fit-session";
-import { fitTargets, supportsFit } from "./fit-settings";
+import {
+  fitArrangementHelp,
+  fitCountScope,
+  fitSourceHelp,
+  fitTargets,
+  supportsFit,
+} from "./fit-settings";
 import type { FitScope } from "./fit-settings";
+import { compareFitDistance } from "./fit-service";
 import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
 import type { LinesDraft } from "./lines-draft";
 import type { EditorProps } from "./registry";
@@ -25,10 +32,10 @@ const candidateName = (candidate: FitCandidate) =>
 const name = (draft: LinesDraft, id: string) =>
   draft.symbols.find((symbol) => symbol.id === id)?.name ?? id;
 
-export const stopLabels = {
+const stopLabels = {
   "space-exhausted": "Search space exhausted",
   "iteration-limit": "Trial limit reached",
-  "time-limit": "Time limit reached",
+  "time-limit": "The search reached its time limit",
   "no-adjustable-parameters": "No adjustable parameters",
 };
 
@@ -172,6 +179,11 @@ function CandidateChanges({
   preview: LinesDraft;
   candidate: FitCandidate;
 }) {
+  const weightedReelChanged = candidate.edits.counts.some(({ reel }) =>
+    original.reelWeights?.some(
+      (entry) => entry.reel === reel && entry.rows.length > 0,
+    ),
+  );
   return (
     <>
       <ul className="studio-fit-diffs">
@@ -229,6 +241,11 @@ function CandidateChanges({
           )
         );
       })}
+      {weightedReelChanged && (
+        <p className="studio-fit-note">
+          Regenerating a reel in Reels uses its saved frequency weights.
+        </p>
+      )}
     </>
   );
 }
@@ -284,7 +301,14 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
     state.kind === "stale" || (!!comparison && current !== comparison.revision);
   const running = state.kind === "running";
   const supported = supportsFit(current.value);
-  const applied = state.kind === "applied" && current === state.revision;
+  const applied = useStudioValue(session.appliedRevision) === current;
+  const { included, excluded } = fitCountScope(current.value, scope);
+  const mayFitAwards =
+    scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
+  const excludedReels = excluded.map((reel) => reel + 1).join(", ");
+  const firstEligibleReel = () =>
+    fitCountScope(current.value, { kind: "all", awards: false, reels: true })
+      .included[0];
 
   return (
     <div className="studio-fit">
@@ -306,7 +330,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                 !viewer ||
                 pending ||
                 !supported ||
-                (scope.kind === "all" && !scope.awards && !scope.reels)
+                (!mayFitAwards && included.length === 0)
               }
               onClick={() => void session.start(viewer)}
             >
@@ -314,7 +338,14 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
             </button>
           )}
         </div>
-        {!supported && <p>Fitting is available for cyclic reel strips.</p>}
+        {!supported && <p>{fitSourceHelp}</p>}
+        {supported && excluded.length > 0 && (
+          <p>
+            Applied arrangement limits exclude{" "}
+            {excluded.length === 1 ? "reel" : "reels"} {excludedReels} from
+            count changes. {fitArrangementHelp}
+          </p>
+        )}
         <fieldset disabled={running || pending || !supported}>
           <legend>Allowed changes</legend>
           {scope.kind === "all" ? (
@@ -323,15 +354,16 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                 <input
                   type="checkbox"
                   checked={scope.awards}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const reel = scope.reel ?? firstEligibleReel();
                     session.setScope({
                       ...scope,
                       awards: event.currentTarget.checked,
                       ...(event.currentTarget.checked &&
                         scope.reels &&
-                        scope.reel === undefined && { reel: 0 }),
-                    })
-                  }
+                        reel !== undefined && { reel }),
+                    });
+                  }}
                 />{" "}
                 Paytable awards
               </label>
@@ -339,15 +371,16 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
                 <input
                   type="checkbox"
                   checked={scope.reels}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const reel = scope.reel ?? firstEligibleReel();
                     session.setScope({
                       ...scope,
                       reels: event.currentTarget.checked,
                       ...(event.currentTarget.checked &&
                         scope.awards &&
-                        scope.reel === undefined && { reel: 0 }),
-                    })
-                  }
+                        reel !== undefined && { reel }),
+                    });
+                  }}
                 />{" "}
                 Reel counts
               </label>
@@ -461,6 +494,23 @@ function ReportView({
       byHash.set(row.snapshotHash, row);
   }
   const candidates = Array.from(byHash.values());
+  const best = candidates[0];
+  const currentIsClosest =
+    report.baseline &&
+    report.ranked.some(
+      (row) => row.snapshotHash === comparison.identity.mathHash,
+    ) &&
+    (!best ||
+      compareFitDistance(report.baseline, best.metrics, comparison.settings) <=
+        0);
+  const selectedDistance =
+    selected && report.baseline
+      ? compareFitDistance(
+          selected.metrics,
+          report.baseline,
+          comparison.settings,
+        )
+      : undefined;
   return (
     <div className="studio-fit-results">
       <section
@@ -478,8 +528,8 @@ function ReportView({
         </p>
         {report.baseline === null ? (
           <p>
-            No baseline completed before the search stopped. Run a new
-            comparison.
+            The search stopped before measuring the current draft. Try a smaller
+            scope, such as one reel or paytable row.
           </p>
         ) : (
           <MetricComparison
@@ -487,6 +537,15 @@ function ReportView({
             original={original}
             candidate={selected}
           />
+        )}
+        {currentIsClosest && (
+          <p>
+            The current draft is already closest to the targets among eligible
+            trials.
+          </p>
+        )}
+        {report.stopReason === "time-limit" && report.baseline && (
+          <p>You can review the trials that finished before the time limit.</p>
         )}
         {report.baseline && candidates.length === 0 && (
           <p>No eligible change was found in this search.</p>
@@ -553,6 +612,15 @@ function ReportView({
           aria-label="Candidate changes"
         >
           <h2>{candidateName(selected)} changes</h2>
+          {selectedDistance !== undefined && (
+            <p>
+              {selectedDistance < 0
+                ? "This proposal is closer to the targets than the current draft."
+                : selectedDistance > 0
+                  ? "This proposal is farther from the targets than the current draft."
+                  : "This proposal is equally close to the targets."}
+            </p>
+          )}
           {report.method === "sampled" && report.baseline && (
             <p className="studio-fit-note">
               Hit rate uncertainty, nominal 95% intervals per trial. Current{" "}

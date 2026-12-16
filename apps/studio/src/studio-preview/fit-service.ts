@@ -67,6 +67,27 @@ function metrics(value: unknown, rounds: number, cap: bigint) {
 
 export type FitMetrics = ReturnType<typeof metrics>;
 
+export function compareFitDistance(
+  a: FitMetrics,
+  b: FitMetrics,
+  { targetRtp, targetHitPpm }: FitSettings,
+) {
+  // Match the optimizer's score for trials on the same stops. Snapshot hashes
+  // break ranking ties without making either trial closer to the targets.
+  if (targetRtp !== null) {
+    const gap = ({ totalUnits, rounds }: FitMetrics) => {
+      const difference =
+        BigInt(totalUnits) - BigInt(targetRtp) * BigInt(rounds);
+      return difference < 0n ? -difference : difference;
+    };
+    const difference = gap(a) - gap(b);
+    if (difference !== 0n) return difference < 0n ? -1 : 1;
+  }
+  const hitGap = ({ hits, rounds }: FitMetrics) =>
+    Math.abs(hits * 1_000_000 - rounds * targetHitPpm);
+  return Math.sign(hitGap(a) - hitGap(b));
+}
+
 function edits(value: unknown): CandidateEdits {
   const wire = record(value);
   const symbol = (value: unknown) => string(value, /^[A-Za-z0-9_.-]{1,64}$/u);

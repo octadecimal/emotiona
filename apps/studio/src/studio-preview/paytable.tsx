@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { fitSession } from "./fit-session";
 import { supportsFit } from "./fit-settings";
-import { useStudioValue } from "./draft";
+import { useStudioSelector, useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import {
@@ -205,6 +205,11 @@ export function Paytable({
   const { id, value } = useStudioValue(draft.revision);
   const selected = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
+  const fit = fitSession(draft);
+  const searching = useStudioSelector(
+    fit.state,
+    (state) => state.kind === "running",
+  );
   const [preview, setPreview] = useState<{
     revision: number;
     selection: StudioSelection | null;
@@ -280,14 +285,14 @@ export function Paytable({
           type="button"
           disabled={pending}
           onClick={() => {
-            fitSession(draft).setScope({
+            fit.setScope({
               kind: "paytable",
               symbolId: symbol.id,
             });
             openStage("optimize");
           }}
         >
-          Fit this paytable row
+          {searching ? "View active search" : "Fit this paytable row"}
         </button>
       )}
       <div className="studio-pay-matrix">

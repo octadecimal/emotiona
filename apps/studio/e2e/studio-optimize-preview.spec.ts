@@ -35,6 +35,7 @@ test("checks a real reel fit and restores the original strip with one undo", asy
   await expect(page.getByText(/Reel 1 will be rebuilt/u)).toBeVisible();
   await page.getByRole("button", { name: "Apply candidate" }).click();
   await expect(page.getByText("Candidate applied to the draft.")).toBeVisible();
+  await page.getByRole("button", { name: "Change scope" }).click();
   await page.getByRole("button", { name: "Undo fit" }).click();
   await page.getByRole("button", { name: "Game", exact: true }).click();
   await expect(bank).toBeVisible();
@@ -53,6 +54,53 @@ test("checks a real reel fit and restores the original strip with one undo", asy
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("returns to the active search from a local scope and requires explicit cancel", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/generation/jobs", async (route) => {
+    await hold;
+    await route.continue();
+  });
+  try {
+    await openDraft(page);
+    await page.getByRole("button", { name: "Paytable", exact: true }).click();
+    await page.getByRole("button", { name: "Fit this paytable row" }).click();
+    const submitted = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/generation/jobs",
+    );
+    await page.getByRole("button", { name: "Run comparison" }).click();
+    await submitted;
+
+    await page.getByRole("button", { name: "Game", exact: true }).click();
+    await page.getByRole("button", { name: "Reels", exact: true }).click();
+    await page
+      .getByRole("group", { name: "Reel bank" })
+      .getByRole("button", { name: /Reel 1, stop 1,.*wrap/u })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "View active search" }).click();
+    await expect(
+      page.getByText("Cherry awards", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel search" }).click();
+    await expect(page.getByText("Search cancelled.")).toBeVisible();
+
+    const cancellation = page.waitForResponse((response) =>
+      /\/api\/generation\/jobs\/[a-f0-9]+\/cancel$/u.test(response.url()),
+    );
+    release();
+    await cancellation;
+  } finally {
+    release();
+  }
 });
 
 test("scopes a comparison to the paytable row and can return to the same targets", async ({
@@ -87,4 +135,62 @@ test("scopes a comparison to the paytable row and can return to the same targets
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("protects applied reel limits and explains the cyclic source requirement", async ({
+  page,
+}) => {
+  await openDraft(page);
+  const stage = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await stage("Reels").click();
+  await page
+    .getByRole("group", { name: "Reel bank" })
+    .getByRole("button", { name: /Reel 1, stop 1,.*wrap/u })
+    .first()
+    .click();
+  await stage("Fit this reel").click();
+  await stage("Game").click();
+  await stage("Reels").click();
+  await page.getByText("Weights and arrangement", { exact: true }).click();
+  const frequencies = page.getByRole("group", { name: "Reel 1 frequencies" });
+  await frequencies.getByLabel("Arrangement symbol").selectOption("seven");
+  await frequencies.getByLabel("Maximum in 3 visible rows").fill("1");
+  await frequencies
+    .getByRole("button", { name: "Regenerate unlocked stops" })
+    .click();
+  await expect(stage("Fit this reel")).toBeDisabled();
+  await expect(
+    page.getByText(/This reel has applied arrangement limits/u),
+  ).toBeVisible();
+
+  await stage("Optimize").click();
+  await expect(stage("Run comparison")).toBeDisabled();
+  await expect(
+    page.getByText(/arrangement limits exclude reel 1 from count changes/u),
+  ).toBeVisible();
+  await stage("Change scope").click();
+  await page.getByRole("checkbox", { name: "Reel counts" }).check();
+  await page
+    .getByRole("combobox", { name: "Reels", exact: true })
+    .selectOption("");
+  await expect(stage("Run comparison")).toBeEnabled();
+  await expect(
+    page.getByText(/arrangement limits exclude reel 1 from count changes/u),
+  ).toBeVisible();
+
+  await stage("Game").click();
+  await stage("Reels").click();
+  if (!(await frequencies.isVisible()))
+    await page.getByText("Weights and arrangement", { exact: true }).click();
+  await frequencies
+    .getByRole("button", { name: "Clear arrangement limits" })
+    .click();
+  await expect(stage("Fit this reel")).toBeEnabled();
+  await page.getByLabel("Draw source").selectOption("independent");
+  await stage("Optimize").click();
+  await expect(stage("Run comparison")).toBeDisabled();
+  await expect(
+    page.getByText(/switch Draw source to Cyclic reel strips/u),
+  ).toBeVisible();
 });

@@ -3,7 +3,7 @@ import type { StudioDraft } from "./draft";
 import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
 import { cancelFit, runFit } from "./fit-service";
 import type { FitCandidate, FitReport } from "./fit-service";
-import { fitSettings, supportsFit } from "./fit-settings";
+import { fitSettings, fitSourceHelp, supportsFit } from "./fit-settings";
 import type { FitScope, FitSettings } from "./fit-settings";
 import type { LinesDraft } from "./lines-draft";
 
@@ -26,16 +26,19 @@ type State =
       selected?: FitCandidate;
       preview?: LinesDraft;
       problem?: string;
-    }
-  | { kind: "applied"; revision: Revision };
+    };
 
 const defaultScope: FitScope = { kind: "all", awards: true, reels: false };
-const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : "The fitting request failed.";
+function errorMessage(error: unknown) {
+  if (error instanceof DOMException && error.name === "TimeoutError")
+    return "The fitting service took too long to respond. Run a new comparison to retry.";
+  return error instanceof Error ? error.message : "The fitting request failed.";
+}
 
 function createFitSession(draft: Draft) {
   const scope = signal<FitScope>(defaultScope);
   const state = signal<State>({ kind: "idle" });
+  const appliedRevision = signal<Revision | undefined>(undefined);
   let activeJob: { id: string; owner: string } | undefined;
 
   function reset(kind: "idle" | "stale" | "cancelled") {
@@ -67,7 +70,9 @@ function createFitSession(draft: Draft) {
   return {
     scope,
     state,
+    appliedRevision,
     setScope(next: FitScope) {
+      if (state.get().kind === "running") return;
       reset("idle");
       scope.set(next);
     },
@@ -85,8 +90,7 @@ function createFitSession(draft: Draft) {
       let submitted = false;
       let terminal = false;
       try {
-        if (!supportsFit(revision.value))
-          throw new Error("Fitting is available for cyclic reel strips.");
+        if (!supportsFit(revision.value)) throw new Error(fitSourceHelp);
         const settings = fitSettings(
           revision.value,
           scope.get(),
@@ -176,21 +180,18 @@ function createFitSession(draft: Draft) {
           return;
         }
         draft.edit("Apply candidate fit", () => preview);
-        state.set({ kind: "applied", revision: draft.revision.get() });
+        appliedRevision.set(draft.revision.get());
+        reset("idle");
       } catch (error) {
         if (state.get() === current)
           state.set({ ...current, problem: errorMessage(error) });
       }
     },
     undo(this: void) {
-      const current = state.get();
-      if (
-        current.kind !== "applied" ||
-        current.revision !== draft.revision.get() ||
-        draft.pending.get()
-      )
+      if (appliedRevision.get() !== draft.revision.get() || draft.pending.get())
         return;
       draft.undo();
+      appliedRevision.set(undefined);
       reset("idle");
     },
   };
