@@ -38,21 +38,17 @@ Rules:
 
 ### Slice 2: Live mix editor
 
-- **Status:** in progress
+- **Status:** merged in #179
 - **Depends on:** Slice 1, studio-shell/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [live Lines mix editor](../../apps/studio/src/targets/live-mix-view.tsx). Quick start and game-first configuration share one validated Lines draft with payout ranges, exact returns, and probability, hit and RTP metrics.
 
-Mockup: [Live mix editor](mockups/studio-targets/2.html)
+Rules:
 
-**Outcome** The same draft supports quick starts and game-first edits (Decisions 1, 2, 4).
-
-**Changes for members** Edit a range or exact payout and immediately see which other values moved.
-
-Expose range charts, exact payouts, locks, contribution and hit metrics. Solve the third quantity from two defined inputs where possible. Avoid division by zero. Coalesce a drag, update the inspector live, highlight changes and keep invalid text outside the last valid model.
-
-**Verify** Move 2× from 7% to 8%, verify sibling totals during the drag and undo once. Test keyboard, phone, invalid paste and locked conflicts.
+- Rebalance with the exact ledger. A locked range keeps its round chance while an editable exact return can move within it. Reserve locked conditional shares first and redistribute the remaining chance proportionally among flexible siblings. The Orchard starter keeps 35% hits and 96% planned RTP through edits. A range at zero chance can be restored in RTP points when its conditional mean is known.
+- Apply each valid change immediately. One undo restores a complete gesture, and a canceled slider drag rolls back only that gesture. On touch screens the slider allows vertical page scrolling. Keep invalid input and the last valid allocation when an editor is withdrawn. Explicit discard removes only unapplied input and preserves the validated draft and its history.
+- Show changed seed minima in amber and list their before and after counts alongside changes to range chance. Seed minima stay independent of probability. Reachability and seed coverage require their own evidence.
 
 ### Slice 3: Feasibility and handoff
 

@@ -19,8 +19,8 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
 }) => {
   await openSymbols(page);
   await expect(
-    page.getByRole("button", { name: "Targets Unavailable" }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Targets", exact: true }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Export Unavailable" }),
   ).toBeDisabled();

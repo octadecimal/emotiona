@@ -69,3 +69,42 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
     "base",
   );
 });
+
+it("discards unapplied symbol text while Game is unavailable and preserves applied edits", async () => {
+  const user = userEvent.setup();
+  const host = (available: boolean) => (
+    <StudioPreviewHost
+      registry={{
+        ...studioPreviewRegistry,
+        capabilities: available
+          ? studioPreviewRegistry.capabilities
+          : new Set(["lines-targets"]),
+      }}
+      viewer="symbol-discard-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>
+  );
+  const { rerender } = render(host(true));
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Diamond" }));
+  const name = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Sapphire");
+  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  const appliedName = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(appliedName);
+  await user.type(appliedName, "Unapplied");
+  rerender(host(false));
+  await user.click(
+    screen.getByRole("button", { name: "Discard unapplied symbol input" }),
+  );
+  expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "2× payout" }));
+  expect(screen.getByRole("heading", { name: "2× payout" })).toBeVisible();
+  rerender(host(true));
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  await user.click(screen.getByRole("button", { name: "Sapphire" }));
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sapphire");
+});

@@ -162,7 +162,7 @@ function SymbolFields({
     <form
       className="studio-symbol-form"
       onSubmit={apply}
-      onChange={() => draft.setPending(true)}
+      onChange={() => draft.setPending(true, "game")}
     >
       <label>
         Name
