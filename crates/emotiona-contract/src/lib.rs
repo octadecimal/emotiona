@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::HashSet;
 
+pub mod feasibility;
 pub mod lines;
 pub mod resolution;
 pub mod round;

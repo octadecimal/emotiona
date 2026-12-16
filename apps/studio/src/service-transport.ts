@@ -3,7 +3,7 @@ import type { SymbolServicePath } from "./symbols/client";
 import type { ServicePath } from "./targets/service";
 
 export async function sendStudioRequest(
-  path: ServicePath | SymbolServicePath,
+  path: ServicePath | SymbolServicePath | "/api/studio/lines-feasibility",
   body: string,
   signal: AbortSignal,
 ): Promise<Response> {

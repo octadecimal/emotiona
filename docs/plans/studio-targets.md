@@ -52,19 +52,19 @@ Rules:
 
 ### Slice 3: Feasibility and handoff
 
-- **Status:** in progress
+- **Status:** merged in #182
 - **Depends on:** Slice 1, studio-game/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [Lines feasibility contract](../../crates/emotiona-contract/ROUND.md#target-feasibility) and a [check in the Targets preview](../../apps/studio/src/targets/feasibility-check.tsx).
 
-**Outcome** Generation receives an exact allocation or actionable blockers (Decisions 1, 3).
+**Changes for members** Check the current payout mix for reachability, RTP and coverage conflicts while keeping pending editor input.
 
-**Integration** Surface diagnostics through the preview when Slice 2 is available. Test the service independently.
+Rules:
 
-Use enumerated support where tractable, discrete bounds and explicit uncertainty elsewhere. Require explicit exact shares or a recorded feasible allocation of range mass over eligible keys before freezing a plan. Distinguish impossible, unsearched and exhausted. Report unsatisfied constraints without changing them. Bind support to snapshot identity.
-
-**Verify** Reject 30% hits with a 5× minimum and 96% RTP. Accept a rare unobserved key for discovery while keeping export blocked. Invalidate evidence after a pay change.
+- Bind natural support and replay evidence to the resolved math, execution versions and cap. Enumerate tractable stop spaces and use conservative discrete bounds elsewhere. Distinguish impossible, unsearched and exhausted outcomes.
+- Freeze an exact allocation only when each share is explicit or the range remainder has eligible keys that can satisfy its constraints. Preserve all eligible keys at interior means and count only positive-weight keys toward coverage and diversity. Track whole-range and remainder requirements independently.
+- A plausible explicit payout can enter discovery before replay coverage exists. Export still requires coverage and pool verification. The preview performs no seed search and clears prior checks when game math or the valid allocation changes.
 
 ### Slice 4: Feature and pattern partitions
 

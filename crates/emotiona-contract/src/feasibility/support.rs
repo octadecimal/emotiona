@@ -1,0 +1,346 @@
+//! Bounded, snapshot-bound natural support and deterministic seed evidence.
+use super::DiversityMinima;
+use crate::{
+    Amount,
+    lines::{EnumerationError, enumerate},
+    resolution::ResolvedSnapshot,
+    round::{MAX_STEPS, RoundError, Rules, play_resolved_round},
+    stream::Seed,
+};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAX_SEARCH_SEEDS: usize = 10_000;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotIdentity {
+    math_hash: String,
+    round_version: u32,
+    evaluator_version: u32,
+    stream_version: u32,
+    cap: Amount,
+}
+
+impl SnapshotIdentity {
+    pub(super) fn new(snapshot: &ResolvedSnapshot, cap: Amount) -> Self {
+        Self {
+            math_hash: snapshot.math_hash().to_owned(),
+            round_version: crate::round::ROUND_VERSION,
+            evaluator_version: snapshot.snapshot().evaluator_version,
+            stream_version: snapshot.stream_version(),
+            cap,
+        }
+    }
+
+    pub fn math_hash(&self) -> &str {
+        &self.math_hash
+    }
+
+    pub fn stream_version(&self) -> u32 {
+        self.stream_version
+    }
+
+    pub fn rules(&self) -> Rules {
+        Rules {
+            step_limit: MAX_STEPS,
+            cap: Some(self.cap),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PayoutStatus {
+    Reachable,
+    Impossible,
+    Unsearched,
+    Exhausted,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "method",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum NaturalSupport {
+    Enumerated {
+        combinations: u64,
+        counts: BTreeMap<Amount, u64>,
+    },
+    Bounded {
+        combinations: u64,
+        limit: u64,
+        maximum: Amount,
+        payout_step: Amount,
+        cap_possible: bool,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SupportError {
+    Enumeration(EnumerationError),
+    SearchLimit,
+    DuplicateSeed,
+    Replay(RoundError),
+}
+
+#[derive(Debug)]
+pub struct SupportEvidence {
+    identity: SnapshotIdentity,
+    natural: NaturalSupport,
+    budget: usize,
+    replays: BTreeMap<Amount, usize>,
+    searched: usize,
+}
+
+fn gcd(mut left: u64, mut right: u64) -> u64 {
+    while right != 0 {
+        (left, right) = (right, left % right);
+    }
+    left
+}
+
+fn natural_support(
+    snapshot: &ResolvedSnapshot,
+    cap: Amount,
+    enumeration_limit: u64,
+) -> Result<NaturalSupport, SupportError> {
+    match enumerate(snapshot, Some(cap), enumeration_limit) {
+        Ok(distribution) => Ok(NaturalSupport::Enumerated {
+            combinations: distribution.combinations,
+            counts: distribution.counts,
+        }),
+        Err(EnumerationError::CombinationLimit {
+            combinations,
+            limit,
+        }) => {
+            let definition = &snapshot.snapshot().definition;
+            let symbols = definition
+                .strips
+                .each_ref()
+                .map(|strip| strip.iter().map(String::as_str).collect::<BTreeSet<_>>());
+            // Every paid prefix requires its symbol on each reel it spans.
+            let amounts = definition
+                .awards
+                .iter()
+                .filter(|award| {
+                    symbols[..award.count]
+                        .iter()
+                        .all(|reel| reel.contains(award.symbol_id.as_str()))
+                })
+                .map(|award| award.amount.0);
+            let (maximum, step) = amounts.fold((0, 0), |(maximum, step), amount| {
+                (maximum.max(amount), gcd(step, amount))
+            });
+            let uncapped = u128::from(maximum) * definition.lines.len() as u128;
+            Ok(NaturalSupport::Bounded {
+                combinations,
+                limit,
+                maximum: Amount(uncapped.min(u128::from(cap.0)) as u64),
+                payout_step: Amount(step),
+                cap_possible: uncapped >= u128::from(cap.0),
+            })
+        }
+        Err(error) => Err(SupportError::Enumeration(error)),
+    }
+}
+
+/// Evaluate support at the exact cap used by the plan. Seed results are replayed
+/// here, so exhaustion and retained coverage cannot come from caller assertions.
+pub fn inspect_support(
+    snapshot: &ResolvedSnapshot,
+    cap: Amount,
+    enumeration_limit: u64,
+    seeds: &[Seed],
+    search_budget: usize,
+) -> Result<SupportEvidence, SupportError> {
+    if search_budget > MAX_SEARCH_SEEDS || seeds.len() > search_budget {
+        return Err(SupportError::SearchLimit);
+    }
+    if seeds.iter().collect::<BTreeSet<_>>().len() != seeds.len() {
+        return Err(SupportError::DuplicateSeed);
+    }
+    let natural = natural_support(snapshot, cap, enumeration_limit)?;
+    let identity = SnapshotIdentity::new(snapshot, cap);
+    let mut replays = BTreeMap::new();
+    for seed in seeds {
+        let round =
+            play_resolved_round(snapshot, *seed, identity.rules()).map_err(SupportError::Replay)?;
+        *replays.entry(round.total()).or_default() += 1;
+    }
+    Ok(SupportEvidence {
+        identity,
+        natural,
+        budget: search_budget,
+        replays,
+        searched: seeds.len(),
+    })
+}
+
+impl SupportEvidence {
+    pub fn identity(&self) -> &SnapshotIdentity {
+        &self.identity
+    }
+
+    pub fn natural(&self) -> &NaturalSupport {
+        &self.natural
+    }
+
+    pub fn searched(&self) -> usize {
+        self.searched
+    }
+
+    pub fn search_budget(&self) -> usize {
+        self.budget
+    }
+
+    pub fn missing_status(&self) -> PayoutStatus {
+        if self.budget > 0 && self.searched == self.budget {
+            PayoutStatus::Exhausted
+        } else {
+            PayoutStatus::Unsearched
+        }
+    }
+
+    pub fn replayed(&self, payout: Amount) -> usize {
+        self.replays.get(&payout).copied().unwrap_or_default()
+    }
+
+    pub fn status(&self, payout: Amount) -> PayoutStatus {
+        if self.replayed(payout) > 0 {
+            return PayoutStatus::Reachable;
+        }
+        match &self.natural {
+            NaturalSupport::Enumerated { counts, .. } => {
+                if counts.contains_key(&payout) {
+                    PayoutStatus::Reachable
+                } else {
+                    PayoutStatus::Impossible
+                }
+            }
+            NaturalSupport::Bounded { .. } => {
+                if self.bounds(payout, payout, &BTreeSet::new()).is_none() {
+                    PayoutStatus::Impossible
+                } else {
+                    self.missing_status()
+                }
+            }
+        }
+    }
+
+    pub(super) fn witnessed_bounds(
+        &self,
+        lower: Amount,
+        upper: Amount,
+        excluded: &BTreeSet<Amount>,
+    ) -> Option<(Amount, Amount)> {
+        match &self.natural {
+            NaturalSupport::Enumerated { counts, .. } => bounds_in(counts, lower, upper, excluded),
+            NaturalSupport::Bounded { .. } => bounds_in(&self.replays, lower, upper, excluded),
+        }
+    }
+
+    pub(super) fn witnessed_keys(
+        &self,
+        lower: Amount,
+        upper: Amount,
+        excluded: &BTreeSet<Amount>,
+        limit: usize,
+    ) -> Vec<Amount> {
+        match &self.natural {
+            NaturalSupport::Enumerated { counts, .. } => keys_in(counts, lower, upper, excluded)
+                .take(limit)
+                .collect(),
+            NaturalSupport::Bounded { .. } => keys_in(&self.replays, lower, upper, excluded)
+                .take(limit)
+                .collect(),
+        }
+    }
+
+    pub(super) fn bounds(
+        &self,
+        lower: Amount,
+        upper: Amount,
+        excluded: &BTreeSet<Amount>,
+    ) -> Option<(Amount, Amount)> {
+        let NaturalSupport::Bounded {
+            maximum,
+            payout_step,
+            cap_possible,
+            ..
+        } = self.natural
+        else {
+            return self.witnessed_bounds(lower, upper, excluded);
+        };
+        let upper = upper.min(maximum);
+        if lower > upper {
+            return None;
+        }
+        let cap = self.identity.cap;
+        let include_cap = cap_possible && lower <= cap && cap <= upper && !excluded.contains(&cap);
+        let step = payout_step.0.max(1);
+        let first = lower.0.div_ceil(step).checked_mul(step);
+        let low = first.and_then(|first| {
+            let mut key = Amount(first);
+            while key <= upper && excluded.contains(&key) {
+                key = Amount(key.0.checked_add(step)?);
+            }
+            (key <= upper).then_some(key)
+        });
+        let high = || {
+            let mut key = Amount(upper.0 / step * step);
+            while key >= lower && excluded.contains(&key) {
+                key = Amount(key.0.checked_sub(step)?);
+            }
+            (key >= lower).then_some(key)
+        };
+        match (low, include_cap) {
+            (Some(first), true) => Some((first.min(cap), cap)),
+            (Some(first), false) => high().map(|last| (first, last)),
+            (None, true) => Some((cap, cap)),
+            (None, false) => None,
+        }
+    }
+
+    pub(super) fn stop_count(&self, keys: &[Amount]) -> Option<u64> {
+        if keys.is_empty() {
+            return Some(0);
+        }
+        let NaturalSupport::Enumerated { counts, .. } = &self.natural else {
+            return None;
+        };
+        Some(keys.iter().filter_map(|key| counts.get(key)).sum())
+    }
+}
+
+fn keys_in<'a, T>(
+    keys: &'a BTreeMap<Amount, T>,
+    lower: Amount,
+    upper: Amount,
+    excluded: &'a BTreeSet<Amount>,
+) -> impl DoubleEndedIterator<Item = Amount> + 'a {
+    keys.range(lower..=upper)
+        .map(|(key, _)| *key)
+        .filter(|key| !excluded.contains(key))
+}
+
+fn bounds_in<T>(
+    keys: &BTreeMap<Amount, T>,
+    lower: Amount,
+    upper: Amount,
+    excluded: &BTreeSet<Amount>,
+) -> Option<(Amount, Amount)> {
+    let mut candidates = keys_in(keys, lower, upper, excluded);
+    let first = candidates.next()?;
+    Some((first, candidates.next_back().unwrap_or(first)))
+}
+
+impl DiversityMinima {
+    pub(super) fn exceeds_stop_count(self, count: u64) -> bool {
+        [self.grids, self.patterns, self.experiences]
+            .into_iter()
+            .any(|required| required > count)
+    }
+}

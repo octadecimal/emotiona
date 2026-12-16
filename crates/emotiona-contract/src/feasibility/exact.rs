@@ -1,0 +1,103 @@
+use crate::Amount;
+use num_bigint::BigUint;
+use num_rational::Ratio;
+use num_traits::Zero;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeStruct};
+use std::ops::{Add, Mul, Sub};
+
+/// A nonnegative exact ratio. Wire numerators and denominators are decimal
+/// strings so a JSON consumer never needs a floating-point conversion.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Share(Ratio<BigUint>);
+
+impl Share {
+    pub fn new(numerator: u64, denominator: u64) -> Option<Self> {
+        (denominator != 0).then(|| Self(Ratio::new(numerator.into(), denominator.into())))
+    }
+
+    pub fn numerator(&self) -> &BigUint {
+        self.0.numer()
+    }
+
+    pub fn denominator(&self) -> &BigUint {
+        self.0.denom()
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.0.is_zero()
+    }
+
+    pub(super) fn zero() -> Self {
+        Self(Ratio::zero())
+    }
+
+    pub(super) fn wager(amount: Amount) -> Self {
+        Self(Ratio::new(amount.0.into(), 1_000_000u64.into()))
+    }
+
+    pub(super) fn wager_mean(total: u128, count: u64) -> Self {
+        Self(Ratio::new(
+            total.into(),
+            (u128::from(count) * 1_000_000).into(),
+        ))
+    }
+
+    pub(super) fn divide(self, other: &Self) -> Self {
+        Self(self.0 / &other.0)
+    }
+}
+
+impl Add for &Share {
+    type Output = Share;
+    fn add(self, rhs: Self) -> Share {
+        Share(&self.0 + &rhs.0)
+    }
+}
+
+impl Mul for &Share {
+    type Output = Share;
+    fn mul(self, rhs: Self) -> Share {
+        Share(&self.0 * &rhs.0)
+    }
+}
+
+impl Sub for &Share {
+    type Output = Share;
+    fn sub(self, rhs: Self) -> Share {
+        Share(&self.0 - &rhs.0)
+    }
+}
+
+impl Serialize for Share {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut wire = serializer.serialize_struct("Share", 2)?;
+        wire.serialize_field("numerator", &self.numerator().to_string())?;
+        wire.serialize_field("denominator", &self.denominator().to_string())?;
+        wire.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Share {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            numerator: String,
+            denominator: String,
+        }
+
+        fn integer(value: &str) -> Option<BigUint> {
+            (value.len() <= 4096 && value.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| value.parse().ok())
+                .flatten()
+        }
+
+        let wire = Wire::deserialize(deserializer)?;
+        let numerator = integer(&wire.numerator)
+            .ok_or_else(|| serde::de::Error::custom("invalid ratio numerator"))?;
+        let denominator = integer(&wire.denominator)
+            .filter(|value| !value.is_zero())
+            .ok_or_else(|| serde::de::Error::custom("invalid ratio denominator"))?;
+        Ok(Self(Ratio::new(numerator, denominator)))
+    }
+}

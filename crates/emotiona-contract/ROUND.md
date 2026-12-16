@@ -12,6 +12,12 @@ On each path, find the consecutive run of identical symbols from the first reel.
 
 `lines::enumerate` returns exact counts by total payout over equally likely stop tuples. The stop-product denominator includes distinct tuples showing identical grids. The function applies the same optional hard cap, rejects uncapped total overflow, and returns the combination count and effective limit when the request is too large. The effective limit is the minimum of the caller's limit, 1,000,000 combinations, and 10,000,000 divided by the number of enabled paths (using one when empty). The limits apply before visiting any tuple.
 
+## Target feasibility
+
+`feasibility::inspect_support` binds natural support and seed replays to the resolved math hash, execution versions and hard cap. A tractable stop product supplies exact support. Above the enumeration limit, payout bounds can rule out some keys and leave others unknown. The Studio feasibility endpoint checks natural support without consuming discovery seeds. The planned Generation integration will call `inspect_support` and `assess` directly with distinct replay inputs and a bounded discovery budget. A missing result is unsearched while the budget remains open and exhausted when the budget has been spent. Exhaustion does not prove impossibility.
+
+`assess` accepts unconditional rational shares and disjoint range remainders. It conserves probability and RTP using positive weights across the eligible keys when the requested mean allows them. An endpoint mean gives all remainder mass to that endpoint. A frozen allocation records its separate plan hash, the actual weighted keys and the requested diversity minima. Only positively weighted keys can contribute evidence toward coverage or diversity. A mathematical allocation can enter discovery while export remains blocked by missing seed coverage or mandatory pool verification. Freeze the allocation before weighting a pool and reuse it when resuming that run. Reassessing a bounded range with newly witnessed payouts can change the weighted keys and plan hash or exceed the 1,024-key limit. Treat that result as a new proposal. Calculation and key limits return explicit blockers.
+
 ## Draw stream
 
 For block counter `c`, starting at zero, compute SHA-256 over this byte concatenation.

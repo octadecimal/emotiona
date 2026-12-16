@@ -288,3 +288,54 @@ async function checkTouchDrag(
   }
   await touch.detach();
 }
+
+test("checks the live Targets plan and clears stale diagnostics without losing pending edits", async ({
+  page,
+}) => {
+  await choosePreview(page, "Quick start");
+  const panel = page.getByRole("region", { name: "Feasibility" });
+  const status = panel.getByRole("status");
+  const check = panel.getByRole("button", { name: "Check feasibility" });
+  const exact = page.getByRole("button", { name: "2× payout", exact: true });
+  await exact.click();
+  const chance = page.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await chance.fill("8x");
+  await expect(page.getByRole("alert")).toContainText("last valid mix");
+
+  async function verifyReport() {
+    const reply = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/studio/lines-feasibility",
+    );
+    await check.click();
+    expect((await reply).ok()).toBe(true);
+    await expect(status).toContainText(
+      /Checked all reel-stop combinations|Used payout bounds/u,
+    );
+    await expect(
+      status.getByText(/could not check|invalid feasibility report/u),
+    ).toHaveCount(0);
+  }
+
+  await verifyReport();
+  await expect(chance).toHaveValue("8x");
+  await expect(exact).toContainText("7%");
+  await chance.fill("8");
+  await chance.press("Enter");
+  await expect(exact).toContainText("8%");
+  await expect(status).toBeEmpty();
+
+  await verifyReport();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(exact).toContainText("7%");
+  await expect(status).toBeEmpty();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(exact).toContainText("8%");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
