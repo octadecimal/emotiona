@@ -126,6 +126,10 @@ impl<'a> Generation<'a> {
         &self.allocation
     }
 
+    pub fn into_allocation(self) -> FrozenAllocation {
+        self.allocation
+    }
+
     pub fn plan_hash(&self) -> &str {
         &self.plan_hash
     }
@@ -136,6 +140,23 @@ impl<'a> Generation<'a> {
 
     pub fn settings(&self) -> Settings {
         self.settings
+    }
+
+    /// Recompute the run identity for a larger budget without reassessing
+    /// support or reallocating payout mass.
+    pub fn with_budget(self, seed_budget: u32, max_retained: u32) -> Result<Self, Error> {
+        if seed_budget < self.settings.seed_budget || max_retained < self.settings.max_retained {
+            return Err(Error::SeedLimit);
+        }
+        if seed_budget == self.settings.seed_budget && max_retained == self.settings.max_retained {
+            return Ok(self);
+        }
+        let settings = Settings {
+            seed_budget,
+            max_retained,
+            ..self.settings
+        };
+        Self::from_allocation(self.snapshot, self.allocation, settings)
     }
 
     fn check_run(&self, hash: &str) -> Result<(), Error> {

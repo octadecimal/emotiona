@@ -216,12 +216,9 @@ async fn network_worker_finishes_after_both_connections_close() {
 }
 
 #[tokio::test]
-async fn optimizer_admission_is_opt_in_and_rejects_an_unsupported_source() {
+async fn production_admits_optimizer_and_rejects_an_unsupported_source() {
     let site = site();
-    let off = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
-    let mut config = site.config();
-    config.generation_stub = true;
-    let router = signed_in(emotiona_api::app(config), &site.sign_in().await);
+    let router = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
     let mut input = submission();
     input["driver"] = json!("lines-optimizer-v1");
     input["draft"]["modes"][0]["symbols"] = json!(["A", "B"]);
@@ -231,16 +228,371 @@ async fn optimizer_admission_is_opt_in_and_rejects_an_unsupported_source() {
         "targetRtp": "1500000",
         "awards": [{"symbolId":"A", "count":5, "min":"1000000", "max":"4000000", "increment":"1000000"}]
     });
-    assert_eq!(call(off, "POST", PATH, input.clone()).await.0, 404);
     let mut unsupported = input.clone();
-    let mode = unsupported["draft"]["modes"][0].as_object_mut().unwrap();
-    mode.remove("strips");
-    mode.insert(
-        "independentWeights".into(),
-        json!(vec![json!({"A":1,"B":1}); 5]),
-    );
+    let weighted: Value = serde_json::from_str(include_str!(
+        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+    ))
+    .unwrap();
+    unsupported["draft"] = weighted["authoring"].clone();
     assert_eq!(call(router.clone(), "POST", PATH, unsupported).await.0, 400);
     let (status, body) = call(router, "POST", PATH, input).await;
     assert_eq!(status, 202, "{body}");
     assert_eq!(body["state"], "queued");
+}
+
+fn real_submission() -> Value {
+    let mut input = submission();
+    input["driver"] = json!("lines-generation-v1");
+    input["plan"] = json!({
+        "cap": "5000000",
+        "exacts": [{
+            "payout":"2000000", "probability": {"numerator":"1","denominator":"1"},
+            "minima":{"distinctSeeds":2}
+        }],
+        "ranges": []
+    });
+    input["settings"] = json!({
+        "seedPrefix":vec![0;24], "seedBudget":1, "evidenceSeeds":0,
+        "enumerationLimit":1, "maxRetained":1
+    });
+    input
+}
+
+#[tokio::test]
+async fn real_generation_admits_without_the_test_driver() {
+    let site = site();
+    let router = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
+    let (status, job) = call(router, "POST", PATH, real_submission()).await;
+    assert_eq!(status, 202, "{job}");
+    assert_eq!(job["state"], "queued");
+    assert_eq!(job["seedCount"], 1);
+}
+
+#[tokio::test]
+async fn production_hides_existing_stub_jobs_and_refuses_both_submission_spellings() {
+    let site = site();
+    let session = site.sign_in().await;
+    let mut config = site.config();
+    config.generation_stub = true;
+    let test_router = signed_in(emotiona_api::app(config), &session);
+    assert_eq!(call(test_router, "POST", PATH, submission()).await.0, 202);
+    let router = signed_in(emotiona_api::app(site.config()), &session);
+    let stub = format!("{PATH}/{ID}");
+    assert_eq!(call(router.clone(), "GET", &stub, Value::Null).await.0, 404);
+    assert_eq!(
+        call(router.clone(), "GET", &format!("{stub}/input"), Value::Null)
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        call(
+            router.clone(),
+            "POST",
+            &format!("{stub}/cancel"),
+            json!({"owner":common::MEMBER})
+        )
+        .await
+        .0,
+        404
+    );
+    let mut new_stub = submission();
+    new_stub["id"] = json!("00000000000000000000000000000002");
+    assert_eq!(
+        call(router.clone(), "POST", PATH, new_stub.clone()).await.0,
+        404
+    );
+    new_stub["driver"] = json!("seed-stub-v1");
+    assert_eq!(call(router, "POST", PATH, new_stub).await.0, 404);
+}
+
+#[tokio::test]
+async fn only_the_owner_can_submit_an_immutable_named_revision() {
+    let site = site();
+    site.auth.create_member("other", PASSWORD).unwrap();
+    let router = emotiona_api::app(site.config());
+    let owner = signed_in(router.clone(), &site.sign_in().await);
+    let other = signed_in(router.clone(), &sign_in(router, "other", PASSWORD).await);
+    let (_, context) = call(owner.clone(), "GET", "/api/games", Value::Null).await;
+    let operation =
+        |operation| json!({"version":1,"context":context["context"],"operation":operation});
+    let (status, game) = call(owner.clone(), "POST", "/api/games", operation(json!({
+        "type":"create","operationId":"new-game","title":"Generation revision","visibility":"public"
+    }))).await;
+    assert_eq!(status, 200, "{game}");
+    let mut input = real_submission();
+    let draft = input.as_object_mut().unwrap().remove("draft").unwrap();
+    let (status, saved) = call(
+        owner.clone(),
+        "POST",
+        "/api/games",
+        operation(json!({
+            "type":"saveVersionedDraft","operationId":"save-definition","gameId":game["gameId"],
+            "expectedDraftVersion":0,"definition":draft.to_string()
+        })),
+    )
+    .await;
+    assert_eq!(status, 200, "{saved}");
+    let (status, revision) = call(
+        owner.clone(),
+        "POST",
+        "/api/games",
+        operation(json!({
+            "type":"nameRevision","operationId":"name-revision","gameId":game["gameId"],
+            "expectedDraftVersion":1,"name":"Pinned"
+        })),
+    )
+    .await;
+    assert_eq!(status, 200, "{revision}");
+    let (status, shared) = call(owner.clone(), "POST", "/api/games", operation(json!({
+        "type":"setRevisionSharing","operationId":"share-revision","gameId":game["gameId"],
+        "revisionId":revision["revisionId"],"expectedVisibilityRevision":1,"expectedShareVersion":0,
+        "shared":true
+    }))).await;
+    assert_eq!(status, 200, "{shared}");
+    input["revision"] = json!({"gameId":game["gameId"],"revisionId":revision["revisionId"],
+        "mathHash":saved["dependencies"]["mathHash"]});
+    let mut unauthorized = input.clone();
+    unauthorized["owner"] = json!("other");
+    assert_eq!(call(other, "POST", PATH, unauthorized).await.0, 404);
+    let mut stale = input.clone();
+    stale["revision"]["mathHash"] = json!("0".repeat(64));
+    assert_eq!(call(owner.clone(), "POST", PATH, stale).await.0, 409);
+    let (status, job) = call(owner.clone(), "POST", PATH, input).await;
+    assert_eq!(status, 202, "{job}");
+    assert_eq!(job["snapshotHash"], saved["dependencies"]["mathHash"]);
+    let (status, frozen) = call(owner, "GET", &format!("{PATH}/{ID}/input"), Value::Null).await;
+    assert_eq!(status, 200, "{frozen}");
+    assert_eq!(frozen["revision"]["revisionId"], revision["revisionId"]);
+    assert_eq!(frozen["snapshotHash"], job["snapshotHash"]);
+}
+
+#[tokio::test]
+async fn exhausted_run_extends_once_and_reclassifies_with_private_replay() {
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let site = site();
+    site.auth.create_member("other", PASSWORD).unwrap();
+    let router = emotiona_api::app(site.config());
+    let other = sign_in(router.clone(), "other", PASSWORD).await;
+    let other = signed_in(router, &other);
+    let first = site.sign_in().await;
+    let second = site.sign_in().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, shutdown) = oneshot::channel();
+    let server = tokio::spawn(emotiona_api::serve(
+        listener,
+        site.config(),
+        async move { shutdown.await.unwrap() },
+        Duration::from_secs(5),
+    ));
+    let short = real_submission();
+    let source = format!("{PATH}/{ID}");
+    assert_eq!(
+        network(address, "POST", PATH, &first, short.clone())
+            .await
+            .0,
+        202
+    );
+    let partial = wait_result(address, &source, &second).await;
+    let (_, failed) = network(address, "GET", &source, &second, Value::Null).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["failure"], "seed_budget");
+    assert_eq!(
+        partial["pool"]["shortfalls"][0]["actual"]["distinctSeeds"],
+        1
+    );
+    assert_eq!(partial["pool"]["buckets"][0]["outcomes"][0]["ordinal"], 0);
+
+    let extension_id = "00000000000000000000000000000002";
+    let extension = format!("{PATH}/{extension_id}");
+    let extend = format!("{source}/extend");
+    let action = json!({"owner":common::MEMBER,"id":extension_id,"seedBudget":2,"maxRetained":2});
+    let (left, right) = tokio::join!(
+        network(address, "POST", &extend, &second, action.clone()),
+        network(address, "POST", &extend, &first, action)
+    );
+    assert_eq!(left.0, 202, "{left:?}");
+    assert_eq!(right.0, 202, "{right:?}");
+    assert_eq!(left.1["inputDigest"], right.1["inputDigest"]);
+    let extended = wait_result(address, &extension, &second).await;
+    assert_eq!(extended["pool"]["shortfalls"], json!([]));
+    assert_eq!(extended["allocation"], partial["allocation"]);
+    assert_eq!(extended["pool"]["planHash"], partial["pool"]["planHash"]);
+    assert_ne!(extended["pool"]["runHash"], partial["pool"]["runHash"]);
+    let outcomes = extended["pool"]["buckets"][0]["outcomes"]
+        .as_array()
+        .unwrap();
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0], partial["pool"]["buckets"][0]["outcomes"][0]);
+    assert_eq!(outcomes[1]["ordinal"], 1);
+    assert_eq!(
+        network(
+            address,
+            "GET",
+            &format!("{source}/result"),
+            &second,
+            Value::Null
+        )
+        .await,
+        (200, partial)
+    );
+    let (status, trace) = network(
+        address,
+        "GET",
+        &format!("{extension}/trace/0"),
+        &second,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{trace}");
+
+    for (resource, expected) in [("progress", extended), ("trace/0", trace)] {
+        for _ in 0..2 {
+            assert_eq!(
+                network(
+                    address,
+                    "GET",
+                    &format!("{extension}/{resource}"),
+                    &second,
+                    Value::Null
+                )
+                .await,
+                (200, expected.clone())
+            );
+        }
+    }
+
+    for resource in [
+        "",
+        "/input",
+        "/result",
+        "/progress",
+        "/trace/0",
+        "/compatible",
+    ] {
+        assert_eq!(
+            call(
+                other.clone(),
+                "GET",
+                &format!("{source}{resource}"),
+                Value::Null
+            )
+            .await
+            .0,
+            404
+        );
+    }
+    for action in ["pause", "resume", "cancel", "retry", "extend", "reclassify"] {
+        let mut body = json!({"owner":"other"});
+        match action {
+            "retry" => body["id"] = json!(extension_id),
+            "extend" => body = json!({"owner":"other","id":extension_id,"seedBudget":2}),
+            "reclassify" => {
+                body = json!({"owner":"other","id":extension_id,
+                "mathHash":failed["snapshotHash"],"plan":short["plan"]})
+            }
+            _ => {}
+        }
+        assert_eq!(
+            call(other.clone(), "POST", &format!("{source}/{action}"), body)
+                .await
+                .0,
+            404
+        );
+    }
+    let (status, compatible) = network(
+        address,
+        "GET",
+        &format!("{source}/compatible"),
+        &second,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(compatible[0]["id"], extension_id);
+
+    let changed_id = "00000000000000000000000000000003";
+    let changed_path = format!("{PATH}/{changed_id}");
+    let mut changed = short.clone();
+    changed["id"] = json!(changed_id);
+    changed["draft"]["modes"][0]["awards"][0]["amount"] = json!(["3"]);
+    changed["plan"]["exacts"][0]["payout"] = json!("3000000");
+    let (status, changed_job) = network(address, "POST", PATH, &first, changed).await;
+    assert_eq!(status, 202);
+    wait_result(address, &changed_path, &first).await;
+    let reclassify = format!("{source}/reclassify");
+    let mut request = json!({"owner":common::MEMBER,"id":"00000000000000000000000000000004",
+        "mathHash":changed_job["snapshotHash"],"plan":short["plan"]});
+    request["plan"]["exacts"][0]["minima"]["distinctSeeds"] = json!(1);
+    assert_eq!(
+        network(address, "POST", &reclassify, &second, request.clone())
+            .await
+            .0,
+        409
+    );
+    request["mathHash"] = failed["snapshotHash"].clone();
+    let (status, reclassified) = network(address, "POST", &reclassify, &second, request).await;
+    assert_eq!(status, 202, "{reclassified}");
+    assert_eq!(reclassified["state"], "succeeded");
+    assert_eq!(reclassified["cursor"], 1);
+    let (_, compatible) = network(
+        address,
+        "GET",
+        &format!("{changed_path}/compatible"),
+        &second,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(compatible, json!([]));
+    stop.send(()).unwrap();
+    assert!(server.await.unwrap().unwrap());
+}
+
+async fn network(
+    address: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    value: Value,
+) -> (u16, Value) {
+    let body = if value.is_null() {
+        String::new()
+    } else {
+        value.to_string()
+    };
+    let response = tcp_request(address, method, path, cookie, &body).await;
+    let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+    let status = headers
+        .split_ascii_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (status, serde_json::from_str(body).unwrap())
+}
+
+async fn wait_result(address: std::net::SocketAddr, path: &str, cookie: &str) -> Value {
+    use std::time::Duration;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let (status, result) = network(
+                address,
+                "GET",
+                &format!("{path}/result"),
+                cookie,
+                Value::Null,
+            )
+            .await;
+            if status == 200 {
+                return result;
+            }
+            assert_eq!(status, 404, "{result}");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap()
 }

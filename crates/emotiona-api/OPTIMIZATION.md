@@ -1,8 +1,9 @@
 # Bounded Lines optimization
 
-Use the authenticated [durable jobs routes](src/jobs/mod.rs) with the existing
-loopback generation opt-in (`EMOTIONA_GENERATION_DRIVER=seed-stub-v1`). POST a
-v1 submission to `/api/generation/jobs` and select `"driver": "lines-optimizer-v1"`.
+Use the authenticated [durable jobs routes](src/jobs/mod.rs). POST a v1
+submission to `/api/generation/jobs` and select `"driver": "lines-optimizer-v1"`.
+Production runs this driver alongside `lines-generation-v1`. The loopback-only
+`EMOTIONA_GENERATION_DRIVER=seed-stub-v1` option enables synthetic jobs for tests.
 The submission still takes the job ID, owner, and a Lines authoring draft. The
 optimizer freezes canonical math, the optional authoring target hash and all
 search settings. It writes candidate evidence only. The caller retains the
