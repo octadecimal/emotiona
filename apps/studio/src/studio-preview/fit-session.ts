@@ -173,7 +173,7 @@ function createFitSession(draft: Draft) {
         ) === 0
       )
         return;
-      const message = fitBlockReason(revision.value);
+      const message = fitBlockReason(revision.value, scope.get());
       if (message) {
         state.set({ kind: "error", message });
         return;
@@ -209,13 +209,24 @@ function createFitSession(draft: Draft) {
           state.set({ kind: "cancelled" });
           return;
         }
+        const report = outcome.report;
+        if (settings.variants) {
+          await Promise.all(
+            report.ranked
+              .filter(({ iteration }) => iteration > 0)
+              .map((candidate) =>
+                resolveFitCandidate(revision.value, candidate, settings),
+              ),
+          );
+          if (!active()) return;
+        }
         const comparison = {
           revision,
           identity,
           settings,
-          report: outcome.report,
+          report,
           scoring,
-          evidence: fitEvidence(outcome.report, identity.mathHash, scoring),
+          evidence: fitEvidence(report, identity.mathHash, scoring),
         };
         const ranking = rankFits(comparison.evidence, priority.get().weights);
         const first = ranking[0]?.candidate;
@@ -278,7 +289,7 @@ function createFitSession(draft: Draft) {
           draft.revision.get() !== revision ||
           live.mathHash !== identity.mathHash ||
           live.targetHash !== identity.targetHash ||
-          fitBlockReason(draft.revision.get().value)
+          fitBlockReason(draft.revision.get().value, scope.get())
         ) {
           reset("stale");
           return;

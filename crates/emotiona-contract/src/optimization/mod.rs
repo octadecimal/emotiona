@@ -1,5 +1,6 @@
 //! Deterministic, bounded Lines fitting over an immutable resolved snapshot.
 mod parameters;
+mod variants;
 
 use std::{collections::BTreeSet, num::NonZeroU32};
 
@@ -14,6 +15,7 @@ use crate::{
 
 pub use parameters::{AwardBounds, AwardKey, CountBounds, CountLock, Edits, StopLock};
 use parameters::{CyclicMath, Parameters};
+pub use variants::Variants;
 
 const MAX_ITERATIONS: u32 = 128;
 const MAX_PARAMETERS: usize = 32;
@@ -46,6 +48,8 @@ pub struct Settings {
     pub count_locks: Vec<CountLock>,
     #[serde(default)]
     pub constraints: Constraints,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variants: Option<Variants>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -135,8 +139,17 @@ pub enum Attempt {
 
 pub struct Search<'a> {
     source: &'a ResolvedSnapshot,
-    canonical: CyclicMath<'a>,
     settings: &'a Settings,
+    plan: Plan<'a>,
+}
+
+enum Plan<'a> {
+    Classic(Box<Classic<'a>>),
+    Variants(&'a Variants, Vec<Seed>),
+}
+
+struct Classic<'a> {
+    canonical: CyclicMath<'a>,
     parameters: Parameters,
     points: Vec<Vec<u64>>,
     stops: Vec<[u32; 5]>,
@@ -173,6 +186,13 @@ impl<'a> Search<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &'a Settings) -> Option<Self> {
         if !settings.valid() {
             return None;
+        }
+        if let Some(variants) = &settings.variants {
+            return variants.valid(source, settings).then(|| Self {
+                source,
+                settings,
+                plan: Plan::Variants(variants, variants::seeds(settings)),
+            });
         }
         let definition = &source.snapshot().definition;
         let canonical = CyclicMath::read(source)?;
@@ -216,26 +236,38 @@ impl<'a> Search<'a> {
         };
         Some(Self {
             source,
-            canonical,
             settings,
-            parameters,
-            points,
-            stops,
-            exact,
+            plan: Plan::Classic(Box::new(Classic {
+                canonical,
+                parameters,
+                points,
+                stops,
+                exact,
+            })),
         })
+    }
+
+    fn point_count(&self) -> u32 {
+        match &self.plan {
+            Plan::Classic(classic) => classic.points.len() as u32,
+            Plan::Variants(variants, _) => variants.len() as u32 + 1,
+        }
     }
 
     /// Number of trial points in the bounded search, including the baseline.
     pub fn iteration_count(&self) -> u32 {
-        (self.points.len() as u32).min(self.settings.iterations)
+        self.point_count().min(self.settings.iterations)
     }
 
     pub fn rounds(&self) -> usize {
-        self.stops.len()
+        match &self.plan {
+            Plan::Classic(classic) => classic.stops.len(),
+            Plan::Variants(_, seeds) => seeds.len(),
+        }
     }
 
     pub fn method(&self) -> Method {
-        if self.exact {
+        if matches!(&self.plan, Plan::Classic(classic) if classic.exact) {
             Method::Exact
         } else {
             Method::Sampled
@@ -243,7 +275,7 @@ impl<'a> Search<'a> {
     }
 
     pub fn completed_reason(&self) -> StopReason {
-        match self.points.len() as u32 {
+        match self.point_count() {
             1 => StopReason::NoAdjustableParameters,
             n if n <= self.settings.iterations => StopReason::SpaceExhausted,
             _ => StopReason::IterationLimit,
@@ -259,11 +291,16 @@ impl<'a> Search<'a> {
         if iteration >= self.iteration_count() {
             return None;
         }
-        Some(self.parameters.materialize(
-            self.source,
-            &self.canonical,
-            &self.points[iteration as usize],
-        ))
+        Some(match &self.plan {
+            Plan::Classic(classic) => classic.parameters.materialize(
+                self.source,
+                &classic.canonical,
+                &classic.points[iteration as usize],
+            ),
+            Plan::Variants(variants, _) => variants
+                .materialize(self.source, self.settings, iteration as usize)
+                .map(|snapshot| (snapshot, Edits::default())),
+        })
     }
 
     pub fn evaluate(&self, iteration: u32) -> Option<Attempt> {
@@ -272,11 +309,19 @@ impl<'a> Search<'a> {
             Err(reason) => {
                 return Some(Attempt::Rejected {
                     reason,
-                    metrics: (iteration == 0).then(|| self.measure(self.source).0),
+                    metrics: (iteration == 0)
+                        .then(|| self.measure(self.source))
+                        .flatten()
+                        .map(|(metrics, _)| metrics),
                 });
             }
         };
-        let (metrics, payouts) = self.measure(&snapshot);
+        let Some((metrics, payouts)) = self.measure(&snapshot) else {
+            return Some(Attempt::Rejected {
+                reason: Rejection::IncompleteNaturalEvidence,
+                metrics: None,
+            });
+        };
         if let Some(reason) = self.check_constraints(&metrics, &payouts) {
             return Some(Attempt::Rejected {
                 reason,
@@ -308,12 +353,18 @@ impl<'a> Search<'a> {
         (rtp_gap, hit_gap, &candidate.snapshot_hash)
     }
 
-    fn measure(&self, snapshot: &ResolvedSnapshot) -> (Metrics, BTreeSet<Amount>) {
+    fn measure(&self, snapshot: &ResolvedSnapshot) -> Option<(Metrics, BTreeSet<Amount>)> {
+        let classic = match &self.plan {
+            Plan::Classic(classic) => classic,
+            Plan::Variants(_, seeds) => {
+                return variants::measure(snapshot, seeds, self.settings.cap);
+            }
+        };
         let definition = &snapshot.snapshot().definition;
         let evaluator = CyclicLines::new(definition);
         let (mut total_units, mut hits) = (0, 0);
         let mut payouts = BTreeSet::new();
-        for &stops in &self.stops {
+        for &stops in &classic.stops {
             let payout = evaluator
                 .total_at(definition, stops, Some(self.settings.cap))
                 .expect("optimization stops and cap are validated");
@@ -321,15 +372,15 @@ impl<'a> Search<'a> {
             hits += u32::from(payout.0 != 0);
             payouts.insert(payout);
         }
-        (
+        Some((
             Metrics {
-                rounds: self.stops.len() as u32,
+                rounds: classic.stops.len() as u32,
                 hits,
                 total_units,
                 distinct_payouts: payouts.len(),
             },
             payouts,
-        )
+        ))
     }
 
     fn check_constraints(
@@ -343,7 +394,8 @@ impl<'a> Search<'a> {
             || c.max_rtp.is_some()
             || c.min_hit_ppm.is_some()
             || c.max_hit_ppm.is_some();
-        if !self.exact && any_bound {
+        let exact = matches!(self.method(), Method::Exact);
+        if !exact && any_bound {
             return Some(Rejection::IncompleteNaturalEvidence);
         }
         if c.min_rtp
@@ -365,7 +417,7 @@ impl<'a> Search<'a> {
             .iter()
             .any(|payout| !payouts.contains(payout))
         {
-            return Some(if self.exact {
+            return Some(if exact {
                 Rejection::RequiredPayoutMissing
             } else {
                 Rejection::RequiredPayoutUnobserved

@@ -112,6 +112,7 @@ export function decodeFitReport(
     return invalid();
 
   const method = choice(wire.method, ["sampled", "exact"]);
+  if (settings.variants && method !== "sampled") return invalid();
   const rounds = integer(
     wire.roundsPerCandidate,
     1,
@@ -120,17 +121,28 @@ export function decodeFitReport(
   const cap = BigInt(settings.cap);
   const ranked = list(wire.ranked, status.cursor, (item) => {
     const row = record(item);
+    const iteration = integer(row.iteration, 0, status.cursor - 1);
+    const changes = edits(row.edits);
+    if (settings.variants) {
+      const limit =
+        settings.variants.kind === "strip"
+          ? settings.variants.patches.length
+          : settings.variants.values.length;
+      if (iteration > limit || changes.awards.length || changes.counts.length)
+        return invalid();
+    }
     return {
-      iteration: integer(row.iteration, 0, status.cursor - 1),
+      iteration,
       snapshotHash: hash(row.snapshotHash),
-      edits: edits(row.edits),
+      edits: changes,
       metrics: metrics(row.metrics, rounds, cap),
     };
   });
   const byIteration = new Map(ranked.map((row) => [row.iteration, row]));
   if (
     byIteration.size !== ranked.length ||
-    (wire.baselineMetrics === null) !== (status.cursor === 0)
+    (status.cursor === 0 && wire.baselineMetrics !== null) ||
+    (!settings.variants && status.cursor > 0 && wire.baselineMetrics === null)
   )
     return invalid();
   const convergence = list(wire.convergence, ranked.length, (item) => {
