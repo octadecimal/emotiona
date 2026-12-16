@@ -15,10 +15,14 @@ The owner explicitly retired Unified Game Math on 15 December 2026. It entered h
 
 The current application remains on 0.x. The first merged implementation change for the redesigned Studio starts 1.0.0. All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready at 1.0.0. Before the change that advances the major version, verify that all five [0.x tour slices](../plans/interactive-tour.md) have merged on main and the application is still on 0.x. Finishing the tour alone does not advance the major version. Keep planning changes on 0.x. Use the [version calculator](../../scripts/release/history.ts) major marker on the first implementation squash subject. Subsequent features and fixes follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
 
+## Approved rollout and first game
+
+- Offer the new workspace as an opt-in preview as each editor becomes usable. The [preview contract](../plans/studio-shell.md#preview-contract) protects existing saves and public links. The first integrated journey connects already available editors. Switch the default only after migration checks.
+- Start with editable 5×3 Lines using the highest qualifying award per enabled line, summed across lines. Include both broad ranges and exact payout targets. Keep scatter (studio-game/8) and Free Spins (studio-features/2) in later 1.x work.
+
 ## Proposals for review
 
-- Keep the current Studio as default while the internal workspace is test-only. Offer the first complete journey as an opt-in entry in studio-shell/3. Switch the default in studio-shell/4 after migration checks. The approved milestone defines the journey. Its rollout remains a proposal.
-- Start with editable 5×3 Lines using the highest qualifying award per enabled line, summed across lines (studio-game/1). Add scatter and Free Spins later. The default example and landing routes belong to studio-shell/1.
+- The default example catalog and landing routes belong to studio-shell/1.
 - Propose independent library copies (studio-experiments/4). Set storage defaults from measured fixture sizes and available server capacity in studio-generation/2. Revisit them in studio-experiments/2.
 - [Visual configuration slice 5](../plans/visual-configuration.md#slice-5-author-a-standalone-symbol-design-and-paytable) stays gated because it describes a separate, unlinked sketch for review or sharing. Studio-game/2 and studio-game/5 own executable symbol and paytable editing. They neither require nor authorize that sketch.
 
@@ -35,7 +39,7 @@ Each plan owns the interfaces in its row. The dependency lists govern when work 
 | Area | Owns | Inputs and integration evidence |
 | --- | --- | --- |
 | 1. [Foundation](../plans/studio-foundation.md) | Definition, exact keys, RNG, deterministic execution, events, validators, versioning and migration | Existing saved data and replay fixtures. Contract tests, stable IDs and import errors |
-| 2. [Studio](../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Use test-only fixtures before the first integrated journey. Verify shared selection, stale states and phone layouts |
+| 2. [Studio](../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Enable ready editors individually with real drafts. Verify shared selection, stale states and phone layouts |
 | 3. [Game configuration](../plans/studio-game.md) | Sources, symbols, layouts, clustering, awards, path geometry and rule evaluation | Foundation and Studio. Test short wraps, locks, line conflicts and rule arithmetic |
 | 4. [Features](../plans/studio-features.md) | Modes, inheritance, variables, triggers, structured behaviors, diagrams and traces | Game events and evaluation. Replay nested rounds, caps and last-spin retriggers |
 | 5. [Targets](../plans/studio-targets.md) | Mix hierarchy, probability partitions, constraints, contribution editing and diagnostics | Exact keys, reachability and feature semantics. Show residuals and prove conservation |

@@ -55,7 +55,7 @@ Mockup: [Readiness and package inspection](mockups/studio-export/3.html)
 
 **Outcome** A designer can examine evidence and export the selected run (Decisions 1, 2, 3).
 
-**Test-only preview until studio-shell/3** Inspect check details, package files and a replay before downloading.
+**Changes for members** Inspect check details, package files and a replay before downloading.
 
 Default to Readiness on entry and run change. Clear stale eligibility. Offer Package and Round replay with synchronized positions, payload and running total. Include optional reports and replay evidence independently of mandatory checks. Accept downloads only through the Slice 2 server gate. Reject fixture identifiers and recheck authorization on the server. Keep partial results inside Studio.
 

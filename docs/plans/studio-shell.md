@@ -17,6 +17,14 @@ The approved studies share selection and a utility panel. Integration needs one 
 1. Use one freely navigable guided workspace. Optimization is optional. (2026-12-15)
 2. Prove a small editable reel game through Targets, Generate, Analyze and Export early in 1.x. (2026-12-15)
 3. Preserve original saves and public access during migration. (2026-12-15)
+4. Offer an opt-in preview as each editor becomes usable, before the whole journey is complete. (2026-12-15)
+5. The first playable milestone uses editable 5×3 Lines and both range and exact payout targets. Keep scatter and Free Spins for later 1.x slices. (2026-12-15)
+
+## Preview contract
+
+Each editor slice owns its preview registration and tests. Enable the editor as soon as it works against a real validated draft with its required capabilities. Do not wait for Slice 3. Keep the existing Studio as default until migration checks pass. Show a clearly labeled opt-in entry when the first editor is ready and a way back. Opt-in is local to the viewer and never travels in a public link. Keep unfinished tools unavailable even by direct URL. Fixtures and simulated checks remain test-only. Never accept a client flag as authorization.
+
+Until revision storage is available, label changes as session-only and warn before discarding them. Never write preview data into a legacy save. Test opt-in and return, one available editor beside an unfinished neighbor, direct links, narrow screens and rollback of a capability with unsaved input. A preview cannot offer real downloads until the server gate passes.
 
 ## Slices
 
@@ -27,11 +35,11 @@ The approved studies share selection and a utility panel. Integration needs one 
 
 Mockup: [Workspace and history](mockups/studio-shell/1.html)
 
-**Outcome** A fixture-backed shell owns routing and draft history (Decision 1).
+**Outcome** A capability-aware shell owns preview access, routing and draft history (Decisions 1, 3, 4).
 
-**Test-only preview until studio-shell/3** The new workspace keeps context as you switch stages.
+**Internal verification** Use a test registry to exercise navigation before the first real editor registers.
 
-Use the existing React Studio, strict runtime decoders and scoped subscriptions. Keep selection, mode, layout and inspector distinct from math, draft history and job identity. Offer Game, Targets, Optimize, Generate, Analyze and Export with honest unavailable states, plus Inspector, Preview, Math, Issues and Jobs. Until Slice 3, restrict the new routes and fixture providers to test builds. Exclude them from released bundles and reject direct URLs. Keep the current Studio as the default. Quick start opens Targets with a valid editable example. Custom creation and templates open Game. Reopening restores the last stage. Keep these routes testable against the shared fixture.
+Use the existing React Studio, strict runtime decoders and scoped subscriptions. Keep selection, mode, layout and inspector distinct from math, draft history and job identity. Offer Game, Targets, Optimize, Generate, Analyze and Export with honest unavailable states, plus Inspector, Preview, Math, Issues and Jobs. Exclude fixture providers from release bundles. Resolve routes from available capabilities. Open the first ready editor when the requested stage is unavailable. Once enabled, Quick start opens Targets with a valid editable example. Custom creation and templates open Game. Reopening restores the last stage. Keep these routes testable against the shared fixture.
 
 **Verify** On desktop and phone navigate, collapse, restore focus and undo a grouped edit. Verify stale badges and selection persist. Recheck the current guided tour. Verify a release build cannot reach the test route by URL or flag.
 
@@ -42,7 +50,7 @@ Use the existing React Studio, strict runtime decoders and scoped subscriptions.
 
 **Outcome** Playback consumes shared events without recomputing wins (Decisions 1, 2).
 
-**Test-only preview until studio-shell/3** Step through a round and inspect the award that changed its total.
+**Changes for members** Step through a round and inspect the award that changed its total.
 
 Render visible grids, accepted positions, counters, intermediate awards and totals. Separate natural, selected, weighted, scenario and automatic playback sources through typed adapters. Mark forced grids. Provide keyboard stepping, speed, seeking, pause and reduced motion.
 
@@ -57,9 +65,9 @@ Render visible grids, accepted positions, counters, intermediate awards and tota
 
 **Changes for members** Try the complete workflow on a small game while existing games retain their original readers.
 
-Expose only connected, service-backed stages behind an opt-in entry while preserving current routes. Never ship fixture providers. Use a small editable Lines game. Freeze a draft, change exact allocations, generate, inspect Overview, then download and replay. Keep advanced stages optional. Replace fixture adapters on this path. No fixture may satisfy a production check.
+Join the independently available preview editors without resetting their drafts or changing existing routes. Use editable 5×3 Lines, highest award per enabled line summed across lines, with range and exact targets (Decisions 4, 5). Freeze a draft, change exact allocations, generate, inspect Overview, then download and replay. Keep advanced stages optional. Test upgrades from a partial preview. No fixture may satisfy a production check.
 
-**Verify** Run Playwright desktop and phone against isolated data. Change a stop and a pay, undo, save, reconnect, verify mass and consumer totals. Exercise missing coverage, stale output and corrupt records. Smoke-test an existing public link.
+**Verify** Run Playwright desktop and phone against isolated data. Change a stop and a pay, drill from a range to an exact allocation, undo, save, reconnect, verify mass and consumer totals. Exercise missing coverage, stale output and corrupt records. Smoke-test an existing public link.
 
 ### Slice 4: Migration and default entry
 

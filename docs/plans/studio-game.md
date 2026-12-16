@@ -17,6 +17,7 @@ The existing source-specific workflows force a choice between authored rules and
 1. Make reel strips central, with per-reel lengths, locks and live independent or linked scrolling. (2026-12-15)
 2. Keep symbol and paytable cells read-only. Edit through the inspector with automatic, locked, bounded and preferred values. (2026-12-15)
 3. Separate payline geometry from rules. Pay in multiples of the original total wager. (2026-12-15)
+4. Start with editable 5×3 Lines, highest qualifying award per enabled path summed across paths. Add scatter and Free Spins later in 1.x. (2026-12-15)
 
 ## Slices
 
@@ -25,7 +26,7 @@ The existing source-specific workflows force a choice between authored rules and
 - **Status:** proposed
 - **Depends on:** studio-foundation/3
 
-**Outcome** A seeded game reveals and pays one complete Lines round (Decisions 1, 3).
+**Outcome** A seeded game reveals and pays one complete Lines round (Decisions 1, 3, 4).
 
 For the first fixture use five independent cyclic stops, three visible rows and a small line set. Resolve the highest qualifying left-to-right award per enabled path with stable ID ties, sum across distinct lines, then cap. Produce accepted and rejected match traces. Enumerate small stop products exactly and expose limits for larger ones.
 
@@ -40,11 +41,11 @@ Mockup: [Symbols and parameter inspector](mockups/studio-game/2.html)
 
 **Outcome** One draft drives resolved values across tabs (Decision 2).
 
-**Test-only preview until studio-shell/3** Select a read-only row and edit the symbol in context.
+**Changes for members** Select a read-only row and edit the symbol in context.
 
-Separate display metadata from mathematical IDs. Edit symbols, overlapping groups, tiers, rarity, enabled state and fit permissions in the inspector. Provide reference impact and explicit remapping on delete. Keep selected symbol and mode across tabs. Start from a valid Lines example.
+Separate display metadata from mathematical IDs. Edit symbols, overlapping groups, tiers, rarity, enabled state and fit permissions in the inspector. Provide reference impact and explicit remapping on delete. Keep selected symbol and mode across tabs. Start from a valid Lines example. Register Symbols independently under the [preview contract](studio-shell.md#preview-contract). Hide links to unfinished editors until their registration.
 
-**Verify** Rename without changing odds, reject an orphan and follow Diamond from Symbols to Reels and Paytable. Test undo and keyboard selection.
+**Verify** Rename without changing odds, reject an orphan and follow Diamond from Symbols to Reels and Paytable. Test the Symbols-only opt-in with a real draft, undo and keyboard selection. Verify the legacy route and original saves remain unchanged.
 
 ### Slice 3: Live reel manipulation
 
@@ -55,7 +56,7 @@ Mockup: [Live reel manipulation](mockups/studio-game/3.html)
 
 **Outcome** Designers can edit cyclic strips and move their viewing window (Decision 1).
 
-**Test-only preview until studio-shell/3** Scroll or adjust a strip while watching its visible window.
+**Changes for members** Scroll or adjust a strip while watching its visible window.
 
 Show stops, visible rows, wrap and selection. Move, swap, copy and lock stops. Redraw on input, coalescing to a frame when needed. Keep scrolling out of math identity. Validate editing and invalidate the prior forecast on committed changes.
 
@@ -85,7 +86,7 @@ Mockup: [Paytable authoring](mockups/studio-game/5.html)
 
 **Outcome** A pay can be fixed or suggested with all constraints intact (Decisions 2, 3).
 
-**Test-only preview until studio-shell/3** Preview a progression or set one exact pay in the inspector.
+**Changes for members** Preview a progression or set one exact pay in the inspector.
 
 Inspect symbol and count, set increments, disable matches and adjust preferred progression or ratio. Direct edits lock the award. Propose unlocked values from neighboring anchors and tier constraints, preview changes and surface infeasible rows. Keep optimization optional.
 

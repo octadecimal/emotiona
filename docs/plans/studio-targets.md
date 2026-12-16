@@ -17,6 +17,7 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 1. Keep the planned mix first-class, with broad ranges and exact payout drill-down. (2026-12-15)
 2. Apply valid edits immediately with one undo for the whole rebalance. (2026-12-15)
 3. Separate probabilities, contributions and diversity from natural reachability. (2026-12-15)
+4. Include both broad ranges and individual exact payouts in the first playable milestone. (2026-12-15)
 
 ## Slices
 
@@ -38,9 +39,9 @@ Define a zero leaf, explicit lower-inclusive intervals, a final inclusive cap an
 
 Mockup: [Live mix editor](mockups/studio-targets/2.html)
 
-**Outcome** The same draft supports quick starts and game-first edits (Decisions 1, 2).
+**Outcome** The same draft supports quick starts and game-first edits (Decisions 1, 2, 4).
 
-**Test-only preview until studio-shell/3** Edit a range or exact payout and immediately see which other values moved.
+**Changes for members** Edit a range or exact payout and immediately see which other values moved.
 
 Expose range charts, exact payouts, locks, contribution and hit metrics. Solve the third quantity from two defined inputs where possible. Avoid division by zero. Coalesce a drag, update the inspector live, highlight changes and keep invalid text outside the last valid model.
 
@@ -53,7 +54,7 @@ Expose range charts, exact payouts, locks, contribution and hit metrics. Solve t
 
 **Outcome** Generation receives an exact allocation or actionable blockers (Decisions 1, 3).
 
-**Test-only preview until studio-shell/3** See why a target fails and which controls could resolve it.
+**Integration** Surface diagnostics through the preview when Slice 2 is available. Test the service independently.
 
 Use enumerated support where tractable, discrete bounds and explicit uncertainty elsewhere. Require explicit exact shares or a recorded feasible allocation of range mass over eligible keys before freezing a plan. Distinguish impossible, unsearched and exhausted. Report unsatisfied constraints without changing them. Bind support to snapshot identity.
 

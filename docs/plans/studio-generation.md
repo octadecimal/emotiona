@@ -62,7 +62,7 @@ Mockup: [Live generation](mockups/studio-generation/4.html)
 
 **Outcome** The direct path from Targets runs without a fitted candidate (Decisions 1, 2).
 
-**Test-only preview until studio-shell/3** Watch a pool fill, revisit discovery and extend a short search.
+**Changes for members** Watch a pool fill, revisit discovery and extend a short search.
 
 Offer preview, standard, thorough and custom budgets with explicit limits on time, seeds, memory and convergence. Show budget controls, filling buckets, rates, provisional return, variety and missing counts. Stream deltas with reconnect recovery and bounded rendering. Give recorded history its own clock, pause, seek, speed and reduced-motion mode. Surface saved results separately from the live job.
 

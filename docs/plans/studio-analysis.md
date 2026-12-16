@@ -28,7 +28,7 @@ Mockup: [Overview and distribution](mockups/studio-analysis/1.html)
 
 **Outcome** A result has an exact weighted summary and a distribution explorer (Decisions 1, 2).
 
-**Test-only preview until studio-shell/3** Review a short summary and drill into exact returns and contributions.
+**Changes for members** Review a short summary and drill into exact returns and contributions.
 
 Compute expectation, hit, profit, break-even, partial returns, tails, quantiles, variance and skew from weighted complete rounds. Use wager units for standard deviation. Mark undefined ratios, provisional mass, the configured cap, observed maximum, cap frequency and any provable uncapped maximum. Keep unknown limits explicit. Label natural enumeration or unbiased simulation and confidence separately. Show Results, Breakdowns and Experiments through one responsive list. Enable only connected views.
 
