@@ -11,6 +11,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use tokio::sync::{Semaphore, oneshot};
 
 use crate::{Auth, Clock};
 
@@ -19,7 +20,7 @@ use super::{
     input::Submission,
     retention::RETENTION_SECONDS,
     store::{self, write},
-    worker::{LEASE_SECONDS, claim, evaluate, publish, tick},
+    worker::{self, LEASE_SECONDS, Lease, evaluate, publish, run},
 };
 
 const START: i64 = 1_800_000_000;
@@ -98,6 +99,14 @@ fn submit(auth: &Auth, owner: i64, job: usize, input: &Value) -> Result<store::J
     write(auth, |tx, now| {
         store::insert(tx, owner, &id(job), prepared, now)
     })
+}
+
+fn claim(auth: &Auth) -> Result<Option<Lease>> {
+    worker::claim(auth, || true)
+}
+
+fn tick(auth: &Auth) -> Result<()> {
+    worker::tick(auth, || true)
 }
 
 fn checkpoint(auth: &Auth, owner: i64, job: usize) -> (u32, Vec<u8>, String, Option<String>) {
@@ -180,6 +189,147 @@ fn hard_kill_recovers_exact_stream_position_and_result() {
     assert_eq!(evidence["cursor"], 130);
     let expected: Vec<_> = (2..=34).map(|index| index * 4).collect();
     assert_eq!(evidence["retainedIds"], json!(expected));
+}
+
+#[tokio::test]
+async fn idle_poll_keeps_the_only_run_slot_free_and_reclaims_expired_jobs() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    submit(&store.auth, owner, 1, &input(1, "A", 1)).unwrap();
+    tick(&store.auth).unwrap();
+    store.advance(RETENTION_SECONDS);
+
+    let limit = Arc::new(Semaphore::new(1));
+    let slots = limit.clone();
+    let time = store.clock.clone();
+    let (send, receive) = oneshot::channel();
+    let first_poll = std::sync::Mutex::new(Some(send));
+    let auth = store.auth.clone().with_clock(Clock::new(move || {
+        if let Some(send) = first_poll.lock().unwrap().take() {
+            let _ = send.send(slots.available_permits());
+        }
+        UNIX_EPOCH + Duration::from_secs(time.load(Ordering::SeqCst).try_into().unwrap())
+    }));
+    let task = tokio::spawn(run(auth, limit));
+    let free_slots = tokio::time::timeout(Duration::from_secs(5), receive)
+        .await
+        .unwrap()
+        .unwrap();
+    // The first poll samples time inside its database transaction, so querying
+    // through the same connection waits for that poll to commit cleanup.
+    let jobs: i64 = store
+        .auth
+        .db()
+        .query_row("SELECT count(*) FROM generation_jobs", [], |row| row.get(0))
+        .unwrap();
+    task.abort();
+    let _ = task.await;
+
+    assert_eq!(jobs, 0);
+    assert_eq!(free_slots, 1, "an idle poll occupied the only run slot");
+}
+
+#[tokio::test]
+async fn contended_worker_cleans_up_and_queues_for_the_next_run_slot() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    let draft = input(1, "A", 1);
+    submit(&store.auth, owner, 1, &draft).unwrap();
+    tick(&store.auth).unwrap();
+    submit(&store.auth, owner, 2, &draft).unwrap();
+    store.advance(RETENTION_SECONDS);
+
+    let limit = Arc::new(Semaphore::new(1));
+    let held = limit.try_acquire().unwrap();
+    let time = store.clock.clone();
+    let (send, receive) = oneshot::channel();
+    let second_poll = std::sync::Mutex::new(Some(send));
+    let polls = AtomicI64::new(0);
+    let auth = store.auth.clone().with_clock(Clock::new(move || {
+        if polls.fetch_add(1, Ordering::SeqCst) == 1 {
+            let _ = second_poll.lock().unwrap().take().unwrap().send(());
+        }
+        UNIX_EPOCH + Duration::from_secs(time.load(Ordering::SeqCst).try_into().unwrap())
+    }));
+    let task = tokio::spawn(run(auth, limit.clone()));
+    tokio::time::timeout(Duration::from_secs(5), receive)
+        .await
+        .unwrap()
+        .unwrap();
+    let jobs: i64 = store
+        .auth
+        .db()
+        .query_row("SELECT count(*) FROM generation_jobs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(jobs, 1);
+    assert_eq!(checkpoint(&store.auth, owner, 2).2, "queued");
+
+    drop(held);
+    assert!(
+        limit.try_acquire().is_err(),
+        "a new request skipped the waiting worker"
+    );
+    let _slot = tokio::time::timeout(Duration::from_secs(5), limit.acquire())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(checkpoint(&store.auth, owner, 2).2, "succeeded");
+    task.abort();
+    let _ = task.await;
+}
+
+#[test]
+fn password_reset_preserves_an_active_batch() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    submit(&store.auth, owner, 1, &input(1, "A", 1)).unwrap();
+    let lease = claim(&store.auth).unwrap().unwrap();
+
+    store.auth.reset_password("a", "test").unwrap();
+
+    assert!(publish(&store.auth, &lease, evaluate(&lease)).unwrap());
+    assert_eq!(checkpoint(&store.auth, owner, 1).2, "succeeded");
+}
+
+#[test]
+fn cancelling_a_claimed_job_frees_queue_capacity_but_fences_its_batch() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let account = auth.authenticate(&session.token).unwrap().unwrap();
+    let draft = input(1, "A", 1);
+    for job in 1..=4 {
+        submit(auth, owner, job, &draft).unwrap();
+    }
+    let limit = Semaphore::new(1);
+    let mut permit = None;
+    let lease = worker::claim(auth, || {
+        permit = limit.try_acquire().ok();
+        permit.is_some()
+    })
+    .unwrap()
+    .unwrap();
+
+    let cancelled = store::cancel(auth, &account, &lease.id).unwrap();
+    assert_eq!(
+        (cancelled.state.as_str(), cancelled.cursor),
+        ("cancelled", 0)
+    );
+    submit(auth, owner, 5, &draft).unwrap();
+    assert!(!publish(auth, &lease, evaluate(&lease)).unwrap());
+    assert!(
+        worker::claim(auth, || limit.try_acquire().is_ok())
+            .unwrap()
+            .is_none()
+    );
+    let (owner_batches, _) = write(auth, |tx, now| Ok(store::work_usage(tx, owner, now)?)).unwrap();
+    assert_eq!(owner_batches, 1);
+
+    drop(permit);
+    assert_eq!(limit.available_permits(), 1);
+    tick(auth).unwrap();
+    assert_eq!(checkpoint(auth, owner, 2).2, "succeeded");
 }
 
 #[test]

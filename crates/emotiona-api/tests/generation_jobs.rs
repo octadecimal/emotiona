@@ -109,6 +109,48 @@ async fn submission_survives_two_clients_leaving_and_is_private_after_reopen() {
         "cancelled"
     );
 }
+#[tokio::test]
+async fn matching_retry_at_queue_capacity_uses_input_budget_but_status_does_not() {
+    let site = site();
+    let mut config = site.config();
+    config.generation_stub = true;
+    let router = signed_in(emotiona_api::app(config), &site.sign_in().await);
+    let mut input = submission();
+    let (status, admitted) = call(router.clone(), "POST", PATH, input.clone()).await;
+    assert_eq!(status, 202);
+    for n in 2..=4 {
+        input["id"] = json!(format!("{n:032x}"));
+        assert_eq!(
+            call(router.clone(), "POST", PATH, input.clone()).await.0,
+            202
+        );
+    }
+    input["id"] = json!(format!("{:032x}", 5));
+    let (status, error) = call(router.clone(), "POST", PATH, input).await;
+    assert_eq!(status, 429);
+    assert_eq!(error["error"]["path"], "queue");
+
+    for _ in 5..32 {
+        let (status, retry) = call(router.clone(), "POST", PATH, submission()).await;
+        assert_eq!(status, 202);
+        assert_eq!(retry, admitted);
+    }
+    let (status, error) = call(router.clone(), "POST", PATH, submission()).await;
+    assert_eq!(status, 429);
+    assert_eq!(error["error"]["path"], "input_budget");
+
+    let path = format!("{PATH}/{ID}");
+    assert_eq!(
+        call(router.clone(), "GET", &path, Value::Null).await,
+        (200, admitted.clone())
+    );
+    site.advance(60);
+    assert_eq!(
+        call(router, "POST", PATH, submission()).await,
+        (202, admitted)
+    );
+}
+
 async fn tcp_request(
     address: std::net::SocketAddr,
     method: &str,
