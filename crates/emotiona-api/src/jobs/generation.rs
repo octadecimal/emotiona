@@ -124,8 +124,15 @@ impl VerifiedProgress {
             &run,
             self.snapshot.canonical_math(),
             &self.discovery,
+            super::retention::OWNER_BYTES as usize,
         )
-        .map_err(|error| Error::ExportBlocked(error.to_string()))?;
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::FileTooLarge {
+                Error::Limit("storage_bytes")
+            } else {
+                Error::ExportBlocked(error.to_string())
+            }
+        })?;
         Ok((origin, bytes))
     }
 

@@ -143,6 +143,7 @@ pub fn encode_run_package(
     run: &Generation<'_>,
     math: &[u8],
     discovery: &Discovery,
+    max_bytes: usize,
 ) -> io::Result<Vec<u8>> {
     let pool = run.build_pool(discovery).map_err(engine)?;
     let seed_shortfalls = verify_minima(kind, &pool)?;
@@ -154,6 +155,7 @@ pub fn encode_run_package(
     };
     let definition = [math, b"\n"].concat();
     let targets = encode(&targets)?;
+    let fixed = definition.len() + targets.len();
     let mut rows = Vec::new();
     let mut events = Vec::new();
     let mut event_count = 0;
@@ -162,6 +164,7 @@ pub fn encode_run_package(
         event_count += round.events().len() as u32;
         append_record(&mut rows, &row, FILES[2].limit)?;
         append_record(&mut events, &round, FILES[3].limit)?;
+        check_size(fixed + rows.len() + events.len(), max_bytes)?;
     }
     let bodies = [definition, targets, rows, events];
     let manifest = encode(&Manifest {
@@ -185,12 +188,24 @@ pub fn encode_run_package(
         },
         seed_shortfalls,
     })?;
-    let mut output = Vec::new();
     let entries = std::iter::once((&MANIFEST, manifest.as_slice()))
         .chain(FILES.iter().zip(bodies.iter().map(Vec::as_slice)))
         .collect::<Vec<_>>();
+    let length = archive::encoded_size(entries.iter().map(|(_, bytes)| bytes.len()));
+    check_size(length, max_bytes)?;
+    let mut output = Vec::with_capacity(length);
     archive::write(&mut output, &entries)?;
     Ok(output)
+}
+
+fn check_size(size: usize, max_bytes: usize) -> io::Result<()> {
+    if size > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "archive exceeds the storage allowance",
+        ));
+    }
+    Ok(())
 }
 
 /// Verify the delivered executable definition, exact odds, and every round.

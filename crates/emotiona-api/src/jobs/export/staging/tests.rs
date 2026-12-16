@@ -115,6 +115,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                 &foreign,
                 substituted.canonical_math(),
                 &discovery,
+                usize::MAX,
             )
             .unwrap();
             emotiona_export::read_run_package(foreign_archive.as_slice(), None).unwrap();

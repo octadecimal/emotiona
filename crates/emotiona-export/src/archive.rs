@@ -5,6 +5,14 @@ use tar::Header;
 
 const BLOCK: usize = 512;
 
+pub(crate) fn encoded_size(lengths: impl IntoIterator<Item = usize>) -> usize {
+    2 * BLOCK
+        + lengths
+            .into_iter()
+            .map(|length| BLOCK + length.next_multiple_of(BLOCK))
+            .sum::<usize>()
+}
+
 pub(crate) fn write(
     mut output: impl Write,
     bodies: &[(&crate::wire::File, &[u8])],

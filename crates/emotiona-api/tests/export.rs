@@ -361,6 +361,13 @@ async fn runs_08_09_and_10_release_only_verified_bytes_to_their_owner() {
         )
         .unwrap()
     };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while count(2) != 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the idle retention worker must collect expired packages");
     assert_eq!(count(4), 1, "the active response pins its artifact");
     assert_eq!(response_data(active_download, 200).await, bytes);
     tokio::time::timeout(Duration::from_secs(5), async {

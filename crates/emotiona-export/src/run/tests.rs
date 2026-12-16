@@ -20,6 +20,10 @@ fn draft(last_award: &str) -> emotiona_contract::resolution::ResolvedSnapshot {
 }
 
 fn make(kind: Kind, minimum: u32) -> io::Result<Vec<u8>> {
+    make_with_limit(kind, minimum, usize::MAX)
+}
+
+fn make_with_limit(kind: Kind, minimum: u32, max_bytes: usize) -> io::Result<Vec<u8>> {
     let snapshot = draft("2.0");
     let plan: PlanInput = serde_json::from_value(json!({
         "cap":"2000000", "ranges":[], "exacts":[
@@ -55,6 +59,7 @@ fn make(kind: Kind, minimum: u32) -> io::Result<Vec<u8>> {
         &run,
         snapshot.canonical_math(),
         &discovery,
+        max_bytes,
     )
 }
 
@@ -121,6 +126,16 @@ fn rejects(bytes: Vec<u8>, expected: &str) {
 #[test]
 fn verified_archive_reopens_with_exact_odds_and_selected_ledger() {
     let bytes = make(Kind::Verified, 1).unwrap();
+    assert_eq!(
+        make_with_limit(Kind::Verified, 1, bytes.len()).unwrap(),
+        bytes
+    );
+    assert_eq!(
+        make_with_limit(Kind::Verified, 1, bytes.len() - 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::FileTooLarge
+    );
     let package = read_run_package(bytes.as_slice(), Some(1)).unwrap();
     assert_eq!(package.kind, Kind::Verified);
     assert_eq!(package.total_mass, share(1, 1));
@@ -173,6 +188,7 @@ fn replays_the_versioned_win_rules_fixture_from_packaged_math() {
         &run,
         snapshot.canonical_math(),
         &discovery,
+        usize::MAX,
     )
     .unwrap();
     let package = read_run_package(archive.as_slice(), Some(0)).unwrap();
