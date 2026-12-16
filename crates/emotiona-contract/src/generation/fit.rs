@@ -392,36 +392,6 @@ fn fit_block(
     }
 }
 
-#[cfg(test)]
-mod reference_tests {
-    use super::*;
-
-    #[test]
-    fn sparse_and_incomplete_samples_cannot_authorize_a_fit() {
-        for matching in [0, 1, 2, 3, MIN_REFERENCE_MATCHES - 1] {
-            assert_eq!(
-                fit_block(REFERENCE_ROUNDS, matching, 0, 0),
-                Some(FitBlock::SparseReference)
-            );
-        }
-        assert_eq!(
-            fit_block(REFERENCE_ROUNDS - 1, 64, 0, 0),
-            Some(FitBlock::IncompleteReference)
-        );
-        assert_eq!(
-            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, FULL_SHARE, 0),
-            Some(FitBlock::NoAutomaticMass)
-        );
-        assert_eq!(
-            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, 0, 1),
-            Some(FitBlock::RetainedReplayLimit)
-        );
-        assert_eq!(
-            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, 0, 0),
-            None
-        );
-    }
-}
 fn composition(
     weights: impl Iterator<Item = Share>,
     rows: &[Vec<Metric>],
@@ -565,4 +535,35 @@ pub(super) fn fitted_shares(
         }
     }
     Ok(shares)
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn sparse_and_incomplete_samples_cannot_authorize_a_fit() {
+        for matching in [0, 1, 2, 3, MIN_REFERENCE_MATCHES - 1] {
+            assert_eq!(
+                fit_block(REFERENCE_ROUNDS, matching, 0, 0),
+                Some(FitBlock::SparseReference)
+            );
+        }
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS - 1, 64, 0, 0),
+            Some(FitBlock::IncompleteReference)
+        );
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, FULL_SHARE, 0),
+            Some(FitBlock::NoAutomaticMass)
+        );
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, 0, 1),
+            Some(FitBlock::RetainedReplayLimit)
+        );
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, 0, 0),
+            None
+        );
+    }
 }
