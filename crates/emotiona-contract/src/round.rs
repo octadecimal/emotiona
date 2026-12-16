@@ -1,6 +1,7 @@
 use crate::{
     Amount, Definition,
-    lines::{CyclicLines, LINES_EVALUATOR_VERSION, cyclic_window},
+    independent::{CELLS, CellDraws},
+    lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
 };
@@ -76,6 +77,9 @@ pub enum Effect {
     RevealLines {
         stops: [u32; 5],
     },
+    RevealCells {
+        tickets: [u32; CELLS],
+    },
     SetVariable {
         scope: Scope,
         id: String,
@@ -116,6 +120,9 @@ pub enum Payload {
     },
     GridRevealed {
         stops: [u32; 5],
+        columns: Box<[[String; 3]; 5]>,
+    },
+    CellsRevealed {
         columns: Box<[[String; 3]; 5]>,
     },
     VariableSet {
@@ -210,11 +217,11 @@ pub fn play_resolved_round(
 ) -> Result<GeneratedRound, RoundError> {
     let snapshot = resolved.snapshot();
     match snapshot.evaluator_version {
-        LINES_EVALUATOR_VERSION => play_round(
+        LINES_EVALUATOR_VERSION | crate::independent::EVALUATOR_VERSION => play_round(
             resolved,
             seed,
             rules,
-            &CyclicLines::new(&snapshot.definition),
+            &LinesEvaluator::new(&snapshot.definition),
         ),
         _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
@@ -387,6 +394,15 @@ impl State<'_> {
                 }
             }
             Effect::RevealLines { stops } => self.reveal(stops)?,
+            Effect::RevealCells { tickets } => {
+                let columns = CellDraws::new(self.definition)
+                    .and_then(|draws| draws.grid(tickets))
+                    .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
+                    .map(|column| column.map(str::to_owned));
+                Payload::CellsRevealed {
+                    columns: Box::new(columns),
+                }
+            }
             Effect::SetVariable { scope, id, value } => {
                 check_id(&id)?;
                 let variables = self.variables_mut(scope)?;

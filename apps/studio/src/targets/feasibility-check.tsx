@@ -9,7 +9,13 @@ type Result =
   | { kind: "error"; message: string }
   | { kind: "complete"; report: Report };
 
-function FeasibilityCheck({ body }: { body: string }) {
+function FeasibilityCheck({
+  body,
+  independent,
+}: {
+  body: string;
+  independent: boolean;
+}) {
   const heading = useId();
   const currentCheck = useRef<AbortController | null>(null);
   const [result, setResult] = useState<Result>({ kind: "idle" });
@@ -70,7 +76,9 @@ function FeasibilityCheck({ body }: { body: string }) {
           <>
             <p>
               {report.method === "enumerated"
-                ? "Checked all reel-stop combinations."
+                ? independent
+                  ? "Checked weighted cell combinations."
+                  : "Checked all reel-stop combinations."
                 : "Used payout bounds. Some returns still need discovery."}
             </p>
             {report.frozen && <p>Exact allocation ready for discovery.</p>}
@@ -101,10 +109,12 @@ function FeasibilityCheck({ body }: { body: string }) {
 export function LinesFeasibility({
   authoring,
   ledger,
+  independent = false,
 }: {
   authoring: string;
   ledger: LinesAllocationLedger;
+  independent?: boolean;
 }) {
   const body = `{"draft":${authoring},"plan":${JSON.stringify(feasibilityPlan(ledger))}}`;
-  return <FeasibilityCheck key={body} body={body} />;
+  return <FeasibilityCheck key={body} body={body} independent={independent} />;
 }

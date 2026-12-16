@@ -12,6 +12,12 @@ On each path, find the consecutive run of identical symbols from the first reel.
 
 `lines::enumerate` returns exact counts by total payout over equally likely stop tuples. The stop-product denominator includes distinct tuples showing identical grids. The function applies the same optional hard cap, rejects uncapped total overflow, and returns the combination count and effective limit when the request is too large. The effective limit is the minimum of the caller's limit, 1,000,000 combinations, and 10,000,000 divided by the number of enabled paths (using one when empty). The limits apply before visiting any tuple.
 
+## Independent Lines evaluator v3
+
+Start one spin and draw once per cell in column-major order, with rows running top to bottom. Draw IDs use `cell-{column}-{row}` with zero-based indices. Each draw is bounded by the sum of the normalized weights. Map the ticket into consecutive weight intervals in ascending symbol ID order. The ledger emits `cells-revealed` with the five columns. It has no stop indices. Payout rules, credit order and cap behavior match cyclic Lines.
+
+Exact natural enumeration projects onto cells that can affect a paid prefix. It counts equally likely weighted tickets for these cells and sums out unused cells. The same work limits apply. Products that exceed the unsigned 64-bit range report a saturated combination count. A diversity bound includes the possible completions of the unused cells. The [shared independent vector](tests/fixtures/independent-lines.json) pins the canonical identity, draw order, tickets and grid.
+
 ## Target feasibility
 
 `feasibility::inspect_support` binds natural support and seed replays to the resolved math hash, execution versions and hard cap. A tractable stop product supplies exact support. Above the enumeration limit, payout bounds can rule out some keys and leave others unknown. The Studio feasibility endpoint checks natural support without consuming discovery seeds. The planned Generation integration will call `inspect_support` and `assess` directly with distinct replay inputs and a bounded discovery budget. A missing result is unsearched while the budget remains open and exhausted when the budget has been spent. Exhaustion does not prove impossibility.

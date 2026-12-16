@@ -1,0 +1,226 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { maxCellWeight } from "../round-contract/independent";
+import type { StudioDraft } from "./draft";
+import type { LinesDraft } from "./lines-draft";
+import { countStops, maxReelLength, reelConstraints } from "./reel-constraints";
+import { cellWeightRows } from "./reel-source";
+import { regenerateReel, reelWeightRows } from "./reel-weighting";
+import type { ReelWeight } from "./reel-weighting";
+
+interface Props {
+  draft: StudioDraft<LinesDraft>;
+  value: LinesDraft;
+  pending: boolean;
+  reel: number;
+}
+
+const percent = (count: number, total: number) =>
+  total > 0 ? `${((100 * count) / total).toFixed(2)}%` : "—";
+
+export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
+  const independent = value.source === "independent";
+  const symbols = value.symbols.filter(({ enabled }) => enabled);
+  const strip = value.strips[reel] ?? [];
+  const initial = independent
+    ? Object.fromEntries(cellWeightRows(value))
+    : Object.fromEntries(
+        reelWeightRows(value, reel).map((row) => [row.symbolId, row.weight]),
+      );
+  const [weights, setWeights] = useState(initial);
+  const [arrangement, setArrangement] = useState(() =>
+    reelWeightRows(value, reel),
+  );
+  const [selected, setSelected] = useState(symbols[0]?.id ?? "");
+  const [problem, setProblem] = useState("");
+  const [editing, setEditing] = useState(false);
+  const rule = arrangement.find(({ symbolId }) => symbolId === selected);
+  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
+  const appliedTotal = Object.values(initial).reduce(
+    (sum, weight) => sum + weight,
+    0,
+  );
+  const locks = reelConstraints(value, reel).counts;
+
+  function restoreInputs() {
+    setWeights(initial);
+    setArrangement(reelWeightRows(value, reel));
+    setProblem("");
+    setEditing(false);
+  }
+
+  function markPending() {
+    if (editing) return;
+    setEditing(true);
+    draft.setPending(true, "game", restoreInputs);
+  }
+
+  function changeRule(
+    key: "minSeparation" | "maxStack" | "maxVisible",
+    number: number,
+  ) {
+    markPending();
+    setArrangement((rows) =>
+      rows.map((row): ReelWeight =>
+        row.symbolId === selected ? { ...row, [key]: number } : row,
+      ),
+    );
+  }
+
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (draft.pending.get() && !editing) return;
+    try {
+      if (total === 0)
+        throw new Error("Enter at least one positive relative weight.");
+      draft.edit(
+        independent
+          ? "Apply independent weights"
+          : `Regenerate reel ${reel + 1}`,
+        (current) =>
+          independent
+            ? {
+                ...current,
+                cellWeights: symbols.map(({ id }) => [id, weights[id] ?? 0]),
+              }
+            : regenerateReel(
+                current,
+                reel,
+                arrangement.map((row) => ({
+                  ...row,
+                  weight: weights[row.symbolId] ?? 0,
+                })),
+              ),
+      );
+      setProblem("");
+      setEditing(false);
+      if (editing) draft.setPending(false);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      setProblem(error.message);
+    }
+  }
+
+  return (
+    <form onSubmit={apply}>
+      <fieldset disabled={pending && !editing}>
+        <legend>
+          {independent ? "Independent weights" : `Reel ${reel + 1} frequencies`}
+        </legend>
+        <p className="studio-symbol-note">
+          {independent
+            ? "Each of the 15 cells draws separately from the same weights."
+            : "Regenerate unlocked stops at the current length. Position and count locks can change the achieved shares."}
+        </p>
+        <div className="studio-reel-fields">
+          {symbols.map(({ id, name }) => {
+            const count = countStops(strip, id);
+            const locked = locks.some(({ symbolId }) => symbolId === id);
+            return (
+              <div className="studio-reel-frequency" key={id}>
+                <label className="studio-reel-field">
+                  {name} weight
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxCellWeight}
+                    step={1}
+                    required
+                    value={weights[id] ?? 0}
+                    onChange={(event) => {
+                      markPending();
+                      const weight = event.target.valueAsNumber || 0;
+                      setWeights((prior) => ({
+                        ...prior,
+                        [id]: weight,
+                      }));
+                    }}
+                  />
+                </label>
+                <small>Requested {percent(weights[id] ?? 0, total)}</small>
+                <small>
+                  {independent
+                    ? `Applied ${percent(initial[id] ?? 0, appliedTotal)}`
+                    : `Achieved ${count}/${strip.length} (${percent(count, strip.length)})${locked ? " · count locked" : ""}`}
+                </small>
+              </div>
+            );
+          })}
+        </div>
+        {!independent && rule && (
+          <>
+            <label className="studio-reel-field">
+              Arrangement symbol
+              <select
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                {symbols.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="studio-reel-fields">
+              <label className="studio-reel-field">
+                Minimum stops between matches
+                <input
+                  type="number"
+                  min={0}
+                  max={maxReelLength - 1}
+                  step={1}
+                  required
+                  value={rule.minSeparation}
+                  onChange={(event) =>
+                    changeRule("minSeparation", event.target.valueAsNumber || 0)
+                  }
+                />
+              </label>
+              <label className="studio-reel-field">
+                Maximum stack
+                <input
+                  type="number"
+                  min={1}
+                  max={maxReelLength}
+                  step={1}
+                  required
+                  value={rule.maxStack}
+                  onChange={(event) =>
+                    changeRule("maxStack", event.target.valueAsNumber || 0)
+                  }
+                />
+              </label>
+              <label className="studio-reel-field">
+                Maximum in 3 visible rows
+                <input
+                  type="number"
+                  min={0}
+                  max={3}
+                  step={1}
+                  required
+                  value={rule.maxVisible}
+                  onChange={(event) =>
+                    changeRule("maxVisible", event.target.valueAsNumber || 0)
+                  }
+                />
+              </label>
+            </div>
+            <p className="studio-symbol-note">
+              Limits apply across the wrap seam and to every visible window.
+            </p>
+          </>
+        )}
+        <button type="submit">
+          {independent ? "Apply weights" : "Regenerate unlocked stops"}
+        </button>
+        {editing && (
+          <button type="button" onClick={() => draft.discardPending()}>
+            Restore applied frequencies
+          </button>
+        )}
+        {problem && <p role="alert">{problem}</p>}
+      </fieldset>
+    </form>
+  );
+}

@@ -2,6 +2,7 @@
 use super::DiversityMinima;
 use crate::{
     Amount,
+    independent::{CellDraws, NaturalCells},
     lines::{EnumerationError, enumerate},
     resolution::ResolvedSnapshot,
     round::{MAX_STEPS, RoundError, Rules, play_resolved_round},
@@ -93,6 +94,7 @@ pub struct SupportEvidence {
     budget: usize,
     replays: BTreeMap<Amount, usize>,
     searched: usize,
+    unused_completions: u64,
 }
 
 fn gcd(mut left: u64, mut right: u64) -> u64 {
@@ -117,10 +119,18 @@ fn natural_support(
             limit,
         }) => {
             let definition = &snapshot.snapshot().definition;
-            let symbols = definition
-                .strips
-                .each_ref()
-                .map(|strip| strip.iter().map(String::as_str).collect::<BTreeSet<_>>());
+            let symbols = match &definition.independent_weights {
+                Some(weights) => std::array::from_fn(|_| {
+                    weights
+                        .iter()
+                        .map(|(id, _)| id.as_str())
+                        .collect::<BTreeSet<_>>()
+                }),
+                None => definition
+                    .strips
+                    .each_ref()
+                    .map(|strip| strip.iter().map(String::as_str).collect::<BTreeSet<_>>()),
+            };
             // Every paid prefix requires its symbol on each reel it spans.
             let amounts = definition
                 .awards
@@ -176,6 +186,12 @@ pub fn inspect_support(
         budget: search_budget,
         replays,
         searched: seeds.len(),
+        unused_completions: {
+            let definition = &snapshot.snapshot().definition;
+            CellDraws::new(definition)
+                .map(|draws| NaturalCells::new(draws, definition).unused_completions())
+                .unwrap_or(1)
+        },
     })
 }
 
@@ -311,7 +327,8 @@ impl SupportEvidence {
         let NaturalSupport::Enumerated { counts, .. } = &self.natural else {
             return None;
         };
-        Some(keys.iter().filter_map(|key| counts.get(key)).sum())
+        let count = keys.iter().filter_map(|key| counts.get(key)).sum::<u64>();
+        Some(count.saturating_mul(self.unused_completions))
     }
 }
 

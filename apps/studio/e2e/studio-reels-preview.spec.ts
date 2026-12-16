@@ -277,3 +277,80 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
     ),
   ).toBe(true);
 });
+
+test("regenerates a reel atomically and switches live feasibility to independent weights", async ({
+  page,
+}) => {
+  const bank = await openReels(page);
+  const source = page.getByLabel("Draw source");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  const cherryStop = bank.getByRole("button", {
+    name: /^Reel 1, stop 1, Cherry/u,
+  });
+  await cherryStop.click();
+  await page.getByRole("button", { name: "Lock stop", exact: true }).click();
+  await page.getByText("Weights and arrangement", { exact: true }).click();
+  const reel = page.getByRole("group", { name: "Reel 1 frequencies" });
+  const regenerate = reel.getByRole("button", {
+    name: "Regenerate unlocked stops",
+  });
+  await reel.getByLabel("Cherry weight").fill("60");
+  await expect(reel.getByText("Requested 46.15%")).toBeVisible();
+  await reel.getByLabel("Maximum in 3 visible rows").fill("0");
+  await regenerate.click();
+  await expect(reel.getByRole("alert")).toContainText(
+    "Infeasible count for cherry",
+  );
+  await expect(cherryStop).toHaveAccessibleName(/locked/u);
+  await reel.getByLabel("Maximum in 3 visible rows").fill("3");
+  await regenerate.click();
+  await expect(reel.getByText("Achieved 5/10 (50.00%)")).toBeVisible();
+  await expect(cherryStop).toHaveAccessibleName(/locked/u);
+  await undo.click();
+  await expect(reel.getByLabel("Cherry weight")).toHaveValue("30");
+  await redo.click();
+  await expect(reel.getByLabel("Cherry weight")).toHaveValue("60");
+
+  await source.selectOption("independent");
+  await expect(bank).toHaveCount(0);
+  const weights = page.getByRole("group", { name: "Independent weights" });
+  for (const symbol of ["Bell", "Lemon", "Star", "Diamond", "Seven"]) {
+    await weights.getByLabel(`${symbol} weight`).fill("0");
+  }
+  await weights.getByRole("button", { name: "Apply weights" }).click();
+  await expect(weights.getByText("Applied 100.00%")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  const feasibility = page.getByRole("region", { name: "Feasibility" });
+  const check = feasibility.getByRole("button", { name: "Check feasibility" });
+  const reply = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/studio/lines-feasibility",
+  );
+  await check.click();
+  expect((await reply).ok()).toBe(true);
+  await expect(feasibility.getByRole("status")).toContainText(
+    "Checked weighted cell combinations.",
+  );
+
+  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await source.selectOption("cyclic");
+  await expect(cherryStop).toHaveAccessibleName(/locked/u);
+  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await expect(feasibility.getByRole("status")).toBeEmpty();
+  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await undo.click();
+  await expect(source).toHaveValue("independent");
+  await expect(weights.getByText("Applied 100.00%")).toBeVisible();
+  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await expect(page.getByLabel("Scenario award")).toHaveText("26×");
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await source.selectOption("cyclic");
+  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await expect(page.getByLabel("Scenario award")).toHaveText("26×");
+});

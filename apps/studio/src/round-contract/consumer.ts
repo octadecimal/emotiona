@@ -8,7 +8,7 @@ function unique(values: readonly string[]): boolean {
   return new Set(values).size === values.length;
 }
 
-function readDefinition(value: unknown) {
+export function readDefinition(value: unknown, independent = false) {
   const wire = object(value, "version id modeId symbols strips lines awards");
   const definition = {
     version: version(wire.version),
@@ -31,10 +31,11 @@ function readDefinition(value: unknown) {
   };
   ensure(unique(definition.symbols), "invalid symbol IDs");
   ensure(
-    definition.strips.every(
-      (strip) =>
-        strip.length > 0 &&
-        strip.every((symbol) => definition.symbols.includes(symbol)),
+    definition.strips.every((strip) =>
+      independent
+        ? strip.length === 0
+        : strip.length > 0 &&
+          strip.every((symbol) => definition.symbols.includes(symbol)),
     ),
     "invalid strip",
   );
