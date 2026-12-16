@@ -31,7 +31,7 @@ async function signIn(page: Page, username: string) {
 }
 
 async function signInAtWelcome(page: Page, username: string) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await signIn(page, username);
   await expect(welcome(page)).toBeVisible();
 }
@@ -1010,7 +1010,7 @@ test("locks expired edits and clears them after signing in to another account", 
   await expire("523");
   await signIn(page, user(testInfo, "reader"));
   await expect(welcome(page)).toBeVisible();
-  await expect(page).toHaveURL(/\/$/u);
+  await expect(page).toHaveURL(/\/studio\/0$/u);
   await expect(page.getByText(title, { exact: true })).toHaveCount(0);
   await page.goto(gameUrl);
   await expect(page.getByRole("alert")).toBeVisible();

@@ -56,7 +56,7 @@ test("maps disabled symbol settings without exposing disabled reel destinations"
     ...orchardLines,
     symbols: [...orchardLines.symbols, { ...plum, name: "Purple plum" }],
   });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByText("Personal library", { exact: true }).click();
   await page.getByText("Import definition or table", { exact: true }).click();
@@ -132,7 +132,7 @@ test("previews imports and forks authorized templates as independent private dra
   browser,
 }) => {
   const title = `Library ${randomUUID().slice(0, 8)}`;
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByText("Personal library", { exact: true }).click();
   await page.getByText("Import definition or table", { exact: true }).click();
@@ -301,7 +301,6 @@ test("previews imports and forks authorized templates as independent private dra
     await reader.getByLabel("Username").fill("studio-guest");
     await reader.getByLabel("Password").fill("test");
     await reader.getByRole("button", { name: "Sign in" }).click();
-    await reader.getByRole("button", { name: "Try Studio preview" }).click();
     await reader.getByText("Personal library", { exact: true }).click();
     const readerLibrary = reader.getByRole("region", {
       name: "Library controls",

@@ -6,7 +6,7 @@ use crate::{
         Failure,
         protocol::{Visibility, new_game_id, valid_key, valid_title},
         revision_protocol::MAX_DEFINITION_BYTES,
-        store::{Receipt, Result, StoreError, authorized, read, with_receipt},
+        store::{Receipt, Result, StoreError, authorized, read, runs, with_receipt},
     },
     request::{Fields, valid_game_id},
 };
@@ -54,11 +54,89 @@ pub(in crate::games) enum Action {
         editor: String,
         format: ImportFormat,
     },
+    CopyLegacyDraft {
+        operation_id: String,
+        title: String,
+        source: LegacySource,
+        definition: String,
+        editor: String,
+    },
     ForkStudioTemplate {
         operation_id: String,
         template_id: String,
         title: String,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(in crate::games) enum LegacySource {
+    Draft {
+        game_id: String,
+        revision: i64,
+        model: String,
+    },
+    Run {
+        game_id: String,
+        revision: i64,
+        run_id: String,
+    },
+}
+
+impl LegacySource {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Draft {
+                game_id,
+                revision,
+                model,
+            } => {
+                valid_game_id(game_id)
+                    && *revision > 0
+                    && matches!(model.as_str(), "symbols" | "reels")
+            }
+            Self::Run {
+                game_id,
+                revision,
+                run_id,
+            } => valid_game_id(game_id) && *revision > 0 && valid_game_id(run_id),
+        }
+    }
+
+    fn origin(self, tx: &Transaction<'_>, member: i64) -> Result<Value> {
+        match self {
+            Self::Draft {
+                game_id,
+                revision,
+                model,
+            } => {
+                read::owned_game(tx, member, &game_id)?.check_content(revision)?;
+                let exists: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_drafts WHERE game_id = ?1 AND model = ?2)",
+                    (&game_id, &model),
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Err(StoreError::Missing);
+                }
+                Ok(json!({"kind":"legacyDraft","gameId":game_id,"revision":revision,"model":model}))
+            }
+            Self::Run {
+                game_id,
+                revision,
+                run_id,
+            } => {
+                runs::accessible_revision(tx, member, &game_id, Some(revision))?;
+                runs::require_run(tx, &game_id, &run_id)?;
+                Ok(json!({"kind":"legacyRun","gameId":game_id,"revision":revision,"runId":run_id}))
+            }
+        }
+    }
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -85,6 +163,7 @@ impl Action {
                 | "saveStudioTemplate"
                 | "saveStudioRevisionTemplate"
                 | "importStudioDraft"
+                | "copyLegacyDraft"
                 | "forkStudioTemplate"
         ) {
             return Ok(None);
@@ -137,6 +216,18 @@ impl Action {
             } => {
                 valid_key(operation_id) && valid_title(title) && valid_material(definition, editor)
             }
+            Self::CopyLegacyDraft {
+                operation_id,
+                title,
+                source,
+                definition,
+                editor,
+            } => {
+                valid_key(operation_id)
+                    && valid_title(title)
+                    && source.valid()
+                    && valid_material(definition, editor)
+            }
             Self::ForkStudioTemplate {
                 operation_id,
                 template_id,
@@ -172,7 +263,8 @@ pub(in crate::games) fn execute(
     );
     let dependencies = match &action {
         Action::SaveStudioTemplate { definition, .. }
-        | Action::ImportStudioDraft { definition, .. } => Some(
+        | Action::ImportStudioDraft { definition, .. }
+        | Action::CopyLegacyDraft { definition, .. } => Some(
             resolve_lines(definition)
                 .map(|value| json!(Dependencies::from(&value)).to_string())
                 .map_err(|_| StoreError::InvalidDefinition)?,
@@ -262,6 +354,30 @@ pub(in crate::games) fn execute(
                             editor,
                             definition,
                             origin: json!({"kind":"import","format":format}),
+                        },
+                        &dependencies.ok_or(StoreError::InvalidDefinition)?,
+                    )
+                })?;
+                Ok(json!({"gameId": receipt.game_id}))
+            }
+            Action::CopyLegacyDraft {
+                operation_id,
+                title,
+                source,
+                definition,
+                editor,
+            } => {
+                let receipt = with_receipt(tx, member, &operation_id, &digest, || {
+                    let origin = source.origin(tx, member)?;
+                    new_draft(
+                        tx,
+                        member,
+                        now,
+                        &title,
+                        Material {
+                            definition,
+                            editor,
+                            origin,
                         },
                         &dependencies.ok_or(StoreError::InvalidDefinition)?,
                     )

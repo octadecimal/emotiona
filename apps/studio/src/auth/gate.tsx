@@ -6,10 +6,17 @@ import type { RecoveryAccess } from "../games/use-saved-games";
 import { useGenerationSelection } from "../generation/selection";
 import { SignIn } from "./sign-in";
 import { StudioPreviewHost } from "../studio-preview/host";
+import {
+  legacyStudioPath,
+  linesEntry,
+  linesStudioPath,
+} from "../studio-preview/entry";
 import { studioPreviewRegistry } from "../studio-preview/production";
 import { RunHistory } from "../studio-preview/run-history";
 import type { RunHistoryProps } from "../studio-preview/run-history";
 import { createPreviewPersistence } from "../studio-preview/saved-history";
+import { ReleaseVersion } from "../release-history/release-version";
+import { SignOutButton } from "../views";
 
 type State =
   | { readonly kind: "checking" }
@@ -113,7 +120,7 @@ export function AuthGate() {
     if (state.kind !== "signed-in") return;
     if (account.username !== state.account.username) {
       recovery.current?.abandon();
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", legacyStudioPath);
       setState({ kind: "signed-in", account });
       setRecovering(false);
       return;
@@ -136,6 +143,27 @@ export function AuthGate() {
           key={state.account.username}
           registry={studioPreviewRegistry}
           viewer={state.account.username}
+          entryPath={
+            [legacyStudioPath, linesStudioPath].includes(
+              window.location.pathname,
+            )
+              ? window.location.pathname
+              : "/"
+          }
+          directEntry={linesEntry(
+            window.location.pathname,
+            window.location.search,
+          )}
+          legacyHref={legacyStudioPath}
+          chooserAccount={
+            <>
+              <ReleaseVersion />
+              <SignOutButton
+                username={state.account.username}
+                onClick={handleSignOut}
+              />
+            </>
+          }
           {...(persistence && { persistence })}
         >
           <Studio
@@ -143,6 +171,7 @@ export function AuthGate() {
             onSignOut={handleSignOut}
             signingOut={signingOut}
             savedGames
+            legacyHome={legacyStudioPath}
             suspended={recovering}
             registerRecovery={registerRecovery}
           />
@@ -154,7 +183,7 @@ export function AuthGate() {
           recoveryFailed={recoveryFailed}
           onAbandon={() => {
             recovery.current?.abandon();
-            window.location.replace("/");
+            window.location.replace(legacyStudioPath);
           }}
         />
       )}

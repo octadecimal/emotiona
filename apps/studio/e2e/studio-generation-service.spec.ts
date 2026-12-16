@@ -41,7 +41,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   const extended = randomBytes(16).toString("hex");
   const uncovered = randomBytes(16).toString("hex");
   const mismatch = randomBytes(16).toString("hex");
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();

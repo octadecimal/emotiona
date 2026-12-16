@@ -26,7 +26,7 @@ test("inspects the live baseline, preserves draw replay, and verifies two swaps 
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");
@@ -157,7 +157,7 @@ test("restores direct search after undoing the final swap on a short run", async
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");

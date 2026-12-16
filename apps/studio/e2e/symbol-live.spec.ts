@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 async function createGame(page: Page) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Create your game" }).click();
   const dialog = page.getByRole("dialog");
   const name = dialog.getByRole("textbox", { name: "Game name" });

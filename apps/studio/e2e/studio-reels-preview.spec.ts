@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 async function openReels(page: Page) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();

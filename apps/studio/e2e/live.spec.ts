@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expectStaticLandscape } from "./landscape-assertions";
 
 async function openExample(page: Page) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   const plan = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/v1/plan" &&

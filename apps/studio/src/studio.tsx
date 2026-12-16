@@ -42,6 +42,7 @@ import type { Visibility } from "./games/client";
 import { linkedGame, useSavedGames } from "./games/use-saved-games";
 import type { RecoveryAccess } from "./games/use-saved-games";
 import { useStudioPreviewActive } from "./studio-preview/host";
+import { ConversionDialog } from "./legacy-conversion/conversion-dialog";
 import "./games/saved-games.css";
 
 type ExitAction = "new" | "welcome" | "sign-out";
@@ -65,6 +66,7 @@ interface AccountSession {
   onSignOut: (() => void) | undefined;
   signingOut: boolean;
   savedGames: boolean;
+  legacyHome: string | undefined;
   suspended: boolean;
   registerRecovery: ((access: RecoveryAccess | null) => void) | undefined;
 }
@@ -74,6 +76,7 @@ const AccountContext = createContext<AccountSession>({
   onSignOut: undefined,
   signingOut: false,
   savedGames: false,
+  legacyHome: undefined,
   suspended: false,
   registerRecovery: undefined,
 });
@@ -93,6 +96,7 @@ function StudioLayout() {
     onSignOut,
     signingOut,
     savedGames,
+    legacyHome,
     suspended,
     registerRecovery,
   } = useContext(AccountContext);
@@ -115,6 +119,11 @@ function StudioLayout() {
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
+  const [conversion, setConversion] = useState<{
+    runId: string | null;
+    gameId: string;
+    trigger: HTMLButtonElement;
+  } | null>(null);
   const tourReturn = useRef<{
     trigger: HTMLButtonElement;
     x: number;
@@ -153,7 +162,7 @@ function StudioLayout() {
       void navigate({ to: "/workspace", replace: true });
     },
     () => {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", legacyHome ?? "/");
       setLinked(null);
       if (!temporary) void navigate({ to: "/", replace: true });
     },
@@ -224,7 +233,7 @@ function StudioLayout() {
     session.set(null);
     if (savedGames) {
       if (linkedGame(window.location.pathname)) {
-        window.history.replaceState(null, "", "/");
+        window.history.replaceState(null, "", legacyHome ?? "/");
       }
       setLinked(null);
       setSessionOnlyDirty(false);
@@ -517,6 +526,23 @@ function StudioLayout() {
               {saved.failure}
             </p>
           )}
+          {legacyHome && owner && !temporary && (
+            <div className="studio-container">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={(event) =>
+                  setConversion({
+                    gameId: owner.game.id,
+                    runId: null,
+                    trigger: event.currentTarget,
+                  })
+                }
+              >
+                Preview saved draft conversion
+              </button>
+            </div>
+          )}
           <Workspace
             key={
               owner
@@ -525,12 +551,29 @@ function StudioLayout() {
             }
             game={saved.entry.game}
             saved={saved.workspace}
+            onConvertRun={
+              legacyHome && !temporary
+                ? (runId, trigger) => {
+                    const gameId = saved.entry?.game.id;
+                    if (gameId) setConversion({ gameId, runId, trigger });
+                  }
+                : undefined
+            }
             onSessionOnlyChange={owner ? setSymbolWork : undefined}
             actions={runActions}
             registerExport={temporary ? undefined : registerExport}
             active={ownerActive}
           />
         </div>
+      )}
+      {conversion && account && !suspended && (
+        <ConversionDialog
+          viewer={account.username}
+          gameId={conversion.gameId}
+          runId={conversion.runId}
+          trigger={conversion.trigger}
+          onClose={() => setConversion(null)}
+        />
       )}
       {temporary && (
         <div
@@ -736,6 +779,7 @@ export function Studio({
   onSignOut,
   signingOut = false,
   savedGames = false,
+  legacyHome,
   suspended = false,
   registerRecovery,
 }: {
@@ -744,6 +788,7 @@ export function Studio({
   onSignOut?: () => void;
   signingOut?: boolean;
   savedGames?: boolean;
+  legacyHome?: string;
   suspended?: boolean;
   registerRecovery?: (access: RecoveryAccess | null) => void;
 } = {}) {
@@ -755,6 +800,7 @@ export function Studio({
         onSignOut,
         signingOut,
         savedGames,
+        legacyHome,
         suspended,
         registerRecovery,
       }}

@@ -65,7 +65,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   page,
 }, info) => {
   test.setTimeout(120_000);
-  await page.goto("/");
+  await page.goto("/studio/0");
   const owner =
     info.project.name === "desktop" ? "journey-desktop" : "journey-phone";
   await signIn(page, owner);
@@ -370,7 +370,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   browser,
 }, info) => {
   test.setTimeout(90_000);
-  await page.goto("/");
+  await page.goto("/studio/0");
   await signIn(page, "studio-member");
   await expect(welcome(page)).toBeVisible();
   const title = "Public Shell " + info.project.name;
@@ -396,7 +396,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
       .getByText("Saved", { exact: true }),
   ).toBeVisible();
 
-  await page.goto("/");
+  await page.goto("/studio/0");
   await button(page, "Try Studio preview").click();
   await button(page, "Start 5×3 Lines").click();
   await button(page, "Diamond").click();

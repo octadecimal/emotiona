@@ -18,7 +18,7 @@ test("returns to the exact scrolled and paused personal workspace", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/ }).press("Enter");
   const name = page.getByRole("textbox");
   await name.fill("Personal Ridge");
@@ -68,7 +68,7 @@ test("introduces what Studio makes before the example and odds exercise", async 
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: "Take the guided tour" })
     .press("Enter");
@@ -98,7 +98,7 @@ test("restores the exercise on Back before the pending drag can reach planning",
     if (new URL(request.url()).pathname === "/api/v1/plan")
       requests.push(request.postData());
   });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: "Take the guided tour" })
     .press("Enter");
@@ -179,7 +179,7 @@ test("closes the slider on the first Escape and survives an aborted plan complet
       return response;
     };
   });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/i }).press("Enter");
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Personal Payouts");
@@ -275,7 +275,7 @@ test("keeps keyboard focus on Back as a tooltip settles", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: "Take the guided tour" })
     .press("Enter");
@@ -356,7 +356,7 @@ test("teaches the concepts before opening the example workspace", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: "Take the guided tour" })
     .press("Enter");
@@ -392,7 +392,7 @@ test("retries first generation, search, optimized generation, and comparison", a
 }) => {
   test.setTimeout(65_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   const launch = page.getByRole("button", { name: "Take the guided tour" });
   await launch.press("Enter");
   await reachExercise(page);
@@ -458,7 +458,7 @@ test("aborts pending generation when leaving and can launch fresh", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   const launch = page.getByRole("button", { name: "Take the guided tour" });
   await launch.press("Enter");
   await reachExercise(page);
@@ -502,7 +502,7 @@ test("retries the original plan and can skip a failed search", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   const error = {
     status: 503,
     json: {
@@ -583,7 +583,7 @@ test("walks the full Midnight Valley tour and keeps file actions explicit", asyn
       accountWrites.push(`${request.method()} ${path}`);
   });
   page.on("download", () => downloads++);
-  await page.goto("/");
+  await page.goto("/studio/0");
   const launch = page.getByRole("button", { name: "Take the guided tour" });
   await launch.press("Enter");
   const welcomeUrl = page.url();
@@ -1203,7 +1203,7 @@ test("uses the tour pan timings and suspends a personal search until return", as
     phone ? { width: 375, height: 812 } : { width: 1440, height: 970 },
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");
@@ -1248,7 +1248,7 @@ test("skips by keyboard on a reduced-motion phone and preserves a personal draft
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/i }).press("Enter");
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Personal draft");

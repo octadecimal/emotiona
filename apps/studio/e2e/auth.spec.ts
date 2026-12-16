@@ -92,8 +92,8 @@ test("redirects a deep link to sign-in and returns after signing in", async ({
 });
 
 async function signInAtRoot(page: Page) {
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/sign-in$/u);
+  await page.goto("/studio/0");
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fstudio%2F0$/u);
   await signIn(page, "studio-member", "test");
   await expect(welcome(page)).toBeVisible();
 }
@@ -130,7 +130,7 @@ test("returns to sign-in when the session expires", async ({
     },
   ]);
   await page.getByRole("button", { name: /Explore Solar Ridge/ }).click();
-  await expect(page).toHaveURL(/\/sign-in\?expired=1$/u);
+  await expect(page).toHaveURL(/\/sign-in\?expired=1&next=%2Fstudio%2F0$/u);
   await expect(
     page.getByText("Your session ended. Sign in again to continue."),
   ).toBeVisible();

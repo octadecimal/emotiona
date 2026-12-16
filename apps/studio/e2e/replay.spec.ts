@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 test("exports a diagnostic, reopens it in the session, and inspects it after reload", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");
@@ -56,7 +56,7 @@ test("reopens edited pools and keeps a same-title foreign replay outside the act
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/i }).press("Enter");
   await page.getByRole("textbox", { name: "Game name" }).fill("Solar Ridge");
   await page.getByRole("button", { name: "Create game" }).press("Enter");

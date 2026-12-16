@@ -73,7 +73,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   test.setTimeout(60_000);
   const owner =
     testInfo.project.name === "desktop" ? "analysis-desktop" : "analysis-phone";
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
