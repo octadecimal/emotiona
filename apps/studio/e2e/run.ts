@@ -16,12 +16,18 @@ const accounts = [
   ["create-member", "studio-guest"],
   ["create-member", "analysis-desktop"],
   ["create-member", "analysis-phone"],
-  ...["history", "artifacts", "pause", "slots", "reconnect"].flatMap(
-    (scenario) =>
-      ["desktop", "phone"].map(
-        (device) =>
-          ["create-member", `generation-${scenario}-${device}`] as const,
-      ),
+  ...[
+    "history",
+    "artifacts",
+    "pause",
+    "pause-retry",
+    "slots",
+    "reconnect",
+  ].flatMap((scenario) =>
+    ["desktop", "phone"].map(
+      (device) =>
+        ["create-member", `generation-${scenario}-${device}`] as const,
+    ),
   ),
   ["create-member", "saved-desktop"],
   ["create-member", "saved-phone"],
