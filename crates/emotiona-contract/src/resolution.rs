@@ -1,7 +1,7 @@
 mod exact;
 
 use crate::stream::STREAM_VERSION;
-use crate::{Award, Definition, Line, Snapshot, require};
+use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use exact::Quantize;
 use serde::{
     Deserialize, Deserializer,
@@ -276,6 +276,104 @@ fn canonical_math(snapshot: &Snapshot, stream: u32) -> serde_json::Result<Vec<u8
         lines,
         awards,
     ))
+}
+
+#[derive(Deserialize)]
+struct CanonicalMath(
+    String,
+    u32,
+    u32,
+    u32,
+    u32,
+    String,
+    Bounded<String, MAX_SYMBOLS>,
+    [Bounded<String, MAX_STOPS>; 5],
+    Bounded<(String, [usize; 5]), MAX_LINES>,
+    Bounded<(String, usize, Amount), MAX_AWARDS>,
+);
+
+/// Reopens canonical v1 executable math without the authoring document.
+/// The definition ID is set to the math digest because authoring provenance is
+/// absent from this format. Mode and event-path identities are retained.
+pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
+    require(
+        bytes.len() <= MAX_BYTES,
+        "canonical math exceeds byte limit",
+    )?;
+    let CanonicalMath(
+        tag,
+        version,
+        definition_version,
+        evaluator_version,
+        stream_version,
+        mode_id,
+        symbols,
+        strips,
+        lines,
+        awards,
+    ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    require(
+        tag == "emotiona-lines-math"
+            && (
+                version,
+                definition_version,
+                evaluator_version,
+                stream_version,
+            ) == (1, 1, 1, STREAM_VERSION),
+        "unsupported canonical math version",
+    )?;
+    require(
+        valid_id(&mode_id)
+            && symbols.0.iter().all(|id| valid_id(id))
+            && lines.0.iter().all(|(id, _)| valid_id(id)),
+        "invalid math ID",
+    )?;
+    require(
+        symbols.0.is_sorted()
+            && lines.0.is_sorted_by_key(|(id, _)| id)
+            && awards.0.is_sorted_by_key(|(id, count, _)| (id, *count)),
+        "unordered canonical math",
+    )?;
+    let math_hash = format!("{:x}", Sha256::digest(bytes));
+    let snapshot = Snapshot {
+        version,
+        id: math_hash.clone(),
+        evaluator_version,
+        definition: Definition {
+            version: definition_version,
+            id: math_hash.clone(),
+            mode_id,
+            symbols: symbols.0,
+            strips: strips.map(|strip| strip.0),
+            lines: lines
+                .0
+                .into_iter()
+                .map(|(id, rows)| Line { id, rows })
+                .collect(),
+            awards: awards
+                .0
+                .into_iter()
+                .map(|(symbol_id, count, amount)| Award {
+                    symbol_id,
+                    count,
+                    amount,
+                })
+                .collect(),
+        },
+    };
+    snapshot.validate()?;
+    require(
+        canonical_math(&snapshot, stream_version).map_err(|error| error.to_string())? == bytes,
+        "noncanonical math bytes",
+    )?;
+    Ok(ResolvedSnapshot {
+        snapshot,
+        stream_version,
+        canonical_math: bytes.to_vec(),
+        math_hash,
+        presentation: None,
+        target_hash: None,
+    })
 }
 
 /// Resolves bounded v1 Lines authoring JSON into executable math and an immutable identity.
