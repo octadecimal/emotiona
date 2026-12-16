@@ -132,7 +132,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   return (
     <div className="studio-symbol-library">
       <div
-        className="studio-preview-actions"
+        className="studio-preview-actions studio-preview-ghost studio-preview-tabs"
         role="group"
         aria-label="Game views"
       >

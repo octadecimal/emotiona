@@ -697,8 +697,12 @@ export function Generate({
       {stage === "generate" &&
         selection.report &&
         available.includes("analyze") && (
-          <div className="studio-preview-actions">
-            <button type="button" onClick={() => openStage("analyze")}>
+          <div className="studio-preview-actions studio-preview-next">
+            <button
+              type="button"
+              className="studio-preview-primary"
+              onClick={() => openStage("analyze")}
+            >
               Analyze selected result
             </button>
           </div>

@@ -582,10 +582,12 @@ export function StudioPreviewHost<Draft>({
             <p>Reopening restores the last stage using the starting draft.</p>
           )}
           {sourceError && <p role="alert">{sourceError}</p>}
-          <button type="button" onClick={exit}>
-            Return to existing Studio
-          </button>
-          {chooserAccount}
+          <div className="studio-preview-start-footer">
+            <button type="button" onClick={exit}>
+              Return to existing Studio
+            </button>
+            {chooserAccount}
+          </div>
         </main>
       )}
     </>

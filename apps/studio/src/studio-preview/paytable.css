@@ -9,8 +9,7 @@
 
 .studio-pay-matrix table {
   width: 100%;
-  border-collapse: separate;
-  border-spacing: 0 0.25rem;
+  border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
 
@@ -23,38 +22,60 @@
   font-size: 0.75rem;
 }
 
+.studio-pay-matrix thead th:not(:first-child) {
+  padding-inline-end: 0.6rem;
+  text-align: end;
+}
+
 .studio-pay-matrix tbody tr {
-  background: #192534;
+  border-top: 1px solid var(--preview-border);
+}
+
+.studio-pay-matrix tbody tr:last-child {
+  border-bottom: 1px solid var(--preview-border);
 }
 
 .studio-pay-matrix tbody tr[data-selected="true"] {
-  background: #203c41;
+  background: #172e33;
+  box-shadow: inset 2px 0 var(--preview-accent);
 }
 
 .studio-pay-matrix td,
 .studio-pay-matrix th {
-  padding: 0.15rem;
+  padding: 0.3rem 0.15rem;
 }
 
-.studio-pay-matrix button {
+.studio-preview .studio-pay-matrix button {
   width: 100%;
   min-width: 0;
-  padding: 0.2rem;
+  padding: 0.35rem 0.6rem;
   border-color: transparent;
   background: transparent;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 
-.studio-pay-matrix th button {
+.studio-preview .studio-pay-matrix button:hover:not(:disabled) {
+  border-color: #3a4b60;
+  background: #18212d;
+}
+
+.studio-preview .studio-pay-matrix th button {
   display: flex;
-  gap: 0.3rem;
+  gap: 0.55rem;
   align-items: center;
   text-align: start;
 }
 
-.studio-pay-matrix button[aria-pressed="true"] {
+.studio-preview .studio-pay-matrix button[aria-pressed="true"] {
   border-color: var(--preview-accent);
-  background: #122b30;
+  background: #1a3a3b;
+  color: var(--preview-accent);
+}
+
+.studio-preview .studio-pay-matrix th button[aria-pressed="true"] {
+  border-color: transparent;
+  background: transparent;
 }
 
 .studio-pay-matrix button[data-proposed="true"] {
@@ -89,22 +110,42 @@
 
 .studio-pay-progression,
 .studio-pay-default {
-  margin-top: 0.8rem;
-  padding-top: 0.8rem;
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 0.9rem;
   border-top: 1px solid var(--preview-border);
 }
 
-.studio-pay-progression h3 {
-  margin-bottom: 0.45rem;
+.studio-pay-progression > .studio-preview-actions {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 0.55rem;
+  background: var(--preview-input);
+}
+
+.studio-preview .studio-pay-progression > .studio-preview-actions button {
+  min-height: 2.25rem;
+  border-color: transparent;
+  background: transparent;
+}
+
+.studio-preview
+  .studio-pay-progression
+  > .studio-preview-actions
+  button:is(:hover:not(:disabled), [aria-pressed="true"]) {
+  border-color: transparent;
+  background: var(--preview-accent-soft);
 }
 
 .studio-pay-curve {
   display: block;
   width: 100%;
   max-width: 30rem;
-  margin: 0.45rem auto;
-  background: #101923;
-  border-radius: 0.45rem;
+  margin: 0.25rem auto;
+  font-size: 0.6875rem;
 }
 
 .studio-pay-form fieldset {

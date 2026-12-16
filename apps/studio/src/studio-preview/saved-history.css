@@ -1,8 +1,9 @@
 .studio-preview .studio-saved-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
   gap: 0.5rem 0.75rem;
+  min-width: 0;
 }
 
 .studio-preview .studio-saved-controls label,
@@ -11,6 +12,16 @@
   gap: 0.25rem;
   min-width: 0;
   max-width: 100%;
+  color: var(--preview-secondary);
+  font-size: 0.75rem;
+  font-weight: 560;
+}
+
+/* In the shell toolbar, keep each label beside its field. */
+.studio-preview-toolbar .studio-saved-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .studio-preview .studio-saved-controls input,
@@ -18,17 +29,27 @@
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
+  color: var(--preview-text);
+  font-size: 0.8125rem;
+}
+
+.studio-preview .studio-saved-controls [role="status"] {
+  color: var(--preview-muted);
+  font-size: 0.75rem;
 }
 
 .studio-preview .studio-saved-history {
+  display: grid;
+  gap: 0.75rem;
   flex-basis: 100%;
   min-width: 0;
   max-width: 100%;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--preview-border);
 }
 
 .studio-preview .studio-saved-history fieldset {
   min-width: 0;
-  margin-block: 0.75rem;
 }
 
 .studio-preview .studio-saved-history fieldset label {
@@ -36,6 +57,8 @@
   align-items: baseline;
   flex-direction: row;
   gap: 0.5rem;
+  color: var(--preview-text);
+  font-size: 0.8125rem;
 }
 
 .studio-preview .studio-run-history {

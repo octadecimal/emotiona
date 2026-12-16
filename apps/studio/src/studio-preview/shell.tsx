@@ -30,7 +30,10 @@ function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="studio-preview-history">
-      <div className="studio-preview-actions" aria-label="Draft history">
+      <div
+        className="studio-preview-actions studio-preview-ghost"
+        aria-label="Draft history"
+      >
         <button
           type="button"
           onClick={draft.undo}
@@ -252,8 +255,11 @@ export function StudioShell<Draft>({
     <main className="studio-preview">
       <header className="studio-preview-header">
         <Brand />
+        <span className="studio-preview-game" aria-hidden="true">
+          {source.name}
+        </span>
         <div
-          className="studio-preview-actions"
+          className="studio-preview-actions studio-preview-ghost"
           role="group"
           aria-label="Utility panels"
         >
@@ -281,7 +287,7 @@ export function StudioShell<Draft>({
               </button>
             ))}
         </div>
-        <div className="studio-preview-actions">
+        <div className="studio-preview-actions studio-preview-ghost">
           {stage && registry.contextualHelp && <WorkflowHelp stage={stage} />}
           {exitButton}
         </div>
@@ -314,10 +320,12 @@ export function StudioShell<Draft>({
         </div>
         {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
       </div>
-      <DraftHistory draft={draft} />
-      {savedHistory}
+      <div className="studio-preview-toolbar">
+        <DraftHistory draft={draft} />
+        {savedHistory}
+      </div>
       {pendingStage && pendingStage !== stage && (
-        <div className="studio-preview-card">
+        <div className="studio-preview-card studio-preview-notice">
           {available.includes(pendingStage) ? (
             <p role="status">
               Return to {stages[pendingStage]} to finish the unapplied edit.
@@ -367,7 +375,11 @@ export function StudioShell<Draft>({
             stage === "game" &&
             available.includes("targets") && (
               <div className="studio-preview-actions studio-preview-next">
-                <button type="button" onClick={() => openStage("targets")}>
+                <button
+                  type="button"
+                  className="studio-preview-primary"
+                  onClick={() => openStage("targets")}
+                >
                   Continue to Targets
                 </button>
               </div>

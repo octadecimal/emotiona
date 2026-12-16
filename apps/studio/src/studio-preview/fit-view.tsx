@@ -693,8 +693,12 @@ export function FitView({
         />
       )}
       {available.includes("generate") && (
-        <div className="studio-preview-actions">
-          <button type="button" onClick={() => openStage("generate")}>
+        <div className="studio-preview-actions studio-preview-next">
+          <button
+            type="button"
+            className="studio-preview-primary"
+            onClick={() => openStage("generate")}
+          >
             Continue to Generate
           </button>
         </div>
