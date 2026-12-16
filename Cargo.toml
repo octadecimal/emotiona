@@ -1,5 +1,10 @@
 [workspace]
-members = ["crates/emotiona-core", "crates/emotiona-api", "crates/emotiona-contract"]
+members = [
+    "crates/emotiona-core",
+    "crates/emotiona-api",
+    "crates/emotiona-contract",
+    "crates/emotiona-export",
+]
 resolver = "3"
 
 [workspace.package]
