@@ -1378,3 +1378,29 @@ fn idle_expiry_respects_download_leases_and_reclaims_shared_quota() {
     );
     real(auth, &account, 1, 1).unwrap();
 }
+
+#[test]
+fn revoked_replay_session_releases_lease_without_returning_evidence() {
+    let fixtures = Store::new();
+    let auth = &fixtures.auth;
+    let account = account(auth);
+    real(auth, &account, 1, 1).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    let independent = fixtures.reopen();
+
+    let replay = store::with_replay_lease(auth, &account, &id(1), |_| {
+        independent.db().execute(
+            "DELETE FROM sessions WHERE account_id = ?1",
+            [account.account_id],
+        )?;
+        Ok(())
+    });
+    assert!(matches!(replay, Err(Error::Unauthenticated)));
+    let remaining: i64 = independent
+        .db()
+        .query_row("SELECT count(*) FROM generation_read_leases", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(remaining, 0);
+}

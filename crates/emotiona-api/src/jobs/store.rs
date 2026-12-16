@@ -376,8 +376,8 @@ pub(super) fn with_replay_lease<T>(
         Ok(evidence)
     })?;
     let result = inspect(evidence);
-    write(auth, |tx, now| {
-        authorize(tx, account, now)?;
+    let (authorized, lease_active) = write(auth, |tx, now| {
+        let authorized = account.is_active(tx, now)?;
         let active = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM generation_read_leases
              WHERE owner = ?1 AND job_id = ?2 AND lease_id = ?3 AND expires_at > ?4)",
@@ -386,10 +386,15 @@ pub(super) fn with_replay_lease<T>(
         )?;
         retention::release_run_lease(tx, owner, id, &lease)?;
         expire(tx, now)?;
-        Ok(active)
-    })?
-    .then_some(result)
-    .ok_or(Error::Missing)?
+        Ok((authorized, active))
+    })?;
+    if !authorized {
+        return Err(Error::Unauthenticated);
+    }
+    if !lease_active {
+        return Err(Error::Missing);
+    }
+    result
 }
 
 fn read_evidence(
