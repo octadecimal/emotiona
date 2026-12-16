@@ -43,6 +43,7 @@ mod v3;
 mod games;
 mod jobs;
 mod lines_feasibility;
+mod lines_scenario;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
 use site::Site;
@@ -289,6 +290,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
             post(lines_feasibility::check),
         )
         .route("/api/games", get(games::context).post(games::operation))
+        .merge(lines_scenario::routes())
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))

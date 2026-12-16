@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { resolveLines } from "../round-contract/resolution";
+import { resolveLines, resolveLinesMath } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
 import {
   changeSymbolParticipation,
@@ -8,6 +8,54 @@ import {
   symbolReferences,
 } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
+
+it("keeps a disabled duplicate in history without changing executable Lines", () => {
+  const starter = decodeLinesDraft(orchardLines);
+  const draft = createStudioDraft(starter, decodeLinesDraft, "base");
+  const copy = { id: "copy", rows: [1, 1, 1, 1, 1], enabled: false };
+  draft.edit("Duplicate line", (value) => ({
+    ...value,
+    lines: [...value.lines, copy],
+  }));
+  const duplicated = draft.revision.get().value;
+  expect(duplicated.lines.at(-1)).toEqual(copy);
+  expect(linesAuthoringJson(duplicated)).toEqual(linesAuthoringJson(starter));
+  expect(() =>
+    draft.edit("Enable duplicate", (value) => ({
+      ...value,
+      lines: value.lines.map((line) =>
+        line.id === copy.id ? { ...line, enabled: true } : line,
+      ),
+    })),
+  ).toThrow();
+  expect(draft.history.get().position).toBe(1);
+  draft.undo();
+  expect(draft.revision.get().value).toBe(starter);
+  draft.redo();
+  expect(draft.revision.get().value).toBe(duplicated);
+});
+
+it("validates the geometry and ID of inactive paths and allows all lines to be disabled", () => {
+  const lines = orchardLines.lines.map((line) => ({ ...line, enabled: false }));
+  const draft = decodeLinesDraft({ ...orchardLines, lines });
+  expect(resolveLinesMath(linesAuthoringJson(draft)).definition.lines).toEqual(
+    [],
+  );
+  const invalid = [
+    { id: "missing-row", rows: [0, 0, 0, 0] },
+    { id: "out-of-range", rows: [0, 0, 0, 0, 3] },
+    { id: "middle", rows: [0, 1, 2, 2, 2] },
+    { id: "bad id", rows: [0, 0, 0, 0, 0] },
+  ];
+  for (const line of invalid) {
+    expect(() =>
+      decodeLinesDraft({
+        ...draft,
+        lines: [...lines, { ...line, enabled: false }],
+      }),
+    ).toThrow();
+  }
+});
 
 it("preserves exact Lines identity when Diamond's presentation and fit settings change", async () => {
   const starter = decodeLinesDraft(orchardLines);

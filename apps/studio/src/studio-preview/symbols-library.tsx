@@ -1,9 +1,14 @@
-import { memo, useState } from "react";
+import { memo } from "react";
 import { useStudioSelector, useStudioValue } from "./draft";
+import { gameView, gameViews } from "./lines-game-view";
+import type { GameView } from "./lines-game-view";
 import { findOnReel, reelViewing, selectedStop, wrap } from "./reel-viewing";
 import { ReelsEditor } from "./reels-editor";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { Paytable, paySelection } from "./paytable";
+import { Paylines } from "./paylines";
+import { LinesScenario } from "./lines-scenario";
+import { activeLines } from "./lines-draft";
 import type { EditorProps } from "./registry";
 import { SymbolGlyph } from "./symbol-glyph";
 import "./symbols.css";
@@ -82,20 +87,19 @@ const SymbolRow = memo(function SymbolRow({
   );
 });
 
-type LibraryView = "Symbols" | "Reels" | "Paytable";
-
 export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
   const { symbols, awards, strips, lines } = useStudioSelector(
     draft.revision,
     ({ value }) => value,
   );
-  const [view, setView] = useState<LibraryView>("Symbols");
+  const viewing = gameView(draft);
+  const view = useStudioValue(viewing);
   const pending = useStudioValue(draft.pending);
   const maxWeight = Math.max(1, ...symbols.map(({ weight }) => weight.value));
   const enabled = symbols.filter(({ enabled }) => enabled);
 
-  function open(next: LibraryView) {
+  function open(next: GameView) {
     if (view === next || draft.pending.get()) return;
     const selection = draft.selection.get();
     const { value } = draft.revision.get();
@@ -107,7 +111,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         : paySelection(selection)?.symbolId;
 
     reelViewing(draft).tool.set(null);
-    if (symbolId) {
+    if (symbolId && next !== "Paylines" && next !== "Win Rules") {
       const symbol = { kind: "symbol", id: symbolId };
       if (next === "Reels") {
         draft.select(findOnReel(draft, symbolId) ?? symbol);
@@ -115,7 +119,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         draft.select(symbol);
       }
     }
-    setView(next);
+    viewing.set(next);
   }
 
   return (
@@ -125,35 +129,30 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         role="group"
         aria-label="Game views"
       >
-        <button
-          type="button"
-          aria-pressed={view === "Symbols"}
-          disabled={pending}
-          onClick={() => open("Symbols")}
-        >
-          Symbols
-        </button>
-        <button
-          type="button"
-          aria-pressed={view === "Reels"}
-          disabled={pending}
-          onClick={() => open("Reels")}
-        >
-          Reels
-        </button>
-        <button
-          type="button"
-          aria-pressed={view === "Paytable"}
-          disabled={pending}
-          onClick={() => open("Paytable")}
-        >
-          Paytable
-        </button>
+        {gameViews.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={view === name}
+            disabled={pending}
+            onClick={() => open(name)}
+          >
+            {name}
+          </button>
+        ))}
       </div>
       {view === "Reels" ? (
         <ReelsEditor {...props} />
       ) : view === "Paytable" ? (
         <Paytable {...props} />
+      ) : view === "Paylines" ? (
+        <Paylines draft={draft} testRules={() => open("Win Rules")} />
+      ) : view === "Win Rules" ? (
+        <LinesScenario
+          draft={draft}
+          editLines={() => open("Paylines")}
+          openPaytable={() => open("Paytable")}
+        />
       ) : (
         <div className="studio-preview-card">
           <div className="studio-symbol-section-title">
@@ -202,7 +201,8 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         </div>
       )}
       <p className="studio-symbol-note">
-        5×3 cyclic Lines · {strips.length} reels · {lines.length} paylines
+        5×3 cyclic Lines · {strips.length} reels · {activeLines(lines).length}{" "}
+        enabled paylines
       </p>
     </div>
   );

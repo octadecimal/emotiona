@@ -68,12 +68,48 @@ pub fn trace_stops(
 ) -> Result<Vec<LineTrace<'_>>, RoundError> {
     let definition = &snapshot.snapshot().definition;
     let grid = cyclic_window(definition, stops)?;
+    Ok(trace_grid(definition, &grid))
+}
+
+/// A rule check on a painted grid. It carries no seed or natural stop evidence.
+#[derive(Debug, Serialize)]
+pub struct Scenario<'a> {
+    pub total: Amount,
+    pub trace: Vec<LineTrace<'a>>,
+}
+
+pub fn evaluate_scenario<'a>(
+    snapshot: &'a ResolvedSnapshot,
+    columns: Grid<'_>,
+) -> Result<Scenario<'a>, &'static str> {
+    let definition = &snapshot.snapshot().definition;
+    if columns
+        .iter()
+        .flatten()
+        .any(|symbol| !definition.symbols.iter().any(|enabled| enabled == symbol))
+    {
+        return Err("Paint every position with an enabled symbol.");
+    }
+    let trace = trace_grid(definition, &columns);
+    let total = trace
+        .iter()
+        .flat_map(|line| &line.matches)
+        .filter(|candidate| candidate.disposition == MatchDisposition::Accepted)
+        .try_fold(0_u64, |sum, candidate| sum.checked_add(candidate.amount.0))
+        .ok_or("The scenario award exceeds the exact payout limit.")?;
+    Ok(Scenario {
+        total: Amount(total),
+        trace,
+    })
+}
+
+fn trace_grid<'a>(definition: &'a Definition, grid: &Grid<'_>) -> Vec<LineTrace<'a>> {
     let evaluator = CyclicLines::new(definition);
-    Ok(evaluator
+    evaluator
         .lines
         .iter()
         .map(|line| {
-            let (matched_prefix, candidates) = evaluator.candidates(line, &grid);
+            let (matched_prefix, candidates) = evaluator.candidates(line, grid);
             let winner = highest(candidates);
             let matches = candidates
                 .iter()
@@ -100,7 +136,7 @@ pub fn trace_stops(
                 matches,
             }
         })
-        .collect())
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Eq)]
