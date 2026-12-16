@@ -24,7 +24,7 @@ Open the linked HTML studies in a browser. Use **Reset sample** or reload to res
 | Study | What to try | Decision carried forward |
 | --- | --- | --- |
 | [01 · Shell](../plans/studio-shell.md#slice-1-workspace-and-history) | Read the delivered workspace and history summary. | Keep contextual landing, shared selection and grouped undo. |
-| [02 · Generate](../plans/mockups/studio-generation/4.html) | Select a filling bucket, seek, pause and play. | Keep animated charts and visible progress. The chime control in early studies is superseded. |
+| [02 · Generate](../plans/studio-generation.md#slice-4-live-generation) | Select a filling bucket, seek, pause playback and pause the live job. | Keep animated charts, visible progress and independent playback controls. |
 | [03 · Editors](../plans/studio-game.md#slice-2-symbols-and-parameter-inspector) | Follow Diamond from Symbols to its reel and paytable references. | Shared selection and inspector. Symbols table stays read-only. |
 | [04 · Reel scrolling](../plans/studio-game.md#slice-3-live-reel-manipulation) | Drag through a cyclic boundary in Reels. | Update the visible rows live and keep viewing offsets outside game math. |
 | [05 · Mixed lengths](../plans/studio-game.md#slice-4-mixed-lengths-and-constraints) | Move the 6-stop strip beside 72, 100, 48 and 120-stop neighbors. | Independent lengths and positions. One-reel and linked movement. Add per-reel bounds and locks. |

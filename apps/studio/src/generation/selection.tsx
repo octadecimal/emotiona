@@ -1,0 +1,172 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  digestPattern,
+  jobIdPattern,
+  readGenerationInput,
+  readGenerationJob,
+  readGenerationResult,
+  requireGenerationOwner,
+} from "./client";
+import { generationRunHash, jobReport } from "./report";
+import type { GenerationReport } from "./report";
+
+export interface SavedGenerationRun {
+  id: string;
+  /** SHA-256 of the artifact bytes from the strong /input ETag. */
+  inputDigest: string;
+  /** SHA-256 of the artifact bytes from the strong /result ETag. */
+  resultDigest: string;
+}
+
+type Stored = { runs: readonly SavedGenerationRun[]; selected: string | null };
+
+function isSavedRun(value: unknown): value is SavedGenerationRun {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    jobIdPattern.test(value.id) &&
+    "inputDigest" in value &&
+    typeof value.inputDigest === "string" &&
+    digestPattern.test(value.inputDigest) &&
+    "resultDigest" in value &&
+    typeof value.resultDigest === "string" &&
+    digestPattern.test(value.resultDigest)
+  );
+}
+
+function load(key: string): Stored {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (
+      stored &&
+      typeof stored === "object" &&
+      "runs" in stored &&
+      Array.isArray(stored.runs)
+    ) {
+      const runs: unknown[] = stored.runs;
+      return {
+        runs: runs.slice(0, 16).filter(isSavedRun),
+        selected:
+          "selected" in stored && typeof stored.selected === "string"
+            ? stored.selected
+            : null,
+      };
+    }
+  } catch {
+    // Storage may be unavailable in this browser.
+  }
+  return { runs: [], selected: null };
+}
+
+type Selection = {
+  owner: string;
+  current: SavedGenerationRun | null;
+  report: GenerationReport | null;
+  saved: readonly SavedGenerationRun[];
+  select: (run: SavedGenerationRun | null, report?: GenerationReport) => void;
+  remember: (run: SavedGenerationRun) => void;
+};
+
+const GenerationSelection = createContext<Selection | null>(null);
+
+export function useGenerationSelection() {
+  return useContext(GenerationSelection);
+}
+
+function include(runs: readonly SavedGenerationRun[], run: SavedGenerationRun) {
+  return [run, ...runs.filter(({ id }) => id !== run.id)].slice(0, 16);
+}
+
+export async function verifyGenerationSelection(
+  run: SavedGenerationRun,
+  owner: string,
+  signal: AbortSignal,
+) {
+  await requireGenerationOwner(owner, signal);
+  const [job, input, result] = await Promise.all([
+    readGenerationJob(run.id, signal),
+    readGenerationInput(run.id, signal),
+    readGenerationResult(run.id, signal),
+  ]);
+  if (
+    !job.expiresAt ||
+    input.digest !== run.inputDigest ||
+    result.digest !== run.resultDigest
+  ) {
+    throw new Error("This saved result no longer matches its generation job.");
+  }
+  await requireGenerationOwner(owner, signal);
+  return jobReport(result.data, job, generationRunHash(input.data, job));
+}
+
+export function GenerationSelectionProvider({
+  owner,
+  children,
+}: {
+  owner: string;
+  children: ReactNode;
+}) {
+  const key = `emotiona:generation-results:${owner}`;
+  const [stored, setStored] = useState(() => load(key));
+  const [restore] = useState(() =>
+    stored.runs.find(({ id }) => id === stored.selected),
+  );
+  const [selection, setSelection] = useState<{
+    run: SavedGenerationRun | null;
+    report?: GenerationReport;
+  } | null>(null);
+
+  useEffect(() => {
+    const run = selection === null ? restore : selection.run;
+    if (!run || selection?.report) return;
+    const request = new AbortController();
+    void verifyGenerationSelection(run, owner, request.signal)
+      .then((report) => {
+        if (!request.signal.aborted)
+          setSelection((previous) =>
+            previous === selection ? { run, report } : previous,
+          );
+      })
+      .catch(() => {
+        // A disconnected or expired selection can be reopened from Saved results.
+      });
+    return () => request.abort();
+  }, [owner, restore, selection]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(stored));
+    } catch {
+      // The selection still works in this page.
+    }
+  }, [key, stored]);
+
+  return (
+    <GenerationSelection.Provider
+      value={{
+        owner,
+        current: selection?.run ?? null,
+        report: selection?.report ?? null,
+        saved: stored.runs,
+        remember: (run) =>
+          setStored((previous) =>
+            previous.runs.some(({ id }) => id === run.id)
+              ? previous
+              : { ...previous, runs: include(previous.runs, run) },
+          ),
+        select: (run, report) => {
+          setSelection({ run, ...(report ? { report } : {}) });
+          setStored((previous) => ({
+            runs: run ? include(previous.runs, run) : previous.runs,
+            selected: run?.id ?? null,
+          }));
+        },
+      }}
+    >
+      {children}
+    </GenerationSelection.Provider>
+  );
+}
