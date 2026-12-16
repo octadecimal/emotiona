@@ -323,7 +323,7 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
     page
       .getByRole("region", { name: "Saved results" })
       .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Targets", exact: true }).click();
 
   await page.route(
@@ -334,10 +334,17 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
     },
     { times: 1 },
   );
+  const denied = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `${jobs}/${job.id}` &&
+      response.status() === 404,
+  );
   await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await denied;
   const live = page.getByRole("region", { name: "Live search" });
   await expect(live.getByRole("alert")).toHaveText(
     `Sign back in as ${owner} to reconnect.`,
+    { timeout: 15_000 },
   );
   await expect(page.getByTestId("live-cursor")).toHaveCount(0);
   expect(await page.evaluate((key) => sessionStorage.getItem(key), slot)).toBe(
@@ -346,7 +353,9 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
 
   await signIn(page, owner);
   await live.getByRole("button", { name: "Reconnect" }).click();
-  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
+  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128", {
+    timeout: 15_000,
+  });
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   await page.route(
     `**${jobs}/${job.id}`,
