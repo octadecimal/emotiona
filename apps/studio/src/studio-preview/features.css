@@ -1,0 +1,222 @@
+.studio-features {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.studio-features h2,
+.studio-features h3,
+.studio-features p {
+  margin: 0;
+}
+
+.studio-features header,
+.studio-feature-test,
+.studio-features form,
+.studio-feature-properties {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.studio-feature-work {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(12rem, 2fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.studio-feature-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas:
+    "base ."
+    "entry bypass"
+    "feature bypass"
+    "start bypass"
+    "credit bypass"
+    "retrigger loop"
+    "exit loop"
+    "settled .";
+  align-items: stretch;
+  gap: 1rem 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+}
+
+.studio-feature-flow [data-node] {
+  position: relative;
+  display: grid;
+}
+
+.studio-feature-flow [data-node="base"] {
+  grid-area: base;
+}
+.studio-feature-flow [data-node="entry"] {
+  grid-area: entry;
+}
+.studio-feature-flow [data-node="feature"] {
+  grid-area: feature;
+}
+.studio-feature-flow [data-node="start"] {
+  grid-area: start;
+}
+.studio-feature-flow [data-node="credit"] {
+  grid-area: credit;
+}
+.studio-feature-flow [data-node="retrigger"] {
+  grid-area: retrigger;
+}
+.studio-feature-flow [data-node="exit"] {
+  grid-area: exit;
+}
+.studio-feature-flow [data-node="settled"] {
+  grid-area: settled;
+}
+
+.studio-feature-flow [data-node]:not([data-node="base"])::before {
+  content: "↓";
+  position: absolute;
+  inset: -1.1rem 0 auto;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.studio-feature-flow button {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.5rem;
+  text-align: start;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+
+.studio-feature-flow button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--ring);
+}
+
+.studio-feature-flow span,
+.studio-feature-bypass,
+.studio-feature-loop {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+
+.studio-feature-bypass,
+.studio-feature-loop {
+  align-content: center;
+  padding: 0 0.4rem;
+  border: 1px dashed var(--border);
+  border-inline-start: 0;
+  border-radius: 0 0.65rem 0.65rem 0;
+}
+
+.studio-feature-bypass {
+  grid-area: bypass;
+}
+.studio-feature-loop {
+  grid-area: loop;
+}
+
+.studio-feature-rules {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-feature-rules > li,
+.studio-feature-state {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+
+.studio-feature-rule-properties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.studio-feature-rules .studio-feature-rule-properties {
+  margin-top: 0.5rem;
+}
+
+.studio-feature-rule-properties section {
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+}
+
+.studio-feature-rule-properties h4 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.studio-feature-rule-properties p,
+.studio-feature-state dd {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+}
+
+.studio-feature-state dt {
+  font-weight: 600;
+}
+.studio-feature-state dd {
+  margin: 0 0 0.5rem;
+}
+
+.studio-feature-properties p,
+.studio-feature-notice,
+.studio-feature-identity {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+}
+
+.studio-feature-properties {
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+
+.studio-features label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.studio-features input,
+.studio-features select {
+  width: 100%;
+  max-width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+}
+
+.studio-feature-weights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.studio-feature-test form {
+  justify-items: start;
+}
+
+.studio-feature-identity output {
+  display: block;
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 850px) {
+  .studio-feature-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

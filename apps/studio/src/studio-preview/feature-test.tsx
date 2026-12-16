@@ -1,0 +1,137 @@
+import { useEffect, useRef, useState } from "react";
+import { RoundPlayer } from "../round-player/player";
+import { readPlayback } from "../round-player/source";
+import type { RoundPlayback } from "../round-player/source";
+import { resolveLines } from "../round-contract/resolution";
+import { ensure, object } from "../round-contract/wire";
+import { sendStudioRequest } from "../service-transport";
+import { linesAuthoringJson } from "./lines-draft";
+import type { LinesDraft } from "./lines-draft";
+
+export function FeatureTest({ value }: { value: LinesDraft }) {
+  const [pending, setPending] = useState(false);
+  const [playback, setPlayback] = useState<RoundPlayback>();
+  const [error, setError] = useState("");
+  const request = useRef<AbortController>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const config = value.freeSpins;
+  const name = value.symbols.find(({ id }) => id === config?.symbolId)?.name;
+
+  async function run(seedNumber: number, forced: boolean) {
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError("");
+    setPlayback(undefined);
+    try {
+      const bytes = new Uint8Array(32);
+      new DataView(bytes.buffer).setUint32(28, seedNumber);
+      const draft = linesAuthoringJson(value);
+      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":4096,"cap":"${value.targets.cap.toString()}"}}`;
+      const response = await sendStudioRequest(
+        forced ? "/api/studio/feature-test" : "/api/studio/seeded-round",
+        body,
+        controller.signal,
+      );
+      const data: unknown = await response.json();
+      if (!response.ok) {
+        const problem =
+          typeof data === "object" && data !== null && "error" in data
+            ? data.error
+            : null;
+        throw new Error(
+          problem &&
+            typeof problem === "object" &&
+            "message" in problem &&
+            typeof problem.message === "string"
+            ? problem.message
+            : "The round could not be completed.",
+        );
+      }
+      if (forced) {
+        const wire = object(data, "kind events");
+        ensure(
+          wire.kind === "forced-final-spin",
+          "Invalid forced test response.",
+        );
+        setPlayback(
+          readPlayback({
+            kind: "scenario",
+            events: wire.events,
+            forcedGridSequences: [],
+          }),
+        );
+      } else {
+        const { mathHash } = await resolveLines(draft);
+        ensure(
+          typeof data === "object" &&
+            data !== null &&
+            "snapshotId" in data &&
+            data.snapshotId === mathHash,
+          "The replay does not match the current math hash.",
+        );
+        setPlayback(
+          readPlayback({ kind: "natural", protocol: "seeded-v1", round: data }),
+        );
+      }
+    } catch (problem) {
+      if (!controller.signal.aborted)
+        setError(
+          problem instanceof Error
+            ? problem.message
+            : "The round could not be completed.",
+        );
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  return (
+    <div className="studio-feature-test">
+      <p>
+        Entry needs {config?.entryThreshold} {name} symbols and a retrigger
+        needs {config?.retriggerThreshold}.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(
+            event.currentTarget,
+            event.nativeEvent.submitter,
+          );
+          void run(
+            Number(fields.get("seed")),
+            fields.get("scenario") === "forced",
+          );
+        }}
+      >
+        <label>
+          Seed{" "}
+          <input
+            name="seed"
+            type="number"
+            min={0}
+            max={0xffff_ffff}
+            step={1}
+            defaultValue={3}
+            required
+          />
+        </label>
+        <div className="studio-preview-actions">
+          <button disabled={pending}>Run seeded round</button>
+          <button name="scenario" value="forced" disabled={pending}>
+            Force final-spin retrigger
+          </button>
+        </div>
+      </form>
+      <p className="studio-feature-notice">
+        Forced tests enter Free Spins and add one retrigger on the last starting
+        spin, with other retriggers suppressed. They cannot be used for
+        generation.
+      </p>
+      {pending && <p role="status">Running round…</p>}
+      {error && <p role="alert">{error}</p>}
+      {playback && <RoundPlayer playback={playback} />}
+    </div>
+  );
+}

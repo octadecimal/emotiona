@@ -8,6 +8,7 @@ export const gameViews = [
   "Paytable",
   "Paylines",
   "Win Rules",
+  "Features",
 ] as const;
 export type GameView = (typeof gameViews)[number];
 

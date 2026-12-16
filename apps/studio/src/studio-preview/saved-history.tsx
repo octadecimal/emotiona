@@ -6,7 +6,7 @@ import type { GameEntry } from "../games/client";
 import { validGameId } from "../targets/service";
 import { useStudioValue } from "./draft";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";
-import { decodeLinesDraft } from "./lines-draft";
+import { decodeLinesDraft, withoutFreeSpins } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
   createRevisionClient,
@@ -190,6 +190,7 @@ const groups = [
   { label: "Symbol labels and icons", key: "presentation" },
   { label: "Paths", key: "lines" },
   { label: "Paytable and win rules", key: "payouts" },
+  { label: "Free Spins", key: "features" },
   { label: "Target mix", key: "targets" },
 ] as const;
 type Group = (typeof groups)[number]["key"];
@@ -207,6 +208,11 @@ function parts(draft: LinesDraft) {
       awards: draft.awards,
       paytable: draft.paytable,
       winRules: draft.winRules,
+      autoFreeSpinsWinRules: draft.autoFreeSpinsWinRules,
+    },
+    features: {
+      freeSpins: draft.freeSpins,
+      featureWeights: draft.featureWeights,
     },
     targets: draft.targets,
   };
@@ -228,11 +234,14 @@ function adopt(
     throw new Error(
       "The symbol IDs differ. Fork the revision to keep its symbols.",
     );
-  const includedPayouts = choices.includes("payouts")
-    ? adopted.payouts
-    : parts(current).payouts;
+  const adoptPayouts = choices.includes("payouts");
+  const adoptFeatures = choices.includes("features");
+  if (adoptPayouts && !adoptFeatures && current.freeSpins && !source.winRules)
+    throw new Error(
+      "This revision has no Win Rules. Also adopt Free Spins to remove the feature, or keep the current Paytable and win rules.",
+    );
   if (
-    choices.includes("payouts") &&
+    adoptPayouts &&
     source.awards.some(
       (award) =>
         !current.symbols.some(
@@ -243,9 +252,17 @@ function adopt(
     throw new Error(
       "Enable the symbols used by these awards before adopting the paytable.",
     );
+  const base =
+    adoptFeatures && !source.freeSpins ? withoutFreeSpins(current) : current;
   return decodeLinesDraft({
-    ...current,
-    ...includedPayouts,
+    ...base,
+    ...(adoptPayouts && {
+      ...adopted.payouts,
+      autoFreeSpinsWinRules: adoptFeatures
+        ? source.autoFreeSpinsWinRules
+        : undefined,
+    }),
+    ...(adoptFeatures && adopted.features),
     ...(choices.includes("presentation") && {
       symbols: current.symbols.map((symbol) => ({
         ...symbol,
@@ -638,7 +655,10 @@ function SavedHistory({
               {groups.map(({ label, key }) => {
                 const changed =
                   encodeEditor(currentParts[key]) !==
-                  encodeEditor(compared[key]);
+                    encodeEditor(compared[key]) ||
+                  (key === "features" &&
+                    currentParts.payouts.autoFreeSpinsWinRules !==
+                      compared.payouts.autoFreeSpinsWinRules);
                 return (
                   <label key={key}>
                     <input

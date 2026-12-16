@@ -306,6 +306,7 @@ fn app_with_checkpoints(
         .route("/api/games", get(games::context).post(games::operation))
         .merge(lines_scenario::routes())
         .route("/api/studio/seeded-round", post(seeded_round::replay))
+        .route("/api/studio/feature-test", post(seeded_round::test_feature))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -733,9 +734,7 @@ fn round_response_too_large() -> ApiError {
     )
 }
 
-fn encode_round(
-    round: &emotiona_contract::round::GeneratedRound,
-) -> Result<Vec<u8>, serde_json::Error> {
+fn encode_round(round: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {
     #[derive(Default)]
     struct BoundedBody(Vec<u8>);
 
