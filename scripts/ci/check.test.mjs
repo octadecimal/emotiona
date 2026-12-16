@@ -1,23 +1,54 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkBrowser, checkJobs, checkShardJobs } from './check.mjs';
+import { checkBrowser, checkJobs, checkShardJobs, selectWorkspace } from './check.mjs';
+
+test('only configured protected main pushes in Emotiona select the trusted workspace', () => {
+  const trusted = {
+    CACHE_CONFIGURED: 'true',
+    GITHUB_EVENT_NAME: 'push',
+    GITHUB_REPOSITORY: 'octadecimal/emotiona',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_REF_PROTECTED: 'true',
+  };
+  assert.equal(selectWorkspace('false', trusted), 'trusted');
+  assert.equal(selectWorkspace('true', trusted), 'none');
+  for (const overrides of [
+    { CACHE_CONFIGURED: 'false' },
+    { CACHE_CONFIGURED: undefined },
+    { GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/42/merge' },
+    { GITHUB_EVENT_NAME: 'pull_request_target' },
+    { GITHUB_REPOSITORY: 'fork/emotiona' },
+    { GITHUB_REF: 'refs/heads/feature' },
+    { GITHUB_REF_PROTECTED: 'false' },
+  ]) {
+    assert.equal(selectWorkspace('false', { ...trusted, ...overrides }), 'regular');
+  }
+  assert.throws(() => selectWorkspace('', trusted), /docs_only/);
+});
 
 test('required check accepts successful code jobs and the docs-only skip path', () => {
-  checkJobs('false', 'success', 'success', 'success');
-  checkJobs('true', 'success', 'skipped', 'skipped');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success');
+  checkJobs('false', 'trusted', 'success', 'skipped', 'success', 'success');
+  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped');
 });
 
 test('required check rejects missing or non-successful code jobs and invalid docs-only results', () => {
   for (const args of [
-    ['false', 'success', 'success', 'failure'],
-    ['false', 'success', 'success', 'cancelled'],
-    ['false', 'success', 'success', 'skipped'],
-    ['false', 'success', 'success'],
-    ['false', 'success', 'skipped', 'success'],
-    ['true', 'success', 'failure', 'skipped'],
-    ['true', 'success', 'success', 'skipped'],
-    ['true', 'failure', 'skipped', 'skipped'],
-    ['', 'success', 'success', 'success'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'failure'],
+    ['false', 'trusted', 'success', 'skipped', 'success', 'cancelled'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'skipped'],
+    ['false', 'trusted', 'success', 'skipped', 'success'],
+    ['false', 'regular', 'success', 'skipped', 'success', 'success'],
+    ['false', 'trusted', 'success', 'skipped', 'failure', 'success'],
+    ['false', 'trusted', 'success', 'skipped', 'skipped', 'success'],
+    ['false', 'trusted', 'success', 'success', 'success', 'success'],
+    ['false', 'none', 'success', 'skipped', 'skipped', 'success'],
+    ['false', '', 'success', 'success', 'skipped', 'success'],
+    ['true', 'none', 'success', 'failure', 'skipped', 'skipped'],
+    ['true', 'none', 'success', 'skipped', 'success', 'skipped'],
+    ['true', 'none', 'failure', 'skipped', 'skipped', 'skipped'],
+    ['true', 'trusted', 'success', 'skipped', 'success', 'skipped'],
+    ['', 'regular', 'success', 'success', 'skipped', 'success'],
   ]) {
     assert.throws(() => checkJobs(...args), /Required CI jobs/, args.join(', '));
   }

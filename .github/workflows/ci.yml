@@ -21,6 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
+      workspace-path: ${{ steps.workspace.outputs.path }}
       history-artifact-id: ${{ steps.history.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +67,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      - name: Select the workspace job
+        id: workspace
+        env:
+          DOCS_ONLY: ${{ steps.changes.outputs.docs_only }}
+          CACHE_CONFIGURED: >-
+            ${{ vars.EMOTIONA_CACHE_ENABLED == 'true' &&
+                vars.EMOTIONA_CACHE_URL != '' &&
+                vars.EMOTIONA_CACHE_TAILNET_CLIENT_ID != '' &&
+                vars.EMOTIONA_CACHE_TAILNET_AUDIENCE != '' && 'true' || 'false' }}
+        run: node scripts/ci/check.mjs workspace "$DOCS_ONLY" >> "$GITHUB_OUTPUT"
       - name: Test CI change detection and required check guards
         run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs
       - name: Test release history and stamping offline
@@ -114,9 +125,9 @@ jobs:
 
   workspace:
     needs: hygiene
-    if: needs.hygiene.outputs.docs_only == 'false'
+    if: needs.hygiene.outputs.workspace-path == 'regular'
     runs-on: ubuntu-latest
-    steps:
+    steps: &workspace-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -130,7 +141,25 @@ jobs:
         run: rustc --version
       - name: Install dependencies
         run: corepack pnpm install --frozen-lockfile
+      - name: Test the remote cache with disposable local endpoints
+        run: node --test scripts/ci/remote-cache.test.mjs
+      - name: Join the tailnet for Nx caching
+        id: cache-tailnet
+        if: github.job == 'workspace_trusted'
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.EMOTIONA_CACHE_TAILNET_CLIENT_ID }}
+          audience: ${{ vars.EMOTIONA_CACHE_TAILNET_AUDIENCE }}
+          tags: tag:emotiona-cache-ci
+          version: 1.104.4
+          use-cache: 'false'
+          timeout: 20s
+          retry: '1'
       - name: Run workspace checks
+        env:
+          # outcome reflects the actual join result even after continue-on-error.
+          EMOTIONA_CACHE_URL: ${{ steps.cache-tailnet.outcome == 'success' && vars.EMOTIONA_CACHE_URL || '' }}
         run: corepack pnpm check
       - name: List unsharded Studio browser test IDs
         working-directory: apps/studio
@@ -144,6 +173,19 @@ jobs:
           path: ${{ runner.temp }}/studio-inventory.json
           if-no-files-found: error
           overwrite: true
+
+  workspace_trusted:
+    needs: hygiene
+    if: >-
+      ${{ needs.hygiene.outputs.workspace-path == 'trusted' &&
+          github.repository == 'octadecimal/emotiona' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.ref_protected }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps: *workspace-steps
 
   browser:
     name: browser (${{ matrix.shard }}/2)
@@ -194,7 +236,7 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, workspace, browser]
+    needs: [hygiene, workspace, workspace_trusted, browser]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -214,10 +256,12 @@ jobs:
       - name: Require successful jobs for the selected path
         env:
           DOCS_ONLY: ${{ needs.hygiene.outputs.docs_only }}
+          WORKSPACE_PATH: ${{ needs.hygiene.outputs.workspace-path }}
           HYGIENE: ${{ needs.hygiene.result }}
           WORKSPACE: ${{ needs.workspace.result }}
+          TRUSTED_WORKSPACE: ${{ needs.workspace_trusted.result }}
           BROWSER: ${{ needs.browser.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$HYGIENE" "$WORKSPACE" "$BROWSER"
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER"
       - name: Require both individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash

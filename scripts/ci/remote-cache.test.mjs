@@ -173,6 +173,7 @@ test("authenticated Nx checks reuse a successful result across separate workspac
   const before = id.requests;
   await expectRun(workspace(t), env, "fresh", ["--skip-nx-cache"]);
   await expectRun(workspace(t), { ...env, EMOTIONA_CACHE_URL: "" }, "fresh");
+  await expectRun(workspace(t), { ...env, ACTIONS_ID_TOKEN_REQUEST_TOKEN: "" }, "fresh");
   await expectRun(workspace(t), { ...env, GITHUB_EVENT_NAME: "pull_request" }, "fresh");
   assert.equal(id.requests, before);
 });

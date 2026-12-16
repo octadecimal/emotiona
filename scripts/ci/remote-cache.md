@@ -1,6 +1,17 @@
 # Emotiona CI cache
 
-`corepack pnpm check` uses the local Nx cache by default. To opt in, the protected main push workspace job needs `id-token: write`, access to the cache endpoint through a dedicated cache-only runner identity, and `EMOTIONA_CACHE_URL` pointing at the private HTTPS endpoint. Keep the URL and permissions scoped to that job. Nx release builds continue to use `--skip-nx-cache`.
+`corepack pnpm check` uses the local Nx cache by default. CI selects `workspace_trusted` only for a protected main push to `octadecimal/emotiona` with all four repository variables configured:
+
+| Variable | Value |
+| --- | --- |
+| `EMOTIONA_CACHE_ENABLED` | `true` |
+| `EMOTIONA_CACHE_URL` | Private HTTPS endpoint using the cache host's certificate name |
+| `EMOTIONA_CACHE_TAILNET_CLIENT_ID` | Dedicated cache-only Tailscale federated identity |
+| `EMOTIONA_CACHE_TAILNET_AUDIENCE` | Audience issued for that federated identity |
+
+Only the trusted workspace job requests `id-token: write`. If joining the tailnet fails, workspace checks run with an empty cache URL. The regular workspace job runs the same checks, including the disposable cache tests, on code PRs without GitHub OIDC or tailnet credentials. Nx release builds continue to use `--skip-nx-cache`.
+
+Infrastructure and activation require separate approval. Before enabling the flag, verify disk headroom, the filesystem quota, and TLS. Configure the [Tailscale federated identity](https://tailscale.com/docs/features/workload-identity-federation?tab=github+actions) with Auth Keys write scoped to `tag:emotiona-cache-ci`. Require the repository and its numeric ID, the `.github/workflows/ci.yml` workflow ref on main, and the protected main push claims. Grant that runner tag access only to the cache listener on its dedicated port. Use the cache identity's Tailscale audience for joining and the separate `emotiona-nx-cache` audience for cache requests.
 
 The client asks GitHub for a token with audience `emotiona-nx-cache`. The service checks the token signature and lifetime against GitHub's issuer and public keys. Its policy requires `octadecimal/emotiona`, the configured repository ID, `.github/workflows/ci.yml`, and a push to protected `refs/heads/main`. Pull requests and forks have no production read or write access.
 
@@ -13,3 +24,5 @@ Run the disposable service and separate-workspace Nx checks after installing dep
 ```sh
 node --test scripts/ci/remote-cache.test.mjs
 ```
+
+After approval, validate the live claims, restricted tailnet access, and TLS against a disposable endpoint. Confirm that a second protected main run restores an eligible Cargo check from the first, that rejected identity and endpoint access fall back to local checks, and that a same-repository PR cannot join or access the cache. Confirm that the required check still validates the browser inventory and hands release the correct history artifact.
