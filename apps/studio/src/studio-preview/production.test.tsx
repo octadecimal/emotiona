@@ -98,7 +98,7 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
   await user.type(appliedName, "Unapplied");
   rerender(host(false));
   await user.click(
-    screen.getByRole("button", { name: "Discard unapplied symbol input" }),
+    screen.getByRole("button", { name: "Discard unapplied Game input" }),
   );
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "2× payout" }));

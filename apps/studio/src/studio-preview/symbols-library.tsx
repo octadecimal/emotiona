@@ -3,6 +3,7 @@ import { useStudioSelector, useStudioValue } from "./draft";
 import { findOnReel, reelViewing, selectedStop, wrap } from "./reel-viewing";
 import { ReelsEditor } from "./reels-editor";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { Paytable, paySelection } from "./paytable";
 import type { EditorProps } from "./registry";
 import { SymbolGlyph } from "./symbol-glyph";
 import "./symbols.css";
@@ -10,13 +11,8 @@ import "./symbols.css";
 export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
   const selection = useStudioValue(draft.selection);
   return useStudioSelector(draft.revision, ({ value }) => {
-    const position = selectedStop(value, selection);
-    const id = position
-      ? value.strips[position.reel]?.[position.stop]
-      : selection?.kind === "symbol"
-        ? selection.id
-        : undefined;
-    return value.symbols.find((symbol) => symbol.id === id);
+    if (selection?.kind === "symbol")
+      return value.symbols.find((symbol) => symbol.id === selection.id);
   });
 }
 
@@ -86,7 +82,7 @@ const SymbolRow = memo(function SymbolRow({
   );
 });
 
-type LibraryView = "Symbols" | "Reels" | "Paytable references";
+type LibraryView = "Symbols" | "Reels" | "Paytable";
 
 export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
@@ -95,22 +91,29 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     ({ value }) => value,
   );
   const [view, setView] = useState<LibraryView>("Symbols");
-  const selected = useSelectedSymbol(draft);
   const pending = useStudioValue(draft.pending);
-  const activeView =
-    view === "Paytable references" && !selected ? "Symbols" : view;
   const maxWeight = Math.max(1, ...symbols.map(({ weight }) => weight.value));
   const enabled = symbols.filter(({ enabled }) => enabled);
 
   function open(next: LibraryView) {
-    if (view === next) return;
+    if (view === next || draft.pending.get()) return;
     const selection = draft.selection.get();
+    const { value } = draft.revision.get();
+    const position = selectedStop(value, selection);
+    const symbolId = position
+      ? value.strips[position.reel]?.[position.stop]
+      : selection?.kind === "symbol"
+        ? selection.id
+        : paySelection(selection)?.symbolId;
+
     reelViewing(draft).tool.set(null);
-    if (next === "Reels" && selection?.kind === "symbol") {
-      const stop = findOnReel(draft, selection.id);
-      if (stop) draft.select(stop);
-    } else if (view === "Reels" && selection?.kind === "reel-stop") {
-      draft.select(selected ? { kind: "symbol", id: selected.id } : null);
+    if (symbolId) {
+      const symbol = { kind: "symbol", id: symbolId };
+      if (next === "Reels") {
+        draft.select(findOnReel(draft, symbolId) ?? symbol);
+      } else if (selection?.kind !== "symbol") {
+        draft.select(symbol);
+      }
     }
     setView(next);
   }
@@ -124,32 +127,34 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
       >
         <button
           type="button"
-          aria-pressed={activeView === "Symbols"}
+          aria-pressed={view === "Symbols"}
+          disabled={pending}
           onClick={() => open("Symbols")}
         >
           Symbols
         </button>
         <button
           type="button"
-          aria-pressed={activeView === "Reels"}
+          aria-pressed={view === "Reels"}
           disabled={pending}
           onClick={() => open("Reels")}
         >
           Reels
         </button>
-        {selected && (
-          <button
-            type="button"
-            aria-pressed={activeView === "Paytable references"}
-            onClick={() => open("Paytable references")}
-          >
-            Paytable references
-          </button>
-        )}
+        <button
+          type="button"
+          aria-pressed={view === "Paytable"}
+          disabled={pending}
+          onClick={() => open("Paytable")}
+        >
+          Paytable
+        </button>
       </div>
-      {activeView === "Reels" ? (
+      {view === "Reels" ? (
         <ReelsEditor {...props} />
-      ) : activeView === "Symbols" || !selected ? (
+      ) : view === "Paytable" ? (
+        <Paytable {...props} />
+      ) : (
         <div className="studio-preview-card">
           <div className="studio-symbol-section-title">
             <h2>Symbol library</h2>
@@ -195,45 +200,11 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
             guide a future fit. Current odds come from the reel strips.
           </p>
         </div>
-      ) : (
-        <div className="studio-preview-card">
-          <div className="studio-symbol-section-title">
-            <h2>{activeView}</h2>
-            <small>
-              <SymbolGlyph symbol={selected} /> {selected.name}
-            </small>
-          </div>
-          <AwardReferences
-            awards={awards.filter(({ symbolId }) => symbolId === selected.id)}
-          />
-        </div>
       )}
       <p className="studio-symbol-note">
         5×3 cyclic Lines · {strips.length} reels · {lines.length} paylines
       </p>
     </div>
-  );
-}
-
-function AwardReferences({ awards }: { awards: LinesDraft["awards"] }) {
-  return (
-    <>
-      <p className="studio-symbol-note">
-        Awards in multiples of the total wager.
-      </p>
-      {awards.length ? (
-        <dl className="studio-symbol-references">
-          {awards.map(({ count, multiplier }) => (
-            <div key={count}>
-              <dt>{count} matches</dt>
-              <dd>{multiplier}×</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p>No awards reference this symbol.</p>
-      )}
-    </>
   );
 }
 

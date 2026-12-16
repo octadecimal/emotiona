@@ -70,6 +70,7 @@ export function createStudioDraft<Draft>(
   const dirty = signal(false);
   const pending = signal(false);
   let pendingEditor: Stage | undefined;
+  let discardInput: (() => void) | undefined;
   const estimatesStale = signal(false);
   const selection = signal<StudioSelection | null>(null);
   const mode = signal(initialMode);
@@ -89,6 +90,12 @@ export function createStudioDraft<Draft>(
 
   function publishHistory() {
     history.set({ labels: revisions.map((entry) => entry.label), position });
+  }
+
+  function setPending(value: boolean, editor?: Stage, discard?: () => void) {
+    pendingEditor = value ? editor : undefined;
+    discardInput = value ? discard : undefined;
+    pending.set(value);
   }
 
   function beginEdit(label: string) {
@@ -137,9 +144,11 @@ export function createStudioDraft<Draft>(
     dirty: dirty as Signal<boolean>,
     pending: pending as Signal<boolean>,
     pendingEditor: () => pendingEditor,
-    setPending(value: boolean, editor?: Stage) {
-      pendingEditor = value ? editor : undefined;
-      pending.set(value);
+    setPending,
+    discardPending() {
+      finishEdit?.();
+      discardInput?.();
+      setPending(false);
     },
     estimatesStale: estimatesStale as Signal<boolean>,
     selection: selection as Signal<StudioSelection | null>,
