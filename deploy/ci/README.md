@@ -337,10 +337,11 @@ warning annotation on the run, and `apps/studio/e2e/run.ts` adds a "Flaky
 browser tests" list to the job summary. Fix the test; the retries only keep a
 flake from blocking a release.
 
-A re-run is safe for deploys. The re-run runs `check`, `release` and `deploy`
-again as attempt 2. The release artifact is named for the attempt
-(`emotiona-release-2`), so its artifact id and the activation id
-`<sha>-<artifact id>` are new, and `deploy` downloads that attempt's artifact.
+A re-run is safe for deploys. The `deploy` job waits for both `check` and
+`release` to succeed. It downloads by the artifact ID that the successful
+`release` job returned, which can come from the previous attempt. If `release`
+runs again, it uploads a new artifact with a new activation ID
+`<sha>-<artifact id>`.
 Rules A and B above look at every attempt of every run, so a successful attempt 2
 counts as the activation, and an older commit that is re-run after newer ones
 deployed skips instead of replacing them. If only the `deploy` job is re-run

@@ -67,11 +67,13 @@ async function freePorts(): Promise<[number, number]> {
 
 // The API serves the built Studio files, and the browser signs in to a real
 // account store, so both are prepared here before Playwright starts.
-run(
-  "cargo",
-  ["build", "--locked", "--release", "-p", "emotiona-api"],
-  repoRoot,
-);
+if (process.env.EMOTIONA_E2E_PREBUILT_API !== "true") {
+  run(
+    "cargo",
+    ["build", "--locked", "--release", "-p", "emotiona-api"],
+    repoRoot,
+  );
+}
 
 const scratch = await mkdtemp(join(tmpdir(), "emotiona-e2e-"));
 const dataDir = join(scratch, "data");
