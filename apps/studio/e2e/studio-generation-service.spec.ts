@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -420,6 +421,20 @@ async function requestPackage(
   };
 }
 
+function inspectArchive(
+  path: string,
+  runId: string,
+  kind: "Development" | "Verified",
+) {
+  const consumer = process.env.EMOTIONA_E2E_PACKAGE_CONSUMER;
+  if (!consumer) throw new Error("Expected the built Rust package consumer");
+  const replay = spawnSync(consumer, ["--run", path], { encoding: "utf8" });
+  expect(replay.error).toBeUndefined();
+  expect(replay.status, replay.stderr).toBe(0);
+  expect(replay.stdout).toContain(`Run ${runId} (${kind})`);
+  expect(replay.stdout).toContain("Total probability 1/1");
+}
+
 async function downloadInStudio(page: Page, saveTo: string) {
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -450,6 +465,268 @@ function manifest(files: ReadonlyMap<string, Buffer>): unknown {
   return JSON.parse(body.toString());
 }
 
+test("keeps excluded natural observations out of generation and package weights", async ({
+  page,
+}, testInfo) => {
+  const owner =
+    testInfo.project.name === "desktop"
+      ? "maximum-return-desktop"
+      : "maximum-return-phone";
+  await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
+
+  const wide = (2n * ((1n << 64n) - 1n)).toString();
+
+  async function search(seedBudget: number) {
+    const id = randomBytes(16).toString("hex");
+    const maximumReturnPolicy = { version: 1, kind: "pool-exclusion" };
+    const result = await request(page, jobs, {
+      version: 1,
+      driver: "lines-generation-v1",
+      owner,
+      id,
+      draft: {
+        version: 1,
+        evaluatorVersion: 1,
+        streamVersion: 1,
+        id: "maximum-return-demo",
+        modeId: "base",
+        maximumReturnPolicy,
+        modes: [
+          {
+            id: "base",
+            symbols: ["a", "b"],
+            strips: [["b", "a"], ["a"], ["a"], ["a"], ["a"]],
+            lines: [
+              { id: "middle", rows: [1, 1, 1, 1, 1] },
+              { id: "bend", rows: [1, 0, 1, 1, 1] },
+            ],
+            awards: [
+              {
+                symbolId: "a",
+                count: 5,
+                amount: ["18446744073709551615/1000000"],
+                quantize: "exact",
+              },
+            ],
+          },
+        ],
+      },
+      plan: {
+        cap: "5000000000",
+        exacts: [
+          { payout: "0", probability: { numerator: "1", denominator: "1" } },
+        ],
+        ranges: [],
+      },
+      settings: {
+        seedPrefix: Array<number>(24).fill(0),
+        seedBudget,
+        evidenceSeeds: 0,
+        enumerationLimit: 2,
+        maxRetained: seedBudget,
+      },
+    });
+    expect(result.status).toBe(202);
+    const url = `${jobs}/${id}`;
+    await expect
+      .poll(async () => (await request(page, `${url}/result`)).status)
+      .toBe(200);
+    return { id, url, maximumReturnPolicy };
+  }
+
+  const short = await search(1);
+  expect(await request(page, `${short.url}/result`)).toMatchObject({
+    data: {
+      pool: {
+        maximumReturn: {
+          excluded: 1,
+          overLimit: 1,
+          creditedMaximum: wide,
+          rawMaximum: wide,
+        },
+        missingProbability: { numerator: "1", denominator: "1" },
+        buckets: [{ payout: "0", outcomes: [] }],
+      },
+    },
+  });
+  for (const kind of ["development", "verified"] as const) {
+    expect(await requestPackage(page, owner, short.id, kind)).toMatchObject({
+      status: 422,
+    });
+  }
+  const full = await search(12);
+  expect(await request(page, `${full.url}/analysis`)).toMatchObject({
+    status: 200,
+    data: {
+      maximumReturnPolicy: full.maximumReturnPolicy,
+      distribution: {
+        method: "enumerated",
+        counts: { "0": 1, [wide]: 1 },
+        uncappedMaximum: wide,
+      },
+    },
+  });
+
+  const [input, result] = await Promise.all([
+    request(page, `${full.url}/input`),
+    request(page, `${full.url}/result`),
+  ]);
+  expect(input.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  expect(result.etag).toMatch(/^"[a-f0-9]{64}"$/u);
+  await page.evaluate(
+    ({ owner, run }) => {
+      localStorage.setItem(
+        `emotiona:generation-results:${owner}`,
+        JSON.stringify({ runs: [run], selected: null }),
+      );
+    },
+    {
+      owner,
+      run: {
+        id: full.id,
+        inputDigest: input.etag?.slice(1, -1),
+        resultDigest: result.etag?.slice(1, -1),
+      },
+    },
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Quick start", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to Generate" }).click();
+  const saved = page.getByRole("region", { name: "Saved results" });
+  await saved
+    .getByRole("button", { name: `Result ${full.id.slice(0, 8)}` })
+    .click();
+  await expect(
+    saved.getByText("Pool exclusion", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    saved.getByText("Excluded rounds", { exact: true }),
+  ).toBeVisible();
+
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Analyze", exact: true })
+    .click();
+  const analyze = page.getByRole("region", { name: "Analyze", exact: true });
+  await analyze
+    .getByText("Round statistics and limits", { exact: true })
+    .click();
+  await expect(
+    analyze.getByText("Reachable maximum", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    analyze.getByText("Observed raw maximum", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    analyze.getByText("Excluded search rounds", { exact: true }),
+  ).toBeVisible();
+  await analyze.getByRole("button", { name: "Sessions", exact: true }).click();
+  const sessions = analyze.getByRole("region", { name: "Sessions" });
+  await sessions.getByLabel("Sample seed").fill("1".repeat(64));
+  await sessions.getByLabel("Rounds per session").selectOption("10");
+  const runSample = () =>
+    page.waitForResponse((response) =>
+      response.url().endsWith(full.url + "/sample"),
+    );
+  const naturalSample = runSample();
+  await sessions.getByRole("button", { name: "Run sample" }).click();
+  const naturalResponse = await naturalSample;
+  expect(naturalResponse.ok()).toBe(true);
+  expect(await naturalResponse.json()).toMatchObject({
+    source: "natural",
+    draws: expect.arrayContaining([
+      expect.objectContaining({
+        payout: wide,
+        maximumReturn: {
+          policy: full.maximumReturnPolicy,
+          rawAward: wide,
+          creditedAward: wide,
+          poolEligible: false,
+        },
+      }),
+    ]),
+  });
+  await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
+  await sessions.getByLabel("Sample source").selectOption("final");
+  const finalSample = runSample();
+  await sessions.getByRole("button", { name: "Run sample" }).click();
+  const finalResponse = await finalSample;
+  expect(finalResponse.ok()).toBe(true);
+  const finalData = (await finalResponse.json()) as { draws: unknown[] };
+  for (const draw of finalData.draws) {
+    expect(draw).toMatchObject({
+      payout: "0",
+      maximumReturn: { rawAward: "0", creditedAward: "0", poolEligible: true },
+    });
+  }
+  await expect(
+    sessions.getByText(/Simulated · Final weighted pool/u),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  await page.getByRole("button", { name: "Package", exact: true }).click();
+  const code = page.locator(".studio-export-code");
+  const math = page.getByRole("checkbox", { name: "Math report" });
+  const replay = page.getByRole("checkbox", { name: "Replay evidence" });
+  await math.uncheck();
+  await replay.uncheck();
+  await expect(
+    page.getByText("Manifest field summary", { exact: true }),
+  ).toBeVisible();
+  await expect(code).toContainText('"version": 4');
+  await expect(code).toContainText('"kind": "pool-exclusion"');
+  const corePath = testInfo.outputPath("policy-core.tar");
+  const core = await downloadInStudio(page, corePath);
+  inspectArchive(corePath, full.id, "Verified");
+  expect(core.size).toBe(5);
+  expect(manifest(core)).toMatchObject({
+    version: 4,
+    maximumReturn: {
+      policy: full.maximumReturnPolicy,
+      rawMaximum: wide,
+    },
+    odds: {
+      totalMass: { numerator: "1", denominator: "1" },
+      rtp: { numerator: "0", denominator: "1" },
+    },
+  });
+
+  await math.check();
+  await replay.check();
+  await expect(code).toContainText('"version": 4');
+  const file = page.getByLabel("Package file");
+  await file.selectOption("math-report.json");
+  await expect(
+    page.getByText("Math report field summary", { exact: true }),
+  ).toBeVisible();
+  await file.selectOption("replay-evidence.json");
+  await expect(
+    page.getByText("Replay evidence field summary", { exact: true }),
+  ).toBeVisible();
+  await file.selectOption("events.ndjson");
+  await expect(
+    page.getByText("Sample retained round", { exact: true }),
+  ).toBeVisible();
+  await expect(code).toContainText('"rawAward": "0"');
+
+  const supplemented = await downloadInStudio(
+    page,
+    testInfo.outputPath("policy-supplements.tar"),
+  );
+  expect(supplemented.has("math-report.json")).toBe(true);
+  expect(supplemented.has("replay-evidence.json")).toBe(true);
+  expect(manifest(supplemented)).toMatchObject({
+    version: 4,
+    maximumReturn: { policy: full.maximumReturnPolicy },
+  });
+});
+
 test("refines a real 197-of-200 payout without moving its exact mass", async ({
   page,
   browser,
@@ -458,6 +735,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   const owner =
     info.project.name === "desktop" ? "export-desktop" : "export-phone";
   const id = randomBytes(16).toString("hex");
+  const maximumReturnPolicy = { version: 1, kind: "capped-continuation" };
   await page.goto("/studio/0");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
@@ -478,6 +756,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
       streamVersion: 1,
       id: "weight-demo",
       modeId: "base",
+      maximumReturnPolicy,
       modes: [
         {
           id: "base",
@@ -770,6 +1049,11 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     page.getByRole("radio", { name: "Verified", exact: true }),
   ).toBeDisabled();
+  await page.getByRole("button", { name: "Package", exact: true }).click();
+  const fieldSummary = page.locator(".studio-export-code");
+  await expect(fieldSummary).toContainText('"version": 5');
+  await expect(fieldSummary).toContainText('"distributionHash"');
+  await expect(fieldSummary).toContainText('"kind": "capped-continuation"');
   expect(await requestPackage(page, owner, refined, "verified")).toMatchObject({
     status: 422,
   });
@@ -779,10 +1063,20 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     `${jobs}/${refined}/packages/${development.id}`,
   );
   expect(archive.ok()).toBe(true);
-  const files = archiveFiles(await archive.body());
+  const bytes = await archive.body();
+  const archived = info.outputPath("pinned-policy.tar");
+  await writeFile(archived, bytes);
+  inspectArchive(archived, refined, "Development");
+  const files = archiveFiles(bytes);
   expect(manifest(files)).toMatchObject({
     version: 5,
     kind: "development",
+    maximumReturn: {
+      policy: maximumReturnPolicy,
+      atOrAboveLimit: 197,
+      rawMaximum: "900000000",
+      creditedMaximum: "900000000",
+    },
     origin: {
       runId: refined,
       inputDigest: newBinding.inputDigest,

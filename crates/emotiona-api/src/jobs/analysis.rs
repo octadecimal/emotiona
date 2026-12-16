@@ -7,7 +7,8 @@ use axum::{
 };
 use emotiona_contract::{
     Amount, independent,
-    lines::{EnumerationError, LINES_EVALUATOR_VERSION, enumerate},
+    lines::{EnumerationError, LINES_EVALUATOR_VERSION, enumerate_round_awards},
+    maximum_return::{MaximumReturnPolicy, PolicyKind, RoundAward},
     resolution::ResolvedSnapshot,
     win_rules,
 };
@@ -27,8 +28,8 @@ use crate::{AppState, auth::CurrentAccount};
 enum Distribution {
     Enumerated {
         combinations: String,
-        counts: BTreeMap<Amount, u64>,
-        uncapped_maximum: Option<Amount>,
+        counts: BTreeMap<RoundAward, u64>,
+        uncapped_maximum: Option<RoundAward>,
     },
     Unavailable {
         combinations: String,
@@ -47,6 +48,8 @@ struct Report {
     result_digest: String,
     snapshot_hash: String,
     cap: Amount,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_return_policy: Option<MaximumReturnPolicy>,
     distribution: Distribution,
 }
 
@@ -81,6 +84,7 @@ pub(super) async fn natural(
             result_digest,
             snapshot_hash: evidence.job.snapshot_hash,
             cap,
+            maximum_return_policy: snapshot.maximum_return_policy(),
             distribution,
         })?)
     })
@@ -99,25 +103,27 @@ fn distribution(snapshot: &ResolvedSnapshot, cap: Amount, limit: u64) -> Result<
     ) {
         return Ok(Distribution::Unsupported { evaluator_version });
     }
-    // Current generation executes one complete paid Lines grid. The cap clips
-    // its total nonnegative award. Derive capped counts and the uncapped maximum
-    // in one enumeration, without using the targeted discovery stream.
-    let (enumerated, uncapped) = match enumerate(snapshot, None, limit) {
-        result @ Ok(_) => (result, true),
-        Err(EnumerationError::AwardOverflow) => (enumerate(snapshot, Some(cap), limit), false),
-        Err(error) => (Err(error), false),
-    };
-    match enumerated {
+    let policy = snapshot.maximum_return_policy();
+    let clips = policy.is_none_or(|policy| policy.kind == PolicyKind::CappedContinuation);
+    // Use the natural distribution before pool eligibility. For either clipping
+    // policy a single-spin grid settles at the lesser of its total and the cap.
+    match enumerate_round_awards(snapshot, None, limit) {
         Ok(exact) => {
             let maximum = exact.counts.last_key_value().map(|(payout, _)| *payout);
             let mut counts = BTreeMap::new();
             for (payout, count) in exact.counts {
-                *counts.entry(payout.min(cap)).or_default() += count;
+                let credited = if clips {
+                    payout.min(cap.into())
+                } else {
+                    payout
+                };
+                *counts.entry(credited).or_default() += count;
             }
             Ok(Distribution::Enumerated {
                 combinations: exact.combinations.to_string(),
                 counts,
-                uncapped_maximum: maximum.filter(|_| uncapped),
+                uncapped_maximum: maximum
+                    .filter(|max| policy.is_some() || max.as_amount().is_some()),
             })
         }
         Err(EnumerationError::CombinationLimit {

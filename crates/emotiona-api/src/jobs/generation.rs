@@ -174,9 +174,15 @@ impl VerifiedProgress {
         let message = |result: &std::io::Result<_>| result.as_ref().err().map(ToString::to_string);
         let checkpoint = self.discovery.checkpoint().map_err(|_| Error::Corrupt)?;
         let sample_pool: Vec<_> = pool.buckets().iter().flat_map(|bucket| bucket.outcome_weights())
-        .take(5).map(|(round, weight)| json!({
-            "ordinal": round.ordinal, "seed": round.seed, "payout": round.payout, "weight": weight,
-        })).collect();
+        .take(5).map(|(round, weight)| {
+              let mut row = json!({
+                  "ordinal": round.ordinal, "seed": round.seed, "payout": round.payout, "weight": weight,
+              });
+              if let Some(raw) = round.raw_award {
+                  row["rawAward"] = json!(raw);
+              }
+              row
+          }).collect();
         let payout_weights: Vec<_> = pool
             .buckets()
             .iter()

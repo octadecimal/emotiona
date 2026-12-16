@@ -35,6 +35,164 @@ describe("round playback sources", () => {
     });
   });
 
+  it("keeps wide credits and rejects a different execution policy at the same snapshot", () => {
+    const award = (1n << 64n) - 1n;
+    const total = award * 2n;
+    const cap = BigInt(seeded.rules.cap);
+    const policy = { version: 1, kind: "natural-limit" } as const;
+    const expectedExecution = { cap, stepLimit: 12, policy };
+    const events = seeded.events.slice(0, 11).map((event, index) => {
+      const payout = index >= 10 ? total : index >= 8 ? award : 0n;
+      return {
+        ...event,
+        runningTotal: payout.toString(),
+        ...(event.payload.kind === "award-applied" && {
+          delta: award.toString(),
+          payload: { ...event.payload, requested: award.toString() },
+        }),
+      };
+    });
+    const round = {
+      ...seeded,
+      rules: { ...seeded.rules, stepLimit: 12 },
+      total: total.toString(),
+      events: [
+        ...events,
+        {
+          ...seeded.events[11],
+          sequence: 11,
+          runningTotal: total.toString(),
+          payload: { kind: "feature-exited" },
+        },
+        {
+          ...seeded.events[11],
+          sequence: 12,
+          modePath: ["base"],
+          runningTotal: total.toString(),
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+      maximumReturn: {
+        policy,
+        rawAward: total.toString(),
+        creditedAward: total.toString(),
+        poolEligible: true,
+      },
+    };
+    const playback = readPlayback({ ...selected, round, expectedExecution });
+    expect(playback.events.at(-1)?.runningTotal).toBe(total);
+    expect(playback.maximumReturn?.creditedAward).toBe(total);
+    const { maximumReturn: discarded, ...withoutPolicy } = round;
+    expect(discarded.policy.kind).toBe("natural-limit");
+    const swapped = {
+      ...round,
+      maximumReturn: {
+        ...round.maximumReturn,
+        policy: { ...policy, kind: "pool-exclusion" },
+        poolEligible: false,
+      },
+    };
+    for (const tampered of [
+      withoutPolicy,
+      swapped,
+      { ...round, rules: { ...round.rules, cap: (cap + 1n).toString() } },
+    ]) {
+      expect(() =>
+        readPlayback({ ...selected, round: tampered, expectedExecution }),
+      ).toThrow(/requested maximum return policy/u);
+    }
+    expect(() =>
+      readPlayback({
+        ...selected,
+        round,
+        expectedExecution: { ...expectedExecution, policy: undefined },
+      }),
+    ).toThrow(/requested maximum return policy/u);
+  });
+
+  it("requires versioned evidence for zero additional credit after the cap", () => {
+    const round = {
+      ...seeded,
+      rules: { ...seeded.rules, stepLimit: 13 },
+      maximumReturn: {
+        policy: { version: 1, kind: "capped-continuation" },
+        rawAward: "6200000000",
+        creditedAward: "5000000000",
+        poolEligible: true,
+      },
+      events: [
+        ...seeded.events.slice(0, -1),
+        {
+          ...seeded.events[10],
+          sequence: 11,
+          delta: "0",
+          payload: {
+            kind: "award-applied",
+            id: "later-pay",
+            requested: "700000000",
+          },
+        },
+        {
+          ...seeded.events[11],
+          sequence: 12,
+          payload: { kind: "feature-exited" },
+        },
+        {
+          ...seeded.events[11],
+          sequence: 13,
+          modePath: ["base"],
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+    };
+    expect(readPlayback({ ...selected, round })).toMatchObject({
+      maximumReturn: {
+        creditedAward: 5_000_000_000n,
+        rawAward: 6_200_000_000n,
+      },
+    });
+    expect(
+      readSeededEvents(round.events, 5_000_000_000n).events.at(-1)
+        ?.runningTotal,
+    ).toBe(5_000_000_000n);
+    expect(() =>
+      readPlayback({ ...selected, round: { ...seeded, events: round.events } }),
+    ).toThrow(/credit/u);
+    expect(() =>
+      readPlayback({
+        ...selected,
+        round: {
+          ...round,
+          maximumReturn: {
+            ...round.maximumReturn,
+            policy: { version: 2, kind: "capped-continuation" },
+          },
+        },
+      }),
+    ).toThrow(/version/u);
+    expect(() =>
+      readPlayback({
+        ...selected,
+        round: {
+          ...round,
+          maximumReturn: {
+            ...round.maximumReturn,
+            policy: { version: 1, kind: "natural-limit" },
+          },
+        },
+      }),
+    ).toThrow(/credit/u);
+    expect(() =>
+      readPlayback({
+        ...selected,
+        round: {
+          ...round,
+          maximumReturn: { ...round.maximumReturn, rawAward: "6200000001" },
+        },
+      }),
+    ).toThrow(/maximum return/u);
+  });
+
   it("rejects a missing start, draw, credit or completion", () => {
     for (const missing of [0, 3, 8, 11]) {
       const round = {

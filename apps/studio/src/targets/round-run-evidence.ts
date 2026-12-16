@@ -18,6 +18,7 @@ type RetainedSeed = { seed: string; payout: bigint };
 export function selectRetainedSeeds(
   value: unknown,
   ledger: LinesAllocationLedger,
+  allowAboveRange = false,
 ) {
   const { buckets } = generationRecord(generationRecord(value).pool);
   if (!Array.isArray(buckets) || buckets.length > 1024) invalidGeneration();
@@ -27,7 +28,7 @@ export function selectRetainedSeeds(
     const bucket = generationRecord(value);
     const payout = amount(bucket.payout);
     if (
-      payout > ledger.cap ||
+      (!allowAboveRange && payout > ledger.cap) ||
       !Array.isArray(bucket.outcomes) ||
       bucket.outcomes.length > 4096
     )
@@ -50,8 +51,14 @@ export function selectRetainedSeeds(
   );
   const eligible = groups.filter(
     ([first]) =>
-      first && positive.some(({ scope }) => matchesPayout(first.payout, scope)),
+      first &&
+      (first.payout > ledger.cap ||
+        positive.some(({ scope }) => matchesPayout(first.payout, scope))),
   );
+  const aboveRange = eligible.find(
+    ([row]) => row && row.payout > ledger.cap,
+  )?.[0];
+  const available = maxAssistedSeeds - (aboveRange ? 1 : 0);
 
   // Give every observed payout a replay before spending the budget on variants.
   // Cover each positive exact or range remainder before extra keys in a range.
@@ -61,9 +68,10 @@ export function selectRetainedSeeds(
     )?.[0];
     return first ? [{ seed: first, scope }] : [];
   });
-  const seeds: RetainedSeed[] = representatives
-    .slice(0, maxAssistedSeeds)
-    .map(({ seed }) => seed);
+  const seeds: RetainedSeed[] = [
+    ...(aboveRange ? [aboveRange] : []),
+    ...representatives.slice(0, available).map(({ seed }) => seed),
+  ];
   const selected = new Set(seeds.map(({ seed }) => seed));
   for (let depth = 0; seeds.length < maxAssistedSeeds; depth++) {
     const next = eligible.flatMap((bucket) => {
@@ -80,12 +88,10 @@ export function selectRetainedSeeds(
   return {
     seeds,
     eligibleCount: eligible.reduce((total, bucket) => total + bucket.length, 0),
-    omittedScopes: representatives
-      .slice(maxAssistedSeeds)
-      .flatMap(({ scope }) => {
-        const label = payoutScopeLabel(scope);
-        return label ? [label] : [];
-      }),
+    omittedScopes: representatives.slice(available).flatMap(({ scope }) => {
+      const label = payoutScopeLabel(scope);
+      return label ? [label] : [];
+    }),
   };
 }
 
@@ -101,7 +107,7 @@ export async function retainedRoundSeeds(
     owner,
     signal,
   );
-  const { mathHash } = await resolveLines(authoring);
+  const { mathHash, maximumReturnPolicy } = await resolveLines(authoring);
   if (mathHash !== job.snapshotHash)
     throw new Error("The selected generation run uses different game math.");
   const plan = generationRecord(generationRecord(input.data).plan);
@@ -118,7 +124,11 @@ export async function retainedRoundSeeds(
     );
   }
   return {
-    ...selectRetainedSeeds(result.data, ledger),
+    ...selectRetainedSeeds(
+      result.data,
+      ledger,
+      maximumReturnPolicy?.kind === "natural-limit",
+    ),
     snapshotId: job.snapshotHash,
   };
 }

@@ -126,10 +126,19 @@ and a positive exact `cap` string or `null`.
 The seed supplies the normal draws. The scenario forces feature entry and
 one retrigger on the last originally awarded spin. It suppresses other
 retriggers and respects the cap and step limit. A completed response contains
-`kind: "forced-final-spin"` and an ordered `events` array. It carries no
-seeded replay identity and cannot supply retained outcomes or generation
+`kind: "forced-final-spin"` and an ordered `events` array. Send
+`includeExecutionEvidence: true` to receive the applied `rules`. Explicit
+maximum return policies always include `rules` and `maximumReturn` evidence.
+The scenario carries no seeded replay identity and cannot supply retained outcomes or generation
 evidence. Use `POST /api/studio/seeded-round` to replay the same draft without
 forcing triggers.
+
+For explicit maximum return policies, round totals, running totals, raw awards
+and credited awards are exact unsigned 128-bit decimal strings. Natural analysis
+and samples retain awards above the unsigned 64-bit allocation key range in
+their statistics. Weighted draws use eligible allocation keys and keep the raw
+award alongside the credited payout. A natural-limit return beyond the
+allocation key range cannot supply probability to an allocation bucket.
 
 The service applies its shared run slots, 64 KiB request limit and 8 MiB
 response limit. Oversized requests return 413. Invalid input and exhausted

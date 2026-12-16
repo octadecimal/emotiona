@@ -87,16 +87,15 @@ Rules:
 
 ### Slice 5: Configurable maximum return
 
-- **Status:** in progress
+- **Status:** merged in #214
 - **Depends on:** Slice 2, studio-generation/3, studio-analysis/1, studio-export/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added versioned maximum return policies to Lines settlement, discovery, reporting and package verification. The Free Spins study starts with a 4,800× award and schedules two 700× spins under a 5,000× threshold.
 
-**Outcome** One versioned limit policy governs settlement, discovery, reporting and read-back (Decision 2).
+Rules:
 
-**Changes for members** Choose how a game handles a maximum win and inspect its effect on the retained distribution.
-
-Keep immediate hard stop as the default. For capped continuation, record subsequent events with zero additional credit after the cap. Natural limits leave awards intact and require evidence before claiming a bound. Under pool exclusion, retain the uncapped natural observation but exclude the entire over-limit round from eligible seeds. Invalidate evidence on policy change. Never turn an excluded outcome into a loss or silently transfer its probability. Include the policy and credited versus raw award in the manifest and replay checks.
-
-**Verify** Start at 4,800×, award 700× and schedule another spin under each policy. Assert the precise credited amount, event count, eligibility and cap statistics. Reject export if exclusion leaves an allocation uncovered or a package changes policy.
+- Keep immediate hard stop when the draft omits a policy. Bind each explicit policy and its version to canonical math so a policy change invalidates frozen evidence.
+- Finish scheduled spins under capped continuation, crediting zero after the threshold. Natural limit and pool exclusion credit exact wide totals. A natural maximum requires mathematical evidence.
+- Keep natural observations above the allocation key range in reports and samples. Keep an excluded outcome out of every weighted bucket, including loss. Block either package type when eligible outcomes leave positive probability uncovered.
+- Bind the policy, threshold, raw awards and credited awards to replay and verify the full checkpoint. Use archive v4 for unpinned explicit policies with or without supplements. Pinned v5 packages retain their distribution identity and verify policy evidence independently. Keep existing evaluator admission.

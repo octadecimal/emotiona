@@ -4,6 +4,13 @@ import {
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 import { combineDenominators, summarize, type WeightedReturn } from "./report";
+import {
+  roundAward,
+  readFrozenMaximumReturnPolicy,
+  readMaximumReturnPolicy,
+  readMaximumReturnStats,
+  type MaximumReturnPolicy,
+} from "../round-contract/maximum-return";
 
 // Match the v1 generation sampler's integer-weight budget. RTP also has an
 // unsigned 64-bit payout and a 1,000,000-unit wager in its exact ratio.
@@ -102,6 +109,7 @@ function naturalEvidence(
   identity: EvidenceIdentity,
   mathHash: string,
   cap: bigint,
+  policy: MaximumReturnPolicy | undefined,
 ) {
   const wire = record(value);
   if (
@@ -109,11 +117,15 @@ function naturalEvidence(
     wire.inputDigest !== identity.inputDigest ||
     wire.resultDigest !== identity.resultDigest ||
     wire.snapshotHash !== mathHash ||
-    amount(wire.cap) !== cap
+    amount(wire.cap) !== cap ||
+    readMaximumReturnPolicy(wire.maximumReturnPolicy)?.kind !== policy?.kind
   )
     return invalid();
 
   const distribution = record(wire.distribution);
+  const uncapped =
+    policy?.kind === "natural-limit" || policy?.kind === "pool-exclusion";
+  const readPayout = policy ? roundAward : amount;
   if (distribution.method === "unsupported") {
     const evaluatorVersion = count(distribution.evaluatorVersion, 2 ** 32 - 1);
     if (!evaluatorVersion) return invalid();
@@ -132,10 +144,14 @@ function naturalEvidence(
   let assigned = 0;
   const rows = Object.entries(record(distribution.counts)).map(
     ([key, occurrences]) => {
-      const payout = amount(key);
+      const payout = readPayout(key);
       const frequency = count(occurrences, Number(combinations));
       assigned += frequency;
-      if (!frequency || payout > cap || assigned > Number(combinations))
+      if (
+        !frequency ||
+        (!uncapped && payout > cap) ||
+        assigned > Number(combinations)
+      )
         return invalid();
       return { payout, probability: fraction(BigInt(frequency), combinations) };
     },
@@ -145,10 +161,11 @@ function naturalEvidence(
   const uncappedMaximum =
     distribution.uncappedMaximum === null
       ? null
-      : amount(distribution.uncappedMaximum);
+      : readPayout(distribution.uncappedMaximum);
   if (
     uncappedMaximum !== null &&
-    (uncappedMaximum > cap ? cap : uncappedMaximum) !== summary.maximum
+    (uncapped || uncappedMaximum <= cap ? uncappedMaximum : cap) !==
+      summary.maximum
   )
     return invalid();
   return {
@@ -171,6 +188,7 @@ export function decodeAnalysis(
   )
     return invalid();
   const input = record(inputArtifact.data);
+  const policy = readFrozenMaximumReturnPolicy(input.snapshot);
   const result = record(resultArtifact.data);
   const pins = readWeightPins(input.weightPins);
   if (
@@ -184,6 +202,7 @@ export function decodeAnalysis(
   const rules = record(allocation.identity);
   const pool = record(result.pool);
   const cap = amount(record(input.plan).cap);
+  const payoutLimit = policy?.kind === "natural-limit" ? (1n << 64n) - 1n : cap;
   if (
     input.driver !== "lines-generation-v1" ||
     result.driver !== input.driver ||
@@ -201,7 +220,7 @@ export function decodeAnalysis(
   const plannedRows = new Map<bigint, WeightedReturn>();
   let commonDenominator = 1n;
   for (const value of list(allocation.exacts, 1024)) {
-    const row = weighted(value, cap);
+    const row = weighted(value, payoutLimit);
     const { numerator, denominator } = row.probability;
     if (plannedRows.has(row.payout)) return invalid();
     if (numerator) {
@@ -231,6 +250,12 @@ export function decodeAnalysis(
     pool.unclassifiedAttempts === undefined ? 0 : pool.unclassifiedAttempts,
     searched,
   );
+  const maximumReturn = readMaximumReturnStats(
+    pool.maximumReturn,
+    searched - unclassifiedAttempts,
+    cap,
+  );
+  if (maximumReturn?.policy.kind !== policy?.kind) return invalid();
   if (!seedBudget || !maxRetained || pool.seedBudget !== seedBudget)
     return invalid();
   const represented: WeightedReturn[] = [];
@@ -239,7 +264,7 @@ export function decodeAnalysis(
   let refinedPayouts = 0;
   for (const value of list(pool.buckets, plannedRows.size)) {
     const bucket = record(value);
-    const row = weighted(bucket, cap);
+    const row = weighted(bucket, payoutLimit);
     const plannedRow = plannedRows.get(row.payout);
     if (
       !plannedRow ||
@@ -278,13 +303,31 @@ export function decodeAnalysis(
     for (const value of outcomes) {
       const outcome = record(value);
       const ordinal = count(outcome.ordinal, searched - 1);
-      if (ordinals.has(ordinal) || amount(outcome.payout) !== row.payout)
+      const raw =
+        outcome.rawAward === undefined
+          ? undefined
+          : roundAward(outcome.rawAward);
+      const credited =
+        raw === undefined ||
+        (policy?.kind === "capped-continuation" && raw > cap)
+          ? cap
+          : raw;
+      if (
+        ordinals.has(ordinal) ||
+        amount(outcome.payout) !== row.payout ||
+        (policy
+          ? raw === undefined || credited !== row.payout
+          : raw !== undefined) ||
+        (raw !== undefined &&
+          (maximumReturn?.rawMaximum == null || raw > maximumReturn.rawMaximum))
+      )
         return invalid();
       ordinals.add(ordinal);
     }
     if (
       ordinals.size > maxRetained ||
-      ordinals.size + unclassifiedAttempts > searched
+      ordinals.size + unclassifiedAttempts + (maximumReturn?.excluded ?? 0) >
+        searched
     )
       return invalid();
     // The conditional shares sum to one within each represented payout.
@@ -309,7 +352,8 @@ export function decodeAnalysis(
     planned,
     final,
     cap,
-    natural: naturalEvidence(natural, identity, mathHash, cap),
+    maximumReturn,
+    natural: naturalEvidence(natural, identity, mathHash, cap, policy),
     retained: ordinals.size,
     searched,
     unclassifiedAttempts,

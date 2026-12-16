@@ -1,5 +1,13 @@
 import { readLinesLedger } from "../round-contract/consumer";
-import { readSeededEvents, readSeededLedger } from "../round-contract/seeded";
+import {
+  readForcedFeatureTest,
+  readSeededEvents,
+  readSeededRound,
+} from "../round-contract/seeded";
+import type {
+  ExpectedRoundExecution,
+  ForcedFeatureKind,
+} from "../round-contract/seeded";
 import { array, ensure, index, object } from "../round-contract/wire";
 
 const sourceLabels = {
@@ -14,7 +22,11 @@ type RecordedSource = {
   readonly kind: Exclude<keyof typeof sourceLabels, "scenario">;
   readonly round: unknown;
 } & (
-  | { readonly protocol: "seeded-v1"; readonly recordedAwards?: unknown }
+  | {
+      readonly protocol: "seeded-v1";
+      readonly expectedExecution?: ExpectedRoundExecution;
+      readonly recordedAwards?: unknown;
+    }
   | { readonly protocol: "lines-v1"; readonly recordedAwards?: never }
 );
 
@@ -28,8 +40,19 @@ type ScenarioSource = {
 
 export type RoundSource = RecordedSource | ScenarioSource;
 
-type SeededEvent = ReturnType<typeof readSeededLedger>[number];
+type SeededEvent = ReturnType<typeof readSeededRound>["events"][number];
 type RecordedAwards = Map<string, ReadonlySet<string>>;
+
+type LinesEvent = ReturnType<typeof readLinesLedger>["events"][number];
+
+export interface RoundPlayback {
+  readonly kind: RoundSource["kind"];
+  readonly label: string;
+  readonly events: readonly (SeededEvent | LinesEvent)[];
+  readonly forced: ReadonlySet<number>;
+  readonly awards: RecordedAwards;
+  readonly maximumReturn: ReturnType<typeof readSeededRound>["maximumReturn"];
+}
 
 function readRecordedAwards(
   input: unknown,
@@ -82,7 +105,7 @@ function readRecordedAwards(
   return awards;
 }
 
-export function readPlayback(source: RoundSource) {
+export function readPlayback(source: RoundSource): RoundPlayback {
   const label = sourceLabels[source.kind];
   let awards: RecordedAwards = new Map();
   if (source.kind === "scenario") {
@@ -99,13 +122,24 @@ export function readPlayback(source: RoundSource) {
       }),
       "forced positions must reference grid reveal events",
     );
-    return { label, events, forced, awards };
+    return {
+      kind: source.kind,
+      label,
+      events,
+      forced,
+      awards,
+      maximumReturn: undefined,
+    };
   }
 
   let events;
+  let maximumReturn;
   switch (source.protocol) {
     case "seeded-v1":
-      events = readSeededLedger(source.round);
+      ({ events, maximumReturn } = readSeededRound(
+        source.round,
+        source.expectedExecution,
+      ));
       if (source.recordedAwards !== undefined) {
         awards = readRecordedAwards(source.recordedAwards, events);
       }
@@ -116,9 +150,35 @@ export function readPlayback(source: RoundSource) {
     default:
       throw new Error("unsupported playback protocol");
   }
-  return { label, events, forced: new Set<number>(), awards };
+  return {
+    kind: source.kind,
+    label,
+    events,
+    forced: new Set<number>(),
+    awards,
+    maximumReturn,
+  };
 }
 
-export type RoundPlayback = ReturnType<typeof readPlayback>;
+export function readFeatureTestPlayback(
+  input: unknown,
+  expected: ExpectedRoundExecution,
+  kind: ForcedFeatureKind,
+): RoundPlayback {
+  const { events, maximumReturn, forced } = readForcedFeatureTest(
+    input,
+    expected,
+    kind,
+  );
+  return {
+    kind: "scenario",
+    label: sourceLabels.scenario,
+    events,
+    maximumReturn,
+    forced,
+    awards: new Map(),
+  };
+}
+
 export type PlaybackEvent = RoundPlayback["events"][number];
 export type PlaybackPayload = PlaybackEvent["payload"];

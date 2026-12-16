@@ -15,6 +15,10 @@ import {
 import type { WinRules } from "../round-contract/win-rules";
 import { resolveLinesMath } from "../round-contract/resolution";
 import { independentEvaluatorVersion } from "../round-contract/independent";
+import {
+  readMaximumReturnPolicy,
+  type MaximumReturnPolicy,
+} from "../round-contract/maximum-return";
 import { decodeMix } from "../targets/live-mix-draft";
 import type { TargetDraft } from "../targets/live-mix-display";
 import {
@@ -76,6 +80,7 @@ export function activeLines(lines: readonly DraftLine[]) {
 }
 
 export interface LinesDraft extends TargetDraft {
+  readonly maximumReturnPolicy?: MaximumReturnPolicy;
   readonly symbols: readonly LinesSymbol[];
   readonly reelConstraints?: readonly ReelConstraints[];
   readonly strips: readonly (readonly string[])[];
@@ -211,6 +216,7 @@ export function linesAuthoringJson({
     winRules,
     freeSpins,
     gridEffects,
+    maximumReturnPolicy: draft.maximumReturnPolicy,
     streamVersion: 1,
     id: "orchard-lines",
     modeId: linesMode.id,
@@ -270,6 +276,7 @@ function decodeLockedStops(input: unknown, strips: LinesDraft["strips"]) {
 
 export function decodeLinesDraft(input: unknown): LinesDraft {
   const wire = record(input);
+  const maximumReturnPolicy = readMaximumReturnPolicy(wire.maximumReturnPolicy);
   const symbols = list(wire.symbols, 128, decodeSymbol);
   if (new Set(symbols.map(({ id }) => id)).size !== symbols.length)
     throw new Error("Symbol IDs must be unique.");
@@ -328,6 +335,7 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     cellWeights: decodeCellWeights(wire.cellWeights, { symbols }),
     reelWeights: decodeReelWeights(wire.reelWeights, { symbols, strips }),
     targets: decodeMix(wire.targets),
+    ...(maximumReturnPolicy && { maximumReturnPolicy }),
   };
   if (
     draft.source === "independent" &&

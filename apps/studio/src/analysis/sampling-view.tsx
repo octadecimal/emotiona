@@ -367,6 +367,7 @@ export function SamplingView({
         nextSeed,
         sessions ? sessionCount * size : size,
         controller.signal,
+        { cap: analysis.cap, policy: analysis.maximumReturn?.policy },
       );
       if (!controller.signal.aborted)
         setSample({ source, size, seed: nextSeed, draws });

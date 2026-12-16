@@ -68,3 +68,76 @@ test("finishes immediately at the cap and returns no ledger on budget exhaustion
   );
   await expect(player).toHaveCount(0);
 });
+
+test("replays the scheduled spin and distinguishes raw award, credit and eligibility", async ({
+  page,
+}) => {
+  await page.goto("/e2e/free-spins/");
+  await page.getByText("Maximum return example", { exact: true }).click();
+  const player = page.getByRole("region", { name: "Selected round" });
+  const stream = player.getByRole("listbox", { name: "Event stream" });
+  for (const { policy, events, credits, total, eligible } of [
+    {
+      policy: "Hard stop",
+      events: 25,
+      credits: [4800, 200],
+      total: 5000,
+      eligible: null,
+    },
+    {
+      policy: "Capped continuation",
+      events: 39,
+      credits: [4800, 200, 0],
+      total: 5000,
+      eligible: "Eligible",
+    },
+    {
+      policy: "Natural limit",
+      events: 39,
+      credits: [4800, 700, 700],
+      total: 6200,
+      eligible: "Eligible",
+    },
+    {
+      policy: "Pool exclusion",
+      events: 39,
+      credits: [4800, 700, 700],
+      total: 6200,
+      eligible: "Excluded",
+    },
+  ]) {
+    const replay = page.waitForResponse((response) =>
+      response.url().endsWith("/api/studio/seeded-round"),
+    );
+    await page.getByRole("button", { name: policy, exact: true }).click();
+    expect((await replay).status()).toBe(200);
+    await expect(stream.getByRole("option")).toHaveCount(events);
+    const awards = stream.getByRole("option", { name: /Award ·/u });
+    await expect(awards).toHaveCount(credits.length);
+    for (const [index, credit] of credits.entries()) {
+      await stream.selectOption(
+        (await awards.nth(index).getAttribute("value")) ?? "",
+      );
+      await expect(player.getByLabel("Award credited")).toHaveText(
+        `${credit}×`,
+      );
+      if (policy === "Capped continuation" && index === 2)
+        await expect(player.getByLabel("Award requested")).toHaveText("700×");
+    }
+    await stream.selectOption(String(events - 1));
+    await expect(player.getByLabel("Round total")).toHaveText(`${total}×`);
+    if (eligible !== null) {
+      await expect(player.getByLabel("Maximum return policy")).toHaveText(
+        policy,
+      );
+      await expect(player.getByLabel("Raw round award")).toHaveText("6200×");
+      await expect(player.getByLabel("Credited round award")).toHaveText(
+        `${total}×`,
+      );
+      await expect(player.getByLabel("Pool eligibility")).toHaveText(eligible);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
+});

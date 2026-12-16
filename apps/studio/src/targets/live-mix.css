@@ -188,3 +188,16 @@
   padding-top: 0.55rem;
   border-top: 1px solid var(--preview-border);
 }
+.studio-maximum-return {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.studio-maximum-return select {
+  max-width: 100%;
+}
+
+.studio-maximum-return p {
+  margin: 0;
+}

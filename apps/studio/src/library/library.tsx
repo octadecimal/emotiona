@@ -514,6 +514,12 @@ function LibraryPanel({
                     {label}
                   </label>
                 ))}
+                {parts.includes("mix") && (
+                  <p>
+                    The adopted threshold uses this draft’s maximum return
+                    policy.
+                  </p>
+                )}
                 {symbolMappings.map(({ id, destinations }) => (
                   <label key={id}>
                     Map symbol {id}

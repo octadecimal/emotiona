@@ -1,6 +1,7 @@
 use super::{Error, Generation, digest_hex, is_zero};
 use crate::{
     Amount,
+    maximum_return::{MaximumReturnStats, RoundAward},
     round::{GeneratedRound, Payload, play_resolved_round_with_event_budget},
     stream::Seed,
 };
@@ -24,6 +25,8 @@ pub struct Outcome {
     pub pattern_hash: String,
     /// The visible grid, credited pattern, requested and paid awards, and completion.
     pub experience_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_award: Option<RoundAward>,
 }
 
 #[derive(Clone, Debug)]
@@ -32,6 +35,7 @@ pub struct Discovery {
     ranges: Vec<Range<u32>>,
     outcomes: BTreeMap<u32, Outcome>,
     unclassified_attempts: u32,
+    maximum_return: Option<MaximumReturnStats>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,6 +46,8 @@ struct Checkpoint {
     retained_ordinals: Vec<u32>,
     #[serde(default, skip_serializing_if = "is_zero")]
     unclassified_attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<MaximumReturnStats>,
 }
 
 impl Discovery {
@@ -64,6 +70,10 @@ impl Discovery {
         self.unclassified_attempts
     }
 
+    pub fn maximum_return(&self) -> Option<MaximumReturnStats> {
+        self.maximum_return
+    }
+
     /// Version and immutable inputs are bound by the run hash. Retained IDs
     /// and cursor ranges are persisted together by the caller.
     pub fn checkpoint(&self) -> Result<Vec<u8>, Error> {
@@ -72,6 +82,7 @@ impl Discovery {
             ranges: self.ranges.clone(),
             retained_ordinals: self.outcomes.keys().copied().collect(),
             unclassified_attempts: self.unclassified_attempts,
+            maximum_return: self.maximum_return,
         })
         .map_err(Error::Encoding)
     }
@@ -84,6 +95,7 @@ impl Generation<'_> {
             ranges: Vec::new(),
             outcomes: BTreeMap::new(),
             unclassified_attempts: 0,
+            maximum_return: self.maximum_return_stats(),
         }
     }
 
@@ -96,6 +108,13 @@ impl Generation<'_> {
         let ranges = joined_ranges(&discovery.ranges, std::slice::from_ref(&range))?;
         let mut retained = BTreeMap::new();
         let mut unclassified_attempts = 0;
+        let mut maximum_return = self.maximum_return_stats();
+        let cap = self
+            .allocation
+            .identity()
+            .rules()
+            .cap
+            .ok_or(Error::StaleIdentity)?;
         for index in range {
             let round = match self.play(index, None) {
                 Ok(round) => round,
@@ -105,14 +124,24 @@ impl Generation<'_> {
                 }
                 Err(error) => return Err(error),
             };
-            if self.weights.contains(round.total()) {
+            if let (Some(stats), Some(observation)) = (&mut maximum_return, round.maximum_return())
+            {
+                stats.observe(observation, cap);
+            }
+            if let Some(payout) = round
+                .allocation_payout()
+                .filter(|key| self.weights.contains(*key))
+            {
                 self.check_retention(discovery.outcomes.len() + retained.len() + 1)?;
-                retained.insert(index, self.describe(index, &round)?);
+                retained.insert(index, self.describe(index, &round, payout)?);
             }
         }
         discovery.outcomes.append(&mut retained);
         discovery.ranges = ranges;
         discovery.unclassified_attempts += unclassified_attempts;
+        if let (Some(stats), Some(shard)) = (&mut discovery.maximum_return, maximum_return) {
+            stats.merge(shard);
+        }
         Ok(())
     }
 
@@ -124,6 +153,9 @@ impl Generation<'_> {
         discovery.outcomes.extend(shard.outcomes);
         discovery.ranges = ranges;
         discovery.unclassified_attempts += shard.unclassified_attempts;
+        if let (Some(stats), Some(shard)) = (&mut discovery.maximum_return, shard.maximum_return) {
+            stats.merge(shard);
+        }
         Ok(())
     }
 
@@ -152,6 +184,7 @@ impl Generation<'_> {
             self.scan(&mut discovery, range)?;
         }
         if discovery.unclassified_attempts != checkpoint.unclassified_attempts
+            || discovery.maximum_return != checkpoint.maximum_return
             || !discovery
                 .outcomes
                 .keys()
@@ -200,8 +233,9 @@ impl Generation<'_> {
             return Err(Error::InvalidTrace);
         }
         let round = self.play(outcome.ordinal, event_bytes)?;
-        if !self.weights.contains(round.total())
-            || self.describe(outcome.ordinal, &round)? != *outcome
+        if round.allocation_payout() != Some(outcome.payout)
+            || !self.weights.contains(outcome.payout)
+            || self.describe(outcome.ordinal, &round, outcome.payout)? != *outcome
         {
             return Err(Error::InvalidTrace);
         }
@@ -213,6 +247,12 @@ impl Generation<'_> {
             return Err(Error::InvalidRange);
         }
         Ok(())
+    }
+
+    fn maximum_return_stats(&self) -> Option<MaximumReturnStats> {
+        self.snapshot
+            .maximum_return_policy()
+            .map(MaximumReturnStats::new)
     }
 
     fn check_retention(&self, count: usize) -> Result<(), Error> {
@@ -232,7 +272,12 @@ impl Generation<'_> {
         .map_err(Error::Replay)
     }
 
-    fn describe(&self, index: u32, round: &GeneratedRound) -> Result<Outcome, Error> {
+    fn describe(
+        &self,
+        index: u32,
+        round: &GeneratedRound,
+        payout: Amount,
+    ) -> Result<Outcome, Error> {
         let grid = revealed_grid(round).ok_or(Error::InvalidTrace)?;
         let Some(Payload::RoundCompleted { reason }) =
             round.events().last().map(|event| &event.payload)
@@ -240,10 +285,10 @@ impl Generation<'_> {
             return Err(Error::InvalidTrace);
         };
         if self.snapshot.free_spins().is_some() {
-            return self.describe_free_spins(index, round);
+            return self.describe_free_spins(index, round, payout);
         }
         if self.snapshot.grid_effects().is_some() {
-            return self.describe_grid_effects(index, round, grid);
+            return self.describe_grid_effects(index, round, grid, payout);
         }
         let credits: Vec<_> = round
             .events()
@@ -255,6 +300,7 @@ impl Generation<'_> {
                 _ => None,
             })
             .collect();
+        let raw_award = round.maximum_return().map(|evidence| evidence.raw_award);
         if let Some(win_rules) = self.snapshot.win_rules() {
             let candidates = round
                 .events()
@@ -285,7 +331,8 @@ impl Generation<'_> {
                 return Ok(Outcome {
                     ordinal: index,
                     seed: self.settings.seed(index),
-                    payout: round.total(),
+                    payout,
+                    raw_award,
                     trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
                     grid_hash: digest_hex(b"emotiona-topology-grid-v6\0", &active_grid)?,
                     pattern_hash: digest_hex(b"emotiona-topology-pattern-v6\0", &pattern)?,
@@ -298,7 +345,8 @@ impl Generation<'_> {
             return Ok(Outcome {
                 ordinal: index,
                 seed: self.settings.seed(index),
-                payout: round.total(),
+                payout,
+                raw_award,
                 trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
                 grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", grid)?,
                 pattern_hash: digest_hex(b"emotiona-win-rules-pattern-v4\0", &pattern)?,
@@ -321,7 +369,8 @@ impl Generation<'_> {
         Ok(Outcome {
             ordinal: index,
             seed: self.settings.seed(index),
-            payout: round.total(),
+            payout,
+            raw_award,
             trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
             grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", grid)?,
             pattern_hash: digest_hex(b"emotiona-lines-pattern-v1\0", &pattern)?,
@@ -337,6 +386,7 @@ impl Generation<'_> {
         index: u32,
         round: &GeneratedRound,
         initial: &[[String; 3]; 5],
+        payout: Amount,
     ) -> Result<Outcome, Error> {
         let layout = self.snapshot.win_rules().and_then(|rules| rules.layout());
         let active = (0..5)
@@ -400,7 +450,8 @@ impl Generation<'_> {
         Ok(Outcome {
             ordinal: index,
             seed: self.settings.seed(index),
-            payout: round.total(),
+            payout,
+            raw_award: round.maximum_return().map(|evidence| evidence.raw_award),
             trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
             grid_hash: digest_hex(b"emotiona-effects-grids-v7\0", &grids)?,
             pattern_hash: digest_hex(b"emotiona-effects-pattern-v7\0", &patterns)?,
@@ -417,7 +468,12 @@ impl Generation<'_> {
         })
     }
 
-    fn describe_free_spins(&self, index: u32, round: &GeneratedRound) -> Result<Outcome, Error> {
+    fn describe_free_spins(
+        &self,
+        index: u32,
+        round: &GeneratedRound,
+        payout: Amount,
+    ) -> Result<Outcome, Error> {
         let mut grids = Vec::new();
         let mut candidates = BTreeMap::new();
         let mut pattern = Vec::new();
@@ -468,7 +524,8 @@ impl Generation<'_> {
         Ok(Outcome {
             ordinal: index,
             seed: self.settings.seed(index),
-            payout: round.total(),
+            payout,
+            raw_award: round.maximum_return().map(|evidence| evidence.raw_award),
             trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
             grid_hash: digest_hex(b"emotiona-free-spins-grids-v5\0", &grids)?,
             pattern_hash: digest_hex(b"emotiona-free-spins-pattern-v5\0", &positions)?,

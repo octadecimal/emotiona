@@ -14,6 +14,38 @@ import { resolveLines } from "./resolution";
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 afterEach(() => vi.unstubAllGlobals());
 
+it("resolves an eleven-field policy draft to the same identity as Rust", async () => {
+  const input = {
+    ...fixture,
+    presentation: { label: "Maximum return", layout: "test" },
+    targetHash: "a".repeat(64),
+    maximumReturnPolicy: { version: 1, kind: "capped-continuation" },
+  };
+  const json = JSON.stringify(input);
+  expect(Object.keys(input)).toHaveLength(11);
+  await expect(resolveLines(json)).resolves.toMatchObject({
+    snapshot: { evaluatorVersion: 5 },
+    mathHash:
+      "aeec975ba13fb18d751678d033af024b37f04d9fd0e429cf270653837502101b",
+  });
+  await expect(
+    resolveLines(
+      json.replace("{", '{"maximumReturnPolicy":{},"maximumReturnPolicy":{},'),
+    ),
+  ).rejects.toThrow("duplicate JSON key");
+  await expect(
+    resolveLines(JSON.stringify({ ...input, unexpected: true })),
+  ).rejects.toThrow("unknown resolution field");
+  await expect(
+    resolveLines(JSON.stringify({ ...input, unexpected: true, extra: true })),
+  ).rejects.toThrow("object exceeds resolution limit");
+  await expect(
+    resolveLines(
+      JSON.stringify({ ...input, presentation: undefined, unexpected: true }),
+    ),
+  ).rejects.toThrow("unknown resolution field");
+});
+
 it("binds the Free Spins rules and resolved modes while ignoring presentation", async () => {
   const resolve = (input: unknown) => resolveLines(JSON.stringify(input));
   const initial = await resolve(fixture);

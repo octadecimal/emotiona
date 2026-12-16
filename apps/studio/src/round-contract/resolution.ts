@@ -8,6 +8,10 @@ import {
 } from "./independent";
 import { readWinRules, winRulesVersion } from "./win-rules";
 import { topologyEvaluatorVersion, usesTopology } from "./topology";
+import {
+  maximumReturnMathTag,
+  readMaximumReturnPolicy,
+} from "./maximum-return";
 import { awardUnits } from "./resolution-exact";
 import { readDraftJson, requireValue } from "./resolution-json";
 
@@ -207,7 +211,7 @@ function resolveMode(
 export function resolveLinesMath(json: string) {
   const draft = object(
     readDraftJson(json),
-    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules freeSpins gridEffects",
+    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules freeSpins gridEffects maximumReturnPolicy",
   );
   const { version, evaluatorVersion, streamVersion } = draft;
   requireValue(
@@ -330,23 +334,29 @@ export function resolveLinesMath(json: string) {
       false,
       freeSpins.initialMultiplier + 4096 * freeSpins.multiplierIncrement,
     );
-  const canonicalMath = JSON.stringify(
-    feature
+  const executableMath = feature
+    ? [
+        "emotiona-free-spins-math",
+        freeSpinsVersion,
+        baseMath,
+        feature.math,
+        freeSpins,
+      ]
+    : gridEffects
       ? [
-          "emotiona-free-spins-math",
-          freeSpinsVersion,
+          "emotiona-grid-effects-math",
+          gridEffectsVersion,
           baseMath,
-          feature.math,
-          freeSpins,
+          gridEffects,
         ]
-      : gridEffects
-        ? [
-            "emotiona-grid-effects-math",
-            gridEffectsVersion,
-            baseMath,
-            gridEffects,
-          ]
-        : baseMath,
+      : baseMath;
+  const maximumReturnPolicy = readMaximumReturnPolicy(
+    draft.maximumReturnPolicy,
+  );
+  const canonicalMath = JSON.stringify(
+    maximumReturnPolicy
+      ? [maximumReturnMathTag, executableMath, maximumReturnPolicy]
+      : executableMath,
   );
   requireValue(
     new TextEncoder().encode(canonicalMath).length <= 256 * 1024,
@@ -361,6 +371,7 @@ export function resolveLinesMath(json: string) {
     freeSpins,
     gridEffects,
     winRules,
+    maximumReturnPolicy,
     presentation,
     targetHash,
   };
@@ -377,6 +388,7 @@ export async function resolveLines(json: string) {
     freeSpins,
     gridEffects,
     winRules,
+    maximumReturnPolicy,
     presentation,
     targetHash,
   } = resolveLinesMath(json);
@@ -393,6 +405,7 @@ export async function resolveLines(json: string) {
     freeSpins,
     gridEffects,
     winRules,
+    ...(maximumReturnPolicy && { maximumReturnPolicy }),
     mathHash,
     presentation,
     targetHash,

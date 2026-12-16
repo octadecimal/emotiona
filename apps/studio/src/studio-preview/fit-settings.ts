@@ -249,6 +249,8 @@ export type FitSettings = ReturnType<typeof fitSettings>;
 
 // The optimizer accepts only cyclic strips with the classic v1 evaluator.
 export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
+  if (draft.maximumReturnPolicy)
+    return "Fit requires the Hard stop maximum return policy.";
   if (scope?.kind === "distribution") {
     if (scope.feature)
       return !draft.freeSpins || !draft.featureWeights

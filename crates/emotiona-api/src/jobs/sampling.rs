@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, Request, State},
 };
 use emotiona_contract::{
-    Amount,
+    maximum_return::{RoundAward, RoundMaximumReturn},
     round::{GeneratedRound, Payload, RoundError, Rules, play_resolved_round_bounded},
     stream::Seed,
 };
@@ -41,8 +41,10 @@ struct Input {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Draw {
-    payout: Amount,
+    payout: RoundAward,
     feature_entries: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<RoundMaximumReturn>,
 }
 
 #[derive(Serialize)]
@@ -94,7 +96,7 @@ pub(super) async fn sample(
                     let round = play_resolved_round_bounded(
                         &snapshot, seed, rules, crate::MAX_RESPONSE_BYTES,
                     ).map_err(natural_error)?;
-                    summarize(&round, &mut events_left)
+                    summarize(&round, round.total(), &mut events_left)
                 }).collect::<Result<Vec<_>>>()
             }
             Source::Final => {
@@ -117,7 +119,7 @@ pub(super) async fn sample(
                             emotiona_contract::generation::Error::Replay(error) => natural_error(error),
                             _ => Error::Corrupt,
                         })?;
-                    let draw = summarize(&round, &mut events_left)?;
+                    let draw = summarize(&round, outcome.payout.into(), &mut events_left)?;
                     cache.insert(outcome.ordinal, draw);
                     Ok(draw)
                 }).collect()
@@ -144,7 +146,7 @@ fn round_seed(seed: Seed, index: u32) -> Seed {
         .into()
 }
 
-fn summarize(round: &GeneratedRound, events_left: &mut usize) -> Result<Draw> {
+fn summarize(round: &GeneratedRound, payout: RoundAward, events_left: &mut usize) -> Result<Draw> {
     *events_left =
         events_left
             .checked_sub(round.events().len())
@@ -152,12 +154,13 @@ fn summarize(round: &GeneratedRound, events_left: &mut usize) -> Result<Draw> {
                 "This sample exceeded its work budget. Try fewer rounds.",
             ))?;
     Ok(Draw {
-        payout: round.total(),
+        payout,
         feature_entries: round
             .events()
             .iter()
             .filter(|event| matches!(event.payload, Payload::FeatureEntered))
             .count(),
+        maximum_return: round.maximum_return(),
     })
 }
 

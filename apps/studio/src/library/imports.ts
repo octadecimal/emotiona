@@ -57,7 +57,8 @@ export function previewDefinition(text: string) {
 }
 
 function readAuthoringDefinition(text: string) {
-  const { definition, winRules, evaluatorVersion } = resolveLinesMath(text);
+  const { definition, winRules, evaluatorVersion, maximumReturnPolicy } =
+    resolveLinesMath(text);
   // The editable base mode has a fixed ID. Converting feature or independent
   // authoring without editor metadata would discard modes or dormant reels.
   const source = readRecord(readImportJson(text));
@@ -89,6 +90,7 @@ function readAuthoringDefinition(text: string) {
       multiplier: multiplier(BigInt(amount)),
     })),
     winRules,
+    maximumReturnPolicy,
   });
 }
 

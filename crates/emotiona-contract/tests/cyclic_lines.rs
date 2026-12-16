@@ -1,10 +1,13 @@
 use emotiona_contract::{
     Amount, Definition,
+    feasibility::inspect_support,
+    generation::{Generation, Settings},
     lines::{
         EnumerationError, MAX_EXACT_COMBINATIONS, MAX_EXACT_PATH_CHECKS, MatchDisposition,
-        enumerate, trace_stops,
+        enumerate, enumerate_round_awards, trace_stops,
     },
-    resolution::{ResolvedSnapshot, resolve_lines},
+    maximum_return::RoundAward,
+    resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
     round::{Completion, Payload, RoundError, Rules, play_resolved_round},
 };
 use serde_json::{Value, json};
@@ -74,7 +77,7 @@ fn registered_evaluator_replays_the_v1_seed_and_credits_distinct_lines_at_the_ca
         }
     ));
     assert_eq!(events.len(), 11);
-    assert_eq!(round.total(), Amount(7_000_000));
+    assert_eq!(round.total(), Amount(7_000_000).into());
     assert_eq!(
         json!(round),
         json!(play_resolved_round(&resolved, [0; 32], rules).unwrap())
@@ -230,7 +233,10 @@ fn seeded_rounds_match_reference_credits_across_all_stop_tuples() {
         );
         assert_eq!(
             round.total().0,
-            credits.iter().map(|(_, _, delta)| delta.0).sum::<u64>()
+            credits
+                .iter()
+                .map(|(_, _, delta)| u128::from(delta.0))
+                .sum::<u128>()
         );
         assert!(matches!(
             round.events().last().unwrap().payload,
@@ -257,8 +263,8 @@ fn additional_paths_do_not_rescale_awards_and_duplicates_cannot_be_enabled() {
             .unwrap()
             .total()
     };
-    assert_eq!(total(&single), Amount(5_000_000));
-    assert_eq!(total(&snapshot()), Amount(10_000_000));
+    assert_eq!(total(&single), Amount(5_000_000).into());
+    assert_eq!(total(&snapshot()), Amount(10_000_000).into());
     let mut source = draft();
     source["modes"][0]["lines"][1]["rows"] = source["modes"][0]["lines"][0]["rows"].clone();
     assert!(
@@ -331,7 +337,7 @@ fn capped_totals_do_not_overflow_and_uncapped_totals_fail_atomically() {
     );
     let cap = Some(Amount(u64::MAX));
     let round = play_resolved_round(&snapshot, [0; 32], Rules { cap, step_limit: 8 }).unwrap();
-    assert_eq!(round.total(), Amount(u64::MAX));
+    assert_eq!(round.total(), Amount(u64::MAX).into());
     assert_eq!(
         round
             .events()
@@ -346,4 +352,106 @@ fn capped_totals_do_not_overflow_and_uncapped_totals_fail_atomically() {
             .counts
             .contains_key(&Amount(u64::MAX))
     );
+}
+
+#[test]
+fn explicit_natural_policies_replay_wide_credits_at_a_finite_threshold() {
+    let mut source = draft();
+    source["modes"][0]["awards"][0]["amount"] = json!(["18446744073709551615/1000000"]);
+    let rules = Rules {
+        cap: Some(Amount(6_000_000)),
+        ..Rules::default()
+    };
+    let wide = (u128::from(u64::MAX) * 2).to_string();
+    for (kind, eligible) in [("natural-limit", true), ("pool-exclusion", false)] {
+        source["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        let snapshot = resolve_lines(&source.to_string()).unwrap();
+        let value = json!(play_resolved_round(&snapshot, [0; 32], rules).unwrap());
+        assert_eq!(value["total"], wide);
+        assert_eq!(value["events"][10]["runningTotal"], wide);
+        assert_eq!(value["maximumReturn"]["creditedAward"], wide);
+        assert_eq!(value["maximumReturn"]["rawAward"], wide);
+        assert_eq!(value["maximumReturn"]["poolEligible"], eligible);
+        let replay = read_canonical_lines(snapshot.canonical_math()).unwrap();
+        assert_eq!(
+            value,
+            json!(play_resolved_round(&replay, [0; 32], rules).unwrap())
+        );
+    }
+}
+
+#[test]
+fn mixed_seeds_preserve_wide_observations_without_filling_narrow_allocation_keys() {
+    let mut source = draft();
+    source["modes"][0]["awards"][0]["amount"] = json!(["18446744073709551615/1000000"]);
+    let wide = RoundAward(u128::from(u64::MAX) * 2);
+    let cap = Amount(6_000_000);
+    let settings = Settings {
+        seed_prefix: [0; 24],
+        seed_budget: 96,
+        evidence_seeds: 96,
+        enumeration_limit: 72,
+        max_retained: 96,
+    };
+    let seeds: Vec<[u8; 32]> = (0..settings.seed_budget)
+        .map(|index| {
+            let mut seed = [0; 32];
+            seed[28..].copy_from_slice(&index.to_be_bytes());
+            seed
+        })
+        .collect();
+    for kind in ["natural-limit", "pool-exclusion"] {
+        source["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        let snapshot = resolve_lines(&source.to_string()).unwrap();
+        let natural = enumerate_round_awards(&snapshot, None, 72).unwrap();
+        assert_eq!(natural.combinations, 72);
+        assert_eq!(natural.counts[&wide], 4);
+        assert_eq!(natural.counts[&RoundAward(0)], 12);
+        let support = inspect_support(&snapshot, cap, 72, &seeds, seeds.len()).unwrap();
+        assert_eq!(support.searched(), seeds.len());
+        let stats = support.maximum_return().unwrap();
+        assert_eq!(stats.raw_maximum, Some(wide));
+        assert_eq!(stats.credited_maximum, Some(wide));
+        assert!(stats.over_limit > 0);
+        assert_eq!(
+            stats.excluded,
+            if kind == "pool-exclusion" {
+                stats.over_limit
+            } else {
+                0
+            }
+        );
+        let pay = if kind == "natural-limit" {
+            Amount(10_000_000)
+        } else {
+            Amount(2_000_000)
+        };
+        let plan = serde_json::from_value(json!({"cap":cap, "ranges":[], "exacts":[
+            {"payout":"0", "probability":{"numerator":"1","denominator":"2"}},
+            {"payout":pay, "probability":{"numerator":"1","denominator":"2"}}
+        ]}))
+        .unwrap();
+        let run = Generation::prepare(&snapshot, &plan, settings).unwrap();
+        let mut discovery = run.start();
+        run.scan(&mut discovery, 0..settings.seed_budget).unwrap();
+        assert_eq!(discovery.maximum_return(), Some(stats));
+        let pool = run.build_pool(&discovery).unwrap();
+        assert!(pool.missing_probability().is_zero());
+        for payout in [Amount(0), pay] {
+            assert_eq!(
+                discovery
+                    .outcomes()
+                    .filter(|row| row.payout == payout)
+                    .count(),
+                support.replayed(payout)
+            );
+        }
+        for outcome in discovery.outcomes() {
+            let replay = run.replay(outcome).unwrap();
+            assert_eq!(replay.total(), RoundAward::from(outcome.payout));
+            assert_eq!(outcome.raw_award, Some(replay.total()));
+        }
+        let bytes = discovery.checkpoint().unwrap();
+        assert_eq!(run.restore(&bytes).unwrap().maximum_return(), Some(stats));
+    }
 }

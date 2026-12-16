@@ -649,10 +649,18 @@ fn refuses_valid_free_spins_topology_and_grid_effects_definitions() {
     let mut effects = ways.clone();
     effects["evaluatorVersion"] = json!(7);
     effects["gridEffects"] = json!({"repeat":"respin","limit":1,"refill":[["a",1]],"actions":[]});
+    let mut policy_effects = effects.clone();
+    policy_effects["maximumReturnPolicy"] = json!({"version": 1, "kind": "capped-continuation"});
+    let policy_effects = resolve_lines(&policy_effects.to_string()).unwrap();
     let effects = resolve_lines(&effects.to_string()).unwrap();
     let ways = resolve_lines(&ways.to_string()).unwrap();
     let base_archive = make(Kind::Verified, 1).unwrap();
-    for (version, snapshot) in [(5, free_spins), (6, ways), (7, effects)] {
+    for (version, snapshot) in [
+        (5, free_spins),
+        (6, ways),
+        (7, effects),
+        (7, policy_effects),
+    ] {
         assert_eq!(snapshot.snapshot().evaluator_version, version);
         let plan = serde_json::from_value(json!({
             "rtp":null,"hitRate":null,"cap":"2000000","ranges":[],
@@ -815,4 +823,282 @@ fn rejects_rehashed_definition_weight_round_and_award_changes() {
         }),
         "delivered events differ",
     );
+}
+
+#[test]
+fn policy_package_binds_observed_statistics_and_credits_to_seeded_replay() {
+    let package = |policy: &str, exact: &str, budget: u32, supplements| {
+        let mut draft: Value = serde_json::from_str(include_str!(
+            "../../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+        ))
+        .unwrap();
+        draft["maximumReturnPolicy"] = json!({"version": 1, "kind": policy});
+        draft["modes"][0]["strips"] = json!([["b", "a"], ["a"], ["a"], ["a"], ["a"]]);
+        draft["modes"][0]["lines"] = json!([{"id":"middle","rows":[1,1,1,1,1]}]);
+        draft["modes"][0]["awards"] = json!([
+            {"symbolId":"a","count":5,"amount":["5500"],"quantize":"exact"}
+        ]);
+        let snapshot = resolve_lines(&draft.to_string()).unwrap();
+        let plan = serde_json::from_value(json!({
+            "cap":"5000000000", "ranges":[], "exacts":[
+                {"payout":exact,"probability":{"numerator":"1","denominator":"1"}}
+            ]
+        }))
+        .unwrap();
+        let run = Generation::prepare(
+            &snapshot,
+            &plan,
+            Settings {
+                seed_prefix: [0; 24],
+                seed_budget: budget,
+                evidence_seeds: 0,
+                enumeration_limit: 2,
+                max_retained: budget,
+            },
+        )
+        .unwrap();
+        let mut discovery = run.start();
+        run.scan(&mut discovery, 0..budget).unwrap();
+        encode_run_package_with_supplements(
+            Kind::Verified,
+            Origin {
+                run_id: "maximum-return".into(),
+                revision_id: None,
+                input_digest: "a".repeat(64),
+                result_digest: "b".repeat(64),
+            },
+            &run,
+            &snapshot,
+            &discovery,
+            supplements,
+            usize::MAX,
+        )
+    };
+    // The first seed lands on A, so only an excluded observation is seen.
+    assert!(
+        package("pool-exclusion", "0", 1, Supplements::default())
+            .unwrap_err()
+            .to_string()
+            .contains("uncovered positive payout")
+    );
+    let bytes = package(
+        "capped-continuation",
+        "5000000000",
+        12,
+        Supplements::default(),
+    )
+    .unwrap();
+    let reopened = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+    assert_eq!(
+        reopened.round.unwrap()["maximumReturn"]["rawAward"],
+        json!("5500000000")
+    );
+    let manifest: Value = serde_json::from_slice(&unpack(&bytes)[0]).unwrap();
+    assert_eq!(manifest["version"], 4);
+    assert_eq!(manifest["maximumReturn"]["creditedMaximum"], "5000000000");
+    assert_eq!(manifest["maximumReturn"]["rawMaximum"], "5500000000");
+    for version in [2, 3] {
+        rejects(
+            repack(unpack(&bytes), |manifest, _| {
+                manifest["version"] = json!(version)
+            }),
+            "archive version",
+        );
+    }
+    rejects(
+        repack(unpack(&bytes), |manifest, _| {
+            manifest["maximumReturn"]["policy"]["kind"] = json!("natural-limit");
+        }),
+        "maximum return policy",
+    );
+    rejects(
+        repack(unpack(&bytes), |manifest, _| {
+            manifest["maximumReturn"]["rawMaximum"] = json!("5500000001");
+        }),
+        "maximum return statistics disagree with replayed discovery",
+    );
+    rejects(
+        repack(unpack(&bytes), |_, bodies| {
+            let mut pool = records(&bodies[2]);
+            pool[0]["rawAward"] = json!("5500000001");
+            bodies[2] = encode_records(pool);
+        }),
+        "pool row differs from frozen allocation and seed",
+    );
+    rejects(
+        repack(unpack(&bytes), |_, bodies| {
+            let mut events = records(&bodies[3]);
+            events[0]["maximumReturn"]["rawAward"] = json!("5500000001");
+            bodies[3] = encode_records(events);
+        }),
+        "deterministic replay",
+    );
+    rejects(
+        repack(unpack(&make(Kind::Verified, 1).unwrap()), |manifest, _| {
+            manifest["version"] = json!(4);
+        }),
+        "archive version",
+    );
+
+    for math_report in [false, true] {
+        for replay_evidence in [false, true] {
+            let supplements = Supplements {
+                math_report,
+                replay_evidence,
+            };
+            let bytes = package("capped-continuation", "5000000000", 12, supplements).unwrap();
+            let verified = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+            assert_eq!(verified.supplements, supplements);
+            assert_eq!(verified.pool[0].raw_award, Some(RoundAward(5_500_000_000)));
+            let mut tar = tar::Archive::new(bytes.as_slice());
+            let manifest: Value =
+                serde_json::from_reader(tar.entries().unwrap().next().unwrap().unwrap()).unwrap();
+            assert_eq!(manifest["version"], 4);
+            assert_eq!(
+                manifest["files"].as_array().unwrap().len(),
+                4 + usize::from(math_report) + usize::from(replay_evidence)
+            );
+        }
+    }
+
+    let natural = package("natural-limit", "5500000000", 12, Supplements::default()).unwrap();
+    let reopened = read_run_package(natural.as_slice(), None).unwrap();
+    assert_eq!(reopened.pool[0].payout, Amount(5_500_000_000));
+    let excluded = package("pool-exclusion", "0", 12, Supplements::default()).unwrap();
+    let reopened = read_run_package(excluded.as_slice(), None).unwrap();
+    assert!(reopened.pool.iter().all(|row| row.payout == Amount(0)));
+    assert!(reopened.pool.len() < 12);
+}
+
+#[test]
+fn pattern_pins_and_maximum_return_verify_independently_in_version_five() {
+    let base = json!({
+        "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"test","modeId":"base",
+        "modes":[{
+            "id":"base","symbols":["a","b"],
+            "strips":[["b","a"],["a"],["a"],["a"],["a"]],
+            "lines":[{"id":"middle","rows":[1,1,1,1,1]},{"id":"top","rows":[0,0,0,0,0]}],
+            "awards":[{"symbolId":"a","count":5,"amount":["5500"],"quantize":"exact"}]
+        }]
+    });
+    let cap = Amount(5_000_000_000);
+    let plan = serde_json::from_value(json!({
+        "cap":cap,"ranges":[],"exacts":[{"payout":cap,"probability":{"numerator":"1","denominator":"1"}}]
+    })).unwrap();
+    let mut baseline_distribution = None;
+    for opted_in in [false, true] {
+        let mut authored = base.clone();
+        if opted_in {
+            authored["maximumReturnPolicy"] = json!({"version":1,"kind":"capped-continuation"});
+        }
+        let snapshot = resolve_lines(&authored.to_string()).unwrap();
+        let run = Generation::prepare(
+            &snapshot,
+            &plan,
+            Settings {
+                seed_prefix: [0; 24],
+                seed_budget: 12,
+                evidence_seeds: 0,
+                enumeration_limit: 2,
+                max_retained: 12,
+            },
+        )
+        .unwrap();
+        let mut discovery = run.start();
+        run.scan(&mut discovery, 0..12).unwrap();
+        let checkpoint = discovery.checkpoint().unwrap();
+        let pattern = discovery.outcomes().next().unwrap().pattern_hash.clone();
+        assert!(
+            discovery
+                .outcomes()
+                .any(|outcome| outcome.pattern_hash != pattern)
+        );
+        let pins = BTreeMap::from([(cap, BTreeMap::from([(pattern.clone(), 2500)]))]);
+        let run = run.with_pattern_pins(pins.clone());
+        assert_eq!(
+            run.restore(&checkpoint).unwrap().checkpoint().unwrap(),
+            checkpoint
+        );
+        let bytes = encode_run_package_with_supplements(
+            Kind::Verified,
+            Origin {
+                run_id: "pinned-policy".into(),
+                revision_id: None,
+                input_digest: "a".repeat(64),
+                result_digest: "b".repeat(64),
+            },
+            &run,
+            &snapshot,
+            &discovery,
+            Supplements::default(),
+            usize::MAX,
+        )
+        .unwrap();
+        let package = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+        assert_eq!(package.pattern_pins, pins);
+        let distribution = run.distribution_hash().unwrap().unwrap();
+        assert_eq!(
+            package.distribution_hash.as_deref(),
+            Some(distribution.as_str())
+        );
+        if opted_in {
+            assert_ne!(baseline_distribution.as_ref(), Some(&distribution));
+        } else {
+            baseline_distribution = Some(distribution.clone());
+        }
+        assert_eq!(package.maximum_return, discovery.maximum_return());
+        let pinned_mass = package
+            .pool
+            .iter()
+            .zip(discovery.outcomes())
+            .filter(|(_, outcome)| outcome.pattern_hash == pattern)
+            .fold(share(0, 1), |mass, (row, _)| &mass + &row.weight);
+        assert_eq!(pinned_mass, share(1, 4));
+        let manifest: Value = serde_json::from_slice(&unpack(&bytes)[0]).unwrap();
+        assert_eq!(manifest["version"], 5);
+        assert_eq!(manifest["distributionHash"], distribution);
+        assert_eq!(manifest.get("maximumReturn").is_some(), opted_in);
+        assert!(
+            package
+                .pool
+                .iter()
+                .all(|row| row.raw_award == opted_in.then_some(RoundAward(5_500_000_000)))
+        );
+        rejects(
+            repack(unpack(&bytes), |manifest, _| manifest["version"] = json!(4)),
+            "archive version",
+        );
+        rejects(
+            repack(unpack(&bytes), |_, bodies| {
+                let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
+                targets["patternPins"]["5000000000"][&pattern] = json!(3000);
+                bodies[1] = encode(&targets).unwrap();
+            }),
+            "distribution identity disagrees",
+        );
+        rejects(
+            repack(unpack(&bytes), |_, bodies| {
+                let mut pool = records(&bodies[2]);
+                pool[0]["weight"] = json!({"numerator":"1","denominator":"1"});
+                bodies[2] = encode_records(pool);
+            }),
+            "pool row differs",
+        );
+        if opted_in {
+            rejects(
+                repack(unpack(&bytes), |manifest, _| {
+                    manifest["maximumReturn"]["rawMaximum"] = json!("5500000001")
+                }),
+                "maximum return statistics",
+            );
+            rejects(
+                repack(unpack(&bytes), |_, bodies| {
+                    let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
+                    targets["checkpoint"]["maximumReturn"]["rawMaximum"] = json!("5500000001");
+                    bodies[1] = encode(&targets).unwrap();
+                }),
+                "InvalidCheckpoint",
+            );
+        }
+    }
 }

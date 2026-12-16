@@ -79,6 +79,95 @@ function claim(numerator: bigint, denominator: bigint) {
 }
 
 describe("analysis evidence", () => {
+  it("keeps the exclusion's full natural distribution and rejects missing or swapped policies", () => {
+    const policy = { version: 1, kind: "pool-exclusion" };
+    const raw = ((1n << 64n) * 2n - 2n).toString();
+    const optedInput = {
+      ...input,
+      data: {
+        ...input.data,
+        snapshot: ["emotiona-maximum-return-math", [], policy],
+      },
+    };
+    const pool = {
+      ...result.data.pool,
+      buckets: [
+        {
+          ...result.data.pool.buckets[0],
+          outcomes: [{ payout: cap, ordinal: 2, rawAward: cap }],
+        },
+      ],
+      maximumReturn: {
+        policy,
+        atOrAboveLimit: 2,
+        overLimit: 1,
+        clipped: 0,
+        excluded: 1,
+        rawMaximum: raw,
+        creditedMaximum: raw,
+      },
+    };
+    const optedResult = { ...result, data: { ...result.data, pool } };
+    const optedNatural = {
+      ...natural,
+      maximumReturnPolicy: policy,
+      distribution: {
+        ...natural.distribution,
+        counts: { "0": 2, [cap]: 1, [raw]: 1 },
+        uncappedMaximum: raw,
+      },
+    };
+    const analysis = decodeAnalysis(
+      identity,
+      optedInput,
+      optedResult,
+      optedNatural,
+    );
+    expect(analysis).toMatchObject({
+      natural: { summary: { maximum: BigInt(raw) } },
+      final: { maximum: 4_000_000n },
+      maximumReturn: {
+        rawMaximum: BigInt(raw),
+        creditedMaximum: BigInt(raw),
+        excluded: 1,
+      },
+    });
+    expect(() =>
+      decodeAnalysis(identity, optedInput, optedResult, natural),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(identity, input, result, optedNatural),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(identity, optedInput, optedResult, {
+        ...optedNatural,
+        maximumReturnPolicy: { version: 2, kind: policy.kind },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(identity, optedInput, optedResult, {
+        ...optedNatural,
+        maximumReturnPolicy: { ...policy, kind: "natural-limit" },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeAnalysis(
+        identity,
+        optedInput,
+        {
+          ...optedResult,
+          data: {
+            ...optedResult.data,
+            pool: {
+              ...pool,
+              maximumReturn: { ...pool.maximumReturn, excluded: 0 },
+            },
+          },
+        },
+        optedNatural,
+      ),
+    ).toThrow();
+  });
   it("rejects mixed artifacts and stale natural evidence", () => {
     expect(() =>
       decodeAnalysis(identity, { ...input, digest: runHash }, result, natural),

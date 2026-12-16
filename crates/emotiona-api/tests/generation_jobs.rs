@@ -365,7 +365,7 @@ async fn v5_generation_counts_interrupted_ordinals_without_settling_them() {
             seed[28..].copy_from_slice(&ordinal.to_be_bytes());
             match play_resolved_round(&snapshot, seed, rules) {
                 Err(RoundError::StepLimit) => interrupted.push(ordinal),
-                Ok(round) if round.total() == Amount(4_000_000) => retained.push(ordinal),
+                Ok(round) if round.total() == Amount(4_000_000).into() => retained.push(ordinal),
                 result => assert!(result.is_ok(), "unexpected replay failure: {result:?}"),
             }
         }

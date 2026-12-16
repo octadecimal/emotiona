@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { requireGenerationOwner } from "../generation/client";
 import { useGenerationSelection } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
+import { multiplier } from "./live-mix-display";
 import type {
   AllocationFraction,
   LinesAllocationLedger,
@@ -228,9 +229,18 @@ function RoundTargets({
   const optionalLedger = ledger ? { ledger } : {};
   const full = trial.requests.length >= maxRoundTargets;
   const { payouts } = partitionRounds(rounds, trial.weights);
+  const aboveCap = ledger
+    ? rounds.filter(({ base, bonus }) => base + bonus > ledger.cap).length
+    : 0;
   return (
     <>
       <div role="status">
+        {aboveCap > 0 && (
+          <p>
+            {aboveCap} {aboveCap === 1 ? "round exceeds" : "rounds exceed"} the
+            planned payout range.
+          </p>
+        )}
         <p>
           {active
             ? statusText[trial.status]
@@ -252,7 +262,7 @@ function RoundTargets({
             <p>Showing equal-weight seed evidence.</p>
           )}
       </div>
-      {rounds.length > 0 && trial.status !== "above-cap" && (
+      {rounds.length > 0 && aboveCap === 0 && (
         <RoundBreakdown
           rounds={rounds}
           weights={trial.weights}
@@ -483,6 +493,23 @@ function EvidencePanel({
             <p>
               {value.oversized.length} oversized replays exceeded the response
               limit and were excluded.
+            </p>
+          )}
+          {value.excluded.length > 0 && (
+            <p>
+              {value.excluded.length}{" "}
+              {value.excluded.length === 1
+                ? "round excluded"
+                : "rounds excluded"}{" "}
+              by the maximum return policy. Largest excluded raw award{" "}
+              {multiplier(
+                value.excluded.reduce(
+                  (largest, { rawAward }) =>
+                    rawAward > largest ? rawAward : largest,
+                  0n,
+                ),
+              )}
+              .
             </p>
           )}
           {evidence?.source && (
