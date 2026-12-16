@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { Brand } from "../brand";
+import { useGenerationSelection } from "../generation/selection";
 import { Landscape } from "../landscape";
 import { useStudioValue } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
@@ -20,6 +21,7 @@ import type {
   StudioRegistry,
   StudioSource,
 } from "./registry";
+import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
 function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
@@ -71,7 +73,13 @@ function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   );
 }
 
-function DraftStatus<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
+function DraftStatus<Draft>({
+  draft,
+  saved,
+}: {
+  draft: StudioDraft<Draft>;
+  saved: boolean;
+}) {
   const stale = useStudioValue(draft.estimatesStale);
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
@@ -85,18 +93,26 @@ function DraftStatus<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   }, [draft, dirty, pending]);
   return (
     <footer className="studio-preview-status">
-      <span>Session-only draft</span>
+      <span>{saved ? "Saved game" : "Session-only draft"}</span>
       <span role="status">
         {pending
           ? "Unapplied inspector changes"
           : stale
             ? "Draft changed · estimates stale"
             : dirty
-              ? "Draft changed"
-              : ""}
+              ? "Unsaved changes"
+              : saved
+                ? "All changes saved"
+                : ""}
       </span>
     </footer>
   );
+}
+
+function SelectedRun() {
+  const selection = useGenerationSelection();
+  if (!selection?.report || !selection.current) return null;
+  return <p>Selected run {selection.current.id.slice(0, 8)}</p>;
 }
 
 function ModeSelector<Draft>({
@@ -140,6 +156,7 @@ export function StudioShell<Draft>({
   onStage,
   exitButton,
   savedHistory,
+  saved = false,
 }: {
   available: readonly Stage[];
   draft: StudioDraft<Draft>;
@@ -151,6 +168,7 @@ export function StudioShell<Draft>({
   onStage: (stage: Stage) => void;
   exitButton: ReactNode;
   savedHistory?: ReactNode;
+  saved?: boolean;
 }) {
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
     stage ? [stage] : [],
@@ -266,7 +284,10 @@ export function StudioShell<Draft>({
               </button>
             ))}
         </div>
-        {exitButton}
+        <div className="studio-preview-actions">
+          {stage && registry.contextualHelp && <WorkflowHelp stage={stage} />}
+          {exitButton}
+        </div>
       </header>
       <nav className="studio-preview-stages" aria-label="Studio stages">
         {stageOrder.map((id) => {
@@ -292,6 +313,7 @@ export function StudioShell<Draft>({
           <h1 ref={heading} tabIndex={-1}>
             {title}
           </h1>
+          {registry.contextualHelp && <SelectedRun />}
         </div>
         {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
       </div>
@@ -344,6 +366,15 @@ export function StudioShell<Draft>({
               )
             );
           })}
+          {registry.contextualHelp &&
+            stage === "game" &&
+            available.includes("targets") && (
+              <div className="studio-preview-actions studio-preview-next">
+                <button type="button" onClick={() => openStage("targets")}>
+                  Continue to Targets
+                </button>
+              </div>
+            )}
         </div>
         {panel && (
           <aside
@@ -382,7 +413,7 @@ export function StudioShell<Draft>({
           </aside>
         )}
       </div>
-      <DraftStatus draft={draft} />
+      <DraftStatus draft={draft} saved={saved} />
     </main>
   );
 }

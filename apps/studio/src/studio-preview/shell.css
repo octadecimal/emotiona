@@ -184,8 +184,26 @@
   padding: 1.25rem;
 }
 
-.studio-preview-start .studio-preview-actions {
+.studio-preview-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.75rem;
   margin-block: 1rem;
+}
+
+.studio-preview-sources > div {
+  padding: 0.75rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.625rem;
+}
+
+.studio-preview-sources p {
+  margin: 0.5rem 0 0;
+  color: var(--preview-muted);
+}
+
+.studio-preview-next {
+  margin-top: 1rem;
 }
 
 @media (max-width: 640px) {

@@ -330,11 +330,18 @@ export function LiveMix({
         }}
         revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
       />
-      {available.includes("generate") && (
+      {(available.includes("optimize") || available.includes("generate")) && (
         <div className="studio-preview-actions">
-          <button type="button" onClick={() => openStage("generate")}>
-            Continue to Generate
-          </button>
+          {available.includes("optimize") && (
+            <button type="button" onClick={() => openStage("optimize")}>
+              Open Optimize
+            </button>
+          )}
+          {available.includes("generate") && (
+            <button type="button" onClick={() => openStage("generate")}>
+              Continue to Generate
+            </button>
+          )}
         </div>
       )}
     </div>

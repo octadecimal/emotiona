@@ -92,15 +92,24 @@ Restore the Lines default by rebuilding with that variable unset. Both builds
 serve Studio 0.x at `/studio/0`, Studio 1.x at `/studio/1`, and existing game
 and draft links. Use the same API and data directory throughout.
 
-To try the editable game-to-package workflow, choose **Try Studio preview**
-on Welcome, then **Start Pocket Lines**. Edit the reel stops and awards in
-**Game**, save the draft, and set exact allocations in **Targets**. Choose
-**Continue to Generate**, select the **Standard** budget, and start the search
-to freeze the game and its payout plan. The signed-in account can reopen
-retained job results for 24 hours.
+To try the editable game-to-package workflow in Studio 1.x, choose **Start
+Pocket Lines** or **Start Pocket Free Spins**. These are synthetic games. Save
+the draft to reopen it after refresh. **Help** describes the current stage.
+Review the game and its exact allocations in **Targets**, optionally compare a
+candidate in **Optimize**, then continue to **Generate**. For Pocket Lines,
+select **Standard**. For Pocket Free Spins, select **Custom** and set both seed
+limits to 192 to keep the archive small. Start the
+search to freeze the game and its payout plan. Pause and resume the same job from
+its checkpoint. The signed-in account can reopen retained job results for 24
+hours.
 
 Select the run in **Generate → Saved results** and choose **Analyze selected
-result** to inspect its Overview. Then open **Export**.
+result** to inspect its Overview. For Pocket Free Spins, open **Features** and
+select an entry to inspect the recorded event. To experiment on a separate
+draft, name and fork a revision in **Saved history**, then open **Parameter Sweep**
+in Analyze. Pocket Free Spins has an independent **Cherry · 3 matches** award for
+the sweep. The selected run keeps its original game and payout plan. Choose
+**Review selected run for export** to carry that selection into Export.
 Start with **Readiness** to review the checks, inspect files in **Package**, or
 step through a retained round in **Round replay**. Choose Verified or Development
 when eligible, then select **Verify and download**. The optional reports can be

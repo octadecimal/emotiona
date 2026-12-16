@@ -331,7 +331,11 @@ function MetricComparison({
   );
 }
 
-export function FitView({ draft }: EditorProps<LinesDraft>) {
+export function FitView({
+  draft,
+  available,
+  openStage,
+}: EditorProps<LinesDraft>) {
   const viewer = useStudioPreviewViewer();
   const session = fitSession(draft);
   const current = useStudioValue(draft.revision);
@@ -687,6 +691,13 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
           pending={pending}
           weights={weights}
         />
+      )}
+      {available.includes("generate") && (
+        <div className="studio-preview-actions">
+          <button type="button" onClick={() => openStage("generate")}>
+            Continue to Generate
+          </button>
+        </div>
       )}
     </div>
   );

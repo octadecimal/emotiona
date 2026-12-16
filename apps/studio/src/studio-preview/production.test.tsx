@@ -32,6 +32,35 @@ it("opens Export on Readiness after opting into Studio", async () => {
   expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
 });
 
+it("guides the feature example through optional fitting with stage-specific help", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="guide-test">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(
+    screen.getByRole("button", { name: "Start Pocket Free Spins" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Help" }));
+  expect(screen.getByRole("dialog", { name: "Game help" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Help" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Continue to Targets" }));
+  expect(
+    screen.getByRole("button", { name: "Continue to Generate" }),
+  ).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Open Optimize" }));
+  await user.click(
+    screen.getByRole("button", { name: "Continue to Generate" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Help" }));
+  expect(
+    screen.getByRole("dialog", { name: "Generate help" }),
+  ).toHaveTextContent("Resume job");
+});
+
 it("keeps edits and undo when a partial Orchard preview gains new stages", async () => {
   const user = userEvent.setup();
   const viewer = "preview-upgrade";

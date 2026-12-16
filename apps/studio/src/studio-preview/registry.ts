@@ -55,6 +55,7 @@ export interface StudioSource {
   readonly id: string;
   readonly name: string;
   readonly label: string;
+  readonly description?: string;
   readonly kind: "quick" | "template" | "custom";
   readonly input: () => unknown;
 }
@@ -66,6 +67,7 @@ export interface StudioRegistry<Draft> {
   readonly decode: (input: unknown) => Draft;
   readonly modes: (draft: Draft) => readonly { id: string; label: string }[];
   readonly sources: readonly StudioSource[];
+  readonly contextualHelp?: boolean;
   readonly editors: Readonly<Partial<Record<Stage, StudioEditor<Draft>>>>;
   readonly panels: Readonly<
     Partial<Record<Panel, ComponentType<EditorProps<Draft>>>>

@@ -18,6 +18,46 @@ const gridStudy = {
   maximumReturnPolicy: { version: 1, kind: "capped-continuation" },
 };
 
+const advancedGridStudy = {
+  ...gridStudy,
+  id: "advanced-grid-export-study",
+  winRules: { ...study.winRules, rules: study.winRules.rules.slice(1) },
+  gridEffects: {
+    repeat: "respin",
+    limit: 1,
+    refill: [["a", 1]],
+    actions: [
+      {
+        id: "sticky",
+        kind: "hold",
+        select: { kind: "position", column: 0, row: 0 },
+      },
+      {
+        id: "replace",
+        kind: "mystery",
+        select: { kind: "position", column: 1, row: 0 },
+      },
+      {
+        id: "spread",
+        kind: "expand",
+        select: { kind: "position", column: 1, row: 0 },
+      },
+      {
+        id: "remove",
+        kind: "remove",
+        select: { kind: "position", column: 2, row: 0 },
+      },
+      {
+        id: "coins",
+        kind: "collect",
+        select: { kind: "position", column: 2, row: 1 },
+        values: [["1000000", 1]],
+      },
+      { id: "fill", kind: "refill", select: { kind: "all" } },
+    ],
+  },
+};
+
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const button = (page: Page, name: string) =>
@@ -26,7 +66,7 @@ const button = (page: Page, name: string) =>
 async function retain(
   page: Page,
   owner: string,
-  draft: typeof study | typeof gridStudy,
+  draft: typeof study | typeof gridStudy | typeof advancedGridStudy,
   payout: string,
   cap: string,
 ) {
@@ -134,6 +174,13 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(button(page, "Try Studio preview")).toBeVisible();
   const free = await retain(page, owner, study, "5000000", "8000000");
   const cascade = await retain(page, owner, gridStudy, "1000000", "1000000");
+  const advanced = await retain(
+    page,
+    owner,
+    advancedGridStudy,
+    "1000000",
+    "1000000",
+  );
   await button(page, "Try Studio preview").click();
   await button(page, "Start Pocket Lines").click();
   await button(page, "Save draft").click();
@@ -205,5 +252,47 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   expect(cappedRound.events.at(-1)?.payload).toEqual({
     kind: "round-completed",
     reason: "finished",
+  });
+
+  await selectRun(page, advanced);
+  await button(page, "Round replay").click();
+  await event(page, /Grid transformed · collect/u);
+  await expect(
+    page.getByText("Running total 0×", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("table", { name: "Revealed grid" })
+      .getByRole("cell", { name: "Empty", exact: true }),
+  ).toHaveCount(2);
+  const round = await download(page, info, advanced, 1);
+  const actions = round.events.flatMap(({ payload }) =>
+    payload.kind === "grid-transformed" ? [payload] : [],
+  );
+  expect(actions.map(({ operation }) => operation)).toEqual([
+    "hold",
+    "mystery",
+    "expand",
+    "remove",
+    "collect",
+    "refill",
+    "respin",
+    "mystery",
+    "expand",
+    "remove",
+    "collect",
+    "refill",
+  ]);
+  expect(
+    actions.find(({ operation }) => operation === "collect"),
+  ).toMatchObject({
+    collected: 1_000_000n,
+    held: [[0, 0]],
+    positions: [[2, 1]],
+  });
+  // A 1× coin and a 1× scatter win on each reveal credit only the 1× cap.
+  expect(round.maximumReturn).toMatchObject({
+    rawAward: 4_000_000n,
+    creditedAward: 1_000_000n,
   });
 });
