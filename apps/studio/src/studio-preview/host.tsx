@@ -19,6 +19,7 @@ const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
 const PreviewEntry = createContext<ReactNode>(null);
 const PreviewActive = createContext(false);
+const PreviewViewer = createContext("");
 
 export function StudioPreviewEntry() {
   return useContext(PreviewEntry);
@@ -26,6 +27,10 @@ export function StudioPreviewEntry() {
 
 export function useStudioPreviewActive() {
   return useContext(PreviewActive);
+}
+
+export function useStudioPreviewViewer() {
+  return useContext(PreviewViewer);
 }
 
 interface OpenDraft<Draft> {
@@ -274,25 +279,27 @@ export function StudioPreviewHost<Draft>({
       </PreviewEntry.Provider>
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <StudioShell
-            available={available}
-            draft={opened.draft}
-            registry={registry}
-            source={opened.source}
-            modes={opened.modes}
-            stage={stage}
-            visible={showDraft}
-            onStage={(requested) => {
-              if (requested === stage) return;
-              writeRoute(requested, opened.id, "pushState");
-              setOpened({ ...opened, requested });
-            }}
-            exitButton={
-              <button ref={exitButton} type="button" onClick={requestExit}>
-                Return to existing Studio
-              </button>
-            }
-          />
+          <PreviewViewer.Provider value={viewer}>
+            <StudioShell
+              available={available}
+              draft={opened.draft}
+              registry={registry}
+              source={opened.source}
+              modes={opened.modes}
+              stage={stage}
+              visible={showDraft}
+              onStage={(requested) => {
+                if (requested === stage) return;
+                writeRoute(requested, opened.id, "pushState");
+                setOpened({ ...opened, requested });
+              }}
+              exitButton={
+                <button ref={exitButton} type="button" onClick={requestExit}>
+                  Return to existing Studio
+                </button>
+              }
+            />
+          </PreviewViewer.Provider>
           <AlertDialog.Root
             open={showDraft && confirmExit}
             onOpenChange={setConfirmExit}

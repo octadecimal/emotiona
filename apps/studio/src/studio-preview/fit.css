@@ -1,0 +1,152 @@
+.studio-fit,
+.studio-fit-results {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.studio-fit-results {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.studio-fit-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.studio-fit h2,
+.studio-fit h3,
+.studio-fit p {
+  margin: 0;
+}
+
+.studio-fit p,
+.studio-fit details {
+  margin-block: 0.55rem;
+}
+
+.studio-fit fieldset {
+  min-inline-size: 0;
+  margin-block: 0.75rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.45rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.studio-fit input {
+  accent-color: var(--preview-accent);
+}
+
+.studio-preview .studio-fit-primary:not(:disabled) {
+  border-color: var(--preview-accent);
+  background: var(--preview-accent);
+  color: #092622;
+  font-weight: 650;
+}
+
+.studio-fit-note {
+  color: var(--preview-muted);
+  font-size: 0.8125rem;
+}
+
+.studio-fit-convergence {
+  border-top: 1px solid var(--preview-border);
+  padding-top: 0.75rem;
+}
+
+.studio-fit-convergence svg {
+  width: 100%;
+  height: 6.625rem;
+  margin-top: 0.5rem;
+  fill: var(--preview-accent);
+}
+
+.studio-fit-convergence path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.studio-fit-chart-grid {
+  stroke: var(--preview-border);
+}
+
+.studio-fit-chart-target {
+  stroke: var(--preview-muted);
+  stroke-dasharray: 4 4;
+}
+
+.studio-fit-chart-lead {
+  stroke: var(--preview-accent);
+  stroke-width: 2.5;
+}
+
+.studio-fit-table {
+  width: 100%;
+  margin-block: 0.75rem;
+  border-collapse: collapse;
+  font-size: clamp(0.72rem, 2.7vw, 0.875rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-fit-table th,
+.studio-fit-table td {
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px solid var(--preview-border);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.studio-fit-table th:first-child {
+  text-align: start;
+}
+
+.studio-fit-ranked {
+  max-height: 18rem;
+  overflow: auto;
+}
+
+.studio-fit-ranked table {
+  margin: 0;
+}
+
+.studio-fit-ranked thead {
+  position: sticky;
+  top: 0;
+  background: var(--preview-surface);
+}
+
+.studio-fit-diffs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-fit-diffs li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.3rem;
+  border-bottom: 1px solid var(--preview-border);
+  padding: 0.4rem 0;
+}
+
+.studio-fit-diffs strong {
+  color: var(--preview-accent);
+}
+
+.studio-fit-strip {
+  color: #ffd096;
+}
+
+.studio-fit-inspector > button {
+  width: 100%;
+}
+
+@media (min-width: 70rem) {
+  .studio-fit-results {
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.7fr);
+  }
+}

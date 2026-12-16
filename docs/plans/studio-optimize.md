@@ -35,21 +35,17 @@ Rules:
 
 ### Slice 2: Comparison and adoption
 
-- **Status:** in progress
+- **Status:** merged in #193
 - **Depends on:** Slice 1, studio-targets/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The opt-in [Optimize editor](../../apps/studio/src/studio-preview/fit-view.tsx) runs bounded cyclic Lines comparisons from the stage, a paytable row or the reel-stop Inspector. It displays current, planned and proposed odds, sample limits, convergence, and the selected candidate's award and reel changes. Applying the fit creates one undoable draft revision.
 
-Mockup: [Comparison and adoption](mockups/studio-optimize/2.html)
+Rules:
 
-**Outcome** An explicit acceptance changes only the scoped draft (Decisions 1, 2).
-
-**Changes for members** Preview proposed changes, apply one and undo the entire fit.
-
-Show current, target and proposed natural metrics with uncertainty, convergence, parameter diffs and rebuilt strip warnings. Share the service with local paytable and reel actions. Check draft identity again at Apply. Preserve targets and prior strip bytes in history.
-
-**Verify** Exercise Apply, Undo, stale response and two candidates with equal return. Confirm a cancelled candidate never changes the game.
+- Reconstruct each candidate from the frozen source and verify its canonical math hash before enabling Apply. Recheck live source and target identities immediately before editing.
+- Preserve targets, locks and all prior strip positions in history. Keep candidates with equal return independently selectable by snapshot identity.
+- Retain measured evidence from a time-limited result and show a missing baseline explicitly. A cancelled or stale comparison cannot update the draft.
 
 ### Slice 3: Priority controls
 
