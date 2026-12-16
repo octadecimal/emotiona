@@ -185,3 +185,35 @@ it("prevents moves across a lock, supports copying from a lock and groups a move
   draft.redo();
   expect(draft.revision.get().value.strips[0]?.[4]).toBe("bell");
 });
+
+it("visits every matching stop across the bank before repeating", () => {
+  const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+  draft.edit("Add Diamond", (value) =>
+    editStops(value, "copy", { reel: 0, stop: 2 }, { reel: 0, stop: 3 }),
+  );
+  draft.select(stopSelection({ reel: 0, stop: 2 }));
+  const matches = draft.revision
+    .get()
+    .value.strips.flatMap((strip, reel) =>
+      strip.flatMap((symbol, stop) =>
+        symbol === "diamond" ? [stopSelection({ reel, stop })] : [],
+      ),
+    );
+  for (const expected of [...matches.slice(1), matches[0]]) {
+    const next = findOnReel(draft, "diamond");
+    expect(next).toEqual(expected);
+    draft.select(next ?? null);
+  }
+});
+
+it("does not reselect a removed stop after growing the reel", () => {
+  const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+  reelViewing(draft);
+  draft.select(stopSelection({ reel: 0, stop: 9 }));
+  for (const length of [6, 10]) {
+    draft.edit("Resize", (value) =>
+      resizeReels(value, new Map([[0, length]]), "cherry"),
+    );
+    expect(draft.selection.get()).toBeNull();
+  }
+});

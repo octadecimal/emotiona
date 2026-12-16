@@ -57,6 +57,13 @@ function createReelViewing(draft: Draft) {
         ),
       );
       lengths = nextLengths;
+      const selection = draft.selection.get();
+      if (
+        selection?.kind === "reel-stop" &&
+        !selectedStop(draft.revision.get().value, selection)
+      ) {
+        draft.select(null);
+      }
     }
   });
 
@@ -104,28 +111,19 @@ export function findOnReel(draft: Draft, symbol: string) {
       : undefined;
   const start = current?.reel ?? active;
 
-  function seek(reel: number, skip?: number) {
-    const strip = strips[reel];
-    if (!strip) return;
-    const center = wrap(view.centers.get()[reel] ?? 1, strip.length);
-    const origin = skip ?? center;
-    for (
-      let step = skip === undefined ? 0 : 1;
-      step < strip.length;
-      step += 1
-    ) {
-      const stop = wrap(origin + step, strip.length);
-      if (strip[stop] !== symbol) continue;
-      view.activeReel.set(reel);
-      view.shift(reel, wrap(stop - center, strip.length));
-      return stopSelection({ reel, stop });
-    }
-  }
-
-  for (let index = 0; index < strips.length; index += 1) {
+  // Visit the rest of the selected strip, then the bank, then its prefix.
+  const origin = current
+    ? current.stop + 1
+    : wrap(view.centers.get()[start] ?? 1, strips[start]?.length ?? 1);
+  for (let index = 0; index <= strips.length; index += 1) {
     const reel = wrap(start + index, strips.length);
-    const match = seek(reel, index === 0 ? current?.stop : undefined);
-    if (match) return match;
+    const strip = strips[reel];
+    if (!strip) continue;
+    const stop = strip.indexOf(symbol, index === 0 ? origin : 0);
+    if (stop < 0 || (index === strips.length && stop >= origin)) continue;
+    const center = view.centers.get()[reel] ?? 1;
+    view.activeReel.set(reel);
+    view.shift(reel, wrap(stop - center, strip.length));
+    return stopSelection({ reel, stop });
   }
-  if (current) return stopSelection(current);
 }
