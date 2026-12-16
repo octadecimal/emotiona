@@ -1,4 +1,6 @@
 import { useStudioValue } from "./draft";
+import { fitSession } from "./fit-session";
+import { supportsFit } from "./fit-settings";
 import { isLocked, toggleStopLock } from "./reel-edits";
 import {
   countStops,
@@ -14,6 +16,8 @@ import { SymbolGlyph } from "./symbol-glyph";
 export function ReelInspector({
   draft,
   inspect,
+  openStage,
+  available,
   position,
 }: EditorProps<LinesDraft> & { position: ReelStop }) {
   const { id, value } = useStudioValue(draft.revision);
@@ -63,6 +67,18 @@ export function ReelInspector({
         {countLocked && " · Count locked"}
       </p>
       <div className="studio-preview-actions">
+        {available.includes("optimize") && supportsFit(value) && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              fitSession(draft).setScope({ kind: "reel", reel: position.reel });
+              openStage("optimize");
+            }}
+          >
+            Fit this reel
+          </button>
+        )}
         <button
           type="button"
           disabled={pending}

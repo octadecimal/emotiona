@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
+import { fitSession } from "./fit-session";
+import { supportsFit } from "./fit-settings";
 import { useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
@@ -194,7 +196,12 @@ function DefaultIncrement({
   );
 }
 
-export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
+export function Paytable({
+  draft,
+  inspect,
+  openStage,
+  available,
+}: EditorProps<LinesDraft>) {
   const { id, value } = useStudioValue(draft.revision);
   const selected = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
@@ -268,6 +275,21 @@ export function Paytable({ draft, inspect }: EditorProps<LinesDraft>) {
         Select an award to edit it in the Inspector. Each award is a multiple of
         the original total wager.
       </p>
+      {symbol && available.includes("optimize") && supportsFit(value) && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            fitSession(draft).setScope({
+              kind: "paytable",
+              symbolId: symbol.id,
+            });
+            openStage("optimize");
+          }}
+        >
+          Fit this paytable row
+        </button>
+      )}
       <div className="studio-pay-matrix">
         <table aria-label="Paytable">
           <thead>

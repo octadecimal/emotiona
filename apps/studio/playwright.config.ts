@@ -53,6 +53,8 @@ export default defineConfig({
               EMOTIONA_MAX_RUNS: "4",
               EMOTIONA_DATA_DIR: dataDir,
               EMOTIONA_STATIC_DIR: staticDir,
+              // The existing loopback opt-in mounts jobs for the real optimizer journey.
+              EMOTIONA_GENERATION_DRIVER: "seed-stub-v1",
             },
             // The API writes this line only after successfully binding the socket.
             wait: { stderr: /Emotiona API listening on 127\.0\.0\.1:\d+/ },
