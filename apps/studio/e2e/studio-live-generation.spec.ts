@@ -104,11 +104,14 @@ test("reopens a verified terminal result from History for its owner", async ({
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Analyze", exact: true })
     .click();
+  const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    page
-      .getByRole("region", { name: "Analyze", exact: true })
-      .getByText(job.id, { exact: true }),
+    analyze.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
+  await expect(analyze.getByRole("code")).toHaveText([job.id]);
+  await expect(
+    analyze.getByRole("region", { name: /^(Sessions|Convergence)$/u }),
+  ).toHaveCount(0);
 
   await signIn(page, "studio-guest");
   expect((await page.request.get(resultPath)).status()).toBe(404);
