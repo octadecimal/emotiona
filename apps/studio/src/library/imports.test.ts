@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { orchardLines } from "../studio-preview/lines-starter";
+import {
+  decodeLinesDraft,
+  linesAuthoringJson,
+} from "../studio-preview/lines-draft";
+import {
+  adoptLibraryParts,
+  exportDefinition,
+  previewDefinition,
+  previewTable,
+} from "./imports";
+
+describe("Studio library imports", () => {
+  const source = decodeLinesDraft({
+    ...orchardLines,
+    strips: [["cherry"], ["lemon", "cherry"], ["bell"], ["star"], ["seven"]],
+    reelConstraints: [
+      { reel: 0, fixed: 1, counts: [{ symbolId: "cherry", count: 1 }] },
+    ],
+  });
+
+  it("round-trips mixed reel lengths and authoring dependencies", () => {
+    expect(previewDefinition(exportDefinition(source))).toEqual(source);
+    expect(() =>
+      previewDefinition(
+        exportDefinition(source).replace(
+          '"version":1',
+          '"version":1,"version":1',
+        ),
+      ),
+    ).toThrow(/duplicate/i);
+    expect(() =>
+      previewDefinition(
+        exportDefinition(source).replace(
+          '"draft":{',
+          '"draft":{"freeSpins":{"modeId":"free-spins"},',
+        ),
+      ),
+    ).toThrow();
+  });
+
+  it("imports a versioned base definition with exact total-wager payouts", () => {
+    const value = previewDefinition(linesAuthoringJson(source));
+    expect(value.strips).toEqual(source.strips);
+    expect(value.awards).toContainEqual({
+      symbolId: "cherry",
+      count: 3,
+      multiplier: "0.1",
+    });
+    expect(() =>
+      previewDefinition(
+        linesAuthoringJson(source).replace('"base"', '"external"'),
+      ),
+    ).toThrow(/mode/i);
+  });
+
+  it("refuses unsupported or invalid round constraints before importing", () => {
+    const file = exportDefinition(source).replace(
+      '"targets":{',
+      '"targets":{"roundTargets":[{"condition":"feature-entry"}],',
+    );
+    expect(() => previewDefinition(file)).toThrow();
+  });
+
+  it("maps symbol IDs for selected dependencies without modifying either draft", () => {
+    const destination = decodeLinesDraft({
+      ...orchardLines,
+      symbols: [
+        ...orchardLines.symbols,
+        { ...orchardLines.symbols[0], id: "berry" },
+      ],
+    });
+    const mapped = adoptLibraryParts(destination, source, ["reels"], {
+      cherry: "berry",
+    });
+    expect(mapped.strips[1]).toEqual(["lemon", "berry"]);
+    expect(mapped.reelConstraints?.[0]?.counts).toEqual([
+      { symbolId: "berry", count: 1 },
+    ]);
+    expect(destination.strips).toEqual(orchardLines.strips);
+    expect(source.strips[1]).toEqual(["lemon", "cherry"]);
+    expect(() =>
+      adoptLibraryParts(destination, source, ["reels"], { cherry: "lemon" }),
+    ).toThrow(/distinct/i);
+  });
+
+  it("requires explicit units and refuses formula cells, missing symbols and duplicate stops", () => {
+    const header = "reel (1-based)\tstop (1-based)\tsymbol ID\n";
+    const rows =
+      "1\t1\tcherry\n2\t1\tlemon\n2\t2\tcherry\n3\t1\tbell\n4\t1\tstar\n5\t1\tseven";
+    expect(previewTable(header + rows, orchardLines, "strips").strips).toEqual(
+      source.strips,
+    );
+    expect(() =>
+      previewTable(
+        header + rows.replace("lemon", "unknown"),
+        orchardLines,
+        "strips",
+      ),
+    ).toThrow(/unknown symbol/i);
+    expect(() =>
+      previewTable(
+        header + rows.replace("lemon", '" =SUM(1)"'),
+        orchardLines,
+        "strips",
+      ),
+    ).toThrow(/formula/i);
+    expect(() =>
+      previewTable(header + rows + "\n2\t1\tlemon", orchardLines, "strips"),
+    ).toThrow(/duplicate/i);
+    expect(() =>
+      previewTable("symbol ID,count,pay\ncherry,3,1", orchardLines, "paytable"),
+    ).toThrow(/header/i);
+    expect(
+      previewTable(
+        "symbol ID,match count,total wager multiplier\ncherry,3,1.25",
+        orchardLines,
+        "paytable",
+      ).awards,
+    ).toEqual([{ symbolId: "cherry", count: 3, multiplier: "1.25" }]);
+  });
+});

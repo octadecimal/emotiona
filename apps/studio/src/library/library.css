@@ -1,0 +1,67 @@
+.studio-library {
+  flex-basis: 100%;
+  width: 100%;
+  min-width: 0;
+  max-width: 42rem;
+}
+
+.studio-library summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-library-work,
+.studio-library-import,
+.studio-library-review {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.studio-library-work {
+  padding-block: 0.75rem;
+}
+
+.studio-library-import > summary {
+  margin-bottom: 0.75rem;
+}
+
+.studio-library-review,
+.studio-library fieldset {
+  border: 1px solid currentColor;
+  padding: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-library label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-block-end: 0.35rem;
+}
+
+.studio-library .studio-library-checkbox {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.studio-library input,
+.studio-library select,
+.studio-library textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.studio-library textarea {
+  resize: vertical;
+  width: 100%;
+}
+
+.studio-library p,
+.studio-library h3 {
+  margin: 0;
+}

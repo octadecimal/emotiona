@@ -2631,3 +2631,46 @@ async fn revision_editor_storage_survives_binary_rollback_without_stale_data() {
     assert_eq!(draft["draftVersion"], 2);
     assert!(draft.get("editor").is_none());
 }
+#[tokio::test]
+async fn studio_library_keeps_private_templates_and_imports_atomic() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let member = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let list = json!({"type":"listStudioTemplates"});
+    assert_eq!(
+        member.ok(&router, list.clone()).await["templates"],
+        json!([])
+    );
+    let save = json!({
+        "type":"saveStudioTemplate", "templateId": UNKNOWN, "title":"Mixed reels",
+        "definition":lines_definition("Original", "1"), "editor":"{}"
+    });
+    let created = member.ok(&router, save.clone()).await;
+    assert_eq!(member.ok(&router, save).await, created);
+    assert_eq!(reader.ok(&router, list).await["templates"], json!([]));
+    let fork = json!({
+        "type":"forkStudioTemplate", "templateId":UNKNOWN, "title":"Copy", "operationId":"library-copy"
+    });
+    assert_eq!(
+        reader.send(&router, fork.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let copy = member.ok(&router, fork.clone()).await;
+    assert_eq!(member.ok(&router, fork).await, copy);
+    let game = copy["gameId"].as_str().unwrap();
+    let original = member
+        .ok(&router, json!({"type":"versionedDraft","gameId":game}))
+        .await;
+    assert_eq!(original["definition"], lines_definition("Original", "1"));
+    assert_eq!(original["origin"]["kind"], "template");
+    assert_eq!(member.send(&router, json!({
+        "type":"importStudioDraft", "title":"Bad", "operationId":"bad-import", "format":"definition",
+        "definition":"{}", "editor":"{}"
+    })).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let games = member
+        .ok(&router, json!({"type":"list","scope":"owned"}))
+        .await;
+    assert_eq!(games["games"].as_array().unwrap().len(), 1);
+}

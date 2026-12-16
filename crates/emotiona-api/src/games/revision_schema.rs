@@ -103,6 +103,22 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), AuthError> {
             FOREIGN KEY (game_id, revision_id)
                 REFERENCES workspace_named_revisions(game_id, id) ON DELETE CASCADE
          ) STRICT;
+         CREATE TABLE IF NOT EXISTS workspace_studio_templates (
+            account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            digest BLOB NOT NULL,
+            definition TEXT NOT NULL,
+            editor TEXT NOT NULL,
+            dependencies TEXT NOT NULL,
+            origin TEXT NOT NULL,
+            PRIMARY KEY (account_id, id)
+         ) STRICT;
+         CREATE TABLE IF NOT EXISTS workspace_studio_origins (
+            game_id TEXT PRIMARY KEY NOT NULL REFERENCES workspace_versioned_drafts(game_id) ON DELETE CASCADE,
+            origin TEXT NOT NULL
+         ) STRICT;
          CREATE TRIGGER IF NOT EXISTS invalidate_draft_editor_after_update
          AFTER UPDATE OF version, definition ON workspace_versioned_drafts
          BEGIN

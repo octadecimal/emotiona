@@ -113,6 +113,11 @@ pub(super) async fn operation(
         if !protocol::valid_context(&context) {
             return Err(Failure::invalid());
         }
+        if let Some(action) = store::library::Action::decode(operation, bytes.len())? {
+            let output =
+                store::library::execute(&state.auth, &account, &context, action, operation)?;
+            return encode_with_limit(&output, revision_protocol::MAX_RESPONSE_BYTES);
+        }
         if let Some(input) = revision_protocol::Input::decode(operation, bytes.len())? {
             let output =
                 store::execute_revision(&state.auth, &account, &context, input, operation)?;
