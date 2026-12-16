@@ -251,6 +251,7 @@ function adopt(
   return decodeLinesDraft({
     ...current,
     ...includedPayouts,
+    ...(choices.includes("payouts") && { autoFreeSpinsWinRules: undefined }),
     ...(choices.includes("features") && adopted.features),
     ...(choices.includes("presentation") && {
       symbols: current.symbols.map((symbol) => ({

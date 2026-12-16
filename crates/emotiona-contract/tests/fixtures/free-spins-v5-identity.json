@@ -1,0 +1,109 @@
+{
+  "draft": {
+    "version": 1,
+    "evaluatorVersion": 5,
+    "streamVersion": 1,
+    "id": "free-spins-study",
+    "modeId": "base",
+    "modes": [
+      {
+        "id": "base",
+        "symbols": [
+          "a",
+          "star"
+        ],
+        "strips": [
+          [
+            "star"
+          ],
+          [
+            "star"
+          ],
+          [
+            "star"
+          ],
+          [
+            "star"
+          ],
+          [
+            "a"
+          ]
+        ],
+        "lines": [],
+        "awards": []
+      },
+      {
+        "id": "free-spins",
+        "parent": "base"
+      }
+    ],
+    "freeSpins": {
+      "modeId": "free-spins",
+      "symbolId": "star",
+      "entryThreshold": 12,
+      "retriggerThreshold": 15,
+      "initialSpins": 2,
+      "retriggerSpins": 3,
+      "initialMultiplier": 1,
+      "multiplierIncrement": 1
+    },
+    "winRules": {
+      "between": "sum",
+      "stack": "highest",
+      "wilds": [],
+      "multipliers": [],
+      "rules": [
+        {
+          "id": "entry-pay",
+          "kind": "scatter",
+          "direction": "left-to-right",
+          "minimum": 15,
+          "priority": 0,
+          "exclusive": false,
+          "overlap": true,
+          "within": "highest",
+          "symbols": [
+            "star"
+          ],
+          "awards": [
+            {
+              "count": 15,
+              "amount": "2000000"
+            }
+          ]
+        },
+        {
+          "id": "a-pay",
+          "kind": "scatter",
+          "direction": "left-to-right",
+          "minimum": 3,
+          "priority": 0,
+          "exclusive": false,
+          "overlap": true,
+          "within": "highest",
+          "symbols": [
+            "a"
+          ],
+          "awards": [
+            {
+              "count": 3,
+              "amount": "1000000"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "featureWeights": [
+    [
+      "star",
+      0
+    ],
+    [
+      "a",
+      12
+    ]
+  ],
+  "inheritedHash": "fb9706f5b21df4c8b6529a8c33493121d88cc0ff4f40103e538b8d174f9e9597",
+  "weightedHash": "25addc920a17a201fc78ca5f2334e02dbda37e0f57eb687929f87b705326a228"
+}

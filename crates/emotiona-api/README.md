@@ -116,6 +116,27 @@ After a lost submission response, look up the original ID with `GET /api/generat
 
 Free Spins rounds that reach the step limit consume one seed attempt during evidence probes and discovery. The job cursor and `pool.searched` include these attempts. Progress and result reports include `pool.unclassifiedAttempts` when the count is positive. Only completed rounds can supply payout coverage, and a trace request for an unclassified ordinal returns 404. Direct replay via `POST /api/studio/seeded-round` returns 422 `round_step_limit` for a step-limited round and 500 `response_too_large` when the ledger exceeds the 8 MiB response limit.
 
+#### Free Spins test scenarios
+
+Signed-in Studio members can send `POST /api/studio/feature-test` with the
+same request fields as seeded replay. Send an evaluator 5 Lines `draft`, a
+32-byte `seed` array, and `rules` with a `stepLimit` from 1 through 4,096
+and a positive exact `cap` string or `null`.
+
+The seed supplies the normal draws. The scenario forces feature entry and
+one retrigger on the last originally awarded spin. It suppresses other
+retriggers and respects the cap and step limit. A completed response contains
+`kind: "forced-final-spin"` and an ordered `events` array. It carries no
+seeded replay identity and cannot supply retained outcomes or generation
+evidence. Use `POST /api/studio/seeded-round` to replay the same draft without
+forcing triggers.
+
+The service applies its shared run slots, 64 KiB request limit and 8 MiB
+response limit. Oversized requests return 413. Invalid input and exhausted
+step budgets return 422 without events. An oversized ledger returns 500
+`response_too_large`.
+
+
 A request for a real 2× pool that deliberately stops one seed short can use this body after signing in as `test`.
 
 ```json

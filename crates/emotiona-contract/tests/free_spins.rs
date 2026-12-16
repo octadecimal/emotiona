@@ -382,3 +382,43 @@ fn free_spins_and_topology_cannot_share_an_evaluator_contract() {
             .contains("Free Spins require evaluator 4 Win Rules")
     );
 }
+
+#[test]
+fn pins_resolved_feature_source_hashes_and_replays_both_sources() {
+    let vector: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5-identity.json")).unwrap();
+    for weighted in [false, true] {
+        let mut draft = vector["draft"].clone();
+        if weighted {
+            // Studio omits zero weights before sending the authoring document.
+            let weights: Vec<_> = vector["featureWeights"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|row| row[1].as_u64().unwrap() > 0)
+                .cloned()
+                .collect();
+            draft["modes"][1]["independentWeights"] = json!(weights);
+        }
+        let snapshot = resolve_lines(&draft.to_string()).unwrap();
+        let key = if weighted {
+            "weightedHash"
+        } else {
+            "inheritedHash"
+        };
+        assert_eq!(snapshot.math_hash(), vector[key].as_str().unwrap());
+        let restored = read_canonical_lines(snapshot.canonical_math()).unwrap();
+        let round = play_resolved_round(&restored, seed(), Rules::default()).unwrap();
+        assert_eq!(round.total(), Amount(4_000_000));
+        assert_eq!(
+            round
+                .events()
+                .iter()
+                .filter(|event| matches!(event.payload, Payload::CellsRevealed { .. }))
+                .count(),
+            if weighted { 2 } else { 0 }
+        );
+        let replay = play_resolved_round(&snapshot, seed(), Rules::default()).unwrap();
+        assert_eq!(to_vec(&round).unwrap(), to_vec(&replay).unwrap());
+    }
+}

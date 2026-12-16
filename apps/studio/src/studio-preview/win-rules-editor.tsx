@@ -1,8 +1,10 @@
+import { classicWinRules } from "../round-contract/win-rules";
 import { useState } from "react";
 import { awardUnits } from "../round-contract/resolution-exact";
 import {
   betweenModes,
   classicRuleKinds,
+  classicWinRules,
   choice,
   directions,
   multiplierScopes,
@@ -69,14 +71,6 @@ function newRule(id: string, kind: Rule["kind"], symbol = ""): Rule {
     ...(kind === "pattern" && { patterns: [[]] }),
   };
 }
-
-export const classicWinRules: WinRules = {
-  between: "sum",
-  stack: "highest",
-  wilds: [],
-  multipliers: [],
-  rules: [newRule("rule-1", "line")],
-};
 
 const buffers = new WeakMap<
   StudioDraft<LinesDraft>,
@@ -555,7 +549,11 @@ export function WinRulesEditor({
           })),
         })),
       };
-      draft.edit("Apply win rules", (current) => ({ ...current, winRules }));
+      draft.edit("Apply win rules", (current) => {
+        const next = { ...current, winRules };
+        delete next.autoFreeSpinsWinRules;
+        return next;
+      });
       reset();
     } catch (error) {
       setError(
@@ -598,7 +596,7 @@ export function WinRulesEditor({
         </button>
       )}
       {value.freeSpins && (
-        <p>Free Spins use structured Win Rules with the classic 5�3 layout.</p>
+        <p>Free Spins use structured Win Rules with the classic 5×3 layout.</p>
       )}
       <div className="studio-win-fields">
         <Mode

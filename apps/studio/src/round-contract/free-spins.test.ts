@@ -1,3 +1,11 @@
+import identity from "../../../../crates/emotiona-contract/tests/fixtures/free-spins-v5-identity.json";
+import {
+  decodeLinesDraft,
+  linesAuthoringJson,
+} from "../studio-preview/lines-draft";
+import { orchardLines } from "../studio-preview/lines-starter";
+import { fullLayout } from "./topology";
+import { classicWinRules } from "./win-rules";
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../../../../crates/emotiona-contract/tests/fixtures/free-spins-v5.json";
@@ -63,4 +71,69 @@ it("rejects a trigger symbol missing from either mode", async () => {
       }),
     ),
   ).rejects.toThrow("trigger symbol in both modes");
+});
+
+it("pins inherited and feature-only weighted authoring including zero filtering", async () => {
+  const base = decodeLinesDraft({
+    ...orchardLines,
+    symbols: orchardLines.symbols
+      .filter(({ id }) => id === "cherry" || id === "star")
+      .map((symbol) =>
+        symbol.id === "cherry" ? { ...symbol, id: "a" } : symbol,
+      ),
+    strips: identity.draft.modes[0]?.strips,
+    lines: [],
+    awards: [],
+    winRules: identity.draft.winRules,
+    freeSpins: identity.draft.freeSpins,
+  });
+  const inherited = await resolveLines(linesAuthoringJson(base));
+  expect(inherited.mathHash).toBe(identity.inheritedHash);
+
+  const weighted = decodeLinesDraft({
+    ...base,
+    featureWeights: identity.featureWeights,
+  });
+  const authoring = linesAuthoringJson(weighted);
+  expect(JSON.parse(authoring)).toMatchObject({
+    modes: [
+      { id: "base", strips: identity.draft.modes[0]?.strips },
+      { id: "free-spins", parent: "base", independentWeights: [["a", 12]] },
+    ],
+  });
+  expect((await resolveLines(authoring)).mathHash).toBe(identity.weightedHash);
+});
+
+it("drops stale automatic provenance and reports incompatible feature adoption", () => {
+  const value = {
+    ...orchardLines,
+    freeSpins: identity.draft.freeSpins,
+    autoFreeSpinsWinRules: true,
+  };
+  expect(() => decodeLinesDraft(value)).toThrow(
+    "also adopt Paytable and win rules",
+  );
+  expect(() =>
+    decodeLinesDraft({
+      ...value,
+      winRules: { ...classicWinRules, layout: fullLayout },
+    }),
+  ).toThrow("Switch layouts in Win Rules");
+  expect(() =>
+    decodeLinesDraft({
+      ...value,
+      winRules: classicWinRules,
+      freeSpins: { ...value.freeSpins, symbolId: "missing" },
+    }),
+  ).toThrow("Enable the Free Spins trigger symbol");
+  expect(
+    decodeLinesDraft({ ...value, winRules: classicWinRules })
+      .autoFreeSpinsWinRules,
+  ).toBe(true);
+  expect(
+    decodeLinesDraft({
+      ...value,
+      winRules: { ...classicWinRules, stack: "product" },
+    }).autoFreeSpinsWinRules,
+  ).toBeUndefined();
 });

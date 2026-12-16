@@ -54,14 +54,16 @@ Rules:
 - **Depends on:** Slice 2, studio-shell/2
 - **Merge:** on green
 
-Added opt-in Free Spins to Lines. Flow and Rules show the same executable
-definition that Test uses for seeded rounds and forced final-spin retriggers.
-The desktop and phone journeys verify shared thresholds, undo, draft reopen
+Added opt-in Free Spins to Lines. Flow arranges selectable nodes by stable
+ID, Rules edits ordered conditions and actions, and Test steps through typed
+state and awards from the same executable definition. The desktop and phone
+journeys verify shared thresholds, the final-spin retrigger, undo, draft reopen
 and hash restoration.
 
 Rules:
 
 - Resolve the feature mode with inherited Base game math and an optional independent cell-weight override. Bind effective math to the evaluator 5 hash and keep presentation outside it.
+- Disabling Free Spins removes unchanged Win Rules installed by opt-in. Explicitly configured or adopted Win Rules stay in the draft.
 - Credit each spin before advancing its multiplier and checking for a retrigger. Check for exit after adding retrigger spins.
 - Forced test traces have no seeded replay identity and are ineligible for generation or reusable evidence. The Lines optimizer excludes active Free Spins.
 

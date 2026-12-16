@@ -3,82 +3,301 @@ import { freeSpinsFields } from "../round-contract/free-spins";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import { maxCellWeight } from "../round-contract/independent";
 import { resolveLines } from "../round-contract/resolution";
+import { classicWinRules } from "../round-contract/win-rules";
 import { useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
 import { FeatureTest } from "./feature-test";
 import { linesAuthoringJson } from "./lines-draft";
-import type { LinesDraft } from "./lines-draft";
+import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { cellWeightRows } from "./reel-source";
-import { classicWinRules } from "./win-rules-editor";
 import "./features.css";
 
 const views = ["Flow", "Rules", "Test"] as const;
-const stepIds = [
-  "paid",
-  "entry",
-  "feature",
-  "multiplier",
-  "retrigger",
-  "settle",
-] as const;
-type Step = (typeof stepIds)[number];
-type Field = keyof typeof freeSpinsFields;
+type Field = keyof typeof freeSpinsFields | "symbolId";
+type Edit = (label: string, change: (current: LinesDraft) => unknown) => void;
+type Definition = { config: FreeSpinsConfig; symbols: readonly LinesSymbol[] };
 
-function MathIdentity({ value }: { value: LinesDraft }) {
-  const [hash, setHash] = useState("");
-  useEffect(() => {
-    let current = true;
-    void resolveLines(linesAuthoringJson(value)).then(
-      ({ mathHash }) => {
-        if (current) setHash(mathHash);
-      },
-      () => {
-        if (current) setHash("Unavailable");
-      },
+const ruleOrder = [
+  {
+    id: "entry",
+    name: "After paid spin",
+    conditions:
+      "Count the trigger symbol anywhere on the paid grid after crediting wins.",
+    conditionFields: ["symbolId", "entryThreshold"],
+    actions: "Enter Free Spins and initialize the feature counters.",
+    actionFields: ["initialSpins", "initialMultiplier"],
+  },
+  {
+    id: "start",
+    name: "Start free spin",
+    conditions: "A spin remains.",
+    conditionFields: [],
+    actions:
+      "Consume one spin, draw and evaluate the grid, and copy the next multiplier into spin state.",
+    actionFields: [],
+  },
+  {
+    id: "credit",
+    name: "After free-spin evaluation",
+    conditions: "The grid has been evaluated with Win Rules.",
+    conditionFields: [],
+    actions:
+      "Credit accepted wins at the current multiplier. Then increase the next multiplier.",
+    actionFields: ["multiplierIncrement"],
+  },
+  {
+    id: "retrigger",
+    name: "After multiplier advances",
+    conditions: "Count the same trigger symbol anywhere on the free-spin grid.",
+    conditionFields: ["retriggerThreshold"],
+    actions: "Add extra spins to the remaining counter.",
+    actionFields: ["retriggerSpins"],
+  },
+  {
+    id: "exit",
+    name: "After retrigger check",
+    conditions: "No spins remain.",
+    conditionFields: [],
+    actions: "Leave Free Spins and settle the complete paid round.",
+    actionFields: [],
+  },
+] as const satisfies readonly {
+  id: string;
+  name: string;
+  conditions: string;
+  conditionFields: readonly Field[];
+  actions: string;
+  actionFields: readonly Field[];
+}[];
+
+type Rule = (typeof ruleOrder)[number];
+type NodeId = Rule["id"] | "base" | "feature" | "settled";
+
+function RuleFields({
+  config,
+  symbols,
+  fields,
+}: Definition & { fields: readonly Field[] }) {
+  return fields.map((key) => {
+    if (key === "symbolId")
+      return (
+        <label key={key}>
+          Trigger symbol
+          <select name={key} defaultValue={config.symbolId}>
+            {symbols.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    const { label, min, max } = freeSpinsFields[key];
+    return (
+      <label key={key}>
+        {label}
+        <input
+          required
+          name={key}
+          type="number"
+          step={1}
+          min={min}
+          max={max}
+          defaultValue={config[key]}
+        />
+      </label>
     );
-    return () => {
-      current = false;
-    };
-  }, [value]);
+  });
+}
+
+function RuleProperties({ rule, ...definition }: Definition & { rule: Rule }) {
   return (
-    <p className="studio-feature-identity">
-      Math hash <output aria-label="Math hash">{hash || "Resolving…"}</output>
-    </p>
+    <div className="studio-feature-rule-properties">
+      <section>
+        <h4>Conditions</h4>
+        <p>{rule.conditions}</p>
+        <RuleFields fields={rule.conditionFields} {...definition} />
+      </section>
+      <section>
+        <h4>Actions</h4>
+        <p>{rule.actions}</p>
+        <RuleFields fields={rule.actionFields} {...definition} />
+      </section>
+    </div>
   );
 }
 
-function steps(config: FreeSpinsConfig, name: string, overridden: boolean) {
-  return {
-    paid: ["Base game", "Evaluate and credit the paid spin."],
+function RulesForm({
+  rules,
+  config,
+  symbols,
+  edit,
+  all,
+}: Definition & {
+  rules: readonly Rule[];
+  edit: Edit;
+  all?: boolean;
+}) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const settings = Object.fromEntries(
+          [...form].map(([key, value]) => [
+            key,
+            key === "symbolId" ? value : Number(value),
+          ]),
+        );
+        edit("Edit Free Spins rules", (current) => ({
+          ...current,
+          freeSpins: { ...config, ...settings },
+        }));
+      }}
+    >
+      {all ? (
+        <ol className="studio-feature-rules" aria-label="Ordered feature rules">
+          {rules.map((rule) => (
+            <li key={rule.id}>
+              <h3>{rule.name}</h3>
+              <RuleProperties rule={rule} config={config} symbols={symbols} />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        rules.map((rule) => (
+          <RuleProperties
+            key={rule.id}
+            rule={rule}
+            config={config}
+            symbols={symbols}
+          />
+        ))
+      )}
+      {rules.some(
+        ({ conditionFields, actionFields }) =>
+          conditionFields.length + actionFields.length > 0,
+      ) && (
+        <div className="studio-preview-actions">
+          <button>{all ? "Apply feature rules" : "Apply rule"}</button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function ScopedState({ config }: { config: FreeSpinsConfig }) {
+  return (
+    <details className="studio-feature-state">
+      <summary>Scoped state</summary>
+      <dl>
+        <dt>Round · credited total (payout units)</dt>
+        <dd>Starts at 0 for each paid round.</dd>
+        <dt>Feature · spins-remaining (counter)</dt>
+        <dd>Starts at {config.initialSpins} on entry.</dd>
+        <dt>Feature · next-multiplier (counter)</dt>
+        <dd>Starts at {config.initialMultiplier} on entry.</dd>
+        <dt>Spin · current-multiplier (counter)</dt>
+        <dd>Copies next-multiplier on each free spin.</dd>
+      </dl>
+    </details>
+  );
+}
+
+function FeatureFlow({
+  value,
+  config,
+  symbols,
+  selected,
+  select,
+  edit,
+}: Definition & {
+  value: LinesDraft;
+  selected: NodeId;
+  select: (id: NodeId) => void;
+  edit: Edit;
+}) {
+  const symbol =
+    symbols.find(({ id }) => id === config.symbolId)?.name ?? config.symbolId;
+  const nodes = {
+    base: ["Base game", "One paid spin"],
     entry: [
       "Entry trigger",
-      `${config.entryThreshold}+ ${name} symbols award ${config.initialSpins} free spins.`,
+      `${config.entryThreshold}+ ${symbol} → ${config.initialSpins} spins`,
     ],
     feature: [
       "Free Spins",
-      overridden
-        ? "Draw from feature weights. Consume one spin before each draw."
-        : "Use the Base game source. Consume one spin before each draw.",
+      value.featureWeights
+        ? "Feature cell weights"
+        : "Inherits Base game source",
     ],
-    multiplier: [
-      "Win multiplier",
-      `Begin at ${config.initialMultiplier}×. Credit with the current multiplier, then add ${config.multiplierIncrement}× for the next spin.`,
+    start: ["Consume a spin", "Draw and evaluate"],
+    credit: [
+      "Credit and advance",
+      `+${config.multiplierIncrement}× for the next spin`,
     ],
     retrigger: [
       "Retrigger",
-      `${config.retriggerThreshold}+ ${name} symbols add ${config.retriggerSpins} spins after crediting wins.`,
+      `${config.retriggerThreshold}+ ${symbol} → +${config.retriggerSpins} spins`,
     ],
-    settle: [
-      "Round ends",
-      "After checking for a retrigger, exit when no spins remain.",
-    ],
+    exit: ["Exit check", "No spins remain"],
+    settled: ["Round ends", "Settle the paid round"],
   } as const;
+  const rule = ruleOrder.find(({ id }) => id === selected);
+
+  return (
+    <div className="studio-feature-work">
+      <div
+        className="studio-feature-flow"
+        role="group"
+        aria-label="Feature flow"
+      >
+        {(Object.keys(nodes) as NodeId[]).map((id) => (
+          <div key={id} data-node={id}>
+            <button
+              type="button"
+              aria-pressed={selected === id}
+              onClick={() => select(id)}
+            >
+              <strong>{nodes[id][0]}</strong>
+              <span>{nodes[id][1]}</span>
+            </button>
+          </div>
+        ))}
+        <p className="studio-feature-bypass">
+          Below entry threshold → round ends
+        </p>
+        <p className="studio-feature-loop">
+          Spins remain → return to Free Spins
+        </p>
+      </div>
+      <section
+        className="studio-feature-properties"
+        aria-label="Feature properties"
+      >
+        <h3>{nodes[selected][0]}</h3>
+        {rule ? (
+          <RulesForm
+            key={selected}
+            rules={[rule]}
+            config={config}
+            symbols={symbols}
+            edit={edit}
+          />
+        ) : selected === "feature" ? (
+          <FeatureDistribution value={value} edit={edit} />
+        ) : (
+          <p>{nodes[selected][1]}.</p>
+        )}
+      </section>
+    </div>
+  );
 }
 
 export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   const { id, value } = useStudioValue(draft.revision);
   const [view, setView] = useState<(typeof views)[number]>("Flow");
-  const [selected, setSelected] = useState<Step>("entry");
+  const [selected, setSelected] = useState<NodeId>("entry");
   const [error, setError] = useState("");
   const config = value.freeSpins;
   const symbols = value.symbols.filter(({ enabled }) => enabled);
@@ -105,7 +324,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         <p>
           {topology
             ? "Free Spins require the classic 5×3 grid. Change the layout in Win Rules first."
-            : "Add Free Spins to the paid round and configure how they start, retrigger and settle."}
+            : "Add Free Spins to the paid round."}
         </p>
         <div className="studio-preview-actions">
           <button
@@ -114,9 +333,13 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             onClick={() => {
               if (!symbol) return;
               setView("Flow");
+              setSelected("entry");
               edit("Enable Free Spins", (current) => ({
                 ...current,
-                winRules: current.winRules ?? classicWinRules,
+                ...(!current.winRules && {
+                  winRules: classicWinRules,
+                  autoFreeSpinsWinRules: true,
+                }),
                 freeSpins: {
                   modeId: "free-spins",
                   symbolId: symbol.id,
@@ -134,23 +357,10 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
+        <MathIdentity key={id} value={value} />
       </section>
     );
   }
-
-  const definition = steps(
-    config,
-    symbols.find(({ id }) => id === config.symbolId)?.name ?? config.symbolId,
-    value.featureWeights !== undefined,
-  );
-  const fields: readonly Field[] =
-    selected === "entry"
-      ? ["entryThreshold", "initialSpins"]
-      : selected === "multiplier"
-        ? ["initialMultiplier", "multiplierIncrement"]
-        : selected === "retrigger"
-          ? ["retriggerThreshold", "retriggerSpins"]
-          : [];
 
   return (
     <section className="studio-preview-card studio-features">
@@ -176,120 +386,32 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
           ))}
         </div>
       </header>
-      {view === "Test" ? (
-        <FeatureTest key={`test-${id}`} value={value} />
+      {view === "Flow" ? (
+        <FeatureFlow
+          key={`flow-${id}`}
+          value={value}
+          config={config}
+          symbols={symbols}
+          selected={selected}
+          select={(node) => {
+            setError("");
+            setSelected(node);
+          }}
+          edit={edit}
+        />
+      ) : view === "Rules" ? (
+        <RulesForm
+          key={`rules-${id}`}
+          rules={ruleOrder}
+          config={config}
+          symbols={symbols}
+          edit={edit}
+          all
+        />
       ) : (
-        <div className="studio-feature-work">
-          <ol
-            className={`studio-feature-steps studio-feature-${view.toLowerCase()}`}
-            aria-label={
-              view === "Flow" ? "Feature flow" : "Ordered feature rules"
-            }
-          >
-            {stepIds.map((step) => (
-              <li key={step} data-step={step}>
-                <button
-                  type="button"
-                  aria-pressed={selected === step}
-                  onClick={() => {
-                    setError("");
-                    setSelected(step);
-                  }}
-                >
-                  <strong>{definition[step][0]}</strong>
-                  <span>{definition[step][1]}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <section
-            className="studio-feature-properties"
-            aria-label="Feature properties"
-          >
-            <h3>{definition[selected][0]}</h3>
-            {fields.length > 0 && (
-              <form
-                key={`${id}-${selected}`}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  const settings = Object.fromEntries(
-                    fields.map((key) => [key, Number(form.get(key))]),
-                  );
-                  const trigger = form.get("symbolId");
-                  edit(
-                    `Edit Free Spins ${definition[selected][0].toLowerCase()}`,
-                    (current) => ({
-                      ...current,
-                      freeSpins: {
-                        ...config,
-                        ...settings,
-                        ...(typeof trigger === "string" && {
-                          symbolId: trigger,
-                        }),
-                      },
-                    }),
-                  );
-                }}
-              >
-                {selected === "entry" && (
-                  <label>
-                    Trigger symbol
-                    <select name="symbolId" defaultValue={config.symbolId}>
-                      {symbols.map(({ id, name }) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {fields.map((key) => {
-                  const { label, min, max } = freeSpinsFields[key];
-                  return (
-                    <label key={key}>
-                      {label}
-                      <input
-                        required
-                        name={key}
-                        type="number"
-                        step={1}
-                        min={min}
-                        max={max}
-                        defaultValue={config[key]}
-                      />
-                    </label>
-                  );
-                })}
-                <div className="studio-preview-actions">
-                  <button>Apply rule</button>
-                </div>
-              </form>
-            )}
-            {selected === "feature" && (
-              <FeatureDistribution key={id} value={value} edit={edit} />
-            )}
-            {fields.length === 0 && selected !== "feature" && (
-              <p>{definition[selected][1]}</p>
-            )}
-            {selected === "multiplier" && (
-              <p>
-                Spin scope holds the current multiplier. Feature scope holds the
-                next multiplier.
-              </p>
-            )}
-            {(selected === "feature" || selected === "retrigger") && (
-              <p>Feature scope holds the remaining spins counter.</p>
-            )}
-            {selected === "settle" && (
-              <p>
-                The running total covers the paid spin and every feature spin in
-                this round.
-              </p>
-            )}
-          </section>
-        </div>
+        <FeatureTest key={`test-${id}`} value={value} />
       )}
+      {view !== "Test" && <ScopedState config={config} />}
       {error && <p role="alert">{error}</p>}
       <MathIdentity key={`math-${id}`} value={value} />
       <div className="studio-preview-actions">
@@ -298,6 +420,8 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
           onClick={() =>
             edit("Disable Free Spins", (current) => {
               const next = { ...current };
+              if (next.autoFreeSpinsWinRules) delete next.winRules;
+              delete next.autoFreeSpinsWinRules;
               delete next.freeSpins;
               delete next.featureWeights;
               return next;
@@ -308,6 +432,28 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         </button>
       </div>
     </section>
+  );
+}
+function MathIdentity({ value }: { value: LinesDraft }) {
+  const [hash, setHash] = useState("");
+  useEffect(() => {
+    let current = true;
+    void resolveLines(linesAuthoringJson(value)).then(
+      ({ mathHash }) => {
+        if (current) setHash(mathHash);
+      },
+      () => {
+        if (current) setHash("Unavailable");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [value]);
+  return (
+    <p className="studio-feature-identity">
+      Math hash <output aria-label="Math hash">{hash || "Resolving…"}</output>
+    </p>
   );
 }
 

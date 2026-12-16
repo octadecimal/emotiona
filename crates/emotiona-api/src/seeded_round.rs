@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use emotiona_contract::{
-    free_spins::test_final_spin_retrigger,
+    free_spins::{EVALUATOR_VERSION as FREE_SPINS_VERSION, test_final_spin_retrigger},
     resolution::resolve_lines,
     round::{RoundError, Rules, play_resolved_round_bounded},
     stream::Seed,
@@ -55,6 +55,9 @@ fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
         .map_err(|_| ApiError::invalid_spec("round"))?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|_| ApiError::invalid_spec("draft"))?;
     let encoded = if forced {
+        if snapshot.snapshot().evaluator_version != FREE_SPINS_VERSION {
+            return Err(ApiError::invalid_spec("draft"));
+        }
         let trace =
             test_final_spin_retrigger(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
                 .map_err(round_error)?;

@@ -266,6 +266,26 @@ export function readWinRules(
 }
 
 export type WinRules = ReturnType<typeof readWinRules>;
+export const classicWinRules: WinRules = {
+  between: "sum",
+  stack: "highest",
+  wilds: [],
+  multipliers: [],
+  rules: [
+    {
+      id: "rule-1",
+      kind: "line",
+      direction: "left-to-right",
+      minimum: 1,
+      priority: 0,
+      exclusive: false,
+      overlap: true,
+      within: "highest-per-path",
+      symbols: [],
+      awards: [],
+    },
+  ],
+};
 
 export const readWinPosition = readCell;
 

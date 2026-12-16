@@ -2,7 +2,7 @@ import { decodePaytable, remapPayRules } from "./paytable-model";
 import type { PaytableSettings } from "./paytable-model";
 import { freeSpinsVersion, readFreeSpins } from "../round-contract/free-spins";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
-import { winRulesVersion } from "../round-contract/win-rules";
+import { classicWinRules, winRulesVersion } from "../round-contract/win-rules";
 import {
   topologyEvaluatorVersion,
   usesTopology,
@@ -80,6 +80,7 @@ export interface LinesDraft extends TargetDraft {
   readonly winRules?: WinRules;
   readonly freeSpins?: FreeSpinsConfig;
   readonly featureWeights?: CellWeights;
+  readonly autoFreeSpinsWinRules?: true;
   readonly lockedStops?: readonly ReelStop[];
   readonly source?: ReelSource;
   readonly cellWeights?: CellWeights;
@@ -310,6 +311,20 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     wire.freeSpins === undefined ? undefined : readFreeSpins(wire.freeSpins);
   if (freeSpins && freeSpins.modeId !== "free-spins")
     throw new Error("Invalid Free Spins mode ID.");
+  if (freeSpins) {
+    if (wire.winRules === undefined)
+      throw new Error(
+        "Free Spins need Win Rules. Enable classic Win Rules or also adopt Paytable and win rules.",
+      );
+    if (usesTopology(wire.winRules))
+      throw new Error(
+        "Free Spins require the classic 5×3 layout. Switch layouts in Win Rules before adding Free Spins.",
+      );
+    if (!enabled.has(freeSpins.symbolId))
+      throw new Error(
+        "Enable the Free Spins trigger symbol in Symbols, or choose an enabled trigger in the source revision.",
+      );
+  }
   if (wire.featureWeights !== undefined && !freeSpins)
     throw new Error("Enable Free Spins before overriding its distribution.");
   const featureWeights =
@@ -327,6 +342,11 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     ...draft,
     ...features,
     ...(winRules !== undefined && { winRules }),
+    ...(wire.autoFreeSpinsWinRules === true &&
+      freeSpins &&
+      JSON.stringify(winRules) === JSON.stringify(classicWinRules) && {
+        autoFreeSpinsWinRules: true,
+      }),
     lockedStops: decodeLockedStops(wire.lockedStops, strips),
     ...(wire.paytable !== undefined && {
       paytable: decodePaytable(wire.paytable, draft),

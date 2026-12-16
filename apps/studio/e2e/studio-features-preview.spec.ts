@@ -12,16 +12,24 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const original = await hash.textContent();
 
-  await page.getByLabel("Entry threshold").fill("15");
-  await page.getByRole("button", { name: "Apply rule" }).click();
-  await expect(page.getByRole("group", { name: "Game views" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Feature flow" })).toContainText(
-    "15+ Star",
-  );
   await page.getByRole("button", { name: "Rules", exact: true }).click();
-  await expect(
-    page.getByRole("list", { name: "Ordered feature rules" }),
-  ).toContainText("15+ Star");
+  const rules = page.getByRole("list", { name: "Ordered feature rules" });
+  await expect(rules.getByRole("heading", { level: 3 })).toHaveText([
+    "After paid spin",
+    "Start free spin",
+    "After free-spin evaluation",
+    "After multiplier advances",
+    "After retrigger check",
+  ]);
+  await rules.getByLabel("Entry threshold").fill("15");
+  await rules.getByLabel("Extra spins").fill("4");
+  await rules.getByLabel("Increase per spin").fill("2");
+  await page.getByRole("button", { name: "Apply feature rules" }).click();
+  await page.getByRole("button", { name: "Flow", exact: true }).click();
+  const flow = page.getByRole("group", { name: "Feature flow" });
+  await expect(flow).toContainText("15+ Star");
+  await flow.getByRole("button", { name: /Entry trigger/ }).click();
+  await expect(page.getByLabel("Entry threshold")).toHaveValue("15");
   await expect(hash).not.toHaveText(original ?? "");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const changed = await hash.textContent();
@@ -62,7 +70,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   const player = page.getByRole("region", { name: "Test scenario" });
   const stream = player.getByRole("listbox", { name: "Event stream" });
   await expect(stream.getByRole("option", { name: /Spin starts/ })).toHaveCount(
-    6,
+    7,
   );
   const event = stream.getByRole("option", { name: /spins-remaining/ });
   await stream.selectOption((await event.nth(2).getAttribute("value")) ?? "");
@@ -73,7 +81,13 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await stream.selectOption((await retrigger.getAttribute("value")) ?? "");
   await expect(
     player.getByLabel("spins-remaining", { exact: true }),
+  ).toHaveText("4");
+  await expect(
+    player.getByLabel("current-multiplier", { exact: true }),
   ).toHaveText("3");
+  await expect(
+    player.getByLabel("next-multiplier", { exact: true }),
+  ).toHaveText("5");
 
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(player).toHaveCount(0);
@@ -83,7 +97,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
 
   await page.getByRole("button", { name: "Flow", exact: true }).click();
   await page
-    .getByRole("list", { name: "Feature flow" })
+    .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Free Spins/ })
     .click();
   await page
@@ -94,6 +108,30 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   ).toBeVisible();
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   await expect(hash).not.toHaveText(changed ?? "");
+  await page.getByLabel("Star", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Apply weights" }).click();
+  await page.getByRole("button", { name: "Test", exact: true }).click();
+  const weighted = page.waitForResponse((response) =>
+    response.url().endsWith("/api/studio/feature-test"),
+  );
+  await page
+    .getByRole("button", { name: "Force final-spin retrigger" })
+    .click();
+  const weightedResponse = await weighted;
+  expect(weightedResponse.ok()).toBe(true);
+  expect(await weightedResponse.json()).toMatchObject({
+    events: expect.arrayContaining([
+      expect.objectContaining({
+        modePath: ["base"],
+        payload: expect.objectContaining({ kind: "grid-revealed" }),
+      }),
+      expect.objectContaining({
+        modePath: ["base", "free-spins"],
+        payload: expect.objectContaining({ kind: "cells-revealed" }),
+      }),
+    ]),
+  });
+  await page.getByRole("button", { name: "Flow", exact: true }).click();
   await page.getByRole("button", { name: "Restore inheritance" }).click();
   await expect(hash).toHaveText(changed ?? "");
 
@@ -111,4 +149,38 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await expect(
     page.getByText(/Optimization is unavailable with Free Spins/),
   ).toBeVisible();
+});
+
+test("disabling Free Spins preserves explicitly authored classic Win Rules", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=game");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "Start 5�3 Lines" }).click();
+  const features = page.getByRole("button", { name: "Features", exact: true });
+  const enable = page.getByRole("button", { name: "Enable Free Spins" });
+  const disable = page.getByRole("button", { name: "Disable Free Spins" });
+  const fit = page.getByRole("button", { name: "Run comparison" });
+  const open = (stage: string) =>
+    page.getByRole("button", { name: stage, exact: true }).click();
+
+  await features.click();
+  const identity = page.getByLabel("Math hash");
+  await expect(identity).toHaveText(/^[0-9a-f]{64}$/);
+  const original = await identity.textContent();
+  await enable.click();
+  await disable.click();
+  await expect(page.getByLabel("Math hash")).toHaveText(original ?? "");
+  await open("Optimize");
+  await expect(fit).toBeEnabled();
+
+  await open("Game");
+  await open("Win Rules");
+  await page.getByText("Configure win rules", { exact: true }).click();
+  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await features.click();
+  await enable.click();
+  await disable.click();
+  await open("Optimize");
+  await expect(fit).toBeDisabled();
 });
