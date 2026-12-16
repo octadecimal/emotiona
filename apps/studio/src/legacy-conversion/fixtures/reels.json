@@ -1,0 +1,354 @@
+{
+  "bundle": {
+    "gameId": "d9000003-1df0-43fd-b540-2f848a15575d",
+    "title": "Synthetic reels",
+    "spec": {
+      "budget": 12,
+      "hitMicros": 0,
+      "model": {
+        "columns": 5,
+        "rows": 3,
+        "rules": {
+          "direction": "left",
+          "mode": "lines",
+          "paths": [
+            [2, 2, 2, 2, 2],
+            [0, 0, 0, 0, 0]
+          ]
+        },
+        "strips": [
+          [1, 0, 0],
+          [0, 1, 0, 1],
+          [0, 0, 1],
+          [1, 0, 1],
+          [0, 1, 1]
+        ],
+        "symbols": [
+          {
+            "art": "cherry",
+            "id": "A",
+            "name": "Cherry",
+            "tiers": [
+              {
+                "award": 275,
+                "count": 3
+              },
+              {
+                "award": 300,
+                "count": 5
+              }
+            ]
+          },
+          {
+            "art": "lemon",
+            "id": "B",
+            "name": "Lemon",
+            "tiers": []
+          }
+        ]
+      },
+      "poolSize": 4,
+      "quotas": {
+        "mode": "fitted"
+      },
+      "rtpMicros": 0,
+      "seed": 2,
+      "versions": {
+        "api": 3,
+        "engine": 3,
+        "estimator": 1,
+        "fitter": 1
+      },
+      "volatility": "low"
+    },
+    "swaps": [],
+    "bundleVersion": 3,
+    "kind": "pool",
+    "fingerprint": "ea974219a7e515216649c3c7f944993823c0a269e1e6244e61b37c7eaf9f2617",
+    "shuffledSeeds": "AAAAAgAAAAMAAAAGAAAABw==",
+    "checks": {
+      "hitRate": true,
+      "poolSize": true,
+      "quotas": true,
+      "rtp": true,
+      "volatility": true
+    },
+    "plan": {
+      "coincident": true,
+      "estimatedDraws": "7",
+      "fitExhausted": false,
+      "fitResidual": "0/1",
+      "forecast": {
+        "algorithm": "grouped",
+        "denominator": "324",
+        "entries": [
+          {
+            "key": "0/1",
+            "mass": "198",
+            "sparse": false
+          },
+          {
+            "key": "11/8",
+            "mass": "96",
+            "sparse": false
+          },
+          {
+            "key": "3/2",
+            "mass": "12",
+            "sparse": false
+          },
+          {
+            "key": "11/4",
+            "mass": "14",
+            "sparse": false
+          },
+          {
+            "key": "23/8",
+            "mass": "4",
+            "sparse": false
+          }
+        ],
+        "everyGridPays": false,
+        "expectedRtp": "5000/81",
+        "hitRate": "350/9",
+        "method": "exact",
+        "multiLineHitRate": "50/9",
+        "sampleSize": null,
+        "unreachableTiers": [],
+        "versions": {
+          "api": 3,
+          "engine": 3,
+          "estimator": 1,
+          "fitter": 1
+        }
+      },
+      "keepPercent": "100/3",
+      "limitingKey": "0/1",
+      "projected": {
+        "count": 4,
+        "counts": [4, 0, 0, 0, 0],
+        "hitPercent": "0/1",
+        "payout": "0/1",
+        "rtpPercent": "0/1",
+        "variance": "0/1"
+      },
+      "projectedChecks": {
+        "hitRate": true,
+        "poolSize": true,
+        "quotas": true,
+        "rtp": true,
+        "volatility": true
+      },
+      "projectedResidual": "0/1",
+      "quotas": [
+        {
+          "count": 4,
+          "key": "0/1"
+        },
+        {
+          "count": 0,
+          "key": "11/8"
+        },
+        {
+          "count": 0,
+          "key": "3/2"
+        },
+        {
+          "count": 0,
+          "key": "11/4"
+        },
+        {
+          "count": 0,
+          "key": "23/8"
+        }
+      ],
+      "targetVariance": "0/1"
+    }
+  },
+  "replay": {
+    "gameId": "d9000003-1df0-43fd-b540-2f848a15575d",
+    "title": "Synthetic reels",
+    "spec": {
+      "budget": 12,
+      "hitMicros": 0,
+      "model": {
+        "columns": 5,
+        "rows": 3,
+        "rules": {
+          "direction": "left",
+          "mode": "lines",
+          "paths": [
+            [2, 2, 2, 2, 2],
+            [0, 0, 0, 0, 0]
+          ]
+        },
+        "strips": [
+          [1, 0, 0],
+          [0, 1, 0, 1],
+          [0, 0, 1],
+          [1, 0, 1],
+          [0, 1, 1]
+        ],
+        "symbols": [
+          {
+            "art": "cherry",
+            "id": "A",
+            "name": "Cherry",
+            "tiers": [
+              {
+                "award": 275,
+                "count": 3
+              },
+              {
+                "award": 300,
+                "count": 5
+              }
+            ]
+          },
+          {
+            "art": "lemon",
+            "id": "B",
+            "name": "Lemon",
+            "tiers": []
+          }
+        ]
+      },
+      "poolSize": 4,
+      "quotas": {
+        "mode": "fitted"
+      },
+      "rtpMicros": 0,
+      "seed": 2,
+      "versions": {
+        "api": 3,
+        "engine": 3,
+        "estimator": 1,
+        "fitter": 1
+      },
+      "volatility": "low"
+    },
+    "swaps": [],
+    "fingerprint": "ea974219a7e515216649c3c7f944993823c0a269e1e6244e61b37c7eaf9f2617",
+    "run": {
+      "candidates": {
+        "count": 12,
+        "counts": [9, 3, 0, 0, 0],
+        "hitPercent": "25/1",
+        "payout": "33/8",
+        "rtpPercent": "275/8",
+        "variance": "363/1024"
+      },
+      "checks": {
+        "hitRate": true,
+        "poolSize": true,
+        "quotas": true,
+        "rtp": true,
+        "volatility": true
+      },
+      "drawKeys": "AAAAAAABAAEAAAAAAAAAAAAAAAEAAAAA",
+      "keyFillAt": [6, null, null, null, null],
+      "keys": ["0/1", "11/8", "3/2", "11/4", "23/8"],
+      "lastFillAt": 6,
+      "plan": {
+        "coincident": true,
+        "estimatedDraws": "7",
+        "fitExhausted": false,
+        "fitResidual": "0/1",
+        "forecast": {
+          "algorithm": "grouped",
+          "denominator": "324",
+          "entries": [
+            {
+              "key": "0/1",
+              "mass": "198",
+              "sparse": false
+            },
+            {
+              "key": "11/8",
+              "mass": "96",
+              "sparse": false
+            },
+            {
+              "key": "3/2",
+              "mass": "12",
+              "sparse": false
+            },
+            {
+              "key": "11/4",
+              "mass": "14",
+              "sparse": false
+            },
+            {
+              "key": "23/8",
+              "mass": "4",
+              "sparse": false
+            }
+          ],
+          "everyGridPays": false,
+          "expectedRtp": "5000/81",
+          "hitRate": "350/9",
+          "method": "exact",
+          "multiLineHitRate": "50/9",
+          "sampleSize": null,
+          "unreachableTiers": [],
+          "versions": {
+            "api": 3,
+            "engine": 3,
+            "estimator": 1,
+            "fitter": 1
+          }
+        },
+        "keepPercent": "100/3",
+        "limitingKey": "0/1",
+        "projected": {
+          "count": 4,
+          "counts": [4, 0, 0, 0, 0],
+          "hitPercent": "0/1",
+          "payout": "0/1",
+          "rtpPercent": "0/1",
+          "variance": "0/1"
+        },
+        "projectedChecks": {
+          "hitRate": true,
+          "poolSize": true,
+          "quotas": true,
+          "rtp": true,
+          "volatility": true
+        },
+        "projectedResidual": "0/1",
+        "quotas": [
+          {
+            "count": 4,
+            "key": "0/1"
+          },
+          {
+            "count": 0,
+            "key": "11/8"
+          },
+          {
+            "count": 0,
+            "key": "3/2"
+          },
+          {
+            "count": 0,
+            "key": "11/4"
+          },
+          {
+            "count": 0,
+            "key": "23/8"
+          }
+        ],
+        "targetVariance": "0/1"
+      },
+      "retained": {
+        "count": 4,
+        "counts": [4, 0, 0, 0, 0],
+        "hitPercent": "0/1",
+        "payout": "0/1",
+        "rtpPercent": "0/1",
+        "variance": "0/1"
+      },
+      "shuffledSeeds": "AAAAAgAAAAMAAAAGAAAABw=="
+    }
+  }
+}
