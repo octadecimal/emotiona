@@ -1,0 +1,223 @@
+import { resolveLinesMath } from "../round-contract/resolution";
+
+export const tiers = ["Low", "Medium", "High", "Premium"] as const;
+export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
+
+type FitPolicy = (typeof fitPolicies)[number];
+type Tier = (typeof tiers)[number];
+
+export interface SymbolSetting {
+  readonly value: number;
+  readonly policy: FitPolicy;
+  readonly min: number;
+  readonly max: number;
+}
+
+export interface LinesSymbol {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly tier: Tier;
+  readonly groups: readonly string[];
+  readonly enabled: boolean;
+  readonly weight: SymbolSetting;
+  readonly clustering: SymbolSetting;
+}
+
+interface LinesAward {
+  readonly symbolId: string;
+  readonly count: number;
+  readonly multiplier: string;
+}
+
+export interface LinesDraft {
+  readonly symbols: readonly LinesSymbol[];
+  readonly strips: readonly (readonly string[])[];
+  readonly lines: readonly { id: string; rows: readonly number[] }[];
+  readonly awards: readonly LinesAward[];
+}
+
+export const linesMode = { id: "base", label: "Base game" };
+export const weightRange = { min: 1, max: 60 };
+export const clusteringRange = { min: 0, max: 100 };
+
+function record(input: unknown): Record<string, unknown> {
+  if (typeof input !== "object" || input === null || Array.isArray(input))
+    throw new Error("Expected a Lines draft object.");
+  return input as Record<string, unknown>;
+}
+
+function text(input: unknown, max: number) {
+  if (typeof input !== "string" || !input.trim() || input.length > max)
+    throw new Error(`Enter text between 1 and ${max} characters.`);
+  return input.trim();
+}
+
+function integer(input: unknown, min: number, max: number) {
+  if (
+    typeof input !== "number" ||
+    !Number.isInteger(input) ||
+    input < min ||
+    input > max
+  )
+    throw new Error(`Enter a whole number from ${min} to ${max}.`);
+  return input;
+}
+
+function list<T>(input: unknown, max: number, read: (item: unknown) => T): T[] {
+  if (!Array.isArray(input) || input.length > max)
+    throw new Error(`Expected a list with at most ${max} entries.`);
+  return Array.from(input, read);
+}
+
+function choice<T extends string>(input: unknown, options: readonly T[]): T {
+  const match = options.find((option) => option === input);
+  if (!match) throw new Error("Select a supported option.");
+  return match;
+}
+
+function symbolSetting(
+  input: unknown,
+  range: typeof weightRange,
+): SymbolSetting {
+  const wire = record(input);
+  const policy = choice(wire.policy, fitPolicies);
+  const value = integer(wire.value, range.min, range.max);
+  const min = integer(wire.min, range.min, range.max);
+  const max = integer(wire.max, range.min, range.max);
+  if (min > max || (policy === "Bounded" && (value < min || value > max)))
+    throw new Error("The value must be within its fit bounds.");
+  return { policy, value, min, max };
+}
+
+function symbol(input: unknown): LinesSymbol {
+  const wire = record(input);
+  const id = text(wire.id, 64);
+  if (!/^[A-Za-z0-9_.-]+$/u.test(id)) throw new Error("Invalid symbol ID.");
+  const color = text(wire.color, 7);
+  if (!/^#[0-9a-f]{6}$/iu.test(color)) throw new Error("Invalid symbol color.");
+  if (typeof wire.enabled !== "boolean")
+    throw new Error("Invalid enabled state.");
+  return {
+    id,
+    name: text(wire.name, 48),
+    icon: text(wire.icon, 12),
+    color,
+    tier: choice(wire.tier, tiers),
+    groups: [...new Set(list(wire.groups, 16, (name) => text(name, 32)))],
+    enabled: wire.enabled,
+    weight: symbolSetting(wire.weight, weightRange),
+    clustering: symbolSetting(wire.clustering, clusteringRange),
+  };
+}
+
+export function linesAuthoringJson(draft: LinesDraft) {
+  return JSON.stringify({
+    version: 1,
+    evaluatorVersion: 1,
+    streamVersion: 1,
+    id: "orchard-lines",
+    modeId: linesMode.id,
+    modes: [
+      {
+        id: linesMode.id,
+        symbols: draft.symbols
+          .filter(({ enabled }) => enabled)
+          .map(({ id }) => id),
+        strips: draft.strips,
+        lines: draft.lines,
+        awards: draft.awards.map(({ symbolId, count, multiplier }) => ({
+          symbolId,
+          count,
+          amount: [multiplier],
+          quantize: "exact",
+        })),
+      },
+    ],
+  });
+}
+
+export function decodeLinesDraft(input: unknown): LinesDraft {
+  const wire = record(input);
+  const symbols = list(wire.symbols, 128, symbol);
+  if (new Set(symbols.map(({ id }) => id)).size !== symbols.length)
+    throw new Error("Symbol IDs must be unique.");
+  const strips = list(wire.strips, 5, (strip) =>
+    list(strip, 4096, (id) => text(id, 64)),
+  );
+  const lines = list(wire.lines, 243, (input) => {
+    const line = record(input);
+    return {
+      id: text(line.id, 64),
+      rows: list(line.rows, 5, (row) => integer(row, 0, 2)),
+    };
+  });
+  const awards = list(wire.awards, 640, (input) => {
+    const award = record(input);
+    return {
+      symbolId: text(award.symbolId, 64),
+      count: integer(award.count, 1, 5),
+      multiplier: text(award.multiplier, 64),
+    };
+  });
+  const draft = { symbols, strips, lines, awards };
+  resolveLinesMath(linesAuthoringJson(draft));
+  return draft;
+}
+
+export function symbolReferences(draft: LinesDraft, id: string) {
+  const stops = draft.strips.map((strip) =>
+    strip.flatMap((symbolId, index) => (symbolId === id ? [index + 1] : [])),
+  );
+  const awards = draft.awards.filter(({ symbolId }) => symbolId === id);
+  return {
+    stops,
+    awards,
+    stopCount: stops.reduce((sum, reel) => sum + reel.length, 0),
+  };
+}
+
+export function changeSymbolParticipation(
+  draft: LinesDraft,
+  id: string,
+  action: "disable" | "delete",
+  replacement: string,
+): LinesDraft {
+  const { stopCount, awards } = symbolReferences(draft, id);
+  const symbols = draft.symbols.flatMap((item) => {
+    if (item.id !== id) return [item];
+    return action === "disable" ? [{ ...item, enabled: false }] : [];
+  });
+  if (!stopCount && !awards.length) return { ...draft, symbols };
+  if (
+    replacement === id ||
+    !draft.symbols.some((item) => item.id === replacement && item.enabled)
+  )
+    throw new Error(
+      "Choose an enabled replacement for the reel stops and awards.",
+    );
+  const occupied = new Set(
+    symbolReferences(draft, replacement).awards.map(({ count }) => count),
+  );
+  return {
+    ...draft,
+    symbols,
+    strips: draft.strips.map((strip) =>
+      strip.map((value) => (value === id ? replacement : value)),
+    ),
+    awards: draft.awards.flatMap((award) => {
+      if (award.symbolId !== id) return [award];
+      return occupied.has(award.count)
+        ? []
+        : [{ ...award, symbolId: replacement }];
+    }),
+  };
+}
+
+export function autoSetting(
+  value: number,
+  range: typeof weightRange,
+): SymbolSetting {
+  return { ...range, value, policy: "Auto" };
+}

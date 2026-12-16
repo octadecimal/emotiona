@@ -68,6 +68,9 @@ export interface StudioRegistry<Draft> {
   readonly panels: Readonly<
     Partial<Record<Panel, ComponentType<EditorProps<Draft>>>>
   >;
+  readonly panelCapabilities?: Readonly<
+    Partial<Record<Panel, readonly string[]>>
+  >;
 }
 
 export function readStage(input: string | null): Stage | undefined {

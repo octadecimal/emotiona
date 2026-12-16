@@ -239,7 +239,8 @@ export function StudioPreviewHost<Draft>({
 
   function requestExit() {
     opened?.draft.finishEdit();
-    if (opened?.draft.dirty.get()) setConfirmExit(true);
+    if (opened && (opened.draft.dirty.get() || opened.draft.pending.get()))
+      setConfirmExit(true);
     else exit();
   }
 

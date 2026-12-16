@@ -24,6 +24,7 @@ import "./shell.css";
 
 function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   const history = useStudioValue(draft.history);
+  const pending = useStudioValue(draft.pending);
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="studio-preview-history">
@@ -31,14 +32,14 @@ function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
         <button
           type="button"
           onClick={draft.undo}
-          disabled={history.position === 0}
+          disabled={pending || history.position === 0}
         >
           Undo
         </button>
         <button
           type="button"
           onClick={draft.redo}
-          disabled={history.position + 1 === history.labels.length}
+          disabled={pending || history.position + 1 === history.labels.length}
         >
           Redo
         </button>
@@ -73,23 +74,26 @@ function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
 function DraftStatus<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   const stale = useStudioValue(draft.estimatesStale);
   const dirty = useStudioValue(draft.dirty);
+  const pending = useStudioValue(draft.pending);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !pending) return;
     function warn(event: BeforeUnloadEvent) {
-      if (draft.dirty.get()) event.preventDefault();
+      if (draft.dirty.get() || draft.pending.get()) event.preventDefault();
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [draft, dirty]);
+  }, [draft, dirty, pending]);
   return (
     <footer className="studio-preview-status">
       <span>Session-only draft</span>
       <span role="status">
-        {stale
-          ? "Draft changed · estimates stale"
-          : dirty
-            ? "Draft changed"
-            : ""}
+        {pending
+          ? "Unapplied inspector changes"
+          : stale
+            ? "Draft changed · estimates stale"
+            : dirty
+              ? "Draft changed"
+              : ""}
       </span>
     </footer>
   );
@@ -149,6 +153,7 @@ export function StudioShell<Draft>({
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
     stage ? [stage] : [],
   );
+  const pending = useStudioValue(draft.pending);
   const [panel, setPanel] = useState<Panel | null>(() =>
     window.matchMedia("(max-width: 640px)").matches
       ? null
@@ -171,6 +176,7 @@ export function StudioShell<Draft>({
   );
   const inspect = useCallback(
     (selected: StudioSelection) => {
+      if (draft.pending.get()) return;
       draft.select(selected);
       setPanel("inspector");
       if (
@@ -200,12 +206,16 @@ export function StudioShell<Draft>({
   }, [stage]);
 
   function closePanel() {
-    if (!panel) return;
+    if (!panel || draft.pending.get()) return;
     draft.finishEdit();
     setPanel(null);
     panelButtons.current[panel]?.focus();
   }
 
+  const panelAvailable = (id: Panel) =>
+    registry.panelCapabilities?.[id]?.every((capability) =>
+      registry.capabilities.has(capability),
+    ) ?? true;
   const PanelView = panel && registry.panels[panel];
   const title =
     stage === "game"
@@ -223,23 +233,29 @@ export function StudioShell<Draft>({
           role="group"
           aria-label="Utility panels"
         >
-          {panelOrder.map((id) => (
-            <button
-              key={id}
-              ref={(element) => {
-                panelButtons.current[id] = element;
-              }}
-              type="button"
-              aria-expanded={panel === id}
-              aria-controls={panel === id ? "studio-utility-panel" : undefined}
-              onClick={() => {
-                draft.finishEdit();
-                setPanel(panel === id ? null : id);
-              }}
-            >
-              {panels[id]}
-            </button>
-          ))}
+          {panelOrder
+            .filter((id) => registry.panels[id])
+            .map((id) => (
+              <button
+                key={id}
+                ref={(element) => {
+                  panelButtons.current[id] = element;
+                }}
+                type="button"
+                aria-expanded={panel === id}
+                aria-controls={
+                  panel === id ? "studio-utility-panel" : undefined
+                }
+                disabled={pending || !panelAvailable(id)}
+                onClick={() => {
+                  if (draft.pending.get()) return;
+                  draft.finishEdit();
+                  setPanel(panel === id ? null : id);
+                }}
+              >
+                {panels[id]}
+              </button>
+            ))}
         </div>
         {exitButton}
       </header>
@@ -310,15 +326,22 @@ export function StudioShell<Draft>({
               <button
                 type="button"
                 aria-label={`Close ${panels[panel]}`}
+                disabled={pending}
                 onClick={closePanel}
               >
                 ×
               </button>
             </div>
-            {PanelView ? (
-              <PanelView {...editorProps} />
-            ) : (
+            {PanelView && panelAvailable(panel) ? null : (
               <p>{panels[panel]} is unavailable in this preview.</p>
+            )}
+            {PanelView && (
+              <div
+                hidden={!panelAvailable(panel)}
+                inert={!panelAvailable(panel)}
+              >
+                <PanelView {...editorProps} />
+              </div>
             )}
           </aside>
         )}
