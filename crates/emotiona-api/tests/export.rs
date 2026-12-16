@@ -203,6 +203,33 @@ async fn runs_08_09_and_10_release_only_verified_bytes_to_their_owner() {
     )
     .await;
     let (input, result) = artifact_digests(&owner, 8).await;
+    db.execute(
+        "INSERT INTO artifact_reservations (owner, key, bytes, expires_at)
+         SELECT owner, 'test-competition', 2097152 - sum(reserved_bytes) - 5120, max(expires_at)
+         FROM generation_jobs GROUP BY owner",
+        [],
+    )
+    .unwrap();
+    let size_error: Value = serde_json::from_slice(
+        &response_data(
+            release(&owner, 8, 98, Kind::Verified, &input, &result).await,
+            413,
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(size_error["error"]["code"], "package_too_large");
+    let left: i64 = db
+        .query_row("SELECT count(*) FROM artifact_reservations", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(left, 1, "failed encoding must release its reservation");
+    db.execute(
+        "DELETE FROM artifact_reservations WHERE key = 'test-competition'",
+        [],
+    )
+    .unwrap();
     response_data(
         release(&owner, 8, 99, Kind::Verified, &"0".repeat(64), &result).await,
         409,

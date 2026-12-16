@@ -106,7 +106,8 @@ async fn create(
                 input_digest: selection.input_digest,
                 result_digest: selection.result_digest,
             };
-            let (origin, candidate) = trusted.stage_package(selection.kind, origin)?;
+            let (origin, candidate) =
+                trusted.stage_package(selection.kind, origin, stage.max_bytes)?;
             stage.check_live(&cancelled)?;
             stage.write(&candidate)?;
             drop(candidate);

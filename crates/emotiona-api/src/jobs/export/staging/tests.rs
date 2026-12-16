@@ -60,7 +60,37 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
     };
 
     for cancelled in [true, false] {
+        let competing = Selection {
+            id: "10000000000000000000000000000002".into(),
+            owner: selection.owner.clone(),
+            kind: selection.kind,
+            input_digest: selection.input_digest.clone(),
+            result_digest: selection.result_digest.clone(),
+        };
+        let owner = account.account_id;
+        const ALLOWANCE: i64 = 16 * 1024;
+        write(&auth, |tx, now| {
+            let (used, _) = retention::reserved(tx, owner, false)?;
+            retention::reserve(
+                tx,
+                owner,
+                "existing",
+                retention::OWNER_BYTES - used - ALLOWANCE,
+                now + 60,
+                now,
+            )
+        })
+        .unwrap();
         let stage = Stage::begin(&auth, &account, RUN, &selection).unwrap();
+        assert_eq!(stage.max_bytes as i64, ALLOWANCE);
+        assert!(matches!(
+            Stage::begin(&auth, &account, RUN, &competing),
+            Err(Error::Limit("storage_bytes"))
+        ));
+        assert!(matches!(
+            stage.write(&vec![0; stage.max_bytes + 1]),
+            Err(Error::ExportSize)
+        ));
         let source = &stage.source;
         let progress = VerifiedProgress::restore(
             &source.input,
@@ -78,9 +108,19 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                     input_digest: selection.input_digest.clone(),
                     result_digest: selection.result_digest.clone(),
                 },
+                stage.max_bytes,
             )
             .unwrap();
         stage.write(&candidate).unwrap();
+        let reserved: i64 = auth
+            .db()
+            .query_row(
+                "SELECT bytes FROM artifact_reservations WHERE owner = ?1 AND key = ?2",
+                (owner, &stage.key),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reserved, candidate.len() as i64);
         assert!(matches!(
             download(&auth, &account, RUN, PACKAGE),
             Err(Error::Missing)
@@ -113,7 +153,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                 selection.kind,
                 origin.clone(),
                 &foreign,
-                substituted.canonical_math(),
+                &substituted,
                 &discovery,
                 usize::MAX,
             )
@@ -143,6 +183,11 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
             Err(Error::Missing)
         ));
         stage.discard();
+        write(&auth, |tx, _| {
+            retention::release_reservation(tx, owner, "existing")?;
+            Ok(())
+        })
+        .unwrap();
         let remaining: i64 = auth.db().query_row(
             "SELECT (SELECT count(*) FROM artifact_reservations) + (SELECT count(*) FROM generation_read_leases)",
             [], |row| row.get(0),

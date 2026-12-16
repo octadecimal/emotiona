@@ -111,6 +111,7 @@ impl VerifiedProgress {
         &self,
         kind: emotiona_export::Kind,
         mut origin: emotiona_export::Origin,
+        max_bytes: usize,
     ) -> Result<(emotiona_export::Origin, Vec<u8>)> {
         origin.revision_id = self
             .input
@@ -122,13 +123,13 @@ impl VerifiedProgress {
             kind,
             origin.clone(),
             &run,
-            self.snapshot.canonical_math(),
+            &self.snapshot,
             &self.discovery,
-            super::retention::OWNER_BYTES as usize,
+            max_bytes,
         )
         .map_err(|error| {
             if error.kind() == std::io::ErrorKind::FileTooLarge {
-                Error::Limit("storage_bytes")
+                Error::ExportSize
             } else {
                 Error::ExportBlocked(error.to_string())
             }

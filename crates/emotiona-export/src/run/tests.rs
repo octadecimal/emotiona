@@ -24,6 +24,15 @@ fn make(kind: Kind, minimum: u32) -> io::Result<Vec<u8>> {
 }
 
 fn make_with_limit(kind: Kind, minimum: u32, max_bytes: usize) -> io::Result<Vec<u8>> {
+    make_with_budget(kind, minimum, max_bytes, 12)
+}
+
+fn make_with_budget(
+    kind: Kind,
+    minimum: u32,
+    max_bytes: usize,
+    budget: u32,
+) -> io::Result<Vec<u8>> {
     let snapshot = draft("2.0");
     let plan: PlanInput = serde_json::from_value(json!({
         "cap":"2000000", "ranges":[], "exacts":[
@@ -39,15 +48,15 @@ fn make_with_limit(kind: Kind, minimum: u32, max_bytes: usize) -> io::Result<Vec
         &plan,
         Settings {
             seed_prefix: [0; 24],
-            seed_budget: 12,
+            seed_budget: budget,
             evidence_seeds: 0,
             enumeration_limit: 3,
-            max_retained: 12,
+            max_retained: budget,
         },
     )
     .unwrap();
     let mut discovery = run.start();
-    run.scan(&mut discovery, 0..12).unwrap();
+    run.scan(&mut discovery, 0..budget).unwrap();
     encode_run_package(
         kind,
         Origin {
@@ -57,7 +66,7 @@ fn make_with_limit(kind: Kind, minimum: u32, max_bytes: usize) -> io::Result<Vec
             result_digest: "b".repeat(64),
         },
         &run,
-        snapshot.canonical_math(),
+        &snapshot,
         &discovery,
         max_bytes,
     )
@@ -186,7 +195,7 @@ fn replays_the_versioned_win_rules_fixture_from_packaged_math() {
             result_digest: "b".repeat(64),
         },
         &run,
-        snapshot.canonical_math(),
+        &snapshot,
         &discovery,
         usize::MAX,
     )
@@ -197,6 +206,104 @@ fn replays_the_versioned_win_rules_fixture_from_packaged_math() {
         fixture["round"]["snapshotId"].as_str().unwrap()
     );
     assert_eq!(package.round.unwrap(), fixture["round"]);
+}
+
+#[test]
+fn reads_independent_cells_and_rejects_future_evaluators() {
+    let snapshot = resolve_lines(
+        &json!({
+            "version":1,"evaluatorVersion":3,"streamVersion":1,"id":"cells","modeId":"base",
+            "modes":[{
+                "id":"base","symbols":["A"],"independentWeights":[["A",1]],
+                "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards":[{"symbolId":"A","count":5,"amount":["2"],"quantize":"exact"}]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let plan = serde_json::from_value(json!({
+        "cap":"2000000","ranges":[],"exacts":[{"payout":"2000000",
+        "probability":{"numerator":"1","denominator":"1"}}]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 1,
+            evidence_seeds: 0,
+            enumeration_limit: 1,
+            max_retained: 1,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..1).unwrap();
+    let archive = encode_run_package(
+        Kind::Verified,
+        Origin {
+            run_id: "cells".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        &snapshot,
+        &discovery,
+        usize::MAX,
+    )
+    .unwrap();
+    let package = read_run_package(archive.as_slice(), Some(0)).unwrap();
+    assert!(
+        package.round.unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["payload"]["kind"] == "cells-revealed")
+    );
+    for version in [2, 5, 6] {
+        assert!(check_evaluator(version).is_err());
+        let unrecognized = repack(unpack(&archive), |manifest, bodies| {
+            let mut math: Value = serde_json::from_slice(&bodies[0]).unwrap();
+            math[3] = json!(version);
+            let bytes = encode(&math).unwrap();
+            manifest["mathHash"] = json!(sha256(&bytes[..bytes.len() - 1]));
+            bodies[0] = bytes;
+        });
+        assert!(read_run_package(unrecognized.as_slice(), None).is_err());
+    }
+}
+
+#[test]
+fn bounds_a_real_large_ledger_at_the_reserved_size() {
+    let archive = make_with_budget(Kind::Verified, 2, 2 * 1024 * 1024, 1000).unwrap();
+    assert!(archive.len() > 1024 * 1024);
+    assert_eq!(
+        read_run_package(archive.as_slice(), None)
+            .unwrap()
+            .pool
+            .len(),
+        1000
+    );
+    assert_eq!(
+        make_with_budget(Kind::Verified, 2, archive.len() - 1, 1000)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::FileTooLarge
+    );
+}
+
+#[test]
+fn archive_ratios_can_exceed_the_original_member_parser_bound() {
+    let weight = json!({"numerator":"1", "denominator":format!("{}1", "9".repeat(4300))});
+    assert!(serde_json::from_value::<Share>(weight.clone()).is_err());
+    let row: RunPoolRound = serde_json::from_value(json!({
+        "ordinal": 0, "seed": vec![0; 32], "payout":"0", "weight":weight,
+    }))
+    .unwrap();
+    assert_eq!(row.weight.denominator().to_string().len(), 4301);
 }
 
 #[test]

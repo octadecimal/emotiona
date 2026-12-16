@@ -62,6 +62,7 @@ pub(super) struct Stage<'a> {
     input_digest: String,
     result_digest: String,
     expires_at: i64,
+    pub(super) max_bytes: usize,
     pub(super) source: Source,
 }
 
@@ -96,9 +97,12 @@ impl<'a> Stage<'a> {
                 None,
             )?;
             retention::acquire_run_lease(tx, owner, run, &key, expires_at, now)?;
-            // Reserve a ledger row before preparation so DELETE can fence a
-            // request while it is encoding. The BLOB gets a full reservation.
-            retention::reserve(tx, owner, &key, 1, expires_at, now)?;
+            let (own, total) = retention::reserved(tx, owner, false)?;
+            let allowance = (retention::OWNER_BYTES - own).min(retention::TOTAL_BYTES - total);
+            if allowance <= 0 {
+                return Err(Error::Limit("storage_bytes"));
+            }
+            retention::reserve(tx, owner, &key, allowance, expires_at, now)?;
             let stage = Self {
                 auth,
                 account,
@@ -109,6 +113,7 @@ impl<'a> Stage<'a> {
                 input_digest: selection.input_digest.clone(),
                 result_digest: selection.result_digest.clone(),
                 expires_at,
+                max_bytes: allowance as usize,
                 source,
             };
             stage.insert(tx, None)?;
@@ -139,14 +144,17 @@ impl<'a> Stage<'a> {
     }
 
     pub(super) fn write(&self, bytes: &[u8]) -> Result<()> {
+        if bytes.len() > self.max_bytes {
+            return Err(Error::ExportSize);
+        }
         write(self.auth, |tx, now| {
             authorize(tx, self.account, now)?;
             let owner = self.account.account_id;
             let preparing: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM export_packages p JOIN artifact_reservations a
                  ON a.owner = p.owner AND a.key = p.reservation_key WHERE p.owner = ?1 AND p.id = ?2
-                 AND p.reservation_key = ?3 AND p.state = 'preparing' AND a.expires_at > ?4)",
-                (owner, &self.id, &self.key, now),
+                 AND p.reservation_key = ?3 AND p.state = 'preparing' AND a.expires_at > ?4 AND a.bytes = ?5)",
+                (owner, &self.id, &self.key, now, self.max_bytes as i64),
                 |row| row.get(0),
             )?;
             if !preparing {

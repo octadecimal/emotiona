@@ -16,6 +16,10 @@ use compact JSON with sorted object keys and one final LF, except
 and a final LF. Their SHA-256 before the LF is the snapshot's math identity
 and covers the pinned evaluator and stream versions.
 
+The v2 event contract allows evaluators 1 (cyclic Lines), 3 (independent
+cells) and 4 (win rules). Free Spins and later evaluators require an archive
+event contract that covers their capabilities.
+
 | Path | Seeded archive contents |
 | --- | --- |
 | `manifest.json` | Version 2, package kind, run and revision provenance, input and result artifact digests, math/plan/run identities, file digests, exact mass/hit probability/RTP, counts and `seedShortfalls`. |
@@ -34,6 +38,13 @@ has an empty list. Development can disclose seed shortfalls while meeting all
 mandatory grid, pattern and experience minima. Both kinds require every
 positive allocation to carry its full frozen probability.
 
+The plan hash identifies the frozen allocation, including executable math
+identity, cap and diversity requirements. The run hash includes that plan
+hash and the frozen generation settings. The manifest's input and result
+digests identify the source artifacts via their strong ETags. The server
+separately checks the owner's job-bound input digest and the checkpoint
+digest before authorizing release.
+
 ## Server release
 
 An authenticated owner sends `POST /api/generation/jobs/{run}/packages` with
@@ -43,8 +54,13 @@ client-generated string of 32 lowercase hexadecimal digits. `kind` is
 `input` and `result` ETags without their surrounding quotes. A successful
 response returns `{id, kind, sha256, bytes, expiresAt}` after private staging
 and a second verification of the stored bytes. `expiresAt` is a Unix timestamp
-in seconds. Packages use the shared generation storage allowance and expire
-15 minutes after staging begins.
+in seconds. Packages expire 15 minutes after staging begins. Before encoding,
+the server reserves the available shared generation allowance, bounded by
+2 MiB per owner and 16 MiB installation-wide, including retained generation
+jobs and exports. The server shrinks the reservation to the exact archive
+length when it stores the candidate. An oversized candidate returns 413.
+When storage is fully reserved, admission returns 429. Concurrent requests
+can retry after the active staging reservation shrinks or is released.
 
 `GET /api/generation/jobs/{run}/packages/{id}` returns the authenticated
 attachment with a strong SHA-256 ETag. `DELETE` at the same path cancels

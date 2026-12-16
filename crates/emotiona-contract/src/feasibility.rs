@@ -188,9 +188,12 @@ pub enum ExportStatus {
 pub struct FrozenAllocation {
     version: u32,
     identity: SnapshotIdentity,
+    #[serde(deserialize_with = "deserialize_frozen_exacts")]
     exacts: Vec<ExactTarget>,
     ranges: Vec<FrozenRange>,
+    #[serde(deserialize_with = "Share::deserialize_archive")]
     hit_rate: Share,
+    #[serde(deserialize_with = "Share::deserialize_archive")]
     rtp: Share,
 }
 
@@ -199,6 +202,29 @@ pub struct FrozenAllocation {
 pub struct FrozenRange {
     target: RangeTarget,
     allocated_keys: Vec<Amount>,
+}
+
+fn deserialize_frozen_exacts<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Vec<ExactTarget>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct FrozenExact {
+        payout: Amount,
+        #[serde(deserialize_with = "Share::deserialize_archive")]
+        probability: Share,
+        minima: DiversityMinima,
+    }
+    Vec::<FrozenExact>::deserialize(input).map(|exacts| {
+        exacts
+            .into_iter()
+            .map(|value| ExactTarget {
+                payout: value.payout,
+                probability: value.probability,
+                minima: value.minima,
+            })
+            .collect()
+    })
 }
 
 impl FrozenRange {

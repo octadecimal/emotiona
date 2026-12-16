@@ -7,7 +7,7 @@ use emotiona_contract::{
     Amount,
     feasibility::{CoverageScope, FrozenAllocation, Share},
     generation::{Discovery, Generation, Pool, Settings},
-    resolution::read_canonical_lines,
+    resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
 };
 use serde::{Deserialize, Serialize};
@@ -60,14 +60,18 @@ pub struct RunPoolRound {
     pub ordinal: u32,
     pub seed: Seed,
     pub payout: Amount,
+    #[serde(deserialize_with = "Share::deserialize_archive")]
     pub weight: Share,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Odds {
+    #[serde(deserialize_with = "Share::deserialize_archive")]
     total_mass: Share,
+    #[serde(deserialize_with = "Share::deserialize_archive")]
     hit_rate: Share,
+    #[serde(deserialize_with = "Share::deserialize_archive")]
     rtp: Share,
     round_count: u32,
     event_count: u32,
@@ -141,10 +145,15 @@ pub fn encode_run_package(
     kind: Kind,
     origin: Origin,
     run: &Generation<'_>,
-    math: &[u8],
+    snapshot: &ResolvedSnapshot,
     discovery: &Discovery,
     max_bytes: usize,
 ) -> io::Result<Vec<u8>> {
+    check_evaluator(snapshot.snapshot().evaluator_version)?;
+    require(
+        snapshot.math_hash() == run.allocation().identity().math_hash(),
+        "definition identity disagrees with the frozen run",
+    )?;
     let pool = run.build_pool(discovery).map_err(engine)?;
     let seed_shortfalls = verify_minima(kind, &pool)?;
     let targets = Targets {
@@ -153,8 +162,10 @@ pub fn encode_run_package(
         checkpoint: serde_json::from_slice(&discovery.checkpoint().map_err(engine)?)
             .map_err(invalid)?,
     };
-    let definition = [math, b"\n"].concat();
+    let definition = [snapshot.canonical_math(), b"\n"].concat();
     let targets = encode(&targets)?;
+    check_size(definition.len(), FILES[0].limit as usize)?;
+    check_size(targets.len(), FILES[1].limit as usize)?;
     let fixed = definition.len() + targets.len();
     let mut rows = Vec::new();
     let mut events = Vec::new();
@@ -188,6 +199,7 @@ pub fn encode_run_package(
         },
         seed_shortfalls,
     })?;
+    check_size(manifest.len(), MANIFEST.limit as usize)?;
     let entries = std::iter::once((&MANIFEST, manifest.as_slice()))
         .chain(FILES.iter().zip(bodies.iter().map(Vec::as_slice)))
         .collect::<Vec<_>>();
@@ -206,6 +218,14 @@ fn check_size(size: usize, max_bytes: usize) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+fn check_evaluator(version: u32) -> io::Result<()> {
+    // New evaluators need an explicit consumer contract for their events.
+    require(
+        matches!(version, 1 | 3 | 4),
+        "evaluator is unsupported by run archive v2",
+    )
 }
 
 /// Verify the delivered executable definition, exact odds, and every round.
@@ -241,6 +261,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             .ok_or_else(|| invalid("missing definition terminator"))?,
     )
     .map_err(invalid)?;
+    check_evaluator(snapshot.snapshot().evaluator_version)?;
     require(
         snapshot.math_hash() == manifest.math_hash,
         "definition identity disagrees",
@@ -431,10 +452,8 @@ fn encode(value: &impl Serialize) -> io::Result<Vec<u8>> {
 
 fn append_record(output: &mut Vec<u8>, value: &impl Serialize, limit: u64) -> io::Result<()> {
     let bytes = encode(value)?;
-    require(
-        bytes.len() <= MAX_RECORD && (output.len() + bytes.len()) as u64 <= limit,
-        "record or entry exceeds archive bounds",
-    )?;
+    check_size(bytes.len(), MAX_RECORD)?;
+    check_size(output.len() + bytes.len(), limit as usize)?;
     output.extend(bytes);
     Ok(())
 }

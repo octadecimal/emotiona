@@ -43,6 +43,7 @@ pub(crate) enum Error {
     Conflict,
     Infeasible(Vec<Blocker>),
     ExportBlocked(String),
+    ExportSize,
     Limit(&'static str),
     Corrupt,
     ResponseTooLarge,
@@ -112,6 +113,11 @@ impl IntoResponse for Error {
                 )
                 .into_response();
             }
+            Self::ExportSize => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "package_too_large",
+                "The export exceeds its available staging allowance or the archive size limit.",
+            ),
             Self::Limit(reason) => {
                 let status = if reason == "input_bytes" {
                     StatusCode::PAYLOAD_TOO_LARGE
