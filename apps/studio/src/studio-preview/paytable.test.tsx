@@ -70,7 +70,11 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
     await Promise.resolve();
   });
   expect(screen.queryByRole("table", { name: "Paytable" })).toBeNull();
+  expect(amount).not.toBeVisible();
   expect(amount).toHaveValue("0.3");
+  expect(
+    screen.getByRole("button", { name: "Discard unapplied Game input" }),
+  ).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Return to existing Studio" }),
   );
@@ -85,6 +89,62 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   expect(
     screen.getByRole("button", { name: "Cherry, 3 matches, 0.3×, Locked" }),
   ).toBeVisible();
+});
+
+it("recovers or discards the default increment with the Inspector closed", async () => {
+  const user = userEvent.setup();
+  const host = (gameAvailable: boolean) => (
+    <StudioPreviewHost
+      registry={{
+        ...studioPreviewRegistry,
+        capabilities: gameAvailable
+          ? studioPreviewRegistry.capabilities
+          : new Set(["lines-targets"]),
+      }}
+      viewer="paytable-increment-rollback"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>
+  );
+  const { rerender } = render(host(true));
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Close Inspector" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const increment = () =>
+    screen.getByRole("textbox", { name: "Default increment ×" });
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await user.clear(increment());
+  await user.type(increment(), "0.05");
+
+  await user.click(screen.getByRole("button", { name: "Targets" }));
+  expect(screen.getByText(/Return to Game to finish/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  expect(increment()).toHaveValue("0.05");
+
+  rerender(host(false));
+  expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: "Discard unapplied Game input" }),
+  );
+  expect(undo).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "2× payout" }));
+  expect(screen.getByRole("heading", { name: "2× payout" })).toBeVisible();
+
+  rerender(host(true));
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  expect(increment()).toHaveValue("0.1");
+  expect(screen.queryByRole("button", { name: "Set increment" })).toBeNull();
+
+  await user.clear(increment());
+  await user.type(increment(), "0.05");
+  rerender(host(false));
+  rerender(host(true));
+  expect(increment()).toHaveValue("0.05");
+  await user.click(screen.getByRole("button", { name: "Set increment" }));
+  expect(increment()).toHaveValue("0.05");
+  await user.click(undo);
+  expect(increment()).toHaveValue("0.1");
 });
 
 it("discloses ties and restores focus when applying or canceling a progression or Inspector edit", async () => {

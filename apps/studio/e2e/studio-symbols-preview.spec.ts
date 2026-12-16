@@ -247,6 +247,50 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   ).toBe(true);
 });
 
+test("shares undo between Targets and Paytable, including a disabled award", async ({
+  page,
+}) => {
+  await openSymbols(page);
+  const game = page.getByRole("button", { name: "Game", exact: true });
+  const targets = page.getByRole("button", { name: "Targets", exact: true });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const award = page.getByRole("button", { name: /^Diamond, 4 matches/u });
+  const payout = page.getByRole("button", { name: "2× payout", exact: true });
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const chance = inspector.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await award.click();
+  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByLabel("Award ×").fill("5.1");
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await targets.click();
+  await payout.click();
+  await chance.fill("8");
+  await chance.press("Enter");
+  await expect(payout).toContainText("8%");
+
+  await game.click();
+  await award.click();
+  await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
+  await inspector.getByLabel("Optimizer control").selectOption("Disabled");
+  await inspector.getByRole("button", { name: "Disable award" }).click();
+  await expect(award).toHaveAccessibleName("Diamond, 4 matches, —, Disabled");
+  await targets.click();
+  await expect(payout).toContainText("8%");
+  await game.click();
+  await award.click();
+  await expect(award).toHaveAccessibleName("Diamond, 4 matches, —, Disabled");
+  await undo.click();
+  await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
+  await undo.click();
+  await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
+  await targets.click();
+  await expect(payout).toContainText("7%");
+});
+
 test("requires explicit remapping and keeps edits out of the legacy workspace", async ({
   page,
 }) => {

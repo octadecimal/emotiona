@@ -90,7 +90,7 @@ function PayFields({
 
   function touch() {
     setEditing(true);
-    draft.setPending(true);
+    draft.setPending(true, "game");
     setError("");
   }
 

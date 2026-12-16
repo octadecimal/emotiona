@@ -138,11 +138,14 @@ function DefaultIncrement({
   const [input, setInput] = useState(initial);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
-  function reset() {
-    restoreFocus.current = true;
+  function resetInput() {
     setInput(initial);
     setEditing(false);
     setError("");
+  }
+  function reset() {
+    restoreFocus.current = true;
+    resetInput();
     draft.setPending(false);
   }
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -174,7 +177,7 @@ function DefaultIncrement({
           onChange={(event) => {
             setInput(event.currentTarget.value);
             setEditing(true);
-            draft.setPending(true);
+            draft.setPending(true, "game", resetInput);
           }}
         />
       </label>
