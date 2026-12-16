@@ -41,6 +41,7 @@ mod v2;
 mod v3;
 
 mod games;
+mod jobs;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
 use site::Site;
@@ -62,6 +63,8 @@ pub struct Config {
     pub run_limit: Arc<Semaphore>,
     /// The account store.
     pub auth: Auth,
+    /// Enables synthetic generation only for a local test installation.
+    pub generation_stub: bool,
     /// Test hook, called on the blocking thread once a run holds its permit and
     /// before it computes. Production never sets it.
     #[doc(hidden)]
@@ -92,6 +95,7 @@ impl Config {
             release: "dev".into(),
             run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
             auth,
+            generation_stub: false,
             run_gate: None,
         }
     }
@@ -151,6 +155,7 @@ pub async fn serve(
     drain: Duration,
 ) -> io::Result<bool> {
     let run_limit = config.run_limit.clone();
+    let generation_auth = config.generation_stub.then(|| config.auth.clone());
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
     let router = try_app(config)?;
@@ -177,9 +182,16 @@ pub async fn serve(
             Err(_) => std::future::pending().await,
         }
     };
+    let generation = async {
+        if let Some(auth) = generation_auth {
+            jobs::run(auth, run_limit.clone()).await;
+        }
+        std::future::pending::<()>().await;
+    };
     tokio::select! {
         result = drained => result.map(|()| true),
         () = deadline => Ok(false),
+        () = generation => unreachable!("generation worker runs until the server stops"),
     }
 }
 
@@ -290,10 +302,16 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         }
         _ => router,
     };
-    Ok(router
-        .with_state(state)
-        .layer(guard)
-        .layer(middleware::from_fn(changelog::private_responses)))
+    let router = if config.generation_stub {
+        router
+            .merge(jobs::routes())
+            .with_state(state)
+            .layer(guard)
+            .layer(middleware::from_fn(jobs::cache_control))
+    } else {
+        router.with_state(state).layer(guard)
+    };
+    Ok(router.layer(middleware::from_fn(changelog::private_responses)))
 }
 
 /// The service for a static dir that is known to be valid.

@@ -217,6 +217,7 @@ dependencies = [
  "argon2",
  "axum",
  "base64",
+ "emotiona-contract",
  "emotiona-core",
  "getrandom 0.3.4",
  "http-body-util",

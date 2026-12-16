@@ -1,4 +1,4 @@
-use emotiona_contract::resolution::resolve_lines;
+use emotiona_contract::resolution::{read_canonical_lines, resolve_lines};
 use serde_json::{Value, json};
 
 const CANONICAL: &str = include_str!("fixtures/lines-v1-math.txt");
@@ -40,6 +40,18 @@ fn pins_resolved_lines_bytes_and_hash() {
     let resolved = result.unwrap();
     assert_eq!(resolved.canonical_math(), CANONICAL.trim_end().as_bytes());
     assert_eq!(resolved.math_hash(), HASH);
+}
+
+#[test]
+fn reopens_canonical_lines_without_authoring_provenance() {
+    let source = CANONICAL.trim_end();
+    let resolved = read_canonical_lines(source.as_bytes()).unwrap();
+    assert_eq!(resolved.math_hash(), HASH);
+    assert_eq!(resolved.snapshot().id, HASH);
+    assert_eq!(resolved.stream_version(), 1);
+    assert_eq!(resolved.canonical_math(), source.as_bytes());
+    assert!(read_canonical_lines(CANONICAL.as_bytes()).is_err());
+    assert!(read_canonical_lines(source.replacen(",1,1,1,1,", ",1,1,1,2,", 1).as_bytes()).is_err());
 }
 
 fn reject(value: &Value, message: &str) {

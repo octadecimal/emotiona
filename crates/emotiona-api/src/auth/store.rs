@@ -61,6 +61,7 @@ impl Auth {
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         migrate(&mut connection)?;
         crate::games::migrate(&mut connection)?;
+        crate::jobs::migrate(&mut connection)?;
         connection.execute_batch("PRAGMA journal_mode = WAL;")?;
         Ok(Auth {
             shared: Arc::new(Shared {

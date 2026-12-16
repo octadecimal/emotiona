@@ -1,0 +1,140 @@
+use emotiona_contract::resolution::{read_canonical_lines, resolve_lines};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+
+use super::{Error, Result};
+
+pub(super) const MAX_BODY: usize = 272 * 1024;
+pub(super) const MAX_INPUT: usize = MAX_BODY;
+pub(super) const BATCH: u32 = 64;
+pub(super) const MAX_SEEDS: u32 = 4096;
+const DRIVER: &str = "seed-stub-v1";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Submission {
+    version: u8,
+    pub(super) id: String,
+    pub(super) owner: String,
+    draft: Box<RawValue>,
+    settings: Box<RawValue>,
+}
+
+pub(super) fn valid_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Settings {
+    pub(super) first_seed: u32,
+    pub(super) seed_count: u32,
+    pub(super) retain_modulo: u32,
+}
+
+impl Settings {
+    fn valid(&self) -> bool {
+        (1..=MAX_SEEDS).contains(&self.seed_count)
+            && (2..=64).contains(&self.retain_modulo)
+            && self.first_seed.checked_add(self.seed_count - 1).is_some()
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Input {
+    driver: String,
+    pub(super) snapshot_hash: String,
+    snapshot: Box<RawValue>,
+    target_hash: Option<String>,
+    pub(super) settings: Settings,
+}
+
+pub(super) struct Prepared {
+    pub(super) input: Input,
+    pub(super) bytes: Vec<u8>,
+    pub(super) reservation: usize,
+}
+
+impl Submission {
+    pub(super) fn prepare(&self) -> Result<Prepared> {
+        if self.version != 1 || !valid_id(&self.id) || !self.settings.get().starts_with('{') {
+            return Err(Error::Invalid);
+        }
+        let settings: Settings =
+            serde_json::from_str(self.settings.get()).map_err(|_| Error::Invalid)?;
+        if !settings.valid() {
+            return Err(Error::Invalid);
+        }
+        let resolved = resolve_lines(self.draft.get()).map_err(|_| Error::Invalid)?;
+        let snapshot =
+            serde_json::from_slice(resolved.canonical_math()).map_err(|_| Error::Invalid)?;
+        let input = Input {
+            driver: DRIVER.into(),
+            snapshot_hash: resolved.math_hash().into(),
+            snapshot,
+            target_hash: resolved.target_hash().map(str::to_owned),
+            settings,
+        };
+        let bytes = serde_json::to_vec(&input)?;
+        if bytes.len() > MAX_INPUT {
+            return Err(Error::Limit("input_bytes"));
+        }
+        // Hold capacity for both checkpoint and result at once. An encoded
+        // u32 needs at most 10 digits and a comma. Include row/JSON overhead.
+        let retained = input
+            .settings
+            .seed_count
+            .div_ceil(input.settings.retain_modulo) as usize;
+        let reservation = bytes.len() + 2 * 11 * retained + 8192;
+        Ok(Prepared {
+            input,
+            bytes,
+            reservation,
+        })
+    }
+}
+
+impl Input {
+    pub(super) fn reopen(bytes: &[u8], snapshot_hash: &str) -> Option<Self> {
+        if bytes.len() > MAX_INPUT {
+            return None;
+        }
+        let input: Self = serde_json::from_slice(bytes).ok()?;
+        if input.driver != DRIVER
+            || !input.settings.valid()
+            || input.snapshot_hash != snapshot_hash
+            || serde_json::to_vec(&input).ok()? != bytes
+        {
+            return None;
+        }
+        let snapshot = read_canonical_lines(input.snapshot.get().as_bytes()).ok()?;
+        (snapshot.math_hash() == snapshot_hash).then_some(input)
+    }
+}
+
+pub(super) fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub(super) fn input_digest(owner: i64, id: &str, bytes: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"emotiona-generation-input-v1\0");
+    hash.update(owner.to_be_bytes());
+    hash.update(id);
+    hash.update(bytes);
+    format!("{:x}", hash.finalize())
+}
+
+pub(super) fn checkpoint_digest(input_digest: &str, cursor: u32, retained: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"emotiona-generation-checkpoint-v1\0");
+    hash.update(input_digest);
+    hash.update(cursor.to_be_bytes());
+    hash.update(retained);
+    format!("{:x}", hash.finalize())
+}

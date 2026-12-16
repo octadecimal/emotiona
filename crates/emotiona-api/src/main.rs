@@ -165,6 +165,16 @@ async fn run() -> io::Result<bool> {
     let release = configured_release(env::var("EMOTIONA_RELEASE"))?;
     let max_runs = configured_max_runs(env::var("EMOTIONA_MAX_RUNS"), default_run_limit())?;
     let drain = configured_drain(env::var("EMOTIONA_DRAIN_SECONDS"))?;
+    let generation_stub = match env::var("EMOTIONA_GENERATION_DRIVER") {
+        Ok(driver) if driver == "seed-stub-v1" && address.ip().is_loopback() => true,
+        Err(env::VarError::NotPresent) => false,
+        _ => {
+            return Err(invalid(
+                "EMOTIONA_GENERATION_DRIVER",
+                "expected seed-stub-v1 on a loopback listener",
+            ));
+        }
+    };
 
     let auth = Auth::open(&data_dir).map_err(io::Error::other)?;
     let run_limit = Arc::new(Semaphore::new(max_runs as usize));
@@ -182,6 +192,7 @@ async fn run() -> io::Result<bool> {
     config.static_dir = static_dir;
     config.release = release;
     config.run_limit = run_limit;
+    config.generation_stub = generation_stub;
     emotiona_api::serve(listener, config, signal, drain).await
 }
 
