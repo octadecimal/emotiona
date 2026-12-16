@@ -70,13 +70,13 @@ Use the grouped Analyze navigation (study B). Results contains Overview, Distrib
 
 Always enter Export on **Readiness**, including for a completed run. Keep the selected revision and run visible across Readiness, Package and Round replay. Changing runs refreshes eligibility and evidence. Expand each check to see the measured result, requirement and any gap. Never let a previous selection bypass a failed check.
 
-| Run in the [Export study](../plans/mockups/studio-export/3.html) | Verified | Development |
+| Run evidence | Verified | Development |
 | --- | --- | --- |
-| 08 · Mandatory checks pass | Available | Available |
-| 09 · 197 of 200 required 900× seeds, full 0.01% probability represented | Blocked | Available with the missing count disclosed |
-| 10 · Deterministic replay mismatch | Blocked | Blocked for this run |
+| Mandatory checks pass | Available | Available |
+| 197 of 200 required 900× seeds, full 0.01% probability represented | Blocked | Available with the missing count disclosed |
+| Deterministic replay mismatch | Blocked | Blocked for this run |
 
-Package previews the manifest, resolved definition, weighted pool and complete rounds. Keep identity, verification status, gaps, exact odds and essential math in the core package. Allow omitting the detailed math report and supporting replay evidence. The study's JSON download contains illustrative excerpts. File names and encoding remain design examples.
+Package previews the manifest, resolved definition, frozen targets, weighted pool and complete rounds. Keep identity, verification status, gaps, exact odds and essential math in the core package. Allow omitting the detailed math report and supporting replay evidence. See the [consumer archive format](../../crates/emotiona-export/README.md) for the released files.
 
 Round replay pairs the grid and running total with the ordered events and selected event payload. In the sample, the paid spin awards 2× and two free spins add 1× and 2×. A consumer should reconstruct the 5× result using the delivered events alone. Keep these events even when the optional replay evidence is omitted.
 
@@ -84,6 +84,6 @@ A missing seed count and missing probability coverage require separate checks. R
 
 ### Required checks before download
 
-For both package types, require a valid outcome for each positive allocation, exact total probability of one, the intended distribution, RTP within mandatory tolerance, valid outcomes and deterministic replay. Missing coverage blocks export even if redistributing that mass would preserve RTP. Keep partial results available inside Studio for diagnosis and further generation. In Run 09 only the number of distinct seeds falls short. The 197 retained seeds still carry the full planned 0.01%.
+For both package types, require a valid outcome for each positive allocation, exact total probability of one, the intended distribution, RTP within mandatory tolerance, valid outcomes and deterministic replay. Missing coverage blocks export even if redistributing that mass would preserve RTP. Keep partial results available inside Studio for diagnosis and further generation. In the seed shortfall example, the 197 retained seeds still carry the full planned 0.01%.
 
 Serialize the candidate package, then read it back using the consumer format. Validate the manifest, file integrity and references, recompute the distribution and RTP from the delivered weights, and replay every retained seed against the delivered definition and events. Compare with the approved run. Release only the exact bytes that passed. A failed or unfinished check blocks download. Optional reports never disable verification. Test with a changed weight, a missing round and a mismatched award introduced after serialization.

@@ -46,7 +46,7 @@ export async function requireGenerationOwner(
   if (account?.username !== owner) throw new GenerationOwnerError(owner);
 }
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readGenerationJson(response: Response): Promise<unknown> {
   try {
     const body: unknown = await response.json();
     return body;
@@ -85,11 +85,15 @@ function path(id: string) {
   return `${jobs}/${id}`;
 }
 
-async function request(url: string, signal: AbortSignal, body?: object) {
+export async function requestGeneration(
+  url: string,
+  signal: AbortSignal,
+  body?: object,
+) {
   const response = await fetch(
     url,
     body === undefined
-      ? { signal }
+      ? { signal, cache: "no-store" }
       : {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -134,13 +138,23 @@ async function request(url: string, signal: AbortSignal, body?: object) {
   throw new GenerationRequestError(response.status, message, code, resource);
 }
 
+export async function readGenerationSample(
+  id: string,
+  input: object,
+  signal: AbortSignal,
+) {
+  return readGenerationJson(
+    await requestGeneration(`${path(id)}/sample`, signal, input),
+  );
+}
+
 async function jobRequest(
   url: string,
   expectedId: string,
   signal: AbortSignal,
   body?: object,
 ) {
-  const response = await request(url, signal, body);
+  const response = await requestGeneration(url, signal, body);
   const {
     id,
     state,
@@ -150,7 +164,7 @@ async function jobRequest(
     snapshotHash,
     expiresAt,
     failure,
-  } = generationRecord(await readJson(response));
+  } = generationRecord(await readGenerationJson(response));
   const phase = states.find((value) => value === state);
   if (
     id !== expectedId ||
@@ -231,12 +245,12 @@ async function readArtifact(
   kind: "input" | "result" | "progress",
   signal: AbortSignal,
 ) {
-  const response = await request(`${path(id)}/${kind}`, signal);
+  const response = await requestGeneration(`${path(id)}/${kind}`, signal);
   const digest = /^"([a-f0-9]{64})"$/u.exec(
     response.headers.get("ETag") ?? "",
   )?.[1];
   if (!digest || !digestPattern.test(digest)) invalidGeneration();
-  const data = await readJson(response);
+  const data = await readGenerationJson(response);
   return { data, digest };
 }
 

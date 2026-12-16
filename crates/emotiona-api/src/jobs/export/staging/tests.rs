@@ -51,6 +51,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
         owner: "test".into(),
         id: PACKAGE.into(),
         kind: Kind::Verified,
+        supplements: Default::default(),
         input_digest: store::artifact(&auth, &account, RUN, "input", false)
             .unwrap()
             .0,
@@ -64,6 +65,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
             id: "10000000000000000000000000000002".into(),
             owner: selection.owner.clone(),
             kind: selection.kind,
+            supplements: selection.supplements,
             input_digest: selection.input_digest.clone(),
             result_digest: selection.result_digest.clone(),
         };
@@ -108,6 +110,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                     input_digest: selection.input_digest.clone(),
                     result_digest: selection.result_digest.clone(),
                 },
+                selection.supplements,
                 stage.max_bytes,
             )
             .unwrap();
@@ -127,7 +130,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
         ));
         let verified = stage.reopen().unwrap();
         progress
-            .check_package(&verified, selection.kind, &origin)
+            .check_package(&verified, selection.kind, &origin, selection.supplements)
             .unwrap();
         if cancelled {
             let substituted = resolve_lines(&draft.get().replace("\"A\"", "\"B\"")).unwrap();
@@ -160,7 +163,12 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
             .unwrap();
             emotiona_export::read_run_package(foreign_archive.as_slice(), None).unwrap();
             assert!(matches!(
-                progress.check_package(&foreign_archive, selection.kind, &origin),
+                progress.check_package(
+                    &foreign_archive,
+                    selection.kind,
+                    &origin,
+                    selection.supplements
+                ),
                 Err(Error::ExportBlocked(_))
             ));
             cancel(&auth, &account, RUN, PACKAGE).unwrap();

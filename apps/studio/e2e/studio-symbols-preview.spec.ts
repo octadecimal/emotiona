@@ -22,8 +22,8 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     page.getByRole("button", { name: "Targets", exact: true }),
   ).toBeEnabled();
   await expect(
-    page.getByRole("button", { name: "Export Unavailable" }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Export", exact: true }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Reels", exact: true }),
   ).toBeEnabled();
@@ -345,19 +345,28 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   expect(writes).toEqual([]);
 });
 
-test("falls back from an unfinished direct route in an opted-in tab", async ({
+test("falls back from an invalid route and opens Export directly in an opted-in tab", async ({
   page,
 }) => {
   await openSymbols(page);
-  await page.goto("/?studio-preview=export&capability=export");
-  await expect(page).toHaveURL(/studio-preview=game/u);
+  await page.goto("/?studio-preview=unregistered&capability=lines-export");
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("studio-preview") === "game",
+  );
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
   ).toBeVisible();
+
+  await page.goto("/?studio-preview=export");
+  await expect(page).toHaveURL(/studio-preview=export$/u);
   await expect(
-    page.getByRole("button", { name: "Export Unavailable" }),
-  ).toBeDisabled();
-  await expect(page.getByRole("link", { name: /download/i })).toHaveCount(0);
+    page.getByRole("button", { name: "Export", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Generation run" }),
+  ).toHaveValue("");
+  await expect(page.getByRole("button", { name: /download/iu })).toHaveCount(0);
 });
 
 test("reviews exact bounds and can undo opting out of an existing award tie", async ({

@@ -1,0 +1,173 @@
+use std::collections::HashMap;
+
+use axum::{
+    Extension, Json,
+    extract::{Path, Request, State},
+};
+use emotiona_contract::{
+    Amount,
+    round::{GeneratedRound, Payload, RoundError, Rules, play_resolved_round_bounded},
+    stream::Seed,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::{
+    Error, Result, blocking, body, check_owner, generation, input::digest, slot, store, valid_id,
+};
+use crate::{AppState, auth::CurrentAccount};
+
+const MAX_ROUNDS: u32 = 10_000;
+const MAX_EVENTS: usize = 500_000;
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Source {
+    Natural,
+    Final,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Input {
+    owner: String,
+    input_digest: String,
+    result_digest: String,
+    source: Source,
+    seed: Seed,
+    rounds: u32,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Draw {
+    payout: Amount,
+    feature_entries: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Sample {
+    version: u8,
+    input_digest: String,
+    result_digest: String,
+    source: Source,
+    seed: Seed,
+    draws: Vec<Draw>,
+}
+
+pub(super) async fn sample(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<Sample>> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let input: Input = body(request, 1024).await?;
+    check_owner(&input.owner, &account)?;
+    if !(1..=MAX_ROUNDS).contains(&input.rounds) {
+        return Err(Error::Invalid);
+    }
+    let permit = slot(&state)?;
+    blocking(move || {
+        let _permit = permit;
+        let confirm = || {
+            store::confirm_analysis_artifacts(
+                &state.auth, &account, &id, &input.input_digest, &input.result_digest,
+            )
+        };
+        confirm()?;
+        let evidence = store::evidence(&state.auth, &account, &id)?;
+        if digest(&evidence.input) != input.input_digest {
+            return Err(Error::Missing);
+        }
+        let seeds = (0..input.rounds).map(|index| round_seed(input.seed, index));
+        let mut events_left = MAX_EVENTS;
+        let draws = match input.source {
+            Source::Natural => {
+                let (snapshot, cap, _) =
+                    generation::analysis_input(&evidence.input, &evidence.job.snapshot_hash)?;
+                let rules = Rules { cap: Some(cap), ..Rules::default() };
+                seeds.map(|seed| {
+                    let round = play_resolved_round_bounded(
+                        &snapshot, seed, rules, crate::MAX_RESPONSE_BYTES,
+                    ).map_err(natural_error)?;
+                    summarize(&round, &mut events_left)
+                }).collect::<Result<Vec<_>>>()
+            }
+            Source::Final => {
+                let verified = state.generation_checkpoints.verified(&state.auth, &account, evidence)?;
+                let run = verified.frozen_run()?;
+                let pool = run.build_pool(verified.discovery()).map_err(|_| Error::Corrupt)?;
+                if !pool.missing_probability().is_zero() {
+                    return Err(Error::SampleUnavailable(
+                        "Final sampling requires a replayable pool with complete probability coverage.",
+                    ));
+                }
+                let mut cache = HashMap::new();
+                seeds.map(|seed| {
+                    let outcome = run.sample(&pool, seed).map_err(|_| Error::Corrupt)?;
+                    if let Some(draw) = cache.get(&outcome.ordinal) {
+                        return Ok(*draw);
+                    }
+                    let round = run.replay_bounded(outcome, crate::MAX_RESPONSE_BYTES)
+                        .map_err(|error| match error {
+                            emotiona_contract::generation::Error::Replay(error) => natural_error(error),
+                            _ => Error::Corrupt,
+                        })?;
+                    let draw = summarize(&round, &mut events_left)?;
+                    cache.insert(outcome.ordinal, draw);
+                    Ok(draw)
+                }).collect()
+            }
+        };
+        confirm()?;
+        Ok(Json(Sample {
+            version: 1,
+            input_digest: input.input_digest,
+            result_digest: input.result_digest,
+            source: input.source,
+            seed: input.seed,
+            draws: draws?,
+        }))
+    }).await
+}
+
+fn round_seed(seed: Seed, index: u32) -> Seed {
+    Sha256::new()
+        .chain_update(b"emotiona-analysis-sampling-v1\0")
+        .chain_update(seed)
+        .chain_update(index.to_be_bytes())
+        .finalize()
+        .into()
+}
+
+fn summarize(round: &GeneratedRound, events_left: &mut usize) -> Result<Draw> {
+    *events_left =
+        events_left
+            .checked_sub(round.events().len())
+            .ok_or(Error::SampleUnavailable(
+                "This sample exceeded its work budget. Try fewer rounds.",
+            ))?;
+    Ok(Draw {
+        payout: round.total(),
+        feature_entries: round
+            .events()
+            .iter()
+            .filter(|event| matches!(event.payload, Payload::FeatureEntered))
+            .count(),
+    })
+}
+
+fn natural_error(error: RoundError) -> Error {
+    match error {
+        RoundError::StepLimit | RoundError::LedgerLimit | RoundError::Unfinished => {
+            Error::SampleUnavailable(
+                "A sampled round did not complete within its limits. No estimate is available for this sample.",
+            )
+        }
+        _ => Error::Corrupt,
+    }
+}

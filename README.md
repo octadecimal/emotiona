@@ -88,3 +88,10 @@ To try live Lines generation, choose **Try Studio preview** on Welcome, then
 **Quick start**, **Continue to Generate**, and **Start search**. The preview
 draft is session-only. The signed-in account can reopen retained job results
 for 24 hours.
+
+Select a retained result in **Generate → Saved results**, then open **Export**.
+Start with **Readiness** to review the checks, inspect files in **Package**, or
+step through a retained round in **Round replay**. Choose Verified or Development
+when eligible, then select **Verify and download**. The optional reports can be
+omitted. The [consumer example](crates/emotiona-export/README.md) reopens the
+downloaded archive.

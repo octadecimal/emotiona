@@ -195,9 +195,114 @@
   margin-top: 0.8rem;
 }
 
+.analysis-sampling:not([hidden]) {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  align-content: start;
+}
+
+.analysis-sampling-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  min-width: 0;
+  margin: 0.7rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.analysis-sampling-form label,
+.analysis-slider {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.analysis-sampling-seed {
+  flex: 1 1 16rem;
+}
+
+.analysis-sampling-seed input,
+.analysis-slider input {
+  width: 100%;
+  min-width: 0;
+}
+
+.analysis-sample-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.analysis-sample-options + h3 {
+  margin-top: 1rem;
+}
+
+.analysis-sample-options strong {
+  display: block;
+}
+
+.analysis-sample-provenance code {
+  overflow-wrap: anywhere;
+}
+
+.analysis-sample-card dl {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0;
+  font-size: 0.85rem;
+}
+
+.analysis-sample-card dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 0.5rem;
+}
+
+.analysis-plot {
+  display: block;
+  width: 100%;
+  height: clamp(7rem, 24vw, 13rem);
+  margin: 0.5rem 0;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.6rem;
+}
+
+.analysis-plot line,
+.analysis-plot polyline {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.analysis-plot-reference {
+  stroke: #ffd191;
+  stroke-dasharray: 5 4;
+}
+
+.analysis-plot-estimate {
+  stroke: var(--preview-accent);
+  stroke-width: 2;
+}
+
+.analysis-plot-interval {
+  stroke: #c0acff;
+  stroke-width: 2;
+}
+
+.analysis-plot-cursor {
+  fill: var(--preview-accent);
+}
+
 @media (min-width: 75rem) {
   .analysis-layout {
     grid-template-columns: 10rem minmax(0, 1fr) minmax(12rem, 18%);
+  }
+
+  .analysis-sampling {
+    grid-column: 2 / -1;
   }
 
   .analysis-nav-group li,

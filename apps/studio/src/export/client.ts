@@ -1,0 +1,240 @@
+import {
+  digestPattern,
+  generationRecord,
+  invalidGeneration,
+  isCount,
+  jobIdPattern,
+  newGenerationId,
+  readGenerationJson,
+  requestGeneration,
+  requireGenerationOwner,
+} from "../generation/client";
+import type { SavedGenerationRun } from "../generation/selection";
+import { readSeededLedger } from "../round-contract/seeded";
+
+export type PackageKind = "verified" | "development";
+export type Supplements = { mathReport: boolean; replayEvidence: boolean };
+
+function path(run: SavedGenerationRun) {
+  if (
+    !jobIdPattern.test(run.id) ||
+    !digestPattern.test(run.inputDigest) ||
+    !digestPattern.test(run.resultDigest)
+  )
+    invalidGeneration();
+  return `/api/generation/jobs/${run.id}`;
+}
+
+function list(value: unknown, limit: number): unknown[] {
+  if (!Array.isArray(value) || value.length > limit) invalidGeneration();
+  return value;
+}
+
+function count(value: unknown) {
+  if (!isCount(value, 4096)) invalidGeneration();
+  return value;
+}
+
+function text(value: unknown) {
+  if (typeof value !== "string") invalidGeneration();
+  return value;
+}
+
+function digest(value: unknown) {
+  if (typeof value !== "string" || !digestPattern.test(value))
+    invalidGeneration();
+  return value;
+}
+
+function quantity(value: unknown) {
+  const result = text(value);
+  if (!/^\d{1,20}$/u.test(result)) invalidGeneration();
+  return result;
+}
+
+function share(value: unknown) {
+  const { numerator, denominator } = generationRecord(value);
+  const n = text(numerator);
+  const d = text(denominator);
+  if (!/^\d{1,301031}$/u.test(n) || !/^[1-9]\d{0,301030}$/u.test(d))
+    invalidGeneration();
+  return { numerator: n, denominator: d };
+}
+
+export function percentage({
+  numerator,
+  denominator,
+}: ReturnType<typeof share>) {
+  return `${Number((BigInt(numerator) * 1_000_000n) / BigInt(denominator)) / 10_000}%`;
+}
+
+function diversity(value: unknown) {
+  const { distinctSeeds, grids, patterns, experiences } =
+    generationRecord(value);
+  if (
+    !isCount(distinctSeeds) ||
+    !isCount(grids) ||
+    !isCount(patterns) ||
+    !isCount(experiences)
+  )
+    invalidGeneration();
+  return { distinctSeeds, grids, patterns, experiences };
+}
+
+function readReadiness(value: unknown) {
+  const data = generationRecord(value);
+  const nullableText = (value: unknown) =>
+    value === null ? null : text(value);
+  if (typeof data.coverageComplete !== "boolean") invalidGeneration();
+  const rounds = list(data.rounds, 4096).map((value) => {
+    const [ordinal, payout] = list(value, 2);
+    return { ordinal: count(ordinal), payout: quantity(payout) };
+  });
+  if (count(data.roundCount) !== rounds.length) invalidGeneration();
+  const missing = share(data.missingProbability);
+  const retainedMass = {
+    numerator: (
+      BigInt(missing.denominator) - BigInt(missing.numerator)
+    ).toString(),
+    denominator: missing.denominator,
+  };
+  return {
+    blocked: {
+      verified: nullableText(data.verifiedBlock),
+      development: nullableText(data.developmentBlock),
+    },
+    revision:
+      data.revision === null
+        ? null
+        : text(generationRecord(data.revision).revisionId),
+    mathHash: digest(data.mathHash),
+    runHash: digest(data.runHash),
+    planHash: digest(data.planHash),
+    evaluatorVersion: count(data.evaluatorVersion),
+    streamVersion: count(data.streamVersion),
+    rounds,
+    cap: quantity(data.cap),
+    maximum: data.maximum === null ? null : quantity(data.maximum),
+    coverageComplete: data.coverageComplete,
+    missing,
+    retainedMass,
+    missingPayouts: list(data.missingPayouts, 1024).map(quantity),
+    assignedRtp: share(data.assignedRtp),
+    assignedHitRate: share(data.assignedHitRate),
+    plannedRtp: share(data.plannedRtp),
+    plannedHitRate: share(data.plannedHitRate),
+    shortfalls: list(data.shortfalls, 1536).map((value) => {
+      const { scope, lower, upper, actual, required } = generationRecord(value);
+      return {
+        scope: text(scope),
+        lower: quantity(lower),
+        upper: quantity(upper),
+        actual: diversity(actual),
+        required: diversity(required),
+      };
+    }),
+    definition: list(data.definition, 10),
+    targets: generationRecord(data.targets),
+    samplePool: list(data.samplePool, 5),
+    payoutWeights: list(data.payoutWeights, 1024),
+    developmentGaps:
+      data.developmentGaps === null ? null : list(data.developmentGaps, 1536),
+    checkpointSha256: digest(data.checkpointSha256),
+  };
+}
+
+export type Readiness = ReturnType<typeof readReadiness>;
+
+export async function reviewRun(
+  run: SavedGenerationRun,
+  owner: string,
+  signal: AbortSignal,
+) {
+  await requireGenerationOwner(owner, signal);
+  const response = await requestGeneration(
+    `${path(run)}/package-readiness`,
+    signal,
+    {
+      owner,
+      inputDigest: run.inputDigest,
+      resultDigest: run.resultDigest,
+    },
+  );
+  const review = readReadiness(await readGenerationJson(response));
+  await requireGenerationOwner(owner, signal);
+  return review;
+}
+
+export async function readReplay(
+  run: SavedGenerationRun,
+  owner: string,
+  review: Readiness,
+  round: Readiness["rounds"][number],
+  signal: AbortSignal,
+) {
+  await requireGenerationOwner(owner, signal);
+  const response = await requestGeneration(
+    `${path(run)}/trace/${round.ordinal}`,
+    signal,
+  );
+  const raw = generationRecord(await readGenerationJson(response));
+  const events = readSeededLedger(raw);
+  if (
+    raw.snapshotId !== review.mathHash ||
+    raw.evaluatorVersion !== review.evaluatorVersion ||
+    raw.streamVersion !== review.streamVersion ||
+    events.at(-1)?.runningTotal !== BigInt(round.payout)
+  )
+    invalidGeneration();
+  await requireGenerationOwner(owner, signal);
+  return { raw, events };
+}
+
+export type Replay = Awaited<ReturnType<typeof readReplay>>;
+
+export async function downloadPackage(
+  run: SavedGenerationRun,
+  owner: string,
+  kind: PackageKind,
+  supplements: Supplements,
+  signal: AbortSignal,
+) {
+  await requireGenerationOwner(owner, signal);
+  const id = newGenerationId();
+  const endpoint = `${path(run)}/packages`;
+  const release = await requestGeneration(endpoint, signal, {
+    owner,
+    id,
+    kind,
+    inputDigest: run.inputDigest,
+    resultDigest: run.resultDigest,
+    supplements,
+  });
+  const body = generationRecord(await readGenerationJson(release));
+  if (
+    body.id !== id ||
+    body.kind !== kind ||
+    !isCount(body.bytes) ||
+    body.bytes === 0
+  )
+    invalidGeneration();
+  const sha = digest(body.sha256);
+  const response = await requestGeneration(`${endpoint}/${id}`, signal);
+  if (response.headers.get("ETag") !== `"${sha}"`) invalidGeneration();
+  const bytes = await response.arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const actual = Array.from(hash, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  if (bytes.byteLength !== body.bytes || actual !== sha) invalidGeneration();
+  await requireGenerationOwner(owner, signal);
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(
+    new Blob([bytes], { type: "application/x-tar" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "emotiona-rounds.tar";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}

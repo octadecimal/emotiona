@@ -1,0 +1,81 @@
+.studio-round-partitions,
+.studio-round-form {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.studio-round-partitions summary {
+  cursor: pointer;
+}
+
+.studio-round-partitions details > :not(summary) {
+  margin-block: 0.5rem;
+}
+
+.studio-round-form label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 24rem;
+}
+
+.studio-round-form input,
+.studio-round-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.35rem;
+  background: var(--color-input);
+}
+
+.studio-round-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+
+.studio-round-stats dd {
+  font-weight: 650;
+  margin: 0;
+}
+
+.studio-round-branch {
+  border-inline-start: 1px solid currentColor;
+  padding-inline-start: 0.55rem;
+  overflow-wrap: anywhere;
+}
+
+.studio-round-metrics {
+  display: block;
+  padding-inline-start: 0.75rem;
+  font-size: 0.85em;
+}
+
+.studio-round-seed {
+  overflow-wrap: anywhere;
+}
+
+.studio-round-requests,
+.studio-round-tags,
+.studio-round-seeds {
+  display: grid;
+  gap: 0.5rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.studio-round-requests li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.studio-round-tags label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
