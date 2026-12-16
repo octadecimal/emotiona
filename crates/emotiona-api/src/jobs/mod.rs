@@ -1,4 +1,5 @@
 mod analysis;
+mod export;
 mod generation;
 mod history;
 mod input;
@@ -9,6 +10,7 @@ mod store;
 mod tests;
 mod worker;
 
+pub(crate) use export::migrate as migrate_exports;
 pub(crate) use retention::migrate;
 pub(crate) use worker::{Checkpoints, run};
 
@@ -41,6 +43,8 @@ pub(crate) enum Error {
     Missing,
     Conflict,
     Infeasible(Vec<Blocker>),
+    ExportBlocked(String),
+    ExportSize,
     Limit(&'static str),
     Corrupt,
     ResponseTooLarge,
@@ -101,6 +105,20 @@ impl IntoResponse for Error {
                 )
                     .into_response();
             }
+            Self::ExportBlocked(reason) => {
+                return ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "package_verification_failed",
+                    &reason,
+                    None,
+                )
+                .into_response();
+            }
+            Self::ExportSize => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "package_too_large",
+                "The export exceeds its available staging allowance or the archive size limit.",
+            ),
             Self::Limit(reason) => {
                 let status = if reason == "input_bytes" {
                     StatusCode::PAYLOAD_TOO_LARGE
@@ -128,6 +146,7 @@ impl IntoResponse for Error {
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(export::routes())
         .route("/api/generation/history", get(run_history))
         .route("/api/generation/history/{id}/bookmark", post(bookmark))
         .route("/api/generation/jobs", post(enqueue))
