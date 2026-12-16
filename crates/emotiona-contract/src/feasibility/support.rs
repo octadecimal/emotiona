@@ -242,6 +242,23 @@ impl SupportEvidence {
         }
     }
 
+    pub(super) fn witnessed_keys(
+        &self,
+        lower: Amount,
+        upper: Amount,
+        excluded: &BTreeSet<Amount>,
+        limit: usize,
+    ) -> Vec<Amount> {
+        match &self.natural {
+            NaturalSupport::Enumerated { counts, .. } => keys_in(counts, lower, upper, excluded)
+                .take(limit)
+                .collect(),
+            NaturalSupport::Bounded { .. } => keys_in(&self.replays, lower, upper, excluded)
+                .take(limit)
+                .collect(),
+        }
+    }
+
     pub(super) fn bounds(
         &self,
         lower: Amount,
@@ -287,36 +304,26 @@ impl SupportEvidence {
         }
     }
 
-    pub(super) fn stop_count(
-        &self,
-        lower: Amount,
-        upper: Amount,
-        excluded: &BTreeSet<Amount>,
-    ) -> Option<u64> {
+    pub(super) fn stop_count(&self, keys: &[Amount]) -> Option<u64> {
+        if keys.is_empty() {
+            return Some(0);
+        }
         let NaturalSupport::Enumerated { counts, .. } = &self.natural else {
             return None;
         };
-        Some(
-            counts
-                .range(lower..=upper)
-                .filter(|(key, _)| !excluded.contains(key))
-                .map(|(_, count)| count)
-                .sum(),
-        )
+        Some(keys.iter().filter_map(|key| counts.get(key)).sum())
     }
+}
 
-    pub(super) fn replay_count(
-        &self,
-        lower: Amount,
-        upper: Amount,
-        excluded: &BTreeSet<Amount>,
-    ) -> u64 {
-        self.replays
-            .range(lower..=upper)
-            .filter(|(key, _)| !excluded.contains(key))
-            .map(|(_, count)| *count as u64)
-            .sum()
-    }
+fn keys_in<'a, T>(
+    keys: &'a BTreeMap<Amount, T>,
+    lower: Amount,
+    upper: Amount,
+    excluded: &'a BTreeSet<Amount>,
+) -> impl DoubleEndedIterator<Item = Amount> + 'a {
+    keys.range(lower..=upper)
+        .map(|(key, _)| *key)
+        .filter(|key| !excluded.contains(key))
 }
 
 fn bounds_in<T>(
@@ -325,10 +332,7 @@ fn bounds_in<T>(
     upper: Amount,
     excluded: &BTreeSet<Amount>,
 ) -> Option<(Amount, Amount)> {
-    let mut candidates = keys
-        .range(lower..=upper)
-        .map(|(key, _)| *key)
-        .filter(|key| !excluded.contains(key));
+    let mut candidates = keys_in(keys, lower, upper, excluded);
     let first = candidates.next()?;
     Some((first, candidates.next_back().unwrap_or(first)))
 }

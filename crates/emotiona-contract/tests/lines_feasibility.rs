@@ -359,3 +359,164 @@ fn malformed_probability_and_missing_probability_are_rejected() {
         }]
     );
 }
+
+#[test]
+fn an_interior_mean_keeps_middle_keys_for_diversity_and_coverage() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 72, &[], 0).unwrap();
+    let mut remainder = range(1, CAP.0, share(1, 2));
+    remainder.mean = Some(share(5, 1));
+    remainder.range_minima.grids = 40;
+    let plan = PlanInput {
+        cap: CAP,
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![exact(0, 1, 2)],
+        ranges: vec![remainder],
+    };
+    let assessment = assess(&snapshot, &plan, &evidence);
+    let frozen = assessment.allocation.unwrap();
+    assert_eq!(
+        frozen.exacts(),
+        [
+            exact(0, 1, 2),
+            exact(2_000_000, 1, 7),
+            exact(5_000_000, 1, 7),
+            exact(7_000_000, 3, 14),
+        ]
+    );
+    assert_eq!(frozen.rtp(), &share(5, 2));
+    assert!(
+        assessment
+            .coverage_gaps
+            .iter()
+            .any(|gap| gap.lower == Amount(5_000_000))
+    );
+}
+
+#[test]
+fn boundary_mean_cannot_count_zero_weight_keys_toward_diversity() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 72, &[], 0).unwrap();
+    let mut remainder = range(1, CAP.0, share(1, 1));
+    remainder.mean = Some(share(7, 1));
+    remainder.range_minima.grids = 13;
+    let plan = PlanInput {
+        cap: CAP,
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![],
+        ranges: vec![remainder],
+    };
+    let assessment = assess(&snapshot, &plan, &evidence);
+    assert!(assessment.allocation.is_none());
+    assert!(matches!(
+        assessment.blockers.as_slice(),
+        [Blocker::ImpossibleDiversity {
+            stop_count_upper_bound: 12,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn empty_weighted_groups_block_mandatory_minima_even_with_bounded_support() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 0, &[], 0).unwrap();
+    let mut empty = range(3_100_000, 3_200_000, share(0, 1));
+    empty.range_minima.distinct_seeds = 1;
+    let plan = PlanInput {
+        cap: CAP,
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![exact(0, 1, 1)],
+        ranges: vec![empty],
+    };
+    let assessment = assess(&snapshot, &plan, &evidence);
+    assert!(assessment.allocation.is_none());
+    assert!(matches!(
+        assessment.blockers.as_slice(),
+        [Blocker::ImpossibleDiversity {
+            stop_count_upper_bound: 0,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn rejects_a_large_combined_denominator_before_summing_the_plan() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 72, &[], 0).unwrap();
+    let exacts: Vec<_> = (0..40)
+        .map(|payout| {
+            json!({
+                "payout":payout.to_string(),
+                "probability":{"numerator":"1", "denominator": format!("1{:0127}", payout + 1)}
+            })
+        })
+        .collect();
+    let plan =
+        serde_json::from_value(json!({"cap":"7000000", "exacts":exacts, "ranges":[]})).unwrap();
+    let assessment = assess(&snapshot, &plan, &evidence);
+    assert_eq!(
+        serde_json::to_value(&assessment.blockers[0]).unwrap()["code"],
+        "arithmetic-limit"
+    );
+}
+
+#[test]
+fn unweighted_and_carved_out_keys_cannot_fill_remainder_seed_minima() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 72, &[[0; 32]], 1).unwrap();
+    let mut remainder = range(1, CAP.0, share(1, 2));
+    remainder.mean = Some(share(5, 1));
+    remainder.minima.distinct_seeds = 1;
+    remainder.range_minima.distinct_seeds = 1;
+    let plan = PlanInput {
+        cap: CAP,
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![exact(CAP.0, 1, 2)],
+        ranges: vec![remainder],
+    };
+    let assessment = assess(&snapshot, &plan, &evidence);
+    assert_eq!(
+        assessment.allocation.unwrap().exacts(),
+        [exact(5_000_000, 1, 2), exact(7_000_000, 1, 2),]
+    );
+    assert_eq!(
+        assessment
+            .coverage_gaps
+            .iter()
+            .map(|gap| (gap.lower, gap.upper, gap.replayed_seeds))
+            .collect::<Vec<_>>(),
+        [
+            (Amount(5_000_000), Amount(5_000_000), 0),
+            (Amount(1), CAP, 0)
+        ]
+    );
+}
+
+#[test]
+fn an_unconstrained_range_uses_uniform_key_shares_not_natural_stop_frequencies() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 72, &[], 0).unwrap();
+    let plan = PlanInput {
+        cap: CAP,
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![exact(0, 1, 2)],
+        ranges: vec![range(1, CAP.0, share(1, 2))],
+    };
+    let frozen = assess(&snapshot, &plan, &evidence).allocation.unwrap();
+    assert_eq!(
+        frozen.exacts(),
+        [
+            exact(0, 1, 2),
+            exact(2_000_000, 1, 6),
+            exact(5_000_000, 1, 6),
+            exact(7_000_000, 1, 6),
+        ]
+    );
+    assert_eq!(frozen.rtp(), &share(7, 3));
+}

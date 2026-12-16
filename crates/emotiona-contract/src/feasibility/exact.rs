@@ -35,6 +35,13 @@ impl Share {
         Self(Ratio::new(amount.0.into(), 1_000_000u64.into()))
     }
 
+    pub(super) fn wager_mean(total: u128, count: u64) -> Self {
+        Self(Ratio::new(
+            total.into(),
+            (u128::from(count) * 1_000_000).into(),
+        ))
+    }
+
     pub(super) fn divide(self, other: &Self) -> Self {
         Self(self.0 / &other.0)
     }
@@ -80,7 +87,7 @@ impl<'de> Deserialize<'de> for Share {
         }
 
         fn integer(value: &str) -> Option<BigUint> {
-            (value.len() <= 128 && value.bytes().all(|byte| byte.is_ascii_digit()))
+            (value.len() <= 4096 && value.bytes().all(|byte| byte.is_ascii_digit()))
                 .then(|| value.parse().ok())
                 .flatten()
         }

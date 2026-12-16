@@ -5,8 +5,10 @@ use axum::{
 };
 use emotiona_contract::{
     feasibility::{
-        Assessment, NaturalSupport, PlanInput, SnapshotIdentity, assess, inspect_support,
+        Assessment, NaturalSupport, PlanInput, SnapshotIdentity, SupportError, assess,
+        inspect_support,
     },
+    lines::EnumerationError,
     resolution::resolve_lines,
 };
 use serde::{Deserialize, Serialize};
@@ -56,14 +58,17 @@ fn calculate(bytes: &[u8]) -> Result<Response, ApiError> {
     let input: Input<'_> = serde_json::from_str(json_body(bytes)?.get())
         .map_err(|_| ApiError::invalid_spec("plan"))?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|_| ApiError::invalid_spec("draft"))?;
+    // Preview checks natural support only. Generation supplies replayed seeds
+    // and its explicit budget directly to the contract when classifying evidence.
     let evidence = inspect_support(&snapshot, input.plan.cap, MAX_PREVIEW_COMBINATIONS, &[], 0)
-        .map_err(|_| {
-            ApiError::new(
+        .map_err(|error| match error {
+            SupportError::Enumeration(EnumerationError::InvalidCap) => ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_lines_cap",
                 "Set a positive Lines cap in millionths of the wager.",
                 Some("plan.cap"),
-            )
+            ),
+            _ => ApiError::internal(),
         })?;
     let support = match evidence.natural() {
         NaturalSupport::Enumerated { combinations, .. } => Support::Enumerated {

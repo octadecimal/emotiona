@@ -14,6 +14,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_TARGET_BUCKETS: usize = 256;
+const MAX_INPUT_RATIO_BITS: u64 = 4_096;
+const MAX_FROZEN_KEYS: usize = 1_024;
+const MAX_OUTPUT_RATIO_BITS: u64 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -72,6 +75,12 @@ pub enum Blocker {
     StaleEvidence,
     InvalidCap,
     TooManyBuckets {
+        limit: usize,
+    },
+    ArithmeticLimit {
+        max_bits: u64,
+    },
+    AllocationKeyLimit {
         limit: usize,
     },
     InvalidExact {
@@ -266,6 +275,31 @@ fn validated_exacts(plan: &PlanInput) -> Result<BTreeMap<Amount, ExactTarget>, B
         }
         upper = range.upper;
     }
+    // The product of distinct denominators bounds the common denominator
+    // before the first sum. Repeated denominators do not increase that bound.
+    let ratios = plan
+        .exacts
+        .iter()
+        .map(|exact| &exact.probability)
+        .chain(
+            plan.ranges
+                .iter()
+                .flat_map(|range| [&range.probability].into_iter().chain(range.mean.as_ref())),
+        )
+        .chain(plan.hit_rate.as_ref())
+        .chain(plan.rtp.as_ref());
+    let mut denominators = BTreeSet::new();
+    let mut work = 0;
+    for ratio in ratios {
+        if denominators.insert(ratio.denominator()) {
+            work += ratio.denominator().bits();
+        }
+        if work > MAX_INPUT_RATIO_BITS || ratio.numerator().bits() > MAX_INPUT_RATIO_BITS {
+            return Err(Box::new(Blocker::ArithmeticLimit {
+                max_bits: MAX_INPUT_RATIO_BITS,
+            }));
+        }
+    }
     let total = plan
         .exacts
         .iter()
@@ -312,86 +346,78 @@ impl ContributionBounds {
 struct RangeAllocation<'a> {
     range: &'a RangeTarget,
     possible: ContributionBounds,
-    witnessed: Option<(ContributionBounds, (Amount, Amount))>,
+    witnessed: Option<WitnessedRange>,
 }
 
-fn check_diversity(
-    evidence: &SupportEvidence,
-    lower: Amount,
-    upper: Amount,
-    excluded: &BTreeSet<Amount>,
-    required: DiversityMinima,
-    blockers: &mut Vec<Blocker>,
-) {
-    if let Some(count) = evidence.stop_count(lower, upper, excluded)
-        && (required.exceeds_stop_count(count) || (count == 0 && required.distinct_seeds > 0))
-    {
-        blockers.push(Blocker::ImpossibleDiversity {
-            lower,
-            upper,
-            required,
-            stop_count_upper_bound: count,
-        });
-    }
+struct WitnessedRange {
+    bounds: ContributionBounds,
+    preferred: Share,
+    uniform: Share,
+    keys: Vec<Amount>,
 }
 
 fn assess_range<'a>(
     range: &'a RangeTarget,
     evidence: &SupportEvidence,
     excluded: &BTreeSet<Amount>,
+    remaining_keys: &mut usize,
     blockers: &mut Vec<Blocker>,
 ) -> Option<RangeAllocation<'a>> {
-    check_diversity(
-        evidence,
-        range.lower,
-        range.upper,
-        excluded,
-        range.minima,
-        blockers,
-    );
-    check_diversity(
-        evidence,
-        range.lower,
-        range.upper,
-        &BTreeSet::new(),
-        range.range_minima,
-        blockers,
-    );
-    let bounds = evidence.bounds(range.lower, range.upper, excluded);
-    if bounds.is_none()
-        && (!range.probability.is_zero() || range.minima != DiversityMinima::default())
-    {
+    if range.probability.is_zero() {
+        return None;
+    }
+    let Some(bounds) = evidence.bounds(range.lower, range.upper, excluded) else {
         blockers.push(Blocker::EmptyRange {
             lower: range.lower,
             upper: range.upper,
         });
-    }
-    if range.probability.is_zero() {
         return None;
-    }
-    let bounds = bounds?;
+    };
     let mut possible = ContributionBounds::for_range(range, bounds);
-    let mut witnessed = evidence
-        .witnessed_bounds(range.lower, range.upper, excluded)
-        .map(|keys| (ContributionBounds::for_range(range, keys), keys));
-    if let Some(mean) = &range.mean {
-        let contribution = &range.probability * mean;
-        if !possible.contains(&contribution) {
+    let required = range.mean.as_ref().map(|mean| &range.probability * mean);
+    if let Some(contribution) = &required {
+        if !possible.contains(contribution) {
             blockers.push(Blocker::RangeMeanOutsideBounds {
                 lower: range.lower,
-                requested: mean.clone(),
+                requested: range.mean.clone().expect("checked the range mean"),
                 minimum: Share::wager(bounds.0),
                 maximum: Share::wager(bounds.1),
             });
             return None;
         }
         possible = ContributionBounds::point(contribution.clone());
-        witnessed = witnessed.and_then(|(bounds, keys)| {
-            bounds
-                .contains(&contribution)
-                .then(|| (ContributionBounds::point(contribution), keys))
-        });
     }
+    let keys = evidence.witnessed_keys(range.lower, range.upper, excluded, *remaining_keys + 1);
+    if keys.len() > *remaining_keys {
+        blockers.push(Blocker::AllocationKeyLimit {
+            limit: MAX_FROZEN_KEYS,
+        });
+        return None;
+    }
+    *remaining_keys -= keys.len();
+    let witnessed = keys
+        .first()
+        .copied()
+        .zip(keys.last().copied())
+        .and_then(|(first, last)| {
+            let mut bounds = ContributionBounds::for_range(range, (first, last));
+            let total = keys.iter().map(|key| u128::from(key.0)).sum();
+            let uniform = &range.probability * &Share::wager_mean(total, keys.len() as u64);
+            let preferred = match required {
+                Some(contribution) if bounds.contains(&contribution) => {
+                    bounds = ContributionBounds::point(contribution.clone());
+                    contribution
+                }
+                Some(_) => return None,
+                None => uniform.clone(),
+            };
+            Some(WitnessedRange {
+                bounds,
+                preferred,
+                uniform,
+                keys,
+            })
+        });
     Some(RangeAllocation {
         range,
         possible,
@@ -399,31 +425,64 @@ fn assess_range<'a>(
     })
 }
 
+struct CoverageCheck<'a> {
+    evidence: &'a SupportEvidence,
+    blockers: &'a mut Vec<Blocker>,
+    gaps: &'a mut Vec<CoverageGap>,
+}
+
+impl CoverageCheck<'_> {
+    fn check(
+        &mut self,
+        (lower, upper): (Amount, Amount),
+        keys: &[Amount],
+        minima: DiversityMinima,
+        seed_minimum: u64,
+    ) {
+        // A single Lines seed can supply at most one grid, pattern or experience.
+        // This lower bound does not certify that the replayed seeds are diverse.
+        let required_seeds = minima
+            .distinct_seeds
+            .max(minima.grids)
+            .max(minima.patterns)
+            .max(minima.experiences)
+            .max(seed_minimum);
+        if minima != DiversityMinima::default()
+            && let Some(count) = self.evidence.stop_count(keys)
+            && (minima.exceeds_stop_count(count) || (count == 0 && required_seeds > 0))
+        {
+            self.blockers.push(Blocker::ImpossibleDiversity {
+                lower,
+                upper,
+                required: minima,
+                stop_count_upper_bound: count,
+            });
+            return;
+        }
+        if required_seeds == 0 {
+            return;
+        }
+        let replayed_seeds = keys
+            .iter()
+            .map(|&key| self.evidence.replayed(key) as u64)
+            .sum();
+        if replayed_seeds < required_seeds {
+            self.gaps.push(CoverageGap {
+                lower,
+                upper,
+                required_seeds,
+                replayed_seeds,
+                status: self.evidence.missing_status(),
+            });
+        }
+    }
+}
+
 fn key_evidence(evidence: &SupportEvidence, payout: Amount) -> KeyEvidence {
     KeyEvidence {
         payout,
         reachability: evidence.status(payout),
         replayed_seeds: evidence.replayed(payout),
-    }
-}
-
-fn add_gap(
-    evidence: &SupportEvidence,
-    gaps: &mut Vec<CoverageGap>,
-    scope: (Amount, Amount),
-    excluded: &BTreeSet<Amount>,
-    required_seeds: u64,
-) {
-    let (lower, upper) = scope;
-    let replayed_seeds = evidence.replay_count(lower, upper, excluded);
-    if replayed_seeds < required_seeds {
-        gaps.push(CoverageGap {
-            lower,
-            upper,
-            required_seeds,
-            replayed_seeds,
-            status: evidence.missing_status(),
-        });
     }
 }
 
@@ -469,30 +528,33 @@ pub fn assess(
         {
             blockers.push(Blocker::ImpossiblePayout { payout: key.payout });
         }
-        check_diversity(
-            evidence,
-            key.payout,
-            key.payout,
-            &BTreeSet::new(),
-            exact.minima,
-            &mut blockers,
-        );
         exact_rtp = &exact_rtp + &(&exact.probability * &Share::wager(key.payout));
     }
+    let mut remaining_keys = MAX_FROZEN_KEYS - exacts.len();
     let ranges: Vec<_> = plan
         .ranges
         .iter()
-        .filter_map(|range| assess_range(range, evidence, &excluded, &mut blockers))
+        .filter_map(|range| {
+            assess_range(
+                range,
+                evidence,
+                &excluded,
+                &mut remaining_keys,
+                &mut blockers,
+            )
+        })
         .collect();
     if !blockers.is_empty() {
         return Assessment::blocked(blockers, keys);
     }
     let mut possible = ContributionBounds::point(exact_rtp.clone());
     let mut witnessed = possible.clone();
+    let mut preferred = exact_rtp;
     for allocation in &ranges {
         possible.add(&allocation.possible);
-        if let Some((contribution, _)) = &allocation.witnessed {
-            witnessed.add(contribution);
+        if let Some(observed) = &allocation.witnessed {
+            witnessed.add(&observed.bounds);
+            preferred = &preferred + &observed.preferred;
         } else {
             blockers.push(Blocker::RangeNeedsEvidence {
                 lower: allocation.range.lower,
@@ -501,10 +563,7 @@ pub fn assess(
             });
         }
     }
-    let rtp = plan
-        .rtp
-        .clone()
-        .unwrap_or_else(|| witnessed.minimum.clone());
+    let rtp = plan.rtp.clone().unwrap_or_else(|| preferred.clone());
     if plan.rtp.is_some() && !possible.contains(&rtp) {
         blockers.push(Blocker::RtpOutsideBounds {
             requested: rtp.clone(),
@@ -523,50 +582,72 @@ pub fn assess(
         return Assessment::blocked(blockers, keys);
     }
 
-    let mut remaining = &rtp - &witnessed.minimum;
+    // Adjust every flexible range by the same fraction of its available
+    // contribution swing. Interior RTP preserves positive mass on every key
+    // that the individual range constraints permit.
+    let (increase, swing) = adjustment(&rtp, &preferred, &witnessed);
     let mut allocated_keys = BTreeMap::new();
     for allocation in ranges {
-        let (bounds, (lower, upper)) = allocation.witnessed.expect("checked witnessed bounds");
-        let extra = remaining.clone().min(&bounds.maximum - &bounds.minimum);
-        remaining = &remaining - &extra;
-        let contribution = &bounds.minimum + &extra;
-        let keys = allocate_range(&mut exacts, allocation.range, (lower, upper), contribution);
-        allocated_keys.insert(allocation.range.lower, keys);
+        let observed = allocation.witnessed.expect("checked witnessed bounds");
+        let contribution = adjust(&observed.preferred, &observed.bounds, increase, &swing);
+        let allocated = allocate_range(&mut exacts, allocation.range, observed, contribution);
+        allocated_keys.insert(allocation.range.lower, allocated);
     }
-    debug_assert!(remaining.is_zero());
+    let ratios = exacts
+        .values()
+        .map(|exact| &exact.probability)
+        .chain([&rtp, &hit_rate]);
+    let bits = ratios
+        .map(|share| share.numerator().bits() + share.denominator().bits())
+        .sum::<u64>();
+    if bits > MAX_OUTPUT_RATIO_BITS {
+        return Assessment::blocked(
+            vec![Blocker::ArithmeticLimit {
+                max_bits: MAX_OUTPUT_RATIO_BITS,
+            }],
+            keys,
+        );
+    }
 
     let mut coverage_gaps = Vec::new();
+    let mut coverage = CoverageCheck {
+        evidence,
+        blockers: &mut blockers,
+        gaps: &mut coverage_gaps,
+    };
     for exact in exacts.values() {
-        let minimum = if exact.probability.is_zero() { 0 } else { 1 };
-        add_gap(
-            evidence,
-            &mut coverage_gaps,
+        let positive = !exact.probability.is_zero();
+        let key = [exact.payout];
+        coverage.check(
             (exact.payout, exact.payout),
-            &BTreeSet::new(),
-            exact.minima.distinct_seeds.max(minimum),
+            if positive { &key } else { &[] },
+            exact.minima,
+            u64::from(positive),
         );
     }
+    let mut frozen_ranges = Vec::new();
     for range in &plan.ranges {
         let scope = (range.lower, range.upper);
-        add_gap(
-            evidence,
-            &mut coverage_gaps,
-            scope,
-            &excluded,
-            range.minima.distinct_seeds,
-        );
-        add_gap(
-            evidence,
-            &mut coverage_gaps,
-            scope,
-            &BTreeSet::new(),
-            range.range_minima.distinct_seeds,
-        );
+        let allocated = allocated_keys.remove(&range.lower).unwrap_or_default();
+        coverage.check(scope, &allocated, range.minima, 0);
+        let positive: Vec<_> = exacts
+            .range(range.lower..=range.upper)
+            .filter(|(_, exact)| !exact.probability.is_zero())
+            .map(|(&key, _)| key)
+            .collect();
+        coverage.check(scope, &positive, range.range_minima, 0);
+        frozen_ranges.push(FrozenRange {
+            target: range.clone(),
+            allocated_keys: allocated,
+        });
     }
     let keys = exacts
         .keys()
         .map(|&payout| key_evidence(evidence, payout))
         .collect();
+    if !blockers.is_empty() {
+        return Assessment::blocked(blockers, keys);
+    }
     Assessment {
         blockers,
         keys,
@@ -580,37 +661,57 @@ pub fn assess(
             version: 1,
             identity,
             exacts: exacts.into_values().collect(),
-            ranges: plan
-                .ranges
-                .iter()
-                .map(|target| FrozenRange {
-                    target: target.clone(),
-                    allocated_keys: allocated_keys.remove(&target.lower).unwrap_or_default(),
-                })
-                .collect(),
+            ranges: frozen_ranges,
             hit_rate,
             rtp,
         }),
     }
 }
 
+fn adjustment(requested: &Share, current: &Share, bounds: &ContributionBounds) -> (bool, Share) {
+    match requested.cmp(current) {
+        std::cmp::Ordering::Equal => (true, Share::zero()),
+        std::cmp::Ordering::Greater => (
+            true,
+            (requested - current).divide(&(&bounds.maximum - current)),
+        ),
+        std::cmp::Ordering::Less => (
+            false,
+            (current - requested).divide(&(current - &bounds.minimum)),
+        ),
+    }
+}
+
+fn adjust(current: &Share, bounds: &ContributionBounds, increase: bool, swing: &Share) -> Share {
+    if increase {
+        current + &(&(&bounds.maximum - current) * swing)
+    } else {
+        current - &(&(current - &bounds.minimum) * swing)
+    }
+}
+
 fn allocate_range(
     exacts: &mut BTreeMap<Amount, ExactTarget>,
     range: &RangeTarget,
-    (lower, upper): (Amount, Amount),
+    observed: WitnessedRange,
     contribution: Share,
 ) -> Vec<Amount> {
-    let right = if lower == upper {
-        Share::zero()
-    } else {
-        let base = &range.probability * &Share::wager(lower);
-        (&contribution - &base).divide(&Share::wager(Amount(upper.0 - lower.0)))
-    };
-    let left = &range.probability - &right;
-    let mut keys = Vec::new();
-    for (payout, probability) in [(lower, left), (upper, right)] {
+    let first = observed.keys[0];
+    let last = observed.keys[observed.keys.len() - 1];
+    let limits = ContributionBounds::for_range(range, (first, last));
+    let (increase, swing) = adjustment(&contribution, &observed.uniform, &limits);
+    let endpoint = if increase { last } else { first };
+    let supplemental = &range.probability * &swing;
+    let uniform = (&range.probability - &supplemental)
+        .divide(&Share::new(observed.keys.len() as u64, 1).expect("nonzero denominator"));
+    let mut allocated = Vec::new();
+    for payout in observed.keys {
+        let probability = if payout == endpoint {
+            &uniform + &supplemental
+        } else {
+            uniform.clone()
+        };
         if !probability.is_zero() {
-            keys.push(payout);
             exacts.insert(
                 payout,
                 ExactTarget {
@@ -619,7 +720,8 @@ fn allocate_range(
                     minima: DiversityMinima::default(),
                 },
             );
+            allocated.push(payout);
         }
     }
-    keys
+    allocated
 }
