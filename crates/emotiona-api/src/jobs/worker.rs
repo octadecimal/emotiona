@@ -28,6 +28,8 @@ pub(super) struct Lease {
     input: Option<Vec<u8>>,
     ids: Vec<u8>,
     checkpoint_digest: String,
+    created_at: i64,
+    claimed_at: i64,
 }
 
 pub(super) fn claim(auth: &Auth, try_slot: impl FnOnce() -> bool) -> Result<Option<Lease>> {
@@ -92,7 +94,7 @@ pub(super) fn claim(auth: &Auth, try_slot: impl FnOnce() -> bool) -> Result<Opti
         }
         let lease = tx.query_row(
             "SELECT j.lease_epoch + 1, j.cursor, j.snapshot_hash, j.input_digest,
-                    i.bytes, j.retained, j.checkpoint_digest
+                    i.bytes, j.retained, j.checkpoint_digest, j.created_at
              FROM generation_jobs j LEFT JOIN generation_artifacts i
               ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
              WHERE j.owner = ?1 AND j.id = ?2",
@@ -109,6 +111,8 @@ pub(super) fn claim(auth: &Auth, try_slot: impl FnOnce() -> bool) -> Result<Opti
                     input: row.get(4)?,
                     ids: row.get(5)?,
                     checkpoint_digest: row.get(6)?,
+                    created_at: row.get(7)?,
+                    claimed_at: now,
                 })
             },
         )?;
@@ -157,9 +161,10 @@ struct Output<'a> {
 }
 
 pub(super) struct Progress {
-    cursor: u32,
-    ids: Vec<u8>,
-    result: Option<Vec<u8>>,
+    pub(super) cursor: u32,
+    pub(super) ids: Vec<u8>,
+    pub(super) result: Option<Vec<u8>>,
+    pub(super) failure: Option<&'static str>,
 }
 
 pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
@@ -170,7 +175,16 @@ pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
     {
         return None;
     }
-    let input = Input::reopen(bytes, &lease.snapshot_hash)?;
+    let Some(input) = Input::reopen(bytes, &lease.snapshot_hash) else {
+        return super::optimizer::evaluate(
+            bytes,
+            &lease.snapshot_hash,
+            lease.seed_count,
+            lease.cursor,
+            &lease.ids,
+            lease.claimed_at.saturating_sub(lease.created_at).max(0) as u64,
+        );
+    };
     let settings = input.settings;
     if settings.seed_count != lease.seed_count || lease.cursor >= lease.seed_count {
         return None;
@@ -202,6 +216,7 @@ pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
         cursor,
         ids: serde_json::to_vec(&ids).ok()?,
         result,
+        failure: None,
     })
 }
 
@@ -287,7 +302,12 @@ pub(super) fn publish(auth: &Auth, lease: &Lease, progress: Option<Progress>) ->
                 &result,
                 Some(now.saturating_add(RETENTION_SECONDS)),
             )?;
-            finish(tx, lease.owner, &lease.id, "succeeded", None, now)?;
+            let state = if progress.failure.is_some() {
+                "failed"
+            } else {
+                "succeeded"
+            };
+            finish(tx, lease.owner, &lease.id, state, progress.failure, now)?;
         }
         Ok(true)
     })

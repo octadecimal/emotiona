@@ -15,10 +15,19 @@ const DRIVER: &str = "seed-stub-v1";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Submission {
     version: u8,
+    driver: Option<Driver>,
     pub(super) id: String,
     pub(super) owner: String,
     draft: Box<RawValue>,
     settings: Box<RawValue>,
+}
+
+#[derive(Deserialize)]
+enum Driver {
+    #[serde(rename = "seed-stub-v1")]
+    Stub,
+    #[serde(rename = "lines-optimizer-v1")]
+    Optimizer,
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -55,7 +64,8 @@ pub(super) struct Input {
 }
 
 pub(super) struct Prepared {
-    pub(super) input: Input,
+    pub(super) snapshot_hash: String,
+    pub(super) seed_count: u32,
     pub(super) bytes: Vec<u8>,
     pub(super) reservation: usize,
 }
@@ -64,6 +74,9 @@ impl Submission {
     pub(super) fn prepare(&self) -> Result<Prepared> {
         if self.version != 1 || !valid_id(&self.id) || !self.settings.get().starts_with('{') {
             return Err(Error::Invalid);
+        }
+        if matches!(self.driver, Some(Driver::Optimizer)) {
+            return super::optimizer::prepare(&self.draft, &self.settings);
         }
         let settings: Settings =
             serde_json::from_str(self.settings.get()).map_err(|_| Error::Invalid)?;
@@ -92,7 +105,8 @@ impl Submission {
             .div_ceil(input.settings.retain_modulo) as usize;
         let reservation = bytes.len() + 2 * 11 * retained + 8192;
         Ok(Prepared {
-            input,
+            snapshot_hash: input.snapshot_hash,
+            seed_count: input.settings.seed_count,
             bytes,
             reservation,
         })

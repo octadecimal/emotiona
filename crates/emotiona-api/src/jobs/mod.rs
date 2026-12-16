@@ -1,4 +1,5 @@
 mod input;
+mod optimizer;
 mod retention;
 mod store;
 #[cfg(test)]
@@ -58,7 +59,7 @@ impl IntoResponse for Error {
             Self::Invalid => (
                 StatusCode::BAD_REQUEST,
                 "invalid_job_input",
-                "Send valid v1 synthetic generation input.",
+                "Send valid v1 job input.",
             ),
             Self::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
