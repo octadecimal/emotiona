@@ -65,7 +65,9 @@ async function selectRun(page: Page, id: string) {
   await history
     .getByText(`Account run · no saved game · ${id.slice(0, 8)}`)
     .click();
-  await history.getByRole("button", { name: "Select verified run" }).click();
+  const select = history.getByRole("button", { name: "Select verified run" });
+  await select.click();
+  await expect(select).toBeEnabled();
   await expect(history.getByRole("alert")).toHaveCount(0);
   await button(page, "Saved history").click();
   await page
@@ -73,6 +75,7 @@ async function selectRun(page: Page, id: string) {
     .getByRole("button", { name: "Export", exact: true })
     .click();
   await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(page.getByLabel("Generation run")).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
 }
 
