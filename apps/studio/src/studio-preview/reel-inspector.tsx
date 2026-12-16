@@ -95,6 +95,18 @@ export function ReelInspector({
             {searching ? "View active search" : "Fit this reel"}
           </button>
         )}
+        {showFit && !searching && (
+          <button
+            type="button"
+            disabled={pending || Boolean(fitBlocked)}
+            onClick={() => {
+              fit.setScope({ kind: "arrangement", reel: position.reel });
+              openStage("optimize");
+            }}
+          >
+            Fit arrangement
+          </button>
+        )}
         <button
           type="button"
           disabled={pending}

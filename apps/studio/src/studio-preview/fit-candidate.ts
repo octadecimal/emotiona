@@ -5,6 +5,7 @@ import type { LinesDraft } from "./lines-draft";
 import { multiplier, payKey } from "./paytable-model";
 import { countStops } from "./reel-constraints";
 import type { FitSettings } from "./fit-settings";
+import { variantDraft } from "./fit-variants";
 
 export interface CandidateEdits {
   awards: readonly { symbolId: string; count: number; amount: string }[];
@@ -93,10 +94,25 @@ function rebuildStrips(
 
 export async function resolveFitCandidate(
   draft: LinesDraft,
-  candidate: { snapshotHash: string; edits: CandidateEdits },
+  candidate: {
+    snapshotHash: string;
+    edits: CandidateEdits;
+    iteration?: number;
+  },
   settings: FitSettings,
 ) {
   const { edits, snapshotHash } = candidate;
+  if (settings.variants) {
+    if (edits.awards.length || edits.counts.length || !candidate.iteration)
+      throw new Error("The candidate is outside the frozen search.");
+    const next = variantDraft(draft, settings.variants, candidate.iteration);
+    decodeLinesDraft(next);
+    if (
+      (await resolveLines(linesAuthoringJson(next))).mathHash !== snapshotHash
+    )
+      throw new Error("The proposed snapshot could not be verified.");
+    return next;
+  }
   const updates = new Map<string, string>();
   for (const edit of edits.awards) {
     const key = payKey(edit);

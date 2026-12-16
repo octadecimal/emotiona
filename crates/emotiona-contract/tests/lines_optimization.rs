@@ -79,3 +79,86 @@ fn optimizer_changes_only_unlocked_counts_and_tied_awards_on_their_common_grid()
         })
     )));
 }
+
+#[test]
+fn bounded_strip_variants_measure_only_the_selected_reel() {
+    let source = resolve_lines(
+        &json!({
+            "version": 1, "evaluatorVersion": 1, "streamVersion": 1, "id": "demo", "modeId": "base",
+            "modes": [{
+                "id": "base", "symbols": ["A", "B"],
+                "strips": [["A","B"], ["A"], ["A"], ["A"], ["A"]],
+                "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards": [{"symbolId":"A","count":5,"amount":["2"],"quantize":"exact"}]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let settings: Settings = serde_json::from_value(json!({
+        "iterations": 5, "samples": 16, "sampleSeed": vec![0; 32],
+        "cap": "5000000", "targetHitPpm": 500000,
+        "stopLocks": [{"reel":0,"stop":0}],
+        "variants": {"kind":"strip","reel":0,"min":2,"max":3,
+                     "limits":[{"symbolId":"B","minSeparation":0,"maxStack":1,"maxVisible":3}],
+                     "patches":[{"length":3,"stops":[[2,"A"]]},
+                                {"length":2,"stops":[[0,"B"]]},
+                                {"length":3,"stops":[[2,"B"]]},
+                                {"length":2,"stops":[[1,"A"]]}]}
+    }))
+    .expect("accept the explicit strip scope");
+    let search = Search::new(&source, &settings).unwrap();
+    let (next, _) = search.snapshot_at(1).unwrap().unwrap();
+    assert_eq!(next.snapshot().definition.strips[0], ["A", "B", "A"]);
+    assert_eq!(
+        next.snapshot().definition.strips[1..],
+        source.snapshot().definition.strips[1..]
+    );
+    assert!(search.snapshot_at(2).unwrap().is_err());
+    assert!(search.snapshot_at(3).unwrap().is_err());
+    assert!(search.snapshot_at(4).unwrap().is_err());
+    assert!(matches!(search.evaluate(1), Some(Attempt::Eligible { .. })));
+}
+
+#[test]
+fn feature_distribution_measures_settled_rounds_and_rejects_unobserved_required_awards() {
+    let mut draft: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    let original = &mut draft["modes"][1];
+    original.as_object_mut().unwrap().remove("strips");
+    original["independentWeights"] = json!([["a", 1], ["star", 1]]);
+    let source = resolve_lines(&draft.to_string()).unwrap();
+    let mut input = json!({
+        "iterations": 2, "samples": 16, "sampleSeed": vec![0; 32],
+        "cap": "10000000", "targetHitPpm": 1000000,
+        "variants": {"kind":"weights", "feature": true, "symbolId":"star",
+                     "weights":[["a",1],["star",1]], "min":0, "max":60, "values":[0]}
+    });
+    let settings: Settings = serde_json::from_value(input.clone()).unwrap();
+    let search = Search::new(&source, &settings).unwrap();
+    let (snapshot, _) = search.snapshot_at(1).unwrap().unwrap();
+    assert_eq!(
+        snapshot.snapshot().definition.strips,
+        source.snapshot().definition.strips
+    );
+    draft["modes"][1]["independentWeights"] = json!([["a", 1]]);
+    assert_eq!(
+        snapshot.math_hash(),
+        resolve_lines(&draft.to_string()).unwrap().math_hash()
+    );
+    let Some(Attempt::Eligible { candidate }) = search.evaluate(1) else {
+        panic!("the deterministic feature round should be eligible");
+    };
+    // 2× on entry, then 1× and 2× on the two Free Spins, on all 16 seeds.
+    assert_eq!(candidate.metrics.total_units, 80_000_000);
+    assert_eq!(candidate.metrics.hits, 16);
+    input["constraints"]["requiredPayouts"] = json!(["7000000"]);
+    let settings = serde_json::from_value(input).unwrap();
+    assert!(matches!(
+        Search::new(&source, &settings).unwrap().evaluate(1),
+        Some(Attempt::Rejected {
+            reason: Rejection::RequiredPayoutUnobserved,
+            ..
+        })
+    ));
+}

@@ -21,8 +21,86 @@ import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { reelWeightRows } from "./reel-weighting";
+import { variantDraft } from "./fit-variants";
 
 const reelScope = { kind: "reel", reel: 0 } as const;
+
+it("fits order and length on a short reel while preserving stop, count and stack constraints", async () => {
+  const original = decodeLinesDraft({
+    ...orchardLines,
+    strips: [
+      ["cherry", "bell", "cherry", "lemon"],
+      ...orchardLines.strips.slice(1),
+    ],
+    lockedStops: [{ reel: 0, stop: 0 }],
+    reelConstraints: [
+      { reel: 0, min: 3, max: 6, counts: [{ symbolId: "bell", count: 1 }] },
+    ],
+    reelWeights: [
+      {
+        reel: 0,
+        rows: reelWeightRows(orchardLines, 0).map((row) =>
+          row.symbolId === "cherry" ? { ...row, maxStack: 1 } : row,
+        ),
+      },
+    ],
+  });
+  const settings = fitSettings(
+    original,
+    { kind: "arrangement", reel: 0 },
+    Array<number>(32).fill(0),
+  );
+  const variants = settings.variants;
+  if (variants?.kind !== "strip")
+    throw new Error("Expected an arrangement search.");
+  const candidates = variants.patches.map((_, index) =>
+    variantDraft(original, variants, index + 1),
+  );
+  expect(candidates.some(({ strips }) => strips[0]?.length === 6)).toBe(true);
+  expect(
+    candidates.some(
+      ({ strips }) => strips[0]?.length === 4 && strips[0][1] !== "bell",
+    ),
+  ).toBe(true);
+  for (const next of candidates) {
+    const strip = next.strips[0] ?? [];
+    expect(strip[0]).toBe("cherry");
+    expect(strip.filter((id) => id === "bell")).toHaveLength(1);
+    expect(
+      strip.some(
+        (id, stop) =>
+          id === "cherry" && strip[(stop + 1) % strip.length] === id,
+      ),
+    ).toBe(false);
+    expect(next.strips.slice(1)).toEqual(original.strips.slice(1));
+    expect(next.awards).toBe(original.awards);
+  }
+  const next = candidates[0];
+  if (!next) throw new Error("Expected a bounded arrangement candidate.");
+  const { mathHash } = await fitIdentity(next);
+  await expect(
+    resolveFitCandidate(
+      original,
+      {
+        iteration: 1,
+        snapshotHash: mathHash,
+        edits: { awards: [], counts: [] },
+      },
+      settings,
+    ),
+  ).resolves.toEqual(next);
+  await expect(
+    resolveFitCandidate(
+      original,
+      {
+        iteration: candidates.length + 1,
+        snapshotHash: mathHash,
+        edits: { awards: [], counts: [] },
+      },
+      settings,
+    ),
+  ).rejects.toThrow("outside the frozen reel search");
+});
 const winRules: WinRules = {
   between: "sum",
   stack: "highest",

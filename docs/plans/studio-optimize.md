@@ -73,16 +73,25 @@ Rules:
 
 ### Slice 4: Arrangement and distribution fitting
 
-- **Status:** in progress
+- **Status:** merged in #212
 - **Depends on:** Slice 3, studio-game/7, studio-features/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The [Optimize editor](../../apps/studio/src/studio-preview/fit-view.tsx)
+fits bounded length changes, order and clustering on one reel or one
+eligible independent cell weight in the base game or an explicit Free Spins
+override. It previews changes before applying one undoable revision.
 
-**Outcome** Search reaches permitted adjacency and feature parameters (Decisions 1, 2).
+Rules:
 
-**Changes for members** Fit a selected reel or distribution without unlocking the rest of the game.
-
-Add bounded strip length, order, clustering and explicitly eligible distribution knobs. Reuse the configuration validator. Separate suggestions that would require enabling a rule from admissible candidates. Label sampled estimates.
-
-**Verify** Fix one very short reel, lock selected stops and constrain a stack. Prove no candidate escapes its scope and an unsupported award gets advice only.
+- Keep protected stops, counts and cyclic separation, stack and visibility
+  limits. Move stops without changing counts, and resize only at the strip
+  tail. Validate the configuration before ranking and adoption.
+- Use a common bank of complete paid rounds for sampled comparisons.
+  Reject incomplete trials and require an observation for any explicitly
+  selected exact payout. Unobserved payouts leave reachability unresolved
+  and receive advice outside the ranking.
+- Freeze the source, Targets and hard constraints through reranking.
+  Verify the candidate hash and live draft revision before applying, then
+  restore the full prior draft with one undo. Keep the classic exact search
+  for award and reel-count scopes.

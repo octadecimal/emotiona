@@ -7,6 +7,119 @@ async function openDraft(page: Page) {
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
 }
 
+test("fits a short locked reel within its length and stack constraints", async ({
+  page,
+}) => {
+  await openDraft(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Reels").click();
+  const bank = page.getByRole("group", { name: "Reel bank" });
+  await bank
+    .getByRole("button", { name: /Reel 1, stop 1, Cherry,.*wrap/u })
+    .first()
+    .click();
+  await button("Lock stop").click();
+  await page.getByText("Configure lengths", { exact: true }).click();
+  await page.getByLabel("Reel 1 length", { exact: true }).fill("4");
+  await button("Apply lengths").click();
+  await page.getByLabel("Minimum length", { exact: true }).fill("4");
+  await page.getByLabel("Maximum length", { exact: true }).fill("5");
+  await button("Apply constraints").click();
+  await page.getByText("Weights and arrangement", { exact: true }).click();
+  await page.getByLabel("Arrangement symbol").selectOption("cherry");
+  await page.getByLabel("Maximum stack").fill("1");
+  await button("Regenerate unlocked stops").click();
+  await expect(
+    bank.getByRole("button", { name: "Reel 1, 4 stops" }),
+  ).toBeVisible();
+
+  await button("Fit arrangement").click();
+  await page.getByLabel("Required exact payout").selectOption("0");
+  await button("Run comparison").click();
+  await expect(
+    page.getByText(/sampled complete rounds using the same seeds/u),
+  ).toBeVisible();
+  await button("Candidate 1").click();
+  await expect(page.getByText(/4 → 5 stops/u)).toBeVisible();
+  await expect(
+    page.getByText("Required payout · 0× must appear in the sample."),
+  ).toBeVisible();
+  await page.getByLabel("Priority preset").selectOption("hit");
+  await expect(button("Candidate 1")).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByText("Required payout · 0× must appear in the sample."),
+  ).toBeVisible();
+  await button("Apply candidate").click();
+  await button("Game").click();
+  await expect(
+    bank.getByRole("button", { name: "Reel 1, 5 stops" }),
+  ).toBeVisible();
+  await expect(
+    bank.getByRole("button", { name: "Reel 2, 10 stops" }),
+  ).toBeVisible();
+  await expect(
+    bank.getByRole("button", { name: /Reel 1, stop 1, Cherry/u }).first(),
+  ).toBeVisible();
+  await button("Optimize").click();
+  await button("Undo fit").click();
+  await button("Game").click();
+  await expect(
+    bank.getByRole("button", { name: "Reel 1, 4 stops" }),
+  ).toBeVisible();
+});
+
+test("gives advice for an unavailable feature scope and fits an explicit Free Spins override", async ({
+  page,
+}) => {
+  await openDraft(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const featureNode = page
+    .getByRole("group", { name: "Feature flow" })
+    .getByRole("button", { name: /^Free Spins/ });
+  await button("Optimize").click();
+  const scope = page.getByLabel("Search scope");
+  await scope.selectOption("feature");
+  await expect(
+    page.getByText(/override its source with cell weights in Features/u),
+  ).toBeVisible();
+  await expect(button("Run comparison")).toBeDisabled();
+  await expect(button("Apply candidate")).toHaveCount(0);
+  await button("Game").click();
+  await button("Features").click();
+  await button("Enable Free Spins").click();
+  await button("Rules").click();
+  await page.getByLabel("Retrigger threshold", { exact: true }).fill("15");
+  await button("Apply feature rules").click();
+  await button("Flow").click();
+  await featureNode.click();
+  await button("Override with cell weights").click();
+  const weight = page.getByLabel("Cherry", { exact: true });
+  const initial = await weight.inputValue();
+  await button("Optimize").click();
+  await page.getByLabel("Symbol weight").selectOption("cherry");
+  await button("Run comparison").click();
+  await expect(
+    page.getByText(/sampled complete rounds using the same seeds/u),
+  ).toBeVisible();
+  await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
+  await button("Apply candidate").click();
+  await button("Game").click();
+  await featureNode.click();
+  await expect(weight).not.toHaveValue(initial);
+  await button("Optimize").click();
+  await button("Undo fit").click();
+  await button("Game").click();
+  await featureNode.click();
+  await expect(weight).toHaveValue(initial);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
 test("reranks real eligible fits without another job or draft edit", async ({
   page,
 }) => {

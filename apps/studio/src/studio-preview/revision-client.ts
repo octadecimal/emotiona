@@ -40,27 +40,29 @@ export async function revisionDefinition(draft: LinesDraft) {
   return JSON.stringify({ ...readRecord(source), targetHash });
 }
 
-async function readEditor(wire: Record<string, unknown>): Promise<LinesDraft> {
+export function decodeEditorJson(source: string): unknown {
+  return JSON.parse(source, (_key, value: unknown) => {
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "integer" in value &&
+      Object.keys(value).length === 1 &&
+      typeof value.integer === "string" &&
+      /^-?[0-9]{1,1024}$/u.test(value.integer)
+    )
+      return BigInt(value.integer);
+    return value;
+  });
+}
+
+export async function readEditor(
+  wire: Record<string, unknown>,
+): Promise<LinesDraft> {
   if (wire.editor === undefined)
     throw new Error(
       "This revision predates the saved Lines editor. Name a new revision from an editable Lines draft to compare or copy it here.",
     );
-  const raw: unknown = JSON.parse(
-    requireText(wire.editor),
-    (_key, value: unknown) => {
-      if (
-        typeof value === "object" &&
-        value !== null &&
-        "integer" in value &&
-        Object.keys(value).length === 1 &&
-        typeof value.integer === "string" &&
-        /^-?[0-9]{1,1024}$/u.test(value.integer)
-      )
-        return BigInt(value.integer);
-      return value;
-    },
-  );
-  const editor = decodeLinesDraft(raw);
+  const editor = decodeLinesDraft(decodeEditorJson(requireText(wire.editor)));
   if (
     linesAuthoringJson(editor) !== wire.definition &&
     (await revisionDefinition(editor)) !== wire.definition

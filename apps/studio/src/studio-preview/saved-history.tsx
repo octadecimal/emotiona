@@ -3,6 +3,9 @@ import type { FormEvent } from "react";
 import type { ComponentType } from "react";
 import { GamesError, isSessionFailure } from "../games/client";
 import type { GameEntry } from "../games/client";
+import { createLibraryClient } from "../library/client";
+import type { LibraryClient } from "../library/client";
+import { PersonalLibrary } from "../library/library";
 import { validGameId } from "../targets/service";
 import { useStudioValue } from "./draft";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";
@@ -55,7 +58,15 @@ function sharedLink(game: string, revision: string) {
   return url.href;
 }
 
-function SavedChooser({ client, open }: { client: Client; open: PreviewOpen }) {
+function SavedChooser({
+  client,
+  library,
+  open,
+}: {
+  client: Client;
+  library: LibraryClient;
+  open: PreviewOpen;
+}) {
   const [games, setGames] = useState<GameEntry[]>([]);
   type After = NonNullable<Parameters<Client["owned"]>[0]>;
   const [next, setNext] = useState<After>();
@@ -180,6 +191,19 @@ function SavedChooser({ client, open }: { client: Client; open: PreviewOpen }) {
         </form>
       )}
       {error && <p role="alert">{error}</p>}
+      <PersonalLibrary
+        client={library}
+        open={async (id) => open(await client.load(id))}
+        {...(validGameId(sharedGame) &&
+          validGameId(sharedRevision) &&
+          sharedTitle && {
+            shared: {
+              gameId: sharedGame,
+              revisionId: sharedRevision,
+              title: sharedTitle,
+            },
+          })}
+      />
     </section>
   );
 }
@@ -277,6 +301,7 @@ function adopt(
 function SavedHistory({
   owner,
   client,
+  library,
   draft,
   saved,
   name,
@@ -287,6 +312,7 @@ function SavedHistory({
 }: PreviewHistoryProps<LinesDraft> & {
   owner: string;
   client: Client;
+  library: LibraryClient;
   RunHistoryView: ComponentType<RunHistoryProps>;
 }) {
   const [title, setTitle] = useState(name);
@@ -499,6 +525,21 @@ function SavedHistory({
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      <PersonalLibrary
+        client={library}
+        draft={draft}
+        name={name}
+        {...(saved && { sourceGameId: saved.id })}
+        open={async (id) => {
+          const copy = await client.load(id);
+          draft.finishEdit();
+          if (draft.dirty.get() || draft.pending.get())
+            throw new Error(
+              "Your copy was created. Save your changes, then open the copy.",
+            );
+          open(copy);
+        }}
+      />
       {show && gameId && saved && (
         <div className="studio-saved-history">
           <h2>Named revisions</h2>
@@ -708,16 +749,20 @@ export function createPreviewPersistence(
   RunHistoryView: ComponentType<RunHistoryProps> = RunHistory,
 ): PreviewPersistence<LinesDraft> {
   const client = createRevisionClient(owner);
+  const library = createLibraryClient(owner);
   return {
     load: (id, signal) => client.load(id, signal),
     accessDenied: (error) =>
       isSessionFailure(error) ||
       (error instanceof GamesError && error.status === 404),
-    Chooser: ({ open }) => <SavedChooser client={client} open={open} />,
+    Chooser: ({ open }) => (
+      <SavedChooser client={client} library={library} open={open} />
+    ),
     History: (props) => (
       <SavedHistory
         {...props}
         client={client}
+        library={library}
         owner={owner}
         RunHistoryView={RunHistoryView}
       />
