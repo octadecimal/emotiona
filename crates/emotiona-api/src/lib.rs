@@ -117,6 +117,8 @@ struct AppState {
     release: Arc<str>,
     run_limit: Arc<Semaphore>,
     run_gate: Option<RunGate>,
+    generation_stub: bool,
+    generation_checkpoints: Arc<jobs::Checkpoints>,
 }
 
 impl FromRef<AppState> for Auth {
@@ -157,10 +159,12 @@ pub async fn serve(
     drain: Duration,
 ) -> io::Result<bool> {
     let run_limit = config.run_limit.clone();
-    let generation_auth = config.generation_stub.then(|| config.auth.clone());
+    let generation_auth = config.auth.clone();
+    let generation_stub = config.generation_stub;
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
-    let router = try_app(config)?;
+    let checkpoints = Arc::new(jobs::Checkpoints::default());
+    let router = app_with_checkpoints(config, checkpoints.clone())?;
     let server = axum::serve(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
@@ -184,12 +188,12 @@ pub async fn serve(
             Err(_) => std::future::pending().await,
         }
     };
-    let generation = async {
-        if let Some(auth) = generation_auth {
-            jobs::run(auth, run_limit.clone()).await;
-        }
-        std::future::pending::<()>().await;
-    };
+    let generation = jobs::run(
+        generation_auth,
+        run_limit.clone(),
+        generation_stub,
+        checkpoints,
+    );
     tokio::select! {
         result = drained => result.map(|()| true),
         () = deadline => Ok(false),
@@ -206,6 +210,13 @@ pub fn check_static_dir(dir: &Path) -> io::Result<()> {
 
 /// Builds the service, or says why the static dir cannot be served.
 pub fn try_app(config: Config) -> io::Result<Router> {
+    app_with_checkpoints(config, Arc::default())
+}
+
+fn app_with_checkpoints(
+    config: Config,
+    generation_checkpoints: Arc<jobs::Checkpoints>,
+) -> io::Result<Router> {
     let site = config
         .static_dir
         .as_deref()
@@ -224,6 +235,8 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         release: config.release.into(),
         run_limit: config.run_limit,
         run_gate: config.run_gate,
+        generation_stub: config.generation_stub,
+        generation_checkpoints,
     };
     let router = Router::new()
         .route(
@@ -309,15 +322,11 @@ pub fn try_app(config: Config) -> io::Result<Router> {
         }
         _ => router,
     };
-    let router = if config.generation_stub {
-        router
-            .merge(jobs::routes())
-            .with_state(state)
-            .layer(guard)
-            .layer(middleware::from_fn(jobs::cache_control))
-    } else {
-        router.with_state(state).layer(guard)
-    };
+    let router = router
+        .merge(jobs::routes())
+        .with_state(state)
+        .layer(guard)
+        .layer(middleware::from_fn(jobs::cache_control));
     Ok(router.layer(middleware::from_fn(changelog::private_responses)))
 }
 

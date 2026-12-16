@@ -50,17 +50,21 @@ Rules:
 
 ### Slice 3: Run service and recovery
 
-- **Status:** in progress
+- **Status:** merged in #194
 - **Depends on:** Slice 1, Slice 2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added a [durable Lines generation API](../../crates/emotiona-api/README.md#durable-generation-jobs) with pause, resume, cancellation, retry, extension, and reclassification. The service reserves storage before enqueue and keeps committed evidence available after cancellation or exhaustion.
 
-**Outcome** Studio can generate and extend a real run (Decisions 1, 2).
+Rules:
 
-Bind the search to durable jobs. Validate immutable references before enqueue. Reserve per-owner and global disk capacity for checkpoints, results and traces. Refuse growth past quota, preserve the last valid checkpoint and reclaim only expired, unleased artifacts. Expose pause, cancel with evidence, resume, retry missing buckets and budget extension. Index compatible outcomes by evaluator, stream and math identity. Reclassify against new targets without reusing incompatible traces.
-
-**Verify** Fill the owner quota and verify recovery after expiry. Force exhaustion one seed short. Extend and verify no duplicates or lost progress. Changing the paytable must prevent stale reuse. Reconnecting returns only authorized results.
+- Carry budget extensions forward from a replay-validated checkpoint and preserve the original frozen allocation. The extended budget gets a new run identity.
+- Keep canonical executable inputs and evidence owner-scoped. Require ownership when submitting a named revision and keep the frozen job recoverable independently of the revision.
+- Match round, evaluator, stream, math and cap before reclassification. Replay completed seed positions under the new plan so previously unweighted payouts can enter the pool. Generate full traces on demand from verified retained seeds.
+- Preserve the last committed checkpoint on quota or retention failure. Reclaim terminal evidence only after expiry when it has no active lease.
+- Enable the real Lines optimizer alongside generation so [Studio Targets optimization](studio-targets.md) can submit it in production. Keep the synthetic driver behind its loopback-only test opt-in and isolate its queue and storage reservations.
+- Run both cyclic and independent-cell Lines through the same generation, recovery, and trace paths. The optimizer continues to accept cyclic Lines inputs.
+- A pause revokes an unexpired lease without spending the job's crash allowance. Every claim still spends account and installation work quota, and an expired lease still counts against the job.
 
 ### Slice 4: Live generation
 

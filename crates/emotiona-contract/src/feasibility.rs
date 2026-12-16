@@ -183,7 +183,7 @@ pub enum ExportStatus {
 
 /// An owned immutable handoff. Generation uses the positive exact weights and
 /// retains all explicit leaves and range-level requirements for verification.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrozenAllocation {
     version: u32,
@@ -194,7 +194,7 @@ pub struct FrozenAllocation {
     rtp: Share,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrozenRange {
     target: RangeTarget,

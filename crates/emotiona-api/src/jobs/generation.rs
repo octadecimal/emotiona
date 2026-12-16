@@ -1,0 +1,431 @@
+use std::sync::Arc;
+
+use emotiona_contract::{
+    feasibility::{FrozenAllocation, PlanInput},
+    generation::{Discovery, Error as EngineError, Generation, Pool, Settings},
+    resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
+    round::{GeneratedRound, ROUND_VERSION},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+use super::{
+    Error, Result,
+    input::{BATCH, MAX_INPUT, MAX_SEEDS, Prepared, digest},
+    worker::Progress,
+};
+
+pub(super) const DRIVER: &str = "lines-generation-v1";
+const MAX_ENUMERATION: u64 = 10_000;
+const MAX_PROBE: u32 = 64;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Revision {
+    pub(super) game_id: String,
+    pub(super) revision_id: String,
+    pub(super) math_hash: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Input {
+    driver: String,
+    snapshot: Box<RawValue>,
+    snapshot_hash: String,
+    target_hash: Option<String>,
+    revision: Option<Revision>,
+    plan: PlanInput,
+    plan_hash: String,
+    run_hash: String,
+    initial_settings: Settings,
+    seed_budget: u32,
+    max_retained: u32,
+    source_job: Option<String>,
+}
+
+pub(super) struct PreparedRun {
+    pub(super) job: Prepared,
+    pub(super) checkpoint: Vec<u8>,
+    pub(super) cursor: u32,
+    pub(super) execution_key: String,
+    pub(super) revision: Option<Revision>,
+    pub(super) finished: Option<Progress>,
+}
+
+#[derive(Clone)]
+pub(super) struct VerifiedProgress {
+    input: Arc<Input>,
+    snapshot: Arc<ResolvedSnapshot>,
+    allocation: FrozenAllocation,
+    discovery: Discovery,
+}
+
+impl VerifiedProgress {
+    pub(super) fn restore(
+        bytes: &[u8],
+        snapshot_hash: &str,
+        cursor: u32,
+        checkpoint: &[u8],
+    ) -> Result<Self> {
+        let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
+        let run = input.run(&snapshot)?;
+        let discovery = restore(&run, cursor, checkpoint)?;
+        let allocation = run.into_allocation();
+        Ok(Self {
+            input: Arc::new(input),
+            snapshot: Arc::new(snapshot),
+            allocation,
+            discovery,
+        })
+    }
+
+    pub(super) fn evidence(&self, ordinal: Option<u32>) -> Result<Vec<u8>> {
+        let run = Generation::from_allocation(
+            &self.snapshot,
+            self.allocation.clone(),
+            self.input.settings(),
+        )
+        .map_err(|_| Error::Corrupt)?;
+        if let Some(ordinal) = ordinal {
+            let outcome = self
+                .discovery
+                .outcomes()
+                .find(|outcome| outcome.ordinal == ordinal)
+                .ok_or(Error::Missing)?;
+            let trace: GeneratedRound = run.replay(outcome).map_err(|_| Error::Corrupt)?;
+            return Ok(serde_json::to_vec(&trace)?);
+        }
+        Ok(serde_json::to_vec(
+            &self.input.report(&run, &self.discovery)?,
+        )?)
+    }
+}
+
+pub(super) enum Action {
+    Extend {
+        seed_budget: u32,
+        max_retained: Option<u32>,
+    },
+    Retry,
+    Reclassify {
+        plan: PlanInput,
+        math_hash: String,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Report<'a> {
+    version: u8,
+    driver: &'static str,
+    snapshot_hash: &'a str,
+    target_hash: Option<&'a str>,
+    source_job: Option<&'a str>,
+    revision: Option<&'a Revision>,
+    settings: Settings,
+    allocation: &'a FrozenAllocation,
+    pool: Pool,
+}
+
+pub(super) fn prepare(
+    draft: Option<&RawValue>,
+    revision: Option<(Revision, String, Option<String>)>,
+    plan: PlanInput,
+    settings: Settings,
+) -> Result<PreparedRun> {
+    let (snapshot, revision, target_hash) = match (draft, revision) {
+        (Some(draft), None) => {
+            let snapshot = resolve_lines(draft.get()).map_err(|_| Error::Invalid)?;
+            let target_hash = snapshot.target_hash().map(str::to_owned);
+            (snapshot, None, target_hash)
+        }
+        (None, Some((revision, math, target_hash))) => {
+            let snapshot = read_canonical_lines(math.as_bytes()).map_err(|_| Error::Corrupt)?;
+            if snapshot.math_hash() != revision.math_hash {
+                return Err(Error::Conflict);
+            }
+            (snapshot, Some(revision), target_hash)
+        }
+        _ => return Err(Error::Invalid),
+    };
+    let run = freeze(&snapshot, &plan, settings)?;
+    let discovery = run.start();
+    let input = Input {
+        driver: DRIVER.into(),
+        snapshot: serde_json::from_slice(snapshot.canonical_math())?,
+        snapshot_hash: snapshot.math_hash().to_owned(),
+        target_hash,
+        revision,
+        plan,
+        plan_hash: run.plan_hash().to_owned(),
+        run_hash: run.run_hash().to_owned(),
+        initial_settings: settings,
+        seed_budget: settings.seed_budget,
+        max_retained: settings.max_retained,
+        source_job: None,
+    };
+    input.prepared(&snapshot, &run, &discovery)
+}
+
+fn freeze<'a>(
+    snapshot: &'a ResolvedSnapshot,
+    plan: &PlanInput,
+    settings: Settings,
+) -> Result<Generation<'a>> {
+    if settings.seed_budget > MAX_SEEDS
+        || settings.evidence_seeds > MAX_PROBE
+        || settings.enumeration_limit > MAX_ENUMERATION
+        || settings.max_retained == 0
+    {
+        return Err(Error::Invalid);
+    }
+    Generation::prepare(snapshot, plan, settings).map_err(|error| match error {
+        EngineError::Feasibility(blockers) => Error::Infeasible(blockers),
+        _ => Error::Invalid,
+    })
+}
+
+impl Input {
+    fn settings(&self) -> Settings {
+        Settings {
+            seed_budget: self.seed_budget,
+            max_retained: self.max_retained,
+            ..self.initial_settings
+        }
+    }
+
+    pub(super) fn reopen(bytes: &[u8], snapshot_hash: &str) -> Result<(Self, ResolvedSnapshot)> {
+        if bytes.len() > MAX_INPUT {
+            return Err(Error::Corrupt);
+        }
+        let input: Self = serde_json::from_slice(bytes).map_err(|_| Error::Corrupt)?;
+        if input.driver != DRIVER
+            || input.snapshot_hash != snapshot_hash
+            || serde_json::to_vec(&input)? != bytes
+        {
+            return Err(Error::Corrupt);
+        }
+        let snapshot =
+            read_canonical_lines(input.snapshot.get().as_bytes()).map_err(|_| Error::Corrupt)?;
+        if snapshot.math_hash() != snapshot_hash {
+            return Err(Error::Corrupt);
+        }
+        Ok((input, snapshot))
+    }
+
+    fn run<'a>(&self, snapshot: &'a ResolvedSnapshot) -> Result<Generation<'a>> {
+        if self.seed_budget > MAX_SEEDS {
+            return Err(Error::Corrupt);
+        }
+        let run = freeze(snapshot, &self.plan, self.initial_settings)
+            .and_then(|run| {
+                run.with_budget(self.seed_budget, self.max_retained)
+                    .map_err(|_| Error::Corrupt)
+            })
+            .map_err(|_| Error::Corrupt)?;
+        if run.plan_hash() != self.plan_hash || run.run_hash() != self.run_hash {
+            return Err(Error::Corrupt);
+        }
+        Ok(run)
+    }
+
+    fn prepared(
+        mut self,
+        snapshot: &ResolvedSnapshot,
+        run: &Generation<'_>,
+        discovery: &Discovery,
+    ) -> Result<PreparedRun> {
+        let settings = run.settings();
+        let bytes = serde_json::to_vec(&self)?;
+        if bytes.len() > MAX_INPUT {
+            return Err(Error::Limit("input_bytes"));
+        }
+        // Reserve the frozen input, compact cursor and ordinal checkpoint,
+        // pool outcomes and replay fingerprints, and allocation/row overhead.
+        // Full ledgers are replayed on demand and do not consume disk.
+        let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
+        let reservation =
+            bytes.len() + empty.len() + settings.max_retained as usize * 640 + 32 * 1024;
+        let cursor = discovery.searched();
+        let checkpoint = discovery.checkpoint().map_err(|_| Error::Corrupt)?;
+        let finished = if cursor == settings.seed_budget {
+            Some(self.progress(run, discovery, None)?)
+        } else {
+            None
+        };
+        let execution_key = digest(&serde_json::to_vec(&(
+            ROUND_VERSION,
+            snapshot.snapshot().evaluator_version,
+            snapshot.stream_version(),
+            snapshot.math_hash(),
+            self.plan.cap,
+        ))?);
+        Ok(PreparedRun {
+            job: Prepared {
+                driver: DRIVER,
+                snapshot_hash: self.snapshot_hash,
+                seed_count: settings.seed_budget,
+                bytes,
+                reservation,
+            },
+            checkpoint,
+            cursor,
+            execution_key,
+            revision: self.revision.take(),
+            finished,
+        })
+    }
+
+    fn report<'a>(&'a self, run: &'a Generation<'_>, discovery: &Discovery) -> Result<Report<'a>> {
+        let pool = run.build_pool(discovery).map_err(|_| Error::Corrupt)?;
+        Ok(Report {
+            version: 1,
+            driver: DRIVER,
+            snapshot_hash: &self.snapshot_hash,
+            target_hash: self.target_hash.as_deref(),
+            source_job: self.source_job.as_deref(),
+            revision: self.revision.as_ref(),
+            settings: run.settings(),
+            allocation: run.allocation(),
+            pool,
+        })
+    }
+
+    fn progress(
+        &self,
+        run: &Generation<'_>,
+        discovery: &Discovery,
+        mut failure: Option<&'static str>,
+    ) -> Result<Progress> {
+        let cursor = discovery.searched();
+        let result = if failure.is_some() || cursor == self.seed_budget {
+            let report = self.report(run, discovery)?;
+            if failure.is_none() && !report.pool.is_complete() {
+                failure = Some("seed_budget");
+            }
+            Some(serde_json::to_vec(&report)?)
+        } else {
+            None
+        };
+        Ok(Progress {
+            cursor,
+            ids: discovery.checkpoint().map_err(|_| Error::Corrupt)?,
+            result,
+            failure,
+        })
+    }
+}
+
+fn restore(run: &Generation<'_>, cursor: u32, checkpoint: &[u8]) -> Result<Discovery> {
+    let discovery = run.restore(checkpoint).map_err(|_| Error::Corrupt)?;
+    let ranges = discovery.scanned_ranges();
+    if discovery.searched() != cursor
+        || (cursor > 0 && (ranges.len() != 1 || ranges[0] != (0..cursor)))
+        || discovery.checkpoint().map_err(|_| Error::Corrupt)? != checkpoint
+    {
+        return Err(Error::Corrupt);
+    }
+    Ok(discovery)
+}
+
+pub(super) fn evaluate(
+    bytes: &[u8],
+    snapshot_hash: &str,
+    seed_count: u32,
+    cursor: u32,
+    checkpoint: &[u8],
+    verified: Option<VerifiedProgress>,
+) -> Result<(Progress, VerifiedProgress)> {
+    let VerifiedProgress {
+        input,
+        snapshot,
+        allocation,
+        mut discovery,
+    } = match verified {
+        Some(verified) => verified,
+        None => VerifiedProgress::restore(bytes, snapshot_hash, cursor, checkpoint)?,
+    };
+    if input.seed_budget != seed_count || cursor >= seed_count {
+        return Err(Error::Corrupt);
+    }
+    let run = Generation::from_allocation(&snapshot, allocation, input.settings())
+        .map_err(|_| Error::Corrupt)?;
+    let failure = match run.scan(&mut discovery, cursor..(cursor + BATCH).min(seed_count)) {
+        Ok(()) => None,
+        Err(EngineError::RetentionLimit) => Some("retention_limit"),
+        Err(_) => Some("replay_failed"),
+    };
+    let progress = input.progress(&run, &discovery, failure)?;
+    let allocation = run.into_allocation();
+    Ok((
+        progress,
+        VerifiedProgress {
+            input,
+            snapshot,
+            allocation,
+            discovery,
+        },
+    ))
+}
+
+pub(super) fn follow(
+    source_id: String,
+    bytes: &[u8],
+    snapshot_hash: &str,
+    cursor: u32,
+    checkpoint: &[u8],
+    action: Action,
+) -> Result<PreparedRun> {
+    let (mut input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
+    let run = input.run(&snapshot)?;
+    let discovery = restore(&run, cursor, checkpoint)?;
+    input.source_job = Some(source_id);
+    // The source revision was checked at submission. The new job depends on
+    // the source job's immutable copy, which can outlive that named revision.
+    match action {
+        Action::Retry if cursor < input.seed_budget => input.prepared(&snapshot, &run, &discovery),
+        Action::Retry => Err(Error::Conflict),
+        Action::Extend {
+            seed_budget,
+            max_retained,
+        } => {
+            let max_retained = max_retained.unwrap_or(input.max_retained);
+            if seed_budget < input.seed_budget
+                || seed_budget > MAX_SEEDS
+                || max_retained < input.max_retained
+                || (seed_budget == input.seed_budget && max_retained == input.max_retained)
+            {
+                return Err(Error::Invalid);
+            }
+            let (run, discovery) = run
+                .extend(discovery, seed_budget, max_retained)
+                .map_err(|_| Error::Invalid)?;
+            input.seed_budget = seed_budget;
+            input.max_retained = max_retained;
+            input.run_hash = run.run_hash().to_owned();
+            input.prepared(&snapshot, &run, &discovery)
+        }
+        Action::Reclassify { plan, math_hash } => {
+            if math_hash != snapshot_hash || plan.cap != input.plan.cap {
+                return Err(Error::Conflict);
+            }
+            let mut settings = run.settings();
+            settings.evidence_seeds = settings.evidence_seeds.min(cursor);
+            let run = freeze(&snapshot, &plan, settings)?;
+            let mut reclassified = run.start();
+            for range in discovery.scanned_ranges() {
+                run.scan(&mut reclassified, range.clone())
+                    .map_err(|error| match error {
+                        EngineError::RetentionLimit => Error::Limit("retained_outcomes"),
+                        _ => Error::Corrupt,
+                    })?;
+            }
+            input.plan = plan;
+            input.plan_hash = run.plan_hash().to_owned();
+            input.run_hash = run.run_hash().to_owned();
+            input.initial_settings = settings;
+            input.prepared(&snapshot, &run, &reclassified)
+        }
+    }
+}
