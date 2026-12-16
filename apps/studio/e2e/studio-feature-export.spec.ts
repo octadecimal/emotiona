@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import study from "../../../crates/emotiona-contract/tests/fixtures/free-spins-export-v7.json" with { type: "json" };
+import { generationRecord } from "../src/generation/client";
 import { readSeededRound } from "../src/round-contract/seeded";
 
 const jobs = "/api/generation/jobs";
@@ -115,7 +116,7 @@ async function download(page: Page, info: TestInfo, id: string, rtp: number) {
   const trace = await page.request.get(`${jobs}/${id}/trace/0`);
   expect(trace.ok()).toBe(true);
   expect(ledger).toEqual(await trace.json());
-  return readSeededRound(ledger);
+  return { ...readSeededRound(ledger), raw: generationRecord(ledger) };
 }
 
 test("replays Free Spins and a capped cascade from signed-in Studio downloads", async ({
@@ -165,6 +166,20 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
       .filter(({ payload }) => payload.kind === "award-applied")
       .map(({ delta }) => delta),
   ).toEqual([2_000_000n, 1_000_000n, 2_000_000n]);
+  const multiplier = freeRound.events.find(
+    ({ payload }) =>
+      payload.kind === "variable-set" && payload.id === "current-multiplier",
+  );
+  const rawEvents = freeRound.raw.events;
+  if (!multiplier || !Array.isArray(rawEvents))
+    throw new Error("Expected a multiplier event in the verified download");
+  const withoutMultiplier = rawEvents
+    .filter((_, index) => index !== multiplier.sequence)
+    .map((value, sequence) => ({ ...generationRecord(value), sequence }));
+  expect(withoutMultiplier.at(-1)).toMatchObject({ runningTotal: "5000000" });
+  expect(() =>
+    readSeededRound({ ...freeRound.raw, events: withoutMultiplier }),
+  ).toThrow("Invalid Free Spins state.");
 
   await selectRun(page, cascade);
   await button(page, "Round replay").click();

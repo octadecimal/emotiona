@@ -10,8 +10,13 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
+import { freeSpinsVersion } from "../round-contract/free-spins";
+import { gridEffectsVersion } from "../round-contract/grid-effects";
+import { independentEvaluatorVersion } from "../round-contract/independent";
 import { readFrozenMaximumReturnPolicy } from "../round-contract/maximum-return";
 import { readSeededRound } from "../round-contract/seeded";
+import { topologyEvaluatorVersion } from "../round-contract/topology";
+import { winRulesVersion } from "../round-contract/win-rules";
 
 export type PackageKind = "verified" | "development";
 export type Supplements = { mathReport: boolean; replayEvidence: boolean };
@@ -82,7 +87,16 @@ function diversity(value: unknown) {
   return { distinctSeeds, grids, patterns, experiences };
 }
 
-function readReadiness(value: unknown) {
+const capabilitiesByEvaluator = new Map<number, readonly string[]>([
+  [1, []],
+  [independentEvaluatorVersion, []],
+  [winRulesVersion, []],
+  [freeSpinsVersion, ["feature-transitions", "scoped-variables"]],
+  [topologyEvaluatorVersion, ["topology-win-rules"]],
+  [gridEffectsVersion, ["topology-win-rules", "grid-transformations"]],
+]);
+
+export function readReadiness(value: unknown) {
   const data = generationRecord(value);
   const nullableText = (value: unknown) =>
     value === null ? null : text(value);
@@ -102,11 +116,25 @@ function readReadiness(value: unknown) {
   const definition = list(data.definition, 10);
   const maximumReturnPolicy = readFrozenMaximumReturnPolicy(definition);
   const targets = generationRecord(data.targets);
+  const evaluatorVersion = count(data.evaluatorVersion);
+  const expected = capabilitiesByEvaluator.get(evaluatorVersion);
+  const delivered = data.requiredEventCapabilities;
+  const blocked = {
+    verified: nullableText(data.verifiedBlock),
+    development: nullableText(data.developmentBlock),
+  };
+  if (expected === undefined) {
+    if (delivered !== null || !blocked.verified || !blocked.development)
+      invalidGeneration();
+  } else if (
+    !Array.isArray(delivered) ||
+    delivered.length !== expected.length ||
+    expected.some((capability, index) => capability !== delivered[index])
+  ) {
+    invalidGeneration();
+  }
   return {
-    blocked: {
-      verified: nullableText(data.verifiedBlock),
-      development: nullableText(data.developmentBlock),
-    },
+    blocked,
     revision:
       data.revision === null
         ? null
@@ -116,11 +144,8 @@ function readReadiness(value: unknown) {
     distributionHash:
       data.distributionHash == null ? null : digest(data.distributionHash),
     planHash: digest(data.planHash),
-    evaluatorVersion: count(data.evaluatorVersion),
-    requiredEventCapabilities:
-      data.requiredEventCapabilities === null
-        ? []
-        : list(data.requiredEventCapabilities, 16).map(text),
+    evaluatorVersion,
+    requiredEventCapabilities: expected ?? null,
     streamVersion: count(data.streamVersion),
     rounds,
     cap: quantity(data.cap),

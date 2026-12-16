@@ -849,12 +849,14 @@ fn reads_the_five_times_study_and_rejects_a_missing_multiplier_at_the_same_total
         }),
         "unknown variant",
     );
-    rejects(
-        repack(unpack(&bytes), |manifest, _| {
-            manifest["version"] = json!(5);
-        }),
-        "event capabilities",
-    );
+    for downgrade in [5, 6] {
+        rejects(
+            repack(unpack(&bytes), |manifest, _| {
+                manifest["version"] = json!(downgrade);
+            }),
+            "archive version",
+        );
+    }
     let lines = make(Kind::Verified, 1).unwrap();
     rejects(
         repack(unpack(&lines), |manifest, _| {
@@ -862,6 +864,53 @@ fn reads_the_five_times_study_and_rejects_a_missing_multiplier_at_the_same_total
         }),
         "event capabilities",
     );
+    rejects(
+        repack(unpack(&lines), |manifest, _| {
+            manifest["version"] = json!(7);
+            manifest["requiredEventCapabilities"] =
+                json!(["feature-transitions", "scoped-variables"]);
+        }),
+        "event capabilities",
+    );
+}
+
+#[test]
+fn free_spins_preserve_an_in_feature_cap_stop_and_a_complete_capped_continuation() {
+    let cap = 4_000_000;
+    let bytes = feature_archive(FEATURE_STUDY, cap, cap, 1, false).unwrap();
+    let read = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+    let round = read.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    assert_eq!(events.last().unwrap()["payload"]["reason"], "hard-cap");
+    assert_eq!(
+        events.last().unwrap()["modePath"],
+        json!(["base", "free-spins"])
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["payload"]["kind"] == "feature-exited")
+    );
+    let last_credit = &events[events.len() - 2];
+    assert_eq!(last_credit["delta"], "1000000");
+    assert_eq!(last_credit["payload"]["requested"], "2000000");
+    assert_eq!(round["total"], "4000000");
+
+    let mut study: Value = serde_json::from_str(FEATURE_STUDY).unwrap();
+    study["maximumReturnPolicy"] = json!({"version":1,"kind":"capped-continuation"});
+    let bytes = feature_archive(&study.to_string(), cap, cap, 1, false).unwrap();
+    let read = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+    assert_eq!(read.pool[0].raw_award, Some(RoundAward(5_000_000)));
+    assert_eq!(read.pool[0].payout, Amount(cap));
+    let round = read.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    assert_eq!(
+        events[events.len() - 2]["payload"]["kind"],
+        "feature-exited"
+    );
+    assert_eq!(events.last().unwrap()["payload"]["reason"], "finished");
+    assert_eq!(round["maximumReturn"]["rawAward"], "5000000");
+    assert_eq!(round["maximumReturn"]["creditedAward"], "4000000");
 }
 
 #[test]
