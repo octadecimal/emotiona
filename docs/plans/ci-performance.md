@@ -47,12 +47,14 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 3: Shard browser journeys
 
-- **Status:** in progress
+- **Status:** merged in #160
 - **Depends on:** solar-ridge/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The two-shard workflow reached the required check in 13m 11s, down from 19m 54s for the comparable unsharded PR with the same Studio source. Gate jobs consumed 23m 53s of runner time, up from 19m 36s. These first-attempt measurements include setup and aggregation. [Unsharded run](https://github.com/octadecimal/emotiona/actions/runs/49667082279), [two-shard run](https://github.com/octadecimal/emotiona/actions/runs/49676740670).
 
-**Outcome** Shard the integrated Studio browser suite in a GitHub Actions matrix with isolated synthetic data and failure traces unique to each shard. Choose the shard count from measured suite and runner startup times, and keep every shard nonempty. Move hygiene and the docs-only decision into their own job. Have the workspace and browser jobs depend on it, and run browser journeys once through the matrix. Keep the required `check` name on an aggregator with `if: always()` that requires successful hygiene and accepts skipped workspace or browser jobs only on the docs-only path. Browser sharding can ship before remote caching.
+Rules:
 
-**Verify** At implementation, compare the combined shard test IDs against the unsharded suite, including browser projects, with every journey present exactly once. Keep a CI guard that fails when a shard executes no tests or a test is skipped without an explicitly documented exception for that browser project. Confirm that a failing, missing, skipped, or cancelled shard job blocks the required check on a code PR, and that docs-only PRs still pass on hygiene. If shard results are cached later, include shard index and count, browser, config, fixtures, and application inputs in the cache key.
+- Run Studio browser journeys once across two isolated shards. Keep failure traces separate for each shard and attempt.
+- Require both shard jobs to succeed and cover the complete unsharded desktop and narrow-phone inventory exactly once. Reject empty shards and any skip outside the documented project exceptions.
+- Keep the required check on the aggregator. Docs-only changes require successful hygiene and skip workspace and browser jobs. Forward the hygiene job's release-history artifact to the release job.

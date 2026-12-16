@@ -131,6 +131,7 @@ try {
         EMOTIONA_E2E_API_BIN: binary,
         EMOTIONA_DATA_DIR: dataDir,
         EMOTIONA_E2E_STATIC_DIR: staticDir,
+        EMOTIONA_E2E_AUTH_FILE: join(scratch, "member.json"),
         ...(jsonReport ? { EMOTIONA_E2E_JSON_REPORT: jsonReport } : {}),
       },
     },
