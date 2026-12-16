@@ -77,6 +77,8 @@ pub(super) fn list(auth: &Auth, account: &CurrentAccount) -> Result<History> {
              ) + (
                  SELECT coalesce(sum(length(retained)), 0) FROM generation_jobs
                  WHERE owner = ?1 AND driver IS NOT 'seed-stub-v1'
+             ) + (
+                 SELECT coalesce(sum(length(details)), 0) FROM generation_sweep_points WHERE owner = ?1
              )",
             [owner],
             |row| row.get(0),

@@ -31,13 +31,14 @@ const metrics = [
   { key: "varianceShare", label: "Variance share" },
 ] as const;
 type Metric = (typeof metrics)[number]["key"];
-type View = "Overview" | "Distribution";
-type SampleView = "Sessions" | "Convergence";
-type AnalysisView = View | SampleView;
-
-function isSampleView(name: string): name is SampleView {
-  return name === "Sessions" || name === "Convergence";
-}
+type ResultView = "Overview" | "Distribution";
+const sampleViews = ["Sessions", "Convergence"] as const;
+type View =
+  | ResultView
+  | (typeof sampleViews)[number]
+  | "Compare Runs"
+  | "Parameter Sweep";
+type Experiments = { compare: ReactNode; sweep: ReactNode };
 type Source = {
   readonly label: string;
   readonly summary: ReturnSummary | null;
@@ -130,11 +131,11 @@ function Definition({ name, children }: { name: string; children: ReactNode }) {
 function Navigation({
   view,
   select,
-  canSample,
+  enabledViews,
 }: {
-  view: AnalysisView;
-  select: (view: AnalysisView) => void;
-  canSample: boolean;
+  view: View;
+  select: (view: View) => void;
+  enabledViews: ReadonlySet<string>;
 }) {
   return (
     <nav className="analysis-navigation" aria-label="Analysis views">
@@ -144,13 +145,11 @@ function Navigation({
           <ul>
             {group.views.map((name) => (
               <li key={name}>
-                {name === "Overview" ||
-                name === "Distribution" ||
-                (canSample && isSampleView(name)) ? (
+                {enabledViews.has(name) ? (
                   <button
                     type="button"
                     aria-current={view === name ? "page" : undefined}
-                    onClick={() => select(name)}
+                    onClick={() => select(name as View)}
                   >
                     {name}
                   </button>
@@ -307,7 +306,7 @@ function Explorer({
   choosePayout,
 }: {
   sources: readonly Source[];
-  view: View;
+  view: ResultView;
   metric: Metric;
   setMetric: (metric: Metric) => void;
   selected: number;
@@ -549,15 +548,63 @@ export function AnalysisReport({
   analysis,
   runId,
   selection,
+  experiments,
+  empty,
 }: {
-  analysis: Analysis;
-  runId: string;
+  analysis?: Analysis;
+  runId?: string;
   selection?: SampleSelection;
+  experiments?: Experiments;
+  empty?: ReactNode;
 }) {
-  const [view, setView] = useState<AnalysisView>("Overview");
+  const [view, setView] = useState<View>("Overview");
   const [metric, setMetric] = useState<Metric>("rtp");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
+  const enabledViews = new Set<View>(["Overview", "Distribution"]);
+  if (selection && analysis) {
+    for (const name of sampleViews) enabledViews.add(name);
+  }
+  if (experiments) {
+    enabledViews.add("Compare Runs");
+    enabledViews.add("Parameter Sweep");
+  }
+  const navigation = (
+    <Navigation view={view} select={setView} enabledViews={enabledViews} />
+  );
+  const experimentPanels = experiments && (
+    <>
+      {view === "Compare Runs" && (
+        <div className="experiment-panel">{experiments.compare}</div>
+      )}
+      <div className="experiment-panel" hidden={view !== "Parameter Sweep"}>
+        {experiments.sweep}
+      </div>
+    </>
+  );
+  const samplingPanels =
+    selection &&
+    analysis &&
+    sampleViews.map((name) => (
+      <SamplingView
+        key={name}
+        selection={selection}
+        analysis={analysis}
+        view={name}
+        hidden={view !== name}
+      />
+    ));
+  const showResults = view === "Overview" || view === "Distribution";
+  if (!showResults || !analysis) {
+    return (
+      <div className="analysis-layout">
+        {navigation}
+        {experimentPanels}
+        {samplingPanels}
+        {showResults && empty}
+      </div>
+    );
+  }
   const { natural, final } = analysis;
   const sources = [
     {
@@ -569,84 +616,62 @@ export function AnalysisReport({
   ];
   return (
     <div className="analysis-layout">
-      <Navigation
-        view={view}
-        select={setView}
-        canSample={selection !== undefined}
+      {navigation}
+      {experimentPanels}
+      {samplingPanels}
+      <div className="analysis-main">
+        <section className="studio-preview-card analysis-evidence">
+          <h2>{view}</h2>
+          <p className="analysis-run-id">
+            Run <code>{runId}</code>
+          </p>
+          <NaturalMethod natural={natural} />
+          <p>
+            Planned · Exact frozen allocation. Final · Exact weight of
+            replayable complete rounds.
+          </p>
+          <p>
+            Probability represented {ratio(final.coverage)} · Missing{" "}
+            {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
+            retained from {analysis.searched.toLocaleString()} searched
+            {analysis.unclassifiedAttempts > 0 &&
+              ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
+          </p>
+          {final.missing.numerator > 0n && (
+            <p role="status">
+              Provisional pool. Final chances and RTP show assigned mass.
+              Full-pool moments and percentiles are unavailable.
+            </p>
+          )}
+          {analysis.shortfalls > 0 && (
+            <p>
+              {analysis.shortfalls} diversity{" "}
+              {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
+            </p>
+          )}
+        </section>
+        {view === "Overview" && (
+          <Overview analysis={analysis} sources={sources} />
+        )}
+        <Explorer
+          sources={sources}
+          view={view}
+          metric={metric}
+          setMetric={setMetric}
+          selected={selected}
+          chooseRange={(index) => {
+            setSelected(index);
+            setSelectedPayout(null);
+          }}
+          selectedPayout={selectedPayout}
+          choosePayout={setSelectedPayout}
+        />
+      </div>
+      <Inspector
+        sources={sources}
+        selected={selected}
+        selectedPayout={selectedPayout}
       />
-      {selection && (
-        <>
-          <SamplingView
-            selection={selection}
-            analysis={analysis}
-            view="Sessions"
-            hidden={view !== "Sessions"}
-          />
-          <SamplingView
-            selection={selection}
-            analysis={analysis}
-            view="Convergence"
-            hidden={view !== "Convergence"}
-          />
-        </>
-      )}
-      {!isSampleView(view) && (
-        <>
-          <div className="analysis-main">
-            <section className="studio-preview-card analysis-evidence">
-              <h2>{view}</h2>
-              <p className="analysis-run-id">
-                Run <code>{runId}</code>
-              </p>
-              <NaturalMethod natural={natural} />
-              <p>
-                Planned · Exact frozen allocation. Final · Exact weight of
-                replayable complete rounds.
-              </p>
-              <p>
-                Probability represented {ratio(final.coverage)} · Missing{" "}
-                {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
-                retained from {analysis.searched.toLocaleString()} searched
-                {analysis.unclassifiedAttempts > 0 &&
-                  ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
-              </p>
-              {final.missing.numerator > 0n && (
-                <p role="status">
-                  Provisional pool. Final chances and RTP show assigned mass.
-                  Full-pool moments and percentiles are unavailable.
-                </p>
-              )}
-              {analysis.shortfalls > 0 && (
-                <p>
-                  {analysis.shortfalls} diversity{" "}
-                  {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
-                </p>
-              )}
-            </section>
-            {view === "Overview" && (
-              <Overview analysis={analysis} sources={sources} />
-            )}
-            <Explorer
-              sources={sources}
-              view={view}
-              metric={metric}
-              setMetric={setMetric}
-              selected={selected}
-              chooseRange={(index) => {
-                setSelected(index);
-                setSelectedPayout(null);
-              }}
-              selectedPayout={selectedPayout}
-              choosePayout={setSelectedPayout}
-            />
-          </div>
-          <Inspector
-            sources={sources}
-            selected={selected}
-            selectedPayout={selectedPayout}
-          />
-        </>
-      )}
     </div>
   );
 }

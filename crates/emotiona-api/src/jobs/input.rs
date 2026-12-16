@@ -3,7 +3,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-use super::{Error, Result, generation::Revision};
+use super::{
+    Error, Result,
+    generation::{Revision, Sweep},
+};
 use emotiona_contract::feasibility::PlanInput;
 
 pub(super) const MAX_BODY: usize = 272 * 1024;
@@ -23,6 +26,7 @@ pub(super) struct Submission {
     pub(super) settings: Box<RawValue>,
     pub(super) plan: Option<PlanInput>,
     pub(super) revision: Option<Revision>,
+    pub(super) sweep: Option<Sweep>,
 }
 
 #[derive(Deserialize)]
@@ -87,7 +91,7 @@ impl Submission {
 
     pub(super) fn prepare(&self) -> Result<Prepared> {
         self.validate()?;
-        if self.plan.is_some() || self.revision.is_some() {
+        if self.plan.is_some() || self.revision.is_some() || self.sweep.is_some() {
             return Err(Error::Invalid);
         }
         let draft = self.draft.as_deref().ok_or(Error::Invalid)?;

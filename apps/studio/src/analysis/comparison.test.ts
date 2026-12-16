@@ -1,0 +1,68 @@
+import { expect, it } from "vitest";
+import { comparisonIdentity } from "./comparison";
+
+const hash = "1".repeat(64);
+const cyclic = Array.from({ length: 5 }, () => ["A"]);
+const independent = { independentWeights: [["A", 1]] };
+const math = (evaluator: number, reels: unknown) => [
+  "emotiona-lines-math",
+  1,
+  1,
+  evaluator,
+  1,
+  "base",
+  ["A"],
+  reels,
+  [],
+  [],
+];
+const rules = (base: unknown) => ["emotiona-win-rules-math", 4, base, {}];
+const freeSpins = (base: unknown, feature: unknown) => [
+  "emotiona-free-spins-math",
+  5,
+  rules(base),
+  feature,
+  {},
+];
+const identity = (snapshot: unknown) =>
+  comparisonIdentity({
+    snapshot,
+    snapshotHash: hash,
+    planHash: hash,
+    runHash: hash,
+    revision: null,
+    initialSettings: { seedPrefix: Array<number>(24).fill(0) },
+    seedBudget: 64,
+  });
+
+it("retains the inner evaluator and reel model under the same Win Rules wrapper", () => {
+  const a = identity(rules(math(4, cyclic)));
+  const b = identity(rules(math(4, independent)));
+  expect(a.execution).toMatchObject({
+    winRules: 4,
+    base: { evaluator: 4, reelModel: "Cyclic strips" },
+  });
+  expect(b.execution).toMatchObject({
+    winRules: 4,
+    base: { evaluator: 4, reelModel: "Independent cells" },
+  });
+  expect(a.execution).not.toEqual(b.execution);
+  expect(a.execution).not.toEqual(identity(rules(math(6, cyclic))).execution);
+});
+
+it("tracks feature execution independently of the outer maximum return policy", () => {
+  const base = math(4, cyclic);
+  const wrapped = (feature: unknown) => [
+    "emotiona-maximum-return-math",
+    freeSpins(base, feature),
+    { version: 1, kind: "pool-exclusion" },
+  ];
+  const a = identity(wrapped(math(1, cyclic)));
+  const b = identity(wrapped(math(3, independent)));
+  expect(a.limitPolicy).toBe("pool-exclusion");
+  expect(a.execution).toMatchObject({
+    freeSpins: { version: 5, math: { evaluator: 1 } },
+  });
+  expect(a.execution).not.toEqual(b.execution);
+  expect(identity(wrapped(["unknown-feature"])).execution).toBeNull();
+});

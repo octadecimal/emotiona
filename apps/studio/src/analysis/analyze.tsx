@@ -1,11 +1,4 @@
-import { useEffect, useState } from "react";
-import { reportUnauthenticated } from "../auth/client";
-import {
-  jobIdPattern,
-  readGenerationInput,
-  readGenerationResult,
-  requireGenerationOwner,
-} from "../generation/client";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   readRunDraft,
   type RunDraftIdentity,
@@ -17,119 +10,106 @@ import {
 } from "../generation/selection";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
-import { decodeAnalysis, type Analysis } from "./evidence";
+import { CompareRuns } from "./compare-runs";
+import type { Analysis } from "./evidence";
+import { ParameterSweep } from "./parameter-sweep";
+import { readAnalysisRun } from "./read-run";
 import { AnalysisReport } from "./view";
-
-async function readNaturalEvidence(
-  id: string,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (!jobIdPattern.test(id)) throw new Error("Invalid generation result ID.");
-  const response = await fetch(`/api/generation/jobs/${id}/analysis`, {
-    signal,
-  });
-  if (response.status === 401 && !signal.aborted) reportUnauthenticated();
-  if (!response.ok)
-    throw new Error("The selected run evidence is unavailable.");
-  return response.json();
-}
+import "./experiments.css";
 
 function SelectedAnalysis({
-  draft,
   run,
   owner,
+  draft,
+  empty,
 }: {
-  draft: EditorProps<LinesDraft>["draft"];
-  run: SavedGenerationRun;
+  run: SavedGenerationRun | null;
   owner: string;
+  draft: EditorProps<LinesDraft>["draft"];
+  empty: ReactNode;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<
-    | { analysis: Analysis; frozen: RunDraftIdentity | null }
-    | { issue: string }
-    | null
-  >(null);
-  const { id, inputDigest, resultDigest } = run;
+  const [loaded, setLoaded] = useState<{
+    run: SavedGenerationRun;
+    attempt: number;
+    data:
+      | { analysis: Analysis; frozen: RunDraftIdentity | null }
+      | { issue: string };
+  }>();
+  const state =
+    loaded && loaded.run === run && loaded.attempt === attempt
+      ? loaded.data
+      : null;
   useEffect(() => {
+    if (!run) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void requireGenerationOwner(owner, signal)
-      .then(() =>
-        Promise.all([
-          readGenerationInput(id, signal),
-          readGenerationResult(id, signal),
-          readNaturalEvidence(id, signal),
-        ]),
-      )
-      .then(async ([input, result, natural]) => {
-        await requireGenerationOwner(owner, signal);
+    void readAnalysisRun(run, owner, signal)
+      .then(({ analysis, input }) => {
         if (!signal.aborted) {
-          setState({
-            analysis: decodeAnalysis(
-              { inputDigest, resultDigest },
-              input,
-              result,
-              natural,
-            ),
-            frozen: readRunDraft(input.data),
+          setLoaded({
+            run,
+            attempt,
+            data: { analysis, frozen: readRunDraft(input.data) },
           });
         }
       })
       .catch((error: unknown) => {
         if (!signal.aborted) {
-          setState({
-            issue:
-              error instanceof Error
-                ? error.message
-                : "Could not load the selected generation evidence.",
+          setLoaded({
+            run,
+            attempt,
+            data: {
+              issue:
+                error instanceof Error
+                  ? error.message
+                  : "Could not load the selected generation evidence.",
+            },
           });
         }
       });
     return () => controller.abort();
-  }, [id, inputDigest, resultDigest, owner, attempt]);
-  if (state === null) return <p role="status">Loading generation evidence…</p>;
-  if ("issue" in state)
-    return (
+  }, [run, owner, attempt]);
+  const waiting =
+    run &&
+    (state && "issue" in state ? (
       <div className="studio-preview-card">
         <p role="alert">{state.issue}</p>
-        <button
-          type="button"
-          onClick={() => {
-            setState(null);
-            setAttempt((value) => value + 1);
-          }}
-        >
+        <button type="button" onClick={() => setAttempt((value) => value + 1)}>
           Retry analysis
         </button>
       </div>
-    );
+    ) : (
+      <p role="status">Loading generation evidence…</p>
+    ));
+  const current = state && "analysis" in state ? state : null;
   return (
     <>
-      <DraftNotice draft={draft} frozen={state.frozen} />
+      {current && <DraftNotice draft={draft} frozen={current.frozen} />}
       <AnalysisReport
-        analysis={state.analysis}
-        runId={id}
-        selection={{ owner, run }}
+        {...(run &&
+          current && {
+            analysis: current.analysis,
+            runId: run.id,
+            selection: { owner, run },
+          })}
+        empty={run ? waiting : empty}
+        experiments={{
+          compare: <CompareRuns baseline={run} />,
+          sweep: <ParameterSweep owner={owner} draft={draft} />,
+        }}
       />
     </>
   );
 }
 
 export function Analyze({
-  draft,
   available,
   openStage,
+  draft,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
-  const run = selection?.current;
-  return selection && run ? (
-    <SelectedAnalysis
-      key={`${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`}
-      owner={selection.owner}
-      draft={draft}
-      run={run}
-    />
-  ) : (
+  const empty = (
     <section className="studio-preview-card">
       <h2>Choose a generation result</h2>
       <p>
@@ -142,5 +122,20 @@ export function Analyze({
         </button>
       )}
     </section>
+  );
+  if (!selection) return empty;
+  const run = selection.current;
+  return (
+    <SelectedAnalysis
+      key={
+        run
+          ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
+          : selection.owner
+      }
+      owner={selection.owner}
+      run={run}
+      draft={draft}
+      empty={empty}
+    />
   );
 }

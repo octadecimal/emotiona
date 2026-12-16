@@ -82,6 +82,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   const run = await createRun(page, owner, "4000000");
   const secondRun = await createRun(page, owner, "2000000");
+  const repeat = await createRun(page, owner, "4000000");
   // Seed the browser's saved-result reference as if this completed job had
   // been discovered earlier. The production picker authenticates both artifacts.
   await page.evaluate(
@@ -91,7 +92,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
         JSON.stringify({ runs, selected: null }),
       );
     },
-    { owner, runs: [run, secondRun] },
+    { owner, runs: [run, secondRun, repeat] },
   );
   await page.reload();
   await page.getByRole("button", { name: "Try Studio preview" }).click();
@@ -101,6 +102,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     page.getByRole("heading", { name: "Choose a generation result" }),
   ).toBeVisible();
+  const navigation = page.getByRole("navigation", { name: "Analysis views" });
+  await expect(
+    navigation.getByRole("button", { name: "Sessions" }),
+  ).toBeDisabled();
+  await expect(
+    navigation.getByRole("button", { name: "Convergence" }),
+  ).toBeDisabled();
+  await expect(
+    navigation.getByRole("button", { name: "Parameter Sweep" }),
+  ).toBeEnabled();
   await page.getByRole("button", { name: "Open Generate" }).click();
   const saved = page
     .getByRole("region", { name: "Saved results" })
@@ -121,7 +132,6 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await stages.getByRole("button", { name: "Analyze" }).click();
 
-  const navigation = page.getByRole("navigation", { name: "Analysis views" });
   await expect(navigation).toHaveCount(1);
   await expect(
     navigation.getByRole("button", { name: "Sessions" }),
@@ -240,6 +250,34 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   await expect(convergence.getByLabel("Sample seed")).not.toHaveValue(seed);
   expect(samples).toBe(5);
+  await navigation.getByRole("button", { name: "Compare Runs" }).click();
+  const comparison = page.getByRole("region", { name: "Compare Runs" });
+  await comparison.getByLabel("Other run").selectOption(repeat.id);
+  await comparison
+    .getByRole("button", { name: "Compare selected runs" })
+    .click();
+  await expect(
+    comparison.getByText(
+      "Payout units, execution versions and limit policy align.",
+    ),
+  ).toBeVisible();
+  await expect(
+    comparison.getByRole("row", { name: /Natural RTP/u }),
+  ).toContainText("+0 pp");
+  await comparison.getByLabel("Other run").selectOption(secondRun.id);
+  await comparison
+    .getByRole("button", { name: "Compare selected runs" })
+    .click();
+  await expect(
+    comparison.getByText("Configured payout caps differ."),
+  ).toBeVisible();
+  await expect(
+    comparison.getByRole("row", { name: /Natural RTP/u }),
+  ).not.toContainText(" pp");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(first.width);
+
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(
     ranks.getByRole("button", { name: "Highest 30×" }),
@@ -278,6 +316,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   }
 
   await stages.getByRole("button", { name: "Generate" }).click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   const replacement = page
     .getByRole("region", { name: "Saved results" })
     .getByRole("button", { name: `Result ${secondRun.id.slice(0, 8)}` });

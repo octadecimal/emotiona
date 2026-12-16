@@ -28,7 +28,17 @@ CREATE TABLE IF NOT EXISTS artifact_reservation_leases (
     FOREIGN KEY (owner, reservation_key)
         REFERENCES artifact_reservations(owner, key) ON DELETE CASCADE
 ) STRICT;
-CREATE VIEW IF NOT EXISTS generation_live_history AS
+-- Sweep coordinates are descriptive metadata. The worker's immutable input
+-- contract and checkpoint digests must survive rolling back the binary.
+CREATE TABLE IF NOT EXISTS generation_sweep_points (
+    owner INTEGER NOT NULL,
+    job_id TEXT NOT NULL,
+    details TEXT NOT NULL CHECK (json_valid(details)),
+    PRIMARY KEY (owner, job_id),
+    FOREIGN KEY (owner, job_id) REFERENCES generation_runs(owner, job_id) ON DELETE CASCADE
+) STRICT;
+DROP VIEW IF EXISTS generation_live_history;
+CREATE VIEW generation_live_history AS
 SELECT j.owner, j.id, j.created_at, j.expires_at,
        CASE WHEN r.paused = 1 AND j.expires_at IS NULL THEN 'paused' ELSE j.state END AS state,
        j.snapshot_hash, j.seed_count, j.cursor, j.failure,
@@ -37,16 +47,18 @@ SELECT j.owner, j.id, j.created_at, j.expires_at,
                'revision', json_extract(CAST(i.bytes AS TEXT), '$.revision'),
                'targetHash', json_extract(CAST(i.bytes AS TEXT), '$.targetHash'),
                'planHash', json_extract(CAST(i.bytes AS TEXT), '$.planHash'),
-               'sourceJob', json_extract(CAST(i.bytes AS TEXT), '$.sourceJob')
+               'sourceJob', json_extract(CAST(i.bytes AS TEXT), '$.sourceJob'),
+               'sweep', json(s.details)
            )
        END AS provenance,
        i.digest AS artifact_input_digest, o.digest AS result_digest,
-       i.size + coalesce(o.size, 0) + length(j.retained) AS bytes,
+       i.size + coalesce(o.size, 0) + length(j.retained) + coalesce(length(s.details), 0) AS bytes,
        b.job_id IS NOT NULL AS bookmarked
 FROM generation_runs r
 JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
 JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
 LEFT JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
+LEFT JOIN generation_sweep_points s ON s.owner = j.owner AND s.job_id = j.id
 LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id;
 CREATE TABLE IF NOT EXISTS generation_expired_history (
     owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

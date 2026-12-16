@@ -207,6 +207,16 @@ export type GenerationSettings = {
   enumerationLimit: number;
 };
 
+export type SweepProvenance = {
+  studyId: string;
+  sourceMathHash: string;
+  symbolId: string;
+  matchCount: number;
+  point: number;
+  awardUnits: string;
+  payoutOnly?: boolean;
+};
+
 export function submitGeneration(
   input: {
     owner: string;
@@ -214,6 +224,7 @@ export function submitGeneration(
     draft: unknown;
     plan: object;
     settings: GenerationSettings;
+    sweep?: SweepProvenance;
   },
   signal: AbortSignal,
 ) {
@@ -283,22 +294,42 @@ async function readArtifact(
   id: string,
   kind: "input" | "result" | "progress",
   signal: AbortSignal,
+  verifyBytes = false,
 ) {
   const response = await requestGeneration(`${path(id)}/${kind}`, signal);
   const digest = /^"([a-f0-9]{64})"$/u.exec(
     response.headers.get("ETag") ?? "",
   )?.[1];
   if (!digest || !digestPattern.test(digest)) invalidGeneration();
+  if (verifyBytes) {
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 2 * 1024 * 1024) invalidGeneration();
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    const actual = Array.from(new Uint8Array(hash), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    if (actual !== digest) invalidGeneration();
+    const data = await readGenerationJson(new Response(bytes));
+    return { data, digest };
+  }
   const data = await readGenerationJson(response);
   return { data, digest };
 }
 
-export function readGenerationInput(id: string, signal: AbortSignal) {
-  return readArtifact(id, "input", signal);
+export function readGenerationInput(
+  id: string,
+  signal: AbortSignal,
+  verifyBytes = false,
+) {
+  return readArtifact(id, "input", signal, verifyBytes);
 }
 
-export function readGenerationResult(id: string, signal: AbortSignal) {
-  return readArtifact(id, "result", signal);
+export function readGenerationResult(
+  id: string,
+  signal: AbortSignal,
+  verifyBytes = false,
+) {
+  return readArtifact(id, "result", signal, verifyBytes);
 }
 
 export function readGenerationProgress(id: string, signal: AbortSignal) {

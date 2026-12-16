@@ -1,0 +1,88 @@
+.experiment-panel {
+  min-width: 0;
+}
+
+@media (min-width: 75rem) {
+  .experiment-panel {
+    grid-column: 2 / -1;
+  }
+}
+
+.experiment-card {
+  overflow-wrap: anywhere;
+}
+
+.experiment-card form,
+.experiment-card table,
+.experiment-card details,
+.experiment-card button,
+.experiment-card section {
+  margin-top: 0.65rem;
+}
+
+.experiment-card fieldset {
+  min-width: 0;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.45rem;
+  padding: 0.6rem;
+}
+
+.experiment-form,
+.experiment-columns,
+.experiment-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.65rem;
+}
+
+.experiment-form label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.experiment-form select,
+.experiment-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem;
+  color: inherit;
+  background: var(--preview-surface);
+  border: 1px solid var(--preview-border);
+  border-radius: 0.35rem;
+}
+
+.experiment-form button {
+  align-self: end;
+}
+
+.experiment-card table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.experiment-card th,
+.experiment-card td {
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px solid var(--preview-border);
+}
+
+.experiment-points {
+  padding: 0;
+  list-style: none;
+}
+
+.experiment-points li {
+  padding: 0.65rem;
+  border: 1px solid var(--preview-border);
+  border-radius: 0.45rem;
+}
+
+.experiment-card dt {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+}

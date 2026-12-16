@@ -43,6 +43,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
             enumeration_limit: 1,
             max_retained: 1,
         },
+        None,
     )
     .unwrap();
     store::enqueue_run(&auth, &account, RUN, prepared, None).unwrap();

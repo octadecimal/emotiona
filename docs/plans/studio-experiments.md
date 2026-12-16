@@ -52,19 +52,15 @@ Rules:
 
 ### Slice 3: Compare Runs and Parameter Sweep
 
-- **Status:** in progress
+- **Status:** merged in #209
 - **Depends on:** Slice 2, studio-analysis/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
-
-**Outcome** Two experiment views share analysis navigation and jobs (Decisions 1, 2).
-
 **Changes for members** Compare two runs or explore a parameter without overwriting your game.
 
-Align run identities, methods, units and sample uncertainty. Flag incompatible comparisons. Vary one named parameter within declared bounds on isolated copies. Preview total cost, allow cancellation and retain partial provenance. Adopt selected values through the ordinary draft validator.
+The opt-in Analyze views compare independently verified generation artifacts and run a three-point sweep of one paytable award. Comparisons align wager units, execution versions, reel models, maximum return policies, methods, and represented pool coverage. Generation history records each submitted point alongside its immutable input. It distinguishes the verified center from the client-reported source for other points.
 
-**Verify** Sweep three values with a locked neighbor. Reproduce the center run, cancel midway and verify the source revision stayed unchanged.
+Sweeps freeze the allocation and seed settings across isolated copies, preview their search budget, and reproduce the center by matching both artifact digests. Applied complete-round targets require explicit approval to sweep payout targets only for the current revision. Completed alternatives can be adopted through the normal paytable validator only against the unchanged source draft. Adoption preserves locked neighbors and can be undone.
 
 ### Slice 4: Personal library and imports
 
