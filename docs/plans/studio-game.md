@@ -23,8 +23,11 @@ The existing source-specific workflows force a choice between authored rules and
 
 ### Slice 1: Cyclic Lines evaluator
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** A seeded game reveals and pays one complete Lines round (Decisions 1, 3, 4).
 
@@ -34,8 +37,11 @@ For the first fixture use five independent cyclic stops, three visible rows and 
 
 ### Slice 2: Symbols and parameter inspector
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-shell/1, studio-foundation/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Symbols and parameter inspector](mockups/studio-game/2.html)
 
@@ -49,8 +55,11 @@ Separate display metadata from mathematical IDs. Edit symbols, overlapping group
 
 ### Slice 3: Live reel manipulation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Live reel manipulation](mockups/studio-game/3.html)
 
@@ -64,8 +73,11 @@ Show stops, visible rows, wrap and selection. Move, swap, copy and lock stops. R
 
 ### Slice 4: Mixed lengths and constraints
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Mixed lengths and constraints](mockups/studio-game/4.html)
 
@@ -79,8 +91,11 @@ Support independent minimum, maximum and fixed length along with locked position
 
 ### Slice 5: Paytable authoring
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Paytable authoring](mockups/studio-game/5.html)
 
@@ -94,8 +109,11 @@ Inspect symbol and count, set increments, disable matches and adjust preferred p
 
 ### Slice 6: Paths and scenario testing
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 5
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Paths and scenario testing](mockups/studio-game/6.html)
 
@@ -109,8 +127,11 @@ Edit active cells, presets, mirror, duplicate disabled, distinct generation and 
 
 ### Slice 7: Weights, counts and clustering
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Reels and independent cell draws share authoring controls (Decisions 1, 2).
 
@@ -122,8 +143,11 @@ Give the active source sole authority over natural probabilities. Convert relati
 
 ### Slice 8: Wilds, scatter and award resolution
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 6
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** The rule engine explains competing awards (Decision 3).
 
@@ -135,8 +159,11 @@ Compose wild exclusions, own pay, scatter and count rules with direction, minimu
 
 ### Slice 9: Ways and topology
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 8
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Rules can evaluate paths beyond rectangular lines (Decision 3).
 

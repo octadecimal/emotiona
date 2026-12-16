@@ -30,8 +30,11 @@ Until revision storage is available, label changes as session-only and warn befo
 
 ### Slice 1: Workspace and history
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Workspace and history](mockups/studio-shell/1.html)
 
@@ -45,8 +48,11 @@ Use the existing React Studio, strict runtime decoders and scoped subscriptions.
 
 ### Slice 2: Round player
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-foundation/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Playback consumes shared events without recomputing wins (Decisions 1, 2).
 
@@ -58,8 +64,11 @@ Render visible grids, accepted positions, counters, intermediate awards and tota
 
 ### Slice 3: First complete journey
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-game/3, studio-game/5, studio-generation/4, studio-analysis/1, studio-export/3, studio-experiments/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** An editable game reaches a verified package without optimization (Decisions 1, 2).
 
@@ -71,8 +80,11 @@ Join the independently available preview editors without resetting their drafts 
 
 ### Slice 4: Migration and default entry
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 3, studio-foundation/4, studio-experiments/2, studio-game/7
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Compatible copies open in the new workspace and legacy links remain readable (Decision 3).
 
@@ -84,8 +96,11 @@ Route by stored version. Preview conversion, preserve account boundaries, requir
 
 ### Slice 5: Guidance and full workflow
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 4, studio-optimize/4, studio-analysis/3, studio-experiments/3, studio-export/4, studio-features/4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** The completed workflow and its help agree across stages (Decisions 1, 2).
 

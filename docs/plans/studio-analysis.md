@@ -21,8 +21,11 @@ Targeted discovery biases observations. Designers need the denominator, method a
 
 ### Slice 1: Overview and distribution
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-generation/3, studio-shell/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Overview and distribution](mockups/studio-analysis/1.html)
 
@@ -36,8 +39,11 @@ Compute expectation, hit, profit, break-even, partial returns, tails, quantiles,
 
 ### Slice 2: Sessions and convergence
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-shell/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 Mockup: [Sessions and convergence](mockups/studio-analysis/2.html)
 
@@ -51,8 +57,11 @@ Use fresh seeded samples from natural rules or the weighted pool. Display cumula
 
 ### Slice 3: Breakdown reconciliation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-generation/6
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Symbols and Lines, Features and Pool Diversity reconcile to the run (Decisions 1, 2).
 

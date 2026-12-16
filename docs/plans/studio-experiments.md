@@ -21,8 +21,11 @@ Changing a paytable can change feature flow. Previous results must remain attrib
 
 ### Slice 1: Revision persistence
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** studio-foundation/2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Drafts autosave with conflict detection and named immutable revisions (Decisions 1, 2).
 
@@ -32,8 +35,11 @@ Extend the existing games service with versioned storage and optimistic concurre
 
 ### Slice 2: History and retention
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-shell/1, studio-generation/3
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Saved games reopen with explicit result availability (Decisions 1, 2).
 
@@ -45,8 +51,11 @@ Restore stage, selection and revision. Offer fork, compare and selective adoptio
 
 ### Slice 3: Compare Runs and Parameter Sweep
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, studio-analysis/1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Two experiment views share analysis navigation and jobs (Decisions 1, 2).
 
@@ -58,8 +67,11 @@ Align run identities, methods, units and sample uncertainty. Flag incompatible c
 
 ### Slice 4: Personal library and imports
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, studio-game/7
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-15.
 
 **Outcome** Designers reuse independent copies with mapped references (Decision 2).
 
