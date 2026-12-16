@@ -1,3 +1,4 @@
+import { Generate } from "../generation/generate";
 import { LiveMix } from "../targets/live-mix-view";
 import { FitView } from "./fit-view";
 import { decodeLinesDraft, linesMode } from "./lines-draft";
@@ -22,11 +23,17 @@ const optimizeEditor = {
   View: FitView,
 } satisfies StudioEditor<LinesDraft>;
 
+const generateEditor = {
+  requires: ["lines-generation"],
+  View: Generate,
+} satisfies StudioEditor<LinesDraft>;
+
 export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
   capabilities: new Set([
     ...symbolsEditor.requires,
     ...targetsEditor.requires,
     ...optimizeEditor.requires,
+    ...generateEditor.requires,
   ]),
   decode: decodeLinesDraft,
   modes: () => [linesMode],
@@ -50,6 +57,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
     game: symbolsEditor,
     targets: targetsEditor,
     optimize: optimizeEditor,
+    generate: generateEditor,
   },
   panels: { inspector: LinesInspector, preview: LinesPreview },
   panelCapabilities: {

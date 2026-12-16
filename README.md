@@ -83,3 +83,8 @@ Chromium and Firefox accept the secure session cookie on `http://127.0.0.1` and
 Studio saves personal fixed-payout games to the signed-in account. Wait for
 **Saved** before closing the tab. Reload the game link to resume, or use
 **Open game** on Welcome. Samples, tours and standalone replays are temporary.
+
+To try live Lines generation, choose **Try Studio preview** on Welcome, then
+**Quick start**, **Continue to Generate**, and **Start search**. The preview
+draft is session-only. The signed-in account can reopen retained job results
+for 24 hours.

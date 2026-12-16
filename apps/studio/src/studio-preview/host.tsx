@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { GenerationSelectionProvider } from "../generation/selection";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft } from "./draft";
 import { availableStages, landingStage, readStage } from "./registry";
@@ -279,27 +280,29 @@ export function StudioPreviewHost<Draft>({
       </PreviewEntry.Provider>
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <PreviewViewer.Provider value={viewer}>
-            <StudioShell
-              available={available}
-              draft={opened.draft}
-              registry={registry}
-              source={opened.source}
-              modes={opened.modes}
-              stage={stage}
-              visible={showDraft}
-              onStage={(requested) => {
-                if (requested === stage) return;
-                writeRoute(requested, opened.id, "pushState");
-                setOpened({ ...opened, requested });
-              }}
-              exitButton={
-                <button ref={exitButton} type="button" onClick={requestExit}>
-                  Return to existing Studio
-                </button>
-              }
-            />
-          </PreviewViewer.Provider>
+          <GenerationSelectionProvider key={viewer} owner={viewer}>
+            <PreviewViewer.Provider value={viewer}>
+              <StudioShell
+                available={available}
+                draft={opened.draft}
+                registry={registry}
+                source={opened.source}
+                modes={opened.modes}
+                stage={stage}
+                visible={showDraft}
+                onStage={(requested) => {
+                  if (requested === stage) return;
+                  writeRoute(requested, opened.id, "pushState");
+                  setOpened({ ...opened, requested });
+                }}
+                exitButton={
+                  <button ref={exitButton} type="button" onClick={requestExit}>
+                    Return to existing Studio
+                  </button>
+                }
+              />
+            </PreviewViewer.Provider>
+          </GenerationSelectionProvider>
           <AlertDialog.Root
             open={showDraft && confirmExit}
             onOpenChange={setConfirmExit}

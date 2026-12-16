@@ -50,7 +50,7 @@ export default defineConfig({
             // Desktop and phone live runs may overlap on two-core CI runners.
             env: {
               EMOTIONA_ADDR: apiAddress,
-              EMOTIONA_MAX_RUNS: "4",
+              EMOTIONA_MAX_RUNS: process.env.EMOTIONA_E2E_MAX_RUNS ?? "4",
               EMOTIONA_DATA_DIR: dataDir,
               EMOTIONA_STATIC_DIR: staticDir,
             },

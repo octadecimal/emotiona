@@ -68,21 +68,18 @@ Rules:
 
 ### Slice 4: Live generation
 
-- **Status:** in progress
+- **Status:** merged in #200
 - **Depends on:** Slice 3, studio-targets/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [live Lines generation](../../apps/studio/src/generation/generate.tsx) to the opt-in Studio. Designers can go straight from Targets to Generate, watch the pool fill, replay observed discovery, and extend a short search from its last committed checkpoint.
 
-Mockup: [Live generation](mockups/studio-generation/4.html)
+Rules:
 
-**Outcome** The direct path from Targets runs without a fitted candidate (Decisions 1, 2).
-
-**Changes for members** Watch a pool fill, revisit discovery and extend a short search.
-
-Offer preview, standard, thorough and custom budgets with explicit limits on time, seeds, memory and convergence. Show budget controls, filling buckets, rates, provisional return, variety and missing counts. Stream deltas with reconnect recovery and bounded rendering. Give recorded history its own clock, pause, seek, speed and reduced-motion mode. Surface saved results separately from the live job.
-
-**Verify** Run a short search from an unchanged game, seek backwards as work continues, then pause the actual job. Assert no stale update can replace a newer run on phone or desktop.
+- Freeze the current game, exact target allocation and seed order when the job starts. Bound work by seed and retained-outcome limits. Coverage and mandatory diversity determine completeness. Count unclassified attempts as searched positions and report them separately.
+- Keep job status available under worker-slot pressure and back off checkpoint reads. Stop on invalid or mismatched evidence and preserve the owner's reconnect pointer across session changes.
+- Keep recorded seek, speed and reduced motion separate from live pause, resume and end controls. Derive observed rates and recorded time from running intervals. Share the connected-client pause deadline across tabs.
+- Keep terminal results separate from the active job. Check the owner's immutable input and result artifact digests before restoring a shared selection. Preserve the earlier result when extending a run.
 
 ### Slice 5: Conditional weight inspector
 

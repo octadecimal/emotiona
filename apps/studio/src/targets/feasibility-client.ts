@@ -115,7 +115,7 @@ function searchInstruction(status: unknown) {
   }
 }
 
-function blockerText(value: unknown) {
+export function blockerText(value: unknown) {
   const blocker = record(value);
   const scope = () => `${payout(blocker.lower)} to ${payout(blocker.upper)}`;
   switch (blocker.code) {
