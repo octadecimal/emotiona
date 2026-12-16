@@ -593,8 +593,8 @@ fn reads_independent_cells_and_rejects_future_evaluators() {
             .iter()
             .any(|event| event["payload"]["kind"] == "cells-revealed")
     );
-    for version in [2, 5, 6] {
-        assert!(check_evaluator(version).is_err());
+    for version in [0, 2, 8] {
+        assert!(required_event_capabilities(version).is_err());
         let unrecognized = repack(unpack(&archive), |manifest, bodies| {
             let mut math: Value = serde_json::from_slice(&bodies[0]).unwrap();
             math[3] = json!(version);
@@ -626,7 +626,7 @@ fn bounds_a_real_large_ledger_at_the_reserved_size() {
 }
 
 #[test]
-fn refuses_valid_free_spins_topology_and_grid_effects_definitions() {
+fn reads_feature_evaluators_only_in_capability_archives() {
     let free_spins = resolve_lines(include_str!(
         "../../../emotiona-contract/tests/fixtures/free-spins-v5.json"
     ))
@@ -682,10 +682,10 @@ fn refuses_valid_free_spins_topology_and_grid_effects_definitions() {
         let mut discovery = run.start();
         run.scan(&mut discovery, 0..1).unwrap();
         assert!(run.build_pool(&discovery).unwrap().is_complete());
-        let error = encode_run_package(
+        let exported = encode_run_package(
             Kind::Verified,
             Origin {
-                run_id: "unsupported".into(),
+                run_id: "feature".into(),
                 revision_id: None,
                 input_digest: "a".repeat(64),
                 result_digest: "b".repeat(64),
@@ -695,14 +695,325 @@ fn refuses_valid_free_spins_topology_and_grid_effects_definitions() {
             &discovery,
             usize::MAX,
         )
-        .unwrap_err();
-        assert!(error.to_string().contains("evaluator is unsupported"));
+        .unwrap();
+        let manifest: Value = serde_json::from_slice(&unpack(&exported)[0]).unwrap();
+        assert_eq!(manifest["version"], 7);
+        let package = read_run_package(exported.as_slice(), Some(0)).unwrap();
+        assert_eq!(package.round.unwrap()["total"], "2000000");
         let forged = repack(unpack(&base_archive), |manifest, bodies| {
             manifest["mathHash"] = json!(snapshot.math_hash());
             bodies[0] = [snapshot.canonical_math(), b"\n"].concat();
         });
-        rejects(forged, "evaluator is unsupported");
+        rejects(forged, "event capabilities");
     }
+}
+
+const FEATURE_STUDY: &str =
+    include_str!("../../../emotiona-contract/tests/fixtures/free-spins-export-v7.json");
+
+fn feature_archive(
+    draft: &str,
+    payout: u64,
+    cap: u64,
+    budget: u32,
+    pin_all: bool,
+) -> io::Result<Vec<u8>> {
+    let snapshot = resolve_lines(draft).unwrap();
+    let plan = serde_json::from_value(json!({
+        "cap":Amount(cap),"ranges":[],"exacts":[{"payout":Amount(payout),
+        "probability":{"numerator":"1","denominator":"1"}}]
+    }))
+    .unwrap();
+    let mut run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: budget,
+            evidence_seeds: 0,
+            enumeration_limit: 1,
+            max_retained: budget,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..budget).unwrap();
+    if pin_all {
+        let pattern = discovery.outcomes().next().unwrap().pattern_hash.clone();
+        run = run.with_pattern_pins(BTreeMap::from([(
+            Amount(payout),
+            BTreeMap::from([(pattern, 10_000)]),
+        )]));
+    }
+    encode_run_package(
+        Kind::Verified,
+        Origin {
+            run_id: "feature-study".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        &snapshot,
+        &discovery,
+        usize::MAX,
+    )
+}
+
+#[test]
+fn reads_the_five_times_study_and_rejects_a_missing_multiplier_at_the_same_total() {
+    let bytes = feature_archive(FEATURE_STUDY, 5_000_000, 8_000_000, 1, false).unwrap();
+    let read = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+    assert_eq!(read.version, 7);
+    assert_eq!(
+        read.required_event_capabilities,
+        [
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables
+        ]
+    );
+    assert_eq!(read.rtp, share(5, 1));
+    let round = read.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    let credits: Vec<_> = events
+        .iter()
+        .filter(|event| event["payload"]["kind"] == "award-applied")
+        .map(|event| event["delta"].as_str().unwrap())
+        .collect();
+    assert_eq!(credits, ["2000000", "1000000", "2000000"]);
+    let multipliers: Vec<_> = events
+        .iter()
+        .filter(|event| event["payload"]["id"] == "current-multiplier")
+        .map(|event| {
+            (
+                &event["payload"]["scope"],
+                &event["payload"]["value"]["value"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        multipliers,
+        [(&json!("spin"), &json!(1)), (&json!("spin"), &json!(2))]
+    );
+    assert_eq!(events.last().unwrap()["runningTotal"], "5000000");
+
+    let missing_multiplier = repack(unpack(&bytes), |manifest, bodies| {
+        let mut rounds = records(&bodies[3]);
+        let events = rounds[0]["events"].as_array_mut().unwrap();
+        let multiplier = events
+            .iter()
+            .position(|event| event["payload"]["id"] == "current-multiplier")
+            .unwrap();
+        events.remove(multiplier);
+        for (sequence, event) in events.iter_mut().enumerate() {
+            event["sequence"] = json!(sequence);
+        }
+        assert_eq!(events.last().unwrap()["runningTotal"], "5000000");
+        manifest["odds"]["eventCount"] = json!(events.len());
+        bodies[3] = encode_records(rounds);
+    });
+    rejects(
+        missing_multiplier,
+        "delivered events differ from deterministic replay",
+    );
+
+    for invalid_capabilities in [
+        json!([]),
+        json!(["scoped-variables", "feature-transitions"]),
+        json!(["feature-transitions", "feature-transitions"]),
+        json!([
+            "feature-transitions",
+            "scoped-variables",
+            "grid-transformations"
+        ]),
+    ] {
+        rejects(
+            repack(unpack(&bytes), |manifest, _| {
+                manifest["requiredEventCapabilities"] = invalid_capabilities;
+            }),
+            "event capabilities",
+        );
+    }
+    rejects(
+        repack(unpack(&bytes), |manifest, _| {
+            manifest
+                .as_object_mut()
+                .unwrap()
+                .remove("requiredEventCapabilities");
+        }),
+        "event capabilities",
+    );
+    rejects(
+        repack(unpack(&bytes), |manifest, _| {
+            manifest["requiredEventCapabilities"][0] = json!("future-event");
+        }),
+        "unknown variant",
+    );
+    for downgrade in [5, 6] {
+        rejects(
+            repack(unpack(&bytes), |manifest, _| {
+                manifest["version"] = json!(downgrade);
+            }),
+            "archive version",
+        );
+    }
+    let lines = make(Kind::Verified, 1).unwrap();
+    rejects(
+        repack(unpack(&lines), |manifest, _| {
+            manifest["requiredEventCapabilities"] = json!(["scoped-variables"]);
+        }),
+        "event capabilities",
+    );
+    rejects(
+        repack(unpack(&lines), |manifest, _| {
+            manifest["version"] = json!(7);
+            manifest["requiredEventCapabilities"] =
+                json!(["feature-transitions", "scoped-variables"]);
+        }),
+        "event capabilities",
+    );
+}
+
+#[test]
+fn free_spins_preserve_an_in_feature_cap_stop_and_a_complete_capped_continuation() {
+    let cap = 4_000_000;
+    let bytes = feature_archive(FEATURE_STUDY, cap, cap, 1, false).unwrap();
+    let read = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+    let round = read.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    assert_eq!(events.last().unwrap()["payload"]["reason"], "hard-cap");
+    assert_eq!(
+        events.last().unwrap()["modePath"],
+        json!(["base", "free-spins"])
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["payload"]["kind"] == "feature-exited")
+    );
+    let last_credit = &events[events.len() - 2];
+    assert_eq!(last_credit["delta"], "1000000");
+    assert_eq!(last_credit["payload"]["requested"], "2000000");
+    assert_eq!(round["total"], "4000000");
+
+    let mut study: Value = serde_json::from_str(FEATURE_STUDY).unwrap();
+    study["maximumReturnPolicy"] = json!({"version":1,"kind":"capped-continuation"});
+    let bytes = feature_archive(&study.to_string(), cap, cap, 1, false).unwrap();
+    let read = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+    assert_eq!(read.pool[0].raw_award, Some(RoundAward(5_000_000)));
+    assert_eq!(read.pool[0].payout, Amount(cap));
+    let round = read.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    assert_eq!(
+        events[events.len() - 2]["payload"]["kind"],
+        "feature-exited"
+    );
+    assert_eq!(events.last().unwrap()["payload"]["reason"], "finished");
+    assert_eq!(round["maximumReturn"]["rawAward"], "5000000");
+    assert_eq!(round["maximumReturn"]["creditedAward"], "4000000");
+}
+
+#[test]
+fn reads_a_final_spin_retrigger_and_the_feature_boundary() {
+    let draft = include_str!("../../../emotiona-contract/tests/fixtures/free-spins-v5.json");
+    let bytes = feature_archive(draft, 17_000_000, 20_000_000, 4, false).unwrap();
+    let package = read_run_package(bytes.as_slice(), Some(3)).unwrap();
+    let round = package.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    let spins: Vec<_> = events
+        .iter()
+        .filter(|event| event["payload"]["id"] == "spins-remaining")
+        .map(|event| {
+            assert_eq!(event["payload"]["scope"], "feature");
+            event["payload"]["value"]["value"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(spins, [2, 1, 0, 3, 2, 1, 0]);
+    assert_eq!(
+        events[events.len() - 2]["payload"]["kind"],
+        "feature-exited"
+    );
+    assert_eq!(events.last().unwrap()["modePath"], json!(["base"]));
+    assert_eq!(round["total"], "17000000");
+}
+
+#[test]
+fn feature_archives_bind_pins_and_policy_while_replaying_cap_stops_and_refills() {
+    let mut grid: Value = serde_json::from_str(FEATURE_STUDY).unwrap();
+    grid["evaluatorVersion"] = json!(7);
+    grid.as_object_mut().unwrap().remove("freeSpins");
+    grid["winRules"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    grid["gridEffects"] = json!({"repeat":"cascade","limit":1,"refill":[["a",1]],"actions":[]});
+    let hard_stop = feature_archive(&grid.to_string(), 1_000_000, 1_000_000, 1, false).unwrap();
+    let stop = read_run_package(hard_stop.as_slice(), Some(0))
+        .unwrap()
+        .round
+        .unwrap();
+    let events = stop["events"].as_array().unwrap();
+    assert_eq!(events.last().unwrap()["payload"]["reason"], "hard-cap");
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["payload"]["kind"] == "grid-transformed")
+    );
+
+    let policy = json!({"version":1,"kind":"capped-continuation"});
+    grid["maximumReturnPolicy"] = policy.clone();
+    let continued = feature_archive(&grid.to_string(), 1_000_000, 1_000_000, 1, true).unwrap();
+    let package = read_run_package(continued.as_slice(), Some(0)).unwrap();
+    assert_eq!(package.version, 7);
+    assert_eq!(package.pool[0].raw_award, Some(RoundAward(2_000_000)));
+    assert_eq!(package.pool[0].weight, share(1, 1));
+    assert!(package.pattern_pins.contains_key(&Amount(1_000_000)));
+    let round = package.round.unwrap();
+    let events = round["events"].as_array().unwrap();
+    assert_eq!(
+        round["maximumReturn"],
+        json!({
+            "policy":policy,"rawAward":"2000000","creditedAward":"1000000","poolEligible":true
+        })
+    );
+    assert_eq!(events.last().unwrap()["payload"]["reason"], "finished");
+    let refill = events
+        .iter()
+        .find(|event| event["payload"]["operation"] == "cascade")
+        .unwrap();
+    assert_eq!(refill["payload"]["before"], json!(vec![vec!["star"; 3]; 5]));
+    assert_eq!(refill["payload"]["after"], json!(vec![vec!["a"; 3]; 5]));
+    let draws = refill["payload"]["drawSequences"].as_array().unwrap();
+    assert_eq!(draws.len(), 15);
+    for index in draws {
+        let draw = &events[index.as_u64().unwrap() as usize]["payload"];
+        assert_eq!(draw["kind"], "drawn");
+        assert_eq!(draw["value"], 0);
+    }
+    rejects(
+        repack(unpack(&continued), |manifest, _| {
+            manifest["maximumReturn"]["policy"]["kind"] = json!("natural-limit");
+        }),
+        "maximum return policy",
+    );
+    rejects(
+        repack(unpack(&continued), |manifest, _| {
+            manifest["distributionHash"] = json!("0".repeat(64));
+        }),
+        "distribution identity",
+    );
+
+    grid["maximumReturnPolicy"]["kind"] = json!("pool-exclusion");
+    let error = feature_archive(&grid.to_string(), 1_000_000, 1_000_000, 1, false).unwrap_err();
+    assert!(error.to_string().contains("uncovered positive payout"));
+    grid["maximumReturnPolicy"]["kind"] = json!("natural-limit");
+    let natural = feature_archive(&grid.to_string(), 2_000_000, 3_000_000, 1, false).unwrap();
+    let package = read_run_package(natural.as_slice(), Some(0)).unwrap();
+    assert_eq!(package.rtp, share(2, 1));
+    assert_eq!(
+        package.round.unwrap()["maximumReturn"]["creditedAward"],
+        "2000000"
+    );
 }
 
 #[test]

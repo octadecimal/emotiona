@@ -20,6 +20,9 @@ use crate::{
     wire::{FILES, File, FileEvidence, MAX_RECORD, Record, canonical_json, next_record, valid_id},
 };
 
+pub use capabilities::{EventCapability, required_event_capabilities};
+mod capabilities;
+
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +30,7 @@ const CORE_VERSION: u32 = 2;
 const SUPPLEMENTED_VERSION: u32 = 3;
 const MAXIMUM_RETURN_VERSION: u32 = 4;
 const REFINED_VERSION: u32 = 5;
+const FEATURE_VERSION: u32 = 7;
 const MANIFEST: File = File {
     path: "manifest.json",
     limit: 256 * 1024,
@@ -132,6 +136,12 @@ struct Manifest {
     seed_shortfalls: Vec<SeedShortfall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     maximum_return: Option<MaximumReturnStats>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    required_event_capabilities: Option<Vec<EventCapability>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -177,6 +187,8 @@ impl Record for Value {
 
 #[derive(Debug)]
 pub struct RunPackage {
+    pub version: u32,
+    pub required_event_capabilities: Vec<EventCapability>,
     pub kind: Kind,
     pub origin: Origin,
     pub math_hash: String,
@@ -232,9 +244,10 @@ pub fn encode_run_package_with_supplements(
         snapshot.math_hash() == run.allocation().identity().math_hash(),
         "definition identity disagrees with the frozen run",
     )?;
+    let evaluator = snapshot.snapshot().evaluator_version;
+    let event_capabilities = required_event_capabilities(evaluator)?;
     let pool = run.build_pool(discovery).map_err(engine)?;
-    let seed_shortfalls =
-        check_run_eligibility(kind, snapshot.snapshot().evaluator_version, &pool)?;
+    let seed_shortfalls = verify_minima(kind, &pool)?;
     let checkpoint = discovery.checkpoint().map_err(engine)?;
     let targets = Targets {
         allocation: run.allocation().clone(),
@@ -252,6 +265,7 @@ pub fn encode_run_package_with_supplements(
     let mut event_count = 0;
     for (row, outcome) in expected_rows(&pool) {
         let round = run.replay(outcome).map_err(engine)?;
+        capabilities::check_events(event_capabilities, round.events())?;
         event_count += round.events().len() as u32;
         append_record(&mut rows, &row, FILES[2].limit)?;
         append_record(&mut events, &round, FILES[3].limit)?;
@@ -286,7 +300,13 @@ pub fn encode_run_package_with_supplements(
     }
     let maximum_return = pool.maximum_return();
     let manifest = encode(&Manifest {
-        version: supplements.archive_version(run.pattern_pins(), maximum_return.is_some()),
+        version: if event_capabilities.is_empty() {
+            supplements.archive_version(run.pattern_pins(), maximum_return.is_some())
+        } else {
+            FEATURE_VERSION
+        },
+        required_event_capabilities: (!event_capabilities.is_empty())
+            .then(|| event_capabilities.to_vec()),
         maximum_return,
         kind,
         origin,
@@ -333,7 +353,7 @@ pub fn check_run_eligibility(
     evaluator: u32,
     pool: &Pool,
 ) -> io::Result<Vec<SeedShortfall>> {
-    check_evaluator(evaluator)?;
+    required_event_capabilities(evaluator)?;
     verify_minima(kind, pool)
 }
 
@@ -347,14 +367,6 @@ fn check_size(size: usize, max_bytes: usize) -> io::Result<()> {
     Ok(())
 }
 
-fn check_evaluator(version: u32) -> io::Result<()> {
-    // New evaluators need an explicit consumer contract for their events.
-    require(
-        matches!(version, 1 | 3 | 4),
-        "evaluator is unsupported by the seeded archive event contract",
-    )
-}
-
 /// Verify the delivered executable definition, exact odds, and every round.
 /// The caller may select an ordinal for presentation from the verified ledger.
 pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Result<RunPackage> {
@@ -364,7 +376,11 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     require(
         matches!(
             manifest.version,
-            CORE_VERSION | SUPPLEMENTED_VERSION | MAXIMUM_RETURN_VERSION | REFINED_VERSION
+            CORE_VERSION
+                | SUPPLEMENTED_VERSION
+                | MAXIMUM_RETURN_VERSION
+                | REFINED_VERSION
+                | FEATURE_VERSION
         ),
         "unsupported run archive version",
     )?;
@@ -414,7 +430,16 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             .ok_or_else(|| invalid("missing definition terminator"))?,
     )
     .map_err(invalid)?;
-    check_evaluator(snapshot.snapshot().evaluator_version)?;
+    let event_capabilities = required_event_capabilities(snapshot.snapshot().evaluator_version)?;
+    require(
+        if event_capabilities.is_empty() {
+            manifest.version != FEATURE_VERSION && manifest.required_event_capabilities.is_none()
+        } else {
+            manifest.version == FEATURE_VERSION
+                && manifest.required_event_capabilities.as_deref() == Some(event_capabilities)
+        },
+        "archive version or required event capabilities disagree with the definition",
+    )?;
     require(
         snapshot.maximum_return_policy() == manifest.maximum_return.map(|evidence| evidence.policy),
         "definition and manifest disagree on maximum return policy",
@@ -432,7 +457,9 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         pins => pins.unwrap_or_default(),
     };
     require(
-        manifest.version == supplements.archive_version(&pins, manifest.maximum_return.is_some()),
+        manifest.version == FEATURE_VERSION
+            || manifest.version
+                == supplements.archive_version(&pins, manifest.maximum_return.is_some()),
         "archive version disagrees with optional files, pattern pins or maximum return policy",
     )?;
     require(
@@ -511,6 +538,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     for (row, outcome) in expected {
         let delivered: Value = required_record(&mut reader, &mut buffer)?;
         let replay = run.replay(outcome).map_err(engine)?;
+        capabilities::check_events(event_capabilities, replay.events())?;
         require(
             encode(&replay)? == buffer,
             "delivered events differ from deterministic replay",
@@ -567,6 +595,8 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     }
     archive::finish(archive)?;
     Ok(RunPackage {
+        version: manifest.version,
+        required_event_capabilities: event_capabilities.to_vec(),
         kind: manifest.kind,
         origin: manifest.origin,
         math_hash: manifest.math_hash,

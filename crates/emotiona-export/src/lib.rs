@@ -6,8 +6,9 @@ mod run;
 mod wire;
 
 pub use run::{
-    Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, Supplements, check_run_eligibility,
-    encode_run_package, encode_run_package_with_supplements, read_run_package,
+    EventCapability, Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, Supplements,
+    check_run_eligibility, encode_run_package, encode_run_package_with_supplements,
+    read_run_package, required_event_capabilities,
 };
 pub use wire::{PoolRound, Provenance};
 

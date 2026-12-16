@@ -1,7 +1,7 @@
 # Studio consumer archives
 
-The server produces seeded v2, v3 and v5 archives. Use `read_run_package` to verify and
-read one, or run the consumer example with `--run`.
+The server produces seeded v2–5 and v7 archives. Use `read_run_package` to verify
+and read one, or run the consumer example with `--run`.
 
 ~~~sh
 cargo run --locked -p emotiona-export --example inspect -- --run emotiona-rounds.tar 0
@@ -16,9 +16,9 @@ use compact JSON with sorted object keys and one final LF, except
 and a final LF. Their SHA-256 before the LF is the snapshot's math identity
 and covers the pinned evaluator and stream versions.
 
-These archive versions allow evaluators 1 (cyclic Lines), 3 (independent
-cells) and 4 (win rules). Free Spins and later evaluators require an archive
-event contract that covers their capabilities.
+Versions 2–5 allow evaluators 1 (cyclic Lines), 3 (independent cells) and 4
+(win rules). Feature evaluators use v7, with capabilities declared in the
+manifest. Version 6 is reserved for fitted distributions.
 
 | Path | Seeded archive contents |
 | --- | --- |
@@ -35,6 +35,10 @@ after them in the order shown. The manifest includes its length and digest.
 The reader checks each optional entry against the verified core data. Leave
 both optional files unchecked for consumers that expect v2.
 
+V4 binds the maximum return policy in the definition, manifest statistics,
+and per-round raw and credited awards. V5 and v7 also carry this evidence
+when the definition configures a policy.
+
 V5 adds `patternPins` to `targets.json` for manually refined pools. It maps
 each refined exact payout to replay pattern fingerprints and their pinned
 conditional shares in basis points. A pattern's pinned share is split evenly
@@ -48,6 +52,33 @@ for `[runHash, patternPins]`. Serialize payout keys in numeric order and
 fingerprint keys in lexical order. The reader recomputes the distribution hash
 from the restored run and its pins. The run hash still identifies discovery
 and its checkpoint.
+
+### Feature archives (v7)
+
+`requiredEventCapabilities` is the ordered list for the evaluator in the
+frozen definition. It describes the event contract even when a particular
+seed reaches the cap before entering a feature or applying a grid action.
+
+| Evaluator | Required event capabilities in manifest order |
+| --- | --- |
+| 5 · Free Spins | `feature-transitions`, `scoped-variables` |
+| 6 · Win-rule topology | `topology-win-rules` |
+| 7 · Grid effects | `topology-win-rules`, `grid-transformations` |
+
+Readers need v7 support and every declared capability before playing the
+rounds. The reader checks the exact list against the frozen evaluator,
+then verifies the complete ledger. It rejects unknown evaluator versions,
+unknown capabilities, and a capability list on v2–5. V7 retains the same
+core files and can carry optional reports, pattern pins, and maximum return
+evidence together. Pinned weights and policy evidence each retain their
+own identity checks.
+
+For playback, follow `modePath`, apply `variable-set` within its round,
+feature or spin scope, and use `grid-transformed.after` as the next grid.
+The transformation links to refill draws by event sequence. Use each
+`award-applied` credit and completion reason from the ledger. A hard-cap
+stop can end inside the feature path. Capped continuation finishes the
+feature while recording the raw and credited awards separately.
 
 Weights and odds use reduced rational values with decimal-string numerators
 and denominators. The reader reopens the definition, restores the checkpoint,
