@@ -106,3 +106,42 @@ async fn forced_response_contains_only_scenario_events_and_leaves_seeded_replay_
     assert!(seeded["snapshotId"].as_str().is_some());
     assert_eq!(seeded["total"], "2000000");
 }
+
+#[tokio::test]
+async fn forced_grid_uses_a_scenario_envelope_and_the_seeded_endpoint_rejects_it() {
+    let site = site();
+    let router = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
+    let mut value = input();
+    let draft = value["draft"].as_object_mut().unwrap();
+    draft.remove("freeSpins");
+    draft.insert("evaluatorVersion".into(), json!(7));
+    draft.insert(
+        "gridEffects".into(),
+        json!({ "repeat":"respin", "limit":1, "refill":[["star", 1]], "actions":[] }),
+    );
+    value["forcedSymbol"] = json!("a");
+    let (status, scenario) = post(router.clone(), PATH, value.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(scenario["kind"], "forced-grid-effects");
+    assert_eq!(scenario.as_object().unwrap().len(), 2);
+    let events = scenario["events"].as_array().unwrap();
+    assert!(events.iter().any(|event| {
+        let payload = &event["payload"];
+        payload["operation"] == "forced-grid"
+            && payload["before"][0] == json!(["star", "star", "star"])
+            && payload["after"][0] == json!(["a", "a", "a"])
+    }));
+    assert_eq!(events.last().unwrap()["runningTotal"], "3000000");
+
+    let replay = "/api/studio/seeded-round";
+    assert_eq!(
+        post(router.clone(), replay, value.to_string()).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    value.as_object_mut().unwrap().remove("forcedSymbol");
+    let (status, seeded) = post(router, replay, value.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(seeded["total"], "4000000");
+    assert_eq!(seeded["evaluatorVersion"], 7);
+    assert_ne!(seeded["events"], scenario["events"]);
+}

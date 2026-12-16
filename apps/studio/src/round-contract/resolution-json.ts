@@ -16,6 +16,9 @@ export const linesLimits = {
   wilds: 128,
   multipliers: 128,
   excludes: 128,
+  actions: 8,
+  refill: 128,
+  values: 8,
 } as const;
 
 export function requireValue(
@@ -61,7 +64,7 @@ export function readDraftJson(text: string): unknown {
     const result = Object.create(null) as Record<string, unknown>;
     let token = next();
     if (token === "}") return result;
-    const max = field === "rule" ? 11 : 10;
+    const max = depth === 1 ? 12 : field === "rule" ? 11 : 10;
     for (let count = 0; count < max; count++) {
       const key = string(token);
       requireValue(!Object.hasOwn(result, key), "duplicate JSON key");

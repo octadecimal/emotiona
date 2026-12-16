@@ -8,6 +8,7 @@ use axum::{
 };
 use emotiona_contract::{
     free_spins::{EVALUATOR_VERSION as FREE_SPINS_VERSION, test_final_spin_retrigger},
+    grid_effects::{EVALUATOR_VERSION as GRID_EFFECTS_VERSION, test_grid_effects},
     resolution::resolve_lines,
     round::{RoundError, Rules, play_resolved_round_bounded},
     stream::Seed,
@@ -27,6 +28,14 @@ struct Input<'a> {
     draft: &'a RawValue,
     seed: Seed,
     rules: Rules,
+    #[serde(rename = "forcedSymbol")]
+    forced_symbol: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct Scenario<'a> {
+    kind: &'static str,
+    events: &'a [emotiona_contract::round::Event],
 }
 
 pub(super) async fn replay(
@@ -54,27 +63,42 @@ fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
     let input: Input<'_> = serde_json::from_str(json_body(body)?.get())
         .map_err(|_| ApiError::invalid_spec("round"))?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|_| ApiError::invalid_spec("draft"))?;
-    let encoded = if forced {
-        if snapshot.snapshot().evaluator_version != FREE_SPINS_VERSION {
-            return Err(ApiError::invalid_spec("draft"));
+    let encoded = match (
+        forced,
+        snapshot.snapshot().evaluator_version,
+        input.forced_symbol,
+    ) {
+        (true, GRID_EFFECTS_VERSION, Some(symbol)) => {
+            let trace = test_grid_effects(
+                &snapshot,
+                input.seed,
+                input.rules,
+                MAX_RESPONSE_BYTES,
+                &symbol,
+            )
+            .map_err(round_error)?;
+            encode_round(&Scenario {
+                kind: "forced-grid-effects",
+                events: trace.as_ref(),
+            })
         }
-        let trace =
-            test_final_spin_retrigger(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
-                .map_err(round_error)?;
-        #[derive(serde::Serialize)]
-        struct Scenario<'a> {
-            kind: &'static str,
-            events: &'a [emotiona_contract::round::Event],
+        (true, FREE_SPINS_VERSION, None) => {
+            let trace =
+                test_final_spin_retrigger(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
+                    .map_err(round_error)?;
+            encode_round(&Scenario {
+                kind: "forced-final-spin",
+                events: trace.events(),
+            })
         }
-        encode_round(&Scenario {
-            kind: "forced-final-spin",
-            events: trace.events(),
-        })
-    } else {
-        let round =
-            play_resolved_round_bounded(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
-                .map_err(round_error)?;
-        encode_round(&round)
+        (false, _, None) => {
+            let round =
+                play_resolved_round_bounded(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
+                    .map_err(round_error)?;
+            encode_round(&round)
+        }
+        (true, _, _) => return Err(ApiError::invalid_spec("draft")),
+        (false, _, _) => return Err(ApiError::invalid_spec("round")),
     };
     let bytes = encoded.map_err(|error| {
         if error.is_io() {
@@ -102,6 +126,10 @@ fn round_error(error: RoundError) -> ApiError {
         RoundError::StepLimit => (
             "round_step_limit",
             "The round did not complete within its step budget.",
+        ),
+        RoundError::GridRepeatLimit => (
+            "grid_repeat_limit",
+            "The cascade still has winning cells at its repeat limit.",
         ),
         RoundError::LedgerLimit => return round_response_too_large(),
         _ => (

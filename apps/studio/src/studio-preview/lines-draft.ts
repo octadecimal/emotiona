@@ -2,6 +2,11 @@ import { decodePaytable, remapPayRules } from "./paytable-model";
 import type { PaytableSettings } from "./paytable-model";
 import { freeSpinsVersion, readFreeSpins } from "../round-contract/free-spins";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
+import {
+  gridEffectsVersion,
+  readGridEffects,
+} from "../round-contract/grid-effects";
+import type { GridEffectsConfig } from "../round-contract/grid-effects";
 import { classicWinRules, winRulesVersion } from "../round-contract/win-rules";
 import {
   topologyEvaluatorVersion,
@@ -81,6 +86,8 @@ export interface LinesDraft extends TargetDraft {
   readonly freeSpins?: FreeSpinsConfig;
   readonly featureWeights?: CellWeights;
   readonly autoFreeSpinsWinRules?: true;
+  readonly gridEffects?: GridEffectsConfig;
+  readonly autoGridEffectsWinRules?: true;
   readonly lockedStops?: readonly ReelStop[];
   readonly source?: ReelSource;
   readonly cellWeights?: CellWeights;
@@ -93,6 +100,14 @@ export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
   delete next.autoFreeSpinsWinRules;
   delete next.freeSpins;
   delete next.featureWeights;
+  return next;
+}
+
+export function withoutGridEffects(draft: LinesDraft): LinesDraft {
+  const next = { ...draft };
+  if (next.autoGridEffectsWinRules) delete next.winRules;
+  delete next.autoGridEffectsWinRules;
+  delete next.gridEffects;
   return next;
 }
 
@@ -179,20 +194,23 @@ export function linesAuthoringJson({
   winRules,
   ...draft
 }: Omit<LinesDraft, "winRules"> & { readonly winRules?: unknown }) {
-  const { freeSpins, featureWeights } = draft;
+  const { freeSpins, featureWeights, gridEffects } = draft;
   const independent = draft.source === "independent";
   const sourceVersion = independent ? independentEvaluatorVersion : 1;
   return JSON.stringify({
     version: 1,
-    evaluatorVersion: freeSpins
-      ? freeSpinsVersion
-      : winRules === undefined
-        ? sourceVersion
-        : usesTopology(winRules)
-          ? topologyEvaluatorVersion
-          : winRulesVersion,
+    evaluatorVersion: gridEffects
+      ? gridEffectsVersion
+      : freeSpins
+        ? freeSpinsVersion
+        : winRules === undefined
+          ? sourceVersion
+          : usesTopology(winRules)
+            ? topologyEvaluatorVersion
+            : winRulesVersion,
     winRules,
     freeSpins,
+    gridEffects,
     streamVersion: 1,
     id: "orchard-lines",
     modeId: linesMode.id,
@@ -340,9 +358,16 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     wire.featureWeights === undefined
       ? undefined
       : decodeCellWeights(wire.featureWeights, { symbols });
+  if (wire.gridEffects !== undefined && wire.winRules === undefined)
+    throw new Error(
+      "Grid Effects need Win Rules. Enable Win Rules or also adopt Paytable and win rules.",
+    );
   const features = {
     ...(freeSpins && { freeSpins }),
     ...(featureWeights && { featureWeights }),
+    ...(wire.gridEffects !== undefined && {
+      gridEffects: readGridEffects(wire.gridEffects),
+    }),
   };
   const { winRules } = resolveLinesMath(
     linesAuthoringJson({ ...draft, ...features, winRules: wire.winRules }),
@@ -355,6 +380,11 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
       freeSpins &&
       JSON.stringify(winRules) === JSON.stringify(classicWinRules) && {
         autoFreeSpinsWinRules: true,
+      }),
+    ...(wire.autoGridEffectsWinRules === true &&
+      features.gridEffects &&
+      JSON.stringify(winRules) === JSON.stringify(classicWinRules) && {
+        autoGridEffectsWinRules: true,
       }),
     lockedStops: decodeLockedStops(wire.lockedStops, strips),
     ...(wire.paytable !== undefined && {
@@ -384,6 +414,15 @@ export function changeSymbolParticipation(
   if (draft.freeSpins?.symbolId === id)
     throw new Error(
       "Choose another Free Spins trigger symbol before removing this one.",
+    );
+  if (
+    draft.gridEffects?.refill.some(([symbol]) => symbol === id) ||
+    draft.gridEffects?.actions.some(
+      ({ select }) => select.kind === "symbol" && select.id === id,
+    )
+  )
+    throw new Error(
+      "Remove this symbol from Grid Effects before disabling or deleting it.",
     );
   const { stopCount, awards } = symbolReferences(draft, id);
   if (

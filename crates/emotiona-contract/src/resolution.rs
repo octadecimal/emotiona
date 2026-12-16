@@ -3,6 +3,7 @@ mod exact;
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{
     free_spins::{self, EVALUATOR_VERSION as FREE_SPINS_VERSION},
+    grid_effects::{self, EVALUATOR_VERSION as GRID_EFFECTS_VERSION},
     stream::STREAM_VERSION,
     win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, TOPOLOGY_EVALUATOR_VERSION, WinRules},
 };
@@ -95,6 +96,8 @@ struct Draft {
     win_rules: Option<Object<WinRules>>,
     #[serde(default, deserialize_with = "present_object")]
     free_spins: Option<Object<free_spins::Config>>,
+    #[serde(default, deserialize_with = "present_object")]
+    grid_effects: Option<Object<grid_effects::Config>>,
 }
 
 fn present_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
@@ -149,9 +152,14 @@ pub struct ResolvedSnapshot {
     target_hash: Option<String>,
     win_rules: Option<WinRules>,
     free_spins: Option<free_spins::Resolved>,
+    grid_effects: Option<grid_effects::Config>,
 }
 
 impl ResolvedSnapshot {
+    pub(crate) fn grid_effects(&self) -> Option<&grid_effects::Config> {
+        self.grid_effects.as_ref()
+    }
+
     pub(crate) fn free_spins(&self) -> Option<&free_spins::Resolved> {
         self.free_spins.as_ref()
     }
@@ -369,6 +377,29 @@ struct CanonicalMath(
 
 const RULES_MATH_TAG: &str = "emotiona-win-rules-math";
 const FREE_SPINS_MATH_TAG: &str = "emotiona-free-spins-math";
+const GRID_EFFECTS_MATH_TAG: &str = "emotiona-grid-effects-math";
+
+fn bind_grid_effects(
+    mut base: ResolvedSnapshot,
+    mut config: grid_effects::Config,
+) -> Result<ResolvedSnapshot, String> {
+    let rules = base.win_rules().ok_or("Grid effects require Win Rules")?;
+    config.normalize(&base.snapshot.definition, rules)?;
+    let math = serde_json::from_slice::<&serde_json::value::RawValue>(&base.canonical_math)
+        .map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&(GRID_EFFECTS_MATH_TAG, GRID_EFFECTS_VERSION, math, &config))
+        .map_err(|error| error.to_string())?;
+    require(
+        bytes.len() <= MAX_BYTES,
+        "canonical math exceeds byte limit",
+    )?;
+    base.math_hash = format!("{:x}", Sha256::digest(&bytes));
+    base.snapshot.id.clone_from(&base.math_hash);
+    base.snapshot.evaluator_version = GRID_EFFECTS_VERSION;
+    base.canonical_math = bytes;
+    base.grid_effects = Some(config);
+    Ok(base)
+}
 
 fn bind_rules(base: &[u8], rules: &WinRules) -> Result<Vec<u8>, String> {
     let base = serde_json::from_slice::<&serde_json::value::RawValue>(base)
@@ -429,6 +460,29 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         bytes.len() <= MAX_BYTES,
         "canonical math exceeds byte limit",
     )?;
+    if bytes.starts_with(br#"["emotiona-grid-effects-math","#) {
+        let (tag, version, base, Object(config)): (
+            String,
+            u32,
+            &serde_json::value::RawValue,
+            Object<grid_effects::Config>,
+        ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        require(
+            tag == GRID_EFFECTS_MATH_TAG
+                && version == GRID_EFFECTS_VERSION
+                && base.get().starts_with(r#"["emotiona-win-rules-math","#),
+            "unsupported grid effects math version",
+        )?;
+        let base = read_canonical_lines(base.get().as_bytes())?;
+        let mut resolved = bind_grid_effects(base, config)?;
+        require(resolved.canonical_math == bytes, "noncanonical math bytes")?;
+        resolved
+            .snapshot
+            .definition
+            .id
+            .clone_from(&resolved.math_hash);
+        return Ok(resolved);
+    }
     if bytes.starts_with(br#"["emotiona-free-spins-math","#) {
         let (tag, version, base, feature, Object(config)): (
             String,
@@ -568,6 +622,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         target_hash: None,
         win_rules: None,
         free_spins: None,
+        grid_effects: None,
     })
 }
 
@@ -583,14 +638,21 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
                 (
                     draft.evaluator_version,
                     draft.win_rules.is_some(),
-                    draft.free_spins.is_some()
+                    draft.free_spins.is_some(),
+                    draft.grid_effects.is_some()
                 ),
                 (
                     LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION,
                     false,
+                    false,
                     false
-                ) | (WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION, true, false)
-                    | (FREE_SPINS_VERSION, true, true)
+                ) | (
+                    WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION,
+                    true,
+                    false,
+                    false
+                ) | (FREE_SPINS_VERSION, true, true, false)
+                    | (GRID_EFFECTS_VERSION, true, false, true)
             ),
         "unsupported version",
     )?;
@@ -624,10 +686,10 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         canonical_math(&snapshot, draft.stream_version).map_err(|error| error.to_string())?;
     let mut win_rules = draft.win_rules.map(|Object(rules)| rules);
     if let Some(rules) = &mut win_rules {
-        let expected = if draft.evaluator_version == FREE_SPINS_VERSION {
-            WIN_RULES_VERSION
-        } else {
-            draft.evaluator_version
+        let expected = match draft.evaluator_version {
+            FREE_SPINS_VERSION => WIN_RULES_VERSION,
+            GRID_EFFECTS_VERSION => rules.version(),
+            version => version,
         };
         require(
             rules.version() == expected,
@@ -648,9 +710,11 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         target_hash: draft.target_hash,
         win_rules,
         free_spins: None,
+        grid_effects: None,
     };
-    match (draft.free_spins, feature) {
-        (Some(Object(config)), Some(feature)) => bind_free_spins(resolved, feature, config),
+    match (draft.free_spins, feature, draft.grid_effects) {
+        (Some(Object(config)), Some(feature), None) => bind_free_spins(resolved, feature, config),
+        (None, None, Some(Object(config))) => bind_grid_effects(resolved, config),
         _ => Ok(resolved),
     }
 }

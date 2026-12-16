@@ -1,4 +1,5 @@
 import { freeSpinsVersion, readFreeSpins } from "./free-spins";
+import { gridEffectsVersion, readGridEffects } from "./grid-effects";
 import { readDefinition } from "./consumer";
 import {
   independentEvaluatorVersion,
@@ -6,7 +7,7 @@ import {
   readIndependentWeights,
 } from "./independent";
 import { readWinRules, winRulesVersion } from "./win-rules";
-import { topologyEvaluatorVersion } from "./topology";
+import { topologyEvaluatorVersion, usesTopology } from "./topology";
 import { awardUnits } from "./resolution-exact";
 import { readDraftJson, requireValue } from "./resolution-json";
 
@@ -206,7 +207,7 @@ function resolveMode(
 export function resolveLinesMath(json: string) {
   const draft = object(
     readDraftJson(json),
-    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules freeSpins",
+    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules freeSpins gridEffects",
   );
   const { version, evaluatorVersion, streamVersion } = draft;
   requireValue(
@@ -217,9 +218,12 @@ export function resolveLinesMath(json: string) {
           evaluatorVersion === independentEvaluatorVersion
         : evaluatorVersion === winRulesVersion ||
           evaluatorVersion === topologyEvaluatorVersion ||
-          evaluatorVersion === freeSpinsVersion) &&
+          evaluatorVersion === freeSpinsVersion ||
+          evaluatorVersion === gridEffectsVersion) &&
       (evaluatorVersion === freeSpinsVersion) ===
-        (draft.freeSpins !== undefined),
+        (draft.freeSpins !== undefined) &&
+      (evaluatorVersion === gridEffectsVersion) ===
+        (draft.gridEffects !== undefined),
     "unsupported version",
   );
   const definitionId = id(draft.id);
@@ -278,18 +282,43 @@ export function resolveLinesMath(json: string) {
     );
   }
 
+  const gridEffects =
+    draft.gridEffects === undefined
+      ? undefined
+      : readGridEffects(draft.gridEffects);
+  const topology =
+    evaluatorVersion === topologyEvaluatorVersion ||
+    (gridEffects !== undefined && usesTopology(draft.winRules));
   const winRules =
     draft.winRules === undefined
       ? undefined
-      : readWinRules(
-          draft.winRules,
-          definition,
-          evaluatorVersion === topologyEvaluatorVersion,
+      : readWinRules(draft.winRules, definition, topology);
+  if (gridEffects) {
+    const layout = winRules?.layout;
+    requireValue(
+      gridEffects.refill.every(([id]) => definition.symbols.includes(id)),
+      "Unknown grid refill symbol.",
+    );
+    for (const { select } of gridEffects.actions) {
+      if (select.kind === "symbol")
+        requireValue(
+          definition.symbols.includes(select.id),
+          "Invalid grid action symbol.",
         );
+      if (select.kind === "position" && layout)
+        requireValue(
+          select.row < (layout.heights[select.column] ?? 0) &&
+            !layout.inactive.some(
+              ([column, row]) => column === select.column && row === select.row,
+            ),
+          "Grid action position is inactive.",
+        );
+    }
+  }
   const baseMath = winRules
     ? [
         "emotiona-win-rules-math",
-        freeSpins ? winRulesVersion : evaluatorVersion,
+        topology ? topologyEvaluatorVersion : winRulesVersion,
         math,
         winRules,
       ]
@@ -310,7 +339,14 @@ export function resolveLinesMath(json: string) {
           feature.math,
           freeSpins,
         ]
-      : baseMath,
+      : gridEffects
+        ? [
+            "emotiona-grid-effects-math",
+            gridEffectsVersion,
+            baseMath,
+            gridEffects,
+          ]
+        : baseMath,
   );
   requireValue(
     new TextEncoder().encode(canonicalMath).length <= 256 * 1024,
@@ -323,6 +359,7 @@ export function resolveLinesMath(json: string) {
     definition,
     canonicalMath,
     freeSpins,
+    gridEffects,
     winRules,
     presentation,
     targetHash,
@@ -338,6 +375,7 @@ export async function resolveLines(json: string) {
     definition,
     canonicalMath,
     freeSpins,
+    gridEffects,
     winRules,
     presentation,
     targetHash,
@@ -353,6 +391,7 @@ export async function resolveLines(json: string) {
     streamVersion,
     canonicalMath,
     freeSpins,
+    gridEffects,
     winRules,
     mathHash,
     presentation,

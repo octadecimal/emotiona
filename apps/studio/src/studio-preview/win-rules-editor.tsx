@@ -551,6 +551,7 @@ export function WinRulesEditor({
       draft.edit("Apply win rules", (current) => {
         const next = { ...current, winRules };
         delete next.autoFreeSpinsWinRules;
+        delete next.autoGridEffectsWinRules;
         return next;
       });
       reset();
@@ -681,7 +682,7 @@ export function WinRulesEditor({
             Discard rule edits
           </button>
         )}
-        {committed && !value.freeSpins && (
+        {committed && !value.freeSpins && !value.gridEffects && (
           <button
             type="button"
             onClick={() => {

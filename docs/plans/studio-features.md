@@ -70,19 +70,20 @@ Rules:
 
 ### Slice 4: Grid effects and respins
 
-- **Status:** in progress
+- **Status:** merged in #211
 - **Depends on:** Slice 3, studio-game/9
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Grid Effects adds an opt-in round program with shared Flow, Rules and Test views.
+Evaluator 7 replays settled seeds with before and after grids, changed positions,
+sticky holds, draw identities and credited awards.
 
-**Outcome** Composable actions transform grids within explicit limits (Decisions 1, 2).
+Rules:
 
-**Changes for members** Build a bounded respin or cascade and trace changed cells.
-
-Introduce deterministic position selection, mystery replacement, expansion, sticky symbols, collection and removal or refill. Emit before and after grids, draw identity and responsible action. Compose a bounded cascade and respin example using existing rules. Keep unsupported actions unavailable for export until studio-export/4 proves parity.
-
-**Verify** Reproduce a refill, sticky hold, weighted coin and exhausted loop. Check that forced scenarios never reach the reusable library.
+- Run up to eight ordered actions before evaluating Win Rules on the starting grid and each repeat. Select cells by position, symbol, eligibility or a seeded draw. Mystery draws each selected replacement independently from the authored refill weights. Collection removes selected coins and credits their weighted values.
+- A respin redraws each unheld cell from the same refill weights up to the repeat limit. A cascade removes the unheld positions of accepted wins, drops survivors and draws from those weights to fill the gaps. Sticky and inactive cells stay fixed. A cascade that still needs to repeat at its limit remains unclassified.
+- Set a repeat limit from one to eight. The round driver enforces its own step and award limits. A draft can activate Grid Effects or Free Spins.
+- Forced grids remain test scenarios outside the reusable library. Evaluator 7 is outside the Free Spins Targets evidence contract. Export requires consumer parity in studio-export/4.
 
 ### Slice 5: Configurable maximum return
 

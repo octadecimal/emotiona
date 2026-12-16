@@ -5,6 +5,8 @@ import { multiplier } from "../targets/live-mix-display";
 import { readReplay } from "./client";
 import type { Readiness, Replay } from "./client";
 
+type Event = Replay["events"][number];
+
 const eventNames = {
   "round-started": "Round started",
   "spin-started": "Spin started",
@@ -13,13 +15,13 @@ const eventNames = {
   drawn: "Random draw",
   "grid-revealed": "Grid revealed",
   "cells-revealed": "Cells revealed",
+  "grid-transformed": "Grid transformed",
   "variable-set": "Variable set",
   "win-rules-evaluated": "Win rules evaluated",
   "award-applied": "Award applied",
   "round-completed": "Round completed",
-};
+} satisfies Record<Event["payload"]["kind"], string>;
 
-type Event = Replay["events"][number];
 type Grid = string[][];
 
 function classicPositions(

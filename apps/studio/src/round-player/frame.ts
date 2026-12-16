@@ -8,7 +8,11 @@ type Variant<Kind extends PlaybackPayload["kind"]> = Extract<
 
 export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
   const variables = new SeededVariableState();
-  let grid: Variant<"grid-revealed" | "cells-revealed"> | undefined;
+  let grid:
+    | Variant<"grid-revealed" | "cells-revealed">
+    | { columns: (string | null)[][] }
+    | undefined;
+  let held: [number, number][] = [];
   let reveal = -1;
   let wins: Variant<"wins-evaluated">["wins"] = [];
   let candidates: Variant<"win-rules-evaluated">["candidates"] = [];
@@ -21,6 +25,12 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
         grid = payload;
         reveal = sequence;
         wins = [];
+        candidates = [];
+        break;
+      case "grid-transformed":
+        grid = { columns: payload.after };
+        reveal = sequence;
+        held = payload.held;
         candidates = [];
         break;
       case "wins-evaluated":
@@ -74,6 +84,7 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
     reveal,
     forced: playback.forced.has(reveal),
     positions,
+    held: new Set(held.map(String)),
     variables: variables.scopes,
   };
 }
@@ -96,6 +107,8 @@ export function eventTitle(payload: PlaybackPayload) {
     case "grid-revealed":
     case "cells-revealed":
       return "Grid revealed";
+    case "grid-transformed":
+      return `Grid action · ${payload.operation}${payload.action === payload.operation ? "" : ` · ${payload.action}`}`;
     case "drawn":
       return `Draw · ${payload.id}`;
     case "variable-set":

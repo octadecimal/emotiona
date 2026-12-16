@@ -220,3 +220,28 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.studio-feature-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+
+.studio-grid-effect-actions {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.studio-grid-effect-actions fieldset {
+  min-inline-size: 0;
+  margin-block: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  padding: 0.75rem;
+}
+
+.studio-grid-effect-flow {
+  padding-inline-start: 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+}

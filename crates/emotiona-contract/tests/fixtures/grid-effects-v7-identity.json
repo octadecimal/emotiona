@@ -1,0 +1,131 @@
+{
+  "draft": {
+    "version": 1,
+    "evaluatorVersion": 7,
+    "streamVersion": 1,
+    "id": "grid-effects-identity",
+    "modeId": "base",
+    "modes": [
+      {
+        "id": "base",
+        "symbols": [
+          "star",
+          "a"
+        ],
+        "strips": [
+          [
+            "star",
+            "a"
+          ],
+          [
+            "a"
+          ],
+          [
+            "a"
+          ],
+          [
+            "a"
+          ],
+          [
+            "a"
+          ]
+        ],
+        "lines": [],
+        "awards": []
+      }
+    ],
+    "winRules": {
+      "between": "sum",
+      "stack": "highest",
+      "wilds": [],
+      "multipliers": [],
+      "rules": [
+        {
+          "id": "a-pay",
+          "kind": "scatter",
+          "direction": "left-to-right",
+          "minimum": 3,
+          "priority": 0,
+          "exclusive": false,
+          "overlap": true,
+          "within": "highest",
+          "symbols": [
+            "a"
+          ],
+          "awards": [
+            {
+              "count": 3,
+              "amount": "1000000"
+            }
+          ]
+        }
+      ],
+      "layout": {
+        "heights": [
+          3,
+          2,
+          3,
+          3,
+          3
+        ],
+        "inactive": [
+          [
+            0,
+            1
+          ]
+        ]
+      }
+    },
+    "gridEffects": {
+      "repeat": "cascade",
+      "limit": 2,
+      "refill": [
+        [
+          "star",
+          6
+        ],
+        [
+          "a",
+          2
+        ]
+      ],
+      "actions": [
+        {
+          "id": "hold",
+          "kind": "hold",
+          "select": {
+            "kind": "position",
+            "column": 0,
+            "row": 0
+          }
+        },
+        {
+          "id": "coin",
+          "kind": "collect",
+          "select": {
+            "kind": "random"
+          },
+          "values": [
+            [
+              "5000000",
+              9
+            ],
+            [
+              "3000000",
+              3
+            ]
+          ]
+        },
+        {
+          "id": "mystery",
+          "kind": "mystery",
+          "select": {
+            "kind": "symbol",
+            "id": "star"
+          }
+        }
+      ]
+    }
+  },
+  "hash": "52827947d456014ba24f12a4b8c3329ffa601133cc9de422f793880f942c7bac"
+}

@@ -164,7 +164,7 @@ pub fn enumerate(
     if cap == Some(Amount(0)) {
         return Err(EnumerationError::InvalidCap);
     }
-    if snapshot.free_spins().is_some() {
+    if snapshot.free_spins().is_some() || snapshot.grid_effects().is_some() {
         return Err(EnumerationError::MultiSpin);
     }
     let definition = &snapshot.snapshot().definition;

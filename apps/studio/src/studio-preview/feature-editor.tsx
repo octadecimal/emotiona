@@ -7,6 +7,7 @@ import { classicWinRules } from "../round-contract/win-rules";
 import { useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
 import { FeatureTest } from "./feature-test";
+import { enableGridEffects, GridEffectsEditor } from "./grid-effects-editor";
 import { linesAuthoringJson, withoutFreeSpins } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { cellWeightRows } from "./reel-source";
@@ -310,9 +311,24 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       setError(
         failure instanceof Error
           ? failure.message
-          : "Could not update Free Spins.",
+          : "Could not update feature rules.",
       );
     }
+  }
+
+  if (value.gridEffects) {
+    return (
+      <section className="studio-preview-card studio-features">
+        <GridEffectsEditor
+          value={value}
+          config={value.gridEffects}
+          edit={edit}
+          revisionId={id}
+        />
+        {error && <p role="alert">{error}</p>}
+        <MathIdentity key={id} value={value} />
+      </section>
+    );
   }
 
   if (!config) {
@@ -354,6 +370,13 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             }}
           >
             Enable Free Spins
+          </button>
+          <button
+            type="button"
+            disabled={!symbol}
+            onClick={() => edit("Enable Grid Effects", enableGridEffects)}
+          >
+            Enable Grid Effects
           </button>
         </div>
         {error && <p role="alert">{error}</p>}

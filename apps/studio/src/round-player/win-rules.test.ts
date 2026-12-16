@@ -55,7 +55,7 @@ it("reads a topology round through seeded playback and rejects unknown evaluator
   expect(() =>
     readPlayback({
       ...source,
-      round: { ...source.round, evaluatorVersion: 7 },
+      round: { ...source.round, evaluatorVersion: 999 },
     }),
   ).toThrow("unsupported evaluator version");
 });
