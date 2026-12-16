@@ -650,13 +650,29 @@ function GenerateWorkspace({
   );
 }
 
-export function Generate({ draft }: EditorProps<LinesDraft>) {
+export function Generate({
+  draft,
+  stage,
+  available,
+  openStage,
+}: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   return selection ? (
-    <GenerateWorkspace
-      key={selection.owner}
-      owner={selection.owner}
-      draft={draft}
-    />
+    <>
+      <GenerateWorkspace
+        key={selection.owner}
+        owner={selection.owner}
+        draft={draft}
+      />
+      {stage === "generate" &&
+        selection.report &&
+        available.includes("analyze") && (
+          <div className="studio-preview-actions">
+            <button type="button" onClick={() => openStage("analyze")}>
+              Analyze selected result
+            </button>
+          </div>
+        )}
+    </>
   ) : null;
 }

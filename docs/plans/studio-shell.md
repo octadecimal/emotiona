@@ -69,19 +69,17 @@ is a Studio playback input outside the seeded round envelope.
 
 ### Slice 3: First complete journey
 
-- **Status:** in progress
+- **Status:** merged in #210
 - **Depends on:** studio-game/3, studio-game/5, studio-generation/4, studio-analysis/1, studio-export/3, studio-experiments/1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+The opt-in preview offers [Pocket Lines](../../apps/studio/src/studio-preview/pocket-lines.ts), a small editable 5×3 game with range and exact targets. Members can save a draft, generate from its frozen game and targets, open the selected result in Analyze, and download and replay a Verified package. The [browser journey](../../apps/studio/e2e/studio-lines-journey.spec.ts) reopens the download with the Rust consumer and checks the original public reader on desktop and at 320px.
 
-**Outcome** An editable game reaches a verified package without optimization (Decisions 1, 2).
+Rules:
 
-**Changes for members** Try the complete workflow on a small game while existing games retain their original readers.
-
-Join the independently available preview editors without resetting their drafts or changing existing routes. Use editable 5×3 Lines, highest award per enabled line summed across lines, with range and exact targets (Decisions 4, 5). Freeze a draft, change exact allocations, generate, inspect Overview, then download and replay. Keep advanced stages optional. Test upgrades from a partial preview. No fixture may satisfy a production check.
-
-**Verify** Run Playwright desktop and phone against isolated data. Change a stop and a pay, drill from a range to an exact allocation, undo, save, reconnect, verify mass and consumer totals. Exercise missing coverage, stale output and corrupt records. Smoke-test an existing public link.
+- Keep the direct path from Targets to Generate available with optimization optional.
+- Keep a run bound to its frozen definition and exact allocation through Analyze, Export and replay. Show how the frozen game and payout plan compare with the current draft, including when comparison is unavailable. Draft edits leave the frozen evidence intact.
+- The server refuses Verified export when coverage is incomplete or the retained artifacts are missing, corrupt or no longer match the selected digests. The consumer independently reopens the released archive, checks its totals and replays its serialized rounds.
 
 ### Slice 4: Migration and default entry
 

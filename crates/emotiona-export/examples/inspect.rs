@@ -29,6 +29,11 @@ fn main() -> io::Result<()> {
             package.event_count
         );
         println!(
+            "Total probability {}/{}",
+            package.total_mass.numerator(),
+            package.total_mass.denominator()
+        );
+        println!(
             "Hit probability {}/{}",
             package.hit_rate.numerator(),
             package.hit_rate.denominator()

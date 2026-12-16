@@ -1,8 +1,23 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
+import { buildAllocationLedger } from "../targets/lines-allocation";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
 import { studioPreviewRegistry } from "./production";
+
+it("registers Pocket Lines with a complete 96% planned return", () => {
+  const starter = studioPreviewRegistry.sources.find(
+    ({ label }) => label === "Start Pocket Lines",
+  );
+  expect(starter).toBeDefined();
+  const draft = studioPreviewRegistry.decode(starter?.input());
+  const plan = buildAllocationLedger(draft.targets);
+  expect(plan.unresolved.numerator).toBe(0n);
+  expect(plan.contribution).toEqual({ numerator: 24n, denominator: 25n });
+  expect(
+    plan.ranges.flatMap((range) => range.exacts.map(({ payout }) => payout)),
+  ).toEqual([1_000_000n, 2_000_000n, 3_000_000n, 4_000_000n]);
+});
 
 it("opens Export on Readiness after opting into Studio", async () => {
   const user = userEvent.setup();
@@ -15,6 +30,40 @@ it("opens Export on Readiness after opting into Studio", async () => {
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "Export" }));
   expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
+});
+
+it("keeps edits and undo when a partial Orchard preview gains new stages", async () => {
+  const user = userEvent.setup();
+  const viewer = "preview-upgrade";
+  const host = (registry: typeof studioPreviewRegistry) => (
+    <StudioPreviewHost registry={registry} viewer={viewer}>
+      <StudioPreviewEntry />
+    </StudioPreviewHost>
+  );
+  const { rerender } = render(
+    host({
+      ...studioPreviewRegistry,
+      capabilities: new Set(["lines-symbols", "lines-targets"]),
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Diamond" }));
+  const name = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Sapphire");
+  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  expect(screen.getByRole("button", { name: /Export/u })).toBeDisabled();
+
+  rerender(host(studioPreviewRegistry));
+  expect(name).toHaveValue("Sapphire");
+  expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Export" }));
+  expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sapphire");
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Diamond");
 });
 
 it("opens a real Symbols editor through the production opt-in", async () => {
