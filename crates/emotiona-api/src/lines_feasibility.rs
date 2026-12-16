@@ -36,6 +36,7 @@ struct Input<'a> {
 enum Support {
     Enumerated { combinations: String },
     Bounded { combinations: String, limit: u64 },
+    Seeded,
 }
 
 #[derive(Serialize)]
@@ -82,6 +83,7 @@ fn calculate(bytes: &[u8]) -> Result<Response, ApiError> {
             combinations: combinations.to_string(),
             limit: *limit,
         },
+        NaturalSupport::Seeded => Support::Seeded,
     };
     let assessment = assess(&snapshot, &input.plan, &evidence);
     let plan_hash = assessment

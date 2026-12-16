@@ -76,6 +76,7 @@ pub enum NaturalSupport {
         payout_step: Amount,
         cap_possible: bool,
     },
+    Seeded,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -93,6 +94,7 @@ pub struct SupportEvidence {
     budget: usize,
     replays: BTreeMap<Amount, usize>,
     searched: usize,
+    unclassified_attempts: usize,
     unused_completions: u64,
 }
 
@@ -113,6 +115,7 @@ fn natural_support(
             combinations: distribution.combinations,
             counts: distribution.counts,
         }),
+        Err(EnumerationError::MultiSpin) => Ok(NaturalSupport::Seeded),
         Err(EnumerationError::CombinationLimit {
             combinations,
             limit,
@@ -185,10 +188,13 @@ pub fn inspect_support(
     let natural = natural_support(snapshot, cap, enumeration_limit)?;
     let identity = SnapshotIdentity::new(snapshot, cap);
     let mut replays = BTreeMap::new();
+    let mut unclassified_attempts = 0;
     for seed in seeds {
-        let round =
-            play_resolved_round(snapshot, *seed, identity.rules()).map_err(SupportError::Replay)?;
-        *replays.entry(round.total()).or_default() += 1;
+        match play_resolved_round(snapshot, *seed, identity.rules()) {
+            Ok(round) => *replays.entry(round.total()).or_default() += 1,
+            Err(error) if error.is_unclassified_attempt(snapshot) => unclassified_attempts += 1,
+            Err(error) => return Err(SupportError::Replay(error)),
+        }
     }
     Ok(SupportEvidence {
         identity,
@@ -196,6 +202,7 @@ pub fn inspect_support(
         budget: search_budget,
         replays,
         searched: seeds.len(),
+        unclassified_attempts,
         unused_completions: {
             natural_cells(snapshot)
                 .map(|cells| cells.unused_completions())
@@ -215,6 +222,10 @@ impl SupportEvidence {
 
     pub fn searched(&self) -> usize {
         self.searched
+    }
+
+    pub fn unclassified_attempts(&self) -> usize {
+        self.unclassified_attempts
     }
 
     pub fn search_budget(&self) -> usize {
@@ -245,7 +256,7 @@ impl SupportEvidence {
                     PayoutStatus::Impossible
                 }
             }
-            NaturalSupport::Bounded { .. } => {
+            NaturalSupport::Bounded { .. } | NaturalSupport::Seeded => {
                 if self.bounds(payout, payout, &BTreeSet::new()).is_none() {
                     PayoutStatus::Impossible
                 } else {
@@ -263,7 +274,9 @@ impl SupportEvidence {
     ) -> Option<(Amount, Amount)> {
         match &self.natural {
             NaturalSupport::Enumerated { counts, .. } => bounds_in(counts, lower, upper, excluded),
-            NaturalSupport::Bounded { .. } => bounds_in(&self.replays, lower, upper, excluded),
+            NaturalSupport::Bounded { .. } | NaturalSupport::Seeded => {
+                bounds_in(&self.replays, lower, upper, excluded)
+            }
         }
     }
 
@@ -278,9 +291,11 @@ impl SupportEvidence {
             NaturalSupport::Enumerated { counts, .. } => keys_in(counts, lower, upper, excluded)
                 .take(limit)
                 .collect(),
-            NaturalSupport::Bounded { .. } => keys_in(&self.replays, lower, upper, excluded)
-                .take(limit)
-                .collect(),
+            NaturalSupport::Bounded { .. } | NaturalSupport::Seeded => {
+                keys_in(&self.replays, lower, upper, excluded)
+                    .take(limit)
+                    .collect()
+            }
         }
     }
 
@@ -290,14 +305,17 @@ impl SupportEvidence {
         upper: Amount,
         excluded: &BTreeSet<Amount>,
     ) -> Option<(Amount, Amount)> {
-        let NaturalSupport::Bounded {
-            maximum,
-            payout_step,
-            cap_possible,
-            ..
-        } = self.natural
-        else {
-            return self.witnessed_bounds(lower, upper, excluded);
+        let (maximum, payout_step, cap_possible) = match self.natural {
+            NaturalSupport::Bounded {
+                maximum,
+                payout_step,
+                cap_possible,
+                ..
+            } => (maximum, payout_step, cap_possible),
+            NaturalSupport::Seeded => (self.identity.cap, Amount(1), true),
+            NaturalSupport::Enumerated { .. } => {
+                return self.witnessed_bounds(lower, upper, excluded);
+            }
         };
         let upper = upper.min(maximum);
         if lower > upper {

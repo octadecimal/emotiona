@@ -1,8 +1,9 @@
 mod analysis;
 mod generation;
+mod history;
 mod input;
 mod optimizer;
-mod retention;
+pub(crate) mod retention;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -30,10 +31,10 @@ use crate::{ApiError, AppState, Auth, auth::CurrentAccount};
 
 use self::input::{Driver, MAX_BODY, Submission, valid_id};
 
-type Result<T> = std::result::Result<T, Error>;
+pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug)]
-enum Error {
+pub(crate) enum Error {
     Invalid,
     Unauthenticated,
     WrongOwner,
@@ -42,6 +43,7 @@ enum Error {
     Infeasible(Vec<Blocker>),
     Limit(&'static str),
     Corrupt,
+    ResponseTooLarge,
     Storage(String),
 }
 
@@ -114,6 +116,7 @@ impl IntoResponse for Error {
                 .into_response();
             }
             Self::Corrupt => return ApiError::internal().into_response(),
+            Self::ResponseTooLarge => return crate::round_response_too_large().into_response(),
             Self::Storage(error) => {
                 eprintln!("generation job storage: {error}");
                 return ApiError::internal().into_response();
@@ -125,6 +128,8 @@ impl IntoResponse for Error {
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/generation/history", get(run_history))
+        .route("/api/generation/history/{id}/bookmark", post(bookmark))
         .route("/api/generation/jobs", post(enqueue))
         .route("/api/generation/jobs/{id}", get(status))
         .route("/api/generation/jobs/{id}/cancel", post(cancel))
@@ -142,7 +147,10 @@ pub(crate) fn routes() -> Router<AppState> {
 
 pub(crate) async fn cache_control(request: Request, next: Next) -> Response {
     let path = crate::normalized_path(request.uri().path());
-    let private = path == "/api/generation/jobs" || path.starts_with("/api/generation/jobs/");
+    let private = path == "/api/generation/jobs"
+        || path.starts_with("/api/generation/jobs/")
+        || path == "/api/generation/history"
+        || path.starts_with("/api/generation/history/");
     let mut response = next.run(request).await;
     if private {
         response
@@ -150,6 +158,35 @@ pub(crate) async fn cache_control(request: Request, next: Next) -> Response {
             .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
     response
+}
+
+async fn run_history(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+) -> Result<Json<history::History>> {
+    blocking(move || history::list(&state.auth, &account).map(Json)).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bookmark {
+    owner: String,
+    keep: bool,
+}
+
+async fn bookmark(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<StatusCode> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let input: Bookmark = body(request, 512).await?;
+    check_owner(&input.owner, &account)?;
+    blocking(move || history::bookmark(&state.auth, &account, &id, input.keep)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn body<T: serde::de::DeserializeOwned>(request: Request, limit: usize) -> Result<T> {
@@ -441,6 +478,13 @@ async fn inspect(
     let permit = slot(&state)?;
     let bytes = blocking(move || {
         let _permit = permit;
+        if ordinal.is_some() {
+            return store::with_replay_lease(&state.auth, &account, &id, |evidence| {
+                state
+                    .generation_checkpoints
+                    .evidence(&state.auth, &account, evidence, ordinal)
+            });
+        }
         let evidence = store::evidence(&state.auth, &account, &id)?;
         let bytes =
             state

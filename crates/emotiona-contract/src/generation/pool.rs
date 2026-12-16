@@ -1,4 +1,4 @@
-use super::{Discovery, Error, Generation, Outcome, sampling::pick_seed};
+use super::{Discovery, Error, Generation, Outcome, is_zero, sampling::pick_seed};
 use crate::{
     Amount,
     feasibility::{CoverageScope, DiversityMinima, PayoutStatus, Share},
@@ -42,6 +42,8 @@ pub struct Pool {
     run_hash: String,
     plan_hash: String,
     searched: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    unclassified_attempts: u32,
     seed_budget: u32,
     buckets: Vec<Bucket>,
     missing_probability: Share,
@@ -53,6 +55,10 @@ pub struct Pool {
 impl Pool {
     pub fn buckets(&self) -> &[Bucket] {
         &self.buckets
+    }
+
+    pub fn unclassified_attempts(&self) -> u32 {
+        self.unclassified_attempts
     }
 
     pub fn missing_probability(&self) -> &Share {
@@ -97,6 +103,7 @@ impl Generation<'_> {
             run_hash: self.run_hash.clone(),
             plan_hash: self.plan_hash.clone(),
             searched,
+            unclassified_attempts: discovery.unclassified_attempts(),
             seed_budget,
             buckets: Vec::new(),
             missing_probability: share(0, 1),

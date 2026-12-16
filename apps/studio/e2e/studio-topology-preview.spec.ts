@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readPlayback } from "../src/round-player/source";
 
 test("a member authors bounded ways, overlapping patterns and diagonal clusters", async ({
   page,
@@ -47,6 +48,27 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
   const response = await scenario;
   expect(response.request().postData()).toContain('"evaluatorVersion":6');
   expect(await response.text()).toContain('"kind":"manual-scenario"');
+  const { draft } = response.request().postDataJSON() as { draft: unknown };
+  const seeded = await page.request.post("/api/studio/seeded-round", {
+    headers: { Origin: new URL(response.url()).origin },
+    data: {
+      draft,
+      seed: Array.from({ length: 32 }, () => 0),
+      rules: { stepLimit: 4096, cap: null },
+    },
+  });
+  expect(seeded.ok()).toBe(true);
+  const round: unknown = await seeded.json();
+  expect(round).toMatchObject({ evaluatorVersion: 6 });
+  const playback = readPlayback({
+    kind: "selected",
+    protocol: "seeded-v1",
+    round,
+  });
+  expect(playback.events.at(-1)?.payload).toEqual({
+    kind: "round-completed",
+    reason: "finished",
+  });
   await expect(award).toHaveText("10×");
   await expect(
     page.getByRole("img", { name: "Inactive reel 3, row 3" }),

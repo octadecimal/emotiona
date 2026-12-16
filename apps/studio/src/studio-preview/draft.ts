@@ -75,6 +75,7 @@ export function createStudioDraft<Draft>(
   const selection = signal<StudioSelection | null>(null);
   const mode = signal(initialMode);
   let estimatedRevision: Revision<Draft> | undefined;
+  let savedValue = initial;
   let revisions = [startingRevision];
   let position = 0;
   let nextId = 1;
@@ -82,7 +83,7 @@ export function createStudioDraft<Draft>(
 
   function show(next: Revision<Draft>) {
     revision.set(next);
-    dirty.set(next !== startingRevision);
+    dirty.set(next.value !== savedValue);
     estimatesStale.set(
       estimatedRevision !== undefined && next !== estimatedRevision,
     );
@@ -157,6 +158,10 @@ export function createStudioDraft<Draft>(
     setMode: mode.set,
     beginEdit,
     finishEdit: () => finishEdit?.(),
+    markSaved(value: Draft) {
+      savedValue = value;
+      dirty.set(revision.get().value !== savedValue);
+    },
     edit(label: string, change: (value: Draft) => unknown) {
       const transaction = beginEdit(label);
       try {

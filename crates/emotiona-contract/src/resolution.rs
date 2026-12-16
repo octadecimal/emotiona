@@ -1,11 +1,12 @@
 mod exact;
 
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
-use crate::{independent, lines::LINES_EVALUATOR_VERSION};
 use crate::{
+    free_spins::{self, EVALUATOR_VERSION as FREE_SPINS_VERSION},
     stream::STREAM_VERSION,
     win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, TOPOLOGY_EVALUATOR_VERSION, WinRules},
 };
+use crate::{independent, lines::LINES_EVALUATOR_VERSION};
 use exact::Quantize;
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -90,13 +91,15 @@ struct Draft {
     modes: Bounded<Object<Mode>, MAX_MODES>,
     presentation: Option<Object<Presentation>>,
     target_hash: Option<String>,
-    #[serde(default, deserialize_with = "present_rules")]
+    #[serde(default, deserialize_with = "present_object")]
     win_rules: Option<Object<WinRules>>,
+    #[serde(default, deserialize_with = "present_object")]
+    free_spins: Option<Object<free_spins::Config>>,
 }
 
-fn present_rules<'de, D: Deserializer<'de>>(
+fn present_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     input: D,
-) -> Result<Option<Object<WinRules>>, D::Error> {
+) -> Result<Option<Object<T>>, D::Error> {
     Object::deserialize(input).map(Some)
 }
 
@@ -145,9 +148,14 @@ pub struct ResolvedSnapshot {
     presentation: Option<Presentation>,
     target_hash: Option<String>,
     win_rules: Option<WinRules>,
+    free_spins: Option<free_spins::Resolved>,
 }
 
 impl ResolvedSnapshot {
+    pub(crate) fn free_spins(&self) -> Option<&free_spins::Resolved> {
+        self.free_spins.as_ref()
+    }
+
     pub fn win_rules(&self) -> Option<&WinRules> {
         self.win_rules.as_ref()
     }
@@ -213,7 +221,7 @@ fn inherited<'a, T>(
         .ok_or("missing inherited math")
 }
 
-fn definition(draft: &Draft) -> Result<Definition, &'static str> {
+fn definition(draft: &Draft, mode_id: &str) -> Result<Definition, &'static str> {
     let mut modes = BTreeMap::new();
     for Object(mode) in &draft.modes.0 {
         require(valid_id(&mode.id), "invalid mode ID")?;
@@ -229,7 +237,7 @@ fn definition(draft: &Draft) -> Result<Definition, &'static str> {
     for &id in modes.keys() {
         inheritance(id, &modes)?;
     }
-    let chain = inheritance(&draft.mode_id, &modes)?;
+    let chain = inheritance(mode_id, &modes)?;
     let symbols = &inherited(&chain, |mode| mode.symbols.as_ref())?.0;
     let source = chain
         .iter()
@@ -279,7 +287,7 @@ fn definition(draft: &Draft) -> Result<Definition, &'static str> {
     Ok(Definition {
         version: draft.version,
         id: draft.id.clone(),
-        mode_id: draft.mode_id.clone(),
+        mode_id: mode_id.to_owned(),
         symbols,
         strips: source
             .strips
@@ -360,12 +368,57 @@ struct CanonicalMath(
 );
 
 const RULES_MATH_TAG: &str = "emotiona-win-rules-math";
+const FREE_SPINS_MATH_TAG: &str = "emotiona-free-spins-math";
 
 fn bind_rules(base: &[u8], rules: &WinRules) -> Result<Vec<u8>, String> {
     let base = serde_json::from_slice::<&serde_json::value::RawValue>(base)
         .map_err(|error| error.to_string())?;
     serde_json::to_vec(&(RULES_MATH_TAG, rules.version(), base, rules))
         .map_err(|error| error.to_string())
+}
+
+fn bind_free_spins(
+    mut base: ResolvedSnapshot,
+    feature: Snapshot,
+    config: free_spins::Config,
+) -> Result<ResolvedSnapshot, String> {
+    require(
+        base.snapshot.evaluator_version == WIN_RULES_VERSION,
+        "Free Spins require evaluator 4 Win Rules",
+    )?;
+    let multiplier = config.validate(&base.snapshot.definition, &feature.definition)?;
+    base.win_rules
+        .as_mut()
+        .ok_or("Free Spins require Win Rules")?
+        .normalize_with_multiplier(&feature.definition, multiplier)?;
+    let feature_math =
+        canonical_math(&feature, base.stream_version).map_err(|error| error.to_string())?;
+    let raw = serde_json::value::RawValue::from_string;
+    let base_math = raw(String::from_utf8(base.canonical_math).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    let feature_math = raw(String::from_utf8(feature_math).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&(
+        FREE_SPINS_MATH_TAG,
+        FREE_SPINS_VERSION,
+        base_math,
+        feature_math,
+        &config,
+    ))
+    .map_err(|error| error.to_string())?;
+    require(
+        bytes.len() <= MAX_BYTES,
+        "canonical math exceeds byte limit",
+    )?;
+    base.math_hash = format!("{:x}", Sha256::digest(&bytes));
+    base.snapshot.id.clone_from(&base.math_hash);
+    base.snapshot.evaluator_version = FREE_SPINS_VERSION;
+    base.canonical_math = bytes;
+    base.free_spins = Some(free_spins::Resolved {
+        config,
+        definition: feature.definition,
+    });
+    Ok(base)
 }
 
 /// Reopens canonical v1 executable math without the authoring document.
@@ -376,6 +429,32 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         bytes.len() <= MAX_BYTES,
         "canonical math exceeds byte limit",
     )?;
+    if bytes.starts_with(br#"["emotiona-free-spins-math","#) {
+        let (tag, version, base, feature, Object(config)): (
+            String,
+            u32,
+            &serde_json::value::RawValue,
+            &serde_json::value::RawValue,
+            Object<free_spins::Config>,
+        ) = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        require(
+            tag == FREE_SPINS_MATH_TAG
+                && version == FREE_SPINS_VERSION
+                && base.get().starts_with(r#"["emotiona-win-rules-math","#)
+                && feature.get().starts_with(r#"["emotiona-lines-math","#),
+            "unsupported Free Spins math version",
+        )?;
+        let base = read_canonical_lines(base.get().as_bytes())?;
+        let feature = read_canonical_lines(feature.get().as_bytes())?;
+        let mut resolved = bind_free_spins(base, feature.snapshot, config)?;
+        require(resolved.canonical_math == bytes, "noncanonical math bytes")?;
+        resolved
+            .snapshot
+            .definition
+            .id
+            .clone_from(&resolved.math_hash);
+        return Ok(resolved);
+    }
     if bytes.starts_with(br#"["emotiona-win-rules-math","#) {
         let (tag, evaluator, base, Object(mut rules)): (
             String,
@@ -488,6 +567,7 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         presentation: None,
         target_hash: None,
         win_rules: None,
+        free_spins: None,
     })
 }
 
@@ -500,11 +580,17 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         draft.version == 1
             && draft.stream_version == STREAM_VERSION
             && matches!(
-                (draft.evaluator_version, draft.win_rules.is_some()),
+                (
+                    draft.evaluator_version,
+                    draft.win_rules.is_some(),
+                    draft.free_spins.is_some()
+                ),
                 (
                     LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION,
+                    false,
                     false
-                ) | (WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION, true)
+                ) | (WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION, true, false)
+                    | (FREE_SPINS_VERSION, true, true)
             ),
         "unsupported version",
     )?;
@@ -524,30 +610,28 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
             "invalid target hash",
         )?;
     }
-    let definition = definition(&draft)?;
-    let source_version = if definition.independent_weights.is_some() {
-        independent::EVALUATOR_VERSION
-    } else {
-        LINES_EVALUATOR_VERSION
-    };
+    let mut snapshot = resolve_source(&draft, &draft.mode_id)?;
     require(
-        draft.win_rules.is_some() || draft.evaluator_version == source_version,
+        draft.win_rules.is_some() || draft.evaluator_version == snapshot.evaluator_version,
         "unsupported version or Lines source",
     )?;
-    let mut snapshot = Snapshot {
-        version: 1,
-        id: draft.id.clone(),
-        evaluator_version: source_version,
-        definition,
-    };
-    snapshot.validate()?;
+    let feature = draft
+        .free_spins
+        .as_ref()
+        .map(|Object(config)| resolve_source(&draft, &config.mode_id))
+        .transpose()?;
     let mut canonical_math =
         canonical_math(&snapshot, draft.stream_version).map_err(|error| error.to_string())?;
     let mut win_rules = draft.win_rules.map(|Object(rules)| rules);
     if let Some(rules) = &mut win_rules {
+        let expected = if draft.evaluator_version == FREE_SPINS_VERSION {
+            WIN_RULES_VERSION
+        } else {
+            draft.evaluator_version
+        };
         require(
-            rules.version() == draft.evaluator_version,
-            "Evaluator 6 requires a layout, and evaluator 4 uses the original grid",
+            rules.version() == expected,
+            "Evaluator 6 requires a layout, and evaluators 4 and 5 use the original grid",
         )?;
         rules.normalize(&snapshot.definition)?;
         canonical_math = bind_rules(&canonical_math, rules)?;
@@ -555,7 +639,7 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
     }
     let math_hash = format!("{:x}", Sha256::digest(&canonical_math));
     snapshot.id = math_hash.clone();
-    Ok(ResolvedSnapshot {
+    let resolved = ResolvedSnapshot {
         snapshot,
         stream_version: draft.stream_version,
         canonical_math,
@@ -563,5 +647,27 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         presentation: draft.presentation.map(|Object(value)| value),
         target_hash: draft.target_hash,
         win_rules,
-    })
+        free_spins: None,
+    };
+    match (draft.free_spins, feature) {
+        (Some(Object(config)), Some(feature)) => bind_free_spins(resolved, feature, config),
+        _ => Ok(resolved),
+    }
+}
+
+fn resolve_source(draft: &Draft, mode_id: &str) -> Result<Snapshot, &'static str> {
+    let definition = definition(draft, mode_id)?;
+    let evaluator_version = if definition.independent_weights.is_some() {
+        independent::EVALUATOR_VERSION
+    } else {
+        LINES_EVALUATOR_VERSION
+    };
+    let snapshot = Snapshot {
+        version: 1,
+        id: draft.id.clone(),
+        evaluator_version,
+        definition,
+    };
+    snapshot.validate()?;
+    Ok(snapshot)
 }

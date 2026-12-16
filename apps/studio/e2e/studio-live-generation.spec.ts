@@ -28,6 +28,73 @@ async function start(page: Page) {
   return job;
 }
 
+test("reopens a verified terminal result from History for its owner", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openGenerate(page);
+  const job = await start(page);
+  const library = page.getByRole("region", { name: "Saved results" });
+  const resultName = `Result ${job.id.slice(0, 8)}`;
+  await expect(library.getByRole("button", { name: resultName })).toBeVisible();
+
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  // Simulate a browser with no remembered generation results or live job.
+  await page.evaluate(() => {
+    localStorage.removeItem("emotiona:generation-results:studio-member");
+    sessionStorage.removeItem("emotiona:generation-live:studio-member");
+  });
+  await page.reload();
+  await expect(library.getByRole("button", { name: resultName })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Saved history" }).click();
+  const history = page.getByRole("region", { name: "Run history" });
+  await history
+    .getByText(`Account run · no saved game · ${job.id.slice(0, 8)}`, {
+      exact: false,
+    })
+    .click();
+  const select = history.getByRole("button", { name: "Select verified run" });
+  await expect(select).toBeVisible();
+  const resultPath = `${jobs}/${job.id}/result`;
+  await page.route(
+    `**${resultPath}`,
+    async (route) => {
+      // Preserve the server's strong ETag while changing the artifact bytes.
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `${await response.text()}\n` });
+    },
+    { times: 1 },
+  );
+  await select.click();
+  await expect(history.getByRole("alert")).toHaveText(
+    "Run evidence failed verification.",
+  );
+  await expect(library.getByRole("button", { name: resultName })).toHaveCount(
+    0,
+  );
+  await select.click();
+  await expect(
+    library.getByRole("button", { name: resultName }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByText("Retained seeds")).toBeVisible();
+
+  const origin = new URL(page.url()).origin;
+  const signIn = await page.request.post("/api/auth/login", {
+    headers: { Origin: origin },
+    data: { username: "studio-guest", password: "test" },
+  });
+  expect(signIn.ok()).toBe(true);
+  expect((await page.request.get(resultPath)).status()).toBe(404);
+  await openGenerate(page);
+  await expect(library).toContainText("Completed and short searches");
+  await expect(library.getByRole("button", { name: resultName })).toHaveCount(
+    0,
+  );
+});
+
 test("opens and extends a real short result with independently verified artifact identities", async ({
   page,
 }) => {

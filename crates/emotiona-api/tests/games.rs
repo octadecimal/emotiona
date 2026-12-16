@@ -2508,6 +2508,19 @@ async fn versioned_revision_access_revokes_links_and_copies_without_exposing_dra
     let public = reader.ok(&router, get.clone()).await;
     assert_eq!(public["definition"], definition);
     assert!(public.get("parentRevisionId").is_none());
+    let owned = json!({"type":"list","scope":"owned"});
+    let before = reader.ok(&router, owned.clone()).await;
+    let guarded = reader
+        .send(
+            &router,
+            json!({
+                "type":"copyRevision","gameId":game,"revisionId":revision,
+                "operationId":"no-editor","title":"Editor copy","requireEditor":true
+            }),
+        )
+        .await;
+    assert_eq!(code(&guarded), "studio_editor_unavailable");
+    assert_eq!(reader.ok(&router, owned).await, before);
     assert_eq!(
         reader
             .send(&router, json!({"type":"revisions","gameId":game}))
@@ -2565,4 +2578,56 @@ async fn versioned_revision_access_revokes_links_and_copies_without_exposing_dra
         )
         .unwrap();
     assert_eq!(scoped_count, 2);
+}
+
+#[tokio::test]
+async fn revision_editor_storage_survives_binary_rollback_without_stale_data() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let game = owner
+        .create(&router, "new-editor", "Editor", "private")
+        .await;
+    let definition = lines_definition("Editor data", "0.75");
+    let read = json!({"type":"versionedDraft","gameId":game});
+    owner
+        .ok(
+            &router,
+            json!({
+                "type":"saveVersionedDraft","operationId":"editor-save","gameId":game,
+                "expectedDraftVersion":0,"definition":definition,"editor":"{\"symbols\":[]}"
+            }),
+        )
+        .await;
+    assert_eq!(
+        owner.ok(&router, read.clone()).await["editor"],
+        "{\"symbols\":[]}"
+    );
+
+    let db = Connection::open(site.data_dir().join("accounts.sqlite3")).unwrap();
+    let version: i64 = db
+        .query_row(
+            "SELECT version FROM workspace_revision_schema WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        version, 1,
+        "the previous binary only accepts schema version 1"
+    );
+    // The preceding binary's draft UPSERT writes the base columns only.
+    db.execute(
+        "INSERT INTO workspace_versioned_drafts VALUES (?1, 2, ?2, NULL)
+         ON CONFLICT (game_id) DO UPDATE SET version = excluded.version,
+             definition = excluded.definition, dependencies = excluded.dependencies",
+        (&game, &definition),
+    )
+    .unwrap();
+    drop(db);
+    let reopened = site.router();
+    let owner = Client::new(&reopened, MEMBER).await;
+    let draft = owner.ok(&reopened, read).await;
+    assert_eq!(draft["draftVersion"], 2);
+    assert!(draft.get("editor").is_none());
 }

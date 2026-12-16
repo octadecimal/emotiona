@@ -268,6 +268,227 @@ async fn real_generation_admits_without_the_test_driver() {
     assert_eq!(job["seedCount"], 1);
 }
 
+fn free_spins_submission() -> Value {
+    let mut input = real_submission();
+    input["draft"] = serde_json::from_str(include_str!(
+        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+    ))
+    .unwrap();
+    input["plan"]["cap"] = json!("10000000000");
+    input["plan"]["exacts"][0]["minima"] = json!({});
+    input
+}
+
+#[tokio::test]
+async fn v5_generation_counts_interrupted_ordinals_without_settling_them() {
+    use emotiona_contract::{
+        Amount,
+        resolution::resolve_lines,
+        round::{RoundError, Rules, play_resolved_round},
+    };
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let site = site();
+    let cookie = site.sign_in().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, shutdown) = oneshot::channel();
+    let server = tokio::spawn(emotiona_api::serve(
+        listener,
+        site.config(),
+        async move { shutdown.await.unwrap() },
+        Duration::from_secs(5),
+    ));
+
+    for (id, always_interrupted) in [(ID, true), ("00000000000000000000000000000002", false)] {
+        let mut input = free_spins_submission();
+        input["id"] = json!(id);
+        input["draft"]["freeSpins"]["retriggerThreshold"] = json!(1);
+        input["draft"]["freeSpins"]["retriggerSpins"] = json!(4);
+        input["draft"]["freeSpins"]["multiplierIncrement"] = json!(0);
+        input["draft"]["modes"][1]["strips"][0] = if always_interrupted {
+            json!(["star"])
+        } else {
+            json!(["star", "a", "a", "a", "a", "a", "a", "a", "a", "a"])
+        };
+        let budget: u32 = if always_interrupted { 4 } else { 192 };
+        input["settings"] = json!({
+            "seedPrefix":vec![0;24], "seedBudget":budget, "evidenceSeeds":budget.min(64),
+            "enumerationLimit":1, "maxRetained":budget
+        });
+        input["plan"]["exacts"][0]["payout"] = json!("4000000");
+        let snapshot = resolve_lines(&input["draft"].to_string()).unwrap();
+        let rules = Rules {
+            cap: Some(Amount(10_000_000_000)),
+            ..Rules::default()
+        };
+        let mut interrupted = Vec::new();
+        let mut retained = Vec::new();
+        for ordinal in 0..budget {
+            let mut seed = [0; 32];
+            seed[28..].copy_from_slice(&ordinal.to_be_bytes());
+            match play_resolved_round(&snapshot, seed, rules) {
+                Err(RoundError::StepLimit) => interrupted.push(ordinal),
+                Ok(round) if round.total() == Amount(4_000_000) => retained.push(ordinal),
+                result => assert!(result.is_ok(), "unexpected replay failure: {result:?}"),
+            }
+        }
+        assert!(!interrupted.is_empty());
+        assert!(interrupted[0] < budget.min(64));
+        if always_interrupted {
+            assert_eq!(interrupted.len(), budget as usize);
+        } else {
+            assert!(retained.iter().any(|ordinal| *ordinal > interrupted[0]));
+        }
+
+        let mut seed = [0; 32];
+        seed[28..].copy_from_slice(&interrupted[0].to_be_bytes());
+        let (status, replay) = network(
+            address,
+            "POST",
+            "/api/studio/seeded-round",
+            &cookie,
+            json!({"draft": input["draft"], "seed": seed, "rules": rules}),
+        )
+        .await;
+        assert_eq!(status, 422, "{replay}");
+        assert_eq!(replay["error"]["code"], "round_step_limit");
+        assert!(replay.get("events").is_none());
+
+        let (status, admitted) = network(address, "POST", PATH, &cookie, input).await;
+        assert_eq!(status, 202, "{admitted}");
+        let path = format!("{PATH}/{id}");
+        let result = wait_result(address, &path, &cookie).await;
+        let (_, job) = network(address, "GET", &path, &cookie, Value::Null).await;
+        assert_eq!(job["cursor"], budget);
+        let pool = &result["pool"];
+        assert_eq!(pool["searched"], budget);
+        assert_eq!(pool["unclassifiedAttempts"], interrupted.len());
+        let bucket = &pool["buckets"][0];
+        let ordinals: Vec<_> = bucket["outcomes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|outcome| outcome["ordinal"].as_u64().unwrap() as u32)
+            .collect();
+        assert_eq!(ordinals, retained);
+        if always_interrupted {
+            assert_eq!(job["state"], "failed");
+            assert_eq!(job["failure"], "seed_budget");
+            assert_eq!(bucket["missingStatus"], "exhausted");
+            assert_eq!(bucket["conditionalShare"], Value::Null);
+        } else {
+            assert_eq!(job["state"], "succeeded");
+        }
+        let reopened = signed_in(emotiona_api::app(site.config()), &cookie);
+        assert_eq!(
+            call(reopened, "GET", &format!("{path}/progress"), Value::Null).await,
+            (200, result.clone())
+        );
+        assert_eq!(
+            network(
+                address,
+                "GET",
+                &format!("{path}/progress"),
+                &cookie,
+                Value::Null
+            )
+            .await,
+            (200, result)
+        );
+        assert_eq!(
+            network(
+                address,
+                "GET",
+                &format!("{path}/trace/{}", interrupted[0]),
+                &cookie,
+                Value::Null
+            )
+            .await
+            .0,
+            404
+        );
+    }
+    stop.send(()).unwrap();
+    assert!(server.await.unwrap().unwrap());
+}
+
+#[tokio::test]
+async fn oversized_v5_ledgers_get_bounded_errors_in_preview_and_job_trace() {
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let mut input = free_spins_submission();
+    let draft = &mut input["draft"];
+    draft["modes"][1]["strips"][0] = json!(["a"]);
+    draft["freeSpins"]["initialSpins"] = json!(140);
+    draft["freeSpins"]["multiplierIncrement"] = json!(0);
+    draft["winRules"]["between"] = json!("highest");
+    draft["winRules"]["multipliers"] = json!([{"symbolId":"a","factor":2,"scope":"grid"}]);
+    let mut feature_rule = draft["winRules"]["rules"][1].clone();
+    feature_rule["minimum"] = json!(1);
+    feature_rule["awards"] = json!(
+        (1..=15)
+            .map(|count| json!({"count":count,"amount":"1"}))
+            .collect::<Vec<_>>()
+    );
+    let mut rules = vec![draft["winRules"]["rules"][0].clone()];
+    for n in 0..7 {
+        feature_rule["id"] = json!(format!("feature-award-{n}"));
+        rules.push(feature_rule.clone());
+    }
+    draft["winRules"]["rules"] = json!(rules);
+    input["plan"]["exacts"][0]["payout"] = json!("2000280");
+
+    let site = site();
+    let cookie = site.sign_in().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, shutdown) = oneshot::channel();
+    let server = tokio::spawn(emotiona_api::serve(
+        listener,
+        site.config(),
+        async move { shutdown.await.unwrap() },
+        Duration::from_secs(5),
+    ));
+    let (status, preview) = network(
+        address,
+        "POST",
+        "/api/studio/seeded-round",
+        &cookie,
+        json!({
+            "draft": input["draft"], "seed": vec![0;32],
+            "rules": {"cap": input["plan"]["cap"], "stepLimit":4096}
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        500,
+        "unexpected preview response, {} bytes",
+        preview.to_string().len()
+    );
+    assert_eq!(preview["error"]["code"], "response_too_large");
+
+    assert_eq!(network(address, "POST", PATH, &cookie, input).await.0, 202);
+    let path = format!("{PATH}/{ID}");
+    let result = wait_result(address, &path, &cookie).await;
+    assert_eq!(result["pool"]["buckets"][0]["outcomes"][0]["ordinal"], 0);
+    let (status, trace) = network(
+        address,
+        "GET",
+        &format!("{path}/trace/0"),
+        &cookie,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 500);
+    assert_eq!(trace["error"]["code"], "response_too_large");
+    stop.send(()).unwrap();
+    assert!(server.await.unwrap().unwrap());
+}
+
 #[tokio::test]
 async fn production_hides_existing_stub_jobs_and_refuses_both_submission_spellings() {
     let site = site();

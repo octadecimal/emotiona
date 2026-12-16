@@ -5,7 +5,7 @@ use emotiona_contract::{
     feasibility::{FrozenAllocation, PlanInput},
     generation::{Discovery, Error as EngineError, Generation, Pool, Settings},
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
-    round::{GeneratedRound, ROUND_VERSION},
+    round::{ROUND_VERSION, RoundError},
 };
 
 pub(super) fn analysis_input(
@@ -106,8 +106,19 @@ impl VerifiedProgress {
                 .outcomes()
                 .find(|outcome| outcome.ordinal == ordinal)
                 .ok_or(Error::Missing)?;
-            let trace: GeneratedRound = run.replay(outcome).map_err(|_| Error::Corrupt)?;
-            return Ok(serde_json::to_vec(&trace)?);
+            let trace = run
+                .replay_bounded(outcome, crate::MAX_RESPONSE_BYTES)
+                .map_err(|error| match error {
+                    EngineError::Replay(RoundError::LedgerLimit) => Error::ResponseTooLarge,
+                    _ => Error::Corrupt,
+                })?;
+            return crate::encode_round(&trace).map_err(|error| {
+                if error.is_io() {
+                    Error::ResponseTooLarge
+                } else {
+                    Error::Corrupt
+                }
+            });
         }
         Ok(serde_json::to_vec(
             &self.input.report(&run, &self.discovery)?,

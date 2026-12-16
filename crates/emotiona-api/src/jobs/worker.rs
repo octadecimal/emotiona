@@ -110,7 +110,11 @@ pub(super) fn claim(
         "SELECT EXISTS (
             SELECT 1 FROM generation_jobs j JOIN accounts a ON a.id = j.owner
             LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
-            WHERE j.expires_at <= ?1 OR (j.expires_at IS NULL AND
+            WHERE (j.expires_at <= ?1
+                AND NOT EXISTS (SELECT 1 FROM generation_bookmarks b WHERE b.owner = j.owner AND b.job_id = j.id)
+                AND NOT EXISTS (SELECT 1 FROM generation_read_leases l
+                     WHERE l.owner = j.owner AND l.job_id = j.id AND l.expires_at > ?1)
+            ) OR (j.expires_at IS NULL AND
                 (?2 OR j.driver IS NOT 'seed-stub-v1') AND
                 (a.disabled = 1 OR (coalesce(r.paused, 0) = 0 AND
                     (j.lease_until IS NULL OR j.lease_until <= ?1))))
@@ -118,7 +122,7 @@ pub(super) fn claim(
         (now, allow_stub),
         |row| row.get(0),
     )?;
-    if !pending {
+    if !pending && !super::history::has_expired_reservations(&db, now)? {
         return Ok(None);
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

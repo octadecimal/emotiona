@@ -187,13 +187,12 @@ impl Settings {
     }
 }
 
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 fn digest_hex(domain: &[u8], value: &impl Serialize) -> Result<String, Error> {
-    let bytes = serde_json::to_vec(value).map_err(Error::Encoding)?;
-    Ok(format!(
-        "{:x}",
-        Sha256::new()
-            .chain_update(domain)
-            .chain_update(bytes)
-            .finalize()
-    ))
+    let mut digest = Sha256::new().chain_update(domain);
+    serde_json::to_writer(&mut digest, value).map_err(Error::Encoding)?;
+    Ok(format!("{:x}", digest.finalize()))
 }
