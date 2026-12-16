@@ -14,6 +14,15 @@ const accounts = [
   ["create-root", "studio-root"],
   ["create-member", "studio-member"],
   ["create-member", "studio-guest"],
+  ["create-member", "analysis-desktop"],
+  ["create-member", "analysis-phone"],
+  ...["history", "artifacts", "pause", "slots", "reconnect"].flatMap(
+    (scenario) =>
+      ["desktop", "phone"].map(
+        (device) =>
+          ["create-member", `generation-${scenario}-${device}`] as const,
+      ),
+  ),
   ["create-member", "saved-desktop"],
   ["create-member", "saved-phone"],
   ["create-member", "reader-desktop"],
@@ -24,6 +33,8 @@ const accounts = [
   ["create-member", "mixed-saved-phone"],
   ["create-member", "mixed-reader-desktop"],
   ["create-member", "mixed-reader-phone"],
+  ["create-member", "export-desktop"],
+  ["create-member", "export-phone"],
 ] as const;
 
 function run(command: string, args: string[], cwd: string, shell = false) {

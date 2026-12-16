@@ -1,4 +1,75 @@
-# Studio consumer archive v1
+# Studio consumer archives
+
+The server produces seeded v2 archives. Use `read_run_package` to verify and
+read one, or run the consumer example with `--run`.
+
+~~~sh
+cargo run --locked -p emotiona-export --example inspect -- --run emotiona-rounds.tar 0
+~~~
+
+## Seeded archive v2
+
+The archive uses the same five USTAR paths and ordering as v1. The manifest
+limit is 256 KiB. Each entry keeps the same length and SHA-256 checks. Records
+use compact JSON with sorted object keys and one final LF, except
+`definition.json`, which uses the engine's canonical executable math bytes
+and a final LF. Their SHA-256 before the LF is the snapshot's math identity
+and covers the pinned evaluator and stream versions.
+
+The v2 event contract allows evaluators 1 (cyclic Lines), 3 (independent
+cells) and 4 (win rules). Free Spins and later evaluators require an archive
+event contract that covers their capabilities.
+
+| Path | Seeded archive contents |
+| --- | --- |
+| `manifest.json` | Version 2, package kind, run and revision provenance, input and result artifact digests, math/plan/run identities, file digests, exact mass/hit probability/RTP, counts and `seedShortfalls`. |
+| `definition.json` | Executable Lines math, including resolved symbol sources and win rules when configured. |
+| `targets.json` | Frozen allocation, generation settings and the complete run checkpoint. The allocation includes cap, payout probabilities and mandatory diversity requirements. |
+| `pool.ndjson` | Ordinal, 32-byte seed, payout in millionths of the wager, and exact unconditional weight. Rows are ordered by payout and then by ordinal. |
+| `events.ndjson` | One complete generated round per pool row, in the same order. Playback can use the recorded sequence, including grid reveals, award deltas and running totals. |
+
+Weights and odds use reduced rational values with decimal-string numerators
+and denominators. The reader reopens the definition, restores the checkpoint,
+and checks every serialized event against deterministic replay. It recomputes
+exact payout mass, hit probability and mean gross return from the pool rows.
+`seedShortfalls` records the scope, payout bounds, required count and actual
+count for each allocation with missing distinct seeds. A Verified package
+has an empty list. Development can disclose seed shortfalls while meeting all
+mandatory grid, pattern and experience minima. Both kinds require every
+positive allocation to carry its full frozen probability.
+
+The plan hash identifies the frozen allocation, including executable math
+identity, cap and diversity requirements. The run hash includes that plan
+hash and the frozen generation settings. The manifest's input and result
+digests identify the source artifacts via their strong ETags. The server
+separately checks the owner's job-bound input digest and the checkpoint
+digest before authorizing release.
+
+## Server release
+
+An authenticated owner sends `POST /api/generation/jobs/{run}/packages` with
+`{owner, id, kind, inputDigest, resultDigest}`. The package ID is a
+client-generated string of 32 lowercase hexadecimal digits. `kind` is
+`verified` or `development`. Use the SHA-256 values from the source run's
+`input` and `result` ETags without their surrounding quotes. A successful
+response returns `{id, kind, sha256, bytes, expiresAt}` after private staging
+and a second verification of the stored bytes. `expiresAt` is a Unix timestamp
+in seconds. Packages expire 15 minutes after staging begins. Before encoding,
+the server reserves the available shared generation allowance, bounded by
+2 MiB per owner and 16 MiB installation-wide, including retained generation
+jobs and exports. The server shrinks the reservation to the exact archive
+length when it stores the candidate. An oversized candidate returns 413.
+When storage is fully reserved, admission returns 429. Concurrent requests
+can retry after the active staging reservation shrinks or is released.
+
+`GET /api/generation/jobs/{run}/packages/{id}` returns the authenticated
+attachment with a strong SHA-256 ETag. `DELETE` at the same path cancels
+staging or revokes future downloads. An issued response pins its copy until
+it is consumed or dropped, with an expiring lease for recovery after a
+process failure. A missing or inaccessible package returns 404. A stale
+artifact digest returns 409. A failed release check returns 422.
+
+## Illustrative archive v1
 
 The Rust reader accepts a byte stream and optionally returns one round for playback. It checks the entire archive before returning a result, including rounds the caller did not select. It has no Studio, database, or network dependency.
 

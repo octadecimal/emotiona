@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::io::{self, BufRead, Read};
 
 pub(crate) const MAX_ROUNDS: usize = 100_000;
-const MAX_RECORD: usize = 256 * 1024;
+pub(crate) const MAX_RECORD: usize = 256 * 1024;
 const MAX_SYMBOLS: usize = 256;
 const MAX_STOPS: usize = 8192;
 pub(crate) const MAX_LINES: usize = 243; // 3 rows on each of 5 reels.
@@ -65,7 +65,7 @@ impl TryFrom<String> for Kind {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct FileEvidence {
     pub(crate) path: String,
