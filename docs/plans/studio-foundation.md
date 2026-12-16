@@ -35,17 +35,17 @@ Rules:
 
 ### Slice 2: Exact resolution and identity
 
-- **Status:** in progress
+- **Status:** merged in #167
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added [v1 Lines resolution](../../crates/emotiona-contract/RESOLUTION.md) in Rust and TypeScript. Shared vectors pin the exact arithmetic, canonical bytes, SHA-256 identity and compatibility with the original two round ledgers.
 
-**Outcome** Author inputs resolve to a canonical immutable snapshot (Decision 2).
+Rules:
 
-Use reduced ratios with checked arithmetic, exact decimal input and explicit quantization at authoring boundaries. Resolve references and inherited overrides, detect cycles, bound dimensions and expression complexity before allocation. Hash canonical resolved math plus evaluator and stream versions. Keep labels, layout and target hash separate. Specify canonical bytes across languages.
-
-**Verify** Compare equivalent fractions, reordered keys, presentation edits and a one-stop mutation. Reject overflow, zero denominators, duplicate IDs and cyclic inheritance.
+- Read bounded authoring JSON from source text. Reject duplicate keys, unsigned integer fields with fraction or exponent syntax, broken references and cyclic inheritance.
+- Resolve whole-collection overrides from the nearest ancestor. Evaluate bounded exact expressions with checked reduced ratios and quantize once to v1 total-wager millionths.
+- Use SHA-256 of the versioned canonical resolved math as executable snapshot identity. Keep presentation, authoring provenance and target identity separate. Preserve stable event identifiers and cyclic stop order.
 
 ### Slice 3: Seeded round protocol
 
