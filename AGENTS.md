@@ -1,16 +1,31 @@
 # Emotiona contributor instructions
 
-## Development
+## Workflow and repository map
 
 - Start development work with `upshot:upshot-start` and follow the workflow it selects.
 - The root `package.json` `scripts.upshot` entry is the sole Upshot pin and must use a full 40-character commit SHA.
 - Use the [planning index](docs/plans.md) to find active Upshot plans and build slices. To validate the plans, run `npm run upshot -- plans check` from the repository root.
-- Use Nx with pnpm through Corepack and Cargo for Rust backend code. Prefer React 19 when the frontend is added, with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
+- Start with the [Studio design guide](docs/studio-design/README.md) for user flows and the [symbol model](docs/symbol-model/README.md) for math and reference fixtures. The [README](README.md) covers setup, workspace checks, and local Studio startup.
+- [Studio](apps/studio) is the web UI. The Rust crates cover [game math and execution](crates/emotiona-core), [shared contracts](crates/emotiona-contract), the [HTTP service](crates/emotiona-api), and [export](crates/emotiona-export).
+
+## Implementation
+
+- Use Nx with pnpm through Corepack and Cargo for Rust backend code. Prefer React 19 with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
 - Design and compose React components to minimize unnecessary re-renders. Keep state close to where it is used and scope subscriptions so updates only re-render the components that depend on them. Use memoization when profiling shows that it helps.
 - Clean as you go. When you touch a file and spot a small improvement to readability, correctness, or maintainability, make it if it fits the scope of the task and you can verify it alongside the main change.
+
+## Verification
+
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
+- Exercise the affected user paths in Studio. For editing changes, check undo and redo where supported, and save and reopen if the game is persisted. For math or contract changes, trace the result through the affected Rust, API, and Studio paths, including replay or export when affected.
+- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. For export changes, reopen the artifact and validate it against the frozen run using the [export verification plan](docs/plans/studio-export.md).
+
+## Local previews
+
 - Start the demo from the feature worktree with its own ports and isolated demo or test data. Check the UI and backend before PR/CI, keep the preview running through CI, and check responsive changes at phone widths.
+- Keep browser API requests relative to `/api` so Studio works on both local and relayed URLs. Configure the API origin in the Vite proxy as described in the [README](README.md#run-studio).
+- Record the processes you start. Before stopping a process, verify that it belongs to your preview. Use its recorded PID or confirm that the listener on your preview port belongs to your worktree.
 - For preview accounts, prefer `test` as both the username and password. When multiple accounts are needed, choose short usernames that describe each account's purpose and are easy to type and remember.
 - Keep credentials, operator data, and local previews out of Git.
 
@@ -18,6 +33,7 @@
 
 - Submit changes through pull requests. Do not push directly to `main`.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects and squash-merge titles. Examples include `feat: add interactive timeline`, `fix: restore playback position`, and `docs: explain local setup`.
+- For visible UI changes, attach before-and-after screenshots to the PR. Use a short clip when motion or timing is part of the change. Keep PR-only captures out of Git.
 - Never attribute commits, pull requests, reviews, or comments to an AI model or provider. Omit `Co-Authored-By` trailers, generated footers, and AI names, signatures, and email addresses, including those added by tooling.
 - Merge only after CI passes for the current PR head, the owner tests the change, and the owner explicitly approves the tested revision. Carry approval forward after a conflict-free base-only update only when the diff is unchanged and the base changes do not affect tested behavior. Record both the tested and green SHAs in the merge handoff.
 - Obtain separate authorization for deployment.
