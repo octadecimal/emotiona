@@ -16,6 +16,7 @@ mod solver;
 
 pub const FIT_UNITS: u32 = 1_000_000;
 const REFERENCE_ROUNDS: u32 = 1024;
+const MIN_REFERENCE_MATCHES: u32 = 32;
 const REFERENCE_LEDGER_BYTES: usize = 512 * 1024;
 const MINIMA_LIMIT: usize = 16;
 
@@ -38,9 +39,18 @@ pub struct FitPreferences {
 }
 
 impl FitPreferences {
+    fn normalized(&self) -> Self {
+        let mut normalized = self.clone();
+        normalized.priorities.retain(|_, value| *value != 0);
+        normalized
+    }
+
     fn validate(&self) -> Result<(), Error> {
-        if self.priorities.values().any(|&value| value > 5)
-            || !self.priorities.values().any(|&value| value > 0)
+        if self
+            .priorities
+            .values()
+            .any(|&value| !(1..=5).contains(&value))
+            || self.priorities.is_empty()
             || self.experience_minima.len() > MINIMA_LIMIT
             || self
                 .experience_minima
@@ -75,12 +85,58 @@ struct Metric(Family, String);
 pub struct Comparison {
     pub attempted: u32,
     pub completed: u32,
+    pub evaluator_unclassified: u32,
+    pub ledger_truncated: u32,
+    pub retained_truncated: u32,
     pub unallocatable: u32,
     pub matching: u32,
     pub rows: Vec<Residual>,
     pub experiences: Vec<Experience>,
     pub repetition: Repetition,
-    pub fit_available: bool,
+    pub minimum_matches: u32,
+    pub fit_block: Option<FitBlock>,
+    pub fit_diagnostics: Option<FitDiagnostics>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FitBlock {
+    IncompleteReference,
+    RetainedReplayLimit,
+    SparseReference,
+    NoAutomaticMass,
+}
+
+impl FitBlock {
+    fn message(self) -> &'static str {
+        match self {
+            Self::IncompleteReference => {
+                "Some natural draws could not complete replay. Their composition is unknown."
+            }
+            Self::RetainedReplayLimit => "Some retained rounds exceed the comparison replay limit.",
+            Self::SparseReference => {
+                "Fitting needs at least 32 natural draws matching this payout."
+            }
+            Self::NoAutomaticMass => {
+                "All of this payout's weight is pinned. Leave unpinned share to fit."
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FitStop {
+    NoImprovingTransfer,
+    TransferBudget,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FitDiagnostics {
+    pub transfers: u32,
+    pub transfer_budget: u32,
+    pub stop: FitStop,
 }
 
 #[derive(Serialize)]
@@ -119,6 +175,10 @@ impl Generation<'_> {
         payout: Amount,
         preferences: Option<&FitPreferences>,
     ) -> Result<(Comparison, Option<DiversityFit>), Error> {
+        let preferences = preferences.map(FitPreferences::normalized);
+        if let Some(preferences) = &preferences {
+            preferences.validate()?;
+        }
         let pool = self.build_pool(discovery)?;
         let bucket = pool
             .buckets()
@@ -132,6 +192,8 @@ impl Generation<'_> {
         let mut completed = 0;
         let mut matching = 0;
         let mut unallocatable = 0;
+        let mut evaluator_unclassified = 0;
+        let mut ledger_truncated = 0;
         for ordinal in 0..REFERENCE_ROUNDS {
             let seed = Sha256::new()
                 .chain_update(b"emotiona-lines-natural-diversity-v1\0")
@@ -146,8 +208,14 @@ impl Generation<'_> {
                 Some(REFERENCE_LEDGER_BYTES),
             ) {
                 Ok(round) => round,
-                Err(error) if error.is_unclassified_attempt(self.snapshot) => continue,
-                Err(crate::round::RoundError::LedgerLimit) => continue,
+                Err(error) if error.is_unclassified_attempt(self.snapshot) => {
+                    evaluator_unclassified += 1;
+                    continue;
+                }
+                Err(crate::round::RoundError::LedgerLimit) => {
+                    ledger_truncated += 1;
+                    continue;
+                }
                 Err(error) => return Err(Error::Replay(error)),
             };
             completed += 1;
@@ -162,31 +230,33 @@ impl Generation<'_> {
         }
 
         let mut rows = Vec::with_capacity(bucket.outcomes.len());
+        let mut retained_truncated = 0;
         for outcome in &bucket.outcomes {
-            let round = self
-                .replay_bounded(outcome, REFERENCE_LEDGER_BYTES)
-                .map_err(|error| match error {
-                    Error::Replay(crate::round::RoundError::LedgerLimit) => {
-                        Error::InvalidDiversityFit(
-                            "A retained round exceeds the comparison replay limit.",
-                        )
-                    }
-                    other => other,
-                })?;
-            rows.push(self.metrics(outcome, &round)?);
+            match self.replay_bounded(outcome, REFERENCE_LEDGER_BYTES) {
+                Ok(round) => rows.push(self.metrics(outcome, &round)?),
+                Err(Error::Replay(crate::round::RoundError::LedgerLimit)) => {
+                    retained_truncated += 1;
+                    rows.push(vec![Metric(
+                        Family::Experiences,
+                        outcome.experience_hash.clone(),
+                    )]);
+                }
+                Err(error) => return Err(error),
+            }
         }
         let pins = self.pattern_pins.get(&payout).cloned().unwrap_or_default();
         let pin_mass: u64 = pins.values().copied().map(u64::from).sum();
-        let fit_available = completed == REFERENCE_ROUNDS && matching > 0 && pin_mass < FULL_SHARE;
-        let fit = preferences.map(|preferences| {
-            if !fit_available {
-                return Err(Error::InvalidDiversityFit(
-                    "Fitting needs complete reference observations for this payout and positive unpinned mass.",
-                ));
+        let fit_block = fit_block(completed, matching, pin_mass, retained_truncated);
+        let (fit, fit_diagnostics) = if let Some(preferences) = &preferences {
+            if let Some(block) = fit_block {
+                return Err(Error::InvalidDiversityFit(block.message()));
             }
-            preferences.validate()?;
-            solver::fit(bucket, &rows, &reference, matching, &pins, preferences)
-        }).transpose()?;
+            let (fit, diagnostics) =
+                solver::fit(bucket, &rows, &reference, matching, &pins, preferences)?;
+            (Some(fit), Some(diagnostics))
+        } else {
+            (None, None)
+        };
         let current = composition(bucket.conditional_shares(), &rows);
         let fitted = fit
             .as_ref()
@@ -195,7 +265,10 @@ impl Generation<'_> {
                     .map(|shares| composition(shares.iter().cloned(), &rows))
             })
             .transpose()?;
-        let (rows, repetition) = residuals(reference, &current, fitted.as_ref(), matching);
+        let (mut rows, repetition) = residuals(reference, &current, fitted.as_ref(), matching);
+        if retained_truncated > 0 {
+            rows.retain(|row| row.family == Family::Experiences);
+        }
         let mut experiences = BTreeMap::new();
         for outcome in &bucket.outcomes {
             let item = experiences
@@ -213,12 +286,17 @@ impl Generation<'_> {
             Comparison {
                 attempted: REFERENCE_ROUNDS,
                 completed,
+                evaluator_unclassified,
+                ledger_truncated,
+                retained_truncated,
                 unallocatable,
                 matching,
                 rows,
                 experiences,
                 repetition,
-                fit_available,
+                minimum_matches: MIN_REFERENCE_MATCHES,
+                fit_block,
+                fit_diagnostics,
             },
             fit,
         ))
@@ -295,6 +373,55 @@ impl Generation<'_> {
     }
 }
 
+fn fit_block(
+    completed: u32,
+    matching: u32,
+    pin_mass: u64,
+    retained_truncated: u32,
+) -> Option<FitBlock> {
+    if completed != REFERENCE_ROUNDS {
+        Some(FitBlock::IncompleteReference)
+    } else if retained_truncated > 0 {
+        Some(FitBlock::RetainedReplayLimit)
+    } else if matching < MIN_REFERENCE_MATCHES {
+        Some(FitBlock::SparseReference)
+    } else if pin_mass == FULL_SHARE {
+        Some(FitBlock::NoAutomaticMass)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn sparse_and_incomplete_samples_cannot_authorize_a_fit() {
+        for matching in [0, 1, 2, 3, MIN_REFERENCE_MATCHES - 1] {
+            assert_eq!(
+                fit_block(REFERENCE_ROUNDS, matching, 0, 0),
+                Some(FitBlock::SparseReference)
+            );
+        }
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS - 1, 64, 0, 0),
+            Some(FitBlock::IncompleteReference)
+        );
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, FULL_SHARE, 0),
+            Some(FitBlock::NoAutomaticMass)
+        );
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, 0, 1),
+            Some(FitBlock::RetainedReplayLimit)
+        );
+        assert_eq!(
+            fit_block(REFERENCE_ROUNDS, MIN_REFERENCE_MATCHES, 0, 0),
+            None
+        );
+    }
+}
 fn composition(
     weights: impl Iterator<Item = Share>,
     rows: &[Vec<Metric>],

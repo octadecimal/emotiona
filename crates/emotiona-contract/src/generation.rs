@@ -5,7 +5,10 @@ mod pool;
 mod sampling;
 
 pub use discovery::{Discovery, Outcome};
-pub use fit::{Comparison, DiversityFit, DiversityFits, FIT_UNITS, Family, FitPreferences};
+pub use fit::{
+    Comparison, DiversityFit, DiversityFits, FIT_UNITS, Family, FitBlock, FitDiagnostics,
+    FitPreferences, FitStop,
+};
 pub use pool::{Bucket, DiversityShortfall, PatternPins, Pool};
 
 use crate::{

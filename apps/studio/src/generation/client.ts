@@ -322,7 +322,10 @@ export async function saveGenerationDiversity(
     input.inputDigest,
     input.resultDigest,
     input.payout,
-    preferences && Object.entries(preferences.priorities).sort(),
+    preferences &&
+      Object.entries(preferences.priorities)
+        .filter(([, priority]) => priority !== 0)
+        .sort(),
     preferences && Object.entries(preferences.experienceMinima).sort(),
   ]);
   signal.throwIfAborted();

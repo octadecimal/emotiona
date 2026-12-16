@@ -64,7 +64,10 @@ export function readDiversityFits(value: unknown) {
       const priorityEntries = entries(priorities, 7).map(
         ([key, value]) => [family(key), count(value, 5)] as const,
       );
-      if (!priorityEntries.some(([, priority]) => priority > 0))
+      if (
+        !priorityEntries.length ||
+        priorityEntries.some(([, priority]) => priority === 0)
+      )
         invalidGeneration();
       const minima = entries(experienceMinima, 16).map(([id, points]) => {
         if (count(points, fullShare) === 0) invalidGeneration();
@@ -184,18 +187,47 @@ export function readDiversityComparison(value: unknown) {
   const attempted = count(raw.attempted, 1024);
   const completed = count(raw.completed, attempted);
   const unallocatable = count(raw.unallocatable, completed);
+  const evaluatorUnclassified = count(raw.evaluatorUnclassified, attempted);
+  const ledgerTruncated = count(raw.ledgerTruncated, attempted);
+  const retainedTruncated = count(raw.retainedTruncated, 4096);
+  const minimumMatches = count(raw.minimumMatches, attempted);
   const matching = count(raw.matching, completed);
-  const { fitAvailable } = raw;
+  const evidenceBlock =
+    completed < attempted
+      ? "incomplete-reference"
+      : retainedTruncated > 0
+        ? "retained-replay-limit"
+        : matching < minimumMatches
+          ? "sparse-reference"
+          : null;
+  const fitBlock =
+    evidenceBlock ??
+    (raw.fitBlock === "no-automatic-mass" ? "no-automatic-mass" : null);
   if (
-    attempted === 0 ||
-    typeof fitAvailable !== "boolean" ||
-    (fitAvailable && (completed !== attempted || matching === 0)) ||
+    minimumMatches === 0 ||
+    completed + evaluatorUnclassified + ledgerTruncated !== attempted ||
+    raw.fitBlock !== fitBlock ||
     !Array.isArray(raw.rows) ||
     raw.rows.length > 56 ||
     !Array.isArray(raw.experiences) ||
     raw.experiences.length > 4096
   )
     invalidGeneration();
+  let fitDiagnostics = null;
+  if (raw.fitDiagnostics !== null) {
+    const diagnostics = generationRecord(raw.fitDiagnostics);
+    const transferBudget = count(diagnostics.transferBudget, 4096);
+    const transfers = count(diagnostics.transfers, transferBudget);
+    const { stop } = diagnostics;
+    if (
+      fitBlock !== null ||
+      transferBudget === 0 ||
+      (stop !== "no-improving-transfer" && stop !== "transfer-budget") ||
+      (stop === "transfer-budget") !== (transfers === transferBudget)
+    )
+      invalidGeneration();
+    fitDiagnostics = { transferBudget, transfers, stop };
+  }
   const ppm = (value: unknown) => count(value, fitUnits);
   const optionalPpm = (value: unknown) => (value === null ? null : ppm(value));
   const rows = (raw.rows as unknown[]).map((value) => {
@@ -222,9 +254,14 @@ export function readDiversityComparison(value: unknown) {
   return {
     attempted,
     completed,
+    evaluatorUnclassified,
+    ledgerTruncated,
+    retainedTruncated,
     unallocatable,
     matching,
-    fitAvailable,
+    minimumMatches,
+    fitBlock,
+    fitDiagnostics,
     rows,
     experiences,
     repeat: {

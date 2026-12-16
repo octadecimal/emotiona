@@ -1,3 +1,4 @@
+import { readDiversityFits, verifyFittedMix } from "../generation/diversity";
 import { readWeightPins, verifyPatternMix } from "../generation/weights";
 import {
   fraction,
@@ -375,4 +376,3 @@ export function decodeAnalysis(
 }
 
 export type Analysis = ReturnType<typeof decodeAnalysis>;
-import { readDiversityFits, verifyFittedMix } from "../generation/diversity";

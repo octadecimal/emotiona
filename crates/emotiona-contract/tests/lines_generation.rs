@@ -3,7 +3,9 @@ use emotiona_contract::{
     feasibility::{
         CoverageScope, DiversityMinima, ExactTarget, PayoutStatus, PlanInput, RangeTarget, Share,
     },
-    generation::{Error, Family, FitPreferences, Generation, MAX_SEED_BUDGET, Outcome, Settings},
+    generation::{
+        Error, Family, FitBlock, FitPreferences, Generation, MAX_SEED_BUDGET, Outcome, Settings,
+    },
     resolution::{ResolvedSnapshot, resolve_lines},
     round::Payload,
 };
@@ -223,7 +225,49 @@ fn natural_reference_counts_completed_rounds_beyond_the_allocation_domain() {
         comparison.matching > 0
             && comparison.matching + comparison.unallocatable <= comparison.completed
     );
-    assert!(comparison.fit_available);
+    assert!(comparison.fit_block.is_none());
+}
+
+#[test]
+fn compare_reports_rare_reference_evidence_without_fitting_it() {
+    let mut strip = vec!["b"; 400];
+    strip[0] = "a";
+    let draft = json!({
+        "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"rare","modeId":"base",
+        "modes":[{
+            "id":"base","symbols":["a","b"],"strips":[strip,["a"],["a"],["a"],["a"]],
+            "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+            "awards":[{"symbolId":"a","count":5,"amount":["2"],"quantize":"exact"}]
+        }]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let payout = Amount(2_000_000);
+    let run = Generation::prepare(
+        &snapshot,
+        &plan(&[(payout.0, share(1, 1))]),
+        Settings {
+            enumeration_limit: 512,
+            ..settings(4096)
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..4096).unwrap();
+    let (comparison, fit) = run.compare_diversity(&discovery, payout, None).unwrap();
+    assert!(fit.is_none());
+    assert!(
+        (1..=3).contains(&comparison.matching),
+        "sampled {}",
+        comparison.matching
+    );
+    assert_eq!(comparison.completed, 1024);
+    assert_eq!(comparison.fit_block, Some(FitBlock::SparseReference));
+    assert!(matches!(
+        run.compare_diversity(&discovery, payout, Some(&FitPreferences {
+            priorities: BTreeMap::from([(Family::Symbols, 1)]), experience_minima: BTreeMap::new(),
+        })),
+        Err(Error::InvalidDiversityFit(message)) if message.contains("at least 32"),
+    ));
 }
 
 fn all_keys() -> PlanInput {

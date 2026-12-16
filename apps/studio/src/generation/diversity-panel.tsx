@@ -108,6 +108,7 @@ export function DiversityPanel({
   const hasPreference = Object.values(preferences.priorities).some(
     (priority) => priority > 0,
   );
+  const fitAvailable = comparison?.fitBlock === null;
 
   return (
     <section className="generation-diversity" aria-label="Natural composition">
@@ -117,11 +118,17 @@ export function DiversityPanel({
           <p>
             {comparison.matching} matching rounds from {comparison.attempted}{" "}
             independent natural draws
-            {comparison.completed !== comparison.attempted && (
+            {comparison.evaluatorUnclassified > 0 && (
               <>
                 {" "}
-                · {comparison.attempted - comparison.completed} draws could not
-                be classified
+                · {comparison.evaluatorUnclassified} did not settle within
+                evaluator limits
+              </>
+            )}
+            {comparison.ledgerTruncated > 0 && (
+              <>
+                {" "}
+                · {comparison.ledgerTruncated} exceeded the replay ledger limit
               </>
             )}
             {comparison.unallocatable > 0 && (
@@ -145,13 +152,33 @@ export function DiversityPanel({
               showFit={preview !== undefined}
             />
           )}
-          {!comparison.fitAvailable && (
+          {comparison.fitBlock === "incomplete-reference" && (
             <p>
-              Fitting needs a complete reference sample, a matching round and
-              positive unpinned share.
+              Only completed draws appear in the comparison. Fitting needs all{" "}
+              {comparison.attempted} draws to complete replay.
             </p>
           )}
-          <fieldset disabled={blocked || !comparison.fitAvailable}>
+          {comparison.fitBlock === "sparse-reference" && (
+            <p>
+              Fitting needs at least {comparison.minimumMatches} matching
+              rounds. A small sample leaves a wide range of plausible
+              frequencies.
+            </p>
+          )}
+          {comparison.retainedTruncated > 0 && (
+            <p>
+              {comparison.retainedTruncated} retained rounds exceeded the
+              comparison replay limit. Only experience fingerprints are
+              comparable and fitting is unavailable.
+            </p>
+          )}
+          {comparison.fitBlock === "no-automatic-mass" && (
+            <p>
+              All of this payout's weight is pinned. Leave unpinned share to
+              fit.
+            </p>
+          )}
+          <fieldset disabled={blocked || !fitAvailable}>
             <legend>Fit preferences</legend>
             <p>
               Higher priorities put more weight on closing those gaps. Zero
@@ -182,7 +209,7 @@ export function DiversityPanel({
               );
             })}
           </fieldset>
-          <fieldset disabled={blocked || !comparison.fitAvailable}>
+          <fieldset disabled={blocked || !fitAvailable}>
             <legend>Mandatory experience minima</legend>
             <p>
               Every minimum must fit inside this payout after pattern pins and
@@ -268,7 +295,7 @@ export function DiversityPanel({
           <div className="studio-preview-actions generation-actions">
             <button
               type="button"
-              disabled={blocked || !comparison.fitAvailable || !hasPreference}
+              disabled={blocked || !fitAvailable || !hasPreference}
               onClick={() => void previewFit()}
             >
               Preview fit
@@ -312,6 +339,7 @@ function ComparisonRows({
   showFit: boolean;
 }) {
   const { observed, current, fitted } = comparison.repeat;
+  const diagnostics = showFit ? comparison.fitDiagnostics : null;
   const residual = (value: number) =>
     `${value >= 0.0005 ? "+" : ""}${format.format(value)} pp`;
   return (
@@ -330,8 +358,19 @@ function ComparisonRows({
           residuals to see the tradeoffs between preferences.
         </p>
       )}
+      {diagnostics && (
+        <p>
+          {diagnostics.transfers} of {diagnostics.transferBudget} weight
+          transfers used.{" "}
+          {diagnostics.stop === "transfer-budget"
+            ? "Work budget reached. Residuals may still improve."
+            : "No improving transfer found."}
+        </p>
+      )}
       <div className="generation-diversity-results">
         {Object.entries(families).map(([key, label]) => {
+          if (comparison.retainedTruncated > 0 && key !== "experiences")
+            return null;
           const rows = comparison.rows.filter(({ family }) => key === family);
           return (
             <details
@@ -363,6 +402,12 @@ function ComparisonRows({
                           {percent(current)}
                           {fitted !== null && <> · Fitted {percent(fitted)}</>}
                         </small>
+                        {comparison.completed === comparison.attempted && (
+                          <small>
+                            Natural 95% interval{" "}
+                            {naturalInterval(row.observed, comparison.matching)}
+                          </small>
+                        )}
                         <small>
                           Residual {residual((current - match) * 100)}
                           {fitted !== null && <> → {residual(gap)}</>}
@@ -378,4 +423,17 @@ function ComparisonRows({
       </div>
     </>
   );
+}
+
+function naturalInterval(hits: number, rounds: number) {
+  // Wilson score interval for one measured reference proportion.
+  const proportion = hits / rounds;
+  const z = 1.96;
+  const zSquared = z * z;
+  const center = proportion + zSquared / (2 * rounds);
+  const variance =
+    (proportion * (1 - proportion)) / rounds + zSquared / (4 * rounds ** 2);
+  const radius = z * Math.sqrt(variance);
+  const scale = 1 + zSquared / rounds;
+  return `${percent(Math.max(0, (center - radius) / scale))}–${percent(Math.min(1, (center + radius) / scale))}`;
 }

@@ -34,7 +34,9 @@ async function artifacts(page: Page, id: string) {
 
 test("fits losing-grid diversity without moving payout mass", async ({
   page,
+  browser,
 }, info) => {
+  test.setTimeout(60_000);
   const owner =
     info.project.name === "desktop" ? "diversity-desktop" : "diversity-phone";
   const id = randomBytes(16).toString("hex");
@@ -80,6 +82,42 @@ test("fits losing-grid diversity without moving payout mass", async ({
     .poll(() => request(page, `${jobs}/${id}`), { timeout: 20_000 })
     .toMatchObject({ status: 200, data: { state: "succeeded" } });
   const source = await artifacts(page, id);
+  const comparisonPath = `${jobs}/${id}/diversity`;
+  const sourceBinding = {
+    owner,
+    inputDigest: source.inputDigest,
+    resultDigest: source.resultDigest,
+    payout: "0",
+  };
+  for (const digest of ["inputDigest", "resultDigest"]) {
+    expect(
+      await request(page, comparisonPath, {
+        ...sourceBinding,
+        [digest]: "0".repeat(64),
+      }),
+    ).toMatchObject({ status: 404 });
+  }
+  const guest = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    await guest.goto("/studio/0");
+    await guest.getByLabel("Username").fill("studio-guest");
+    await guest.getByLabel("Password").fill("test");
+    await guest.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      guest.getByRole("button", { name: "Try Studio preview" }),
+    ).toBeVisible();
+    expect(await request(guest, comparisonPath, sourceBinding)).toMatchObject({
+      status: 409,
+    });
+    expect(
+      await request(guest, comparisonPath, {
+        ...sourceBinding,
+        owner: "studio-guest",
+      }),
+    ).toMatchObject({ status: 404 });
+  } finally {
+    await guest.close();
+  }
   await page.evaluate(
     ({ owner, source }) => {
       localStorage.setItem(
@@ -144,11 +182,15 @@ test("fits losing-grid diversity without moving payout mass", async ({
   const remove = composition.getByRole("button", { name: /Remove minimum/u });
   await remove.first().click();
   await remove.first().click();
+  await composition
+    .getByRole("combobox", { name: "Adjacent stacks on the opening grid" })
+    .selectOption("0");
   await composition.getByRole("button", { name: "Preview fit" }).click();
   await expect(
     composition.getByText(/payout chance stays locked/u),
   ).toBeVisible();
   await expect(composition.getByText(/Fitted/u).first()).toBeVisible();
+  await expect(composition.getByText(/weight transfers used/u)).toBeVisible();
   const response = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -162,6 +204,40 @@ test("fits losing-grid diversity without moving payout mass", async ({
   const { id: fitted } = (await saved.json()) as { id: string };
   await expect(inspector.getByText(/Natural fit saved/u)).toBeVisible();
   const fittedResult = await request(page, `${jobs}/${fitted}/result`);
+  const preferences = (
+    fittedResult.data as {
+      diversityFits: Record<
+        string,
+        {
+          preferences: {
+            priorities: Record<string, number>;
+            experienceMinima: Record<string, number>;
+          };
+        }
+      >;
+    }
+  ).diversityFits["0"]?.preferences;
+  if (!preferences) throw new Error("Expected canonical fitted preferences.");
+  expect(preferences.priorities).not.toHaveProperty("stacks");
+  expect(
+    await request(page, comparisonPath, {
+      ...sourceBinding,
+      id: fitted,
+      preferences,
+    }),
+  ).toMatchObject({ status: 202, data: { id: fitted } });
+  expect(
+    await request(page, comparisonPath, {
+      ...sourceBinding,
+      preferences: {
+        ...preferences,
+        experienceMinima: { ["f".repeat(64)]: 1 },
+      },
+    }),
+  ).toMatchObject({
+    status: 422,
+    data: { error: { message: expect.stringContaining("no retained seeds") } },
+  });
   expect(fittedResult.data).toMatchObject({
     sourceJob: id,
     diversityFits: {
@@ -188,6 +264,21 @@ test("fits losing-grid diversity without moving payout mass", async ({
     status: 201,
   });
   const savedBinding = await artifacts(page, fitted);
+  expect(
+    await request(page, `${jobs}/${fitted}/diversity`, {
+      ...savedBinding,
+      owner,
+      id: randomBytes(16).toString("hex"),
+      payout: "0",
+      preferences: {
+        ...preferences,
+        priorities: { ...preferences.priorities, stacks: 0 },
+      },
+    }),
+  ).toMatchObject({
+    status: 422,
+    data: { error: { message: expect.stringContaining("before saving") } },
+  });
   const resetId = randomBytes(16).toString("hex");
   const reset = await request(page, `${jobs}/${fitted}/diversity`, {
     ...savedBinding,
@@ -206,4 +297,113 @@ test("fits losing-grid diversity without moving payout mass", async ({
     },
   });
   expect(resetResult.data).not.toHaveProperty("diversityFits");
+  expect(
+    await request(page, `${jobs}/${resetId}/diversity`, {
+      ...(await artifacts(page, resetId)),
+      owner,
+      id: randomBytes(16).toString("hex"),
+      payout: "0",
+      reset: true,
+    }),
+  ).toMatchObject({
+    status: 422,
+    data: { error: { message: "This payout has no saved fit." } },
+  });
+
+  const original = await request(page, `${jobs}/${id}/result`);
+  type Bucket = {
+    payout: string;
+    outcomes: { ordinal: number; patternHash: string }[];
+  };
+  const buckets = (original.data as { pool: { buckets: Bucket[] } }).pool
+    .buckets;
+  const lossPattern = buckets.find(({ payout }) => payout === "0")?.outcomes[0]
+    ?.patternHash;
+  const prize = buckets.find(
+    ({ outcomes }) =>
+      new Set(outcomes.map(({ patternHash }) => patternHash)).size > 1,
+  );
+  const first = prize?.outcomes[0]?.patternHash;
+  if (!lossPattern || !prize || !first)
+    throw new Error(
+      "Expected a losing pattern and a payout with competing patterns.",
+    );
+
+  const pinOnly = randomBytes(16).toString("hex");
+  expect(
+    await request(page, `${jobs}/${id}/refine-weights`, {
+      ...sourceBinding,
+      id: pinOnly,
+      pins: { [lossPattern]: 10_000 },
+    }),
+  ).toMatchObject({ status: 202 });
+  const allPinned = { ...(await artifacts(page, pinOnly)), owner, payout: "0" };
+  // Read-only comparison carries no job ID.
+  expect(
+    await request(page, `${jobs}/${pinOnly}/diversity`, {
+      owner,
+      payout: allPinned.payout,
+      inputDigest: allPinned.inputDigest,
+      resultDigest: allPinned.resultDigest,
+    }),
+  ).toMatchObject({ status: 200, data: { fitBlock: "no-automatic-mass" } });
+  expect(
+    await request(page, `${jobs}/${pinOnly}/diversity`, {
+      ...allPinned,
+      id: randomBytes(16).toString("hex"),
+      preferences,
+    }),
+  ).toMatchObject({
+    status: 422,
+    data: { error: { message: expect.stringContaining("weight is pinned") } },
+  });
+
+  const fitPrize = randomBytes(16).toString("hex");
+  expect(
+    await request(page, comparisonPath, {
+      ...sourceBinding,
+      id: fitPrize,
+      payout: prize.payout,
+      preferences,
+    }),
+  ).toMatchObject({ status: 202 });
+  const refit = randomBytes(16).toString("hex");
+  expect(
+    await request(page, `${jobs}/${fitPrize}/refine-weights`, {
+      ...(await artifacts(page, fitPrize)),
+      owner,
+      id: refit,
+      payout: prize.payout,
+      pins: { [first]: 6000 },
+    }),
+  ).toMatchObject({ status: 202 });
+  const updated = await request(page, `${jobs}/${refit}/result`);
+  expect(updated.data).toMatchObject({
+    weightPins: { [prize.payout]: { [first]: 6000 } },
+    diversityFits: { [prize.payout]: { preferences } },
+    pool: { buckets: expectedWeights },
+  });
+  const fittedBucket = (
+    updated.data as {
+      pool: {
+        buckets: (Bucket & {
+          seedShares?: Record<
+            string,
+            { numerator: string; denominator: string }
+          >;
+        })[];
+      };
+    }
+  ).pool.buckets.find(({ payout }) => payout === prize.payout);
+  const pinnedOutcomes = prize.outcomes.filter(
+    ({ patternHash }) => patternHash === first,
+  );
+  for (const { ordinal } of pinnedOutcomes) {
+    const weight = fittedBucket?.seedShares?.[ordinal];
+    if (!weight)
+      throw new Error("Expected an exact share for each pinned seed.");
+    expect(5n * BigInt(pinnedOutcomes.length) * BigInt(weight.numerator)).toBe(
+      3n * BigInt(weight.denominator),
+    );
+  }
 });
