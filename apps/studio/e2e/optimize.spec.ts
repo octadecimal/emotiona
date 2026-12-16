@@ -39,7 +39,7 @@ test("tests live odds, generates the chosen generation, and preserves the source
   };
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");

@@ -36,7 +36,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   browser,
 }) => {
   const name = `History ${randomUUID().slice(0, 8)}`;
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByLabel("Draft name").fill(name);
@@ -178,7 +178,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await page
     .getByRole("combobox", { name: "Saved game", exact: true })
     .selectOption({ label: name });
-  await page.getByRole("button", { name: "Open saved Lines draft" }).click();
+  await page.getByRole("button", { name: "Open saved game" }).click();
   await expect(
     library.getByRole("button", { name: "Diamond", exact: true }),
   ).toBeVisible();
@@ -199,18 +199,16 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     await reader.getByLabel("Password").fill("test");
     await reader.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      reader.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+      reader.getByRole("heading", { name: "Emotiona Studio", exact: true }),
     ).toBeVisible();
     await expect(
       reader.getByRole("navigation", { name: "Studio stages" }),
     ).toHaveCount(0);
-    await reader.getByRole("button", { name: "Try Studio preview" }).click();
     await expect(reader.getByRole("alert")).toContainText(
       "This Lines draft is unavailable for the current account.",
     );
     await expect(reader).not.toHaveURL(/studio-draft=/u);
     await reader.goto(url!);
-    await reader.getByRole("button", { name: "Try Studio preview" }).click();
     await reader.getByRole("button", { name: "Copy shared revision" }).click();
     await expect(
       reader.getByRole("heading", { name: "Symbol library" }),

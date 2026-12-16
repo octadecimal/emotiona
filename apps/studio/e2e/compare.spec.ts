@@ -16,7 +16,7 @@ test("compares the live Solar Ridge variant to its source and switches baselines
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");
@@ -164,7 +164,7 @@ test("compares a same-game import after an explicit choice and isolates a same-t
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page
     .getByRole("button", { name: /Explore Solar Ridge/ })
     .press("Enter");

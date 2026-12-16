@@ -24,7 +24,7 @@ test("exports a symbol diagnostic and reopens the edited pool only in this game 
   page,
 }) => {
   test.slow();
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Create your game" }).click();
   await page.getByRole("textbox", { name: "Game name" }).fill(title);
   await page.getByRole("button", { name: "Create game" }).click();
@@ -121,7 +121,7 @@ test("exports a symbol diagnostic and reopens the edited pool only in this game 
 });
 
 test("inspects the zero-quota run-only key from Welcome", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await openFile(page, JSON.stringify(sampledFile));
   const replay = page.getByRole("dialog", { name: /sampled replay/ });
   await expect(

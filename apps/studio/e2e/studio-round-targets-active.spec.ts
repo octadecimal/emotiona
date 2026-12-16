@@ -115,7 +115,6 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
   await page.goto("/");
   const gameId = await saveAttainableGame(page, "12000000");
   await page.goto("/?studio-preview=game&studio-draft=" + gameId);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   const policy = page.getByLabel("Maximum return policy");
   await policy.selectOption("pool-exclusion");
@@ -181,7 +180,6 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   await page.goto("/");
   const gameId = await saveAttainableGame(page);
   await page.goto("/?studio-preview=game&studio-draft=" + gameId);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page
     .getByRole("button", { name: "Features", exact: true })
     .click({ timeout: 10_000 });

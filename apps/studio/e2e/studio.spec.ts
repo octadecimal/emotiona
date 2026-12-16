@@ -9,7 +9,7 @@ test.use({
 });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill("studio-member");
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 test("opens the labeled Solar Ridge example and returns to Welcome directly", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await expect(
     page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u }),
   ).toBeVisible();
@@ -60,7 +60,7 @@ test("creates distinct same-name games and restores the URL after keyboard dismi
   page,
   context,
 }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/i }).click();
   const gameName = page.getByRole("textbox", { name: "Game name" });
   await expect(gameName).toBeFocused();
@@ -131,7 +131,7 @@ test("creates distinct same-name games and restores the URL after keyboard dismi
 test("keeps a long game name and header controls within the viewport", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/i }).click();
   const longName = "Ridgeline".repeat(35);
   const gameName = page.getByRole("textbox", { name: "Game name" });

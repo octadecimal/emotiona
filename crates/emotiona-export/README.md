@@ -1,6 +1,6 @@
 # Studio consumer archives
 
-The server produces seeded v2 through v6 archives. Use `read_run_package` to verify and
+The server produces seeded v2 through v7 archives. Use `read_run_package` to verify and
 read one, or run the consumer example with `--run`.
 
 ~~~sh
@@ -16,9 +16,9 @@ use compact JSON with sorted object keys and one final LF, except
 and a final LF. Their SHA-256 before the LF is the snapshot's math identity
 and covers the pinned evaluator and stream versions.
 
-These archive versions allow evaluators 1 (cyclic Lines), 3 (independent
-cells) and 4 (win rules). Free Spins and later evaluators require an archive
-event contract that covers their capabilities.
+Versions 2–5 allow evaluators 1 (cyclic Lines), 3 (independent cells) and 4
+(win rules). Feature evaluators use v7, with capabilities declared in the
+manifest. Version 6 is reserved for fitted distributions.
 
 | Path | Seeded archive contents |
 | --- | --- |
@@ -35,9 +35,9 @@ after them in the order shown. The manifest includes its length and digest.
 The reader checks each optional entry against the verified core data. Leave
 both optional files unchecked for consumers that expect v2.
 
-V4 carries explicit maximum-return policy evidence for an unrefined pool.
-When the pool also has pins or a diversity fit, it carries that evidence
-in v5 or v6 respectively.
+V4 binds the maximum return policy in the definition, manifest statistics,
+and per-round raw and credited awards. V5 through v7 also carry this evidence
+when the definition configures a policy.
 
 V5 adds `patternPins` to `targets.json` for manually refined pools. It maps
 each refined exact payout to replay pattern fingerprints and their pinned
@@ -62,12 +62,38 @@ conditional share left over after `patternPins`. Pinned seeds still divide
 their pattern's share evenly. The reader checks every ordinal, mandatory
 minimum and exact pool weight against the restored checkpoint.
 
-V6 uses the SHA-256 domain `emotiona-lines-fitted-distribution-v1` followed by a
-NUL byte and compact JSON for `[runHash, patternPins, diversityFits]`. Unpinned
-runs use an empty object for the pins in this digest. The reader reconstructs
-the hash from the same typed records as the writer. Numeric payout and ordinal
-keys use numeric order. The fit uses sampled natural evidence, while the
-weights and payout mass carried by the archive are exact.
+For v6 and fitted v7 archives, the SHA-256 domain is
+`emotiona-lines-fitted-distribution-v1` followed by a NUL byte and compact JSON
+for `[runHash, patternPins, diversityFits]`. Unpinned runs use an empty object
+for pins. Numeric payout and ordinal keys use numeric order. The fit uses
+sampled natural evidence, while its stored weights and payout mass are exact.
+
+### Feature archives (v7)
+
+`requiredEventCapabilities` is the ordered list for the evaluator in the
+frozen definition. It describes the event contract even when a particular
+seed reaches the cap before entering a feature or applying a grid action.
+
+| Evaluator | Required event capabilities in manifest order |
+| --- | --- |
+| 5 · Free Spins | `feature-transitions`, `scoped-variables` |
+| 6 · Win-rule topology | `topology-win-rules` |
+| 7 · Grid effects | `topology-win-rules`, `grid-transformations` |
+
+Readers need v7 support and every declared capability before playing the
+rounds. The reader checks the exact list against the frozen evaluator,
+then verifies the complete ledger. It rejects unknown evaluator versions,
+unknown capabilities, and a capability list on v2–5. V7 retains the same
+core files and can carry optional reports, pattern pins, and maximum return
+evidence together. Pinned weights and policy evidence each retain their
+own identity checks.
+
+For playback, follow `modePath`, apply `variable-set` within its round,
+feature or spin scope, and use `grid-transformed.after` as the next grid.
+The transformation links to refill draws by event sequence. Use each
+`award-applied` credit and completion reason from the ledger. A hard-cap
+stop can end inside the feature path. Capped continuation finishes the
+feature while recording the raw and credited awards separately.
 
 Weights and odds use reduced rational values with decimal-string numerators
 and denominators. The reader reopens the definition, restores the checkpoint,

@@ -12,7 +12,7 @@ function responseFor(page: Page, operation: "search" | "runs" | "swaps") {
 }
 
 async function startSymbolRun(page: Page, budget: string, pool?: string) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Create your game" }).click();
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Search workshop");

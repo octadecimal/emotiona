@@ -71,7 +71,7 @@ test("opens Help from Welcome, the workspace and both account pages", async ({
   page,
 }, testInfo) => {
   await page.context().clearCookies();
-  await page.goto("/sign-in");
+  await page.goto("/sign-in?next=%2Fstudio%2F0");
   await expect(page.getByRole("button", { name: "Help" })).toHaveCount(0);
   await page.getByLabel("Username").fill("studio-root");
   await page.getByLabel("Password").fill("test");

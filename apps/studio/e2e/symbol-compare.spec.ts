@@ -16,7 +16,7 @@ function responseFor(
 
 async function createGame(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: "Create your game" }).click();
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Comparison workshop");

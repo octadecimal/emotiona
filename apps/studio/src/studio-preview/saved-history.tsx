@@ -18,6 +18,7 @@ import type { LinesDraft } from "./lines-draft";
 import {
   createRevisionClient,
   encodeEditor,
+  LegacyGame,
   operationId,
 } from "./revision-client";
 import type { Revision } from "./revision-client";
@@ -157,7 +158,14 @@ function SavedChooser({
           className="studio-saved-controls"
           onSubmit={(event) => {
             event.preventDefault();
-            void action(async () => open(await client.load(choice)));
+            void action(async () => {
+              try {
+                open(await client.load(choice));
+              } catch (error) {
+                if (!(error instanceof LegacyGame)) throw error;
+                window.location.assign(`/games/${choice}`);
+              }
+            });
           }}
         >
           <label>
@@ -175,7 +183,7 @@ function SavedChooser({
             </select>
           </label>
           <button type="submit" disabled={!choice || pending}>
-            Open saved Lines draft
+            Open saved game
           </button>
           {next && (
             <button

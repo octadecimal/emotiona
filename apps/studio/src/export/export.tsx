@@ -529,19 +529,28 @@ function PackageFiles({
         checkpointSha256: review.checkpointSha256,
       },
     });
+  const eventCapabilities = review.requiredEventCapabilities;
   files.unshift({
     name: "manifest.json",
     description: "Manifest field summary",
     value: {
-      version: review.targets.diversityFits
-        ? 6
-        : review.distributionHash
-          ? 5
-          : review.maximumReturnPolicy
-            ? 4
-            : options.mathReport || options.replayEvidence
-              ? 3
-              : 2,
+      version:
+        eventCapabilities === null
+          ? null
+          : eventCapabilities.length > 0
+            ? 7
+            : review.targets.diversityFits
+              ? 6
+              : review.distributionHash
+                ? 5
+                : review.maximumReturnPolicy
+                  ? 4
+                  : options.mathReport || options.replayEvidence
+                    ? 3
+                    : 2,
+      ...(eventCapabilities?.length && {
+        requiredEventCapabilities: eventCapabilities,
+      }),
       kind,
       origin: {
         runId: run.id,

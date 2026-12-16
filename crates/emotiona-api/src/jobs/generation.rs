@@ -214,6 +214,7 @@ impl VerifiedProgress {
             "runHash": run.run_hash(),
             "distributionHash": run.distribution_hash().map_err(|_| Error::Corrupt)?,
             "evaluatorVersion": evaluator,
+            "requiredEventCapabilities": emotiona_export::required_event_capabilities(evaluator).ok(),
             "streamVersion": self.snapshot.stream_version(),
             "roundCount": self.discovery.outcomes().len(),
             "maximum": self.discovery.outcomes().map(|outcome| outcome.payout).max(),

@@ -18,7 +18,7 @@ async function signIn(page: Page, username: string) {
 }
 
 async function openGenerate(page: Page, owner?: string) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   if (owner) {
     await page.getByLabel("Username").fill(owner);
     await page.getByLabel("Password").fill("test");

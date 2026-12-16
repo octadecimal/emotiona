@@ -42,7 +42,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   const extended = randomBytes(16).toString("hex");
   const uncovered = randomBytes(16).toString("hex");
   const mismatch = randomBytes(16).toString("hex");
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -477,7 +477,7 @@ test("keeps excluded natural observations out of generation and package weights"
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
 
   const wide = (2n * ((1n << 64n) - 1n)).toString();
@@ -596,7 +596,6 @@ test("keeps excluded natural observations out of generation and package weights"
     },
   );
   await page.reload();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   const saved = page.getByRole("region", { name: "Saved results" });
@@ -737,7 +736,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     info.project.name === "desktop" ? "export-desktop" : "export-phone";
   const id = randomBytes(16).toString("hex");
   const maximumReturnPolicy = { version: 1, kind: "capped-continuation" };
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -908,7 +907,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     baseURL: new URL(page.url()).origin,
   });
   try {
-    await foreign.goto("/");
+    await foreign.goto("/studio/0");
     await foreign.getByLabel("Username").fill("studio-guest");
     await foreign.getByLabel("Password").fill("test");
     await foreign.getByRole("button", { name: "Sign in" }).click();

@@ -63,6 +63,13 @@ function stubApi(handler: Handler) {
   return fetch;
 }
 
+const emptyWorkspace: Handler = (path, init) => {
+  if (path !== "/api/games") return Response.json(me);
+  return init?.method === "GET"
+    ? Response.json({ version: 1, context: "a".repeat(43) })
+    : Response.json({ games: [], next: null });
+};
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("AuthGate", () => {
@@ -88,10 +95,12 @@ describe("AuthGate", () => {
 
   it("renders Studio once the session is confirmed", async () => {
     const { replace } = stubLocation("/");
-    stubApi(() => Response.json(me));
+    stubApi(emptyWorkspace);
     render(<AuthGate />);
     expect(
-      await screen.findByRole("heading", { name: /Welcome to/ }),
+      await screen.findByRole("heading", {
+        name: /^Emotiona Studio$/u,
+      }),
     ).toBeVisible();
     expect(replace).not.toHaveBeenCalled();
   });
@@ -119,9 +128,11 @@ describe("AuthGate", () => {
 
   it("omits next from the expiry redirect at the root", async () => {
     const { replace } = stubLocation("/");
-    stubApi(() => Response.json(me));
+    stubApi(emptyWorkspace);
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: /Welcome to/ });
+    await screen.findByRole("heading", {
+      name: /^Emotiona Studio$/u,
+    });
     act(() => reportUnauthenticated());
     expect(replace).toHaveBeenCalledWith("/sign-in?expired=1");
   });
@@ -129,10 +140,10 @@ describe("AuthGate", () => {
   it("signs out through the server then navigates", async () => {
     const { assign } = stubLocation("/");
     const user = userEvent.setup();
-    const fetch = stubApi((path) =>
+    const fetch = stubApi((path, init) =>
       path === "/api/auth/logout"
         ? new Response(null, { status: 204 })
-        : Response.json(me),
+        : emptyWorkspace(path, init),
     );
     render(<AuthGate />);
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
@@ -148,10 +159,10 @@ describe("AuthGate", () => {
   it("stays signed in and reports a failed sign-out", async () => {
     const { assign } = stubLocation("/");
     const user = userEvent.setup();
-    stubApi((path) =>
+    stubApi((path, init) =>
       path === "/api/auth/logout"
         ? new Response("", { status: 500 })
-        : Response.json(me),
+        : emptyWorkspace(path, init),
     );
     render(<AuthGate />);
     await user.click(await screen.findByRole("button", { name: "Sign out" }));

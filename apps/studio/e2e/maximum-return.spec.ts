@@ -6,7 +6,6 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
 }) => {
   const name = `Maximum return ${randomUUID().slice(0, 8)}`;
   await page.goto("/");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByLabel("Draft name").fill(name);
   const targets = page

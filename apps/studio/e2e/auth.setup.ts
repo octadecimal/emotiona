@@ -9,7 +9,13 @@ setup("signs in as the Studio member", async ({ page }) => {
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", {
+      name:
+        process.env.VITE_STUDIO_DEFAULT === "0"
+          ? "Welcome to Emotiona Studio"
+          : "Emotiona Studio",
+      exact: true,
+    }),
   ).toBeVisible();
   await page.context().storageState({ path: authFile });
 });

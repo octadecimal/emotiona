@@ -254,14 +254,7 @@ function convert(
   });
 }
 
-function gridCopy(
-  identity: DraftIdentity,
-  model: SymbolModel | ReelModel,
-  targets: Pick<
-    VerifiedSymbolReplay["submitted"]["spec"],
-    "rtpMicros" | "hitMicros" | "volatility" | "poolSize" | "quotas"
-  >,
-) {
+export function describeLegacyGrid(model: SymbolModel | ReelModel) {
   const { columns, rows } = model;
   const symbols = model.symbols.map(({ id, name, art }) => ({ id, name, art }));
   const rules: SymbolRules = structuredClone(model.rules);
@@ -287,12 +280,6 @@ function gridCopy(
         weight,
       })),
     };
-    issues.push({
-      code: "unsupported-source",
-      path: "/spec/model/symbols",
-      message:
-        "Independent weighted cell draws need an evaluator that supports that source.",
-    });
   }
   if (columns !== 5 || rows !== 3) {
     issues.push({
@@ -341,7 +328,27 @@ function gridCopy(
       });
     }
   }
+  return { columns, rows, symbols, rules, source, awards, issues };
+}
 
+function gridCopy(
+  identity: DraftIdentity,
+  model: SymbolModel | ReelModel,
+  targets: Pick<
+    VerifiedSymbolReplay["submitted"]["spec"],
+    "rtpMicros" | "hitMicros" | "volatility" | "poolSize" | "quotas"
+  >,
+) {
+  const { columns, rows, symbols, rules, source, awards, issues } =
+    describeLegacyGrid(model);
+  if (source.kind === "weighted") {
+    issues.unshift({
+      code: "unsupported-source",
+      path: "/spec/model/symbols",
+      message:
+        "Independent weighted cell draws need an evaluator that supports that source.",
+    });
+  }
   const modeId = "base";
   const linesDefinition =
     issues.length === 0 && source.kind === "cyclic" && rules.mode === "lines"

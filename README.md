@@ -80,9 +80,17 @@ Use the same API port in both settings and a different port for Studio.
 Open the local URL printed by Vite and sign in with the account you created.
 Chromium and Firefox accept the secure session cookie on `http://127.0.0.1` and
 `localhost`. For Safari, use an HTTPS URL.
-Studio saves personal fixed-payout games to the signed-in account. Wait for
-**Saved** before closing the tab. Reload the game link to resume, or use
-**Open game** on Welcome. Samples, tours and standalone replays are temporary.
+Studio opens the Lines workspace by default. **Return to existing Studio**
+opens Studio 0.x at `/studio/0` for the original editors, examples, tour and help.
+Existing `/games/<id>` links use the original reader. From a legacy workspace,
+preview the saved draft or a saved result to review what carries over before
+confirming a new private Lines copy. The copy uses starter payout targets and
+has its own save history.
+
+To roll back the default entry, build Studio with `VITE_STUDIO_DEFAULT=0`.
+Restore the Lines default by rebuilding with that variable unset. Both builds
+serve Studio 0.x at `/studio/0`, Studio 1.x at `/studio/1`, and existing game
+and draft links. Use the same API and data directory throughout.
 
 To try the editable game-to-package workflow, choose **Try Studio preview**
 on Welcome, then **Start Pocket Lines**. Edit the reel stops and awards in

@@ -17,7 +17,7 @@ const welcome = (page: Page) =>
   page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u });
 
 async function openExample(page: Page) {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await expect(welcome(page)).toBeVisible();
   await page.getByRole("button", { name: /Explore Solar Ridge/ }).click();
   await expect(generate(page)).toBeEnabled();
@@ -117,7 +117,7 @@ test("changes odds in the live editor, generates a separate run and reopens eith
 test("keeps a personal game's applied and canceled drafts separate from Solar Ridge", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/studio/0");
   await page.getByRole("button", { name: /Create your game/i }).click();
   const name = page.getByRole("textbox", { name: "Game name" });
   await name.fill("Personal payout test");
@@ -190,7 +190,7 @@ test("returns to sign-in and drops the draft if an edited plan encounters sessio
     },
   ]);
   await odds(page).fill("0.031");
-  await expect(page).toHaveURL(/\/sign-in\?expired=1$/u);
+  await expect(page).toHaveURL(/\/sign-in\?expired=1&next=%2Fstudio%2F0$/u);
   await expect(editor(page)).toHaveCount(0);
   await page.getByLabel("Username").fill("studio-member");
   await page.getByLabel("Password").fill("test");
