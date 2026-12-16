@@ -5,7 +5,7 @@
 - Start development work with `upshot:upshot-start` and follow the workflow it selects.
 - The root `package.json` `scripts.upshot` entry is the sole Upshot pin and must use a full 40-character commit SHA.
 - Use the [planning index](docs/plans.md) to find active Upshot plans and build slices. To validate the plans, run `npm run upshot -- plans check` from the repository root.
-- Start with the [Studio design guide](docs/studio-design/README.md) for user flows and the [symbol model](docs/symbol-model/README.md) for math and reference fixtures. The [README](README.md) covers setup, workspace checks, and local Studio startup.
+- The [README](README.md) covers setup, workspace checks, and local Studio startup.
 - [Studio](apps/studio) is the web UI. The Rust crates cover [game math and execution](crates/emotiona-core), [shared contracts](crates/emotiona-contract), the [HTTP service](crates/emotiona-api), and [export](crates/emotiona-export).
 
 ## Implementation
@@ -18,8 +18,8 @@
 ## Verification
 
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
-- Exercise the affected user paths in Studio. For editing changes, check undo and redo where supported, and save and reopen if the game is persisted. For math or contract changes, trace the result through the affected Rust, API, and Studio paths, including replay or export when affected.
-- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. For export changes, reopen the artifact and validate it against the frozen run using the [export verification plan](docs/plans/studio-export.md).
+- Exercise the affected user paths in Studio. The [Studio design guide](docs/studio-design/README.md) describes expected flows. For editing changes, check undo and redo where supported, and save and reopen if the game is persisted. For math or contract changes, trace the result through the affected Rust, API, and Studio paths, including replay or export when affected.
+- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. See the [symbol model](docs/symbol-model/README.md) for math and reference fixtures. For export changes, reopen the artifact and validate it against the frozen run using the [export verification plan](docs/plans/studio-export.md).
 
 ## Local previews
 
