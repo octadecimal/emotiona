@@ -190,3 +190,64 @@
 .studio-scenario-trace details {
   font-size: 0.8125rem;
 }
+
+.studio-win-editor,
+.studio-win-rule {
+  min-width: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.studio-win-editor > :not(summary),
+.studio-win-rule > :not(summary) {
+  margin-block: 0.65rem;
+}
+
+.studio-win-editor summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.studio-win-editor fieldset,
+.studio-win-rule {
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 0.45rem;
+}
+
+.studio-win-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.studio-win-fields > label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.studio-win-editor input:not([type="checkbox"]),
+.studio-win-editor select {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.studio-win-options,
+.studio-win-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-block: 0.5rem;
+}
+
+.studio-win-awards > div {
+  margin-block: 0.5rem;
+}
+
+.studio-path-board button[data-rejected="true"] {
+  outline: 2px dashed #e9a66a;
+  outline-offset: -3px;
+}

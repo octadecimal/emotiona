@@ -9,6 +9,7 @@ pub mod optimization;
 pub mod resolution;
 pub mod round;
 pub mod stream;
+pub mod win_rules;
 
 pub mod modes;
 

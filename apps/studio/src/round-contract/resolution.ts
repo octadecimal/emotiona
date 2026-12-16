@@ -4,6 +4,7 @@ import {
   normalizeIndependentWeights,
   readIndependentWeights,
 } from "./independent";
+import { readWinRules, winRulesVersion } from "./win-rules";
 import { awardUnits } from "./resolution-exact";
 import { readDraftJson, requireValue } from "./resolution-json";
 
@@ -144,14 +145,16 @@ function freeze<T>(value: T): Immutable<T> {
 export function resolveLinesMath(json: string) {
   const draft = object(
     readDraftJson(json),
-    "version evaluatorVersion streamVersion id modeId modes presentation targetHash",
+    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules",
   );
   const { version, evaluatorVersion, streamVersion } = draft;
   requireValue(
     version === 1 &&
-      (evaluatorVersion === 1 ||
-        evaluatorVersion === independentEvaluatorVersion) &&
-      streamVersion === 1,
+      streamVersion === 1 &&
+      (draft.winRules === undefined
+        ? evaluatorVersion === 1 ||
+          evaluatorVersion === independentEvaluatorVersion
+        : evaluatorVersion === winRulesVersion),
     "unsupported version",
   );
   const definitionId = id(draft.id);
@@ -188,9 +191,9 @@ export function resolveLinesMath(json: string) {
   const independentWeights =
     source.independentWeights &&
     normalizeIndependentWeights(source.independentWeights, symbols);
+  const sourceVersion = independentWeights ? independentEvaluatorVersion : 1;
   requireValue(
-    Boolean(independentWeights) ===
-      (evaluatorVersion === independentEvaluatorVersion),
+    evaluatorVersion === winRulesVersion || evaluatorVersion === sourceVersion,
     "unsupported version or Lines source",
   );
   const strips = source.strips ?? [[], [], [], [], []];
@@ -221,24 +224,34 @@ export function resolveLinesMath(json: string) {
     ...executable,
     ...(independentWeights && { independentWeights }),
   };
-  const canonicalMath = JSON.stringify([
+  const winRules =
+    draft.winRules === undefined
+      ? undefined
+      : readWinRules(draft.winRules, definition);
+  const baseMath = [
     "emotiona-lines-math",
     version,
     definition.version,
-    evaluatorVersion,
+    sourceVersion,
     streamVersion,
     modeId,
     symbols,
     independentWeights ? { independentWeights } : strips,
     lines.map(({ id, rows }) => [id, rows]),
     awards.map(({ symbolId, count, amount }) => [symbolId, count, amount]),
-  ]);
+  ];
+  const canonicalMath = JSON.stringify(
+    winRules
+      ? ["emotiona-win-rules-math", winRulesVersion, baseMath, winRules]
+      : baseMath,
+  );
   return {
     version,
     evaluatorVersion,
     streamVersion,
     definition,
     canonicalMath,
+    winRules,
     presentation,
     targetHash,
   };
@@ -252,6 +265,7 @@ export async function resolveLines(json: string) {
     streamVersion,
     definition,
     canonicalMath,
+    winRules,
     presentation,
     targetHash,
   } = resolveLinesMath(json);
@@ -265,6 +279,7 @@ export async function resolveLines(json: string) {
     snapshot: { version, id: mathHash, evaluatorVersion, definition },
     streamVersion,
     canonicalMath,
+    winRules,
     mathHash,
     presentation,
     targetHash,

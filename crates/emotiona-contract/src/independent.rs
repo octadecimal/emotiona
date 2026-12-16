@@ -92,6 +92,14 @@ impl<'a> NaturalCells<'a> {
         Self { draws, active }
     }
 
+    pub(crate) fn full_grid(draws: CellDraws<'a>) -> Self {
+        // Grid matches and grid-scoped bonuses can depend on any visible cell.
+        Self {
+            draws,
+            active: [true; CELLS],
+        }
+    }
+
     pub(crate) fn combinations(&self) -> u64 {
         u64::from(self.draws.bound.get())
             .saturating_pow(self.active.iter().filter(|&&used| used).count() as u32)

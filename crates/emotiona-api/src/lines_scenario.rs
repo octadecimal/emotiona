@@ -6,10 +6,12 @@ use axum::{
     routing::post,
 };
 use emotiona_contract::{
-    lines::{Scenario, evaluate_scenario},
+    Amount,
+    lines::evaluate_scenario,
     resolution::resolve_lines,
+    win_rules::{Candidate, total},
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::{ApiError, AppState, handle, request::json_body};
@@ -24,13 +26,6 @@ struct Input<'a> {
     #[serde(borrow)]
     draft: &'a RawValue,
     columns: [[String; 3]; 5],
-}
-
-#[derive(Serialize)]
-struct Output<'a> {
-    kind: &'static str,
-    #[serde(flatten)]
-    scenario: Scenario<'a>,
 }
 
 fn invalid(message: impl Into<String>, path: &str) -> ApiError {
@@ -54,14 +49,30 @@ fn calculate(body: &[u8]) -> Result<Response, ApiError> {
         .columns
         .each_ref()
         .map(|column| column.each_ref().map(String::as_str));
-    let scenario =
-        evaluate_scenario(&snapshot, columns).map_err(|error| invalid(error, "/columns"))?;
-    Ok((
-        [(CACHE_CONTROL, "private, no-store")],
-        Json(Output {
-            kind: "manual-scenario",
-            scenario,
-        }),
-    )
-        .into_response())
+    let result = if let Some(rules) = snapshot.win_rules() {
+        let definition = &snapshot.snapshot().definition;
+        if columns
+            .iter()
+            .flatten()
+            .any(|symbol| !definition.symbols.iter().any(|id| id == symbol))
+        {
+            return Err(invalid(
+                "Paint every position with an enabled symbol.",
+                "/columns",
+            ));
+        }
+        let candidates: Vec<Candidate> = rules.evaluate(definition, &columns);
+        let total = u64::try_from(total(&candidates)).map_err(|_| {
+            invalid(
+                "The scenario award exceeds the exact payout limit.",
+                "/columns",
+            )
+        })?;
+        serde_json::json!({"kind": "manual-scenario", "total": Amount(total), "trace": [], "candidates": candidates})
+    } else {
+        let scenario =
+            evaluate_scenario(&snapshot, columns).map_err(|error| invalid(error, "/columns"))?;
+        serde_json::json!({"kind": "manual-scenario", "total": scenario.total, "trace": scenario.trace})
+    };
+    Ok(([(CACHE_CONTROL, "private, no-store")], Json(result)).into_response())
 }

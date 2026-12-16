@@ -4,6 +4,7 @@ use crate::{
     lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
+    win_rules::{Candidate, EVALUATOR_VERSION as WIN_RULES_VERSION, RuleRound},
 };
 use serde::Serialize;
 use std::{
@@ -80,6 +81,9 @@ pub enum Effect {
     RevealCells {
         tickets: [u32; CELLS],
     },
+    EvaluateWinRules {
+        candidates: Vec<Candidate>,
+    },
     SetVariable {
         scope: Scope,
         id: String,
@@ -124,6 +128,9 @@ pub enum Payload {
     },
     CellsRevealed {
         columns: Box<[[String; 3]; 5]>,
+    },
+    WinRulesEvaluated {
+        candidates: Vec<Candidate>,
     },
     VariableSet {
         scope: Scope,
@@ -222,6 +229,17 @@ pub fn play_resolved_round(
             seed,
             rules,
             &LinesEvaluator::new(&snapshot.definition),
+        ),
+        WIN_RULES_VERSION => play_round(
+            resolved,
+            seed,
+            rules,
+            &RuleRound::new(
+                &snapshot.definition,
+                resolved
+                    .win_rules()
+                    .ok_or(RoundError::UnsupportedEvaluatorVersion)?,
+            ),
         ),
         _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
@@ -403,6 +421,7 @@ impl State<'_> {
                     columns: Box::new(columns),
                 }
             }
+            Effect::EvaluateWinRules { candidates } => Payload::WinRulesEvaluated { candidates },
             Effect::SetVariable { scope, id, value } => {
                 check_id(&id)?;
                 let variables = self.variables_mut(scope)?;

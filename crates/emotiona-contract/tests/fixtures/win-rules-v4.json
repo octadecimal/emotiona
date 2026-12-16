@@ -1,0 +1,411 @@
+{
+  "draft": {
+    "version": 1,
+    "evaluatorVersion": 4,
+    "streamVersion": 1,
+    "id": "test",
+    "modeId": "base",
+    "modes": [
+      {
+        "id": "base",
+        "symbols": [
+          "a",
+          "b",
+          "w",
+          "x"
+        ],
+        "strips": [
+          [
+            "w"
+          ],
+          [
+            "w"
+          ],
+          [
+            "a"
+          ],
+          [
+            "x"
+          ],
+          [
+            "x"
+          ]
+        ],
+        "lines": [
+          {
+            "id": "middle",
+            "rows": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "awards": [
+          {
+            "symbolId": "a",
+            "count": 3,
+            "amount": [
+              "10"
+            ],
+            "quantize": "exact"
+          },
+          {
+            "symbolId": "b",
+            "count": 3,
+            "amount": [
+              "10"
+            ],
+            "quantize": "exact"
+          },
+          {
+            "symbolId": "w",
+            "count": 3,
+            "amount": [
+              "10"
+            ],
+            "quantize": "exact"
+          }
+        ]
+      }
+    ],
+    "winRules": {
+      "between": "priority",
+      "stack": "highest",
+      "wilds": [
+        {
+          "symbolId": "w",
+          "excludes": [],
+          "ownPay": false
+        }
+      ],
+      "multipliers": [
+        {
+          "symbolId": "w",
+          "factor": 2,
+          "scope": "substitution"
+        }
+      ],
+      "rules": [
+        {
+          "id": "line",
+          "kind": "line",
+          "direction": "left-to-right",
+          "minimum": 3,
+          "priority": 0,
+          "exclusive": false,
+          "overlap": true,
+          "within": "highest-per-path",
+          "symbols": [],
+          "awards": []
+        },
+        {
+          "id": "scatter",
+          "kind": "scatter",
+          "direction": "left-to-right",
+          "minimum": 1,
+          "priority": 0,
+          "exclusive": false,
+          "overlap": true,
+          "within": "highest-per-path",
+          "symbols": [
+            "a"
+          ],
+          "awards": [
+            {
+              "count": 1,
+              "amount": "6000000"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "round": {
+    "version": 1,
+    "streamVersion": 1,
+    "evaluatorVersion": 4,
+    "snapshotId": "5dc58cfd2945e72dfbf12726ed10006284baa28347094fdcbf075d08a92cdd9b",
+    "seed": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wager": "1000000",
+    "rules": {
+      "stepLimit": 4096,
+      "cap": "15000000"
+    },
+    "total": "15000000",
+    "events": [
+      {
+        "sequence": 0,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "round-started"
+        }
+      },
+      {
+        "sequence": 1,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "spin-started"
+        }
+      },
+      {
+        "sequence": 2,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "drawn",
+          "id": "reel-0",
+          "bound": 1,
+          "value": 0,
+          "rejected": 0
+        }
+      },
+      {
+        "sequence": 3,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "drawn",
+          "id": "reel-1",
+          "bound": 1,
+          "value": 0,
+          "rejected": 0
+        }
+      },
+      {
+        "sequence": 4,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "drawn",
+          "id": "reel-2",
+          "bound": 1,
+          "value": 0,
+          "rejected": 0
+        }
+      },
+      {
+        "sequence": 5,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "drawn",
+          "id": "reel-3",
+          "bound": 1,
+          "value": 0,
+          "rejected": 0
+        }
+      },
+      {
+        "sequence": 6,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "drawn",
+          "id": "reel-4",
+          "bound": 1,
+          "value": 0,
+          "rejected": 0
+        }
+      },
+      {
+        "sequence": 7,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "grid-revealed",
+          "stops": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "columns": [
+            [
+              "w",
+              "w",
+              "w"
+            ],
+            [
+              "w",
+              "w",
+              "w"
+            ],
+            [
+              "a",
+              "a",
+              "a"
+            ],
+            [
+              "x",
+              "x",
+              "x"
+            ],
+            [
+              "x",
+              "x",
+              "x"
+            ]
+          ]
+        }
+      },
+      {
+        "sequence": 8,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "win-rules-evaluated",
+          "candidates": [
+            {
+              "id": "win-0",
+              "ruleId": "line",
+              "lineId": "middle",
+              "symbolId": "a",
+              "positions": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  1
+                ],
+                [
+                  2,
+                  1
+                ]
+              ],
+              "base": "10000000",
+              "bonuses": [
+                {
+                  "position": [
+                    0,
+                    1
+                  ],
+                  "factor": 2
+                },
+                {
+                  "position": [
+                    1,
+                    1
+                  ],
+                  "factor": 2
+                }
+              ],
+              "multiplier": "2",
+              "amount": "20000000",
+              "disposition": "accepted"
+            },
+            {
+              "id": "win-1",
+              "ruleId": "scatter",
+              "lineId": null,
+              "symbolId": "a",
+              "positions": [
+                [
+                  2,
+                  0
+                ]
+              ],
+              "base": "6000000",
+              "bonuses": [],
+              "multiplier": "1",
+              "amount": "6000000",
+              "disposition": "other-rule"
+            }
+          ]
+        }
+      },
+      {
+        "sequence": 9,
+        "modePath": [
+          "base"
+        ],
+        "delta": "15000000",
+        "runningTotal": "15000000",
+        "payload": {
+          "kind": "award-applied",
+          "id": "win-0",
+          "requested": "20000000"
+        }
+      },
+      {
+        "sequence": 10,
+        "modePath": [
+          "base"
+        ],
+        "delta": "0",
+        "runningTotal": "15000000",
+        "payload": {
+          "kind": "round-completed",
+          "reason": "hard-cap"
+        }
+      }
+    ]
+  }
+}

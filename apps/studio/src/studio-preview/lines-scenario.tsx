@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { dispositionLabel } from "../round-contract/win-rules";
+import { WinRulesEditor } from "./win-rules-editor";
 import { formatAmount } from "../round-player/frame";
 import { signal, useStudioValue } from "./draft";
 import { activeLines, linesAuthoringJson } from "./lines-draft";
@@ -40,12 +42,22 @@ export function ScenarioInspector({ draft }: { draft: Draft }) {
   const { value } = useStudioValue(draft.revision);
   return (
     <div className="studio-path-inspector">
-      <h3>Line wins</h3>
-      <p>{activeLines(value.lines).length} enabled paths · Left to right</p>
-      <p>
-        Each line pays its highest qualifying award. Equal awards favor the
-        longer match. The round adds each line’s award in total-wager multiples.
-      </p>
+      <h3>Win Rules</h3>
+      {value.winRules ? (
+        <p>
+          {value.winRules.rules.length} rules ·{" "}
+          {activeLines(value.lines).length} enabled paths
+        </p>
+      ) : (
+        <>
+          <p>{activeLines(value.lines).length} enabled paths · Left to right</p>
+          <p>
+            Each line pays its highest qualifying award. Equal awards favor the
+            longer match. The round adds each line’s award in total-wager
+            multiples.
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -102,6 +114,10 @@ export function LinesScenario({
   const current = evaluation?.body === body ? evaluation : undefined;
   const result = current && "result" in current ? current.result : undefined;
   const trace = result?.trace ?? [];
+  const candidates = result?.candidates;
+  const ruleWinners =
+    candidates?.filter(({ disposition }) => disposition === "accepted") ?? [];
+  const selectedRule = candidates?.find(({ id }) => id === selectedTrace);
   const winners = trace.flatMap((line) => {
     const match = line.matches.find(
       ({ disposition }) => disposition === "accepted",
@@ -112,6 +128,17 @@ export function LinesScenario({
   const overlay = selected
     ? [selected.match.positions]
     : winners.map(({ match }) => match.positions);
+  const highlighted = selectedRule
+    ? [selectedRule.positions]
+    : [...overlay, ...ruleWinners.map(({ positions }) => positions)];
+  const paths = selectedRule
+    ? []
+    : [
+        ...(selected ? [] : overlay),
+        ...ruleWinners
+          .filter(({ lineId }) => lineId !== null)
+          .map(({ positions }) => positions),
+      ];
   const lineNames = new Map(
     value.lines.map(({ id }, index) => [id, `Line ${index + 1}`]),
   );
@@ -124,7 +151,7 @@ export function LinesScenario({
       <header className="studio-path-heading">
         <div>
           <small>Test grid</small>
-          <h2>Line wins</h2>
+          <h2>{value.winRules ? "Win Rules" : "Line wins"}</h2>
         </div>
         <div>
           <small>Round award</small>
@@ -133,17 +160,26 @@ export function LinesScenario({
           </output>
         </div>
       </header>
+      <WinRulesEditor draft={draft} value={value} />
       <PathBoard
         label="Scenario grid"
         overlay={
           <PathOverlay
-            lines={selected ? [] : overlay}
+            lines={paths}
             {...(selected && { selected: selected.match.positions })}
+            {...(selectedRule && {
+              selected: selectedRule.positions,
+              connectSelected: selectedRule.lineId !== null,
+            })}
           />
         }
         cell={(reel, row, index) => {
           const symbol = symbols.get(columns[reel]?.[row] ?? "");
-          const paying = overlay.some((positions) =>
+          const paying = (
+            selectedRule && selectedRule.disposition !== "accepted"
+              ? []
+              : highlighted
+          ).some((positions) =>
             positions.some(
               ([column, position]) => column === reel && position === row,
             ),
@@ -154,6 +190,12 @@ export function LinesScenario({
               type="button"
               aria-label={`Reel ${reel + 1}, row ${row + 1}, ${symbol?.name ?? "empty"}${paying ? ", paying" : ""}`}
               data-paying={paying}
+              data-rejected={
+                selectedRule?.disposition !== "accepted" &&
+                selectedRule?.positions.some(
+                  ([column, position]) => column === reel && position === row,
+                )
+              }
               onClick={() => {
                 if (columns[reel]?.[row] === brush) return;
                 views.columns.set(
@@ -227,7 +269,75 @@ export function LinesScenario({
           aria-label="Evaluation trace"
         >
           <h3>Evaluation trace</h3>
-          {winners.length === 0 && <p>No qualifying win.</p>}
+          {winners.length === 0 && ruleWinners.length === 0 && (
+            <p>No qualifying win.</p>
+          )}
+          {ruleWinners.map((candidate) => (
+            <button
+              key={candidate.id}
+              type="button"
+              aria-pressed={selectedRule?.id === candidate.id}
+              onClick={() =>
+                views.trace.set(
+                  selectedTrace === candidate.id ? undefined : candidate.id,
+                )
+              }
+            >
+              <span>
+                {candidate.ruleId}
+                {candidate.lineId &&
+                  " · " +
+                    (lineNames.get(candidate.lineId) ?? candidate.lineId)}{" "}
+                · {symbols.get(candidate.symbolId)?.name ?? candidate.symbolId}
+              </span>
+              <strong>{formatAmount(candidate.amount)}</strong>
+            </button>
+          ))}
+          {candidates && candidates.length > 0 && (
+            <details>
+              <summary>Rule match details</summary>
+              <ul>
+                {candidates.map((candidate) => (
+                  <li key={candidate.id}>
+                    <button
+                      type="button"
+                      aria-pressed={selectedRule?.id === candidate.id}
+                      onClick={() =>
+                        views.trace.set(
+                          selectedTrace === candidate.id
+                            ? undefined
+                            : candidate.id,
+                        )
+                      }
+                    >
+                      {candidate.ruleId} ·{" "}
+                      {symbols.get(candidate.symbolId)?.name ??
+                        candidate.symbolId}{" "}
+                      · {candidate.positions.length} positions ·{" "}
+                      {formatAmount(candidate.amount)} ·{" "}
+                      {dispositionLabel[candidate.disposition]}
+                    </button>
+                    {candidate.bonuses.length > 0 && (
+                      <small>
+                        {formatAmount(candidate.base)} at{" "}
+                        {candidate.multiplier.toString()}× · bonuses{" "}
+                        {candidate.bonuses
+                          .map(
+                            ({ position: [reel, row], factor }) =>
+                              factor +
+                              "× at reel " +
+                              (reel + 1) +
+                              ", row " +
+                              (row + 1),
+                          )
+                          .join("; ")}
+                      </small>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {winners.map(({ lineId, match }) => (
             <button
               key={lineId}
