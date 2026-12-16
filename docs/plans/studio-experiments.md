@@ -68,16 +68,14 @@ Align run identities, methods, units and sample uncertainty. Flag incompatible c
 
 ### Slice 4: Personal library and imports
 
-- **Status:** in progress
+- **Status:** merged in #204
 - **Depends on:** Slice 2, studio-game/7
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [personal library](../../apps/studio/src/library/library.tsx) to Studio's draft chooser and saved history. Members can save a draft or an authorized shared revision as a private template, fork it, or reuse selected components after mapping symbols and previewing the result.
 
-**Outcome** Designers reuse independent copies with mapped references (Decision 2).
+Rules:
 
-**Changes for members** Save a template or reuse parts of another authorized game.
-
-Import versioned definitions and bounded CSV or sheet data with explicit units and preview. Resolve symbol, line, strip, paytable, mix and constraint dependencies. Validate duplicates, external references and formulas before an atomic copy. Keep origin metadata without granting access to the source.
-
-**Verify** Round-trip mixed-length reels, reject a missing symbol and hostile formula and fork a shared template. Source edits never mutate copies.
+- A template freezes its source at creation. Forks and imported drafts are independent private copies. Saving an owned draft as a template keeps its original revision or import provenance without extending access to the source. Saving a template from another member's revision requires an active share at the time of the copy.
+- Preview complete versioned Studio definitions or supported Lines authoring definitions. CSV and pasted sheet values for ordered stops and paytables use explicit column units. Reject duplicate entries, missing references, formulas and unsupported definition settings before applying a change.
+- Validate and apply selected components as one undoable draft edit. Move reel weights and constraints with their strips. Require enabled destinations for active reel and pay references, and preserve the destination's enabled state when copying symbol settings. Reject reel changes that would make a reachable Free Spins trigger unreachable on its active source. Use the complete template to carry feature settings.

@@ -2,6 +2,7 @@ mod read;
 mod revisions;
 mod runs;
 pub(super) use revisions::execute as execute_revision;
+pub(super) use revisions::library;
 mod snapshots;
 mod verified;
 

@@ -1,3 +1,5 @@
+pub(in crate::games) mod library;
+
 use super::{Result, StoreError, authorized, create, read};
 use crate::games::{
     protocol::{Visibility, new_game_id},
@@ -150,6 +152,11 @@ fn apply(
                 Some(&revision.dependencies),
             )?;
             write_editor(tx, &destination, editor.as_deref())?;
+            library::write_origin(
+                tx,
+                &destination,
+                library::revision_origin(game_id, revision_id, &revision.name),
+            )?;
             Ok(json!({"gameId": destination, "draftVersion": 1}))
         }
         _ => {
@@ -161,6 +168,9 @@ fn apply(
                         "gameId": game_id, "draftVersion": draft.version, "definition": draft.definition,
                         "dependencies": draft.dependencies.as_deref().map(decode::<Value>).transpose()?,
                     });
+                    if let Some(origin) = library::draft_origin(tx, game_id)? {
+                        output["origin"] = origin;
+                    }
                     if let Some(editor) = draft_editor(tx, game_id)? {
                         output["editor"] = json!(editor);
                     }
