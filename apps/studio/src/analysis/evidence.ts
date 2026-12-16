@@ -226,6 +226,10 @@ export function decodeAnalysis(
   const seedBudget = count(input.seedBudget, 10_000);
   const maxRetained = count(input.maxRetained, seedBudget);
   const searched = count(pool.searched, seedBudget);
+  const unclassifiedAttempts = count(
+    pool.unclassifiedAttempts === undefined ? 0 : pool.unclassifiedAttempts,
+    searched,
+  );
   if (!seedBudget || !maxRetained || pool.seedBudget !== seedBudget)
     return invalid();
   const represented: WeightedReturn[] = [];
@@ -267,7 +271,11 @@ export function decodeAnalysis(
         return invalid();
       ordinals.add(ordinal);
     }
-    if (ordinals.size > maxRetained) return invalid();
+    if (
+      ordinals.size > maxRetained ||
+      ordinals.size + unclassifiedAttempts > searched
+    )
+      return invalid();
     // Each complete round carries bucket probability × conditional seed share.
     // All rounds within a bucket share the same total, so coalesce their mass.
     represented.push(row);
@@ -293,6 +301,7 @@ export function decodeAnalysis(
     natural: naturalEvidence(natural, identity, mathHash, cap),
     retained: ordinals.size,
     searched,
+    unclassifiedAttempts,
     shortfalls: list(pool.shortfalls, 30_000).length,
   };
 }

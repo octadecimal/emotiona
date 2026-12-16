@@ -252,6 +252,41 @@ describe("analysis evidence", () => {
     });
   });
 
+  it("counts unclassified attempts only in search progress", () => {
+    const withAttempts = (unclassifiedAttempts: number) => ({
+      ...result,
+      data: {
+        ...result.data,
+        pool: { ...result.data.pool, unclassifiedAttempts },
+      },
+    });
+    const ordinary = decodeAnalysis(identity, input, result, natural);
+    const analysis = decodeAnalysis(identity, input, withAttempts(4), natural);
+    expect(analysis).toMatchObject({
+      unclassifiedAttempts: 4,
+      searched: 5,
+      retained: 1,
+      final: ordinary.final,
+      natural: ordinary.natural,
+    });
+    expect(() =>
+      decodeAnalysis(identity, input, withAttempts(5), natural),
+    ).toThrow(/selected run evidence is invalid/u);
+  });
+
+  it("displays unknown natural limits for an unsupported evaluator", () => {
+    const analysis = decodeAnalysis(identity, input, result, {
+      ...natural,
+      distribution: { method: "unsupported", evaluatorVersion: 5 },
+    });
+    render(<AnalysisReport analysis={analysis} runId="selected-id" />);
+    expect(
+      screen.getByText(/complete-round enumeration is unavailable/iu),
+    ).toBeVisible();
+    expect(screen.queryByText(/exact enumeration of/iu)).toBeNull();
+    expect(screen.getByText("400%", { exact: true })).toBeVisible();
+  });
+
   it("keeps the inspector and selected exact payout across views and metrics", async () => {
     const user = userEvent.setup();
     render(

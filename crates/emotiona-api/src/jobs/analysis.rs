@@ -92,7 +92,10 @@ fn distribution(snapshot: &ResolvedSnapshot, cap: Amount, limit: u64) -> Result<
     let evaluator_version = snapshot.snapshot().evaluator_version;
     if !matches!(
         evaluator_version,
-        LINES_EVALUATOR_VERSION | independent::EVALUATOR_VERSION | win_rules::EVALUATOR_VERSION
+        LINES_EVALUATOR_VERSION
+            | independent::EVALUATOR_VERSION
+            | win_rules::EVALUATOR_VERSION
+            | win_rules::TOPOLOGY_EVALUATOR_VERSION
     ) {
         return Ok(Distribution::Unsupported { evaluator_version });
     }

@@ -565,6 +565,8 @@ export function AnalysisReport({
             Probability represented {ratio(final.coverage)} · Missing{" "}
             {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
             retained from {analysis.searched.toLocaleString()} searched
+            {analysis.unclassifiedAttempts > 0 &&
+              ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
           </p>
           {final.missing.numerator > 0n && (
             <p role="status">
