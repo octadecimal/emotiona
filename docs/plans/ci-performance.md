@@ -35,15 +35,17 @@ Rules:
 
 ### Slice 2: Share Nx results across trusted CI runs
 
-- **Status:** in progress
+- **Status:** merged in #162
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+CI can reuse successful Nx results across protected main pushes when the private cache is configured. The disposable endpoint tests verify cache hits across workspaces, fallback on rejected access and invalid entries, and capacity under concurrent uploads. Live activation requires separate approval.
 
-**Outcome** Use an authenticated Emotiona-specific Nx cache. The identity provider and cache service enforce write access using verified GitHub OIDC claims for the repository, approved workflow, and push to protected `main`. PRs have no access by default. Any later PR access is read-only or isolated from the trusted cache, and forks receive no credentials. Cache errors fall back to running tasks, and a rejected upload leaves a passing task successful. Release and deployment builds run with `--skip-nx-cache`. Infrastructure deployment requires its own approval.
+Rules:
 
-**Verify** With a disposable authenticated server and separate workspaces, show that warm CI reuses the expected task result. Verify a same-repository PR cannot obtain a trusted write identity, a read-only miss can complete successfully without uploading, and entries cannot be overwritten. Exercise missing configuration, revoked access, timeout, invalid or partial entries, and storage at capacity. Verify the storage cap holds, a task runs whenever its result cannot be restored, and a failing task still fails CI.
+- Restrict cache access to the opted-in, protected-main workspace job using verified GitHub OIDC claims and a dedicated cache-only tailnet identity.
+- Accept only immutable, successful outputless results. Retain entries for up to seven days and reserve space for pending uploads within the 1 GiB cap.
+- Treat cache failures as misses or skipped uploads and preserve the task's exit status. Keep the remote cache off by default and keep release and deployment builds uncached.
 
 ### Slice 3: Shard browser journeys
 

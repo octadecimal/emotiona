@@ -1,15 +1,28 @@
 import { readFileSync } from 'node:fs';
 
-export function checkJobs(docsOnly, hygiene, workspace, browser) {
-  const expected = docsOnly === 'true' ? 'skipped' : 'success';
+export function selectWorkspace(docsOnly, env = process.env) {
+  if (docsOnly === 'true') return 'none';
+  if (docsOnly !== 'false') throw new Error(`Invalid docs_only result: ${docsOnly}`);
+  return env.CACHE_CONFIGURED === 'true'
+    && env.GITHUB_EVENT_NAME === 'push'
+    && env.GITHUB_REPOSITORY === 'octadecimal/emotiona'
+    && env.GITHUB_REF === 'refs/heads/main'
+    && env.GITHUB_REF_PROTECTED === 'true'
+    ? 'trusted' : 'regular';
+}
+
+export function checkJobs(docsOnly, path, hygiene, workspace, trustedWorkspace, browser) {
+  const validPath = docsOnly === 'true' && path === 'none'
+    || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
   if (
-    !['true', 'false'].includes(docsOnly) ||
+    !validPath ||
     hygiene !== 'success' ||
-    workspace !== expected ||
-    browser !== expected
+    workspace !== (path === 'regular' ? 'success' : 'skipped') ||
+    trustedWorkspace !== (path === 'trusted' ? 'success' : 'skipped') ||
+    browser !== (docsOnly === 'false' ? 'success' : 'skipped')
   ) {
     throw new Error(
-      `Required CI jobs did not complete as expected (docs_only=${docsOnly}, hygiene=${hygiene}, workspace=${workspace}, browser=${browser}).`,
+      `Required CI jobs did not complete as expected (docs_only=${docsOnly}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}).`,
     );
   }
 }
@@ -107,7 +120,9 @@ export function checkBrowser(inventory, firstShard, secondShard) {
 
 if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'jobs') {
+  if (command === 'workspace') {
+    console.log(`path=${selectWorkspace(args[0])}`);
+  } else if (command === 'jobs') {
     checkJobs(...args);
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
@@ -118,6 +133,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs jobs DOCS_ONLY HYGIENE WORKSPACE BROWSER, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2');
   }
 }

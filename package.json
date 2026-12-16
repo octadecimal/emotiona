@@ -5,9 +5,12 @@
   "packageManager": "pnpm@12.29.0",
   "scripts": {
     "upshot": "npx --yes github:octadecimal/upshot#9a76c9612b0230a57d63bce90741f0e02a81c814",
-    "check": "nx run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
+    "check": "node scripts/ci/remote-cache-client.mjs run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {
     "nx": "24.1.1"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
   }
 }
