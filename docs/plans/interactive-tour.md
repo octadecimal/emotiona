@@ -2,7 +2,7 @@
 
 **Status:** proposed
 
-Proposed December 15, 2026. All five slices await selection.
+Paused by the owner on December 15, 2026. Slice 1 merged. Work on slices 2–5 is paused indefinitely. Their existing build records do not authorize resumption.
 
 [Planning index](../plans.md) · [Existing guided tour](guided-tour.md) · [Studio navigation](studio-navigation.md)
 
@@ -20,13 +20,12 @@ Keep one story across three experiments. Better odds fill the fixed pool. A bett
 2. Show six numbered sections. The workspace Guided tour button offers the full tour or any one section. Welcome still launches the full tour directly (December 15, 2026).
 3. Allow independent starts with the necessary examples prepared. Keep Back within a standalone section and offer Finish or Continue to next section at its end (December 15, 2026).
 4. Put section navigation and the first hands-on Fixed Payouts experiment in the first delivery (December 15, 2026).
-5. Deliver this tour on the current 0.x workflow before the 1.0.0 change. Revisit the 1.x tour separately (December 15, 2026).
+5. The original requirement to finish the 0.x tour before 1.0.0 was withdrawn by the owner (December 15, 2026).
+6. Pause the remaining tour work. The Studio redesign can proceed independently (December 15, 2026).
 
 ## Release order
 
-Decision 5 still applies after retirement of the previous math plan. Before any change that would advance the version to 1.0.0, verify all five tour slices have merged on main and the version is still 0.x. The [Studio design checkpoint](../studio-design/roadmap.md) places the redesigned Studio in 1.x. Use ordinary nonbreaking subjects for the tour. No tag or deployment is requested.
-
-Use the current Fixed Payouts, Symbols and Reel Strips workflows throughout. The tour has no dependency on the future Studio plans. If main crosses 1.0.0 early, stop the 0.x rollout and report the conflict instead of silently retargeting it.
+The [first Studio implementation](studio-foundation.md#slice-1-first-versioned-fixture) starts 1.0.0 regardless of tour completion. Preserve the existing tour where available. Reconsider onboarding for 1.x separately. Reassess the need for the remaining exercises with the owner before resuming this plan.
 
 ## Tour contract
 

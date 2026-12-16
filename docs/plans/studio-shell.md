@@ -78,9 +78,9 @@ Join the independently available preview editors without resetting their drafts 
 
 **Changes for members** Open old results or make an editable copy and review any conversion gaps.
 
-Route by stored version. Preview conversion, preserve account boundaries, require confirmation for a new copy and provide actionable unsupported states. Switch the default only after conversion, public link, rollback and recovery checks. Retain read-only archives. Keep the 0.x tour and help on their original versioned routes with the original sample until replacements are available. Roll back routing without rewriting saves.
+Route by stored version. Preview conversion, preserve account boundaries, require confirmation for a new copy and provide actionable unsupported states. Switch the default only after conversion, public link, rollback and recovery checks. Retain read-only archives. Keep the shipped 0.x tour and help on their original versioned routes with the original sample until replacements are available. Roll back routing without rewriting saves.
 
-**Verify** Exercise private drafts, public copies, revoked links, old runs and malformed data. After switching, launch all six legacy tour sections and open the matching help from a legacy link. Roll back and reopen both generations without overwrites.
+**Verify** Exercise private drafts, public copies, revoked links, old runs and malformed data. After switching, exercise the already shipped tour sections and open the matching help from a legacy link. Roll back and reopen both generations without overwrites.
 
 ### Slice 5: Guidance and full workflow
 

@@ -14,7 +14,7 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 
 ## Decisions
 
-1. Start 1.0.0 with the first implementation change after the 0.x tour. Deliver the rest incrementally across 1.x. (2026-12-15)
+1. Start 1.0.0 with the first implementation change independently of the paused 0.x tour. Deliver the rest incrementally across 1.x. (2026-12-15)
 2. Use one definition, exact total-wager units and replayable whole rounds. (2026-12-15)
 3. Preserve legacy originals and migrate compatible data into new copies. (2026-12-15)
 
@@ -23,11 +23,10 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 ### Slice 1: First versioned fixture
 
 - **Status:** proposed
-- **Depends on:** interactive-tour/1, interactive-tour/2, interactive-tour/3, interactive-tour/4, interactive-tour/5
 
 **Outcome** A pure Rust engine contract and shared consumer vectors anchor 1.0.0 (Decisions 1, 2).
 
-Confirm main is still 0.x after the five tour merges. Use the major marker on this squash alone. Add an I/O-free crate beside emotiona-core. Specify versioned definition, resolved snapshot and round envelopes. Pin hand-written cyclic Lines vectors with known stops, winning positions and an award ledger. Leave seed derivation to Slice 3 and the archive to studio-export/1. Describe 1.0.0 in release history as groundwork for Studio with the existing workspace still available. Include mode path, event ID, sequence, deltas and running total. Reserve unknown required versions as errors.
+Confirm main is still 0.x before the version transition. Use the major marker on this squash alone. Add an I/O-free crate beside emotiona-core. Specify versioned definition, resolved snapshot and round envelopes. Pin hand-written cyclic Lines vectors with known stops, winning positions and an award ledger. Leave seed derivation to Slice 3 and the archive to studio-export/1. Describe 1.0.0 in release history as groundwork for Studio with the existing workspace still available. Include mode path, event ID, sequence, deltas and running total. Reserve unknown required versions as errors.
 
 **Verify** Read the same vectors in Rust and strict TypeScript. Reject an unknown event, dangling symbol and unrepresentable wager. Confirm the existing app still opens its own sample.
 

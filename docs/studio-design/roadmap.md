@@ -13,7 +13,7 @@ The owner explicitly retired Unified Game Math on 15 December 2026. It entered h
 | A static grid with a limited evaluator | Deterministic whole rounds, composable rules, modes, triggers and state |
 | One plan covering schema, UI and cutover | Shared vision, focused plans and separately verified slices |
 
-The current application remains on 0.x. The first merged implementation change for the redesigned Studio starts 1.0.0. All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready at 1.0.0. Before the change that advances the major version, verify that all five [0.x tour slices](../plans/interactive-tour.md) have merged on main and the application is still on 0.x. Finishing the tour alone does not advance the major version. Keep planning changes on 0.x. Use the [version calculator](../../scripts/release/history.ts) major marker on the first implementation squash subject. Subsequent features and fixes follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
+The current application remains on 0.x. The first merged implementation change for the redesigned Studio starts 1.0.0. All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready at 1.0.0. The [0.x tour](../plans/interactive-tour.md) is paused. Studio can start and ship independently of its unfinished exercises. Keep planning changes on 0.x. Use the [version calculator](../../scripts/release/history.ts) major marker on the first implementation squash subject. Subsequent features and fixes follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
 
 ## Approved rollout and first game
 
@@ -51,7 +51,7 @@ Each plan owns the interfaces in its row. The dependency lists govern when work 
 
 ## Start and integration order
 
-1. After the five tour merges, studio-foundation/1 owns the 1.0.0 transition and publishes the shared vectors. No later slice needs its own major marker for this transition.
+1. The first slice studio-foundation/1 owns the 1.0.0 transition and publishes the shared vectors. No later slice needs its own major marker for this transition.
 2. Start canonical resolution (studio-foundation/2), the workspace (studio-shell/1) and the consumer reader (studio-export/1) independently against those vectors. Foundation owns versioned identifiers. Shell owns navigation and selection. Export owns the archive format.
 3. With resolved identity, independent work can proceed on the engine, migration adapter, allocation ledger, persistent jobs and revision storage. Generation owns the job protocol and persists canonical input bytes so recovery does not depend on a named revision. Experiments owns saved revision access. Game owns win evaluation. Features owns mode state. Targets owns the frozen allocation. Optimization consumes that allocation without changing it.
 4. Join execution and feasibility in studio-generation/1. Join search and durable storage in studio-generation/3. Analysis owns statistical definitions and grouped navigation. Experiment views register there. The package verifier reads the same run independently of the UI. Studio-features/5 extends the baseline hard stop to configurable maximum-win policies.
