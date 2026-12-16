@@ -1,4 +1,6 @@
 import { resolveLinesMath } from "../round-contract/resolution";
+import { decodeMix } from "../targets/live-mix-draft";
+import type { TargetDraft } from "../targets/live-mix-display";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
 export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
@@ -31,7 +33,7 @@ interface LinesAward {
   readonly multiplier: string;
 }
 
-export interface LinesDraft {
+export interface LinesDraft extends TargetDraft {
   readonly symbols: readonly LinesSymbol[];
   readonly strips: readonly (readonly string[])[];
   readonly lines: readonly { id: string; rows: readonly number[] }[];
@@ -161,7 +163,13 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
       multiplier: text(award.multiplier, 64),
     };
   });
-  const draft = { symbols, strips, lines, awards };
+  const draft = {
+    symbols,
+    strips,
+    lines,
+    awards,
+    targets: decodeMix(wire.targets),
+  };
   resolveLinesMath(linesAuthoringJson(draft));
   return draft;
 }

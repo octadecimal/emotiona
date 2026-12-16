@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { Stage } from "./registry";
 
 function signal<T>(initial: T) {
   let value = initial;
@@ -44,6 +45,7 @@ interface Revision<Draft> {
   readonly id: number;
   readonly label: string;
   readonly value: Draft;
+  readonly before: Draft;
 }
 
 export function createStudioDraft<Draft>(
@@ -55,6 +57,7 @@ export function createStudioDraft<Draft>(
     id: 0,
     label: "Opened draft",
     value: initial,
+    before: initial,
   };
   const revision = signal(startingRevision);
   const history = signal<{
@@ -66,6 +69,7 @@ export function createStudioDraft<Draft>(
   });
   const dirty = signal(false);
   const pending = signal(false);
+  let pendingEditor: Stage | undefined;
   const estimatesStale = signal(false);
   const selection = signal<StudioSelection | null>(null);
   const mode = signal(initialMode);
@@ -105,6 +109,7 @@ export function createStudioDraft<Draft>(
     const commitEdit = () => complete(true);
     finishEdit = commitEdit;
     return {
+      active: () => finishEdit === commitEdit,
       update(change: (value: Draft) => unknown) {
         if (finishEdit !== commitEdit) return;
         const current = revision.get();
@@ -114,7 +119,12 @@ export function createStudioDraft<Draft>(
           show(before);
           return;
         }
-        show({ id: nextId++, label, value: decode(input) });
+        show({
+          id: nextId++,
+          label,
+          before: before.value,
+          value: decode(input),
+        });
       },
       commit: commitEdit,
       cancel: () => complete(false),
@@ -126,7 +136,11 @@ export function createStudioDraft<Draft>(
     history: history as Signal<ReturnType<typeof history.get>>,
     dirty: dirty as Signal<boolean>,
     pending: pending as Signal<boolean>,
-    setPending: pending.set,
+    pendingEditor: () => pendingEditor,
+    setPending(value: boolean, editor?: Stage) {
+      pendingEditor = value ? editor : undefined;
+      pending.set(value);
+    },
     estimatesStale: estimatesStale as Signal<boolean>,
     selection: selection as Signal<StudioSelection | null>,
     mode: mode as Signal<string>,

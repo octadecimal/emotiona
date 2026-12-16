@@ -1,4 +1,5 @@
 import { autoSetting, clusteringRange, weightRange } from "./lines-draft";
+import { starterMix } from "../targets/live-mix-starter";
 import type { LinesDraft } from "./lines-draft";
 
 const palette = [
@@ -71,6 +72,7 @@ const palette = [
 ] as const;
 
 export const orchardLines: LinesDraft = {
+  targets: starterMix,
   symbols: palette.map(
     ({ id, name, icon, color, tier, groups, weight, clustering }) => ({
       id,

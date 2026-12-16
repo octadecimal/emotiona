@@ -1,8 +1,9 @@
+import { LiveMix } from "../targets/live-mix-view";
 import { decodeLinesDraft, linesMode } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
+import { LinesInspector } from "./lines-inspector";
 import { orchardLines } from "./lines-starter";
 import type { StudioEditor, StudioRegistry } from "./registry";
-import { SymbolInspector } from "./symbol-inspector";
 import { LinesPreview, SymbolsLibrary } from "./symbols-library";
 
 const symbolsEditor = {
@@ -10,11 +11,23 @@ const symbolsEditor = {
   View: SymbolsLibrary,
 } satisfies StudioEditor<LinesDraft>;
 
+const targetsEditor = {
+  requires: ["lines-targets"],
+  View: LiveMix,
+} satisfies StudioEditor<LinesDraft>;
+
 export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
-  capabilities: new Set(symbolsEditor.requires),
+  capabilities: new Set([...symbolsEditor.requires, ...targetsEditor.requires]),
   decode: decodeLinesDraft,
   modes: () => [linesMode],
   sources: [
+    {
+      id: "orchard-quick",
+      name: "Orchard Lines",
+      label: "Quick start",
+      kind: "quick",
+      input: () => orchardLines,
+    },
     {
       id: "orchard-lines",
       name: "Orchard Lines",
@@ -23,10 +36,9 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       input: () => orchardLines,
     },
   ],
-  editors: { game: symbolsEditor },
-  panels: { inspector: SymbolInspector, preview: LinesPreview },
+  editors: { game: symbolsEditor, targets: targetsEditor },
+  panels: { inspector: LinesInspector, preview: LinesPreview },
   panelCapabilities: {
-    inspector: symbolsEditor.requires,
     preview: symbolsEditor.requires,
   },
 };

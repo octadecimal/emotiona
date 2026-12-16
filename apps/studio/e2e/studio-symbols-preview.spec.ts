@@ -14,13 +14,13 @@ async function openSymbols(page: Page) {
   await expect(page).toHaveURL(/studio-preview=game$/u);
 }
 
-test("opens Symbols alone, follows Diamond's references and undoes inspector changes", async ({
+test("opens Symbols, follows Diamond's references and undoes inspector changes", async ({
   page,
 }) => {
   await openSymbols(page);
   await expect(
-    page.getByRole("button", { name: "Targets Unavailable" }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Targets", exact: true }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Export Unavailable" }),
   ).toBeDisabled();
