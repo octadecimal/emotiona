@@ -378,6 +378,13 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     ).toBe(status);
   }
 
+  await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
+  await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("4000000");
+  await symbols
+    .getByRole("button", { name: /Inspect award event/u })
+    .first()
+    .click();
+  await expect(event).toContainText("Credited 4×");
   await stages.getByRole("button", { name: "Generate" }).click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   const replacement = page
@@ -394,4 +401,13 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
   await expect(sessions.getByText("Ending net return")).toHaveCount(0);
+  await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
+  await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("");
+  await expect(
+    symbols.getByText("200 pp", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(event).toContainText(
+    "Choose a recorded event to inspect its round.",
+  );
+  await expect(event.getByText(/Credited 4×/u)).toHaveCount(0);
 });

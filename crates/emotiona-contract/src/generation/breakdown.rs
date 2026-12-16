@@ -1,9 +1,9 @@
-use super::{Discovery, Error, Generation};
+use super::{Discovery, Error, Generation, Outcome};
 use crate::{
     Amount,
     feasibility::Share,
     lines::{MatchDisposition, trace_grid},
-    round::{Event, GeneratedRound, Payload, RoundError, Scope, Variable},
+    round::{Event, GeneratedRound, MAX_STEPS, Payload, RoundError, Scope, Variable},
     win_rules::Candidate,
 };
 use serde::Serialize;
@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_LEDGER_BYTES: usize = 8 * 1024 * 1024;
 const MAX_EVENTS: usize = 500_000;
+const MAX_OVERSIZED_LEDGERS: usize = 4;
 const EXAMPLES_PER_ROW: usize = 3;
 
 #[derive(Serialize)]
@@ -41,7 +42,13 @@ pub struct EventRef {
 pub struct Experience {
     pub fingerprint: String,
     pub chance: Share,
-    pub events: Vec<EventRef>,
+    pub events: Vec<ExperienceSeed>,
+}
+
+#[derive(Serialize)]
+pub struct ExperienceSeed {
+    pub ordinal: u32,
+    pub sequence: Option<usize>,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -114,11 +121,64 @@ struct Credit<'a> {
     substitutes: Vec<[usize; 2]>,
 }
 
+struct InspectionBudget {
+    events: usize,
+    ledger_bytes: usize,
+    oversized_ledgers: usize,
+}
+
+impl InspectionBudget {
+    fn replay(
+        &mut self,
+        generation: &Generation<'_>,
+        outcome: &Outcome,
+    ) -> Result<Option<GeneratedRound>, Error> {
+        if self.events == 0 || self.oversized_ledgers == 0 {
+            return Ok(None);
+        }
+        match generation.replay_bounded(outcome, self.ledger_bytes) {
+            Ok(round) if round.events().len() <= self.events => {
+                self.events -= round.events().len();
+                Ok(Some(round))
+            }
+            Ok(_) => {
+                self.events = 0;
+                Ok(None)
+            }
+            Err(Error::Replay(RoundError::LedgerLimit)) => {
+                // A failed replay returns no event count. Charge the maximum
+                // possible ledger length and separately bound these large attempts.
+                self.events = self.events.saturating_sub(MAX_STEPS as usize + 2);
+                self.oversized_ledgers -= 1;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
 impl Generation<'_> {
     pub fn breakdown(
         &self,
         discovery: &Discovery,
         payout: Option<Amount>,
+    ) -> Result<Breakdown, Error> {
+        self.breakdown_with_budget(
+            discovery,
+            payout,
+            InspectionBudget {
+                events: MAX_EVENTS,
+                ledger_bytes: MAX_LEDGER_BYTES,
+                oversized_ledgers: MAX_OVERSIZED_LEDGERS,
+            },
+        )
+    }
+
+    fn breakdown_with_budget(
+        &self,
+        discovery: &Discovery,
+        payout: Option<Amount>,
+        mut budget: InspectionBudget,
     ) -> Result<Breakdown, Error> {
         let pool = self.build_pool(discovery)?;
         let mut awards = BTreeMap::<_, Contribution>::new();
@@ -133,7 +193,6 @@ impl Generation<'_> {
         let mut credited_rtp = Share::zero();
         let mut unexamined_rtp = Share::zero();
         let mut seeds = 0;
-        let mut events_left = MAX_EVENTS;
         let mut matched = payout.is_none();
         for bucket in pool
             .buckets()
@@ -159,24 +218,8 @@ impl Generation<'_> {
                         events: Vec::new(),
                     });
                 experience.chance = &experience.chance + &weight;
-                let round = if events_left == 0 {
-                    None
-                } else {
-                    match self.replay_bounded(outcome, MAX_LEDGER_BYTES) {
-                        Ok(round) if round.events().len() <= events_left => {
-                            events_left -= round.events().len();
-                            Some(round)
-                        }
-                        Ok(_) => {
-                            events_left = 0;
-                            None
-                        }
-                        Err(Error::Replay(RoundError::LedgerLimit)) => None,
-                        Err(error) => return Err(error),
-                    }
-                };
-                let sequence = if let Some(round) = round {
-                    record_round(
+                let sequence = if let Some(round) = budget.replay(self, outcome)? {
+                    Some(record_round(
                         self,
                         &round,
                         outcome.ordinal,
@@ -184,13 +227,13 @@ impl Generation<'_> {
                         &mut awards,
                         &mut tags,
                         &mut features,
-                    )?
+                    )?)
                 } else {
                     unexamined = &unexamined + &weight;
                     unexamined_rtp = &unexamined_rtp + &rtp;
-                    0
+                    None
                 };
-                experience.events.push(EventRef {
+                experience.events.push(ExperienceSeed {
                     ordinal: outcome.ordinal,
                     sequence,
                 });
@@ -415,4 +458,109 @@ fn record_round(
         }
     }
     first_grid.ok_or(Error::InvalidTrace)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        feasibility::{DiversityMinima, ExactTarget, PlanInput},
+        generation::Settings,
+        resolution::resolve_lines,
+    };
+
+    fn share(numerator: u64, denominator: u64) -> Share {
+        Share::new(numerator, denominator).unwrap()
+    }
+
+    #[test]
+    fn pinned_awards_and_unexamined_rtp_conserve_their_weight() {
+        let snapshot =
+            resolve_lines(include_str!("../../tests/fixtures/seeded-lines-v1.json")).unwrap();
+        let payout = Amount(5_000_000);
+        let run = Generation::prepare(
+            &snapshot,
+            &PlanInput {
+                cap: Amount(7_000_000),
+                hit_rate: None,
+                rtp: None,
+                exacts: vec![ExactTarget {
+                    payout,
+                    probability: share(1, 1),
+                    minima: DiversityMinima::default(),
+                }],
+                ranges: vec![],
+            },
+            Settings {
+                seed_prefix: [0; 24],
+                seed_budget: 128,
+                evidence_seeds: 0,
+                enumeration_limit: 72,
+                max_retained: 128,
+            },
+        )
+        .unwrap();
+        let mut discovered = run.start();
+        run.scan(&mut discovered, 0..128).unwrap();
+        let first = discovered.outcomes().next().unwrap();
+        let second = discovered
+            .outcomes()
+            .find(|other| other.pattern_hash != first.pattern_hash)
+            .unwrap();
+        let mut selected = run.start();
+        for outcome in [first, second] {
+            run.scan(&mut selected, outcome.ordinal..outcome.ordinal + 1)
+                .unwrap();
+        }
+        let first_ledger_length = run.replay(first).unwrap().events().len();
+        let run = run.with_pattern_pins(BTreeMap::from([(
+            payout,
+            BTreeMap::from([(first.pattern_hash.clone(), 7_500)]),
+        )]));
+
+        // The two 5× awards pay on different lines. The pinned seed carries
+        // 75% of the payout's probability and the other seed carries 25%.
+        let full = run.breakdown(&selected, None).unwrap();
+        let mut credits: Vec<_> = full.awards.into_iter().map(|(_, row)| row.rtp).collect();
+        credits.sort();
+        assert_eq!(credits, [share(5, 4), share(15, 4)]);
+
+        let partial = run
+            .breakdown_with_budget(
+                &selected,
+                None,
+                InspectionBudget {
+                    events: first_ledger_length,
+                    ledger_bytes: MAX_LEDGER_BYTES,
+                    oversized_ledgers: MAX_OVERSIZED_LEDGERS,
+                },
+            )
+            .unwrap();
+        assert_eq!(partial.coverage, share(1, 1));
+        assert_eq!(partial.missing, share(0, 1));
+        assert_eq!(partial.credited_rtp, share(5, 1));
+        assert_eq!(partial.unexamined, share(1, 4));
+        assert_eq!(partial.unexamined_rtp, share(5, 4));
+        assert_eq!(partial.awards.len(), 1);
+        assert_eq!(partial.awards[0].1.rtp, share(15, 4));
+        let unavailable = partial
+            .experiences
+            .iter()
+            .flat_map(|experience| &experience.events)
+            .find(|seed| seed.ordinal == second.ordinal)
+            .unwrap();
+        assert_eq!(unavailable.sequence, None);
+
+        let mut budget = InspectionBudget {
+            events: MAX_EVENTS,
+            ledger_bytes: 1,
+            oversized_ledgers: 1,
+        };
+        assert!(budget.replay(&run, first).unwrap().is_none());
+        assert_eq!(budget.events, MAX_EVENTS - MAX_STEPS as usize - 2);
+        // Even a replay that fits the ledger limit cannot start once the
+        // budget for failed attempts is exhausted.
+        budget.ledger_bytes = MAX_LEDGER_BYTES;
+        assert!(budget.replay(&run, second).unwrap().is_none());
+    }
 }

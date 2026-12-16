@@ -11,10 +11,12 @@ import { readDiversityComparison } from "../generation/diversity";
 import { readSeededRound } from "../round-contract/seeded";
 import {
   lessThan,
+  product,
   sum,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 import type { Analysis } from "./evidence";
+import { wager } from "./report";
 import type { SampleSelection } from "./sampling";
 
 const zero = { numerator: 0n, denominator: 1n };
@@ -110,29 +112,38 @@ export function readBreakdown(
   );
   const seeds = integer(wire.seeds, selectedOutcomes.size);
   if (seeds !== selectedOutcomes.size) invalidGeneration();
-  const references = (value: unknown, maximum: number) =>
-    array(value, maximum).map((candidate) => {
+  const eventSequence = (value: unknown) => {
+    const sequence = integer(value, 4096);
+    if (!sequence) invalidGeneration();
+    return sequence;
+  };
+  const references = (value: unknown) =>
+    array(value, 3).map((candidate) => {
       const reference = generationRecord(candidate);
       const ordinal = integer(reference.ordinal, 4095);
       if (!selectedOutcomes.has(ordinal)) invalidGeneration();
-      return { ordinal, sequence: integer(reference.sequence, 4096) };
+      return { ordinal, sequence: eventSequence(reference.sequence) };
     });
   const contribution = (value: unknown) => {
     const row = generationRecord(value);
-    return { rtp: ratio(row.rtp), events: references(row.events, 3) };
+    return { rtp: ratio(row.rtp), events: references(row.events) };
   };
   const path = (value: unknown) => array(value, 17).map(label);
+  const awardKeys = new Set<string>();
   const awards = array(wire.awards, 500_000).map((value) => {
     const [key, row] = array(value, 2);
     const award = generationRecord(key);
     const optional = (value: unknown) => (value === null ? null : label(value));
-    return {
+    const decoded = {
       mode: path(award.mode),
       rule: optional(award.rule),
       line: optional(award.line),
       symbol: optional(award.symbol),
-      ...contribution(row),
     };
+    const identity = JSON.stringify(decoded);
+    if (awardKeys.has(identity)) invalidGeneration();
+    awardKeys.add(identity);
+    return { ...decoded, ...contribution(row) };
   });
   if (
     !same(
@@ -141,48 +152,81 @@ export function readBreakdown(
     )
   )
     invalidGeneration();
-  const tags = array(wire.tags, 3).map((value) => {
+  const allowedTags = new Set([
+    "Wild substitution",
+    "Shared wild",
+    "Truncated award",
+  ]);
+  const tags = array(wire.tags, allowedTags.size).map((value) => {
     const [key, row] = array(value, 2);
-    return { label: label(key), ...contribution(row) };
+    const tag = label(key);
+    if (!allowedTags.delete(tag)) invalidGeneration();
+    return { label: tag, ...contribution(row) };
   });
   const features = array(wire.features, 128).map((value) => {
     const [key, item] = array(value, 2);
     const row = generationRecord(item);
+    const entryProbability = ratio(row.entryProbability, true);
+    const visitsPerRound = ratio(row.visitsPerRound);
+    if (
+      lessThan(visitsPerRound, entryProbability) ||
+      lessThan(coverage, sum(entryProbability, unexamined))
+    )
+      invalidGeneration();
     return {
       path: path(key),
-      entryProbability: ratio(row.entryProbability, true),
-      visitsPerRound: ratio(row.visitsPerRound),
+      entryProbability,
+      visitsPerRound,
       retriggersPerRound: ratio(row.retriggersPerRound),
       rtp: ratio(row.rtp),
-      entries: references(row.entries, 3),
-      retriggers: references(row.retriggers, 3),
+      entries: references(row.entries),
+      retriggers: references(row.retriggers),
     };
   });
   const seen = new Set<number>();
   const fingerprints = new Set<string>();
+  let unexaminedMass = zero;
+  let unexaminedReturn = zero;
   const experiences = array(wire.experiences, seeds).map((value) => {
     const row = generationRecord(value);
     const fingerprint = label(row.fingerprint);
-    const events = references(row.events, seeds);
+    let weight = zero;
+    const events = array(row.events, seeds).map((candidate) => {
+      const reference = generationRecord(candidate);
+      const ordinal = integer(reference.ordinal, 4095);
+      const outcome = selectedOutcomes.get(ordinal);
+      if (!outcome || seen.has(ordinal)) invalidGeneration();
+      seen.add(ordinal);
+      const sequence =
+        reference.sequence === null ? null : eventSequence(reference.sequence);
+      weight = sum(weight, outcome.probability);
+      if (sequence === null) {
+        unexaminedMass = sum(unexaminedMass, outcome.probability);
+        unexaminedReturn = sum(
+          unexaminedReturn,
+          product(outcome.probability, {
+            numerator: outcome.payout,
+            denominator: wager,
+          }),
+        );
+      }
+      return { ordinal, sequence };
+    });
+    const chance = ratio(row.chance, true);
     if (
       !hashPattern.test(fingerprint) ||
       fingerprints.has(fingerprint) ||
-      !events.length
+      !events.length ||
+      !same(chance, weight)
     )
       invalidGeneration();
     fingerprints.add(fingerprint);
-    for (const { ordinal } of events) {
-      if (seen.has(ordinal)) invalidGeneration();
-      seen.add(ordinal);
-    }
-    return { fingerprint, events, chance: ratio(row.chance, true) };
+    return { fingerprint, events, chance };
   });
   if (
     seen.size !== seeds ||
-    !same(
-      experiences.reduce((total, row) => sum(total, row.chance), zero),
-      coverage,
-    )
+    !same(unexaminedMass, unexamined) ||
+    !same(unexaminedReturn, unexaminedRtp)
   )
     invalidGeneration();
   return {

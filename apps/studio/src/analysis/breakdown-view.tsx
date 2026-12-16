@@ -155,6 +155,24 @@ function Features({
         Entry probability counts each paid round once. Visits count every entry.
         Retriggers extend an existing visit.
       </p>
+      {(report.unexamined.numerator > 0n || report.missing.numerator > 0n) && (
+        <p role="status">
+          Partial feature metrics. They include examined rounds only.
+          {report.unexamined.numerator > 0n && (
+            <>
+              {" "}
+              Probability awaiting inspection{" "}
+              <Exact value={report.unexamined} />.
+            </>
+          )}
+          {report.missing.numerator > 0n && (
+            <>
+              {" "}
+              Missing probability <Exact value={report.missing} />.
+            </>
+          )}
+        </p>
+      )}
       {report.features.length ? (
         <ul className="analysis-breakdown-rows">
           {report.features.map(
@@ -211,7 +229,7 @@ function Features({
         </ul>
       ) : (
         <p>
-          {report.unexamined.numerator
+          {report.unexamined.numerator || report.missing.numerator
             ? "No feature entries in examined rounds."
             : "No feature entries in this selection."}
         </p>
@@ -353,7 +371,17 @@ function ExperienceRow({
           </select>
         </label>
       )}
-      <EventButtons events={[event]} name="experience" inspect={inspect} />
+      {event.sequence === null ? (
+        <p>
+          Recorded event unavailable for this seed within the inspection budget.
+        </p>
+      ) : (
+        <EventButtons
+          events={[{ ordinal: event.ordinal, sequence: event.sequence }]}
+          name="experience"
+          inspect={inspect}
+        />
+      )}
     </li>
   );
 }

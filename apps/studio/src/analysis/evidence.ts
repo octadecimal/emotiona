@@ -2,6 +2,7 @@ import { readDiversityFits, verifyFittedMix } from "../generation/diversity";
 import { readWeightPins, verifyPatternMix } from "../generation/weights";
 import {
   fraction,
+  product,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 import { combineDenominators, summarize, type WeightedReturn } from "./report";
@@ -267,7 +268,11 @@ export function decodeAnalysis(
   const buckets = new Set<bigint>();
   const outcomesByOrdinal = new Map<
     number,
-    { payout: bigint; traceHash: string | null }
+    {
+      payout: bigint;
+      traceHash: string | null;
+      probability: AllocationFraction;
+    }
   >();
   let refinedPayouts = 0;
   let fittedPayouts = 0;
@@ -301,11 +306,14 @@ export function decodeAnalysis(
     }
     if (bucket.missingStatus !== null) return invalid();
     if (!fit && bucket.seedShares !== undefined) return invalid();
+    let conditionalShares: Record<string, unknown> | undefined;
     if (fit) {
       verifyFittedMix(bucket, outcomes, bucketPins ?? {}, fit);
+      conditionalShares = record(bucket.seedShares);
       fittedPayouts++;
     } else if (bucketPins) {
       verifyPatternMix(bucket, outcomes, bucketPins);
+      conditionalShares = record(bucket.patternSharePerSeed);
     } else {
       const conditional = record(bucket.conditionalShare);
       if (
@@ -340,6 +348,16 @@ export function decodeAnalysis(
         return invalid();
       outcomesByOrdinal.set(ordinal, {
         payout: row.payout,
+        probability: product(
+          row.probability,
+          conditionalShares
+            ? readRatio(
+                conditionalShares[
+                  fit ? ordinal.toString() : hash(outcome.patternHash)
+                ],
+              )
+            : fraction(1n, BigInt(outcomes.length)),
+        ),
         traceHash:
           outcome.traceHash === undefined ? null : hash(outcome.traceHash),
       });
