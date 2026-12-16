@@ -32,7 +32,7 @@ Open the linked HTML studies in a browser. Use **Reset sample** or reload to res
 | [07 · Paylines and rules](../plans/mockups/studio-game/6.html) | Disable line 4 and test. Sample return changes from 29× to 4×. | Keep path authoring separate from rule evaluation. Test on a manual grid. |
 | [08 · Features](../plans/mockups/studio-features/3.html) | Award two spins and step through the last-spin retrigger. | Flow, Rules and Test share one definition. Save freeform graph authoring for later. |
 | [09 · Targets](../plans/studio-targets.md#slice-2-live-mix-editor) | Edit 2× from 7% to 8%, inspect the amber changes and undo. | Valid edits apply immediately. One undo restores the entire gesture and rebalance. |
-| [10 · Optimize](../plans/mockups/studio-optimize/2.html) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
+| [10 · Optimize](../plans/studio-optimize.md#slice-2-comparison-and-adoption) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
 | [11 · Priorities](../plans/mockups/studio-optimize/3.html) | Switch from Basic to Advanced, raise Fewer edits and return to Basic. | Presets and sliders share settings. Live ranking leaves the game untouched. |
 | [12 · Generate inspector](../plans/mockups/studio-generation/5.html) | Select 10× to explore pattern weights. Review a shortfall and extend the search. | Keep advanced weighting inside each exact payout. Separate replay from the job checkpoint. No sound control here. |
 | [13 · Analyze](../plans/mockups/studio-analysis/1.html) | Compare distributions, change metrics and replay sessions. | Keep Overview concise. |
