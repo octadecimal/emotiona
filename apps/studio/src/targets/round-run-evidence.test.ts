@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { buildAllocationLedger } from "./lines-allocation";
-import { starterMix } from "./live-mix-starter";
+import { fraction } from "./allocation-fraction";
+import { share, starterMix } from "./live-mix-starter";
 import { maxAssistedSeeds, selectRetainedSeeds } from "./round-run-evidence";
 
 function bucket(payout: string, ordinals: number[]) {
@@ -46,4 +47,39 @@ test("rejects duplicated retained seed identities across payout buckets", () => 
       buildAllocationLedger(starterMix),
     ),
   ).toThrow("invalid generation evidence");
+});
+
+test("distinguishes a positive payout omitted by the replay limit from one absent in the retained pool", () => {
+  const payouts = Array.from({ length: 34 }, (_, index) => BigInt(index + 1));
+  const ledger = buildAllocationLedger({
+    cap: 100n,
+    zero: { share: share(fraction(0n), "locked") },
+    ranges: [
+      {
+        lower: 1n,
+        upper: 100n,
+        share: share(fraction(1n), "locked"),
+        exacts: payouts.map((payout) => ({
+          payout,
+          share: share(fraction(1n)),
+        })),
+        remainder: { share: share(fraction(0n)) },
+      },
+    ],
+  });
+  const sample = selectRetainedSeeds(
+    {
+      pool: {
+        buckets: payouts
+          .slice(0, 33)
+          .map((payout, index) => bucket(String(payout), [index])),
+      },
+    },
+    ledger,
+  );
+  expect(sample.seeds.map(({ payout }) => payout)).toEqual(
+    payouts.slice(0, 32),
+  );
+  expect(sample.eligibleCount).toBe(33);
+  expect(sample.omittedScopes).toEqual(["0.000033×"]);
 });

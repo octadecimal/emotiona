@@ -120,7 +120,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .getByRole("button", { name: "Features", exact: true })
     .click({ timeout: 10_000 });
   await page
-    .getByRole("list", { name: "Feature flow" })
+    .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Retrigger/u })
     .click();
   await page.getByLabel("Retrigger threshold", { exact: true }).fill("4");

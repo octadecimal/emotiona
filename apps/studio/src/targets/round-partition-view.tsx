@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 import { requireGenerationOwner } from "../generation/client";
 import { useGenerationSelection } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
-import { multiplier } from "./live-mix-display";
 import type {
   AllocationFraction,
   LinesAllocationLedger,
@@ -20,6 +19,7 @@ import {
   matchesRound,
   mixConstraints,
   partitionRounds,
+  payoutScopeLabel,
   reconcileRoundTargets,
 } from "./round-partitions";
 import { maxAssistedSeeds, retainedRoundSeeds } from "./round-run-evidence";
@@ -83,22 +83,13 @@ function evaluate(
     return { requests, status: "above-cap", weights, basis };
   const missing = payoutConstraints.flatMap(({ scope, metric, value }) => {
     if (
-      !scope ||
-      scope.lower === undefined ||
-      scope.upper === undefined ||
       metric !== "chance" ||
       !value.numerator ||
       rounds.some((round) => matchesRound(round, scope))
     )
       return [];
-    return [
-      scope.exclude
-        ? multiplier(scope.lower) +
-          "–" +
-          multiplier(scope.upper) +
-          " range remainder"
-        : multiplier(scope.lower),
-    ];
+    const label = payoutScopeLabel(scope);
+    return label ? [label] : [];
   });
   if (missing.length)
     return { requests, status: "missing", weights, basis, missing };
@@ -328,7 +319,12 @@ function EvidencePanel({
   const [evidence, setEvidence] = useState<{
     revision: number;
     value: Evidence;
-    source?: { id: string; count: number; eligibleCount: number };
+    source?: {
+      id: string;
+      count: number;
+      eligibleCount: number;
+      omittedScopes: readonly string[];
+    };
   }>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -405,6 +401,7 @@ function EvidencePanel({
                   id: selected.run.id,
                   count: seeds.length,
                   eligibleCount: run.eligibleCount,
+                  omittedScopes: run.omittedScopes,
                 },
               }
             : {}),
@@ -494,6 +491,19 @@ function EvidencePanel({
               {evidence.source.eligibleCount} relevant retained seeds from run{" "}
               {evidence.source.id.slice(0, 8)}.
             </p>
+          )}
+          {evidence?.source && evidence.source.omittedScopes.length > 0 && (
+            <>
+              <p>
+                The {maxAssistedSeeds}-seed limit left these payout targets out
+                of the replay. The retained pool has matching seeds.
+              </p>
+              <ul>
+                {evidence.source.omittedScopes.map((scope) => (
+                  <li key={scope}>{scope}</li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       )}

@@ -5,7 +5,11 @@ import { resolveLines } from "../round-contract/resolution";
 import { amount, array } from "../round-contract/wire";
 import type { LinesAllocationLedger } from "./lines-allocation";
 import { seedHex } from "./round-evidence";
-import { matchesPayout, mixConstraints } from "./round-partitions";
+import {
+  matchesPayout,
+  mixConstraints,
+  payoutScopeLabel,
+} from "./round-partitions";
 
 export const maxAssistedSeeds = 32;
 
@@ -51,14 +55,15 @@ export function selectRetainedSeeds(
 
   // Give every observed payout a replay before spending the budget on variants.
   // Cover each positive exact or range remainder before extra keys in a range.
-  const seeds: RetainedSeed[] = positive
-    .flatMap(({ scope }) => {
-      const first = eligible.find(
-        ([row]) => row && matchesPayout(row.payout, scope),
-      )?.[0];
-      return first ? [first] : [];
-    })
-    .slice(0, maxAssistedSeeds);
+  const representatives = positive.flatMap(({ scope }) => {
+    const first = eligible.find(
+      ([row]) => row && matchesPayout(row.payout, scope),
+    )?.[0];
+    return first ? [{ seed: first, scope }] : [];
+  });
+  const seeds: RetainedSeed[] = representatives
+    .slice(0, maxAssistedSeeds)
+    .map(({ seed }) => seed);
   const selected = new Set(seeds.map(({ seed }) => seed));
   for (let depth = 0; seeds.length < maxAssistedSeeds; depth++) {
     const next = eligible.flatMap((bucket) => {
@@ -75,6 +80,12 @@ export function selectRetainedSeeds(
   return {
     seeds,
     eligibleCount: eligible.reduce((total, bucket) => total + bucket.length, 0),
+    omittedScopes: representatives
+      .slice(maxAssistedSeeds)
+      .flatMap(({ scope }) => {
+        const label = payoutScopeLabel(scope);
+        return label ? [label] : [];
+      }),
   };
 }
 

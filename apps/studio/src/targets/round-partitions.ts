@@ -6,6 +6,7 @@ import {
   type AllocationFraction,
 } from "./allocation-fraction";
 import type { LinesAllocationLedger } from "./lines-allocation";
+import { multiplier } from "./live-mix-display";
 import { solveRoundWeights, type Relation } from "./round-weight-solver";
 
 const wager = 1_000_000n;
@@ -68,6 +69,14 @@ export function matchesPayout(payout: bigint, scope: RoundScope = {}) {
     (scope.upper === undefined || payout <= scope.upper) &&
     !scope.exclude?.includes(payout)
   );
+}
+
+export function payoutScopeLabel(scope: RoundScope | undefined) {
+  if (scope?.lower === undefined || scope.upper === undefined) return;
+  const lower = multiplier(scope.lower);
+  return scope.exclude
+    ? lower + "–" + multiplier(scope.upper) + " range remainder"
+    : lower;
 }
 
 export function matchesRound(round: TargetRound, scope: RoundScope = {}) {
