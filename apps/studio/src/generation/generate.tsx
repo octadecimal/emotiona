@@ -7,23 +7,24 @@ import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import {
   extendGenerationJob,
+  GenerationEvidenceError,
   generationMessage,
   GenerationRequestError,
   missingGeneration,
   newGenerationId,
   readGenerationJob,
+  requireGenerationOwner,
   submitGeneration,
 } from "./client";
 import type { GenerationJob } from "./client";
 import { Discovery, PoolSummary } from "./discovery";
+import { isWorking, useLiveGeneration } from "./live-run";
 import {
-  isWorking,
   readLiveGeneration,
-  useLiveGeneration,
+  renewGenerationDeadline,
   writeLiveGeneration,
-} from "./live-run";
-import type { LiveGeneration } from "./live-run";
-import type { GenerationReport } from "./report";
+} from "./live-state";
+import type { LiveGeneration } from "./live-state";
 import { useGenerationSelection, verifyGenerationSelection } from "./selection";
 import type { SavedGenerationRun } from "./selection";
 import "./generation.css";
@@ -164,8 +165,9 @@ function BudgetForm({
         </label>
       </div>
       <p>
-        Retained seeds bound checkpoint storage. The time limit pauses the job
-        while Generate is connected, or when you return.
+        Retained seeds bound checkpoint storage. The time limit counts from
+        submission or resume, including time in the queue. A connected Generate
+        tab requests the pause, or requests it when you return.
       </p>
       <p>
         A complete pool requires every positive payout and all diversity minima.
@@ -208,7 +210,6 @@ const failures: Record<string, string> = {
 function LiveJob({
   live,
   owner,
-  deadline,
   forget,
   start,
   extend,
@@ -216,33 +217,36 @@ function LiveJob({
 }: {
   live: LiveGeneration;
   owner: string;
-  deadline: (value: number) => void;
   forget: () => void;
   start: (budget: Budget) => void;
   extend: (source: Extension, budget: Budget) => void;
   busy: boolean;
 }) {
   const selection = useGenerationSelection();
-  const run = useLiveGeneration(
-    live,
-    owner,
-    deadline,
-    (ref) => selection?.remember(ref),
-    forget,
-  );
+  const run = useLiveGeneration(live, owner, (ref) => selection?.remember(ref));
   const [extension, setExtension] = useState(false);
   const { job, frames, saved } = run;
   const last = frames.at(-1);
   const before = frames.at(-2);
   const rate =
-    last && before
+    last &&
+    before &&
+    last.segment === before.segment &&
+    last.segment === run.segment
       ? Math.round(
           ((last.report.searched - before.report.searched) * 1000) /
             (last.time - before.time),
         )
       : null;
   const terminal =
-    job && job.expiresAt !== null && run.connection === "connected";
+    job &&
+    job.expiresAt !== null &&
+    run.settled &&
+    run.connection === "connected";
+  const canReconnect =
+    run.connection === "wrong-owner" ||
+    run.connection === "stopped" ||
+    run.connection === "unavailable";
   const canExtend =
     terminal &&
     last &&
@@ -255,17 +259,22 @@ function LiveJob({
       >
         <h2>Live search</h2>
         <p role="status">
-          {!job ? "Connecting to job" : stateLabels[job.state]}
+          {canReconnect
+            ? "Updates stopped"
+            : !job
+              ? "Connecting to job"
+              : stateLabels[job.state]}
           {run.connection === "reconnecting" && " · Reconnecting"}
+          {run.pressure && " · Waiting for a worker slot to read progress"}
         </p>
-        {job && (
+        {job && run.ownerVerified && (
           <>
             <div className="generation-cursor">
               <strong data-testid="live-cursor">
                 {job.cursor.toLocaleString()} / {job.seedCount.toLocaleString()}
               </strong>{" "}
               seeds searched
-              {isWorking(job) && rate !== null && (
+              {job.state === "running" && rate !== null && (
                 <span> · {rate.toLocaleString()}/s observed</span>
               )}
             </div>
@@ -287,7 +296,7 @@ function LiveJob({
               {isWorking(job) && (
                 <button
                   type="button"
-                  disabled={run.busy}
+                  disabled={run.busy || canReconnect}
                   onClick={() => void run.control("pause")}
                 >
                   Pause job
@@ -296,7 +305,7 @@ function LiveJob({
               {job.state === "paused" && (
                 <button
                   type="button"
-                  disabled={run.busy}
+                  disabled={run.busy || canReconnect}
                   onClick={() => void run.control("resume")}
                 >
                   Resume job
@@ -305,7 +314,7 @@ function LiveJob({
               {job.expiresAt === null && (
                 <button
                   type="button"
-                  disabled={run.busy}
+                  disabled={run.busy || canReconnect}
                   onClick={() => void run.control("cancel")}
                 >
                   End search
@@ -319,8 +328,22 @@ function LiveJob({
             </div>
           </>
         )}
-        {saved && <p>Result available in Saved results.</p>}
+        {saved && run.ownerVerified && (
+          <p>Result available in Saved results.</p>
+        )}
         {run.issue && <p role="alert">{run.issue}</p>}
+        {canReconnect && (
+          <div className="studio-preview-actions generation-actions">
+            <button type="button" onClick={run.reconnect}>
+              Reconnect
+            </button>
+            {run.connection === "unavailable" && (
+              <button type="button" onClick={forget}>
+                Forget unavailable search
+              </button>
+            )}
+          </div>
+        )}
       </section>
       {canExtend && extension && (
         <BudgetForm
@@ -335,36 +358,37 @@ function LiveJob({
           clear={() => setExtension(false)}
         />
       )}
-      <Discovery frames={frames} />
+      {run.ownerVerified && <Discovery frames={frames} />}
       {terminal && !extension && (
         <BudgetForm busy={busy} start={start} extend={extend} />
       )}
+      {run.ownerVerified && <SavedResults />}
     </>
   );
 }
 
 function SavedResults() {
   const selection = useGenerationSelection();
-  const [loaded, setLoaded] = useState<{
-    id: string;
-    report: GenerationReport;
-  } | null>(null);
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
   async function select(run: SavedGenerationRun) {
+    if (!selection) return;
     request.current?.abort();
     const next = new AbortController();
     request.current = next;
     setIssue("");
     setPending(run.id);
     try {
-      const report = await verifyGenerationSelection(run, next.signal);
+      const report = await verifyGenerationSelection(
+        run,
+        selection.owner,
+        next.signal,
+      );
       if (next.signal.aborted) return;
-      setLoaded({ id: run.id, report });
-      selection?.select(run);
+      selection.select(run, report);
     } catch (error) {
       if (!next.signal.aborted)
         setIssue(
@@ -403,9 +427,7 @@ function SavedResults() {
           Completed and short searches with results appear here for 24 hours.
         </p>
       )}
-      {loaded && loaded.id === active?.id && (
-        <PoolSummary report={loaded.report} />
-      )}
+      {selection?.report && <PoolSummary report={selection.report} />}
       {issue && <p role="alert">{issue}</p>}
     </section>
   );
@@ -450,31 +472,34 @@ function GenerateWorkspace({
     setBusy(true);
     setIssue("");
     try {
+      let job;
       try {
-        await send(signal);
+        job = await send(signal);
       } catch (error) {
         // Preserve the generated ID across a lost response. A definitive 4xx
         // rejection is reported directly.
         if (
           signal.aborted ||
+          error instanceof GenerationEvidenceError ||
           (error instanceof GenerationRequestError && error.status < 500)
         )
           throw error;
         try {
-          await readGenerationJob(id, signal);
+          await requireGenerationOwner(owner, signal);
+          job = await readGenerationJob(id, signal);
         } catch (recovery) {
           if (!missingGeneration(recovery)) throw recovery;
-          await send(signal);
+          job = await send(signal);
         }
       }
       if (signal.aborted) return;
-      const started = Date.now();
-      publish({
+      const next = {
         id,
         seconds: budget.seconds,
-        started,
-        deadline: started + budget.seconds * 1000,
-      });
+        inputDigest: job.inputDigest,
+      };
+      renewGenerationDeadline(owner, next);
+      publish(next);
     } catch (error) {
       if (!signal.aborted) setIssue(generationMessage(error));
     } finally {
@@ -529,16 +554,14 @@ function GenerateWorkspace({
           start={start}
           extend={extend}
           busy={busy}
-          deadline={(deadline) => publish({ ...live, deadline })}
-          forget={() => {
-            publish(null);
-            setIssue("The previous search has expired or is unavailable.");
-          }}
+          forget={() => publish(null)}
         />
       ) : (
-        <BudgetForm busy={busy} start={start} extend={extend} />
+        <>
+          <BudgetForm busy={busy} start={start} extend={extend} />
+          <SavedResults />
+        </>
       )}
-      <SavedResults />
     </div>
   );
 }

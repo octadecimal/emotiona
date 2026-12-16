@@ -63,6 +63,7 @@ test("opens and extends a real short result with independently verified artifact
 
   await page.reload();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByText("Retained seeds")).toBeVisible();
   await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
   await page.getByRole("button", { name: "Extend budget" }).click();
   const extension = page.waitForResponse(
@@ -185,4 +186,116 @@ test("seeks while discovery continues and pauses the owner job without publishin
     release();
     await page.unrouteAll({ behavior: "wait" });
   }
+});
+
+test("keeps status available when a Thorough checkpoint waits for a worker slot", async ({
+  page,
+  context,
+}, info) => {
+  test.setTimeout(60_000);
+  await context.clearCookies();
+  await page.goto("/sign-in");
+  await page
+    .getByLabel("Username")
+    .fill(info.project.name === "desktop" ? "saved-desktop" : "saved-phone");
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("button", { name: "Try Studio preview" }),
+  ).toBeVisible();
+  await openGenerate(page);
+  await page.getByRole("button", { name: "Thorough" }).click();
+
+  await page.route(
+    `**${jobs}/*/progress`,
+    async (route) => {
+      await route.fulfill({
+        status: 429,
+        json: {
+          error: {
+            code: "job_capacity",
+            message: "Generation capacity has been reached.",
+            path: "worker_slots",
+          },
+        },
+      });
+    },
+    { times: 1 },
+  );
+  const job = await start(page);
+  const status = page
+    .getByRole("region", { name: "Live search" })
+    .getByRole("status");
+  await expect(status).toContainText(
+    "Waiting for a worker slot to read progress",
+  );
+  await expect(status).not.toContainText("Reconnecting");
+  expect((await page.request.get(`${jobs}/${job.id}`)).ok()).toBe(true);
+  await expect(
+    page.getByRole("region", { name: "Recorded discovery" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(status).not.toContainText("Waiting for a worker slot");
+});
+
+test("keeps the owner reconnect pointer on foreign-session 404 and stops on invalid evidence", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openGenerate(page);
+  const job = await start(page);
+  const slot = "emotiona:generation-live:studio-member";
+  const stored = await page.evaluate(
+    (key) => sessionStorage.getItem(key),
+    slot,
+  );
+  await expect(
+    page
+      .getByRole("region", { name: "Saved results" })
+      .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Targets", exact: true }).click();
+
+  const origin = new URL(page.url()).origin;
+  async function signIn(username: string) {
+    const response = await page.request.post("/api/auth/login", {
+      headers: { Origin: origin },
+      data: { username, password: "test" },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  await page.route(
+    `**${jobs}/${job.id}`,
+    async (route) => {
+      await signIn("studio-guest");
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Continue to Generate" }).click();
+  const live = page.getByRole("region", { name: "Live search" });
+  await expect(live.getByRole("alert")).toHaveText(
+    "Sign back in as studio-member to reconnect.",
+  );
+  await expect(page.getByTestId("live-cursor")).toHaveCount(0);
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), slot)).toBe(
+    stored,
+  );
+
+  await signIn("studio-member");
+  await live.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
+  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await page.route(
+    `**${jobs}/${job.id}`,
+    (route) => route.fulfill({ json: { id: job.id, state: "unrecognized" } }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await expect(live.getByRole("alert")).toHaveText(
+    "Studio received invalid generation evidence.",
+  );
+  await expect(live.getByRole("status")).toHaveText("Updates stopped");
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), slot)).toBe(
+    stored,
+  );
 });

@@ -1,4 +1,4 @@
-import { reportUnauthenticated } from "../auth/client";
+import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { blockerText } from "../targets/feasibility-client";
 
 const jobs = "/api/generation/jobs";
@@ -17,13 +17,43 @@ export class GenerationRequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
+    readonly resource?: string,
   ) {
     super(message);
   }
 }
 
+export class GenerationEvidenceError extends Error {}
+
+export class GenerationOwnerError extends Error {
+  constructor(owner: string) {
+    super(`Sign back in as ${owner} to reconnect.`);
+  }
+}
+
 export function invalidGeneration(): never {
-  throw new Error("Studio received invalid generation evidence.");
+  throw new GenerationEvidenceError(
+    "Studio received invalid generation evidence.",
+  );
+}
+
+export async function requireGenerationOwner(
+  owner: string,
+  signal: AbortSignal,
+) {
+  const account = await fetchAccount(signal);
+  if (account?.username !== owner) throw new GenerationOwnerError(owner);
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    const body: unknown = await response.json();
+    return body;
+  } catch (error) {
+    if (error instanceof SyntaxError) invalidGeneration();
+    throw error;
+  }
 }
 
 export function generationRecord(input: unknown): Record<string, unknown> {
@@ -70,6 +100,8 @@ async function request(url: string, signal: AbortSignal, body?: object) {
   if (response.ok) return response;
   if (response.status === 401 && !signal.aborted) reportUnauthenticated();
   let message = "Could not reach generation. Try again.";
+  let code: string | undefined;
+  let resource: string | undefined;
   const data: unknown = await response.json().catch(() => null);
   if (data && typeof data === "object" && "error" in data) {
     const error = data.error;
@@ -80,6 +112,14 @@ async function request(url: string, signal: AbortSignal, body?: object) {
       typeof error.message === "string"
     ) {
       message = error.message;
+      code =
+        "code" in error && typeof error.code === "string"
+          ? error.code
+          : undefined;
+      resource =
+        "path" in error && typeof error.path === "string"
+          ? error.path
+          : undefined;
       if (
         "code" in error &&
         error.code === "infeasible_generation" &&
@@ -91,7 +131,7 @@ async function request(url: string, signal: AbortSignal, body?: object) {
       }
     }
   }
-  throw new GenerationRequestError(response.status, message);
+  throw new GenerationRequestError(response.status, message, code, resource);
 }
 
 async function jobRequest(
@@ -110,7 +150,7 @@ async function jobRequest(
     snapshotHash,
     expiresAt,
     failure,
-  } = generationRecord(await response.json());
+  } = generationRecord(await readJson(response));
   const phase = states.find((value) => value === state);
   if (
     id !== expectedId ||
@@ -196,7 +236,7 @@ async function readArtifact(
     response.headers.get("ETag") ?? "",
   )?.[1];
   if (!digest || !digestPattern.test(digest)) invalidGeneration();
-  const data: unknown = await response.json();
+  const data = await readJson(response);
   return { data, digest };
 }
 

@@ -6,8 +6,10 @@ import {
   readGenerationInput,
   readGenerationJob,
   readGenerationResult,
+  requireGenerationOwner,
 } from "./client";
 import { generationRunHash, jobReport } from "./report";
+import type { GenerationReport } from "./report";
 
 export interface SavedGenerationRun {
   id: string;
@@ -62,8 +64,9 @@ function load(key: string): Stored {
 type Selection = {
   owner: string;
   current: SavedGenerationRun | null;
+  report: GenerationReport | null;
   saved: readonly SavedGenerationRun[];
-  select: (run: SavedGenerationRun | null) => void;
+  select: (run: SavedGenerationRun | null, report?: GenerationReport) => void;
   remember: (run: SavedGenerationRun) => void;
 };
 
@@ -79,8 +82,10 @@ function include(runs: readonly SavedGenerationRun[], run: SavedGenerationRun) {
 
 export async function verifyGenerationSelection(
   run: SavedGenerationRun,
+  owner: string,
   signal: AbortSignal,
 ) {
+  await requireGenerationOwner(owner, signal);
   const [job, input, result] = await Promise.all([
     readGenerationJob(run.id, signal),
     readGenerationInput(run.id, signal),
@@ -93,6 +98,7 @@ export async function verifyGenerationSelection(
   ) {
     throw new Error("This saved result no longer matches its generation job.");
   }
+  await requireGenerationOwner(owner, signal);
   return jobReport(result.data, job, generationRunHash(input.data, job));
 }
 
@@ -110,21 +116,25 @@ export function GenerationSelectionProvider({
   );
   const [selection, setSelection] = useState<{
     run: SavedGenerationRun | null;
+    report?: GenerationReport;
   } | null>(null);
 
   useEffect(() => {
-    if (!restore || selection !== null) return;
+    const run = selection === null ? restore : selection.run;
+    if (!run || selection?.report) return;
     const request = new AbortController();
-    void verifyGenerationSelection(restore, request.signal)
-      .then(() => {
+    void verifyGenerationSelection(run, owner, request.signal)
+      .then((report) => {
         if (!request.signal.aborted)
-          setSelection((previous) => previous ?? { run: restore });
+          setSelection((previous) =>
+            previous === selection ? { run, report } : previous,
+          );
       })
       .catch(() => {
         // A disconnected or expired selection can be reopened from Saved results.
       });
     return () => request.abort();
-  }, [restore, selection]);
+  }, [owner, restore, selection]);
 
   useEffect(() => {
     try {
@@ -139,6 +149,7 @@ export function GenerationSelectionProvider({
       value={{
         owner,
         current: selection?.run ?? null,
+        report: selection?.report ?? null,
         saved: stored.runs,
         remember: (run) =>
           setStored((previous) =>
@@ -146,8 +157,8 @@ export function GenerationSelectionProvider({
               ? previous
               : { ...previous, runs: include(previous.runs, run) },
           ),
-        select: (run) => {
-          setSelection({ run });
+        select: (run, report) => {
+          setSelection({ run, ...(report ? { report } : {}) });
           setStored((previous) => ({
             runs: run ? include(previous.runs, run) : previous.runs,
             selected: run?.id ?? null,
