@@ -346,9 +346,10 @@ async fn runs_08_09_and_10_release_only_verified_bytes_to_their_owner() {
         204
     );
 
+    site.advance(899);
     let active_download = call(&owner, "GET", &item(9, 4), Value::Null).await;
     assert_eq!(active_download.status(), 200);
-    site.advance(901);
+    site.advance(2);
     assert_eq!(
         call(&owner, "GET", &item(9, 4), Value::Null).await.status(),
         404
