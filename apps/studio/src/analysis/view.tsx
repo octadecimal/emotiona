@@ -2,6 +2,8 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { sum, type AllocationFraction } from "../targets/allocation-fraction";
 import type { Analysis } from "./evidence";
+import type { SampleSelection } from "./sampling";
+import { SamplingView } from "./sampling-view";
 import {
   approximate,
   ranges,
@@ -30,6 +32,12 @@ const metrics = [
 ] as const;
 type Metric = (typeof metrics)[number]["key"];
 type View = "Overview" | "Distribution";
+type SampleView = "Sessions" | "Convergence";
+type AnalysisView = View | SampleView;
+
+function isSampleView(name: string): name is SampleView {
+  return name === "Sessions" || name === "Convergence";
+}
 type Source = {
   readonly label: string;
   readonly summary: ReturnSummary | null;
@@ -122,9 +130,11 @@ function Definition({ name, children }: { name: string; children: ReactNode }) {
 function Navigation({
   view,
   select,
+  canSample,
 }: {
-  view: View;
-  select: (view: View) => void;
+  view: AnalysisView;
+  select: (view: AnalysisView) => void;
+  canSample: boolean;
 }) {
   return (
     <nav className="analysis-navigation" aria-label="Analysis views">
@@ -134,7 +144,9 @@ function Navigation({
           <ul>
             {group.views.map((name) => (
               <li key={name}>
-                {name === "Overview" || name === "Distribution" ? (
+                {name === "Overview" ||
+                name === "Distribution" ||
+                (canSample && isSampleView(name)) ? (
                   <button
                     type="button"
                     aria-current={view === name ? "page" : undefined}
@@ -536,11 +548,13 @@ function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
 export function AnalysisReport({
   analysis,
   runId,
+  selection,
 }: {
   analysis: Analysis;
   runId: string;
+  selection?: SampleSelection;
 }) {
-  const [view, setView] = useState<View>("Overview");
+  const [view, setView] = useState<AnalysisView>("Overview");
   const [metric, setMetric] = useState<Metric>("rtp");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
@@ -555,60 +569,84 @@ export function AnalysisReport({
   ];
   return (
     <div className="analysis-layout">
-      <Navigation view={view} select={setView} />
-      <div className="analysis-main">
-        <section className="studio-preview-card analysis-evidence">
-          <h2>{view}</h2>
-          <p className="analysis-run-id">
-            Run <code>{runId}</code>
-          </p>
-          <NaturalMethod natural={natural} />
-          <p>
-            Planned · Exact frozen allocation. Final · Exact weight of
-            replayable complete rounds.
-          </p>
-          <p>
-            Probability represented {ratio(final.coverage)} · Missing{" "}
-            {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
-            retained from {analysis.searched.toLocaleString()} searched
-            {analysis.unclassifiedAttempts > 0 &&
-              ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
-          </p>
-          {final.missing.numerator > 0n && (
-            <p role="status">
-              Provisional pool. Final chances and RTP show assigned mass.
-              Full-pool moments and percentiles are unavailable.
-            </p>
-          )}
-          {analysis.shortfalls > 0 && (
-            <p>
-              {analysis.shortfalls} diversity{" "}
-              {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
-            </p>
-          )}
-        </section>
-        {view === "Overview" && (
-          <Overview analysis={analysis} sources={sources} />
-        )}
-        <Explorer
-          sources={sources}
-          view={view}
-          metric={metric}
-          setMetric={setMetric}
-          selected={selected}
-          chooseRange={(index) => {
-            setSelected(index);
-            setSelectedPayout(null);
-          }}
-          selectedPayout={selectedPayout}
-          choosePayout={setSelectedPayout}
-        />
-      </div>
-      <Inspector
-        sources={sources}
-        selected={selected}
-        selectedPayout={selectedPayout}
+      <Navigation
+        view={view}
+        select={setView}
+        canSample={selection !== undefined}
       />
+      {selection && (
+        <>
+          <SamplingView
+            selection={selection}
+            analysis={analysis}
+            view="Sessions"
+            hidden={view !== "Sessions"}
+          />
+          <SamplingView
+            selection={selection}
+            analysis={analysis}
+            view="Convergence"
+            hidden={view !== "Convergence"}
+          />
+        </>
+      )}
+      {!isSampleView(view) && (
+        <>
+          <div className="analysis-main">
+            <section className="studio-preview-card analysis-evidence">
+              <h2>{view}</h2>
+              <p className="analysis-run-id">
+                Run <code>{runId}</code>
+              </p>
+              <NaturalMethod natural={natural} />
+              <p>
+                Planned · Exact frozen allocation. Final · Exact weight of
+                replayable complete rounds.
+              </p>
+              <p>
+                Probability represented {ratio(final.coverage)} · Missing{" "}
+                {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
+                retained from {analysis.searched.toLocaleString()} searched
+                {analysis.unclassifiedAttempts > 0 &&
+                  ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
+              </p>
+              {final.missing.numerator > 0n && (
+                <p role="status">
+                  Provisional pool. Final chances and RTP show assigned mass.
+                  Full-pool moments and percentiles are unavailable.
+                </p>
+              )}
+              {analysis.shortfalls > 0 && (
+                <p>
+                  {analysis.shortfalls} diversity{" "}
+                  {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
+                </p>
+              )}
+            </section>
+            {view === "Overview" && (
+              <Overview analysis={analysis} sources={sources} />
+            )}
+            <Explorer
+              sources={sources}
+              view={view}
+              metric={metric}
+              setMetric={setMetric}
+              selected={selected}
+              chooseRange={(index) => {
+                setSelected(index);
+                setSelectedPayout(null);
+              }}
+              selectedPayout={selectedPayout}
+              choosePayout={setSelectedPayout}
+            />
+          </div>
+          <Inspector
+            sources={sources}
+            selected={selected}
+            selectedPayout={selectedPayout}
+          />
+        </>
+      )}
     </div>
   );
 }

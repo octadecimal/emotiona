@@ -125,10 +125,12 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(navigation).toHaveCount(1);
   await expect(
     navigation.getByRole("button", { name: "Sessions" }),
-  ).toBeDisabled();
+  ).toBeEnabled();
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(analyze.getByText("400%", { exact: true })).toBeVisible();
-  await expect(analyze.getByText(run.id, { exact: true })).toBeVisible();
+  await expect(
+    analyze.getByRole("code").filter({ hasText: run.id }),
+  ).toBeVisible();
   await expect(
     page.getByText(/Exact enumeration of 4 possibilities/u),
   ).toBeVisible();
@@ -171,6 +173,110 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Overview" }).click();
   await expect(inspector).toContainText("4× per paid round");
 
+  const samplePath = `/api/generation/jobs/${run.id}/sample`;
+  const resultPath = `/api/generation/jobs/${run.id}/result`;
+  const originalPool = await (await page.request.get(resultPath)).text();
+  let samples = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === samplePath) samples += 1;
+  });
+  await navigation.getByRole("button", { name: "Sessions" }).click();
+  const sessions = analyze.getByRole("region", { name: "Sessions" });
+  await expect(sessions.getByText("Ending net return")).toHaveCount(0);
+  expect(samples).toBe(0);
+  const seed = "1".repeat(64);
+  await sessions.getByLabel("Sample seed").fill(seed);
+  await sessions.getByLabel("Rounds per session").selectOption("10");
+  await sessions.getByRole("button", { name: "Run sample" }).click();
+  await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
+  const ranks = sessions.getByRole("group", { name: "Session rank" });
+  const naturalRanks = await ranks.innerText();
+  await ranks.getByRole("button", { name: /Lowest/u }).click();
+  const replay = sessions.getByRole("slider", { name: "Replay round" });
+  await replay.press("Home");
+  await expect(sessions.getByText("1 of 10", { exact: true })).toBeVisible();
+  await replay.press("End");
+  await expect(sessions.getByText("10 of 10", { exact: true })).toBeVisible();
+  expect(samples).toBe(1);
+
+  await sessions.getByRole("button", { name: "Run sample" }).click();
+  await expect.poll(() => ranks.innerText()).toBe(naturalRanks);
+  expect(samples).toBe(2);
+  await sessions.getByLabel("Sample source").selectOption("final");
+  await sessions.getByRole("button", { name: "Run sample" }).click();
+  await expect(
+    sessions.getByText(/Simulated · Final weighted pool/u),
+  ).toBeVisible();
+  await expect(sessions.getByText("400%", { exact: true })).toHaveCount(2);
+  await expect(
+    ranks.getByRole("button", { name: "Highest 30×" }),
+  ).toBeVisible();
+  expect(samples).toBe(3);
+
+  await navigation.getByRole("button", { name: "Convergence" }).click();
+  const convergence = analyze.getByRole("region", { name: "Convergence" });
+  await expect(
+    convergence.getByRole("heading", { name: "RTP convergence" }),
+  ).toHaveCount(0);
+  await convergence.getByLabel("Sample seed").fill(seed);
+  await convergence.getByLabel("Maximum sample size").selectOption("1000");
+  await convergence.getByRole("button", { name: "Run sample" }).click();
+  await expect(
+    convergence.getByText("Approximate 95% interval", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    convergence.getByText("Known RTP", { exact: true }).locator(".."),
+  ).toContainText("100%");
+  const checkpoint = convergence.getByRole("slider", {
+    name: "Inspect checkpoint",
+  });
+  await checkpoint.press("Home");
+  await expect(checkpoint).toHaveAttribute("aria-valuetext", "100 rounds");
+  await expect(convergence.getByText("100", { exact: true })).toBeVisible();
+  expect(samples).toBe(4);
+  await convergence.getByRole("button", { name: "Resample" }).click();
+  await expect(
+    convergence.getByText(/Estimated · Natural rules/u),
+  ).toBeVisible();
+  await expect(convergence.getByLabel("Sample seed")).not.toHaveValue(seed);
+  expect(samples).toBe(5);
+  await navigation.getByRole("button", { name: "Sessions" }).click();
+  await expect(
+    ranks.getByRole("button", { name: "Highest 30×" }),
+  ).toBeVisible();
+  expect(samples).toBe(5);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(first.width);
+  expect(await (await page.request.get(resultPath)).text()).toBe(originalPool);
+  const activeRun = active as { id: string };
+  await expect
+    .poll(async () =>
+      (
+        await page.request.get(`/api/generation/jobs/${activeRun.id}/result`)
+      ).status(),
+    )
+    .toBe(200);
+
+  const sampleRequest = {
+    owner,
+    source: "natural",
+    seed: Array<number>(32).fill(0),
+    rounds: 1,
+    inputDigest: run.inputDigest,
+    resultDigest: run.resultDigest,
+  };
+  const headers = { Origin: new URL(page.url()).origin };
+  for (const [data, status] of [
+    [{ ...sampleRequest, resultDigest: secondRun.resultDigest }, 404],
+    [{ ...sampleRequest, owner: "another-owner" }, 409],
+    [{ ...sampleRequest, rounds: 10001 }, 400],
+  ] as const) {
+    expect(
+      (await page.request.post(samplePath, { headers, data })).status(),
+    ).toBe(status);
+  }
+
   await stages.getByRole("button", { name: "Generate" }).click();
   const replacement = page
     .getByRole("region", { name: "Saved results" })
@@ -179,6 +285,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(replacement).toHaveAttribute("aria-pressed", "true");
   await stages.getByRole("button", { name: "Analyze" }).click();
   await expect(analyze.getByText("200%", { exact: true })).toBeVisible();
-  await expect(analyze.getByText(secondRun.id, { exact: true })).toBeVisible();
+  await expect(
+    analyze.getByRole("code").filter({ hasText: secondRun.id }),
+  ).toBeVisible();
   await expect(inspector).toContainText("0× per paid round");
+  await navigation.getByRole("button", { name: "Sessions" }).click();
+  await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
+  await expect(sessions.getByText("Ending net return")).toHaveCount(0);
 });
