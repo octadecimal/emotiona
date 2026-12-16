@@ -13,7 +13,7 @@ fn main() -> io::Result<()> {
     let path = archive.filter(|_| args.next().is_none()).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: inspect <v1-package.tar> [round-id] or inspect --run <v2-package.tar> [ordinal]",
+            "usage: inspect <v1-package.tar> [round-id] or inspect --run <seeded-package.tar> [ordinal]",
         )
     })?;
     if seeded {
