@@ -346,3 +346,26 @@ it("preserves pay rules and stop locks across interleaved edits and undo", () =>
   });
   expect(current().lockedStops).toEqual([locked]);
 });
+
+it("keeps a dormant match on disable but removes its settings on delete", () => {
+  const before = editPay(orchardLines, diamond4, {
+    ...edit,
+    policy: "Disabled",
+  });
+  const disabled = decodeLinesDraft(
+    changeSymbolParticipation(before, "diamond", "disable", "star"),
+  );
+  const enabled = decodeLinesDraft({
+    ...disabled,
+    symbols: disabled.symbols.map((symbol) =>
+      symbol.id === "diamond" ? { ...symbol, enabled: true } : symbol,
+    ),
+  });
+  expect(readPayCell(enabled, diamond4).rule?.previous).toBe("5");
+  const deleted = decodeLinesDraft(
+    changeSymbolParticipation(disabled, "diamond", "delete", ""),
+  );
+  expect(
+    deleted.paytable?.rules.some((rule) => rule.symbolId === "diamond"),
+  ).toBe(false);
+});

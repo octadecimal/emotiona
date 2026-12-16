@@ -167,7 +167,8 @@ export function decodePaytable(
     if (
       typeof symbolId !== "string" ||
       !draft.symbols.some(
-        (symbol) => symbol.id === symbolId && symbol.enabled,
+        (symbol) =>
+          symbol.id === symbolId && (symbol.enabled || policy === "Disabled"),
       ) ||
       typeof count !== "number" ||
       !Number.isInteger(count) ||
@@ -363,11 +364,13 @@ export function remapPayRules(
   source: string,
   replacement: string,
   movedCounts: ReadonlySet<number>,
+  action: "disable" | "delete",
 ): PaytableSettings {
   return {
     ...settings,
     rules: settings.rules.flatMap((rule) => {
       if (rule.symbolId === source) {
+        if (action === "disable" && rule.policy === "Disabled") return [rule];
         return movedCounts.has(rule.count)
           ? [{ ...rule, symbolId: replacement }]
           : [];

@@ -231,7 +231,13 @@ export function changeSymbolParticipation(
       ...draft,
       symbols,
       ...(draft.paytable && {
-        paytable: remapPayRules(draft.paytable, id, replacement, new Set()),
+        paytable: remapPayRules(
+          draft.paytable,
+          id,
+          replacement,
+          new Set(),
+          action,
+        ),
       }),
     };
   if (
@@ -262,7 +268,7 @@ export function changeSymbolParticipation(
         : [{ ...award, symbolId: replacement }];
     }),
     ...(draft.paytable && {
-      paytable: remapPayRules(draft.paytable, id, replacement, moved),
+      paytable: remapPayRules(draft.paytable, id, replacement, moved, action),
     }),
   };
 }
