@@ -117,15 +117,23 @@
   border-top: 1px solid var(--preview-border);
   font-size: 0.72rem;
 }
-.studio-mix-notice,
+.studio-mix-feasibility [role="status"]:not(:empty) {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+  font-size: 0.8rem;
+}
+.studio-mix-feasibility ul {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+.studio-mix-feasibility li + li {
+  margin-top: 0.3rem;
+}
 .studio-mix-error {
   padding: 0.65rem;
   border-radius: 0.35rem;
-  background: #173537;
-  color: #aff3e4;
   font-size: 0.75rem;
-}
-.studio-mix-error {
   background: #382925;
   color: #ffca8c;
 }

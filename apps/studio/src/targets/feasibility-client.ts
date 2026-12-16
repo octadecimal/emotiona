@@ -88,6 +88,22 @@ function payout(value: unknown) {
   return decimal(unsigned(value)) + "×";
 }
 
+function coverageScope({ scope, lower, upper }: Record<string, unknown>) {
+  const first = payout(lower);
+  const last = payout(upper);
+  const interval = first === last ? first : `${first} to ${last}`;
+  switch (scope) {
+    case "exact":
+      return first;
+    case "remainder":
+      return `Remainder of ${interval}`;
+    case "whole-range":
+      return `Whole range ${interval}`;
+    default:
+      return invalidReport();
+  }
+}
+
 function searchInstruction(status: unknown) {
   switch (status) {
     case "unsearched":
@@ -134,7 +150,7 @@ function blockerText(value: unknown) {
     case "rtp-needs-evidence":
       return `Proven payouts currently support ${ratioText(blocker.minimum, 100n)}% to ${ratioText(blocker.maximum, 100n)}% RTP. ${searchInstruction(blocker.status)}`;
     case "impossible-diversity":
-      return `The diversity minimum at ${scope()} exceeds the number of eligible stop combinations. Adjust the minimum or the game.`;
+      return `${coverageScope(blocker)} cannot meet the diversity minimum with its eligible stop combinations. Adjust the minimum or the game.`;
     default:
       return invalidReport();
   }
@@ -142,8 +158,6 @@ function blockerText(value: unknown) {
 
 function coverageText(value: unknown) {
   const gap = record(value);
-  const lower = payout(gap.lower);
-  const upper = payout(gap.upper);
   const { replayedSeeds, requiredSeeds } = gap;
   if (
     typeof replayedSeeds !== "number" ||
@@ -154,7 +168,7 @@ function coverageText(value: unknown) {
     requiredSeeds <= replayedSeeds
   )
     invalidReport();
-  const scope = lower === upper ? lower : `${lower} to ${upper}`;
+  const scope = coverageScope(gap);
   if (gap.status !== "exhausted" && gap.status !== "unsearched")
     invalidReport();
   const progress =

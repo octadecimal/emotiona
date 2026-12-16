@@ -127,6 +127,7 @@ pub enum Blocker {
         status: PayoutStatus,
     },
     ImpossibleDiversity {
+        scope: CoverageScope,
         lower: Amount,
         upper: Amount,
         required: DiversityMinima,
@@ -142,11 +143,20 @@ pub struct KeyEvidence {
     pub replayed_seeds: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoverageScope {
+    Exact,
+    Remainder,
+    WholeRange,
+}
+
 /// Coverage observations are for discovery. Pool verification still has to
 /// prove odds, replay and mandatory diversity against the actual retained pool.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageGap {
+    pub scope: CoverageScope,
     pub lower: Amount,
     pub upper: Amount,
     pub required_seeds: u64,
@@ -434,6 +444,7 @@ struct CoverageCheck<'a> {
 impl CoverageCheck<'_> {
     fn check(
         &mut self,
+        scope: CoverageScope,
         (lower, upper): (Amount, Amount),
         keys: &[Amount],
         minima: DiversityMinima,
@@ -452,6 +463,7 @@ impl CoverageCheck<'_> {
             && (minima.exceeds_stop_count(count) || (count == 0 && required_seeds > 0))
         {
             self.blockers.push(Blocker::ImpossibleDiversity {
+                scope,
                 lower,
                 upper,
                 required: minima,
@@ -468,6 +480,7 @@ impl CoverageCheck<'_> {
             .sum();
         if replayed_seeds < required_seeds {
             self.gaps.push(CoverageGap {
+                scope,
                 lower,
                 upper,
                 required_seeds,
@@ -619,6 +632,7 @@ pub fn assess(
         let positive = !exact.probability.is_zero();
         let key = [exact.payout];
         coverage.check(
+            CoverageScope::Exact,
             (exact.payout, exact.payout),
             if positive { &key } else { &[] },
             exact.minima,
@@ -629,13 +643,19 @@ pub fn assess(
     for range in &plan.ranges {
         let scope = (range.lower, range.upper);
         let allocated = allocated_keys.remove(&range.lower).unwrap_or_default();
-        coverage.check(scope, &allocated, range.minima, 0);
+        coverage.check(CoverageScope::Remainder, scope, &allocated, range.minima, 0);
         let positive: Vec<_> = exacts
             .range(range.lower..=range.upper)
             .filter(|(_, exact)| !exact.probability.is_zero())
             .map(|(&key, _)| key)
             .collect();
-        coverage.check(scope, &positive, range.range_minima, 0);
+        coverage.check(
+            CoverageScope::WholeRange,
+            scope,
+            &positive,
+            range.range_minima,
+            0,
+        );
         frozen_ranges.push(FrozenRange {
             target: range.clone(),
             allocated_keys: allocated,

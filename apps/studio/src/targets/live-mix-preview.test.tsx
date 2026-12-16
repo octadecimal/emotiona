@@ -4,6 +4,31 @@ import { expect, it } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
 
+it("offers feasibility on the production Targets draft without clearing invalid input", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="targets-feasibility-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  await user.click(screen.getByRole("button", { name: "2× payout" }));
+  const chance = screen.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await user.clear(chance);
+  await user.paste("8x");
+  const check = screen.getByRole("button", { name: "Check feasibility" });
+  expect(check).toBeEnabled();
+  await user.tab();
+  expect(chance).toHaveValue("8x");
+  expect(screen.getByRole("alert")).toHaveTextContent("last valid mix");
+});
+
 it("holds invalid Targets text and the last valid mix when Targets is withdrawn", async () => {
   const user = userEvent.setup();
   function host(targetsEnabled: boolean) {

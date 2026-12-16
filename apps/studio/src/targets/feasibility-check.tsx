@@ -38,15 +38,20 @@ function FeasibilityCheck({ body }: { body: string }) {
 
   const report = result.kind === "complete" ? result.report : null;
   return (
-    <section aria-labelledby={heading} className="studio-preview-card">
-      <h2 id={heading}>Feasibility</h2>
-      <button
-        type="button"
-        disabled={result.kind === "checking"}
-        onClick={() => void check()}
-      >
-        Check feasibility
-      </button>
+    <section
+      aria-labelledby={heading}
+      className="studio-preview-card studio-mix-feasibility"
+    >
+      <div className="studio-preview-actions">
+        <h2 id={heading}>Feasibility</h2>
+        <button
+          type="button"
+          disabled={result.kind === "checking"}
+          onClick={() => void check()}
+        >
+          Check feasibility
+        </button>
+      </div>
       <div role="status">
         {result.kind === "checking" && (
           <p>Checking the current game and targets…</p>

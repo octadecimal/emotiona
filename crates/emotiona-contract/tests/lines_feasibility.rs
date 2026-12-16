@@ -520,3 +520,27 @@ fn an_unconstrained_range_uses_uniform_key_shares_not_natural_stop_frequencies()
     );
     assert_eq!(frozen.rtp(), &share(7, 3));
 }
+
+#[test]
+fn coverage_distinguishes_whole_range_and_remainder_with_identical_bounds() {
+    let snapshot = fixture();
+    let evidence = inspect_support(&snapshot, CAP, 72, &[], 0).unwrap();
+    let mut remainder = range(1, CAP.0, share(1, 1));
+    remainder.minima.distinct_seeds = 2;
+    remainder.range_minima.distinct_seeds = 2;
+    let plan = PlanInput {
+        cap: CAP,
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![],
+        ranges: vec![remainder],
+    };
+    let assessment = assess(&snapshot, &plan, &evidence);
+    let scopes = assessment
+        .coverage_gaps
+        .iter()
+        .filter(|gap| gap.lower == Amount(1) && gap.upper == CAP)
+        .map(|gap| serde_json::to_value(gap).unwrap()["scope"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(scopes, [json!("remainder"), json!("whole-range")]);
+}

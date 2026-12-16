@@ -1,7 +1,10 @@
 import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../studio-preview/draft";
+import { linesAuthoringJson } from "../studio-preview/lines-draft";
+import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { sum } from "./allocation-fraction";
+import { LinesFeasibility } from "./feasibility-check";
 import { buildAllocationLedger } from "./lines-allocation";
 import type {
   AllocationFraction,
@@ -18,7 +21,6 @@ import {
   selectedTarget,
   targetSelection,
 } from "./live-mix-display";
-import type { TargetDraft } from "./live-mix-display";
 import "./live-mix.css";
 
 type Bucket = LinesAllocationLedger["zero"];
@@ -119,10 +121,7 @@ function MetricValues({
   );
 }
 
-export function LiveMix<Draft extends TargetDraft>({
-  draft,
-  inspect,
-}: EditorProps<Draft>) {
+export function LiveMix({ draft, inspect }: EditorProps<LinesDraft>) {
   const revision = useStudioValue(draft.revision);
   const selection = selectedTarget(useStudioValue(draft.selection));
   const ledger = useMemo(
@@ -289,11 +288,11 @@ export function LiveMix<Draft extends TargetDraft>({
           <span>◆ Locked · Rounded display</span>
           <strong>{percent(probability)} allocated</strong>
         </div>
-        <p className="studio-mix-notice">
-          Planned goals per paid round. Reachability and seed coverage are
-          unchecked.
-        </p>
       </section>
+      <LinesFeasibility
+        authoring={linesAuthoringJson(revision.value)}
+        ledger={ledger}
+      />
     </div>
   );
 }

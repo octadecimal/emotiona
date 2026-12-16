@@ -84,3 +84,34 @@ test("clears diagnostics after a pay change and ignores an earlier check", async
   });
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });
+
+test("labels remainder and whole-range gaps even when their bounds match", async () => {
+  const rangeGap = {
+    lower: "2000000",
+    upper: "7000000",
+    requiredSeeds: 2,
+    replayedSeeds: 0,
+  };
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({
+      support: { method: "bounded" },
+      planHash: "a".repeat(64),
+      assessment: {
+        blockers: [],
+        coverageGaps: [
+          { ...rangeGap, scope: "remainder", status: "unsearched" },
+          { ...rangeGap, scope: "whole-range", status: "exhausted" },
+        ],
+        export: "blocked",
+      },
+    }),
+  );
+  render(<LinesFeasibility authoring={authoring} ledger={plan} />);
+  fireEvent.click(screen.getByRole("button", { name: "Check feasibility" }));
+  expect(
+    await screen.findByText(/Remainder of 2× to 7×.*More discovery is needed/u),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Whole range 2× to 7×.*Search budget exhausted/u),
+  ).toBeInTheDocument();
+});
