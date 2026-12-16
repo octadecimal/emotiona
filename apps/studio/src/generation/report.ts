@@ -173,6 +173,7 @@ export function decodeGenerationReport(value: unknown) {
     invalidGeneration();
   const {
     searched,
+    unclassifiedAttempts = 0,
     seedBudget,
     buckets,
     missingProbability,
@@ -187,6 +188,7 @@ export function decodeGenerationReport(value: unknown) {
     seedBudget === 0 ||
     settingsSeedBudget !== seedBudget ||
     !isCount(searched, seedBudget) ||
+    !isCount(unclassifiedAttempts, searched) ||
     !isCount(maxRetained, seedBudget) ||
     maxRetained === 0
   )
@@ -203,12 +205,14 @@ export function decodeGenerationReport(value: unknown) {
     (sum, item) => sum + item.diversity.distinctSeeds,
     0,
   );
-  if (retained > maxRetained || retained > searched) invalidGeneration();
+  if (retained > maxRetained || retained > searched - unclassifiedAttempts)
+    invalidGeneration();
   return {
     snapshotHash: hash(snapshotHash),
     runHash: hash(runHash),
     sourceJob,
     searched,
+    unclassifiedAttempts,
     seedBudget,
     maxRetained,
     retained,

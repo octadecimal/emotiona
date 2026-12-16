@@ -18,6 +18,12 @@ export function PoolSummary({ report }: { report: GenerationReport }) {
         <dt>Retained seeds</dt>
         <dd>{report.retained.toLocaleString()}</dd>
       </div>
+      {report.unclassifiedAttempts > 0 && (
+        <div>
+          <dt>Unclassified attempts</dt>
+          <dd>{report.unclassifiedAttempts.toLocaleString()}</dd>
+        </div>
+      )}
       <div>
         <dt>Assigned RTP</dt>
         <dd>{percent.format(report.assignedRtp)}%</dd>
