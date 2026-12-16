@@ -97,16 +97,14 @@ Rules:
 
 ### Slice 5: Guidance and full workflow
 
-- **Status:** in progress
+- **Status:** merged in #219
 - **Depends on:** Slice 4, studio-optimize/4, studio-analysis/3, studio-experiments/3, studio-export/4, studio-features/4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added stage-specific [help](../../apps/studio/src/studio-preview/workflow-help.tsx), workflow commands and the synthetic Pocket Free Spins starter. The [full browser journey](../../apps/studio/e2e/studio-full-workflow.spec.ts) fits and undoes a candidate, resumes a saved search, inspects a recorded feature entry, adopts an award on a saved fork, and reopens the original Verified archive with the Rust consumer. The [feature export journey](../../apps/studio/e2e/studio-feature-export.spec.ts) checks ordered grid actions, credited awards and parity with the retained trace.
 
-**Outcome** The completed workflow and its help agree across stages (Decisions 1, 2).
+Rules:
 
-**Changes for members** Follow the whole workflow and revisit previous results without silently changing them.
-
-Connect remaining commands and status indicators. Refresh contextual help, examples and onboarding using isolated synthetic games. Keep a separate design for the future guided tour. Run all stages with a feature game, optional fitting and a saved fork. Ensure advanced grid actions also pass consumer parity.
-
-**Verify** Compare a fitted candidate, undo, resume a paused run, inspect a feature, sweep a parameter and export the original result. Test refresh recovery, narrow layout, keyboard and reduced motion.
+- Keep examples separate from saved games and contextual help separate from the future guided tour. Studio 0.x keeps its original links, tour and help.
+- Open a saved link at its requested available stage. Distinguish draft save status from the selected retained run, and retain the direct Targets-to-Generate path.
+- Require explicit payout-only consent when complete-round targets are applied. Bind a sweep and point adoption to the reviewed draft revision. Analyze and Export carry the authenticated run selection and its frozen evidence across draft changes and refresh.
