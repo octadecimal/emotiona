@@ -4,7 +4,7 @@ mod pool;
 mod sampling;
 
 pub use discovery::{Discovery, Outcome};
-pub use pool::{Bucket, DiversityShortfall, Pool};
+pub use pool::{Bucket, DiversityShortfall, PatternPins, Pool};
 
 use crate::{
     feasibility::{
@@ -45,6 +45,7 @@ pub enum Error {
     InvalidCheckpoint,
     InvalidTrace,
     IncompleteCoverage,
+    InvalidPatternPins(&'static str),
     SamplingRejectionLimit,
     Encoding(serde_json::Error),
     Support(SupportError),
@@ -60,6 +61,7 @@ pub struct Generation<'a> {
     run_hash: String,
     settings: Settings,
     weights: sampling::IntegerWeights,
+    pattern_pins: PatternPins,
 }
 
 impl<'a> Generation<'a> {
@@ -119,6 +121,7 @@ impl<'a> Generation<'a> {
             run_hash,
             settings,
             weights,
+            pattern_pins: PatternPins::new(),
         })
     }
 
@@ -140,6 +143,17 @@ impl<'a> Generation<'a> {
 
     pub fn settings(&self) -> Settings {
         self.settings
+    }
+
+    /// Refinement changes the pool, while the discovery identity remains
+    /// valid for restoring and replaying the original checkpoint.
+    pub fn with_pattern_pins(mut self, pins: PatternPins) -> Self {
+        self.pattern_pins = pins;
+        self
+    }
+
+    pub fn pattern_pins(&self) -> &PatternPins {
+        &self.pattern_pins
     }
 
     /// Recompute the run identity for a larger budget without reassessing

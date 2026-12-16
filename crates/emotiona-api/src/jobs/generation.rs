@@ -1,9 +1,9 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use emotiona_contract::{
     Amount,
     feasibility::{FrozenAllocation, PlanInput},
-    generation::{Discovery, Error as EngineError, Generation, Pool, Settings},
+    generation::{Discovery, Error as EngineError, Generation, PatternPins, Pool, Settings},
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
     round::{ROUND_VERSION, RoundError},
 };
@@ -55,6 +55,8 @@ pub(super) struct Input {
     seed_budget: u32,
     max_retained: u32,
     source_job: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weight_pins: Option<PatternPins>,
 }
 
 pub(super) struct PreparedRun {
@@ -131,9 +133,8 @@ impl VerifiedProgress {
         let development = check(emotiona_export::Kind::Development);
         let message = |result: &std::io::Result<_>| result.as_ref().err().map(ToString::to_string);
         let checkpoint = self.discovery.checkpoint().map_err(|_| Error::Corrupt)?;
-        let sample_pool: Vec<_> = pool.buckets().iter().flat_map(|bucket| {
-            bucket.outcomes.iter().zip(bucket.probability_per_outcome().into_iter().cycle())
-        }).take(5).map(|(round, weight)| json!({
+        let sample_pool: Vec<_> = pool.buckets().iter().flat_map(|bucket| bucket.outcome_weights())
+        .take(5).map(|(round, weight)| json!({
             "ordinal": round.ordinal, "seed": round.seed, "payout": round.payout, "weight": weight,
         })).collect();
         let payout_weights: Vec<_> = pool
@@ -142,6 +143,13 @@ impl VerifiedProgress {
             .filter(|bucket| !bucket.outcomes.is_empty())
             .map(|bucket| (bucket.payout, &bucket.probability))
             .collect();
+        let mut targets = json!({
+            "allocation": run.allocation(), "settings": run.settings(),
+            "checkpoint": serde_json::from_slice::<Value>(&checkpoint)?,
+        });
+        if !run.pattern_pins().is_empty() {
+            targets["patternPins"] = json!(run.pattern_pins());
+        }
         Ok(json!({
             "verifiedBlock": message(&verified),
             "developmentBlock": message(&development),
@@ -166,10 +174,7 @@ impl VerifiedProgress {
             "plannedHitRate": run.allocation().hit_rate(),
             "shortfalls": pool.shortfalls(),
             "definition": self.input.snapshot,
-            "targets": {
-                "allocation": run.allocation(), "settings": run.settings(),
-                "checkpoint": serde_json::from_slice::<Value>(&checkpoint)?,
-            },
+            "targets": targets,
             "samplePool": sample_pool,
             "rounds": self.discovery.outcomes().map(|round| (round.ordinal, round.payout)).collect::<Vec<_>>(),
             "payoutWeights": payout_weights,
@@ -225,6 +230,7 @@ impl VerifiedProgress {
             || package.math_hash != self.snapshot.math_hash()
             || package.plan_hash != run.plan_hash()
             || package.run_hash != run.run_hash()
+            || &package.pattern_pins != run.pattern_pins()
             || package.checkpoint != self.discovery.checkpoint().map_err(|_| Error::Corrupt)?
         {
             return Err(Error::ExportBlocked(
@@ -240,6 +246,7 @@ impl VerifiedProgress {
             self.allocation.clone(),
             self.input.settings(),
         )
+        .map(|run| run.with_pattern_pins(self.input.weight_pins.clone().unwrap_or_default()))
         .map_err(|_| Error::Corrupt)
     }
 
@@ -272,6 +279,8 @@ pub(super) struct Report<'a> {
     settings: Settings,
     allocation: &'a FrozenAllocation,
     pool: Pool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight_pins: Option<&'a PatternPins>,
 }
 
 pub(super) fn prepare(
@@ -310,6 +319,7 @@ pub(super) fn prepare(
         seed_budget: settings.seed_budget,
         max_retained: settings.max_retained,
         source_job: None,
+        weight_pins: None,
     };
     input.prepared(&snapshot, &run, &discovery)
 }
@@ -390,15 +400,32 @@ impl Input {
         // Reserve the frozen input, compact cursor and ordinal checkpoint,
         // pool outcomes and replay fingerprints, and allocation/row overhead.
         // Full ledgers are replayed on demand and do not consume disk.
-        let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
-        let reservation =
-            bytes.len() + empty.len() + settings.max_retained as usize * 640 + 32 * 1024;
         let cursor = discovery.searched();
         let checkpoint = discovery.checkpoint().map_err(|_| Error::Corrupt)?;
-        let finished = if cursor == settings.seed_budget {
-            Some(self.progress(run, discovery, None)?)
+        let (finished, reservation) = if self.weight_pins.is_some() {
+            let report = self.report(run, discovery)?;
+            let failure = (!report.pool.is_complete()).then_some("seed_budget");
+            let result = serde_json::to_vec(&report)?;
+            let reservation = bytes.len() + result.len() + checkpoint.len() + 32 * 1024;
+            (
+                Some(Progress {
+                    cursor,
+                    ids: checkpoint.clone(),
+                    result: Some(result),
+                    failure,
+                }),
+                reservation,
+            )
         } else {
-            None
+            let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
+            let reservation =
+                bytes.len() + empty.len() + settings.max_retained as usize * 640 + 32 * 1024;
+            let finished = if cursor == settings.seed_budget {
+                Some(self.progress(run, discovery, None)?)
+            } else {
+                None
+            };
+            (finished, reservation)
         };
         let execution_key = digest(&serde_json::to_vec(&(
             ROUND_VERSION,
@@ -424,7 +451,10 @@ impl Input {
     }
 
     fn report<'a>(&'a self, run: &'a Generation<'_>, discovery: &Discovery) -> Result<Report<'a>> {
-        let pool = run.build_pool(discovery).map_err(|_| Error::Corrupt)?;
+        let pool = run.build_pool(discovery).map_err(|error| match error {
+            EngineError::InvalidPatternPins(message) => Error::InvalidWeights(message),
+            _ => Error::Corrupt,
+        })?;
         Ok(Report {
             version: 1,
             driver: DRIVER,
@@ -435,6 +465,7 @@ impl Input {
             settings: run.settings(),
             allocation: run.allocation(),
             pool,
+            weight_pins: self.weight_pins.as_ref(),
         })
     }
 
@@ -527,6 +558,8 @@ pub(super) fn follow(
     let run = input.run(&snapshot)?;
     let discovery = restore(&run, cursor, checkpoint)?;
     input.source_job = Some(source_id);
+    // A new search returns to automatic weights for its new evidence.
+    input.weight_pins = None;
     // The source revision was checked at submission. The new job depends on
     // the source job's immutable copy, which can outlive that named revision.
     match action {
@@ -574,4 +607,33 @@ pub(super) fn follow(
             input.prepared(&snapshot, &run, &reclassified)
         }
     }
+}
+
+pub(super) fn refine(
+    evidence: &super::store::Evidence,
+    source_result: &[u8],
+    payout: Amount,
+    pins: BTreeMap<String, u16>,
+) -> Result<PreparedRun> {
+    let job = &evidence.job;
+    let (mut input, snapshot) = Input::reopen(&evidence.input, &job.snapshot_hash)?;
+    let run = input.run(&snapshot)?;
+    let discovery = restore(&run, job.cursor, &evidence.checkpoint)?;
+    let run = run.with_pattern_pins(input.weight_pins.clone().unwrap_or_default());
+    if serde_json::to_vec(&input.report(&run, &discovery)?)? != source_result {
+        return Err(Error::Conflict);
+    }
+    let mut weights = input.weight_pins.take().unwrap_or_default();
+    let previous = weights.remove(&payout).unwrap_or_default();
+    if pins == previous {
+        return Err(Error::InvalidWeights(
+            "Change a pinned share or reset this payout to automatic.",
+        ));
+    }
+    if !pins.is_empty() {
+        weights.insert(payout, pins);
+    }
+    input.source_job = Some(job.id.clone());
+    input.weight_pins = Some(weights.clone());
+    input.prepared(&snapshot, &run.with_pattern_pins(weights), &discovery)
 }

@@ -39,6 +39,7 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
 pub(crate) enum Error {
     Invalid,
+    InvalidWeights(&'static str),
     Unauthenticated,
     WrongOwner,
     Missing,
@@ -72,6 +73,11 @@ impl IntoResponse for Error {
                 StatusCode::BAD_REQUEST,
                 "invalid_job_input",
                 "Send valid v1 job input.",
+            ),
+            Self::InvalidWeights(message) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_pattern_weights",
+                message,
             ),
             Self::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
@@ -168,6 +174,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/generation/jobs/{id}/extend", post(extend))
         .route("/api/generation/jobs/{id}/retry", post(retry))
         .route("/api/generation/jobs/{id}/reclassify", post(reclassify))
+        .route(
+            "/api/generation/jobs/{id}/refine-weights",
+            post(refine_weights),
+        )
         .route("/api/generation/jobs/{id}/compatible", get(compatible))
         .route("/api/generation/jobs/{id}/progress", get(progress))
         .route("/api/generation/jobs/{id}/analysis", get(analysis::natural))
@@ -436,6 +446,54 @@ async fn reclassify(
         math_hash: input.math_hash,
     };
     follow(state, account, source, input.id, action).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WeightInput {
+    owner: String,
+    id: String,
+    input_digest: String,
+    result_digest: String,
+    payout: emotiona_contract::Amount,
+    pins: std::collections::BTreeMap<String, u16>,
+}
+
+async fn refine_weights(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(source): Path<String>,
+    request: Request,
+) -> Result<(StatusCode, Json<store::Job>)> {
+    let input: WeightInput = body(request, MAX_BODY).await?;
+    check_owner(&input.owner, &account)?;
+    if !valid_id(&source) || !valid_id(&input.id) || source == input.id {
+        return Err(Error::Invalid);
+    }
+    let permit = slot(&state)?;
+    blocking(move || {
+        let _permit = permit;
+        store::debit_input(&state.auth, &account)?;
+        let evidence = store::evidence(&state.auth, &account, &source)?;
+        let (result_digest, result) =
+            store::artifact(&state.auth, &account, &source, "result", false)?;
+        store::confirm_analysis_artifacts(
+            &state.auth,
+            &account,
+            &source,
+            &input.input_digest,
+            &input.result_digest,
+        )?;
+        if input::digest(&evidence.input) != input.input_digest
+            || result_digest != input.result_digest
+        {
+            return Err(Error::Conflict);
+        }
+        let prepared = generation::refine(&evidence, &result, input.payout, input.pins)?;
+        let job = store::enqueue_run(&state.auth, &account, &input.id, prepared, Some(&evidence))?;
+        Ok((StatusCode::ACCEPTED, Json(job)))
+    })
+    .await
 }
 
 async fn follow(

@@ -6,7 +6,7 @@ use std::{
 use emotiona_contract::{
     Amount,
     feasibility::{CoverageScope, FrozenAllocation, Share},
-    generation::{Discovery, Generation, Pool, Settings},
+    generation::{Discovery, Generation, PatternPins, Pool, Settings},
     resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
 };
@@ -24,6 +24,7 @@ mod tests;
 
 const CORE_VERSION: u32 = 2;
 const SUPPLEMENTED_VERSION: u32 = 3;
+const REFINED_VERSION: u32 = 5;
 const MANIFEST: File = File {
     path: "manifest.json",
     limit: 256 * 1024,
@@ -45,8 +46,10 @@ pub struct Supplements {
 }
 
 impl Supplements {
-    fn archive_version(self) -> u32 {
-        if self.math_report || self.replay_evidence {
+    fn archive_version(self, pins: &PatternPins) -> u32 {
+        if !pins.is_empty() {
+            REFINED_VERSION
+        } else if self.math_report || self.replay_evidence {
             SUPPLEMENTED_VERSION
         } else {
             CORE_VERSION
@@ -123,6 +126,8 @@ struct Targets {
     allocation: FrozenAllocation,
     settings: Settings,
     checkpoint: Value,
+    #[serde(default, skip_serializing_if = "PatternPins::is_empty")]
+    pattern_pins: PatternPins,
 }
 
 impl Record for Manifest {
@@ -154,6 +159,7 @@ pub struct RunPackage {
     pub plan_hash: String,
     pub run_hash: String,
     pub checkpoint: Vec<u8>,
+    pub pattern_pins: PatternPins,
     pub seed_shortfalls: Vec<SeedShortfall>,
     pub supplements: Supplements,
     pub payout_weights: BTreeMap<Amount, Share>,
@@ -208,6 +214,7 @@ pub fn encode_run_package_with_supplements(
         allocation: run.allocation().clone(),
         settings: run.settings(),
         checkpoint: serde_json::from_slice(&checkpoint).map_err(invalid)?,
+        pattern_pins: run.pattern_pins().clone(),
     };
     let definition = [snapshot.canonical_math(), b"\n"].concat();
     let targets = encode(&targets)?;
@@ -252,7 +259,7 @@ pub fn encode_run_package_with_supplements(
         ));
     }
     let manifest = encode(&Manifest {
-        version: supplements.archive_version(),
+        version: supplements.archive_version(run.pattern_pins()),
         kind,
         origin,
         math_hash: run.allocation().identity().math_hash().to_owned(),
@@ -326,7 +333,10 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let manifest: Manifest = typed_entry(&mut entry)?;
     entry.finish(None)?;
     require(
-        matches!(manifest.version, CORE_VERSION | SUPPLEMENTED_VERSION),
+        matches!(
+            manifest.version,
+            CORE_VERSION | SUPPLEMENTED_VERSION | REFINED_VERSION
+        ),
         "unsupported run archive version",
     )?;
     require(
@@ -347,10 +357,6 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             .last()
             .is_some_and(|file| file.path == REPLAY_EVIDENCE.path),
     };
-    require(
-        manifest.version == supplements.archive_version(),
-        "archive version disagrees with optional files",
-    )?;
     let optional_files = [
         supplements.math_report.then_some(&MATH_REPORT),
         supplements.replay_evidence.then_some(&REPLAY_EVIDENCE),
@@ -389,6 +395,10 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let targets: Targets = typed_entry(&mut entry)?;
     entry.finish(Some(&manifest.files[1].sha256))?;
     require(
+        manifest.version == supplements.archive_version(&targets.pattern_pins),
+        "archive version disagrees with optional files or pattern pins",
+    )?;
+    require(
         targets.allocation.exacts().len() <= 1024
             && targets
                 .allocation
@@ -407,7 +417,8 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         "invalid allocation bounds",
     )?;
     let run = Generation::from_allocation(&snapshot, targets.allocation, targets.settings)
-        .map_err(engine)?;
+        .map_err(engine)?
+        .with_pattern_pins(targets.pattern_pins);
     require(
         run.plan_hash() == manifest.plan_hash && run.run_hash() == manifest.run_hash,
         "run identity disagrees",
@@ -517,6 +528,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         plan_hash: manifest.plan_hash,
         run_hash: manifest.run_hash,
         checkpoint,
+        pattern_pins: run.pattern_pins().clone(),
         seed_shortfalls,
         supplements,
         payout_weights,
@@ -553,13 +565,13 @@ fn expected_rows(pool: &Pool) -> Vec<(RunPoolRound, &emotiona_contract::generati
     pool.buckets()
         .iter()
         .flat_map(|bucket| {
-            bucket.outcomes.iter().map(move |outcome| {
+            bucket.outcome_weights().map(|(outcome, weight)| {
                 (
                     RunPoolRound {
                         ordinal: outcome.ordinal,
                         seed: outcome.seed,
                         payout: outcome.payout,
-                        weight: &bucket.probability * &share(1, bucket.outcomes.len() as u64),
+                        weight,
                     },
                     outcome,
                 )

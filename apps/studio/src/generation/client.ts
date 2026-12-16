@@ -1,5 +1,6 @@
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { blockerText } from "../targets/feasibility-client";
+import type { Pins } from "./weights";
 
 const jobs = "/api/generation/jobs";
 export const jobIdPattern = /^[a-f0-9]{32}$/u;
@@ -238,6 +239,21 @@ export function extendGenerationJob(
   signal: AbortSignal,
 ) {
   return jobRequest(`${path(source)}/extend`, input.id, signal, input);
+}
+
+export function refineGenerationWeights(
+  source: string,
+  input: {
+    owner: string;
+    id: string;
+    inputDigest: string;
+    resultDigest: string;
+    payout: string;
+    pins: Pins;
+  },
+  signal: AbortSignal,
+) {
+  return jobRequest(`${path(source)}/refine-weights`, input.id, signal, input);
 }
 
 async function readArtifact(

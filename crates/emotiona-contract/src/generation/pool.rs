@@ -1,4 +1,7 @@
-use super::{Discovery, Error, Generation, Outcome, is_zero, sampling::pick_seed};
+use super::{
+    Discovery, Error, Generation, Outcome, is_zero,
+    sampling::{ConditionalWeights, pick_seed},
+};
 use crate::{
     Amount,
     feasibility::{CoverageScope, DiversityMinima, PayoutStatus, Share},
@@ -6,6 +9,10 @@ use crate::{
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Payout → replay pattern fingerprint → conditional share in basis points.
+pub type PatternPins = BTreeMap<Amount, BTreeMap<String, u16>>;
+const FULL_SHARE: u64 = 10_000;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +23,10 @@ pub struct Bucket {
     pub missing_status: Option<PayoutStatus>,
     pub diversity: DiversityMinima,
     pub outcomes: Vec<Outcome>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pattern_share_per_seed: BTreeMap<String, Share>,
+    #[serde(skip)]
+    conditional_weights: Option<ConditionalWeights>,
 }
 
 impl Bucket {
@@ -23,6 +34,66 @@ impl Bucket {
         self.conditional_share
             .as_ref()
             .map(|conditional| &self.probability * conditional)
+    }
+
+    pub fn outcome_weights(&self) -> impl Iterator<Item = (&Outcome, Share)> {
+        self.outcomes.iter().map(|outcome| {
+            let share = self
+                .conditional_share
+                .as_ref()
+                .unwrap_or_else(|| &self.pattern_share_per_seed[&outcome.pattern_hash]);
+            (outcome, &self.probability * share)
+        })
+    }
+
+    fn refine(&mut self, pins: &BTreeMap<String, u16>) -> Result<(), Error> {
+        let mut counts = BTreeMap::new();
+        for outcome in &self.outcomes {
+            *counts.entry(outcome.pattern_hash.clone()).or_insert(0u64) += 1;
+        }
+        if pins.is_empty() || pins.keys().any(|key| !counts.contains_key(key)) {
+            return Err(Error::InvalidPatternPins(
+                "A pinned pattern has no retained seeds.",
+            ));
+        }
+        let pinned: u64 = pins.values().copied().map(u64::from).sum();
+        if pinned > FULL_SHARE {
+            return Err(Error::InvalidPatternPins("Pinned shares exceed 100%."));
+        }
+        if pins.values().any(|&share| share == 0) {
+            return Err(Error::InvalidPatternPins(
+                "Every retained pattern must keep a positive share.",
+            ));
+        }
+        let automatic: u64 = counts
+            .iter()
+            .filter(|(key, _)| !pins.contains_key(*key))
+            .map(|(_, count)| count)
+            .sum();
+        let remainder = FULL_SHARE - pinned;
+        if (automatic == 0) != (remainder == 0) {
+            return Err(Error::InvalidPatternPins(
+                "Leave a positive share for automatic patterns, or pin every pattern to a total of 100%.",
+            ));
+        }
+        let shares: BTreeMap<_, _> = counts
+            .into_iter()
+            .map(|(key, count)| {
+                let per_seed = match pins.get(&key) {
+                    Some(&points) => share(points.into(), FULL_SHARE * count),
+                    None => share(remainder, FULL_SHARE * automatic),
+                };
+                (key, per_seed)
+            })
+            .collect();
+        self.conditional_weights = Some(ConditionalWeights::new(
+            self.outcomes
+                .iter()
+                .map(|outcome| &shares[&outcome.pattern_hash]),
+        )?);
+        self.pattern_share_per_seed = shares;
+        self.conditional_share = None;
+        Ok(())
     }
 }
 
@@ -134,14 +205,29 @@ impl Generation<'_> {
                 pool.assigned_rtp = &pool.assigned_rtp + &contribution;
                 (Some(share(1, diversity.distinct_seeds)), None)
             };
-            pool.buckets.push(Bucket {
+            let mut bucket = Bucket {
                 payout: key.payout,
                 probability: key.probability.clone(),
                 conditional_share,
                 missing_status,
                 diversity,
                 outcomes,
-            });
+                pattern_share_per_seed: BTreeMap::new(),
+                conditional_weights: None,
+            };
+            if let Some(pins) = self.pattern_pins.get(&key.payout) {
+                bucket.refine(pins)?;
+            }
+            pool.buckets.push(bucket);
+        }
+        if self
+            .pattern_pins
+            .keys()
+            .any(|payout| !self.weights.contains(*payout))
+        {
+            return Err(Error::InvalidPatternPins(
+                "Choose a positive exact payout with retained seeds.",
+            ));
         }
 
         for range in self.allocation.ranges() {
@@ -173,7 +259,7 @@ impl Generation<'_> {
     }
 
     /// Each play supplies fresh entropy. Two separate hash domains select the
-    /// payout key and its uniform conditional outcome. Missing mass blocks
+    /// payout key and its conditional outcome. Missing mass blocks
     /// sampling. Diversity shortfalls remain available for readiness policy.
     pub fn sample<'pool>(&self, pool: &'pool Pool, entropy: Seed) -> Result<&'pool Outcome, Error> {
         self.check_run(&pool.run_hash)?;
@@ -181,7 +267,11 @@ impl Generation<'_> {
             return Err(Error::IncompleteCoverage);
         }
         let bucket = &pool.buckets[self.weights.pick_key(entropy)?];
-        Ok(&bucket.outcomes[pick_seed(entropy, bucket.outcomes.len())?])
+        let index = match &bucket.conditional_weights {
+            Some(weights) => weights.pick(entropy)?,
+            None => pick_seed(entropy, bucket.outcomes.len())?,
+        };
+        Ok(&bucket.outcomes[index])
     }
 }
 

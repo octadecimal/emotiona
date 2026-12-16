@@ -479,7 +479,11 @@ function PackageFiles({
     name: "manifest.json",
     description: "Provenance, odds and included files",
     value: {
-      version: options.mathReport || options.replayEvidence ? 3 : 2,
+      version: Object.hasOwn(review.targets, "patternPins")
+        ? 5
+        : options.mathReport || options.replayEvidence
+          ? 3
+          : 2,
       kind,
       origin: {
         runId: run.id,
