@@ -275,3 +275,33 @@ it("does not reselect a removed stop after growing the reel", () => {
     expect(draft.selection.get()).toBeNull();
   }
 });
+
+it("keeps all-zero weights dormant after a cyclic symbol remap", () => {
+  const initial = decodeLinesDraft({
+    ...orchardLines,
+    source: "independent",
+    cellWeights: orchardLines.symbols.map(({ id }) => [
+      id,
+      id === "cherry" ? 30 : 0,
+    ]),
+  });
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  const remap = (value: typeof initial) =>
+    changeSymbolParticipation(value, "cherry", "disable", "bell");
+  expect(() => draft.edit("Disable Cherry", remap)).toThrow(
+    /positive independent weight/,
+  );
+  draft.edit("Use cyclic strips", (value) => ({ ...value, source: "cyclic" }));
+  draft.edit("Disable Cherry", remap);
+  const remapped = draft.revision.get().value;
+  expect(remapped.strips[0]?.[0]).toBe("bell");
+  expect(remapped.cellWeights).toHaveLength(initial.symbols.length - 1);
+  expect(remapped.cellWeights).toEqual(
+    initial.cellWeights?.filter(([id]) => id !== "cherry"),
+  );
+  expect(() =>
+    decodeLinesDraft({ ...remapped, source: "independent" }),
+  ).toThrow(/positive independent weight/);
+  draft.undo();
+  expect(draft.revision.get().value.cellWeights).toEqual(initial.cellWeights);
+});

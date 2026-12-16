@@ -264,7 +264,10 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     reelWeights: decodeReelWeights(wire.reelWeights, { symbols, strips }),
     targets: decodeMix(wire.targets),
   };
-  if (!cellWeightRows(draft).some(([, weight]) => weight > 0))
+  if (
+    draft.source === "independent" &&
+    !cellWeightRows(draft).some(([, weight]) => weight > 0)
+  )
     throw new Error("Enter at least one positive independent weight.");
   resolveLinesMath(linesAuthoringJson(draft));
   return {

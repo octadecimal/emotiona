@@ -69,3 +69,36 @@ test("honors cyclic separation, stacks and every visible window", () => {
     ).toBeLessThanOrEqual(1);
   }
 });
+
+test("bounds expensive separation scans and supports an easy long arrangement", () => {
+  const length = 4096;
+  const last = length - 1;
+  const opposite = length / 2 - 1;
+  const pinnedCherry = { reel: 0, stop: last };
+  const stripWithCherries = (other: number) =>
+    Array.from({ length }, (_, stop) =>
+      stop === last || stop === other ? "cherry" : "bell",
+    );
+  const easy = decodeLinesDraft({
+    ...draft,
+    strips: [stripWithCherries(opposite), ...draft.strips.slice(1)],
+    lockedStops: [pinnedCherry],
+    reelConstraints: [{ reel: 0, counts: [{ symbolId: "cherry", count: 2 }] }],
+  });
+  const rows = reelWeightRows(easy, 0).map((row) => ({
+    ...row,
+    weight: Number(row.symbolId === "bell" || row.symbolId === "cherry"),
+    minSeparation: row.symbolId === "cherry" ? opposite : 0,
+  }));
+  expect(regenerateReel(easy, 0, rows).strips[0]).toEqual(easy.strips[0]);
+
+  // The pinned Cherry needs its only opposite stop, now pinned to Bell.
+  const hard = decodeLinesDraft({
+    ...easy,
+    strips: [stripWithCherries(0), ...easy.strips.slice(1)],
+    lockedStops: [pinnedCherry, { reel: 0, stop: opposite }],
+  });
+  expect(() => regenerateReel(hard, 0, rows)).toThrow(
+    /arrangement search.*feasibility is unresolved/i,
+  );
+});

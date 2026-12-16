@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
@@ -113,4 +113,64 @@ it("scrubs across the seam without changing the draft, then swaps and undoes one
   expect(await hash()).toBe(originalHash);
   expect(draft.estimatesStale.get()).toBe(false);
   expect(slider).toHaveValue("10");
+});
+
+it("clears applied limits on one reel and restores them on undo", async () => {
+  const user = userEvent.setup();
+  const initial = decodeLinesDraft({
+    ...orchardLines,
+    lockedStops: [{ reel: 0, stop: 0 }],
+    reelConstraints: [{ reel: 0, counts: [{ symbolId: "bell", count: 2 }] }],
+    reelWeights: [0, 1].map((reel) => ({
+      reel,
+      rows: [
+        {
+          symbolId: "diamond",
+          weight: 7,
+          minSeparation: 1,
+          maxStack: 1,
+          maxVisible: 2,
+        },
+      ],
+    })),
+  });
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  render(
+    <ReelsEditor
+      available={["game"]}
+      draft={draft}
+      inspect={draft.select}
+      openStage={() => undefined}
+      stage="game"
+    />,
+  );
+  await user.click(screen.getByText("Weights and arrangement"));
+  const clear = screen.getByRole("button", {
+    name: "Clear arrangement limits",
+  });
+  const addAdjacentDiamond = (current: typeof initial) => ({
+    ...current,
+    strips: current.strips.map((strip, reel) =>
+      reel === 0
+        ? strip.map((id, stop) => (stop === 3 ? "diamond" : id))
+        : strip,
+    ),
+  });
+  expect(() => decodeLinesDraft(addAdjacentDiamond(initial))).toThrow(
+    /violates an applied cyclic/,
+  );
+  await user.click(clear);
+  const cleared = draft.revision.get().value;
+  expect(cleared.strips).toEqual(initial.strips);
+  expect(cleared.lockedStops).toEqual(initial.lockedStops);
+  expect(cleared.reelConstraints).toEqual(initial.reelConstraints);
+  expect(cleared.cellWeights).toEqual(initial.cellWeights);
+  expect(cleared.reelWeights?.[1]).toEqual(initial.reelWeights?.[1]);
+  expect(screen.getByLabelText("Diamond weight")).toHaveValue(7);
+  expect(() => decodeLinesDraft(addAdjacentDiamond(cleared))).not.toThrow();
+  act(() => draft.undo());
+  expect(draft.revision.get().value).toEqual(initial);
+  expect(
+    screen.getByRole("button", { name: "Clear arrangement limits" }),
+  ).toBeVisible();
 });

@@ -15,7 +15,41 @@ export interface ReelWeighting {
   readonly rows: readonly ReelWeight[];
 }
 
-export const maxReelSearch = 100_000;
+const maxSearchWork = 2_000_000;
+const unrestrictedArrangement = {
+  minSeparation: 0,
+  maxStack: maxReelLength,
+  maxVisible: 3,
+};
+
+export function hasArrangementLimits(row: ReelWeight) {
+  return (
+    row.minSeparation > unrestrictedArrangement.minSeparation ||
+    row.maxStack < unrestrictedArrangement.maxStack ||
+    row.maxVisible < unrestrictedArrangement.maxVisible
+  );
+}
+
+export function clearArrangementLimits(
+  value: LinesDraft,
+  reel: number,
+): LinesDraft {
+  if (!value.reelWeights) return value;
+  return {
+    ...value,
+    reelWeights: value.reelWeights.map((entry) =>
+      entry.reel === reel
+        ? {
+            ...entry,
+            rows: entry.rows.map((row) => ({
+              ...row,
+              ...unrestrictedArrangement,
+            })),
+          }
+        : entry,
+    ),
+  };
+}
 
 export function reelWeightRows(value: LinesDraft, reel: number): ReelWeight[] {
   const saved = value.reelWeights?.find((entry) => entry.reel === reel)?.rows;
@@ -26,9 +60,7 @@ export function reelWeightRows(value: LinesDraft, reel: number): ReelWeight[] {
         saved?.find(({ symbolId }) => symbolId === symbol.id) ?? {
           symbolId: symbol.id,
           weight: symbol.weight.value,
-          minSeparation: 0,
-          maxStack: maxReelLength,
-          maxVisible: 3,
+          ...unrestrictedArrangement,
         },
     );
 }
@@ -109,10 +141,13 @@ function fitsAt(
   strip: readonly (string | undefined)[],
   stop: number,
   { symbolId, minSeparation, maxStack, maxVisible }: ReelWeight,
+  spend?: () => void,
 ) {
   const size = strip.length;
-  const matches = (index: number) =>
-    strip[((index % size) + size) % size] === symbolId;
+  const matches = (index: number) => {
+    spend?.();
+    return strip[((index % size) + size) % size] === symbolId;
+  };
   for (let distance = 1; distance <= minSeparation; distance++) {
     if (
       distance >= size ||
@@ -226,13 +261,15 @@ export function regenerateReel(
   );
   const shares = allocate(strip.length, rows, countLocks, pinned);
   const available = shares.map(({ rule, count }) => ({
-    rule,
+    // A stack cannot exceed the total number of stops allocated to the symbol.
+    rule: count <= rule.maxStack ? { ...rule, maxStack: maxReelLength } : rule,
     count: count - (pinned.get(rule.symbolId) ?? 0),
   }));
   const impossible = `Reel ${reel + 1} has no cyclic arrangement for these counts, position locks and limits.`;
   for (const [stop, id] of strip.entries()) {
-    const rule = rows.find(({ symbolId }) => symbolId === id);
-    if (rule && !fitsAt(strip, stop, rule)) throw new Error(impossible);
+    const candidate = available.find(({ rule }) => rule.symbolId === id);
+    if (candidate && !fitsAt(strip, stop, candidate.rule))
+      throw new Error(impossible);
   }
   // Keep existing symbols where they fit. Search only unlocked positions
   // and undo a tentative placement before trying another symbol.
@@ -252,8 +289,17 @@ export function regenerateReel(
       },
     ];
   });
+  let work = 0;
+  // Charge both candidate bookkeeping and each stop examined by fitsAt.
+  function spend(cost = 1) {
+    work += cost;
+    if (work > maxSearchWork)
+      throw new Error(
+        `Reel ${reel + 1} arrangement search reached its work limit. Feasibility is unresolved. Try relaxing a limit or lock.`,
+      );
+  }
+
   let depth = 0;
-  let trials = 0;
   while (depth >= 0 && depth < slots.length) {
     const slot = slots[depth];
     if (!slot) break;
@@ -268,13 +314,13 @@ export function regenerateReel(
       depth--;
       continue;
     }
-    if (candidate.count === 0) continue;
-    if (++trials > maxReelSearch)
-      throw new Error(
-        `Reel ${reel + 1} arrangement search reached ${maxReelSearch.toLocaleString()} placements. Feasibility is unresolved.`,
-      );
+    if (candidate.count === 0) {
+      spend();
+      continue;
+    }
+    spend(16);
     strip[slot.stop] = candidate.rule.symbolId;
-    if (!fitsAt(strip, slot.stop, candidate.rule)) {
+    if (!fitsAt(strip, slot.stop, candidate.rule, spend)) {
       strip[slot.stop] = undefined;
       continue;
     }

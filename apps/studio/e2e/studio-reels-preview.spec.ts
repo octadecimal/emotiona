@@ -354,3 +354,82 @@ test("regenerates a reel atomically and switches live feasibility to independent
   await page.getByRole("button", { name: "Win Rules", exact: true }).click();
   await expect(page.getByLabel("Scenario award")).toHaveText("26×");
 });
+
+test("recovers an all-zero dormant source after remapping its last weighted symbol", async ({
+  page,
+}) => {
+  const bank = await openReels(page);
+  const source = page.getByLabel("Draw source");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const view = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+
+  await source.selectOption("independent");
+  const weights = page.getByRole("group", { name: "Independent weights" });
+  for (const symbol of ["Bell", "Lemon", "Star", "Diamond", "Seven"]) {
+    await weights.getByLabel(`${symbol} weight`).fill("0");
+  }
+  await weights.getByRole("button", { name: "Apply weights" }).click();
+  await expect(weights.getByText("Applied 100.00%")).toBeVisible();
+  await view("Paylines").click();
+  const positions = page.getByRole("group", { name: "Payline positions" });
+  const position = positions.getByRole("button", {
+    name: "Reel 1, row 1",
+    exact: true,
+  });
+  await expect(position).toHaveText("·");
+  await view("Symbols").click();
+  await view("Cherry").click();
+  await view("Reels").click();
+  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
+    "Cherry",
+  );
+  await source.selectOption("cyclic");
+  await bank.getByRole("button", { name: /^Reel 1, stop 1, Cherry/u }).click();
+  await expect(inspector.getByText(/Cherry share on reel/)).toBeVisible();
+  await undo.click();
+  await expect(source).toHaveValue("independent");
+  await expect(inspector.getByText(/Cherry share on reel/)).toHaveCount(0);
+
+  await source.selectOption("cyclic");
+  await view("Symbols").click();
+  await view("Cherry").click();
+  await inspector.getByRole("button", { name: "Disable", exact: true }).click();
+  await inspector.getByLabel("Replacement symbol").selectOption("bell");
+  await inspector
+    .getByRole("button", { name: "Remap and disable Cherry" })
+    .click();
+  await expect(
+    inspector.getByRole("button", { name: "Enable", exact: true }),
+  ).toBeVisible();
+  await view("Reels").click();
+  const remapped = bank.getByRole("button", { name: /^Reel 1, stop 1, Bell/u });
+  await expect(remapped).toBeVisible();
+  await source.selectOption("independent");
+  await expect(source).toHaveValue("cyclic");
+  await expect(remapped).toBeVisible();
+  const setup = page.getByRole("group", { name: "Set independent weights" });
+  await expect(setup.getByLabel("Bell weight")).toHaveValue("0");
+  await setup.getByLabel("Bell weight").fill("2");
+  await setup.getByRole("button", { name: "Cancel source change" }).click();
+  await expect(setup).toHaveCount(0);
+  await source.selectOption("independent");
+  await expect(setup.getByLabel("Bell weight")).toHaveValue("0");
+  await setup.getByLabel("Bell weight").fill("2");
+  await setup
+    .getByRole("button", { name: "Apply weights and switch source" })
+    .click();
+  await expect(source).toHaveValue("independent");
+  await expect(weights.getByText("Applied 100.00%")).toBeVisible();
+  await undo.click();
+  await expect(source).toHaveValue("cyclic");
+  await expect(remapped).toBeVisible();
+  await source.selectOption("independent");
+  await expect(setup.getByLabel("Bell weight")).toHaveValue("0");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

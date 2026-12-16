@@ -5,7 +5,12 @@ import type { StudioDraft } from "./draft";
 import type { LinesDraft } from "./lines-draft";
 import { countStops, maxReelLength, reelConstraints } from "./reel-constraints";
 import { cellWeightRows } from "./reel-source";
-import { regenerateReel, reelWeightRows } from "./reel-weighting";
+import {
+  clearArrangementLimits,
+  hasArrangementLimits,
+  regenerateReel,
+  reelWeightRows,
+} from "./reel-weighting";
 import type { ReelWeight } from "./reel-weighting";
 
 interface Props {
@@ -13,13 +18,21 @@ interface Props {
   value: LinesDraft;
   pending: boolean;
   reel: number;
+  onCloseSourceSetup?: () => void;
 }
 
 const percent = (count: number, total: number) =>
   total > 0 ? `${((100 * count) / total).toFixed(2)}%` : "—";
 
-export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
-  const independent = value.source === "independent";
+export function ReelFrequencyControls({
+  draft,
+  value,
+  pending,
+  reel,
+  onCloseSourceSetup,
+}: Props) {
+  const settingUpSource = onCloseSourceSetup !== undefined;
+  const independent = value.source === "independent" || settingUpSource;
   const symbols = value.symbols.filter(({ enabled }) => enabled);
   const strip = value.strips[reel] ?? [];
   const initial = independent
@@ -41,6 +54,11 @@ export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
     0,
   );
   const locks = reelConstraints(value, reel).counts;
+  const appliedLimits =
+    !independent &&
+    value.reelWeights
+      ?.find((entry) => entry.reel === reel)
+      ?.rows.some(hasArrangementLimits);
 
   function restoreInputs() {
     setWeights(initial);
@@ -74,13 +92,16 @@ export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
       if (total === 0)
         throw new Error("Enter at least one positive relative weight.");
       draft.edit(
-        independent
-          ? "Apply independent weights"
-          : `Regenerate reel ${reel + 1}`,
+        settingUpSource
+          ? "Switch to independent cells"
+          : independent
+            ? "Apply independent weights"
+            : `Regenerate reel ${reel + 1}`,
         (current) =>
           independent
             ? {
                 ...current,
+                source: "independent",
                 cellWeights: symbols.map(({ id }) => [id, weights[id] ?? 0]),
               }
             : regenerateReel(
@@ -95,6 +116,10 @@ export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
       setProblem("");
       setEditing(false);
       if (editing) draft.setPending(false);
+      if (onCloseSourceSetup) {
+        if (draft.selection.get()?.kind === "reel-stop") draft.select(null);
+        onCloseSourceSetup();
+      }
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       setProblem(error.message);
@@ -105,8 +130,17 @@ export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
     <form onSubmit={apply}>
       <fieldset disabled={pending && !editing}>
         <legend>
-          {independent ? "Independent weights" : `Reel ${reel + 1} frequencies`}
+          {settingUpSource
+            ? "Set independent weights"
+            : independent
+              ? "Independent weights"
+              : `Reel ${reel + 1} frequencies`}
         </legend>
+        {settingUpSource && (
+          <p role="status">
+            Set at least one weight above zero to switch to independent cells.
+          </p>
+        )}
         <p className="studio-symbol-note">
           {independent
             ? "Each of the 15 cells draws separately from the same weights."
@@ -138,11 +172,13 @@ export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
                   />
                 </label>
                 <small>Requested {percent(weights[id] ?? 0, total)}</small>
-                <small>
-                  {independent
-                    ? `Applied ${percent(initial[id] ?? 0, appliedTotal)}`
-                    : `Achieved ${count}/${strip.length} (${percent(count, strip.length)})${locked ? " · count locked" : ""}`}
-                </small>
+                {!settingUpSource && (
+                  <small>
+                    {independent
+                      ? `Applied ${percent(initial[id] ?? 0, appliedTotal)}`
+                      : `Achieved ${count}/${strip.length} (${percent(count, strip.length)})${locked ? " · count locked" : ""}`}
+                  </small>
+                )}
               </div>
             );
           })}
@@ -207,14 +243,44 @@ export function ReelFrequencyControls({ draft, value, pending, reel }: Props) {
               </label>
             </div>
             <p className="studio-symbol-note">
-              Limits apply across the wrap seam and to every visible window.
+              Regeneration applies these limits to later edits on this reel,
+              including across the wrap seam.
             </p>
           </>
         )}
         <button type="submit">
-          {independent ? "Apply weights" : "Regenerate unlocked stops"}
+          {settingUpSource
+            ? "Apply weights and switch source"
+            : independent
+              ? "Apply weights"
+              : "Regenerate unlocked stops"}
         </button>
-        {editing && (
+        {onCloseSourceSetup && (
+          <button
+            type="button"
+            onClick={() => {
+              if (editing) draft.discardPending();
+              onCloseSourceSetup();
+            }}
+          >
+            Cancel source change
+          </button>
+        )}
+        {appliedLimits && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              draft.edit(
+                `Clear reel ${reel + 1} arrangement limits`,
+                (current) => clearArrangementLimits(current, reel),
+              )
+            }
+          >
+            Clear arrangement limits
+          </button>
+        )}
+        {editing && !settingUpSource && (
           <button type="button" onClick={() => draft.discardPending()}>
             Restore applied frequencies
           </button>

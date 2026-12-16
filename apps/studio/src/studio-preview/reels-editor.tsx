@@ -3,7 +3,7 @@ import { useStudioValue } from "./draft";
 import { editStops, stopId } from "./reel-edits";
 import { ReelFrequencyControls } from "./reel-frequency-controls";
 import { ReelLengthControls } from "./reel-length-controls";
-import { decodeReelSource } from "./reel-source";
+import { cellWeightRows, decodeReelSource } from "./reel-source";
 import { reelViewing, selectedStop, stopSelection, wrap } from "./reel-viewing";
 import type { LinesDraft, ReelStop } from "./lines-draft";
 import type { EditorProps } from "./registry";
@@ -45,6 +45,8 @@ export function ReelsEditor({ draft, inspect }: EditorProps<LinesDraft>) {
       ? selection.id
       : undefined;
   const source = value.source ?? "cyclic";
+  const [sourceSetupRevision, setSourceSetupRevision] = useState<number>();
+  const settingUpIndependent = sourceSetupRevision === id;
 
   function choose(position: ReelStop, row: number) {
     if (draft.pending.get()) return;
@@ -77,9 +79,16 @@ export function ReelsEditor({ draft, inspect }: EditorProps<LinesDraft>) {
         Draw source
         <select
           value={source}
-          disabled={pending}
+          disabled={pending || settingUpIndependent}
           onChange={(event) => {
             const source = decodeReelSource(event.target.value);
+            if (
+              source === "independent" &&
+              !cellWeightRows(value).some(([, weight]) => weight > 0)
+            ) {
+              setSourceSetupRevision(id);
+              return;
+            }
             draft.edit("Change draw source", (current) => ({
               ...current,
               source,
@@ -95,6 +104,18 @@ export function ReelsEditor({ draft, inspect }: EditorProps<LinesDraft>) {
           <option value="independent">Independent cells</option>
         </select>
       </label>
+      {settingUpIndependent && (
+        <div className="studio-reel-lengths">
+          <ReelFrequencyControls
+            key={id}
+            draft={draft}
+            value={value}
+            pending={pending}
+            reel={reel}
+            onCloseSourceSetup={() => setSourceSetupRevision(undefined)}
+          />
+        </div>
+      )}
       {source === "independent" ? (
         <div className="studio-reel-lengths">
           <ReelFrequencyControls
