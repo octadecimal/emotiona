@@ -42,6 +42,13 @@ among its seeds. Automatic seeds split the remaining share evenly. The reader
 replays the checkpoint, verifies the pins against the represented patterns and
 recomputes every pool row's weight. The same two optional entries are available.
 
+V5 also requires a manifest `distributionHash`. It is the SHA-256 of the domain
+`emotiona-lines-refined-distribution-v1` followed by a NUL byte and compact JSON
+for `[runHash, patternPins]`. Serialize payout keys in numeric order and
+fingerprint keys in lexical order. The reader recomputes the distribution hash
+from the restored run and its pins. The run hash still identifies discovery
+and its checkpoint.
+
 Weights and odds use reduced rational values with decimal-string numerators
 and denominators. The reader reopens the definition, restores the checkpoint,
 and checks every serialized event against deterministic replay. It recomputes

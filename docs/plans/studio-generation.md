@@ -92,7 +92,7 @@ Added a saved-result payout inspector with exact chance, RTP contribution, seed,
 Rules:
 
 - Preserve each frozen payout probability. Split a pinned share evenly over its retained seeds, then divide the residual evenly among automatic seeds. Reject pins without retained seeds, overweight pins and assignments that leave any represented pattern without positive weight.
-- Save every refinement as a new immutable result with fresh artifact digests. Keep the source result and replay checkpoint, and repeat Analyze and Export verification for the new result.
+- Save each refinement as a new immutable result with fresh artifact digests. An identical retry resolves to the same result. Keep the source and replay checkpoint, and repeat Analyze and Export verification for the new result. New discovery and search extensions use automatic weights.
 - Recompute refined package row weights during deterministic verification. A shortfall of 197 out of 200 seeds at 900× keeps its 0.01% round chance but still blocks Verified export.
 
 ### Slice 6: Diversity fitting

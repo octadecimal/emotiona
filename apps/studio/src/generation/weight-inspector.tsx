@@ -4,7 +4,6 @@ import {
   generationMessage,
   generationRecord,
   invalidGeneration,
-  newGenerationId,
   readGenerationInput,
   readGenerationResult,
   refineGenerationWeights,
@@ -251,7 +250,6 @@ function PayoutWeights({
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const request = useRef<AbortController>(null);
-  const attempt = useRef<{ key: string; id: string }>(null);
   useEffect(() => () => request.current?.abort(), []);
   const mix = conditionalMix(bucket.patterns, draft);
   const dirty =
@@ -273,10 +271,6 @@ function PayoutWeights({
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
-    const key = JSON.stringify(draft);
-    const id =
-      attempt.current?.key === key ? attempt.current.id : newGenerationId();
-    attempt.current = { key, id };
     setBusy(true);
     setIssue("");
     try {
@@ -284,7 +278,6 @@ function PayoutWeights({
         run.id,
         {
           owner,
-          id,
           inputDigest: run.inputDigest,
           resultDigest: run.resultDigest,
           payout: bucket.payout.toString(),
@@ -292,6 +285,7 @@ function PayoutWeights({
         },
         signal,
       );
+      const { id } = job;
       const [input, result] = await Promise.all([
         readGenerationInput(id, signal),
         readGenerationResult(id, signal),
@@ -347,6 +341,9 @@ function PayoutWeights({
         {distinctSeeds} seeds · {grids} grids · {patterns} patterns ·{" "}
         {experiences} experiences
       </p>
+      {Object.keys(bucket.pins).length > 0 && (
+        <p>New searches and search extensions start with automatic weights.</p>
+      )}
       {bucket.seedMinimum > distinctSeeds && (
         <p>
           {distinctSeeds} / {bucket.seedMinimum} required seeds · Diversity

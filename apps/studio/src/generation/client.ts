@@ -241,11 +241,10 @@ export function extendGenerationJob(
   return jobRequest(`${path(source)}/extend`, input.id, signal, input);
 }
 
-export function refineGenerationWeights(
+export async function refineGenerationWeights(
   source: string,
   input: {
     owner: string;
-    id: string;
     inputDigest: string;
     resultDigest: string;
     payout: string;
@@ -253,7 +252,31 @@ export function refineGenerationWeights(
   },
   signal: AbortSignal,
 ) {
-  return jobRequest(`${path(source)}/refine-weights`, input.id, signal, input);
+  const { owner, inputDigest, resultDigest, payout, pins } = input;
+  // The same edit can be retried after the inspector closes or the response is lost.
+  const operation = JSON.stringify([
+    "emotiona-refinement-v1",
+    owner,
+    source,
+    inputDigest,
+    resultDigest,
+    payout,
+    Object.keys(pins)
+      .sort()
+      .map((pattern) => [pattern, pins[pattern]]),
+  ]);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(operation),
+  );
+  const id = Array.from(new Uint8Array(digest, 0, 16), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  signal.throwIfAborted();
+  return jobRequest(`${path(source)}/refine-weights`, id, signal, {
+    ...input,
+    id,
+  });
 }
 
 async function readArtifact(

@@ -158,6 +158,7 @@ impl VerifiedProgress {
             "mathHash": self.snapshot.math_hash(),
             "planHash": run.plan_hash(),
             "runHash": run.run_hash(),
+            "distributionHash": run.distribution_hash().map_err(|_| Error::Corrupt)?,
             "evaluatorVersion": evaluator,
             "streamVersion": self.snapshot.stream_version(),
             "roundCount": self.discovery.outcomes().len(),
@@ -230,6 +231,7 @@ impl VerifiedProgress {
             || package.math_hash != self.snapshot.math_hash()
             || package.plan_hash != run.plan_hash()
             || package.run_hash != run.run_hash()
+            || package.distribution_hash != run.distribution_hash().map_err(|_| Error::Corrupt)?
             || &package.pattern_pins != run.pattern_pins()
             || package.checkpoint != self.discovery.checkpoint().map_err(|_| Error::Corrupt)?
         {

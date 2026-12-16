@@ -10,7 +10,7 @@ use emotiona_contract::{
     resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -115,6 +115,12 @@ struct Manifest {
     math_hash: String,
     plan_hash: String,
     run_hash: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    distribution_hash: Option<String>,
     files: Vec<FileEvidence>,
     odds: Odds,
     seed_shortfalls: Vec<SeedShortfall>,
@@ -126,8 +132,18 @@ struct Targets {
     allocation: FrozenAllocation,
     settings: Settings,
     checkpoint: Value,
-    #[serde(default, skip_serializing_if = "PatternPins::is_empty")]
-    pattern_pins: PatternPins,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pattern_pins: Option<PatternPins>,
+}
+
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 impl Record for Manifest {
@@ -158,6 +174,7 @@ pub struct RunPackage {
     pub math_hash: String,
     pub plan_hash: String,
     pub run_hash: String,
+    pub distribution_hash: Option<String>,
     pub checkpoint: Vec<u8>,
     pub pattern_pins: PatternPins,
     pub seed_shortfalls: Vec<SeedShortfall>,
@@ -214,7 +231,7 @@ pub fn encode_run_package_with_supplements(
         allocation: run.allocation().clone(),
         settings: run.settings(),
         checkpoint: serde_json::from_slice(&checkpoint).map_err(invalid)?,
-        pattern_pins: run.pattern_pins().clone(),
+        pattern_pins: (!run.pattern_pins().is_empty()).then(|| run.pattern_pins().clone()),
     };
     let definition = [snapshot.canonical_math(), b"\n"].concat();
     let targets = encode(&targets)?;
@@ -265,6 +282,7 @@ pub fn encode_run_package_with_supplements(
         math_hash: run.allocation().identity().math_hash().to_owned(),
         plan_hash: run.plan_hash().to_owned(),
         run_hash: run.run_hash().to_owned(),
+        distribution_hash: run.distribution_hash().map_err(engine)?,
         files: bodies
             .iter()
             .map(|(file, bytes)| FileEvidence {
@@ -394,8 +412,12 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let mut entry = listed_entry(&mut archive, &FILES[1], &manifest.files[1])?;
     let targets: Targets = typed_entry(&mut entry)?;
     entry.finish(Some(&manifest.files[1].sha256))?;
+    let pins = match targets.pattern_pins {
+        Some(pins) if pins.is_empty() => return Err(invalid("pattern pins must be nonempty")),
+        pins => pins.unwrap_or_default(),
+    };
     require(
-        manifest.version == supplements.archive_version(&targets.pattern_pins),
+        manifest.version == supplements.archive_version(&pins),
         "archive version disagrees with optional files or pattern pins",
     )?;
     require(
@@ -418,10 +440,14 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     )?;
     let run = Generation::from_allocation(&snapshot, targets.allocation, targets.settings)
         .map_err(engine)?
-        .with_pattern_pins(targets.pattern_pins);
+        .with_pattern_pins(pins);
     require(
         run.plan_hash() == manifest.plan_hash && run.run_hash() == manifest.run_hash,
         "run identity disagrees",
+    )?;
+    require(
+        manifest.distribution_hash == run.distribution_hash().map_err(engine)?,
+        "distribution identity disagrees",
     )?;
     let checkpoint = serde_json::to_vec(&targets.checkpoint).map_err(invalid)?;
     let discovery = run.restore(&checkpoint).map_err(engine)?;
@@ -527,6 +553,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         math_hash: manifest.math_hash,
         plan_hash: manifest.plan_hash,
         run_hash: manifest.run_hash,
+        distribution_hash: manifest.distribution_hash,
         checkpoint,
         pattern_pins: run.pattern_pins().clone(),
         seed_shortfalls,

@@ -156,6 +156,18 @@ impl<'a> Generation<'a> {
         &self.pattern_pins
     }
 
+    /// Identify the conditional distribution without changing checkpoint replay identity.
+    pub fn distribution_hash(&self) -> Result<Option<String>, Error> {
+        if self.pattern_pins.is_empty() {
+            return Ok(None);
+        }
+        digest_hex(
+            b"emotiona-lines-refined-distribution-v1\0",
+            &(&self.run_hash, &self.pattern_pins),
+        )
+        .map(Some)
+    }
+
     /// Recompute the run identity for a larger budget without reassessing
     /// support or reallocating payout mass.
     pub fn with_budget(self, seed_budget: u32, max_retained: u32) -> Result<Self, Error> {

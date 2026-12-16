@@ -479,7 +479,7 @@ function PackageFiles({
     name: "manifest.json",
     description: "Provenance, odds and included files",
     value: {
-      version: Object.hasOwn(review.targets, "patternPins")
+      version: review.distributionHash
         ? 5
         : options.mathReport || options.replayEvidence
           ? 3
@@ -494,6 +494,9 @@ function PackageFiles({
       mathHash: review.mathHash,
       planHash: review.planHash,
       runHash: review.runHash,
+      ...(review.distributionHash && {
+        distributionHash: review.distributionHash,
+      }),
       odds,
       seedShortfalls: kind === "development" ? review.developmentGaps : [],
       files: files.map(({ name }) => name),
