@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { fitSession } from "./fit-session";
-import { supportsFit } from "./fit-settings";
+import { fitBlockReason } from "./fit-settings";
 import { useStudioSelector, useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
@@ -242,6 +242,10 @@ export function Paytable({
     ([rowId]) => !shape || rowId !== symbol?.id,
   );
   const activeCount = selection?.count ?? 5;
+  const fitBlocked = fitBlockReason(value);
+  const showFit =
+    available.includes("optimize") &&
+    (value.source !== "independent" || value.winRules !== undefined);
   function pick(symbolId: string, count: number) {
     setPreview(undefined);
     setApplyError("");
@@ -280,20 +284,23 @@ export function Paytable({
         Select an award to edit it in the Inspector. Each award is a multiple of
         the original total wager.
       </p>
-      {symbol && available.includes("optimize") && supportsFit(value) && (
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            fit.setScope({
-              kind: "paytable",
-              symbolId: symbol.id,
-            });
-            openStage("optimize");
-          }}
-        >
-          {searching ? "View active search" : "Fit this paytable row"}
-        </button>
+      {symbol && showFit && (
+        <>
+          <button
+            type="button"
+            disabled={pending || Boolean(fitBlocked)}
+            onClick={() => {
+              fit.setScope({
+                kind: "paytable",
+                symbolId: symbol.id,
+              });
+              openStage("optimize");
+            }}
+          >
+            {searching ? "View active search" : "Fit this paytable row"}
+          </button>
+          {fitBlocked && <p className="studio-symbol-note">{fitBlocked}</p>}
+        </>
       )}
       <div className="studio-pay-matrix">
         <table aria-label="Paytable">

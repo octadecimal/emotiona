@@ -195,3 +195,115 @@ test("protects applied reel limits and explains the cyclic source requirement", 
     page.getByText(/switch Draw source to Cyclic reel strips/u),
   ).toBeVisible();
 });
+
+test("discards an active search when win rules are applied and restores fitting for classic cyclic wins", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/generation/jobs", async (route) => {
+    await hold;
+    await route.continue();
+  });
+  try {
+    await openDraft(page);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const run = button("Run comparison");
+    const rulesText = /Fitting requires classic line wins/u;
+    const rulesHelp = page
+      .getByRole("region", { name: "Fit natural odds" })
+      .getByText(rulesText);
+    const game = page.getByRole("region", { name: "Game" });
+    await button("Paytable").click();
+    await button("Fit this paytable row").click();
+    const submitted = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/generation/jobs",
+    );
+    await run.click();
+    await submitted;
+
+    await button("Game").click();
+    await button("Win Rules").click();
+    await page.getByText("Configure win rules", { exact: true }).click();
+    await button("Apply win rules").click();
+    await expect(button("Restore classic line wins")).toBeVisible();
+    const cancellation = page.waitForResponse((response) =>
+      /\/api\/generation\/jobs\/[a-f0-9]+\/cancel$/u.test(response.url()),
+    );
+    release();
+    await cancellation;
+
+    await button("Optimize").click();
+    await expect(run).toBeDisabled();
+    await expect(rulesHelp).toBeVisible();
+    await expect(
+      page.getByText(/previous comparison no longer matches/u),
+    ).toBeVisible();
+    await expect(button("Apply candidate")).toHaveCount(0);
+
+    await button("Game").click();
+    await button("Reels").click();
+    await page
+      .getByRole("group", { name: "Reel bank" })
+      .getByRole("button", { name: /Reel 1, stop 1,.*wrap/u })
+      .first()
+      .click();
+    await expect(button("Fit this reel")).toBeDisabled();
+    await expect(
+      page
+        .getByRole("complementary", { name: "Inspector" })
+        .getByText(rulesText),
+    ).toBeVisible();
+    await button("Paytable").click();
+    await expect(button("Fit this paytable row")).toBeDisabled();
+    await expect(game.getByText(rulesText)).toBeVisible();
+
+    await button("Reels").click();
+    const source = page.getByLabel("Draw source");
+    await source.selectOption("independent");
+    const weight = page
+      .getByRole("group", { name: "Independent weights" })
+      .getByLabel("Diamond weight");
+    await weight.fill("17");
+    await button("Apply weights").click();
+    await button("Paytable").click();
+    await expect(button("Fit this paytable row")).toBeDisabled();
+    await expect(game.getByText(rulesText)).toBeVisible();
+    await button("Optimize").click();
+    await expect(run).toBeDisabled();
+    await expect(rulesHelp).toBeVisible();
+    await expect(rulesHelp).toContainText(/switch Draw source/u);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+
+    await button("Game").click();
+    await button("Win Rules").click();
+    const restore = button("Restore classic line wins");
+    if (!(await restore.isVisible()))
+      await page.getByText("Configure win rules", { exact: true }).click();
+    await restore.click();
+    await button("Optimize").click();
+    await expect(run).toBeDisabled();
+    await expect(rulesHelp).toHaveCount(0);
+    await expect(
+      page.getByText(/switch Draw source to Cyclic reel strips/u),
+    ).toBeVisible();
+
+    await button("Game").click();
+    await button("Reels").click();
+    await expect(weight).toHaveValue("17");
+    await source.selectOption("cyclic");
+    await button("Optimize").click();
+    await expect(run).toBeEnabled();
+  } finally {
+    release();
+  }
+});

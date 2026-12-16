@@ -6,10 +6,9 @@ import { useStudioPreviewViewer } from "./host";
 import { fitSession } from "./fit-session";
 import {
   fitArrangementHelp,
+  fitBlockReason,
   fitCountScope,
-  fitSourceHelp,
   fitTargets,
-  supportsFit,
 } from "./fit-settings";
 import type { FitScope } from "./fit-settings";
 import { compareFitDistance } from "./fit-service";
@@ -300,7 +299,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
   const stale =
     state.kind === "stale" || (!!comparison && current !== comparison.revision);
   const running = state.kind === "running";
-  const supported = supportsFit(current.value);
+  const blocked = fitBlockReason(current.value);
   const applied = useStudioValue(session.appliedRevision) === current;
   const { included, excluded } = fitCountScope(current.value, scope);
   const mayFitAwards =
@@ -337,7 +336,7 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
               disabled={
                 !viewer ||
                 pending ||
-                !supported ||
+                Boolean(blocked) ||
                 (!mayFitAwards && included.length === 0)
               }
               onClick={() => void session.start(viewer)}
@@ -346,15 +345,15 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
             </button>
           )}
         </div>
-        {!supported && <p>{fitSourceHelp}</p>}
-        {supported && excluded.length > 0 && (
+        {blocked && <p>{blocked}</p>}
+        {!blocked && excluded.length > 0 && (
           <p>
             Applied arrangement limits exclude{" "}
             {excluded.length === 1 ? "reel" : "reels"} {excludedReels} from
             count changes. {fitArrangementHelp}
           </p>
         )}
-        <fieldset disabled={running || pending || !supported}>
+        <fieldset disabled={running || pending || Boolean(blocked)}>
           <legend>Allowed changes</legend>
           {scope.kind === "all" ? (
             <div className="studio-preview-actions">
@@ -442,7 +441,11 @@ export function FitView({ draft }: EditorProps<LinesDraft>) {
         {state.kind === "error" && <p role="alert">{state.message}</p>}
         {state.kind === "cancelled" && <p role="status">Search cancelled.</p>}
         {stale && (
-          <p role="status">Draft or targets changed. Run a new comparison.</p>
+          <p role="status">
+            {blocked
+              ? "The previous comparison no longer matches this draft."
+              : "Draft or targets changed. Run a new comparison."}
+          </p>
         )}
         {applied && (
           <div className="studio-fit-heading">

@@ -21,8 +21,10 @@ const budget = 64;
 const maxSeconds = 20;
 const parameterLimit = 32;
 
-export const fitSourceHelp =
+const fitSourceHelp =
   "In Reels, switch Draw source to Cyclic reel strips to use fitting.";
+const fitWinRulesHelp =
+  "Fitting requires classic line wins. In Win Rules, choose Restore classic line wins.";
 export const fitArrangementHelp =
   "Use Clear arrangement limits in Reels to fit those counts.";
 
@@ -204,7 +206,12 @@ export function fitSettings(
 
 export type FitSettings = ReturnType<typeof fitSettings>;
 
-// Untagged drafts use cyclic strips. Only that source has a v1 search driver.
-export function supportsFit(draft: LinesDraft) {
-  return draft.source === undefined || draft.source === "cyclic";
+// The optimizer accepts only cyclic strips with the classic v1 evaluator.
+export function fitBlockReason(draft: LinesDraft) {
+  if (draft.winRules !== undefined)
+    return draft.source === "independent"
+      ? `${fitWinRulesHelp} ${fitSourceHelp}`
+      : fitWinRulesHelp;
+  if (draft.source === "independent") return fitSourceHelp;
+  return undefined;
 }

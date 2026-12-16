@@ -3,7 +3,7 @@ import type { StudioDraft } from "./draft";
 import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
 import { cancelFit, runFit } from "./fit-service";
 import type { FitCandidate, FitReport } from "./fit-service";
-import { fitSettings, fitSourceHelp, supportsFit } from "./fit-settings";
+import { fitBlockReason, fitSettings } from "./fit-settings";
 import type { FitScope, FitSettings } from "./fit-settings";
 import type { LinesDraft } from "./lines-draft";
 
@@ -80,6 +80,11 @@ function createFitSession(draft: Draft) {
       if (!owner || activeJob || draft.pending.get()) return;
       draft.finishEdit();
       const revision = draft.revision.get();
+      const message = fitBlockReason(revision.value);
+      if (message) {
+        state.set({ kind: "error", message });
+        return;
+      }
       const job = { id: crypto.randomUUID().replaceAll("-", ""), owner };
       activeJob = job;
       const active = () => activeJob === job;
@@ -90,7 +95,6 @@ function createFitSession(draft: Draft) {
       let submitted = false;
       let terminal = false;
       try {
-        if (!supportsFit(revision.value)) throw new Error(fitSourceHelp);
         const settings = fitSettings(
           revision.value,
           scope.get(),
@@ -174,7 +178,7 @@ function createFitSession(draft: Draft) {
           draft.revision.get() !== revision ||
           live.mathHash !== identity.mathHash ||
           live.targetHash !== identity.targetHash ||
-          !supportsFit(draft.revision.get().value)
+          fitBlockReason(draft.revision.get().value)
         ) {
           reset("stale");
           return;

@@ -1,6 +1,10 @@
 import { useStudioSelector, useStudioValue } from "./draft";
 import { fitSession } from "./fit-session";
-import { fitArrangementHelp, fitCountScope, supportsFit } from "./fit-settings";
+import {
+  fitArrangementHelp,
+  fitBlockReason,
+  fitCountScope,
+} from "./fit-settings";
 import { isLocked, toggleStopLock } from "./reel-edits";
 import {
   countStops,
@@ -38,7 +42,9 @@ export function ReelInspector({
   const strip = value.strips[position.reel] ?? [];
   const count = countStops(strip, symbol.id);
   const view = reelViewing(draft);
-  const fitAvailable = available.includes("optimize") && supportsFit(value);
+  const showFit =
+    available.includes("optimize") && value.source !== "independent";
+  const fitBlocked = fitBlockReason(value);
   const scope = { kind: "reel", reel: position.reel } as const;
   const fitExcluded = fitCountScope(value, scope).excluded.length > 0;
 
@@ -75,10 +81,12 @@ export function ReelInspector({
         {countLocked && " · Count locked"}
       </p>
       <div className="studio-preview-actions">
-        {fitAvailable && (
+        {showFit && (
           <button
             type="button"
-            disabled={pending || (fitExcluded && !searching)}
+            disabled={
+              pending || Boolean(fitBlocked) || (fitExcluded && !searching)
+            }
             onClick={() => {
               fit.setScope(scope);
               openStage("optimize");
@@ -152,7 +160,10 @@ export function ReelInspector({
           {countLocked ? "Unlock count" : "Lock count"}
         </button>
       </div>
-      {fitAvailable && fitExcluded && (
+      {showFit && fitBlocked && (
+        <p className="studio-symbol-note">{fitBlocked}</p>
+      )}
+      {showFit && !fitBlocked && fitExcluded && (
         <p className="studio-symbol-note">
           This reel has applied arrangement limits. {fitArrangementHelp}
         </p>

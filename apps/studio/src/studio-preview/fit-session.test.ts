@@ -1,17 +1,38 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
+import type { WinRules } from "../round-contract/win-rules";
 import { createStudioDraft } from "./draft";
 import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
 import { compareFitDistance, decodeFitReport } from "./fit-service";
 import { fitSession } from "./fit-session";
-import { fitSettings, supportsFit } from "./fit-settings";
+import { fitSettings } from "./fit-settings";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { reelWeightRows } from "./reel-weighting";
 
 const reelScope = { kind: "reel", reel: 0 } as const;
+const winRules: WinRules = {
+  between: "sum",
+  stack: "highest",
+  wilds: [],
+  multipliers: [],
+  rules: [
+    {
+      id: "line-both",
+      kind: "line",
+      direction: "both",
+      minimum: 1,
+      priority: 0,
+      exclusive: false,
+      overlap: true,
+      within: "highest-per-path",
+      symbols: [],
+      awards: [],
+    },
+  ],
+};
 const metrics = {
   rounds: 128,
   totalUnits: "42000000",
@@ -504,6 +525,70 @@ it("blocks independent submissions and rejects a cyclic candidate after a source
   ]);
 });
 
+it.each(["cyclic", "independent"] as const)(
+  "blocks %s win-rule drafts and restores cyclic fitting after restoring classic wins",
+  async (source) => {
+    const { original, identity, report } = await fixture();
+    const { fetchJob } = mockJob(identity.mathHash, () =>
+      Response.json(report),
+    );
+    const draft = createStudioDraft<LinesDraft>(
+      decodeLinesDraft({ ...original, source, winRules }),
+      decodeLinesDraft,
+      "base",
+    );
+    const fit = fitSession(draft);
+    fit.setScope(reelScope);
+    await fit.start("test");
+    expect(fetchJob).not.toHaveBeenCalled();
+    const blocked = fit.state.get();
+    expect(blocked.kind === "error" && blocked.message).toMatch(
+      /Restore classic line wins/u,
+    );
+
+    draft.edit("Restore classic line wins", (value) => ({
+      ...value,
+      winRules: undefined,
+    }));
+    if (source === "independent") {
+      await fit.start("test");
+      expect(fetchJob).not.toHaveBeenCalled();
+      const sourceBlocked = fit.state.get();
+      expect(sourceBlocked.kind === "error" && sourceBlocked.message).toMatch(
+        /switch Draw source/u,
+      );
+      draft.edit("Change draw source", (value) => ({
+        ...value,
+        source: "cyclic",
+      }));
+    }
+    await fit.start("test");
+    expect(fit.state.get()).toMatchObject({ kind: "report" });
+    expect(draft.revision.get().value.reelWeights).toEqual(
+      original.reelWeights,
+    );
+  },
+);
+
+it("discards a verified candidate when win rules are applied to the draft", async () => {
+  const { original, identity, report } = await fixture();
+  mockJob(identity.mathHash, () => Response.json(report));
+  const draft = createStudioDraft(original, decodeLinesDraft, "base");
+  const fit = fitSession(draft);
+  fit.setScope(reelScope);
+  await fit.start("test");
+  const ready = fit.state.get();
+  expect(ready.kind === "report" && ready.preview !== undefined).toBe(true);
+  draft.edit("Apply win rules", (value) => ({ ...value, winRules }));
+  await fit.apply();
+  expect(fit.state.get()).toEqual({ kind: "stale" });
+  expect(draft.history.get().labels).toEqual([
+    "Opened draft",
+    "Apply win rules",
+  ]);
+  expect(draft.revision.get().value).toEqual({ ...original, winRules });
+});
+
 it("excludes reels with arrangement limits but includes reels with only saved weights", () => {
   const row = reelWeightRows(orchardLines, 0).find(
     ({ symbolId }) => symbolId === "seven",
@@ -565,6 +650,4 @@ it("rejects the wrong snapshot even when its delta fits the scope", async () => 
       settings,
     ),
   ).rejects.toThrow("The proposed snapshot could not be verified.");
-  expect(supportsFit({ ...original, source: "independent" })).toBe(false);
-  expect(supportsFit({ ...original, source: "cyclic" })).toBe(true);
 });

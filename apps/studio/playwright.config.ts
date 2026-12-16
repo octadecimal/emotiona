@@ -53,8 +53,6 @@ export default defineConfig({
               EMOTIONA_MAX_RUNS: "4",
               EMOTIONA_DATA_DIR: dataDir,
               EMOTIONA_STATIC_DIR: staticDir,
-              // The existing loopback opt-in mounts jobs for the real optimizer journey.
-              EMOTIONA_GENERATION_DRIVER: "seed-stub-v1",
             },
             // The API writes this line only after successfully binding the socket.
             wait: { stderr: /Emotiona API listening on 127\.0\.0\.1:\d+/ },
@@ -62,7 +60,8 @@ export default defineConfig({
           },
           {
             name: "Studio Vite",
-            command: `corepack pnpm exec vite --host 127.0.0.1 --port ${studioPort} --strictPort`,
+            // The test server uses its own ports and can run beside a review preview.
+            command: `corepack pnpm exec vite --host 127.0.0.1 --port ${studioPort} --strictPort --bypass-lock`,
             env: { EMOTIONA_API_ORIGIN: `http://${apiAddress}` },
             url,
           },
