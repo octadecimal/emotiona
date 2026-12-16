@@ -10,7 +10,7 @@
 
 ## Implementation
 
-- Use Nx with pnpm through Corepack and Cargo for Rust backend code. Prefer React 19 with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
+- Use Nx and pnpm through Corepack for the workspace. Use Cargo for Rust. Prefer React 19 with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
 - Design and compose React components to minimize unnecessary re-renders. Keep state close to where it is used and scope subscriptions so updates only re-render the components that depend on them. Use memoization when profiling shows that it helps.
 - Clean as you go. When you touch a file and spot a small improvement to readability, correctness, or maintainability, make it if it fits the scope of the task and you can verify it alongside the main change.
@@ -18,14 +18,15 @@
 ## Verification
 
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
+- Before pushing Studio flow changes, run the affected browser specs with `corepack pnpm exec nx run studio:e2e -- <spec>`. For changes under `deploy/`, run the relevant ShellCheck and shell tests listed in the [CI workflow](.github/workflows/ci.yml).
 - Exercise the affected user paths in Studio. The [Studio design guide](docs/studio-design/README.md) describes expected flows. For editing changes, check undo and redo where supported, and save and reopen if the game is persisted. For math or contract changes, trace the result through the affected Rust, API, and Studio paths, including replay or export when affected.
-- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. See the [symbol model](docs/symbol-model/README.md) for math and reference fixtures. For export changes, reopen the artifact and validate it against the frozen run using the [export verification plan](docs/plans/studio-export.md).
+- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. See the [symbol model](docs/symbol-model/README.md) for math and reference fixtures. For changes that produce export packages, reopen the package with the reader and apply the [required checks before download](docs/studio-design/math.md#required-checks-before-download).
 
 ## Local previews
 
-- Start the demo from the feature worktree with its own ports and isolated demo or test data. Check the UI and backend before PR/CI, keep the preview running through CI, and check responsive changes at phone widths.
+- For UI or runtime changes, start the Studio preview from the feature worktree with its own ports and isolated demo or test data. Check the UI and backend before PR/CI, keep the preview running through CI, and check responsive changes at phone widths.
 - For UI review, share the live preview URL and a short checklist with expected results. Capture screenshots or clips on request.
-- Keep browser API requests relative to `/api` so Studio works on both local and relayed URLs. Configure the API origin in the Vite proxy as described in the [README](README.md#run-studio).
+- Keep browser API requests relative to `/api` so Studio works on both local and relayed URLs. Set `EMOTIONA_ADDR` and `EMOTIONA_API_ORIGIN` to use the same worktree API port, as described in the [README](README.md#run-studio).
 - Record the processes you start. Before stopping a process, verify that it belongs to your preview. Use its recorded PID or confirm that the listener on your preview port belongs to your worktree.
 - For preview accounts, prefer `test` as both the username and password. When multiple accounts are needed, choose short usernames that describe each account's purpose and are easy to type and remember.
 - Keep credentials, operator data, and local previews out of Git.
@@ -36,4 +37,5 @@
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects and squash-merge titles. Examples include `feat: add interactive timeline`, `fix: restore playback position`, and `docs: explain local setup`.
 - Never attribute commits, pull requests, reviews, or comments to an AI model or provider. Omit `Co-Authored-By` trailers, generated footers, and AI names, signatures, and email addresses, including those added by tooling.
 - Merge only after CI passes for the current PR head, the owner tests the change, and the owner explicitly approves the tested revision. Carry approval forward after a conflict-free base-only update only when the diff is unchanged and the base changes do not affect tested behavior. Record both the tested and green SHAs in the merge handoff.
-- Merge approval also authorizes automatic deployment through [CI on `main`](deploy/ci/README.md).
+- Merge approval also authorizes automatic deployment through [CI on `main`](deploy/ci/README.md). Docs-only merges skip release and deployment.
+- Before merging a PR that changes `deploy/vps/`, follow the [server setup runbook](deploy/vps/README.md#updating-the-server-setup) using the PR head.
