@@ -234,13 +234,17 @@ impl VerifiedProgress {
         Ok(())
     }
 
-    fn frozen_run(&self) -> Result<Generation<'_>> {
+    pub(super) fn frozen_run(&self) -> Result<Generation<'_>> {
         Generation::from_allocation(
             &self.snapshot,
             self.allocation.clone(),
             self.input.settings(),
         )
         .map_err(|_| Error::Corrupt)
+    }
+
+    pub(super) fn discovery(&self) -> &Discovery {
+        &self.discovery
     }
 }
 

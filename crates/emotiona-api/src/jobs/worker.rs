@@ -58,6 +58,15 @@ impl Checkpoints {
         evidence: Evidence,
         ordinal: Option<u32>,
     ) -> Result<Vec<u8>> {
+        self.verified(auth, account, evidence)?.evidence(ordinal)
+    }
+
+    pub(super) fn verified(
+        &self,
+        auth: &Auth,
+        account: &CurrentAccount,
+        evidence: Evidence,
+    ) -> Result<Arc<generation::VerifiedProgress>> {
         // The store checks the owner, expiry, and digests before a cache lookup.
         let verified = if let Some(verified) = self.get(&evidence.checkpoint_digest) {
             verified
@@ -76,7 +85,7 @@ impl Checkpoints {
             }
             verified
         };
-        verified.evidence(ordinal)
+        Ok(verified)
     }
 }
 
