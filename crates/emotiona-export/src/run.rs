@@ -22,11 +22,37 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
-const VERSION: u32 = 2;
+const CORE_VERSION: u32 = 2;
+const SUPPLEMENTED_VERSION: u32 = 3;
 const MANIFEST: File = File {
     path: "manifest.json",
     limit: 256 * 1024,
 };
+const MATH_REPORT: File = File {
+    path: "math-report.json",
+    limit: 1024 * 1024,
+};
+const REPLAY_EVIDENCE: File = File {
+    path: "replay-evidence.json",
+    limit: 1024,
+};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct Supplements {
+    pub math_report: bool,
+    pub replay_evidence: bool,
+}
+
+impl Supplements {
+    fn archive_version(self) -> u32 {
+        if self.math_report || self.replay_evidence {
+            SUPPLEMENTED_VERSION
+        } else {
+            CORE_VERSION
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -86,7 +112,7 @@ struct Manifest {
     math_hash: String,
     plan_hash: String,
     run_hash: String,
-    files: [FileEvidence; FILES.len()],
+    files: Vec<FileEvidence>,
     odds: Odds,
     seed_shortfalls: Vec<SeedShortfall>,
 }
@@ -129,6 +155,7 @@ pub struct RunPackage {
     pub run_hash: String,
     pub checkpoint: Vec<u8>,
     pub seed_shortfalls: Vec<SeedShortfall>,
+    pub supplements: Supplements,
     pub payout_weights: BTreeMap<Amount, Share>,
     pub total_mass: Share,
     pub hit_rate: Share,
@@ -149,18 +176,38 @@ pub fn encode_run_package(
     discovery: &Discovery,
     max_bytes: usize,
 ) -> io::Result<Vec<u8>> {
-    check_evaluator(snapshot.snapshot().evaluator_version)?;
+    encode_run_package_with_supplements(
+        kind,
+        origin,
+        run,
+        snapshot,
+        discovery,
+        Supplements::default(),
+        max_bytes,
+    )
+}
+
+pub fn encode_run_package_with_supplements(
+    kind: Kind,
+    origin: Origin,
+    run: &Generation<'_>,
+    snapshot: &ResolvedSnapshot,
+    discovery: &Discovery,
+    supplements: Supplements,
+    max_bytes: usize,
+) -> io::Result<Vec<u8>> {
     require(
         snapshot.math_hash() == run.allocation().identity().math_hash(),
         "definition identity disagrees with the frozen run",
     )?;
     let pool = run.build_pool(discovery).map_err(engine)?;
-    let seed_shortfalls = verify_minima(kind, &pool)?;
+    let seed_shortfalls =
+        check_run_eligibility(kind, snapshot.snapshot().evaluator_version, &pool)?;
+    let checkpoint = discovery.checkpoint().map_err(engine)?;
     let targets = Targets {
         allocation: run.allocation().clone(),
         settings: run.settings(),
-        checkpoint: serde_json::from_slice(&discovery.checkpoint().map_err(engine)?)
-            .map_err(invalid)?,
+        checkpoint: serde_json::from_slice(&checkpoint).map_err(invalid)?,
     };
     let definition = [snapshot.canonical_math(), b"\n"].concat();
     let targets = encode(&targets)?;
@@ -177,37 +224,81 @@ pub fn encode_run_package(
         append_record(&mut events, &round, FILES[3].limit)?;
         check_size(fixed + rows.len() + events.len(), max_bytes)?;
     }
-    let bodies = [definition, targets, rows, events];
+    let odds = Odds {
+        total_mass: share(1, 1),
+        hit_rate: pool.assigned_hit_rate().clone(),
+        rtp: pool.assigned_rtp().clone(),
+        round_count: discovery.outcomes().len() as u32,
+        event_count,
+    };
+    let mut bodies: Vec<_> = FILES
+        .iter()
+        .zip([definition, targets, rows, events])
+        .collect();
+    if supplements.math_report {
+        let weights = pool
+            .buckets()
+            .iter()
+            .filter(|bucket| !bucket.outcomes.is_empty())
+            .map(|bucket| (bucket.payout, bucket.probability.clone()))
+            .collect();
+        bodies.push((&MATH_REPORT, math_report(&odds, &weights)?));
+    }
+    if supplements.replay_evidence {
+        let ledger_hash = sha256(&bodies[3].1);
+        bodies.push((
+            &REPLAY_EVIDENCE,
+            replay_evidence(&odds, &checkpoint, &ledger_hash)?,
+        ));
+    }
     let manifest = encode(&Manifest {
-        version: VERSION,
+        version: supplements.archive_version(),
         kind,
         origin,
         math_hash: run.allocation().identity().math_hash().to_owned(),
         plan_hash: run.plan_hash().to_owned(),
         run_hash: run.run_hash().to_owned(),
-        files: std::array::from_fn(|index| FileEvidence {
-            path: FILES[index].path.to_owned(),
-            bytes: Amount(bodies[index].len() as u64),
-            sha256: sha256(&bodies[index]),
-        }),
-        odds: Odds {
-            total_mass: share(1, 1),
-            hit_rate: pool.assigned_hit_rate().clone(),
-            rtp: pool.assigned_rtp().clone(),
-            round_count: discovery.outcomes().len() as u32,
-            event_count,
-        },
+        files: bodies
+            .iter()
+            .map(|(file, bytes)| FileEvidence {
+                path: file.path.to_owned(),
+                bytes: Amount(bytes.len() as u64),
+                sha256: sha256(bytes),
+            })
+            .collect(),
+        odds,
         seed_shortfalls,
     })?;
     check_size(manifest.len(), MANIFEST.limit as usize)?;
     let entries = std::iter::once((&MANIFEST, manifest.as_slice()))
-        .chain(FILES.iter().zip(bodies.iter().map(Vec::as_slice)))
+        .chain(bodies.iter().map(|(file, bytes)| (*file, bytes.as_slice())))
         .collect::<Vec<_>>();
     let length = archive::encoded_size(entries.iter().map(|(_, bytes)| bytes.len()));
     check_size(length, max_bytes)?;
     let mut output = Vec::with_capacity(length);
     archive::write(&mut output, &entries)?;
     Ok(output)
+}
+
+fn math_report(odds: &Odds, weights: &BTreeMap<Amount, Share>) -> io::Result<Vec<u8>> {
+    let payout_weights: Vec<_> = weights.iter().collect();
+    encode(&serde_json::json!({ "odds": odds, "payoutWeights": payout_weights }))
+}
+
+fn replay_evidence(odds: &Odds, checkpoint: &[u8], ledger_hash: &str) -> io::Result<Vec<u8>> {
+    encode(&serde_json::json!({
+        "roundCount": odds.round_count, "eventCount": odds.event_count,
+        "checkpointSha256": sha256(checkpoint), "eventsSha256": ledger_hash,
+    }))
+}
+
+pub fn check_run_eligibility(
+    kind: Kind,
+    evaluator: u32,
+    pool: &Pool,
+) -> io::Result<Vec<SeedShortfall>> {
+    check_evaluator(evaluator)?;
+    verify_minima(kind, pool)
 }
 
 fn check_size(size: usize, max_bytes: usize) -> io::Result<()> {
@@ -224,7 +315,7 @@ fn check_evaluator(version: u32) -> io::Result<()> {
     // New evaluators need an explicit consumer contract for their events.
     require(
         matches!(version, 1 | 3 | 4),
-        "evaluator is unsupported by run archive v2",
+        "evaluator is unsupported by the seeded archive event contract",
     )
 }
 
@@ -235,7 +326,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let manifest: Manifest = typed_entry(&mut entry)?;
     entry.finish(None)?;
     require(
-        manifest.version == VERSION,
+        matches!(manifest.version, CORE_VERSION | SUPPLEMENTED_VERSION),
         "unsupported run archive version",
     )?;
     require(
@@ -245,7 +336,34 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             && valid_digest(&manifest.origin.result_digest),
         "invalid run provenance",
     )?;
-    for (file, evidence) in FILES.iter().zip(&manifest.files) {
+    let [_, _, _, _, optional @ ..] = manifest.files.as_slice() else {
+        return Err(invalid("missing core file evidence"));
+    };
+    let supplements = Supplements {
+        math_report: optional
+            .first()
+            .is_some_and(|file| file.path == MATH_REPORT.path),
+        replay_evidence: optional
+            .last()
+            .is_some_and(|file| file.path == REPLAY_EVIDENCE.path),
+    };
+    require(
+        manifest.version == supplements.archive_version(),
+        "archive version disagrees with optional files",
+    )?;
+    let optional_files = [
+        supplements.math_report.then_some(&MATH_REPORT),
+        supplements.replay_evidence.then_some(&REPLAY_EVIDENCE),
+    ];
+    require(
+        optional.len() == optional_files.iter().flatten().count(),
+        "invalid optional file evidence",
+    )?;
+    for (file, evidence) in FILES
+        .iter()
+        .chain(optional_files.into_iter().flatten())
+        .zip(&manifest.files)
+    {
         require(
             evidence.path == file.path && valid_digest(&evidence.sha256),
             "invalid file evidence",
@@ -348,7 +466,6 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     }
     end_records(&mut reader)?;
     entry.finish(Some(&manifest.files[3].sha256))?;
-    archive::finish(archive)?;
     require(
         selected.is_none() || round.is_some(),
         "selected round is absent",
@@ -375,6 +492,24 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             && &odds.rtp == run.allocation().rtp(),
         "delivered odds differ from frozen targets or manifest",
     )?;
+    let mut evidence = optional.iter();
+    if supplements.math_report {
+        check_supplement(
+            &mut archive,
+            &MATH_REPORT,
+            evidence.next().unwrap(),
+            math_report(&odds, &payout_weights)?,
+        )?;
+    }
+    if supplements.replay_evidence {
+        check_supplement(
+            &mut archive,
+            &REPLAY_EVIDENCE,
+            evidence.next().unwrap(),
+            replay_evidence(&odds, &checkpoint, &manifest.files[3].sha256)?,
+        )?;
+    }
+    archive::finish(archive)?;
     Ok(RunPackage {
         kind: manifest.kind,
         origin: manifest.origin,
@@ -383,6 +518,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         run_hash: manifest.run_hash,
         checkpoint,
         seed_shortfalls,
+        supplements,
         payout_weights,
         total_mass: odds.total_mass,
         rtp: odds.rtp,
@@ -391,6 +527,26 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         pool,
         round,
     })
+}
+
+fn check_supplement(
+    archive: &mut impl Read,
+    file: &File,
+    evidence: &FileEvidence,
+    expected: Vec<u8>,
+) -> io::Result<()> {
+    let mut entry = listed_entry(archive, file, evidence)?;
+    require(
+        entry.size == expected.len() as u64,
+        "optional file size disagrees",
+    )?;
+    let mut bytes = Vec::with_capacity(expected.len());
+    entry.read_to_end(&mut bytes)?;
+    require(
+        bytes == expected,
+        "optional file disagrees with verified data",
+    )?;
+    entry.finish(Some(&evidence.sha256))
 }
 
 fn expected_rows(pool: &Pool) -> Vec<(RunPoolRound, &emotiona_contract::generation::Outcome)> {

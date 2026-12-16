@@ -16,8 +16,9 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
-use emotiona_export::{Kind, Origin};
+use emotiona_export::{Kind, Origin, Supplements};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::{
     Error, Result, blocking, body, check_owner, generation::VerifiedProgress, slot, store, valid_id,
@@ -32,6 +33,16 @@ struct Selection {
     owner: String,
     id: String,
     kind: Kind,
+    input_digest: String,
+    result_digest: String,
+    #[serde(default)]
+    supplements: Supplements,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Review {
+    owner: String,
     input_digest: String,
     result_digest: String,
 }
@@ -56,11 +67,70 @@ impl Drop for RequestLifetime {
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/generation/jobs/{id}/package-readiness",
+            post(readiness),
+        )
         .route("/api/generation/jobs/{id}/packages", post(create))
         .route(
             "/api/generation/jobs/{run}/packages/{id}",
             get(download).delete(cancel),
         )
+}
+
+async fn readiness(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(run): Path<String>,
+    request: Request,
+) -> Result<Json<Value>> {
+    let review: Review = body(request, 1024).await?;
+    check_owner(&review.owner, &account)?;
+    validate_source(&run, &review.input_digest, &review.result_digest)?;
+    let permit = slot(&state)?;
+    let evidence = blocking(move || {
+        let _permit = permit;
+        store::debit_input(&state.auth, &account)?;
+        let inspect = || {
+            staging::inspect(
+                &state.auth,
+                &account,
+                &run,
+                &review.input_digest,
+                &review.result_digest,
+            )
+        };
+        let source = inspect()?;
+        let proof = verify_source(&source)?.package_readiness()?;
+        // The review can outlive the session or the retained evidence.
+        inspect()?;
+        Ok(proof)
+    })
+    .await?;
+    Ok(Json(evidence))
+}
+
+fn validate_source(run: &str, input_digest: &str, result_digest: &str) -> Result<()> {
+    if !valid_id(run) || !staging::is_digest(input_digest) || !staging::is_digest(result_digest) {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+fn verify_source(source: &staging::Source) -> Result<VerifiedProgress> {
+    let trusted = VerifiedProgress::restore(
+        &source.input,
+        &source.math_hash,
+        source.cursor,
+        &source.checkpoint,
+    )
+    .map_err(|_| Error::ExportBlocked("Frozen run replay could not be verified.".into()))?;
+    if trusted.evidence(None)? != source.result {
+        return Err(Error::ExportBlocked(
+            "Frozen result disagrees with deterministic replay.".into(),
+        ));
+    }
+    Ok(trusted)
 }
 
 async fn create(
@@ -71,11 +141,8 @@ async fn create(
 ) -> Result<(StatusCode, Json<Released>)> {
     let selection: Selection = body(request, 1024).await?;
     check_owner(&selection.owner, &account)?;
-    if !valid_id(&run_id)
-        || !valid_id(&selection.id)
-        || !staging::is_digest(&selection.input_digest)
-        || !staging::is_digest(&selection.result_digest)
-    {
+    validate_source(&run_id, &selection.input_digest, &selection.result_digest)?;
+    if !valid_id(&selection.id) {
         return Err(Error::Invalid);
     }
     let permit = slot(&state)?;
@@ -87,33 +154,25 @@ async fn create(
         let stage = staging::Stage::begin(&state.auth, &account, &run_id, &selection)?;
         let result = (|| {
             stage.check_live(&cancelled)?;
-            let source = &stage.source;
-            let trusted = VerifiedProgress::restore(
-                &source.input,
-                &source.math_hash,
-                source.cursor,
-                &source.checkpoint,
-            )
-            .map_err(|_| Error::ExportBlocked("Frozen run replay could not be verified.".into()))?;
-            if trusted.evidence(None)? != source.result {
-                return Err(Error::ExportBlocked(
-                    "Frozen result disagrees with deterministic replay.".into(),
-                ));
-            }
+            let trusted = verify_source(&stage.source)?;
             let origin = Origin {
                 run_id,
                 revision_id: None,
                 input_digest: selection.input_digest,
                 result_digest: selection.result_digest,
             };
-            let (origin, candidate) =
-                trusted.stage_package(selection.kind, origin, stage.max_bytes)?;
+            let (origin, candidate) = trusted.stage_package(
+                selection.kind,
+                origin,
+                selection.supplements,
+                stage.max_bytes,
+            )?;
             stage.check_live(&cancelled)?;
             stage.write(&candidate)?;
             drop(candidate);
 
             let staged = stage.reopen()?;
-            trusted.check_package(&staged, selection.kind, &origin)?;
+            trusted.check_package(&staged, selection.kind, &origin, selection.supplements)?;
             stage.check_live(&cancelled)?;
             stage.publish(&staged, &cancelled)
         })();
@@ -138,6 +197,10 @@ async fn download(
     response
         .headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/x-tar"));
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
     response.headers_mut().insert(
         CONTENT_DISPOSITION,
         HeaderValue::from_static("attachment; filename=\"emotiona-rounds.tar\""),

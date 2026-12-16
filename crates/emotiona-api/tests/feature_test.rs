@@ -1,0 +1,108 @@
+mod common;
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{StatusCode, header::CACHE_CONTROL},
+};
+use common::{same_origin, signed_in, site};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+
+const PATH: &str = "/api/studio/feature-test";
+
+fn input() -> Value {
+    let draft: Value = serde_json::from_str(include_str!(
+        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+    ))
+    .unwrap();
+    let mut seed = [0; 32];
+    seed[31] = 3;
+    json!({ "draft": draft, "seed": seed, "rules": { "stepLimit": 4096, "cap": null } })
+}
+
+async fn post(router: Router, path: &str, body: String) -> (StatusCode, Value) {
+    let response = router
+        .oneshot(same_origin("POST", path).body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    if status.is_success() {
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, no-store");
+    }
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+async fn forced_feature_tests_require_a_session_and_a_bounded_v5_request() {
+    let site = site();
+    let router = emotiona_api::app(site.config());
+    let (status, _) = post(router.clone(), PATH, input().to_string()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let router = signed_in(router, &site.sign_in().await);
+
+    let (status, _) = post(router.clone(), PATH, " ".repeat(65_537)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let mut value = input();
+    value["draft"]["freeSpins"]["entryThreshold"] = json!(16);
+    let (status, error) = post(router.clone(), PATH, value.to_string()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["path"], "draft");
+
+    let mut value = input();
+    value["draft"].as_object_mut().unwrap().remove("freeSpins");
+    value["draft"]["evaluatorVersion"] = json!(4);
+    let (status, error) = post(router.clone(), PATH, value.to_string()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["path"], "draft");
+
+    for (limit, code) in [
+        (0, "invalid_round_rules"),
+        (30, "round_step_limit"),
+        (4097, "invalid_round_rules"),
+    ] {
+        let mut value = input();
+        value["rules"]["stepLimit"] = json!(limit);
+        let (status, error) = post(router.clone(), PATH, value.to_string()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["error"]["code"], code);
+        assert!(error.get("events").is_none());
+    }
+}
+
+#[tokio::test]
+async fn forced_response_contains_only_scenario_events_and_leaves_seeded_replay_natural() {
+    let site = site();
+    let router = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
+    let mut value = input();
+    value["draft"]["freeSpins"]["symbolId"] = json!("a");
+    value["draft"]["freeSpins"]["retriggerThreshold"] = json!(1);
+
+    let (status, forced) = post(router.clone(), PATH, value.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(forced["kind"], "forced-final-spin");
+    assert_eq!(forced.as_object().unwrap().len(), 2);
+    let events = forced["events"].as_array().unwrap();
+    assert_eq!(events.last().unwrap()["runningTotal"], "17000000");
+    let counters: Vec<_> = events
+        .iter()
+        .filter_map(|event| {
+            let payload = &event["payload"];
+            (payload["id"] == "spins-remaining")
+                .then(|| payload["value"]["value"].as_u64().unwrap())
+        })
+        .collect();
+    assert_eq!(counters, [2, 1, 0, 3, 2, 1, 0]);
+    assert_eq!(
+        post(router.clone(), PATH, value.to_string()).await.1,
+        forced
+    );
+
+    let (status, seeded) = post(router, "/api/studio/seeded-round", value.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(seeded["evaluatorVersion"], 5);
+    assert!(seeded["snapshotId"].as_str().is_some());
+    assert_eq!(seeded["total"], "2000000");
+}

@@ -1,3 +1,4 @@
+import { freeSpinsVersion, readFreeSpins } from "./free-spins";
 import { readDefinition } from "./consumer";
 import {
   independentEvaluatorVersion,
@@ -142,11 +143,70 @@ function freeze<T>(value: T): Immutable<T> {
   return value as Immutable<T>;
 }
 
+function resolveMode(
+  chain: Mode[],
+  definitionId: string,
+  version: number,
+  streamVersion: number,
+) {
+  const modeId = chain[0]?.id;
+  requireValue(modeId, "missing resolved mode");
+  const symbols = inherited(chain, (mode) => mode.symbols)
+    .map(id)
+    .sort();
+  const source = inherited(chain, (mode) => mode.source);
+  const independentWeights =
+    source.independentWeights &&
+    normalizeIndependentWeights(source.independentWeights, symbols);
+  const sourceVersion = independentWeights ? independentEvaluatorVersion : 1;
+  const strips = source.strips ?? [[], [], [], [], []];
+  const lines = inherited(chain, (mode) => mode.lines)
+    .map((line) => ({ id: id(line.id), rows: line.rows }))
+    .sort((left, right) => byId(left.id, right.id));
+  const awards = inherited(chain, (mode) => mode.awards)
+    .map(({ symbolId, count, amount, quantize }) => ({
+      symbolId,
+      count,
+      amount: awardUnits(amount, quantize),
+    }))
+    .sort(
+      (left, right) =>
+        byId(left.symbolId, right.symbolId) || left.count - right.count,
+    );
+  const executable = {
+    version,
+    id: definitionId,
+    modeId,
+    symbols,
+    strips,
+    lines,
+    awards,
+  };
+  readDefinition(executable, Boolean(independentWeights));
+  const definition = {
+    ...executable,
+    ...(independentWeights && { independentWeights }),
+  };
+  const math = [
+    "emotiona-lines-math",
+    version,
+    definition.version,
+    sourceVersion,
+    streamVersion,
+    modeId,
+    symbols,
+    independentWeights ? { independentWeights } : strips,
+    lines.map(({ id, rows }) => [id, rows]),
+    awards.map(({ symbolId, count, amount }) => [symbolId, count, amount]),
+  ];
+  return { definition, math, sourceVersion };
+}
+
 /** Validates bounded v1 Lines authoring JSON and prepares its canonical bytes. */
 export function resolveLinesMath(json: string) {
   const draft = object(
     readDraftJson(json),
-    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules",
+    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules freeSpins",
   );
   const { version, evaluatorVersion, streamVersion } = draft;
   requireValue(
@@ -156,7 +216,10 @@ export function resolveLinesMath(json: string) {
         ? evaluatorVersion === 1 ||
           evaluatorVersion === independentEvaluatorVersion
         : evaluatorVersion === winRulesVersion ||
-          evaluatorVersion === topologyEvaluatorVersion),
+          evaluatorVersion === topologyEvaluatorVersion ||
+          evaluatorVersion === freeSpinsVersion) &&
+      (evaluatorVersion === freeSpinsVersion) ===
+        (draft.freeSpins !== undefined),
     "unsupported version",
   );
   const definitionId = id(draft.id);
@@ -186,46 +249,35 @@ export function resolveLinesMath(json: string) {
     requireValue(/^[0-9a-f]{64}$/u.test(hash), "invalid target hash");
     return hash;
   });
-  const symbols = inherited(chain, (mode) => mode.symbols)
-    .map(id)
-    .sort();
-  const source = inherited(chain, (mode) => mode.source);
-  const independentWeights =
-    source.independentWeights &&
-    normalizeIndependentWeights(source.independentWeights, symbols);
-  const sourceVersion = independentWeights ? independentEvaluatorVersion : 1;
+  const { definition, math, sourceVersion } = resolveMode(
+    chain,
+    definitionId,
+    version,
+    streamVersion,
+  );
   requireValue(
     draft.winRules !== undefined || evaluatorVersion === sourceVersion,
     "unsupported version or Lines source",
   );
-  const strips = source.strips ?? [[], [], [], [], []];
-  const lines = inherited(chain, (mode) => mode.lines)
-    .map((line) => ({ id: id(line.id), rows: line.rows }))
-    .sort((left, right) => byId(left.id, right.id));
-  const awards = inherited(chain, (mode) => mode.awards)
-    .map(({ symbolId, count, amount, quantize }) => ({
-      symbolId,
-      count,
-      amount: awardUnits(amount, quantize),
-    }))
-    .sort(
-      (left, right) =>
-        byId(left.symbolId, right.symbolId) || left.count - right.count,
+  const freeSpins =
+    draft.freeSpins === undefined ? undefined : readFreeSpins(draft.freeSpins);
+  const feature =
+    freeSpins &&
+    resolveMode(
+      inheritance(freeSpins.modeId, modes),
+      definitionId,
+      version,
+      streamVersion,
     );
-  const executable = {
-    version,
-    id: definitionId,
-    modeId,
-    symbols,
-    strips,
-    lines,
-    awards,
-  };
-  readDefinition(executable, Boolean(independentWeights));
-  const definition = {
-    ...executable,
-    ...(independentWeights && { independentWeights }),
-  };
+  if (freeSpins && feature) {
+    requireValue(
+      modeId !== freeSpins.modeId &&
+        definition.symbols.includes(freeSpins.symbolId) &&
+        feature.definition.symbols.includes(freeSpins.symbolId),
+      "Free Spins require a distinct mode and a trigger symbol in both modes",
+    );
+  }
+
   const winRules =
     draft.winRules === undefined
       ? undefined
@@ -234,22 +286,35 @@ export function resolveLinesMath(json: string) {
           definition,
           evaluatorVersion === topologyEvaluatorVersion,
         );
-  const baseMath = [
-    "emotiona-lines-math",
-    version,
-    definition.version,
-    sourceVersion,
-    streamVersion,
-    modeId,
-    symbols,
-    independentWeights ? { independentWeights } : strips,
-    lines.map(({ id, rows }) => [id, rows]),
-    awards.map(({ symbolId, count, amount }) => [symbolId, count, amount]),
-  ];
+  const baseMath = winRules
+    ? [
+        "emotiona-win-rules-math",
+        freeSpins ? winRulesVersion : evaluatorVersion,
+        math,
+        winRules,
+      ]
+    : math;
+  if (feature && freeSpins)
+    readWinRules(
+      draft.winRules,
+      feature.definition,
+      false,
+      freeSpins.initialMultiplier + 4096 * freeSpins.multiplierIncrement,
+    );
   const canonicalMath = JSON.stringify(
-    winRules
-      ? ["emotiona-win-rules-math", evaluatorVersion, baseMath, winRules]
+    feature
+      ? [
+          "emotiona-free-spins-math",
+          freeSpinsVersion,
+          baseMath,
+          feature.math,
+          freeSpins,
+        ]
       : baseMath,
+  );
+  requireValue(
+    new TextEncoder().encode(canonicalMath).length <= 256 * 1024,
+    "canonical math exceeds byte limit",
   );
   return {
     version,
@@ -257,6 +322,7 @@ export function resolveLinesMath(json: string) {
     streamVersion,
     definition,
     canonicalMath,
+    freeSpins,
     winRules,
     presentation,
     targetHash,
@@ -271,6 +337,7 @@ export async function resolveLines(json: string) {
     streamVersion,
     definition,
     canonicalMath,
+    freeSpins,
     winRules,
     presentation,
     targetHash,
@@ -285,6 +352,7 @@ export async function resolveLines(json: string) {
     snapshot: { version, id: mathHash, evaluatorVersion, definition },
     streamVersion,
     canonicalMath,
+    freeSpins,
     winRules,
     mathHash,
     presentation,
