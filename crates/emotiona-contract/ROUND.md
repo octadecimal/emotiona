@@ -1,6 +1,16 @@
 # Seeded rounds v1
 
-The Rust `round::play_round` entry point takes an immutable [resolved Lines snapshot](RESOLUTION.md), a 32-byte seed, execution rules and a trusted evaluator for the snapshot's evaluator version. The snapshot hash identifies the resolved math. A replay uses that same math, the round, stream and evaluator versions, the seed and the exact execution rules. Equivalent authoring sources retain their shared snapshot identity.
+The Rust `round::play_resolved_round` entry point takes an immutable [resolved Lines snapshot](RESOLUTION.md), a 32-byte seed and execution rules. It selects the production evaluator by version. The lower-level `round::play_round` also accepts a trusted evaluator for the snapshot's evaluator version. The snapshot hash identifies the resolved math. A replay uses that same math, the round, stream and evaluator versions, the seed and the exact execution rules. Equivalent authoring sources retain their shared snapshot identity.
+
+## Cyclic Lines evaluator v1
+
+Start one spin and draw once for each reel in reel order using that strip's actual length. The drawn stop is the top row. Rows below it advance in source order with wrap, including when a strip has one or two stops. Repeated symbols occupy independent stop positions. The resolved line list contains enabled paths only and rejects duplicate geometries.
+
+On each path, find the consecutive run of identical symbols from the first reel. Awards for that symbol qualify when their count fits the run. Pay the highest amount. For equal amounts, use the longest qualifying match. The credit ID is the line ID for this one-spin evaluator. Process distinct lines in ascending ASCII ID order, adding their awards in original-total-wager units. The driver clips the last credit and ends the round immediately if the cap is reached. Enabling more lines adds independent award opportunities at the same wager.
+
+`lines::trace_stops` reports each line's matched prefix and qualifying awards, their exact positions, and whether each was accepted, lost to a higher award or lost a stable tie. The trace describes matching before cap, so a traced winner can have a partial credit or no credit in the round ledger. The trace stays separate from the seeded event protocol. Use the ledger to read actual credited amounts.
+
+`lines::enumerate` returns exact counts by total payout over equally likely stop tuples. The stop-product denominator includes distinct tuples showing identical grids. The function applies the same optional hard cap, rejects uncapped total overflow, and returns the combination count and effective limit when the request is too large. The effective limit is the minimum of the caller's limit, 1,000,000 combinations, and 10,000,000 divided by the number of enabled paths (using one when empty). The limits apply before visiting any tuple.
 
 ## Draw stream
 

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "evaluatorVersion": 1,
+  "streamVersion": 1,
+  "id": "cyclic-lines",
+  "modeId": "base",
+  "modes": [
+    {
+      "id": "base",
+      "symbols": ["a", "b"],
+      "strips": [
+        ["a", "b"],
+        ["b", "a", "a"],
+        ["a", "a"],
+        ["b", "b", "a"],
+        ["a", "b"]
+      ],
+      "lines": [
+        { "id": "z-top", "rows": [0, 0, 0, 0, 0] },
+        { "id": "a-bend", "rows": [0, 1, 0, 0, 0] }
+      ],
+      "awards": [
+        { "symbolId": "a", "count": 4, "amount": ["5"], "quantize": "exact" },
+        { "symbolId": "a", "count": 5, "amount": ["1"], "quantize": "exact" },
+        { "symbolId": "a", "count": 3, "amount": ["5"], "quantize": "exact" },
+        { "symbolId": "a", "count": 2, "amount": ["3"], "quantize": "exact" },
+        { "symbolId": "b", "count": 2, "amount": ["2"], "quantize": "exact" }
+      ]
+    }
+  ]
+}
