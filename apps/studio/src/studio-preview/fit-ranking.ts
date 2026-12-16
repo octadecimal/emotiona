@@ -57,7 +57,7 @@ export function fitScoring(draft: LinesDraft, settings: FitSettings) {
 }
 
 type FitScoring = ReturnType<typeof fitScoring>;
-type FitLosses = Record<FitGoal, AllocationFraction | null>;
+export type FitLosses = Record<FitGoal, AllocationFraction | null>;
 
 export function fitWeightTotal(weights: FitWeights, hasRtp: boolean) {
   return (
@@ -153,4 +153,33 @@ export function rankFits(
       if (lessThan(b.loss, a.loss)) return 1;
       return a.candidate.snapshotHash.localeCompare(b.candidate.snapshotHash);
     });
+}
+
+export function priorityLossBar(
+  loss: AllocationFraction,
+  losses: FitLosses,
+  weights: FitWeights,
+) {
+  const numericLoss = Math.max(
+    0,
+    Number(loss.numerator) / Number(loss.denominator),
+  );
+  // Strictly decreasing in the ranked weighted loss so bar length always matches rank order.
+  const totalPercent = 100 / (1 + numericLoss);
+  const shares = fitGoals.map(({ key }) => {
+    const value = losses[key];
+    const weight = weights[key];
+    if (value === null || weight <= 0) return { key, share: 0 };
+    const goalLoss = Math.max(
+      0,
+      Number(value.numerator) / Number(value.denominator),
+    );
+    return { key, share: weight / (1 + goalLoss) };
+  });
+  const shareTotal = shares.reduce((acc, item) => acc + item.share, 0);
+  const segments = shares.map(({ key, share }) => ({
+    key,
+    percent: shareTotal > 0 ? (share / shareTotal) * totalPercent : 0,
+  }));
+  return { totalPercent, segments };
 }

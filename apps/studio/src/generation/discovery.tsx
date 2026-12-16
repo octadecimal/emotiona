@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import {
+  activateSuccessChime,
+  playBucketChime,
+} from "../playback/success-chime";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { multiplier } from "../targets/live-mix-display";
 import type { Frame } from "./live-run";
@@ -26,26 +30,6 @@ const formatTime = (ms: number) => {
 
 function vesselShade(index: number): string {
   return vesselShades[index % vesselShades.length] ?? "#68e5ca";
-}
-
-function playChime(context: AudioContext | null, index: number) {
-  if (!context) return;
-  try {
-    const osc = context.createOscillator();
-    const gain = context.createGain();
-    const now = context.currentTime;
-    osc.frequency.value =
-      chimeFrequencies[index % chimeFrequencies.length] ?? 523;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
-    osc.connect(gain);
-    gain.connect(context.destination);
-    osc.start();
-    osc.stop(now + 0.56);
-  } catch {
-    // Ignore audio context restrictions in headless or locked audio environments.
-  }
 }
 
 export function PoolSummary({ report }: { report: GenerationReport }) {
@@ -272,6 +256,7 @@ function HistoryChart({
           .join(" ");
   const area = `${line} L${lastPoint.x.toFixed(1)} 96 L4 96 Z`;
   const midpoint = firstTime + (endTime - firstTime) / 2;
+  const washId = useId();
   return (
     <>
       <svg
@@ -281,7 +266,7 @@ function HistoryChart({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="generation-history-wash" x2="0" y2="1">
+          <linearGradient id={washId} x2="0" y2="1">
             <stop offset="0%" stopColor="#68e5ca" stopOpacity="0.39" />
             <stop offset="100%" stopColor="#68e5ca" stopOpacity="0" />
           </linearGradient>
@@ -292,7 +277,7 @@ function HistoryChart({
           strokeDasharray="4 5"
           fill="none"
         />
-        <path d={area} fill="url(#generation-history-wash)" />
+        <path d={area} fill={`url(#${washId})`} />
         <path d={line} fill="none" stroke="#68e5ca" strokeWidth="2.5" />
         <circle cx={lastPoint.x} cy={lastPoint.y} r="4" fill="#b1ffee" />
       </svg>
@@ -318,8 +303,9 @@ export function Discovery({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [sound, setSound] = useState(false);
-  const audioRef = useRef<AudioContext | null>(null);
   const completedRef = useRef<Set<string>>(new Set());
+  const allowChimeRef = useRef(false);
+  const wasFollowingLiveRef = useRef(false);
   const [reduced, setReduced] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -328,6 +314,7 @@ export function Discovery({
   const [metric, setMetric] = useState<"retained" | "missingKeys">("retained");
   const end = latest?.time ?? 0;
   const advancing = playing && cursor !== null && cursor < end;
+  const followingLive = liveRunning && cursor === null;
 
   useEffect(() => {
     if (!advancing) return;
@@ -337,6 +324,7 @@ export function Discovery({
         const now = performance.now();
         const time = (now - last) * speed;
         last = now;
+        allowChimeRef.current = true;
         setCursor((previous) => Math.min(end, (previous ?? 0) + time));
       },
       reduced ? 500 : 100,
@@ -356,6 +344,11 @@ export function Discovery({
 
   useEffect(() => {
     if (!shown) return;
+    const canChime =
+      sound &&
+      (allowChimeRef.current || (followingLive && wasFollowingLiveRef.current));
+    allowChimeRef.current = false;
+    wasFollowingLiveRef.current = followingLive;
     const nextDone = new Set<string>();
     shown.report.groups.forEach((item, index) => {
       const fill =
@@ -364,13 +357,15 @@ export function Discovery({
           : item.retained / item.minimum;
       if (fill >= 1) {
         nextDone.add(item.id);
-        if (sound && !completedRef.current.has(item.id)) {
-          playChime(audioRef.current, index);
+        if (canChime && !completedRef.current.has(item.id)) {
+          playBucketChime(
+            chimeFrequencies[index % chimeFrequencies.length] ?? 523,
+          );
         }
       }
     });
     completedRef.current = nextDone;
-  }, [shown, sound]);
+  }, [followingLive, shown, sound]);
 
   if (!first || !latest || !shown) return null;
 
@@ -394,8 +389,10 @@ export function Discovery({
   }).length;
   const allFilled =
     shown.report.groups.length > 0 &&
-    fullBucketCount === shown.report.groups.length;
-  const activeMotion = (liveRunning && cursor === null) || advancing;
+    fullBucketCount === shown.report.groups.length &&
+    shown.report.missingKeys === 0 &&
+    shown.report.shortfalls.length === 0;
+  const activeMotion = followingLive || advancing;
   const statusEyebrow = allFilled
     ? "Quotas filled"
     : activeMotion
@@ -403,10 +400,7 @@ export function Discovery({
       : "Discovery replay";
 
   function toggleChimes() {
-    if (typeof AudioContext !== "undefined") {
-      if (!audioRef.current) audioRef.current = new AudioContext();
-      void audioRef.current.resume().catch(() => undefined);
-    }
+    if (!sound) activateSuccessChime();
     setSound((current) => !current);
   }
 

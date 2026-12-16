@@ -268,24 +268,28 @@ function RunEvidence({
           <fieldset disabled={pending}>
             <legend>Package type</legend>
             {kinds.map(({ id, label }) => {
-              const checked = kind === id && review.blocked[id] === null;
+              const blocked = review.blocked[id] !== null;
+              const checked = kind === id && !blocked;
+              const descriptionId = `export-kind-${id}-desc`;
               return (
                 <div
                   key={id}
                   className={`studio-export-choice${checked ? " active" : ""}`}
+                  data-disabled={blocked ? "true" : undefined}
                 >
                   <label>
                     <input
                       type="radio"
                       name="export-kind"
                       value={id}
-                      disabled={review.blocked[id] !== null}
+                      disabled={blocked}
                       checked={checked}
+                      aria-describedby={descriptionId}
                       onChange={() => setKind(id)}
                     />
                     <strong>{label}</strong>
                   </label>
-                  <small>
+                  <small id={descriptionId}>
                     {id === "verified"
                       ? "Requires all mandatory checks."
                       : "Integration testing with disclosed gaps."}

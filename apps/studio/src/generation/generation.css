@@ -254,7 +254,8 @@
 }
 
 .generation-stopped .generation-vessel em {
-  animation-play-state: paused;
+  display: none;
+  animation-name: none;
 }
 
 .generation-vessel-done em {

@@ -168,9 +168,18 @@
   background: #172e34;
 }
 
+.studio-export-settings .studio-export-choice[data-disabled="true"] {
+  opacity: 0.52;
+  cursor: default;
+}
+
 .studio-export-settings .studio-export-choice label {
   min-height: 0;
   cursor: pointer;
+}
+
+.studio-export-settings .studio-export-choice[data-disabled="true"] label {
+  cursor: default;
 }
 
 .studio-export-settings .studio-export-choice strong {

@@ -739,6 +739,12 @@
   margin-inline-start: auto;
 }
 
+.studio-preview .studio-preview-start-footer button {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+}
+
 @media (max-width: 899px) {
   .studio-preview {
     --preview-gutter: 14px;
@@ -810,6 +816,12 @@
     min-height: 34px;
     padding: 7px 3px;
     font-size: 12px;
+  }
+
+  .studio-preview .studio-preview-tabs button {
+    min-height: 28px;
+    padding: 5px 6px;
+    font-size: 11px;
   }
 
   .studio-preview-hero {
