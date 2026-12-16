@@ -10,7 +10,7 @@ import {
 import type { PayPolicy } from "./paytable-model";
 import type { EditorProps } from "./registry";
 import { useStudioValue } from "./draft";
-import { SymbolGlyph } from "./symbols-library";
+import { SymbolGlyph } from "./symbol-glyph";
 
 const policyHelp: Record<PayPolicy, string> = {
   Auto: "Allow suggestions to choose this award.",

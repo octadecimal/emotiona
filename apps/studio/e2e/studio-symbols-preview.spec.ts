@@ -26,7 +26,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   ).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Reels", exact: true }),
-  ).toHaveCount(0);
+  ).toBeEnabled();
   const library = page.getByRole("table", { name: "Symbol library" });
   const diamond = library.getByRole("button", { name: "Diamond", exact: true });
   await diamond.focus();
@@ -37,8 +37,15 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     inspector.getByRole("heading", { name: "Diamond", exact: true }),
   ).toBeVisible();
   await expect(library.getByRole("textbox")).toHaveCount(0);
-  await page.getByRole("button", { name: "Reel references" }).click();
-  await expect(page.getByText("1 of 10 stops · Positions 3")).toBeVisible();
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await expect(
+    page.getByRole("button", {
+      name: "Reel 1, stop 3, Diamond, visible middle",
+    }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(inspector.getByLabel("Diamond stops per reel")).toContainText(
+    "1 / 10",
+  );
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
@@ -152,6 +159,87 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, —, Disabled");
   await undo.click();
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("keeps the selected symbol, reel locks and award rules across editors and undo", async ({
+  page,
+}) => {
+  await openSymbols(page);
+  const views = page.getByRole("group", { name: "Game views" });
+  const reels = views.getByRole("button", { name: "Reels", exact: true });
+  const paytable = views.getByRole("button", { name: "Paytable", exact: true });
+  const bank = page.getByRole("group", { name: "Reel bank" });
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const diamondStop = bank.getByRole("button", {
+    name: /^Reel 1, stop 3, Diamond/u,
+  });
+  const diamondAward = page.getByRole("button", {
+    name: /^Diamond, 4 matches/u,
+  });
+
+  await reels.click();
+  await diamondStop.click();
+  await inspector
+    .getByRole("button", { name: "Lock stop", exact: true })
+    .click();
+  await paytable.click();
+  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
+    "Diamond",
+  );
+  await diamondAward.click();
+  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByLabel("Award ×").fill("5.05");
+  await inspector.getByLabel("Cell increment ×").fill("0.05");
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await expect(diamondAward).toHaveAccessibleName(
+    "Diamond, 4 matches, 5.05×, Locked",
+  );
+
+  await reels.click();
+  await expect(diamondStop).toHaveAttribute("aria-pressed", "true");
+  await expect(diamondStop).toHaveAccessibleName(/locked$/u);
+  await expect(
+    inspector.getByRole("button", { name: "Swap this stop" }),
+  ).toBeDisabled();
+  await bank.getByRole("button", { name: /^Reel 1, stop 2, Bell/u }).click();
+  await inspector.getByRole("button", { name: "Swap this stop" }).click();
+  await bank.getByRole("button", { name: /^Reel 1, stop 4, Lemon/u }).click();
+  await expect(
+    bank.getByRole("button", { name: /^Reel 1, stop 4, Bell/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await paytable.click();
+  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
+    "Bell",
+  );
+  await expect(diamondAward).toHaveAccessibleName(
+    "Diamond, 4 matches, 5.05×, Locked",
+  );
+  await diamondAward.click();
+  await undo.click();
+  await expect(diamondAward).toHaveAccessibleName(
+    "Diamond, 4 matches, 5.05×, Locked",
+  );
+  await undo.click();
+  await expect(diamondAward).toHaveAccessibleName(
+    "Diamond, 4 matches, 5×, Auto",
+  );
+  await expect(diamondAward).toHaveAttribute("aria-pressed", "true");
+  await reels.click();
+  await expect(diamondStop).toHaveAttribute("aria-pressed", "true");
+  await expect(diamondStop).toHaveAccessibleName(/locked$/u);
+  await expect(
+    bank.getByRole("button", { name: /^Reel 1, stop 2, Bell/u }),
+  ).toBeVisible();
+  await expect(
+    bank.getByRole("button", { name: /^Reel 1, stop 4, Lemon/u }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

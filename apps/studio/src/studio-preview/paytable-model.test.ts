@@ -14,6 +14,7 @@ import {
   readPayCell,
   setDefaultIncrement,
 } from "./paytable-model";
+import { editStops, toggleStopLock } from "./reel-edits";
 
 const diamond4 = { symbolId: "diamond", count: 4 };
 const diamond5 = { symbolId: "diamond", count: 5 };
@@ -162,6 +163,8 @@ it("removes disabled matches from math and can remap an award with its settings"
       independent: true,
     }),
   );
+  const locked = { reel: 0, stop: 0 };
+  draft.edit("Lock Cherry stop", (value) => toggleStopLock(value, locked));
   const before = draft.revision.get().value;
   const { definition } = resolveLinesMath(linesAuthoringJson(before));
   expect(
@@ -180,6 +183,7 @@ it("removes disabled matches from math and can remap an award with its settings"
     increment: "0.05",
     rule: { independent: true },
   });
+  expect(draft.revision.get().value.lockedStops).toEqual([locked]);
   draft.undo();
   expect(draft.revision.get().value).toBe(before);
   expect(readPayCell(before, { symbolId: "star", count: 4 })).toMatchObject({
@@ -287,4 +291,58 @@ it("rejects a row application that breaks a tie, a lock, or the increment", () =
   expect(applyPayRow(orchardLines, "diamond", new Map([[5, "25"]]))).toBe(
     orchardLines,
   );
+});
+
+it("preserves pay rules and stop locks across interleaved edits and undo", () => {
+  const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+  const locked = { reel: 0, stop: 2 };
+  const source = { reel: 0, stop: 0 };
+  const target = { reel: 0, stop: 1 };
+
+  draft.edit("Lock Diamond stop", (value) => toggleStopLock(value, locked));
+  draft.edit("Lock Diamond award", (value) =>
+    editPay(value, diamond4, {
+      ...edit,
+      amount: "5.05",
+      increment: "0.05",
+      independent: true,
+    }),
+  );
+  const current = () => draft.revision.get().value;
+  expect(current().lockedStops).toEqual([locked]);
+  expect(readPayCell(current(), diamond4)).toMatchObject({
+    amount: "5.05",
+    policy: "Locked",
+    increment: "0.05",
+    rule: { independent: true },
+  });
+  draft.edit("Swap two unlocked stops", (value) =>
+    editStops(value, "swap", source, target),
+  );
+  expect(current().strips[0]?.slice(0, 3)).toEqual([
+    "bell",
+    "cherry",
+    "diamond",
+  ]);
+  expect(current().lockedStops).toEqual([locked]);
+  expect(readPayCell(current(), diamond4)).toMatchObject({
+    amount: "5.05",
+    policy: "Locked",
+    increment: "0.05",
+    rule: { independent: true },
+  });
+  draft.undo();
+  expect(current().strips[0]?.slice(0, 3)).toEqual([
+    "cherry",
+    "bell",
+    "diamond",
+  ]);
+  expect(current().lockedStops).toEqual([locked]);
+  expect(readPayCell(current(), diamond4).policy).toBe("Locked");
+  draft.undo();
+  expect(readPayCell(current(), diamond4)).toMatchObject({
+    amount: "5",
+    policy: "Auto",
+  });
+  expect(current().lockedStops).toEqual([locked]);
 });

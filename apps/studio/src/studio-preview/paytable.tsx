@@ -15,7 +15,7 @@ import {
 } from "./paytable-model";
 import type { PayPolicy, Progression } from "./paytable-model";
 import type { EditorProps } from "./registry";
-import { SymbolGlyph } from "./symbols-library";
+import { SymbolGlyph } from "./symbol-glyph";
 import "./paytable.css";
 
 const marks: Record<PayPolicy, string> = {

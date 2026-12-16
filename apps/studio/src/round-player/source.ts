@@ -1,0 +1,117 @@
+import { readLinesLedger } from "../round-contract/consumer";
+import { readSeededEvents, readSeededLedger } from "../round-contract/seeded";
+import { array, ensure, index, object } from "../round-contract/wire";
+
+const sourceLabels = {
+  natural: "Natural round",
+  selected: "Selected round",
+  weighted: "Weighted pool round",
+  scenario: "Test scenario",
+  automatic: "Automatic playback",
+};
+
+type RecordedSource = {
+  readonly kind: Exclude<keyof typeof sourceLabels, "scenario">;
+  readonly round: unknown;
+} & (
+  | { readonly protocol: "seeded-v1"; readonly recordedAwards?: unknown }
+  | { readonly protocol: "lines-v1"; readonly recordedAwards?: never }
+);
+
+type ScenarioSource = {
+  readonly kind: "scenario";
+  // Scenarios use presentation events with independently marked forced reveals.
+  readonly events: unknown;
+  readonly forcedGridSequences: readonly number[];
+  readonly recordedAwards?: never;
+};
+
+export type RoundSource = RecordedSource | ScenarioSource;
+
+type SeededEvent = ReturnType<typeof readSeededLedger>[number];
+type RecordedAwards = Map<string, ReadonlySet<string>>;
+
+function readRecordedAwards(
+  input: unknown,
+  events: readonly SeededEvent[],
+): RecordedAwards {
+  ensure(
+    typeof input === "object" && input !== null && !Array.isArray(input),
+    "invalid recorded awards",
+  );
+  const entries = new Map<string, unknown>(Object.entries(input));
+  const awards: RecordedAwards = new Map();
+  let grid: { sequence: number; columns: string[][] } | undefined;
+  for (const { sequence, payload } of events) {
+    if (payload.kind === "grid-revealed") {
+      grid = { sequence, columns: payload.columns };
+    }
+    if (payload.kind !== "award-applied" || !entries.has(payload.id)) continue;
+    const { gridSequence, positions } = object(
+      entries.get(payload.id),
+      "gridSequence positions",
+    );
+    ensure(
+      grid && grid.sequence === gridSequence,
+      "invalid award grid reference",
+    );
+    const { columns } = grid;
+    ensure(
+      Array.isArray(positions) &&
+        positions.length > 0 &&
+        positions.length <= 15,
+      "invalid award positions",
+    );
+    const cells = array(positions, (position) => {
+      const [reel, row] = array(position, index, 2);
+      ensure(
+        reel !== undefined &&
+          row !== undefined &&
+          columns[reel]?.[row] !== undefined,
+        "invalid award position",
+      );
+      return `${reel},${row}`;
+    });
+    const unique = new Set(cells);
+    ensure(unique.size === cells.length, "invalid duplicate award position");
+    awards.set(payload.id, unique);
+  }
+  ensure(awards.size === entries.size, "invalid award credit reference");
+  return awards;
+}
+
+export function readPlayback(source: RoundSource) {
+  const label = sourceLabels[source.kind];
+  let awards: RecordedAwards = new Map();
+  if (source.kind === "scenario") {
+    const { events } = readSeededEvents(source.events);
+    const forced = new Set(source.forcedGridSequences);
+    ensure(
+      [...forced].every(
+        (sequence) => events[sequence]?.payload.kind === "grid-revealed",
+      ),
+      "forced positions must reference grid reveal events",
+    );
+    return { label, events, forced, awards };
+  }
+
+  let events;
+  switch (source.protocol) {
+    case "seeded-v1":
+      events = readSeededLedger(source.round);
+      if (source.recordedAwards !== undefined) {
+        awards = readRecordedAwards(source.recordedAwards, events);
+      }
+      break;
+    case "lines-v1":
+      events = readLinesLedger(source.round).events;
+      break;
+    default:
+      throw new Error("unsupported playback protocol");
+  }
+  return { label, events, forced: new Set<number>(), awards };
+}
+
+export type RoundPlayback = ReturnType<typeof readPlayback>;
+export type PlaybackEvent = RoundPlayback["events"][number];
+export type PlaybackPayload = PlaybackEvent["payload"];

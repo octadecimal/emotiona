@@ -50,7 +50,7 @@ pub enum RoundError {
     AwardOverflow,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Scope {
     Round,
@@ -226,16 +226,61 @@ pub fn play_round(
     rules: Rules,
     evaluator: &(impl Evaluation + ?Sized),
 ) -> Result<GeneratedRound, RoundError> {
+    validate_rules(rules)?;
+    let version = evaluator.version();
+    if version != resolved.snapshot().evaluator_version {
+        return Err(RoundError::UnsupportedEvaluatorVersion);
+    }
+    play_identified_round(
+        resolved,
+        resolved.math_hash(),
+        seed,
+        rules,
+        evaluator,
+        version,
+    )
+}
+
+pub(crate) fn play_mode_round(
+    resolved: &ResolvedSnapshot,
+    snapshot_id: &str,
+    seed: Seed,
+    rules: Rules,
+    evaluator: &crate::modes::ModeEvaluator<'_>,
+) -> Result<GeneratedRound, RoundError> {
+    validate_rules(rules)?;
+    // Mode evaluator v2 consumes the resolved Lines v1 input contract.
+    if resolved.snapshot().evaluator_version != 1 {
+        return Err(RoundError::UnsupportedEvaluatorVersion);
+    }
+    play_identified_round(
+        resolved,
+        snapshot_id,
+        seed,
+        rules,
+        evaluator,
+        evaluator.version(),
+    )
+}
+
+fn validate_rules(rules: Rules) -> Result<(), RoundError> {
     if !(1..=MAX_STEPS).contains(&rules.step_limit) || rules.cap == Some(Amount(0)) {
         return Err(RoundError::InvalidRules);
     }
-    let snapshot = resolved.snapshot();
-    if evaluator.version() != snapshot.evaluator_version {
-        return Err(RoundError::UnsupportedEvaluatorVersion);
-    }
+    Ok(())
+}
+
+fn play_identified_round(
+    resolved: &ResolvedSnapshot,
+    snapshot_id: &str,
+    seed: Seed,
+    rules: Rules,
+    evaluator: &(impl Evaluation + ?Sized),
+    evaluator_version: u32,
+) -> Result<GeneratedRound, RoundError> {
     let stream_version = resolved.stream_version();
     let mut state = State {
-        definition: &snapshot.definition,
+        definition: &resolved.snapshot().definition,
         stream: DrawStream::new(stream_version, seed).map_err(RoundError::Stream)?,
         cap: rules.cap,
         total: Amount(0),
@@ -256,8 +301,8 @@ pub fn play_round(
             return Ok(GeneratedRound {
                 version: ROUND_VERSION,
                 stream_version,
-                evaluator_version: snapshot.evaluator_version,
-                snapshot_id: resolved.math_hash().into(),
+                evaluator_version,
+                snapshot_id: snapshot_id.into(),
                 seed,
                 wager: Amount(1_000_000),
                 rules,
