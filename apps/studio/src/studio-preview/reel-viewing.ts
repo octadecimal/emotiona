@@ -119,7 +119,9 @@ export function findOnReel(draft: Draft, symbol: string) {
     const reel = wrap(start + index, strips.length);
     const strip = strips[reel];
     if (!strip) continue;
-    const stop = strip.indexOf(symbol, index === 0 ? origin : 0);
+    let stop = strip.indexOf(symbol, index === 0 ? origin : 0);
+    // Returning from another editor prefers the active reel, even across its seam.
+    if (!current && index === 0 && stop < 0) stop = strip.indexOf(symbol);
     if (stop < 0 || (index === strips.length && stop >= origin)) continue;
     const center = view.centers.get()[reel] ?? 1;
     view.activeReel.set(reel);
