@@ -1,9 +1,11 @@
+import { resolveLinesMath } from "../round-contract/resolution";
+import { decodeMix } from "../targets/live-mix-draft";
+import type { TargetDraft } from "../targets/live-mix-display";
 import {
   assertSymbolRemapCounts,
   decodeReelConstraints,
 } from "./reel-constraints";
 import type { ReelConstraints } from "./reel-constraints";
-import { resolveLinesMath } from "../round-contract/resolution";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
 export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
@@ -36,7 +38,7 @@ interface LinesAward {
   readonly multiplier: string;
 }
 
-export interface LinesDraft {
+export interface LinesDraft extends TargetDraft {
   readonly symbols: readonly LinesSymbol[];
   readonly reelConstraints?: readonly ReelConstraints[];
   readonly strips: readonly (readonly string[])[];
@@ -193,7 +195,14 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     symbols,
     strips,
   });
-  const draft = { symbols, strips, lines, awards, reelConstraints };
+  const draft = {
+    symbols,
+    strips,
+    lines,
+    awards,
+    reelConstraints,
+    targets: decodeMix(wire.targets),
+  };
   resolveLinesMath(linesAuthoringJson(draft));
   return { ...draft, lockedStops: decodeLockedStops(wire.lockedStops, strips) };
 }

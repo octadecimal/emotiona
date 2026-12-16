@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
+import { fraction } from "../targets/allocation-fraction";
+import { editMix } from "../targets/live-mix";
+import { starterMix } from "../targets/live-mix-starter";
 import { createStudioDraft } from "./draft";
 import {
   changeSymbolParticipation,
@@ -10,6 +13,61 @@ import { orchardLines } from "./lines-starter";
 import { editStops, toggleStopLock } from "./reel-edits";
 import { resizeReels, setReelConstraints } from "./reel-constraints";
 import { findOnReel, reelViewing, stopSelection } from "./reel-viewing";
+
+it("preserves reel constraints and payout mix across Target edits, undo, and reel resizing", () => {
+  const initial = decodeLinesDraft(
+    resizeReels(
+      {
+        ...orchardLines,
+        lockedStops: [{ reel: 0, stop: 2 }],
+        reelConstraints: [
+          {
+            reel: 0,
+            min: 3,
+            max: 10,
+            counts: [{ symbolId: "diamond", count: 1 }],
+          },
+        ],
+      },
+      new Map([[0, 6]]),
+      "cherry",
+    ),
+  );
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  const editedMix = editMix(
+    starterMix,
+    { range: 1, payout: 2_000_000n },
+    "chance",
+    fraction(8n, 100n),
+  );
+  draft.edit("Adjust 2× target", (value) => ({ ...value, targets: editedMix }));
+  const edited = draft.revision.get().value;
+  expect(edited).toMatchObject({
+    targets: editedMix,
+    strips: initial.strips,
+    lockedStops: initial.lockedStops,
+    reelConstraints: initial.reelConstraints,
+  });
+  draft.undo();
+  expect(draft.revision.get().value).toEqual(initial);
+  expect(draft.revision.get().value.targets).toMatchObject(starterMix);
+  draft.redo();
+
+  expect(() =>
+    draft.edit("Add a Diamond", (value) =>
+      resizeReels(value, new Map([[0, 7]]), "diamond"),
+    ),
+  ).toThrow(/Diamond/u);
+  draft.edit("Extend reel 1", (value) =>
+    resizeReels(value, new Map([[0, 7]]), "cherry"),
+  );
+  const resized = draft.revision.get().value;
+  expect(resized.strips.map((strip) => strip.length)).toEqual([
+    7, 10, 10, 10, 10,
+  ]);
+  expect(resized.strips[0]?.[2]).toBe("diamond");
+  expect(resized.targets).toEqual(edited.targets);
+});
 
 it("loads independent length bounds and enforces count locks on copies and symbol remaps", () => {
   const constraints = [

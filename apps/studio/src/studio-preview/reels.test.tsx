@@ -15,9 +15,11 @@ it("resizes a mixed bank atomically and shows a two-stop strip in all three rows
   const draft = createStudioDraft(initial, decodeLinesDraft, "base");
   render(
     <ReelsEditor
+      available={["game"]}
       draft={draft}
       inspect={draft.select}
       openStage={() => undefined}
+      stage="game"
     />,
   );
   await user.click(screen.getByText("Configure lengths"));
