@@ -13,6 +13,7 @@
 - Use Nx and pnpm through Corepack for the workspace. Use Cargo for Rust. Prefer React 19 with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
 - Design and compose React components to minimize unnecessary re-renders. Keep state close to where it is used and scope subscriptions so updates only re-render the components that depend on them. Use memoization when profiling shows that it helps.
+- Identify the constraints the change must satisfy. Choose the simplest design that makes the required behavior easy to predict. Within the scope of the change, keep or add complexity only when you can explain which constraint it serves.
 - Clean as you go. When you touch a file and spot a small improvement to readability, correctness, or maintainability, make it if it fits the scope of the task and you can verify it alongside the main change.
 
 ## Verification
