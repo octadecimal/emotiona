@@ -24,6 +24,7 @@
 ## Local previews
 
 - Start the demo from the feature worktree with its own ports and isolated demo or test data. Check the UI and backend before PR/CI, keep the preview running through CI, and check responsive changes at phone widths.
+- For UI review, share the live preview URL and a short checklist with expected results. Capture screenshots or clips on request.
 - Keep browser API requests relative to `/api` so Studio works on both local and relayed URLs. Configure the API origin in the Vite proxy as described in the [README](README.md#run-studio).
 - Record the processes you start. Before stopping a process, verify that it belongs to your preview. Use its recorded PID or confirm that the listener on your preview port belongs to your worktree.
 - For preview accounts, prefer `test` as both the username and password. When multiple accounts are needed, choose short usernames that describe each account's purpose and are easy to type and remember.
@@ -33,7 +34,6 @@
 
 - Submit changes through pull requests. Do not push directly to `main`.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects and squash-merge titles. Examples include `feat: add interactive timeline`, `fix: restore playback position`, and `docs: explain local setup`.
-- For visible UI changes, attach before-and-after screenshots to the PR. Use a short clip when motion or timing is part of the change. Keep PR-only captures out of Git.
 - Never attribute commits, pull requests, reviews, or comments to an AI model or provider. Omit `Co-Authored-By` trailers, generated footers, and AI names, signatures, and email addresses, including those added by tooling.
 - Merge only after CI passes for the current PR head, the owner tests the change, and the owner explicitly approves the tested revision. Carry approval forward after a conflict-free base-only update only when the diff is unchanged and the base changes do not affect tested behavior. Record both the tested and green SHAs in the merge handoff.
 - Obtain separate authorization for deployment.
