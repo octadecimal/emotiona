@@ -36,17 +36,17 @@ Freeze snapshot, plan, stream version, budget and search order. Scan disjoint se
 
 ### Slice 2: Durable jobs
 
-- **Status:** in progress
+- **Status:** merged in #174
 - **Depends on:** studio-foundation/2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added an owner-scoped SQLite job queue with canonical Lines inputs, restartable checkpoints, immutable artifacts and explicit limits. A deterministic test driver produces byte-identical results after a worker kill and restart.
 
-**Outcome** A server worker survives disconnects and safely resumes work (Decisions 1, 2).
+Rules:
 
-Use emotiona-api ownership checks, bounded queues, a persisted job state machine, monotone progress cursor, lease fencing and atomic checkpoints of stream position and retained IDs. Persist canonical job input bytes, including the resolved snapshot and frozen settings, atomically with their digests and owner. Revalidate identity and authorization after restart. This also supports unsaved optimizer inputs. Keep named revisions separate. Register immutable artifacts in a shared retention ledger with size, owner, active leases and expiry. Test against a deterministic stub. Limit bytes, CPU and concurrent work by owner and installation. Fail explicitly when capacity is reached.
-
-**Verify** Disconnect two clients, kill and restart a worker across a checkpoint, reject stale writers and cross-account controls, then compare with uninterrupted output.
+- Freeze the resolved snapshot, stream version and settings at submission. Bind the input digest to the job and owner, and revalidate identity and account authorization on recovery. Keep named revisions separate.
+- Fence writers with expiring leases. Advance the cursor and retained IDs together, and register the final artifact in the same transaction as completion.
+- Reserve bytes and charge bounded work before execution. Count interrupted claims against the budget. Retain immutable artifact bytes with their owner, size, lease protection and expiry, and reclaim terminal evidence after 24 hours.
 
 ### Slice 3: Run service and recovery
 
