@@ -222,8 +222,8 @@ impl FrozenAllocation {
         &self.rtp
     }
 
-    /// A stable plan identity independent of search progress and distinct from
-    /// the math hash. The versioned serialization includes all requirements.
+    /// Identifies the frozen requirements and weighted keys separately from
+    /// the math hash. Reassessing with new support can change the allocation.
     pub fn plan_hash(&self) -> String {
         let mut digest = Sha256::new();
         digest.update(b"emotiona-lines-allocation-v1\0");
