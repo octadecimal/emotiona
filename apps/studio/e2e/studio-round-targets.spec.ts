@@ -89,10 +89,34 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
 
   await partitions.getByLabel("Seeds", { exact: true }).fill("0, 3");
   await partitions.getByLabel("Step limit").fill("30");
+  await expect(
+    partitions.getByText("Showing replays at a 4,096-step limit."),
+  ).toHaveCount(0);
+  await expect(metrics).toHaveCount(0);
   await partitions.getByRole("button", { name: "Replay seeds" }).click();
   await expect(
     partitions.getByText("1 complete round. 1 interrupted and excluded."),
   ).toBeVisible();
+  await expect(
+    partitions.getByText("Showing replays at a 30-step limit."),
+  ).toBeVisible();
   await expect(summary("39.5× payout")).toHaveCount(0);
   await expect(metrics).toHaveText(["0", "0", "0%", "—", "0", "0"]);
+
+  await page.route("**/api/studio/seeded-round", (route) =>
+    route.fulfill({
+      status: 500,
+      json: { error: { code: "response_too_large" } },
+    }),
+  );
+  await partitions.getByLabel("Seeds", { exact: true }).fill("3");
+  await partitions.getByRole("button", { name: "Replay seeds" }).click();
+  await expect(
+    partitions.getByText(
+      "1 oversized replays exceeded the response limit and were excluded.",
+    ),
+  ).toBeVisible();
+  await expect(
+    partitions.getByText("0 complete rounds. 0 interrupted and excluded."),
+  ).toBeVisible();
 });

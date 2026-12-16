@@ -1,5 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { requireGenerationOwner } from "../generation/client";
+import { useGenerationSelection } from "../generation/selection";
+import type { SavedGenerationRun } from "../generation/selection";
+import { multiplier } from "./live-mix-display";
 import type {
   AllocationFraction,
   LinesAllocationLedger,
@@ -13,10 +17,12 @@ import {
 import { exampleAuthoring } from "./round-partition-example";
 import {
   equalRoundWeights,
+  matchesRound,
   mixConstraints,
   partitionRounds,
   reconcileRoundTargets,
 } from "./round-partitions";
+import { maxAssistedSeeds, retainedRoundSeeds } from "./round-run-evidence";
 import type { TargetRound } from "./round-partitions";
 import { rareVisitExample, RoundTargetControls } from "./round-target-controls";
 import { maxRoundTargets } from "./round-target-intent";
@@ -38,11 +44,15 @@ interface Trial {
     | "pending"
     | "evidence"
     | "feasible"
+    | "missing"
+    | "payout-conflict"
+    | "above-cap"
     | "infeasible"
     | "limit"
     | "unallocated";
   weights: readonly AllocationFraction[];
   basis: "evidence" | "reconciled" | "previous";
+  missing?: readonly string[];
 }
 
 function evaluate(
@@ -50,8 +60,9 @@ function evaluate(
   requests: readonly TargetRequest[],
   ledger: LinesAllocationLedger | undefined,
   previous?: Trial,
+  checked = false,
 ): Trial {
-  if (rounds.length === 0)
+  if (rounds.length === 0 && !checked)
     return { requests, status: "pending", weights: [], basis: "evidence" };
   const weights = previous?.weights ?? equalRoundWeights(rounds);
   const basis =
@@ -67,10 +78,40 @@ function evaluate(
       weights: equalRoundWeights(rounds),
       basis: "evidence",
     };
+  const payoutConstraints = ledger ? mixConstraints(ledger) : [];
+  if (ledger && rounds.some(({ base, bonus }) => base + bonus > ledger.cap))
+    return { requests, status: "above-cap", weights, basis };
+  const missing = payoutConstraints.flatMap(({ scope, metric, value }) => {
+    if (
+      !scope ||
+      scope.lower === undefined ||
+      scope.upper === undefined ||
+      metric !== "chance" ||
+      !value.numerator ||
+      rounds.some((round) => matchesRound(round, scope))
+    )
+      return [];
+    return [
+      scope.exclude
+        ? multiplier(scope.lower) +
+          "–" +
+          multiplier(scope.upper) +
+          " range remainder"
+        : multiplier(scope.lower),
+    ];
+  });
+  if (missing.length)
+    return { requests, status: "missing", weights, basis, missing };
   const result = reconcileRoundTargets(rounds, [
-    ...(ledger ? mixConstraints(ledger) : []),
+    ...payoutConstraints,
     ...requests.flatMap(({ constraints }) => constraints),
   ]);
+  const payoutStatus =
+    result.kind === "infeasible" && ledger
+      ? requests.length
+        ? reconcileRoundTargets(rounds, payoutConstraints).kind
+        : "infeasible"
+      : "feasible";
   return result.kind === "feasible"
     ? {
         requests,
@@ -78,14 +119,29 @@ function evaluate(
         weights: result.weights,
         basis: "reconciled",
       }
-    : { requests, status: result.kind, weights, basis };
+    : {
+        requests,
+        weights,
+        basis,
+        status:
+          payoutStatus === "infeasible"
+            ? "payout-conflict"
+            : payoutStatus === "limit"
+              ? "limit"
+              : result.kind,
+      };
 }
 
 const statusText = {
   pending: "Replay seeds to check the current targets.",
   evidence: "Each complete seed has equal weight in this evidence view.",
   feasible:
-    "All requested probabilities and contributions reconcile exactly on these seeds.",
+    "These probabilities and contributions reconcile exactly on these seeds. Showing one possible allocation.",
+  missing: "Missing payout coverage in the replayed seeds.",
+  "payout-conflict":
+    "These payouts cannot satisfy the planned mix on the available seeds, even before feature and pattern targets.",
+  "above-cap":
+    "The replayed evidence includes payouts above the planned cap. Reconcile the payout ranges before assigning weights.",
   infeasible:
     "No allocation on these complete seeds satisfies the targets together. Review the targets or replay more seeds.",
   limit:
@@ -142,15 +198,17 @@ function ActiveTargets({
   rounds,
   applied,
   active,
+  checked = false,
 }: {
   rounds: readonly TargetRound[];
   applied: AppliedTargets;
   active: boolean;
+  checked?: boolean;
 }) {
   const { ledger, requests, change } = applied;
   const trial = useMemo(
-    () => evaluate(rounds, requests, ledger),
-    [rounds, requests, ledger],
+    () => evaluate(rounds, requests, ledger, undefined, checked),
+    [rounds, requests, ledger, checked],
   );
   return (
     <RoundTargets
@@ -187,6 +245,13 @@ function RoundTargets({
             ? statusText[trial.status]
             : "Enable Free Spins to replay the current targets."}
         </p>
+        {trial.missing && (
+          <ul>
+            {trial.missing.map((label) => (
+              <li key={label}>{label}</li>
+            ))}
+          </ul>
+        )}
         {trial.basis === "previous" && (
           <p>Showing the last feasible weights.</p>
         )}
@@ -196,7 +261,7 @@ function RoundTargets({
             <p>Showing equal-weight seed evidence.</p>
           )}
       </div>
-      {rounds.length > 0 && (
+      {rounds.length > 0 && trial.status !== "above-cap" && (
         <RoundBreakdown
           rounds={rounds}
           weights={trial.weights}
@@ -254,17 +319,26 @@ function RoundTargets({
 function EvidencePanel({
   authoring,
   applied,
+  selected,
 }: {
   authoring: string;
   applied?: AppliedTargets;
+  selected?: { owner: string; run: SavedGenerationRun };
 }) {
   const [evidence, setEvidence] = useState<{
     revision: number;
     value: Evidence;
+    source?: { id: string; count: number; eligibleCount: number };
   }>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
+  function clearEvidence() {
+    request.current?.abort();
+    setEvidence(undefined);
+    setPending(false);
+    setError("");
+  }
   useEffect(
     () => () => {
       request.current?.abort();
@@ -281,21 +355,59 @@ function EvidencePanel({
     request.current = controller;
     setError("");
     setPending(true);
+    setEvidence(undefined);
     try {
-      const seedInput = fields.get("seeds");
-      const seeds = targetSeeds(typeof seedInput === "string" ? seedInput : "");
       const stepLimit = Number(fields.get("step-limit"));
+      if (!Number.isInteger(stepLimit) || stepLimit < 1 || stepLimit > 4096)
+        throw new Error("Enter a step limit from 1 to 4096.");
+      const assisted =
+        event.nativeEvent instanceof SubmitEvent &&
+        event.nativeEvent.submitter instanceof HTMLButtonElement &&
+        event.nativeEvent.submitter.value === "retained";
+      const run =
+        assisted && selected && applied
+          ? await retainedRoundSeeds(
+              selected.run,
+              selected.owner,
+              applied.ledger,
+              authoring,
+              controller.signal,
+            )
+          : undefined;
+      if (run && !run.seeds.length)
+        throw new Error(
+          "The selected run has no retained seeds for positive payout targets in this mix.",
+        );
+      const seedInput = fields.get("seeds");
+      const seeds = run
+        ? run.seeds.map(({ seed }) => seed)
+        : targetSeeds(typeof seedInput === "string" ? seedInput : "");
       const value = await loadRoundEvidence(
         authoring,
         seeds,
         applied?.ledger.cap ?? null,
         stepLimit,
         controller.signal,
+        run && {
+          snapshotId: run.snapshotId,
+          payouts: new Map(run.seeds.map(({ seed, payout }) => [seed, payout])),
+        },
       );
+      if (run && selected)
+        await requireGenerationOwner(selected.owner, controller.signal);
       if (!controller.signal.aborted)
         setEvidence((previous) => ({
           revision: (previous?.revision ?? 0) + 1,
           value,
+          ...(run && selected
+            ? {
+                source: {
+                  id: selected.run.id,
+                  count: seeds.length,
+                  eligibleCount: run.eligibleCount,
+                },
+              }
+            : {}),
         }));
     } catch (error) {
       if (!controller.signal.aborted)
@@ -314,6 +426,7 @@ function EvidencePanel({
     <>
       <form
         className="studio-round-form"
+        onChange={clearEvidence}
         onSubmit={(event) => void replay(event)}
       >
         <label>
@@ -342,16 +455,47 @@ function EvidencePanel({
         </p>
         <div className="studio-preview-actions">
           <button disabled={pending}>Replay seeds</button>
+          {selected && (
+            <button disabled={pending} formNoValidate value="retained">
+              Replay selected run seeds
+            </button>
+          )}
         </div>
+        {applied && (
+          <p>
+            {selected
+              ? `Selected run ${selected.run.id.slice(0, 8)}. Replay up to ${maxAssistedSeeds} retained seeds across its payout buckets.`
+              : "Open a saved result in Generate to use its retained seeds."}
+          </p>
+        )}
       </form>
       {pending && <p role="status">Replaying complete rounds…</p>}
       {error && <p role="alert">{error}</p>}
       {value && (
-        <p role="status">
-          {value.rounds.length} complete{" "}
-          {value.rounds.length === 1 ? "round" : "rounds"}.{" "}
-          {value.interrupted.length} interrupted and excluded.
-        </p>
+        <div role="status">
+          <p>
+            {value.rounds.length} complete{" "}
+            {value.rounds.length === 1 ? "round" : "rounds"}.{" "}
+            {value.interrupted.length} interrupted and excluded.
+          </p>
+          <p>
+            Showing replays at a {value.stepLimit.toLocaleString("en-US")}-step
+            limit.
+          </p>
+          {value.oversized.length > 0 && (
+            <p>
+              {value.oversized.length} oversized replays exceeded the response
+              limit and were excluded.
+            </p>
+          )}
+          {evidence?.source && (
+            <p>
+              Replayed {evidence.source.count} of{" "}
+              {evidence.source.eligibleCount} relevant retained seeds from run{" "}
+              {evidence.source.id.slice(0, 8)}.
+            </p>
+          )}
+        </div>
       )}
       {applied ? (
         <ActiveTargets
@@ -359,6 +503,7 @@ function EvidencePanel({
           rounds={value?.rounds ?? noRounds}
           applied={applied}
           active
+          checked={Boolean(value)}
         />
       ) : (
         value &&
@@ -381,6 +526,10 @@ export function RoundPartitionView({
 }) {
   const title = useId();
   const active = isFreeSpinsAuthoring(authoring);
+  const selection = useGenerationSelection();
+  const selected = selection?.current
+    ? { owner: selection.owner, run: selection.current }
+    : undefined;
   return (
     <section
       className="studio-preview-card studio-round-partitions"
@@ -396,9 +545,20 @@ export function RoundPartitionView({
           </p>
           {active ? (
             <EvidencePanel
-              key={revisionKey}
+              key={
+                revisionKey +
+                (selected
+                  ? [
+                      selected.owner,
+                      selected.run.id,
+                      selected.run.inputDigest,
+                      selected.run.resultDigest,
+                    ].join("/")
+                  : "")
+              }
               authoring={authoring}
               applied={applied}
+              {...(selected ? { selected } : {})}
             />
           ) : (
             <ActiveTargets rounds={noRounds} applied={applied} active={false} />

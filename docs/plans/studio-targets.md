@@ -79,5 +79,6 @@ Added [complete-round partitions](../../apps/studio/src/targets/round-partition-
 Rules:
 
 - Attribute each credited award once. A retrigger extends the current visit. Overlapping rule and symbol tags filter the same weights. Interrupted and forced outcomes carry no eligible weight.
-- Reconcile payout shares and known contributions jointly with composition, pattern, visit, extension, tail and variance targets using exact weights. Report infeasibility against the supplied evidence and show conditional means only for positive mass. At one visit per 150 rounds and 37.5× per visit, Free Spins contributes 25 RTP points.
-- Save applied intent in target identity and draft history. Keep replays temporary and bind them to the current authoring, execution rules and payout mix. Payout-only discovery requires explicit opt-in for the current draft revision when complete-round targets are applied.
+- Reconcile payout shares and known contributions jointly with composition, pattern, visit, extension, tail and variance targets using exact weights. Report missing payout coverage separately from a conflict in represented evidence. Show conditional means only for positive mass. At one visit per 150 rounds and 37.5× per visit, Free Spins contributes 25 RTP points.
+- Save applied intent in target identity and draft history. Keep replays temporary and bind them to the current authoring, execution rules and payout mix. A selected generation run may supply bounded seed evidence after owner, artifact, snapshot and cap checks. Replays must reproduce the retained payouts.
+- Starting or extending payout-only discovery requires explicit opt-in for the current draft revision when complete-round targets are applied. Extension uses the source checkpoint's frozen payout scope.

@@ -85,6 +85,14 @@ export async function verifyGenerationSelection(
   owner: string,
   signal: AbortSignal,
 ) {
+  return (await verifyGenerationArtifacts(run, owner, signal)).report;
+}
+
+export async function verifyGenerationArtifacts(
+  run: SavedGenerationRun,
+  owner: string,
+  signal: AbortSignal,
+) {
   await requireGenerationOwner(owner, signal);
   const [job, input, result] = await Promise.all([
     readGenerationJob(run.id, signal),
@@ -99,7 +107,12 @@ export async function verifyGenerationSelection(
     throw new Error("This saved result no longer matches its generation job.");
   }
   await requireGenerationOwner(owner, signal);
-  return jobReport(result.data, job, generationRunHash(input.data, job));
+  return {
+    job,
+    input,
+    result,
+    report: jobReport(result.data, job, generationRunHash(input.data, job)),
+  };
 }
 
 export function GenerationSelectionProvider({

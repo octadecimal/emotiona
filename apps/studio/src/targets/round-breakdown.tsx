@@ -52,8 +52,10 @@ function SeedDetails({ seed, base, bonus, visits, extensions }: TargetRound) {
 function PayoutDetails({
   item,
   seedWeights,
+  original,
 }: {
   item: Payout;
+  original: Payout;
   seedWeights: ReadonlyMap<string, AllocationFraction>;
 }) {
   return (
@@ -66,10 +68,19 @@ function PayoutDetails({
           <summary>
             {compositions[group.composition]} <Metrics {...group} />
           </summary>
-          {group.patterns.map((pattern, index) => (
+          {group.patterns.map((pattern) => (
             <details className="studio-round-branch" key={pattern.pattern}>
               <summary>
-                Pattern {index + 1} · {pattern.seeds.length}{" "}
+                Pattern{" "}
+                {1 +
+                  (original.compositions
+                    .find(
+                      ({ composition }) => composition === group.composition,
+                    )
+                    ?.patterns.findIndex(
+                      ({ pattern: id }) => id === pattern.pattern,
+                    ) ?? 0)}{" "}
+                · {pattern.seeds.length}{" "}
                 {pattern.seeds.length === 1 ? "seed" : "seeds"}{" "}
                 <Metrics {...pattern} />
               </summary>
@@ -120,6 +131,9 @@ export function RoundBreakdown({
       <PayoutDetails
         key={String(item.amount)}
         item={item}
+        original={
+          result.payouts.find(({ amount }) => amount === item.amount) ?? item
+        }
         seedWeights={seedWeights}
       />
     ));

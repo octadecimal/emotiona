@@ -16,7 +16,7 @@ export function isFreeSpinsAuthoring(authoring: string) {
   );
 }
 
-function seedHex(value: unknown) {
+export function seedHex(value: unknown) {
   return array(
     value,
     (byte) => {
@@ -138,12 +138,14 @@ export async function loadRoundEvidence(
   cap: bigint | null,
   stepLimit: number,
   signal: AbortSignal,
+  expected?: { snapshotId: string; payouts: ReadonlyMap<string, bigint> },
 ) {
   const rounds: TargetRound[] = [];
   const interrupted: string[] = [];
+  const oversized: string[] = [];
   const draft: unknown = JSON.parse(authoring);
   const rules = { cap: cap?.toString() ?? null, stepLimit };
-  let snapshot: unknown;
+  let snapshot: unknown = expected?.snapshotId;
   for (const seed of seeds) {
     const bytes = Array.from({ length: 32 }, (_, index) =>
       Number.parseInt(seed.slice(index * 2, index * 2 + 2), 16),
@@ -157,17 +159,21 @@ export async function loadRoundEvidence(
     if (response.status === 401 && !signal.aborted) reportUnauthenticated();
     if (!response.ok) {
       const problem: unknown = await response.json().catch(() => null);
-      if (
-        response.status === 422 &&
+      const code =
         typeof problem === "object" &&
         problem !== null &&
         "error" in problem &&
         typeof problem.error === "object" &&
         problem.error !== null &&
-        "code" in problem.error &&
-        problem.error.code === "round_step_limit"
-      ) {
+        "code" in problem.error
+          ? problem.error.code
+          : undefined;
+      if (response.status === 422 && code === "round_step_limit") {
         interrupted.push(seed);
+        continue;
+      }
+      if (response.status === 500 && code === "response_too_large") {
+        oversized.push(seed);
         continue;
       }
       throw new Error(
@@ -175,6 +181,8 @@ export async function loadRoundEvidence(
       );
     }
     const evidence = await readTargetRound(await response.json());
+    if (expected && evidence.snapshotId !== expected.snapshotId)
+      throw new Error("The selected generation run uses different game math.");
     snapshot ??= evidence.snapshotId;
     ensure(
       evidence.snapshotId === snapshot &&
@@ -183,7 +191,14 @@ export async function loadRoundEvidence(
         evidence.stepLimit === stepLimit,
       "Round evidence does not match the request.",
     );
+    if (
+      expected &&
+      evidence.round.base + evidence.round.bonus !== expected.payouts.get(seed)
+    )
+      throw new Error(
+        "A replay payout differs from the selected generation result.",
+      );
     rounds.push(evidence.round);
   }
-  return { rounds, interrupted };
+  return { rounds, interrupted, oversized, stepLimit };
 }

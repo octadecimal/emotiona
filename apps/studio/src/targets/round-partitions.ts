@@ -62,12 +62,17 @@ function composition(round: TargetRound): Composition {
   return round.bonus > 0n ? "bonus" : "none";
 }
 
-export function matchesRound(round: TargetRound, scope: RoundScope = {}) {
-  const payout = round.base + round.bonus;
+export function matchesPayout(payout: bigint, scope: RoundScope = {}) {
   return (
     (scope.lower === undefined || payout >= scope.lower) &&
     (scope.upper === undefined || payout <= scope.upper) &&
-    !scope.exclude?.includes(payout) &&
+    !scope.exclude?.includes(payout)
+  );
+}
+
+export function matchesRound(round: TargetRound, scope: RoundScope = {}) {
+  return (
+    matchesPayout(round.base + round.bonus, scope) &&
     (scope.composition === undefined ||
       scope.composition === composition(round)) &&
     (scope.pattern === undefined || scope.pattern === round.pattern) &&
@@ -226,14 +231,14 @@ export function partitionRounds(
       ].map(([composition, group]) => ({
         composition,
         ...metrics(group),
-        patterns: [...groupRounds(group, ({ round }) => round.pattern)].map(
-          ([pattern, group]) => ({
+        patterns: [...groupRounds(group, ({ round }) => round.pattern)]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([pattern, group]) => ({
             pattern,
             label: group[0]?.round.patternLabel ?? pattern,
             ...metrics(group),
             seeds: group.map(({ round }) => round),
-          }),
-        ),
+          })),
       })),
     }));
   return {
