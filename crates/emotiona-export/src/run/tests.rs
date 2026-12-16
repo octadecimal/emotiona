@@ -33,6 +33,16 @@ fn make_with_budget(
     max_bytes: usize,
     budget: u32,
 ) -> io::Result<Vec<u8>> {
+    make_with_supplements(kind, minimum, max_bytes, budget, Supplements::default())
+}
+
+fn make_with_supplements(
+    kind: Kind,
+    minimum: u32,
+    max_bytes: usize,
+    budget: u32,
+    supplements: Supplements,
+) -> io::Result<Vec<u8>> {
     let snapshot = draft("2.0");
     let plan: PlanInput = serde_json::from_value(json!({
         "cap":"2000000", "ranges":[], "exacts":[
@@ -57,7 +67,7 @@ fn make_with_budget(
     .unwrap();
     let mut discovery = run.start();
     run.scan(&mut discovery, 0..budget).unwrap();
-    encode_run_package(
+    encode_run_package_with_supplements(
         kind,
         Origin {
             run_id: "run".into(),
@@ -68,8 +78,97 @@ fn make_with_budget(
         &run,
         &snapshot,
         &discovery,
+        supplements,
         max_bytes,
     )
+}
+
+#[test]
+fn each_supplement_can_be_included_independently_and_is_checked() {
+    for supplements in [
+        Supplements {
+            math_report: true,
+            replay_evidence: false,
+        },
+        Supplements {
+            math_report: false,
+            replay_evidence: true,
+        },
+        Supplements {
+            math_report: true,
+            replay_evidence: true,
+        },
+    ] {
+        let bytes = make_with_supplements(Kind::Verified, 1, usize::MAX, 12, supplements).unwrap();
+        let package = read_run_package(bytes.as_slice(), Some(1)).unwrap();
+        assert_eq!(package.supplements, supplements);
+        assert_eq!(package.total_mass, share(1, 1));
+        assert!(package.round.is_some());
+
+        let mut tar = tar::Archive::new(bytes.as_slice());
+        let mut entries = tar.entries().unwrap();
+        let mut manifest = String::new();
+        entries
+            .next()
+            .unwrap()
+            .unwrap()
+            .read_to_string(&mut manifest)
+            .unwrap();
+        let mut manifest: Manifest = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(manifest.version, 3);
+        manifest.version = 2;
+        rejects(
+            archive_with_manifest(&bytes, &manifest),
+            "archive version disagrees with optional files",
+        );
+        manifest.version = 3;
+        let mut bodies: Vec<_> = entries
+            .map(|entry| {
+                let mut body = Vec::new();
+                entry.unwrap().read_to_end(&mut body).unwrap();
+                body
+            })
+            .collect();
+        let last = bodies.last_mut().unwrap();
+        let mut forged: Value = serde_json::from_slice(last).unwrap();
+        if supplements.replay_evidence {
+            forged["roundCount"] = 13.into();
+        } else {
+            forged["odds"]["roundCount"] = 13.into();
+        }
+        *last = encode(&forged).unwrap();
+        let evidence = manifest.files.last_mut().unwrap();
+        evidence.sha256 = sha256(last);
+        evidence.bytes = Amount(last.len() as u64);
+        let manifest = encode(&manifest).unwrap();
+        let files = FILES.iter().chain(
+            [
+                supplements.math_report.then_some(&MATH_REPORT),
+                supplements.replay_evidence.then_some(&REPLAY_EVIDENCE),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        let mut forged_archive = Vec::new();
+        let entries: Vec<_> = std::iter::once((&MANIFEST, manifest.as_slice()))
+            .chain(files.zip(bodies.iter().map(Vec::as_slice)))
+            .collect();
+        archive::write(&mut forged_archive, &entries).unwrap();
+        rejects(forged_archive, "optional file disagrees with verified data");
+    }
+}
+
+fn archive_with_manifest(bytes: &[u8], manifest: &Manifest) -> Vec<u8> {
+    // Keep the original bodies and only rewrite the manifest header and padding.
+    let original_size = tar::Header::from_byte_slice(&bytes[..512])
+        .entry_size()
+        .unwrap() as usize;
+    let manifest = encode(manifest).unwrap();
+    let mut archive_bytes = Vec::new();
+    archive::write(&mut archive_bytes, &[(&MANIFEST, &manifest)]).unwrap();
+    archive_bytes.truncate(archive_bytes.len() - 1024);
+    archive_bytes.extend_from_slice(&bytes[512 + original_size.next_multiple_of(512)..]);
+    archive_bytes
 }
 
 fn unpack(bytes: &[u8]) -> [Vec<u8>; 5] {
@@ -135,6 +234,11 @@ fn rejects(bytes: Vec<u8>, expected: &str) {
 #[test]
 fn verified_archive_reopens_with_exact_odds_and_selected_ledger() {
     let bytes = make(Kind::Verified, 1).unwrap();
+    // Produced by the original five-entry writer at 5a5dd5e.
+    assert_eq!(
+        sha256(&bytes),
+        "fd51b0cc1152c6350892f968429140ce0839c6b6c2981e38e5cd04dd6ff1d644"
+    );
     assert_eq!(
         make_with_limit(Kind::Verified, 1, bytes.len()).unwrap(),
         bytes
@@ -156,6 +260,16 @@ fn verified_archive_reopens_with_exact_odds_and_selected_ledger() {
     assert_eq!(
         package.round.unwrap()["events"][0]["payload"]["kind"],
         "round-started"
+    );
+}
+
+#[test]
+fn core_layout_rejects_the_supplemented_version() {
+    rejects(
+        repack(unpack(&make(Kind::Verified, 1).unwrap()), |manifest, _| {
+            manifest["version"] = 3.into();
+        }),
+        "archive version disagrees with optional files",
     );
 }
 

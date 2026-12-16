@@ -4,6 +4,19 @@ import { expect, it } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
 import { studioPreviewRegistry } from "./production";
 
+it("opens Export on Readiness after opting into Studio", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="export-test">
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  await user.click(screen.getByRole("button", { name: "Export" }));
+  expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
+});
+
 it("opens a real Symbols editor through the production opt-in", async () => {
   const user = userEvent.setup();
   render(

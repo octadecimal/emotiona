@@ -23,8 +23,8 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   await choosePreview(page, "Quick start");
   await expect(page).toHaveURL(/studio-preview=targets$/u);
   await expect(
-    page.getByRole("button", { name: "Export Unavailable" }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Export", exact: true }),
+  ).toBeEnabled();
   const exact = page.getByRole("button", { name: "2× payout", exact: true });
   await expect(exact).toContainText("7%");
   await exact.press("Enter");
