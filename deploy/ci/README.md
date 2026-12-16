@@ -201,10 +201,11 @@ two lists so they cannot drift. The check fails closed. A real runtime path,
 an empty file list, or a list that may be cut short (300 or more files, the most
 the API lists) counts as a runtime change, so the normal rule applies. A failed
 compare call, a missing or malformed file list, or a glob that cannot be turned
-into a pattern is exit 5, never a skip and never a guess. The ignored
-commit still deploys afterwards as its own release; nothing folds commits
-together. Rule B does not look at paths: an active release that is ahead of
-ours skips whatever it changed.
+into a pattern is exit 5, never a skip and never a guess.
+
+CI skips release and deploy for a docs-only push. A push containing runtime
+changes still produces its own release. Rule B compares commits regardless of
+which paths changed.
 
 **Rule B: never replace a newer active release.** The active release is the
 `head_sha` of the run whose marker step finished last (by the step's
