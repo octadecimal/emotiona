@@ -12,7 +12,9 @@ import {
 } from "./lines-draft";
 import type { LinesDraft, LinesSymbol, SymbolSetting } from "./lines-draft";
 import type { EditorProps } from "./registry";
-import { SymbolGlyph, useSelectedSymbol } from "./symbols-library";
+import { ReelInspector, useSelectedStop } from "./reel-inspector";
+import { SymbolGlyph } from "./symbol-glyph";
+import { useSelectedSymbol } from "./symbols-library";
 
 type Draft = EditorProps<LinesDraft>["draft"];
 
@@ -158,7 +160,7 @@ function SymbolFields({
     <form
       className="studio-symbol-form"
       onSubmit={apply}
-      onChange={() => draft.setPending(true)}
+      onChange={() => draft.setPending(true, "game")}
     >
       <label>
         Name
@@ -399,7 +401,7 @@ function InspectorFields({
   );
 }
 
-export function SymbolInspector({ draft }: EditorProps<LinesDraft>) {
+function SymbolDetails({ draft }: EditorProps<LinesDraft>) {
   const symbol = useSelectedSymbol(draft);
   const { id, value } = useStudioValue(draft.revision);
   if (!symbol) return <p>Select a symbol to inspect it.</p>;
@@ -418,5 +420,14 @@ export function SymbolInspector({ draft }: EditorProps<LinesDraft>) {
         draft={draft}
       />
     </>
+  );
+}
+
+export function SymbolInspector(props: EditorProps<LinesDraft>) {
+  const position = useSelectedStop(props.draft);
+  return position ? (
+    <ReelInspector {...props} position={position} />
+  ) : (
+    <SymbolDetails {...props} />
   );
 }

@@ -40,6 +40,8 @@ export const panelOrder: readonly Panel[] = [
 
 export interface EditorProps<Draft> {
   readonly draft: StudioDraft<Draft>;
+  readonly stage: Stage | undefined;
+  readonly available: readonly Stage[];
   readonly inspect: (selected: StudioSelection) => void;
   readonly openStage: (stage: Stage) => void;
 }

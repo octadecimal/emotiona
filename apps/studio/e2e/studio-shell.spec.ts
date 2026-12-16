@@ -249,3 +249,73 @@ test("the built scripts contain no shell fixture registration", async () => {
     expect(contents).not.toContain("studio-shell-fixture");
   }
 });
+
+test("replays a selected trace offline with keyboard and playback controls", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (["xhr", "fetch"].includes(request.resourceType())) {
+      requests.push(request.url());
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
+  await page.clock.install();
+  await page.goto("/e2e/studio-shell.html");
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: "From template" }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const player = page.getByRole("region", { name: "Selected round" });
+  const total = player.getByLabel("Round total");
+  const seek = player.getByRole("slider", { name: "Round event" });
+  await expect(total).toHaveText("0×");
+  await seek.press("End");
+  await expect(total).toHaveText("5000×");
+  await seek.press("ArrowLeft");
+  await expect(player.getByLabel("Award credited")).toHaveText("200×");
+  await expect(player.getByLabel("Award requested")).toHaveText("700×");
+  const grid = player.getByRole("table", { name: "Visible grid" });
+  await expect(grid.getByRole("cell")).toHaveCount(15);
+  const accepted = grid.getByRole("cell", { name: /accepted position/ });
+  await expect(accepted).toHaveCount(0);
+  if (page.viewportSize()?.width === 320) {
+    await expect(grid).toHaveCSS("animation-name", "none");
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  await player.getByRole("listbox", { name: "Event stream" }).selectOption("8");
+  await expect(total).toHaveText("4800×");
+  await expect(
+    grid.getByRole("cell", { name: "coral, accepted position" }),
+  ).toBeVisible();
+  await expect(
+    grid.getByRole("cell", { name: "blue, accepted position" }),
+  ).toBeVisible();
+  await expect(accepted).toHaveCount(2);
+  await seek.press("ArrowLeft");
+  await expect(accepted).toHaveCount(0);
+  await seek.press("ArrowRight");
+  await expect(accepted).toHaveCount(2);
+  await player.getByRole("button", { name: "Restart" }).click();
+  await expect(grid).toHaveCount(0);
+  await expect(accepted).toHaveCount(0);
+  await seek.press("ArrowRight");
+  await expect(seek).toHaveValue("1");
+  await player.getByLabel("Speed").selectOption("4");
+  await player.getByRole("button", { name: "Play", exact: true }).click();
+  await page.clock.runFor(300);
+  await expect(seek).toHaveValue("2");
+  await player.getByRole("button", { name: "Pause" }).click();
+  const paused = await seek.inputValue();
+  await page.clock.runFor(600);
+  await expect(seek).toHaveValue(paused);
+  await player.getByRole("button", { name: "Play", exact: true }).click();
+  await page.clock.runFor(3000);
+  await expect(player.getByRole("button", { name: "Replay" })).toBeVisible();
+  await expect(total).toHaveText("5000×");
+  expect(requests).toEqual([]);
+});

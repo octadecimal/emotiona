@@ -45,19 +45,27 @@ Rules:
 
 ### Slice 2: Round player
 
-- **Status:** in progress
+- **Status:** merged in #177
 - **Depends on:** Slice 1, studio-foundation/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [round player](../../apps/studio/src/round-player/player.tsx) with keyboard seeking, step and speed controls, pause, restart and reduced-motion support. The isolated Studio preview replays a selected golden trace offline and shows the intermediate credits and final total.
 
-**Outcome** Playback consumes shared events without recomputing wins (Decisions 1, 2).
+Rules:
 
-**Changes for members** Step through a round and inspect the award that changed its total.
+- Render recorded events, including credited awards and accepted positions when present. Reject gaps in the event sequence and inconsistent totals. Never recompute wins.
+- Keep natural, selected, weighted, scenario and automatic sources typed. Mark forced scenario grids explicitly and keep them separate from generated rounds.
+- Keep fixtures outside production registration and leave source selection to the owning editor or service.
 
-Render visible grids, accepted positions, counters, intermediate awards and totals. Separate natural, selected, weighted, scenario and automatic playback sources through typed adapters. Mark forced grids. Provide keyboard stepping, speed, seeking, pause and reduced motion.
-
-**Verify** Seek both directions over the golden trace. Restart, compare totals and reject missing events. Show one selected round without enabling network calls.
+For seeded playback, producers that capture accepted cells can pass the optional
+\`recordedAwards\` object alongside \`round\` to \`readPlayback\`. Key each entry by the
+unique \`award-applied\` payload ID from that same round. For example,
+\`{ "base-pay": { gridSequence: 7, positions: [[2, 1], [4, 0]] } }\` records two
+cells on reveal 7. Use the most recent \`grid-revealed\` sequence preceding the
+credit and supply distinct, zero-based \`[reel, row]\` pairs within its grid. Omit an
+entry when the producer captured no accepted cells for that credit. The player
+highlights the supplied cells while displaying the matching credit. The overlay
+is a Studio playback input outside the seeded round envelope.
 
 ### Slice 3: First complete journey
 

@@ -16,3 +16,7 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# Keep Linux release artifacts reproducible across independent builds.
+[profile.release.package.emotiona-contract]
+codegen-units = 1

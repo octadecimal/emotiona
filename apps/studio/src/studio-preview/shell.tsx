@@ -157,7 +157,7 @@ export function StudioShell<Draft>({
   const [panel, setPanel] = useState<Panel | null>(() =>
     window.matchMedia("(max-width: 640px)").matches
       ? null
-      : stage === "game"
+      : stage === "game" || !registry.panels.math
         ? "inspector"
         : "math",
   );
@@ -187,7 +187,13 @@ export function StudioShell<Draft>({
     },
     [draft, panel],
   );
-  const editorProps: EditorProps<Draft> = { draft, inspect, openStage };
+  const editorProps: EditorProps<Draft> = {
+    draft,
+    stage,
+    available,
+    inspect,
+    openStage,
+  };
 
   useLayoutEffect(() => {
     if (!visible) return;

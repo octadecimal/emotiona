@@ -14,19 +14,19 @@ async function openSymbols(page: Page) {
   await expect(page).toHaveURL(/studio-preview=game$/u);
 }
 
-test("opens Symbols alone, follows Diamond's references and undoes inspector changes", async ({
+test("opens Symbols, follows Diamond's references and undoes inspector changes", async ({
   page,
 }) => {
   await openSymbols(page);
   await expect(
-    page.getByRole("button", { name: "Targets Unavailable" }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Targets", exact: true }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Export Unavailable" }),
   ).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Reels", exact: true }),
-  ).toHaveCount(0);
+  ).toBeEnabled();
   const library = page.getByRole("table", { name: "Symbol library" });
   const diamond = library.getByRole("button", { name: "Diamond", exact: true });
   await diamond.focus();
@@ -37,8 +37,15 @@ test("opens Symbols alone, follows Diamond's references and undoes inspector cha
     inspector.getByRole("heading", { name: "Diamond", exact: true }),
   ).toBeVisible();
   await expect(library.getByRole("textbox")).toHaveCount(0);
-  await page.getByRole("button", { name: "Reel references" }).click();
-  await expect(page.getByText("1 of 10 stops · Positions 3")).toBeVisible();
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await expect(
+    page.getByRole("button", {
+      name: "Reel 1, stop 3, Diamond, visible middle",
+    }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(inspector.getByLabel("Diamond stops per reel")).toContainText(
+    "1 / 10",
+  );
   await page.getByRole("button", { name: "Paytable references" }).click();
   await expect(page.getByText("25×", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Game mode")).toHaveValue("base");

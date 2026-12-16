@@ -7,6 +7,8 @@ pub mod resolution;
 pub mod round;
 pub mod stream;
 
+pub mod modes;
+
 /// Exact millionths of the original total wager in the v1 wire contract.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(try_from = "String")]
