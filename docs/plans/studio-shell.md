@@ -45,19 +45,17 @@ Rules:
 
 ### Slice 2: Round player
 
-- **Status:** in progress
+- **Status:** merged in #177
 - **Depends on:** Slice 1, studio-foundation/3
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added the [round player](../../apps/studio/src/round-player/player.tsx) with keyboard seeking, step and speed controls, pause, restart and reduced-motion support. The isolated Studio preview replays a selected golden trace offline and shows the intermediate credits and final total.
 
-**Outcome** Playback consumes shared events without recomputing wins (Decisions 1, 2).
+Rules:
 
-**Changes for members** Step through a round and inspect the award that changed its total.
-
-Render visible grids, accepted positions, counters, intermediate awards and totals. Separate natural, selected, weighted, scenario and automatic playback sources through typed adapters. Mark forced grids. Provide keyboard stepping, speed, seeking, pause and reduced motion.
-
-**Verify** Seek both directions over the golden trace. Restart, compare totals and reject missing events. Show one selected round without enabling network calls.
+- Render recorded events, including credited awards and accepted positions when present. Reject gaps in the event sequence and inconsistent totals. Never recompute wins.
+- Keep natural, selected, weighted, scenario and automatic sources typed. Mark forced scenario grids explicitly and keep them separate from generated rounds.
+- Keep fixtures outside production registration and leave source selection to the owning editor or service.
 
 ### Slice 3: First complete journey
 
