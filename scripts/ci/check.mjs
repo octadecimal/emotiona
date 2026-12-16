@@ -11,7 +11,7 @@ export function selectWorkspace(docsOnly, env = process.env) {
     ? 'trusted' : 'regular';
 }
 
-export function checkJobs(docsOnly, path, hygiene, workspace, trustedWorkspace, browser) {
+export function checkJobs(docsOnly, path, hygiene, workspace, trustedWorkspace, browser, deployChecks, browserApi, release) {
   const validPath = docsOnly === 'true' && path === 'none'
     || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
   if (
@@ -19,17 +19,18 @@ export function checkJobs(docsOnly, path, hygiene, workspace, trustedWorkspace, 
     hygiene !== 'success' ||
     workspace !== (path === 'regular' ? 'success' : 'skipped') ||
     trustedWorkspace !== (path === 'trusted' ? 'success' : 'skipped') ||
-    browser !== (docsOnly === 'false' ? 'success' : 'skipped')
+    browser !== (docsOnly === 'false' ? 'success' : 'skipped') ||
+    [deployChecks, browserApi, release].some((result) => result !== (docsOnly === 'false' ? 'success' : 'skipped'))
   ) {
     throw new Error(
-      `Required CI jobs did not complete as expected (docs_only=${docsOnly}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}).`,
+      `Required CI jobs did not complete as expected (docs_only=${docsOnly}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, release=${release}).`,
     );
   }
 }
 
 export function checkShardJobs(jobs) {
-  for (const shard of [1, 2]) {
-    const name = `browser (${shard}/2)`;
+  for (const shard of [1, 2, 3, 4]) {
+    const name = `browser (${shard}/4)`;
     // A partial rerun can retain a successful sibling from a previous attempt.
     const latest = jobs.filter((job) => job.name === name)
       .sort((a, b) => b.run_attempt - a.run_attempt)[0];
@@ -70,7 +71,8 @@ function indexTests(tests, label) {
   return indexed;
 }
 
-export function checkBrowser(inventory, firstShard, secondShard) {
+export function checkBrowser(inventory, ...shards) {
+  if (shards.length !== 4) throw new Error('Expected four browser shards');
   const expected = indexTests(inventory, 'unsharded');
   if (!['setup', 'desktop', 'narrow-phone'].every(
     (project) => inventory.some((entry) => entry.project === project),
@@ -80,7 +82,7 @@ export function checkBrowser(inventory, firstShard, secondShard) {
   const seen = new Set();
   const counts = [];
   const setupIds = [...expected.keys()].filter((key) => key.startsWith('setup:'));
-  for (const [offset, tests] of [firstShard, secondShard].entries()) {
+  for (const [offset, tests] of shards.entries()) {
     const label = `browser shard ${offset + 1}`;
     const shard = indexTests(tests, label);
     if (!setupIds.every((key) => shard.has(key))) {
@@ -126,13 +128,13 @@ if (import.meta.main) {
     checkJobs(...args);
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
-  } else if (command === 'browser' && args.length === 3) {
+  } else if (command === 'browser' && args.length === 5) {
     const counts = checkBrowser(...args.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
     for (const { label, passed, skipped } of counts) {
       console.log(`${label}: ${passed} passed, ${skipped} documented skips`);
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
   }
 }

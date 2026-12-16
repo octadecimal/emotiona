@@ -6,10 +6,9 @@ name: Re-run failed main
 # run, or a second attempt, so a real failure fails twice and then stays failed.
 #
 # A re-run is safe for deploys. `gh run rerun --failed` also re-runs the jobs
-# that were skipped behind the failed one, so a new `check`, `release` and
-# `deploy` run as attempt 2. The release artifact is named for the attempt
-# (emotiona-release-2), so its artifact id, and with it the activation id
-# <sha>-<artifact id>, differs from attempt 1's. deploy/ci/deploy.sh still
+# that were skipped behind the failed one. If `release` already succeeded,
+# `deploy` reuses its artifact ID. If `release` runs again, it uploads a new
+# artifact with a new activation ID <sha>-<artifact id>. deploy/ci/deploy.sh
 # refuses to replace a newer active release, wherever it was activated, so
 # re-running an older commit after newer ones deployed skips instead of
 # rolling back. See "Flaky failures on main" in deploy/ci/README.md.
