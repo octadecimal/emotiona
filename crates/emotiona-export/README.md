@@ -1,13 +1,13 @@
 # Studio consumer archives
 
-The server produces seeded v2 and v3 archives. Use `read_run_package` to verify and
+The server produces seeded v2, v3 and v5 archives. Use `read_run_package` to verify and
 read one, or run the consumer example with `--run`.
 
 ~~~sh
 cargo run --locked -p emotiona-export --example inspect -- --run emotiona-rounds.tar 0
 ~~~
 
-## Seeded archives v2 and v3
+## Seeded archives
 
 The archive starts with the same five USTAR paths and ordering as v1. The manifest
 limit is 256 KiB. Each entry keeps the same length and SHA-256 checks. Records
@@ -16,7 +16,7 @@ use compact JSON with sorted object keys and one final LF, except
 and a final LF. Their SHA-256 before the LF is the snapshot's math identity
 and covers the pinned evaluator and stream versions.
 
-Both archive versions allow evaluators 1 (cyclic Lines), 3 (independent
+These archive versions allow evaluators 1 (cyclic Lines), 3 (independent
 cells) and 4 (win rules). Free Spins and later evaluators require an archive
 event contract that covers their capabilities.
 
@@ -34,6 +34,20 @@ V2 contains exactly the five core entries. V3 adds at least one optional entry
 after them in the order shown. The manifest includes its length and digest.
 The reader checks each optional entry against the verified core data. Leave
 both optional files unchecked for consumers that expect v2.
+
+V5 adds `patternPins` to `targets.json` for manually refined pools. It maps
+each refined exact payout to replay pattern fingerprints and their pinned
+conditional shares in basis points. A pattern's pinned share is split evenly
+among its seeds. Automatic seeds split the remaining share evenly. The reader
+replays the checkpoint, verifies the pins against the represented patterns and
+recomputes every pool row's weight. The same two optional entries are available.
+
+V5 also requires a manifest `distributionHash`. It is the SHA-256 of the domain
+`emotiona-lines-refined-distribution-v1` followed by a NUL byte and compact JSON
+for `[runHash, patternPins]`. Serialize payout keys in numeric order and
+fingerprint keys in lexical order. The reader recomputes the distribution hash
+from the restored run and its pins. The run hash still identifies discovery
+and its checkpoint.
 
 Weights and odds use reduced rational values with decimal-string numerators
 and denominators. The reader reopens the definition, restores the checkpoint,

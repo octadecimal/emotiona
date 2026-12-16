@@ -268,6 +268,41 @@ async fn real_generation_admits_without_the_test_driver() {
     assert_eq!(job["seedCount"], 1);
 }
 
+#[tokio::test]
+async fn an_unfinished_search_cannot_create_a_refinement() {
+    let site = site();
+    let router = signed_in(emotiona_api::app(site.config()), &site.sign_in().await);
+    assert_eq!(
+        call(router.clone(), "POST", PATH, real_submission())
+            .await
+            .0,
+        202
+    );
+    let requested = "00000000000000000000000000000002";
+    let refinement = json!({
+        "owner": common::MEMBER, "id": requested, "payout": "2000000",
+        "inputDigest": "a".repeat(64), "resultDigest": "b".repeat(64),
+        "pins": {("a".repeat(64)): 10000}
+    });
+    assert_eq!(
+        call(
+            router.clone(),
+            "POST",
+            &format!("{PATH}/{ID}/refine-weights"),
+            refinement
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        call(router, "GET", &format!("{PATH}/{requested}"), Value::Null)
+            .await
+            .0,
+        404
+    );
+}
+
 fn free_spins_submission() -> Value {
     let mut input = real_submission();
     input["draft"] = serde_json::from_str(include_str!(

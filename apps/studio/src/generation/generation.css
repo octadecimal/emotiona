@@ -148,3 +148,12 @@
     transition: none;
   }
 }
+
+.generation-patterns li {
+  border-bottom: 1px solid #788da64d;
+  padding-block: 0.5rem;
+}
+
+.generation-patterns input[type="number"] {
+  width: 5rem;
+}

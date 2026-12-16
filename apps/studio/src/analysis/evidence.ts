@@ -1,3 +1,4 @@
+import { readWeightPins, verifyPatternMix } from "../generation/weights";
 import {
   fraction,
   type AllocationFraction,
@@ -171,6 +172,11 @@ export function decodeAnalysis(
     return invalid();
   const input = record(inputArtifact.data);
   const result = record(resultArtifact.data);
+  const pins = readWeightPins(input.weightPins);
+  if (
+    JSON.stringify(pins) !== JSON.stringify(readWeightPins(result.weightPins))
+  )
+    return invalid();
   const mathHash = hash(input.snapshotHash);
   const planHash = hash(input.planHash);
   const runHash = hash(input.runHash);
@@ -230,6 +236,7 @@ export function decodeAnalysis(
   const represented: WeightedReturn[] = [];
   const buckets = new Set<bigint>();
   const ordinals = new Set<number>();
+  let refinedPayouts = 0;
   for (const value of list(pool.buckets, plannedRows.size)) {
     const bucket = record(value);
     const row = weighted(bucket, cap);
@@ -242,23 +249,32 @@ export function decodeAnalysis(
     )
       return invalid();
     buckets.add(row.payout);
+    const bucketPins = pins?.[row.payout.toString()];
     const outcomes = list(bucket.outcomes, maxRetained);
     if (outcomes.length === 0) {
       if (
         bucket.conditionalShare !== null ||
+        bucketPins !== undefined ||
+        bucket.patternSharePerSeed !== undefined ||
         (bucket.missingStatus !== "unsearched" &&
           bucket.missingStatus !== "exhausted")
       )
         return invalid();
       continue;
     }
-    const conditional = record(bucket.conditionalShare);
-    if (
-      bucket.missingStatus !== null ||
-      conditional.numerator !== "1" ||
-      conditional.denominator !== outcomes.length.toString()
-    )
-      return invalid();
+    if (bucket.missingStatus !== null) return invalid();
+    if (bucketPins) {
+      verifyPatternMix(bucket, outcomes, bucketPins);
+      refinedPayouts++;
+    } else {
+      const conditional = record(bucket.conditionalShare);
+      if (
+        conditional.numerator !== "1" ||
+        conditional.denominator !== outcomes.length.toString() ||
+        bucket.patternSharePerSeed !== undefined
+      )
+        return invalid();
+    }
     for (const value of outcomes) {
       const outcome = record(value);
       const ordinal = count(outcome.ordinal, searched - 1);
@@ -271,11 +287,11 @@ export function decodeAnalysis(
       ordinals.size + unclassifiedAttempts > searched
     )
       return invalid();
-    // Each complete round carries bucket probability × conditional seed share.
-    // All rounds within a bucket share the same total, so coalesce their mass.
+    // The conditional shares sum to one within each represented payout.
     represented.push(row);
   }
   if (
+    refinedPayouts !== Object.keys(pins ?? {}).length ||
     [...plannedRows.values()].some(
       (row) => row.probability.numerator > 0n && !buckets.has(row.payout),
     )

@@ -28,6 +28,7 @@ import {
 import type { LiveGeneration } from "./live-state";
 import { useGenerationSelection, verifyGenerationSelection } from "./selection";
 import type { SavedGenerationRun } from "./selection";
+import { WeightInspector } from "./weight-inspector";
 import "./generation.css";
 
 const presets = {
@@ -422,6 +423,8 @@ function SavedResults() {
   const selection = useGenerationSelection();
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState<string | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [refined, setRefined] = useState<string>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -440,6 +443,7 @@ function SavedResults() {
       );
       if (next.signal.aborted) return;
       selection.select(run, report);
+      setInspecting(false);
     } catch (error) {
       if (!next.signal.aborted)
         setIssue(
@@ -479,6 +483,32 @@ function SavedResults() {
         </p>
       )}
       {selection?.report && <PoolSummary report={selection.report} />}
+      {selection && active && selection.report && (
+        <>
+          {refined === active.id && (
+            <p role="status">Saved a new result. Verify it before export.</p>
+          )}
+          <div className="studio-preview-actions generation-actions">
+            <button
+              type="button"
+              aria-expanded={inspecting}
+              onClick={() => setInspecting(!inspecting)}
+            >
+              {inspecting ? "Hide payout weights" : "Inspect payout weights"}
+            </button>
+          </div>
+          {inspecting && (
+            <WeightInspector
+              run={active}
+              owner={selection.owner}
+              onSaved={(run, report) => {
+                selection.select(run, report);
+                setRefined(run.id);
+              }}
+            />
+          )}
+        </>
+      )}
       {issue && <p role="alert">{issue}</p>}
     </section>
   );

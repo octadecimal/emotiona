@@ -109,6 +109,8 @@ function readReadiness(value: unknown) {
         : text(generationRecord(data.revision).revisionId),
     mathHash: digest(data.mathHash),
     runHash: digest(data.runHash),
+    distributionHash:
+      data.distributionHash == null ? null : digest(data.distributionHash),
     planHash: digest(data.planHash),
     evaluatorVersion: count(data.evaluatorVersion),
     streamVersion: count(data.streamVersion),

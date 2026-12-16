@@ -1,5 +1,9 @@
 use super::Error;
-use crate::{Amount, feasibility::ExactTarget, stream::Seed};
+use crate::{
+    Amount,
+    feasibility::{ExactTarget, Share},
+    stream::Seed,
+};
 use num_bigint::BigUint;
 use num_rational::Ratio;
 use num_traits::{One, Zero};
@@ -18,20 +22,11 @@ pub(super) struct IntegerWeights {
 
 impl IntegerWeights {
     pub(super) fn new(keys: &[ExactTarget]) -> Result<Self, Error> {
-        let positive = || keys.iter().filter(|key| !key.probability.is_zero());
-        // A reduced ratio's numerator is the previous denominator / gcd.
-        // This computes the exact LCM without expanding weight into entries.
-        let mut denominator = BigUint::one();
-        for key in positive() {
-            let divisor = key.probability.denominator();
-            denominator = Ratio::new(denominator, divisor.clone()).numer() * divisor;
-            if denominator.bits() > MAX_INTEGER_BITS {
-                return Err(Error::ArithmeticLimit);
-            }
-        }
+        let positive = keys.iter().filter(|key| !key.probability.is_zero());
+        let denominator = common_denominator(positive.clone().map(|key| &key.probability))?;
         let mut cumulative = Vec::new();
         let mut end = BigUint::zero();
-        for key in positive() {
+        for key in positive {
             let probability = &key.probability;
             end += (&denominator / probability.denominator()) * probability.numerator();
             cumulative.push((key.payout, end.clone()));
@@ -61,6 +56,50 @@ pub(super) fn pick_seed(seed: Seed, count: usize) -> Result<usize, Error> {
     draw(seed, SEED_DOMAIN, &BigUint::from(count))?
         .try_into()
         .map_err(|_| Error::ArithmeticLimit)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ConditionalWeights {
+    denominator: BigUint,
+    cumulative: Vec<BigUint>,
+}
+
+impl ConditionalWeights {
+    pub(super) fn new<'a>(shares: impl Iterator<Item = &'a Share> + Clone) -> Result<Self, Error> {
+        let denominator = common_denominator(shares.clone())?;
+        let mut end = BigUint::zero();
+        let cumulative = shares
+            .map(|share| {
+                end += (&denominator / share.denominator()) * share.numerator();
+                end.clone()
+            })
+            .collect();
+        if end != denominator {
+            return Err(Error::StaleIdentity);
+        }
+        Ok(Self {
+            denominator,
+            cumulative,
+        })
+    }
+
+    pub(super) fn pick(&self, seed: Seed) -> Result<usize, Error> {
+        let ticket = draw(seed, SEED_DOMAIN, &self.denominator)?;
+        Ok(self.cumulative.partition_point(|end| *end <= ticket))
+    }
+}
+
+fn common_denominator<'a>(shares: impl Iterator<Item = &'a Share>) -> Result<BigUint, Error> {
+    // The reduced numerator is the previous denominator / gcd.
+    let mut denominator = BigUint::one();
+    for share in shares {
+        let divisor = share.denominator();
+        denominator = Ratio::new(denominator, divisor.clone()).numer() * divisor;
+        if denominator.bits() > MAX_INTEGER_BITS {
+            return Err(Error::ArithmeticLimit);
+        }
+    }
+    Ok(denominator)
 }
 
 fn draw(seed: Seed, domain: &[u8], bound: &BigUint) -> Result<BigUint, Error> {
@@ -127,6 +166,22 @@ mod tests {
         let bound = BigUint::from(100u32);
         assert_eq!(draw(seed, KEY_DOMAIN, &bound).unwrap(), 79u32.into());
         assert_eq!(draw(seed, SEED_DOMAIN, &bound).unwrap(), 59u32.into());
+    }
+
+    #[test]
+    fn conditional_draw_uses_exact_intervals_for_nonuniform_seeds() {
+        let shares = [
+            Share::new(1, 10).unwrap(),
+            Share::new(4, 10).unwrap(),
+            Share::new(5, 10).unwrap(),
+        ];
+        let weights = ConditionalWeights::new(shares.iter()).unwrap();
+        // The first two 4-bit tickets are 11 (rejected), followed by 5.
+        // Ticket 5 starts the third interval [5,10).
+        assert_eq!(weights.denominator, 10u32.into());
+        assert_eq!(weights.cumulative, [1u32.into(), 5u32.into(), 10u32.into()]);
+        assert_eq!(weights.pick([0; 32]).unwrap(), 2);
+        assert_eq!(pick_seed([0; 32], 3).unwrap(), 1);
     }
 
     #[test]

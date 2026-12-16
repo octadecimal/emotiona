@@ -231,6 +231,222 @@ fn rejects(bytes: Vec<u8>, expected: &str) {
     assert!(error.contains(expected), "{error}");
 }
 
+fn refined_fixture<T>(
+    test: impl FnOnce(Generation<'_>, &ResolvedSnapshot, Discovery, Vec<String>) -> T,
+) -> T {
+    let snapshot = resolve_lines(
+        &json!({
+            "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"test","modeId":"base",
+            "modes":[{
+                "id":"base","symbols":["A","B"],
+                "strips":[["A","B"],["A"],["A"],["A"],["A"]],
+                "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards":[{"symbolId":"A","count":5,"amount":["2"],"quantize":"exact"},
+                          {"symbolId":"B","count":1,"amount":["2"],"quantize":"exact"}]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let plan = serde_json::from_value(json!({
+        "cap":"2000000","ranges":[],
+        "exacts":[{"payout":"2000000","probability":{"numerator":"1","denominator":"1"}}]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 12,
+            evidence_seeds: 0,
+            enumeration_limit: 2,
+            max_retained: 12,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..12).unwrap();
+    let patterns: Vec<_> = discovery
+        .outcomes()
+        .map(|outcome| outcome.pattern_hash.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    assert_eq!(patterns.len(), 2);
+    test(run, &snapshot, discovery, patterns)
+}
+
+fn make_refined(points: u16, supplements: Supplements) -> Vec<u8> {
+    refined_fixture(|run, snapshot, discovery, patterns| {
+        let pins = BTreeMap::from([(
+            Amount(2_000_000),
+            BTreeMap::from([(patterns[0].clone(), points)]),
+        )]);
+        encode_run_package_with_supplements(
+            Kind::Verified,
+            Origin {
+                run_id: "refined".into(),
+                revision_id: None,
+                input_digest: "a".repeat(64),
+                result_digest: "b".repeat(64),
+            },
+            &run.with_pattern_pins(pins),
+            snapshot,
+            &discovery,
+            supplements,
+            usize::MAX,
+        )
+        .unwrap()
+    })
+}
+
+#[test]
+fn refined_archives_bind_reweighted_rows_and_pins_to_the_distribution_identity() {
+    let first = make_refined(6_000, Supplements::default());
+    let second = make_refined(7_000, Supplements::default());
+    let first: Value = serde_json::from_slice(&unpack(&first)[0]).unwrap();
+    let second_parts = unpack(&second);
+    let manifest: Value = serde_json::from_slice(&second_parts[0]).unwrap();
+    assert_eq!(first["runHash"], manifest["runHash"]);
+    assert!(
+        first["distributionHash"].is_string(),
+        "refinement requires a distribution identity"
+    );
+    assert_ne!(first["distributionHash"], manifest["distributionHash"]);
+    rejects(
+        repack(second_parts.clone(), |manifest, _| {
+            manifest["distributionHash"] = first["distributionHash"].clone();
+        }),
+        "distribution identity disagrees",
+    );
+    rejects(
+        repack(second_parts.clone(), |_, bodies| {
+            let mut rows = records(&bodies[2]);
+            rows[0]["weight"] = json!(share(1, 100));
+            bodies[2] = encode_records(rows);
+        }),
+        "pool row differs",
+    );
+    for legacy in [2, 3] {
+        rejects(
+            repack(second_parts.clone(), |manifest, _| {
+                manifest["version"] = json!(legacy);
+                manifest.as_object_mut().unwrap().remove("distributionHash");
+            }),
+            "archive version disagrees",
+        );
+    }
+    rejects(
+        repack(unpack(&make(Kind::Verified, 1).unwrap()), |manifest, _| {
+            manifest["version"] = json!(5);
+            manifest["distributionHash"] = first["distributionHash"].clone();
+        }),
+        "archive version disagrees",
+    );
+    rejects(
+        repack(second_parts, |manifest, _| {
+            manifest.as_object_mut().unwrap().remove("distributionHash");
+        }),
+        "distribution identity disagrees",
+    );
+
+    for supplements in [
+        Supplements::default(),
+        Supplements {
+            math_report: true,
+            replay_evidence: true,
+        },
+    ] {
+        let archive = make_refined(6_000, supplements);
+        let package = read_run_package(archive.as_slice(), Some(0)).unwrap();
+        assert_eq!(package.kind, Kind::Verified);
+        assert_eq!(package.supplements, supplements);
+        assert_eq!(package.payout_weights[&Amount(2_000_000)], share(1, 1));
+        assert_eq!(package.rtp, share(2, 1));
+        assert_eq!(package.pool.len(), 12);
+        assert!(package.round.is_some());
+    }
+}
+
+#[test]
+fn refined_pool_bounds_pins_and_draws_the_exact_conditional_intervals() {
+    use emotiona_contract::generation::Error;
+
+    refined_fixture(|run, snapshot, discovery, _| {
+        let first = discovery.outcomes().next().unwrap().pattern_hash.clone();
+        let second = discovery
+            .outcomes()
+            .find(|outcome| outcome.pattern_hash != first)
+            .unwrap()
+            .pattern_hash
+            .clone();
+        let pins = |entries| BTreeMap::from([(Amount(2_000_000), entries)]);
+        for (entries, message) in [
+            (
+                BTreeMap::from([(first.clone(), 0)]),
+                "Every retained pattern",
+            ),
+            (
+                BTreeMap::from([(first.clone(), 10_001)]),
+                "Pinned shares exceed",
+            ),
+            (
+                BTreeMap::from([(first.clone(), 10_000)]),
+                "Leave a positive share",
+            ),
+            (
+                BTreeMap::from([(first.clone(), 1), (second.clone(), 9_998)]),
+                "Leave a positive share",
+            ),
+            (BTreeMap::from([("0".repeat(64), 1)]), "no retained seeds"),
+        ] {
+            let attempt =
+                Generation::from_allocation(snapshot, run.allocation().clone(), run.settings());
+            let attempt = attempt.unwrap().with_pattern_pins(pins(entries));
+            assert!(
+                matches!(attempt.build_pool(&discovery), Err(Error::InvalidPatternPins(reason)) if reason.contains(message))
+            );
+        }
+
+        let run = run.with_pattern_pins(pins(BTreeMap::from([
+            (first.clone(), 6_000),
+            (second, 4_000),
+        ])));
+        let pool = run.build_pool(&discovery).unwrap();
+        assert!(pool.is_complete());
+        let outcomes: Vec<_> = pool.buckets()[0].outcome_weights().collect();
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|(outcome, _)| outcome.pattern_hash == first)
+                .count(),
+            8
+        );
+        assert!(outcomes.iter().all(|(outcome, weight)| {
+            weight
+                == &if outcome.pattern_hash == first {
+                    share(3, 40)
+                } else {
+                    share(1, 10)
+                }
+        }));
+        // Independent Final sample tickets out of 40: 33, 18, 30, 28, 32, 29.
+        let sampled: Vec<_> = (0u32..6)
+            .map(|index| {
+                let entropy = Sha256::new()
+                    .chain_update(b"emotiona-analysis-sampling-v1\0")
+                    .chain_update([0; 32])
+                    .chain_update(index.to_be_bytes())
+                    .finalize()
+                    .into();
+                run.sample(&pool, entropy).unwrap().ordinal
+            })
+            .collect();
+        assert_eq!(sampled, [10, 5, 9, 8, 10, 9]);
+    });
+}
+
 #[test]
 fn verified_archive_reopens_with_exact_odds_and_selected_ledger() {
     let bytes = make(Kind::Verified, 1).unwrap();

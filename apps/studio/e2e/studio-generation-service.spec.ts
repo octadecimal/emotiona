@@ -345,6 +345,15 @@ test("reviews live runs, replays a round and downloads eligible packages", async
 });
 
 function changeRetainedPayout(run: string) {
+  updateStoredResult(run, (original) =>
+    original.replace(
+      /("ordinal":0,"seed":\[[^\]]+\],"payout":)"2000000"/u,
+      '$1"1000000"',
+    ),
+  );
+}
+
+function updateStoredResult(run: string, change: (original: string) => string) {
   const dir = process.env.EMOTIONA_DATA_DIR;
   if (!dir) throw new Error("Expected disposable E2E data");
   const db = new DatabaseSync(join(dir, "accounts.sqlite3"), {
@@ -359,10 +368,7 @@ function changeRetainedPayout(run: string) {
     if (!(artifact instanceof Uint8Array))
       throw new Error("Missing run artifact");
     const original = Buffer.from(artifact).toString();
-    const changed = original.replace(
-      /("ordinal":0,"seed":\[[^\]]+\],"payout":)"2000000"/u,
-      '$1"1000000"',
-    );
+    const changed = change(original);
     expect(changed).not.toBe(original);
     const bytes = Buffer.from(changed);
     const digest = createHash("sha256").update(bytes).digest("hex");
@@ -373,6 +379,7 @@ function changeRetainedPayout(run: string) {
         )
         .run(bytes, digest, run).changes,
     ).toBe(1);
+    return digest;
   } finally {
     db.close();
   }
@@ -420,7 +427,10 @@ async function downloadInStudio(page: Page, saveTo: string) {
   ]);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
   await download.saveAs(saveTo);
-  const bytes = await readFile(saveTo);
+  return archiveFiles(await readFile(saveTo));
+}
+
+function archiveFiles(bytes: Buffer) {
   const files = new Map<string, Buffer>();
   for (let offset = 0; bytes[offset];) {
     const header = bytes.subarray(offset, offset + 512);
@@ -439,3 +449,419 @@ function manifest(files: ReadonlyMap<string, Buffer>): unknown {
   if (!body) throw new Error("Missing manifest");
   return JSON.parse(body.toString());
 }
+
+test("refines a real 197-of-200 payout without moving its exact mass", async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(60_000);
+  const owner =
+    info.project.name === "desktop" ? "export-desktop" : "export-phone";
+  const id = randomBytes(16).toString("hex");
+  await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("button", { name: "Try Studio preview" }),
+  ).toBeVisible();
+  // With this fixed prefix and three cyclic stops, 94 top-line and 103
+  // middle-line wins each pay 900×. The other 103 seeds pay zero.
+  const submission = await request(page, jobs, {
+    version: 1,
+    driver: "lines-generation-v1",
+    owner,
+    id,
+    draft: {
+      version: 1,
+      evaluatorVersion: 1,
+      streamVersion: 1,
+      id: "weight-demo",
+      modeId: "base",
+      modes: [
+        {
+          id: "base",
+          symbols: ["a", "b"],
+          strips: [["a", "b", "b"], ["a"], ["a"], ["a"], ["a"]],
+          lines: [
+            { id: "top", rows: [0, 0, 0, 0, 0] },
+            { id: "middle", rows: [1, 1, 1, 1, 1] },
+          ],
+          awards: [
+            { symbolId: "a", count: 5, amount: ["900"], quantize: "exact" },
+          ],
+        },
+      ],
+    },
+    plan: {
+      cap: "900000000",
+      exacts: [
+        {
+          payout: "0",
+          probability: { numerator: "9999", denominator: "10000" },
+        },
+        {
+          payout: "900000000",
+          probability: { numerator: "1", denominator: "10000" },
+          minima: { distinctSeeds: 200 },
+        },
+      ],
+      ranges: [],
+    },
+    settings: {
+      seedPrefix: Array<number>(24).fill(0),
+      seedBudget: 300,
+      maxRetained: 300,
+      evidenceSeeds: 0,
+      enumerationLimit: 3,
+    },
+  });
+  expect(submission.status, JSON.stringify(submission.data)).toBe(202);
+  const resultPath = `${jobs}/${id}/result`;
+  await expect
+    .poll(async () => (await request(page, resultPath)).status, {
+      timeout: 15_000,
+    })
+    .toBe(200);
+  const old = await request(page, resultPath);
+  const probability = { numerator: "1", denominator: "10000" };
+  expect(old.data).toMatchObject({
+    pool: {
+      buckets: [
+        { payout: "0" },
+        {
+          payout: "900000000",
+          probability,
+          diversity: { distinctSeeds: 197, patterns: 2 },
+        },
+      ],
+      assignedRtp: { numerator: "9", denominator: "100" },
+      shortfalls: [
+        { actual: { distinctSeeds: 197 }, required: { distinctSeeds: 200 } },
+      ],
+    },
+  });
+  const source = await artifacts(page, id);
+  await page.evaluate(
+    ({ owner, source }) => {
+      localStorage.setItem(
+        `emotiona:generation-results:${owner}`,
+        JSON.stringify({ selected: source.id, runs: [source] }),
+      );
+    },
+    { owner, source },
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.getByRole("button", { name: /Quick start/u }).click();
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  const library = page.getByRole("region", { name: "Saved results" });
+  const inspect = library.getByRole("button", {
+    name: "Inspect payout weights",
+  });
+  await expect(inspect).toBeVisible();
+  await inspect.click();
+  const inspector = library.getByRole("region", {
+    name: "Payout weight inspector",
+  });
+  await inspector.getByLabel("Payout range").selectOption("900000000");
+  await inspector.getByRole("button", { name: "900× payout" }).click();
+  await expect(inspector.getByText("0.01%", { exact: true })).toBeVisible();
+  await expect(inspector.getByText("9%", { exact: true })).toBeVisible();
+  await expect(
+    inspector.getByText("197 / 200 required seeds · Diversity shortfall"),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Back to payouts" }).click();
+  await expect(
+    inspector.getByRole("button", { name: "900× payout" }),
+  ).toBeFocused();
+  await inspector.getByRole("button", { name: "900× payout" }).click();
+
+  const bucket = (
+    old.data as {
+      pool: {
+        buckets: Array<{
+          outcomes: Array<{ ordinal: number; patternHash: string }>;
+        }>;
+      };
+    }
+  ).pool.buckets[1];
+  const first = bucket?.outcomes[0]?.patternHash;
+  const second = bucket?.outcomes.find(
+    (outcome) => outcome.patternHash !== first,
+  )?.patternHash;
+  if (!first || !second) throw new Error("Expected two replayed patterns.");
+  const refine = `${jobs}/${id}/refine-weights`;
+  const invalidId = randomBytes(16).toString("hex");
+  const binding = { ...source, owner, id: invalidId, payout: "900000000" };
+  expect(
+    await request(page, refine, {
+      ...binding,
+      pins: { ["0".repeat(64)]: 6000 },
+    }),
+  ).toMatchObject({
+    status: 422,
+    data: { error: { message: "A pinned pattern has no retained seeds." } },
+  });
+  expect(
+    await request(page, refine, {
+      ...binding,
+      pins: { [first]: 6000, [second]: 6000 },
+    }),
+  ).toMatchObject({
+    status: 422,
+    data: { error: { message: "Pinned shares exceed 100%." } },
+  });
+  expect(await request(page, `${jobs}/${invalidId}`)).toMatchObject({
+    status: 404,
+  });
+  for (const digest of ["inputDigest", "resultDigest"]) {
+    expect(
+      await request(page, refine, {
+        ...binding,
+        [digest]: "0".repeat(64),
+        pins: { [first]: 6000 },
+      }),
+    ).toMatchObject({ status: 404 });
+  }
+  const foreign = await browser.newPage({
+    baseURL: new URL(page.url()).origin,
+  });
+  try {
+    await foreign.goto("/");
+    await foreign.getByLabel("Username").fill("studio-guest");
+    await foreign.getByLabel("Password").fill("test");
+    await foreign.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      foreign.getByRole("button", { name: "Try Studio preview" }),
+    ).toBeVisible();
+    expect(
+      await request(foreign, refine, { ...binding, pins: { [first]: 6000 } }),
+    ).toMatchObject({ status: 409 });
+    expect(
+      await request(foreign, refine, {
+        ...binding,
+        owner: "studio-guest",
+        pins: { [first]: 6000 },
+      }),
+    ).toMatchObject({ status: 404 });
+  } finally {
+    await foreign.close();
+  }
+
+  await inspector.getByLabel("Pin pattern 1").check();
+  await inspector.getByLabel("Pattern 1 share (%)").fill("100");
+  await expect(inspector.getByRole("alert")).toContainText("positive share");
+  const save = inspector.getByRole("button", { name: "Save as new result" });
+  await expect(save).toBeDisabled();
+  await inspector.getByLabel("Pattern 1 share (%)").fill("60");
+  let committedId: string | undefined;
+  await page.route(
+    `**${refine}`,
+    async (route) => {
+      const committed = await route.fetch();
+      expect(committed.status(), await committed.text()).toBe(202);
+      committedId = ((await committed.json()) as { id: string }).id;
+      await route.fulfill({
+        status: 503,
+        json: { error: { message: "Test response lost" } },
+      });
+    },
+    { times: 1 },
+  );
+  await save.click();
+  await expect(inspector.getByRole("alert")).toHaveText("Test response lost");
+  await library.getByRole("button", { name: "Hide payout weights" }).click();
+  await inspect.click();
+  await inspector.getByLabel("Payout range").selectOption("900000000");
+  await inspector.getByRole("button", { name: "900× payout" }).click();
+  await inspector.getByLabel("Pin pattern 1").check();
+  await inspector.getByLabel("Pattern 1 share (%)").fill("60");
+  const refinedResponse = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === refine,
+  );
+  await save.click();
+  const response = await refinedResponse;
+  expect(response.status(), await response.text()).toBe(202);
+  const refined = ((await response.json()) as { id: string }).id;
+  expect(refined).not.toBe(id);
+  expect(refined).toBe(committedId);
+  expect(
+    await request(page, refine, {
+      ...binding,
+      id: refined,
+      pins: { [first]: 6500 },
+    }),
+  ).toMatchObject({ status: 409 });
+  await expect(
+    library.getByText("Saved a new result. Verify it before export."),
+  ).toBeVisible();
+  await expect(inspector.getByText("Pattern 1 · 60%")).toBeVisible();
+  await expect(inspector.getByText("Pattern 2 · 40%")).toBeVisible();
+  const newResult = await request(page, `${jobs}/${refined}/result`);
+  expect(newResult.etag).not.toBe(old.etag);
+  expect(newResult.data).toMatchObject({
+    sourceJob: id,
+    weightPins: { "900000000": { [first]: 6000 } },
+    pool: {
+      searched: 300,
+      assignedRtp: { numerator: "9", denominator: "100" },
+      buckets: [
+        { payout: "0" },
+        {
+          payout: "900000000",
+          probability,
+          diversity: { distinctSeeds: 197, patterns: 2 },
+        },
+      ],
+      shortfalls: [
+        { actual: { distinctSeeds: 197 }, required: { distinctSeeds: 200 } },
+      ],
+    },
+  });
+  const newBinding = await artifacts(page, refined);
+  expect(newBinding.inputDigest).not.toBe(source.inputDigest);
+  const sampling = {
+    owner,
+    inputDigest: newBinding.inputDigest,
+    resultDigest: newBinding.resultDigest,
+    source: "final",
+    seed: Array<number>(32).fill(0),
+    rounds: 32,
+  };
+  const samplePath = `${jobs}/${refined}/sample`;
+  const sample = await request(page, samplePath, sampling);
+  expect(sample).toMatchObject({
+    status: 200,
+    data: {
+      source: sampling.source,
+      inputDigest: sampling.inputDigest,
+      resultDigest: sampling.resultDigest,
+    },
+  });
+  expect((sample.data as { draws: unknown[] }).draws).toHaveLength(32);
+  expect(await request(page, samplePath, sampling)).toEqual(sample);
+  expect(
+    await request(page, samplePath, {
+      ...sampling,
+      inputDigest: source.inputDigest,
+      resultDigest: source.resultDigest,
+    }),
+  ).toMatchObject({ status: 404 });
+  expect(await request(page, resultPath)).toEqual(old);
+  expect(await request(page, `${jobs}/${refined}/trace/0`)).toEqual(
+    await request(page, `${jobs}/${id}/trace/0`),
+  );
+  expect(
+    await request(page, `${jobs}/${refined}/package-readiness`, {
+      owner,
+      inputDigest: source.inputDigest,
+      resultDigest: source.resultDigest,
+    }),
+  ).toMatchObject({ status: 409 });
+  const stages = page.getByRole("navigation", { name: "Studio stages" });
+  await stages.getByRole("button", { name: "Analyze", exact: true }).click();
+  const analyze = page.getByRole("region", { name: "Analyze", exact: true });
+  await expect(
+    analyze.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+  await expect(analyze.getByRole("code")).toHaveText([refined]);
+  await stages.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(
+    page.getByRole("radio", { name: "Verified", exact: true }),
+  ).toBeDisabled();
+  expect(await requestPackage(page, owner, refined, "verified")).toMatchObject({
+    status: 422,
+  });
+  const development = await requestPackage(page, owner, refined, "development");
+  expect(development).toMatchObject({ status: 201 });
+  const archive = await page.request.get(
+    `${jobs}/${refined}/packages/${development.id}`,
+  );
+  expect(archive.ok()).toBe(true);
+  const files = archiveFiles(await archive.body());
+  expect(manifest(files)).toMatchObject({
+    version: 5,
+    kind: "development",
+    origin: {
+      runId: refined,
+      inputDigest: newBinding.inputDigest,
+      resultDigest: newBinding.resultDigest,
+    },
+    seedShortfalls: [{ actual: "197", required: "200" }],
+  });
+  expect(
+    (manifest(files) as { distributionHash: string }).distributionHash,
+  ).toMatch(/^[a-f0-9]{64}$/u);
+  const rows = files.get("pool.ndjson")?.toString().trim().split("\n");
+  expect(rows).toHaveLength(300);
+  let pinnedCount = 0;
+  let automaticCount = 0;
+  for (const line of rows ?? []) {
+    const row = JSON.parse(line) as {
+      payout: string;
+      ordinal: number;
+      weight: { numerator: string; denominator: string };
+    };
+    if (row.payout !== "900000000") continue;
+    const isPinned =
+      bucket?.outcomes.find((outcome) => outcome.ordinal === row.ordinal)
+        ?.patternHash === first;
+    const { numerator, denominator } = row.weight;
+    // 60% of 1/10,000 divided among 94 seeds, and 40% among 103.
+    expect(BigInt(numerator) * (isPinned ? 4_700_000n : 5_150_000n)).toBe(
+      BigInt(denominator) * (isPinned ? 3n : 2n),
+    );
+    if (isPinned) pinnedCount++;
+    else automaticCount++;
+  }
+  expect([pinnedCount, automaticCount]).toEqual([94, 103]);
+
+  await stages.getByRole("button", { name: "Generate", exact: true }).click();
+  await expect(
+    library.getByRole("button", { name: `Result ${refined.slice(0, 8)}` }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    inspector.getByRole("heading", { name: "900× payout" }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Reset to automatic" }).click();
+  const resetResponse = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `${jobs}/${refined}/refine-weights`,
+  );
+  await save.click();
+  const reset = await resetResponse;
+  expect(reset.status(), await reset.text()).toBe(202);
+  const automatic = ((await reset.json()) as { id: string }).id;
+  expect(
+    (await request(page, `${jobs}/${automatic}/result`)).data,
+  ).toMatchObject({
+    sourceJob: refined,
+    weightPins: {},
+    pool: {
+      buckets: [
+        { payout: "0" },
+        {
+          payout: "900000000",
+          probability,
+          conditionalShare: { numerator: "1", denominator: "197" },
+        },
+      ],
+    },
+  });
+  const automaticBinding = await artifacts(page, automatic);
+  const changed = updateStoredResult(automatic, (result) =>
+    result.replace('"searched":300', '"searched":299'),
+  );
+  expect(
+    await request(page, `${jobs}/${automatic}/refine-weights`, {
+      ...binding,
+      inputDigest: automaticBinding.inputDigest,
+      resultDigest: changed,
+      pins: { [first]: 6000 },
+    }),
+  ).toMatchObject({ status: 409 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

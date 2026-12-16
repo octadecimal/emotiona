@@ -83,21 +83,17 @@ Rules:
 
 ### Slice 5: Conditional weight inspector
 
-- **Status:** in progress
+- **Status:** merged in #213
 - **Depends on:** Slice 4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-15.
+Added a saved-result payout inspector with exact chance, RTP contribution, seed, grid, pattern and experience counts. Pin a conditional pattern share or reset the payout to automatic. Back restores the selected payout and list position.
 
-Mockup: [Conditional weight inspector](mockups/studio-generation/5.html)
+Rules:
 
-**Outcome** Pattern refinements preserve each exact payout probability (Decisions 1, 3).
-
-**Changes for members** Fine-tune patterns inside a payout and return to the same list position.
-
-Replace the bucket list with the selected key’s breakdown. Preserve locked mass, show chance and contribution, support reset to automatic and save changes as a new result requiring verification. Track seed, grid, pattern and experience counts separately.
-
-**Verify** For 197 of 200 seeds at 900× preserve 0.01% probability while marking diversity short. Reject empty positive groups and overweight pins. Restore the selection on Back.
+- Preserve each frozen payout probability. Split a pinned share evenly over its retained seeds, then divide the residual evenly among automatic seeds. Reject pins without retained seeds, overweight pins and assignments that leave any represented pattern without positive weight.
+- Save each refinement as a new immutable result with fresh artifact digests. An identical retry resolves to the same result. Keep the source and replay checkpoint, and repeat Analyze and Export verification for the new result. New discovery and search extensions use automatic weights.
+- Recompute refined package row weights during deterministic verification. A shortfall of 197 out of 200 seeds at 900× keeps its 0.01% round chance but still blocks Verified export.
 
 ### Slice 6: Diversity fitting
 
