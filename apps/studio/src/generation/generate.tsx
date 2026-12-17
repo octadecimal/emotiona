@@ -149,6 +149,19 @@ function useIsTabletViewport(): boolean {
   return tablet;
 }
 
+function useIsPhoneViewport(): boolean {
+  const [phone, setPhone] = useState(
+    () => window.matchMedia("(max-width: 640px)").matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const update = () => setPhone(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
+}
+
 function RailSegmentedSwitcher({
   railMode,
   hasGap,
@@ -879,9 +892,17 @@ function PhoneLaunchStrip({
         disabled={disabled}
         onClick={onLaunch}
       >
-        {payoutOnly
-          ? "Review payout-only launch"
-          : `▶ Start search (${chosen.seedBudget.toLocaleString()} seeds)`}
+        {payoutOnly ? (
+          "Review payout-only launch"
+        ) : (
+          <>
+            <span aria-hidden="true">▶ </span>Start search
+            <span aria-hidden="true">
+              {" "}
+              ({chosen.seedBudget.toLocaleString()} seeds)
+            </span>
+          </>
+        )}
       </button>
     </div>
   );
@@ -1317,6 +1338,7 @@ function GenerateWorkspace({
   const storage = selection?.storage ?? "persistent";
   const { active: stageActive, openInspector } = useStageInspector();
   const isTablet = useIsTabletViewport();
+  const isPhone = useIsPhoneViewport();
   const targets = useStudioSelector(
     draft.revision,
     ({ value }) => value.targets,
@@ -1769,7 +1791,7 @@ function GenerateWorkspace({
             runId={selection?.current?.id}
             commandBar={idleCommandBar}
             beforeRunbox={
-              isWorkspaceIdle ? (
+              isWorkspaceIdle && isPhone ? (
                 <PhoneLaunchStrip
                   selectedPreset={selectedPreset}
                   onSelectPreset={setSelectedPreset}
