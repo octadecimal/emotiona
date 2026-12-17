@@ -163,14 +163,26 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   expect(validGameId(originalGame)).toBe(true);
 
   await button(page, "Open Optimize").click();
+  if (isPhoneViewport(page)) {
+    await button(page, "Priorities").click();
+  }
   await page.getByLabel("Search scope").selectOption("feature");
   await page.getByLabel("Symbol weight").selectOption("cherry");
+  await closePhonePanelSheet(page);
   await button(page, "Run comparison").click();
   await expect(
     page.getByRole("heading", { name: "Compare candidates" }),
   ).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    await page
+      .getByRole("dialog", { name: "Panels" })
+      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .click();
+  }
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
   await button(page, "Apply candidate").click();
+  await closePhonePanelSheet(page);
   await expect(page.getByText("Candidate applied to the draft.")).toBeVisible();
   await button(page, "Undo fit").click();
   await expect(
