@@ -163,11 +163,16 @@ function ExampleTrials({ rounds }: { rounds: readonly TargetRound[] }) {
   return (
     <>
       <div className="studio-preview-actions">
-        <button type="button" onClick={() => apply([rareVisitExample])}>
+        <button
+          type="button"
+          className="studio-preview-soft"
+          onClick={() => apply([rareVisitExample])}
+        >
           Try 1 in 150
         </button>
         <button
           type="button"
+          className="studio-preview-outline"
           disabled={history.index === 0}
           onClick={() => move(-1)}
         >
@@ -175,6 +180,7 @@ function ExampleTrials({ rounds }: { rounds: readonly TargetRound[] }) {
         </button>
         <button
           type="button"
+          className="studio-preview-outline"
           disabled={history.index === history.trials.length - 1}
           onClick={() => move(1)}
         >
@@ -234,7 +240,7 @@ function RoundTargets({
     : 0;
   return (
     <>
-      <div role="status">
+      <div className="studio-round-status" role="status">
         {aboveCap > 0 && (
           <p>
             {aboveCap} {aboveCap === 1 ? "round exceeds" : "rounds exceed"} the
@@ -286,6 +292,7 @@ function RoundTargets({
               <span>{label}</span>
               <button
                 type="button"
+                className="studio-preview-outline"
                 aria-label={"Remove target " + (index + 1)}
                 onClick={() =>
                   apply(
@@ -461,9 +468,16 @@ function EvidencePanel({
           or commas.
         </p>
         <div className="studio-preview-actions">
-          <button disabled={pending}>Replay seeds</button>
+          <button className="studio-preview-soft" disabled={pending}>
+            Replay seeds
+          </button>
           {selected && (
-            <button disabled={pending} formNoValidate value="retained">
+            <button
+              className="studio-preview-outline"
+              disabled={pending}
+              formNoValidate
+              value="retained"
+            >
               Replay selected run seeds
             </button>
           )}
@@ -476,10 +490,18 @@ function EvidencePanel({
           </p>
         )}
       </form>
-      {pending && <p role="status">Replaying complete rounds…</p>}
-      {error && <p role="alert">{error}</p>}
+      {pending && (
+        <p className="studio-round-status" role="status">
+          Replaying complete rounds…
+        </p>
+      )}
+      {error && (
+        <p className="studio-round-error" role="alert">
+          {error}
+        </p>
+      )}
       {value && (
-        <div role="status">
+        <div className="studio-round-status" role="status">
           <p>
             {value.rounds.length} complete{" "}
             {value.rounds.length === 1 ? "round" : "rounds"}.{" "}

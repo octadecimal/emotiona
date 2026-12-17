@@ -1,14 +1,30 @@
-import { fraction } from "./allocation-fraction";
+import { fraction, quotient } from "./allocation-fraction";
 import type {
   AllocationFraction,
   LinesAllocationInput,
   LinesAllocationLedger,
 } from "./lines-allocation";
-import type { StudioSelection } from "../studio-preview/draft";
+import { signal } from "../studio-preview/draft";
+import type { StudioDraft, StudioSelection } from "../studio-preview/draft";
 import type { MixSelection } from "./live-mix";
 
 export interface TargetDraft {
   readonly targets: LinesAllocationInput;
+}
+
+export type TargetView = "mix" | "features";
+
+const targetViews = new WeakMap<
+  StudioDraft<TargetDraft>,
+  ReturnType<typeof signal<TargetView>>
+>();
+
+export function targetView(draft: StudioDraft<TargetDraft>) {
+  const existing = targetViews.get(draft);
+  if (existing) return existing;
+  const view = signal<TargetView>("mix");
+  targetViews.set(draft, view);
+  return view;
 }
 
 const colors = [
@@ -89,4 +105,47 @@ export function selectedTarget(
   return payout === undefined
     ? { range: Number(range) }
     : { range: Number(range), payout: BigInt(payout) };
+}
+
+export function featureContributionSummary(
+  targets: LinesAllocationInput,
+  totalContribution: AllocationFraction | null,
+) {
+  const constraints = (targets.roundTargets ?? []).flatMap(
+    (request) => request.constraints,
+  );
+  const visits = constraints.find(
+    (c) => !c.scope && c.metric === "visits" && c.relation === "=",
+  )?.value;
+  const bonus = constraints.find(
+    (c) => !c.scope && c.metric === "bonus" && c.relation === "=",
+  )?.value;
+  const zeroFraction = fraction(0n);
+  const freeSpins = bonus ?? zeroFraction;
+  const base =
+    totalContribution &&
+    freeSpins.numerator * totalContribution.denominator <=
+      totalContribution.numerator * freeSpins.denominator
+      ? fraction(
+          totalContribution.numerator * freeSpins.denominator -
+            freeSpins.numerator * totalContribution.denominator,
+          totalContribution.denominator * freeSpins.denominator,
+        )
+      : totalContribution;
+  const frequency =
+    visits && visits.numerator > 0n
+      ? Number(visits.denominator) / Number(visits.numerator)
+      : undefined;
+  const meanAward =
+    visits && visits.numerator > 0n && bonus
+      ? quotient(bonus, visits)
+      : undefined;
+  return {
+    targeted: Boolean(visits || bonus),
+    visits,
+    freeSpins,
+    base,
+    frequency,
+    meanAward,
+  };
 }

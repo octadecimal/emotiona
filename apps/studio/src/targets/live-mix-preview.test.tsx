@@ -264,3 +264,103 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
   expect(range.querySelector(".studio-mix-moved")).toHaveTextContent("100");
   expect(screen.getByText("72 → 100")).toBeVisible();
 });
+
+it("keeps locked inspector controls mounted, highlights chance edits only, and separates card undo from header undo", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="targets-locked-and-undo-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  expect(screen.getByText("Whole round")).toBeVisible();
+  expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo target edit" })).toBeNull();
+
+  const exact = screen.getByRole("button", { name: "2× payout" });
+  await user.click(exact);
+  const chanceToggle = screen.getByRole("button", { name: "Chance" });
+  const rtpToggle = screen.getByRole("button", { name: "RTP share" });
+  const chanceInput = screen.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await user.clear(chanceInput);
+  await user.type(chanceInput, "8");
+  await user.keyboard("{Enter}");
+
+  const movedSpans = exact.querySelectorAll(".studio-mix-moved");
+  expect(movedSpans).toHaveLength(1);
+  expect(movedSpans[0]).toHaveTextContent("8%");
+  expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Undo target edit" }),
+  ).toBeEnabled();
+
+  await user.click(
+    screen.getByRole("button", { name: "Lock conditional chance" }),
+  );
+  const unlock = screen.getByRole("button", {
+    name: "Unlock conditional chance",
+  });
+  expect(unlock).toBeVisible();
+  expect(unlock).toHaveTextContent("◆ Unlock conditional chance");
+  expect(chanceToggle).toBeVisible();
+  expect(rtpToggle).toBeVisible();
+  expect(chanceToggle).toBeDisabled();
+  expect(rtpToggle).toBeDisabled();
+  expect(chanceInput).toBeVisible();
+  expect(chanceInput).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Undo target edit" }));
+  expect(
+    screen.getByRole("button", { name: "Lock conditional chance" }),
+  ).toBeVisible();
+  expect(chanceInput).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(chanceInput).toHaveValue("7");
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+it("switches to Feature contributions and applies a Free Spins target", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="targets-feature-tab-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Quick start" }));
+  await user.click(
+    screen.getByRole("button", { name: "Feature contributions" }),
+  );
+  expect(
+    screen.getByRole("heading", { name: "Feature contributions" }),
+  ).toBeVisible();
+  const cadence = screen.getByRole("spinbutton", {
+    name: "One entry per N rounds",
+  });
+  const mean = screen.getByRole("spinbutton", {
+    name: "Mean feature award ×",
+  });
+  await user.clear(cadence);
+  await user.type(cadence, "100");
+  await user.clear(mean);
+  await user.type(mean, "20");
+  expect(screen.getByText("Free spins 20% · Base game 76%")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Apply feature target" }),
+  );
+  expect(screen.getByText("1 in 100 rounds · 20× average")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Clear feature target" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Payout mix" }));
+  expect(
+    screen.getByRole("heading", { name: "Planned payout mix" }),
+  ).toBeVisible();
+});

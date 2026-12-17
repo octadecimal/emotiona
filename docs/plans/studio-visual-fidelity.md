@@ -150,24 +150,17 @@ Rules:
 
 ### Slice 7: Targets flush payout mix, sub-tabs, KPI strip, and dimmed-lock inspector
 
-- **Status:** in progress
+- **Status:** merged in #258
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Targets matches the approved `7.html` layout with `Payout mix` / `Feature contributions` sub-tabs above the 3-column KPI strip, flush `1px`-divided payout rows without vertical grid gaps, `13px` card padding (`10px` on phones), `#283747` row hover, right-aligned `Whole round` and `Undo` (`aria-label="Undo target edit"`) card-header controls, Chance-only amber edit highlights, a bottom mint/amber `.studio-mix-feedback` banner, `MaximumReturnControl` moved below the primary mix card, a stable dimmed-lock Target Inspector (`Chance | RTP share` and `16px` numeric input kept mounted at `opacity: 0.5` when locked, `◆` outline Lock styling, mint `#a6e4d7` change readouts with inline `Undo last edit`), and Studio 1.x preview tokens in [round-partition-view.css](../../apps/studio/src/targets/round-partition-view.css).
 
-Mockup: [Targets payout mix and inspector](mockups/studio-visual-fidelity/7.html)
+Rules:
 
-**Outcome** The Targets stage matches `7.html`, removing the `8px` gap breaking flush payout rows, restoring sub-tabs and KPI hierarchy, fixing the locked Target Inspector layout jump, and aligning all Targets tokens and styling (Decisions 2, 3).
-
-**Changes for members** Payout range rows sit flush with `1px` dividers; `Payout mix` and `Feature contributions` tabs appear above the KPI strip; the card header includes right-aligned `Whole round` and `Undo` controls with a mint/amber feedback banner at the bottom; and locking a bucket dims its inspector controls in place instead of collapsing them.
-
-The slice covers:
-
-- **Flush payout rows, sub-tabs, KPI strip, and feedback banner** in [live-mix-view.tsx](../../apps/studio/src/targets/live-mix-view.tsx), [live-mix.css](../../apps/studio/src/targets/live-mix.css), and [maximum-return-control.tsx](../../apps/studio/src/targets/maximum-return-control.tsx): remove the `8px` vertical grid gap separating bucket rows inside `.studio-preview-card` so rows sit flush with `1px` dividers; add `Payout mix` / `Feature contributions` sub-tabs; move `MaximumReturnControl` out from above the KPI strip (placing it cleanly below the primary mix card or inside a compact win-cap control so KPIs sit at the top as in `7.html`); add right-aligned `Whole round` / `Undo` controls on the card header (giving the card-header undo button `aria-label="Undo target edit"` so it displays `"Undo"` visually, satisfies WCAG Label in Name, and never collides with strict-mode queries for the header's exact `"Undo"` button); add the bottom `.feedback` mint/amber banner; align card padding (`13px`), hover background (`#283747`), and Chance-only column highlight on edits (Decisions 2, 3).
-- **Stable dimmed-lock Target Inspector and round-partition tokens** in [live-mix-inspector.tsx](../../apps/studio/src/targets/live-mix-inspector.tsx), [live-mix.css](../../apps/studio/src/targets/live-mix.css), [round-partition-view.tsx](../../apps/studio/src/targets/round-partition-view.tsx), and [round-partition-view.css](../../apps/studio/src/targets/round-partition-view.css): keep the `Chance | RTP share` segmented toggle and `16px` numeric input mounted and dimmed (`opacity: 0.5`) when locked instead of unmounting them; remove the extra 3–4 row `<dl>` summary above controls; render change readouts in mint `#a6e4d7` with a `.line` divider and inline undo; style Lock with the `◆` glyph instead of a filled teal pill; and migrate [round-partition-view.css](../../apps/studio/src/targets/round-partition-view.css) from legacy `--color-line`/`rem` tokens to Studio 1.x preview tokens (Decisions 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [live-mix-preview.test.tsx](../../apps/studio/src/targets/live-mix-preview.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-targets-preview.spec.ts studio-round-targets.spec.ts studio-round-targets-active.spec.ts`, verifying exact target edits, locked dimming without layout shift, `Payout mix` / `Feature contributions` switching, maximum-return policy editing, and both header `"Undo"` and card `"Undo target edit"` without strict-mode collisions. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/7.html` at `1280px` and `390px` (unlocked, locked, and expanded exact payouts states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Wrap `.studio-mix-labels`, bucket rows, exact payout sub-rows, and `.studio-mix-totals` inside a zero-gap `.studio-mix-table` container with explicit `.studio-preview .studio-mix .studio-mix-row[aria-expanded="true"]:not([aria-current="true"])` reset so rows sit flush with `1px` dividers without `shell.css` `[aria-expanded="true"]` bleed.
+- Give the card-header undo button `aria-label="Undo target edit"` (displaying `"Undo"` visually) and keep the inspector undo button labeled `"Undo last edit"` so neither collides with strict-mode queries for the shell header's exact `"Undo"` button.
+- Keep `Chance | RTP share` and the `16px` numeric allocation input mounted and dimmed (`opacity: 0.5`) when locked, and keep `Payout mix` / `Feature contributions` tab state synchronized via `targetView(draft)` (disabled while `draft.pending` is true so invalid input stays mounted).
 
 ### Slice 8: Optimize convergence chart, ranked candidates, and right-rail priorities inspector
 
