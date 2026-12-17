@@ -188,18 +188,32 @@ test("composes grid and line awards and explains rejected overlap", async ({
   await redoDraft(page);
   await expect(award).toHaveText("26×");
   await page.getByRole("button", { name: "Reels", exact: true }).click();
-  await page.getByLabel("Draw source").selectOption("independent");
+  const selectSource = async (value: "cyclic" | "independent") => {
+    const panel = await openUtilityPanel(page, "Inspector");
+    const sourceSelect = panel.getByLabel("Draw source");
+    if (!(await sourceSelect.isVisible())) {
+      await panel.getByText("Draw source", { exact: true }).click();
+    }
+    await sourceSelect.selectOption(value);
+    return panel;
+  };
+  const sourcePanel = await selectSource("independent");
   const switchSource = page.getByRole("button", {
     name: "Apply weights and switch source",
   });
   if (await switchSource.isVisible()) {
+    await closePhonePanelSheet(page);
     await page
       .getByRole("group", { name: "Set independent weights" })
       .getByLabel("Diamond weight")
       .fill("2");
     await switchSource.click();
+    await openUtilityPanel(page, "Inspector");
   }
-  await expect(page.getByLabel("Draw source")).toHaveValue("independent");
+  await expect(sourcePanel.getByLabel("Draw source")).toHaveValue(
+    "independent",
+  );
+  await closePhonePanelSheet(page);
   const weightedRequest = page.waitForRequest(
     (request) =>
       request.method() === "POST" &&

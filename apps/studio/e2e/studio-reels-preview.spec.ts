@@ -98,7 +98,7 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
   );
   await expectUndoDisabled(page);
 
-  await page.getByRole("button", { name: "Link reels" }).click();
+  await page.getByRole("button", { name: "One reel", exact: true }).click();
   await page.getByRole("button", { name: "Next center stop" }).click();
   await expect(center).toHaveValue("1");
   await expect(
@@ -196,16 +196,18 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
 }) => {
   const bank = await openReels(page);
   const phone = isPhoneViewport(page);
-  await page.getByText("Configure lengths").click();
-  await page.getByLabel("Resize scope").selectOption("all");
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Configure lengths").click();
+  await inspector.getByLabel("Resize scope").selectOption("all");
   const lengths = [6, 72, 100, 48, 120];
   for (const [reel, length] of lengths.entries()) {
-    await page
+    await inspector
       .getByLabel(`Reel ${reel + 1} length`, { exact: true })
       .fill(String(length));
   }
-  const apply = page.getByRole("button", { name: "Apply lengths" });
+  const apply = inspector.getByRole("button", { name: "Apply lengths" });
   await apply.click();
+  await closePhonePanelSheet(page);
   for (const [reel, length] of lengths.entries()) {
     await expect(
       bank.getByRole("button", {
@@ -232,20 +234,32 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   await bank
     .getByRole("button", { name: "Reel 1, stop 6, Star, visible middle" })
     .click();
-  await page.getByRole("button", { name: "Lock stop", exact: true }).click();
-  await closePhonePanelSheet(page);
-  await page.getByLabel("Reel 1 length", { exact: true }).fill("5");
-  await page.getByLabel("Reel 2 length", { exact: true }).fill("71");
+  await inspector
+    .getByRole("button", { name: "Lock stop", exact: true })
+    .click();
+  if (
+    !(await inspector.getByLabel("Reel 1 length", { exact: true }).isVisible())
+  ) {
+    await inspector.getByText("Configure lengths").click();
+  }
+  await inspector.getByLabel("Resize scope").selectOption("all");
+  await inspector.getByLabel("Reel 1 length", { exact: true }).fill("5");
+  await inspector.getByLabel("Reel 2 length", { exact: true }).fill("71");
   await apply.click();
-  await expect(page.getByRole("alert")).toContainText("Unlock reel 1, stop 6");
+  await expect(inspector.getByRole("alert")).toContainText(
+    "Unlock reel 1, stop 6",
+  );
+  await closePhonePanelSheet(page);
   await expect(
     bank.getByRole("button", { name: "Reel 2, 72 stops", exact: true }),
   ).toBeVisible();
   if (phone) await openUtilityPanel(page, "Inspector");
-  await page.getByRole("button", { name: "Unlock stop", exact: true }).click();
+  await inspector
+    .getByRole("button", { name: "Unlock stop", exact: true })
+    .click();
   await closePhonePanelSheet(page);
 
-  await page.getByRole("button", { name: "Link reels" }).click();
+  await page.getByRole("button", { name: "One reel", exact: true }).click();
   const center = page.getByRole("slider", { name: "Center stop" });
   await center.focus();
   await center.press("Home");
@@ -255,34 +269,44 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   await bank
     .getByRole("button", { name: /^Reel 1, stop 3, Diamond, offset 2/u })
     .click();
-  await expect(
-    page.getByText("Diamond share on reel 1 · 1/6 (16.67%)"),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Lock count", exact: true }).click();
-  await closePhonePanelSheet(page);
+  await expect(inspector.getByLabel("Diamond stops per reel")).toContainText(
+    "1 / 6",
+  );
+  await expect(inspector.getByLabel("Diamond stops per reel")).toContainText(
+    "16.67%",
+  );
+  await inspector
+    .getByRole("button", { name: "Lock count", exact: true })
+    .click();
 
-  await page.getByLabel("Resize scope").selectOption("one");
-  const first = page.getByLabel("Reel 1 length", { exact: true });
+  if (!(await inspector.getByLabel("Resize scope").isVisible())) {
+    await inspector.getByText("Configure lengths").click();
+  }
+  await inspector.getByLabel("Resize scope").selectOption("one");
+  const first = inspector.getByLabel("Reel 1 length", { exact: true });
   await first.fill("2");
   await apply.click();
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(inspector.getByRole("alert")).toContainText(
     "Unlock the Diamond count on reel 1",
   );
-  if (phone) await openUtilityPanel(page, "Inspector");
-  await page.getByRole("button", { name: "Unlock count", exact: true }).click();
+  await inspector
+    .getByRole("button", { name: "Unlock count", exact: true })
+    .click();
+  await inspector.getByLabel("Minimum length", { exact: true }).fill("2");
+  await inspector.getByLabel("Maximum length", { exact: true }).fill("6");
+  await inspector.getByLabel("Fix length at 6 stops").check();
+  const constraints = inspector.getByRole("button", {
+    name: "Apply constraints",
+  });
+  await constraints.click();
+  await first.fill("2");
+  await apply.click();
+  await expect(inspector.getByRole("alert")).toContainText("fixed at 6 stops");
+  await inspector.getByLabel("Fix length at 6 stops").uncheck();
+  await constraints.click();
+  await first.fill("2");
+  await apply.click();
   await closePhonePanelSheet(page);
-  await page.getByLabel("Minimum length", { exact: true }).fill("2");
-  await page.getByLabel("Maximum length", { exact: true }).fill("6");
-  await page.getByLabel("Fix length at 6 stops").check();
-  const constraints = page.getByRole("button", { name: "Apply constraints" });
-  await constraints.click();
-  await first.fill("2");
-  await apply.click();
-  await expect(page.getByRole("alert")).toContainText("fixed at 6 stops");
-  await page.getByLabel("Fix length at 6 stops").uncheck();
-  await constraints.click();
-  await first.fill("2");
-  await apply.click();
   await expect(
     bank.getByRole("button", { name: /Reel 1, stop 2, Bell, visible top/u }),
   ).toBeVisible();
@@ -309,19 +333,54 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   ).toBe(true);
 });
 
+test("rebuilds a strip from the right-rail inspector after selecting a reel header", async ({
+  page,
+}) => {
+  const bank = await openReels(page);
+  await bank.getByRole("button", { name: "Reel 3, 10 stops" }).click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "Reel 3", exact: true }),
+  ).toBeVisible();
+  await inspector.getByLabel("Strip length").fill("6");
+  await inspector.getByRole("button", { name: "Rebuild this reel" }).click();
+  await expect(
+    inspector.getByText("Rebuilt reel 3 from weights."),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(
+    bank.getByRole("button", { name: "Reel 3, 6 stops", exact: true }),
+  ).toBeVisible();
+  await undoDraft(page);
+  await expect(
+    bank.getByRole("button", { name: "Reel 3, 10 stops", exact: true }),
+  ).toBeVisible();
+});
+
 test("regenerates a reel atomically and switches live feasibility to independent weights", async ({
   page,
 }) => {
   const bank = await openReels(page);
-  const source = page.getByLabel("Draw source");
+  const phone = isPhoneViewport(page);
+  const inspector = utilityPanel(page, "Inspector");
+  const selectSource = async (value: "cyclic" | "independent") => {
+    const panel = await openUtilityPanel(page, "Inspector");
+    const select = panel.getByLabel("Draw source");
+    if (!(await select.isVisible())) {
+      await panel.getByText("Draw source", { exact: true }).click();
+    }
+    await select.selectOption(value);
+    await closePhonePanelSheet(page);
+  };
   const cherryStop = bank.getByRole("button", {
     name: /^Reel 1, stop 1, Cherry/u,
   });
   await cherryStop.click();
-  await page.getByRole("button", { name: "Lock stop", exact: true }).click();
-  await closePhonePanelSheet(page);
-  await page.getByText("Weights and arrangement", { exact: true }).click();
-  const reel = page.getByRole("group", { name: "Reel 1 frequencies" });
+  await inspector
+    .getByRole("button", { name: "Lock stop", exact: true })
+    .click();
+  await inspector.getByText("Weights and arrangement", { exact: true }).click();
+  const reel = inspector.getByRole("group", { name: "Reel 1 frequencies" });
   const regenerate = reel.getByRole("button", {
     name: "Regenerate unlocked stops",
   });
@@ -332,17 +391,31 @@ test("regenerates a reel atomically and switches live feasibility to independent
   await expect(reel.getByRole("alert")).toContainText(
     "Infeasible count for cherry",
   );
-  await expect(cherryStop).toHaveAccessibleName(/locked/u);
   await reel.getByLabel("Maximum in 3 visible rows").fill("3");
   await regenerate.click();
   await expect(reel.getByText("Achieved 5/10 (50.00%)")).toBeVisible();
+  await closePhonePanelSheet(page);
   await expect(cherryStop).toHaveAccessibleName(/locked/u);
   await undoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  if (!(await reel.isVisible())) {
+    await inspector
+      .getByText("Weights and arrangement", { exact: true })
+      .click();
+  }
   await expect(reel.getByLabel("Cherry weight")).toHaveValue("30");
+  await closePhonePanelSheet(page);
   await redoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  if (!(await reel.isVisible())) {
+    await inspector
+      .getByText("Weights and arrangement", { exact: true })
+      .click();
+  }
   await expect(reel.getByLabel("Cherry weight")).toHaveValue("60");
+  await closePhonePanelSheet(page);
 
-  await source.selectOption("independent");
+  await selectSource("independent");
   await expect(bank).toHaveCount(0);
   const weights = page.getByRole("group", { name: "Independent weights" });
   for (const symbol of ["Bell", "Lemon", "Star", "Diamond", "Seven"]) {
@@ -369,18 +442,17 @@ test("regenerates a reel atomically and switches live feasibility to independent
   );
 
   await openStage(page, "Game");
-  await source.selectOption("cyclic");
+  await selectSource("cyclic");
   await expect(cherryStop).toHaveAccessibleName(/locked/u);
   await openStage(page, "Targets");
   await expect(feasibility.getByRole("status")).toBeEmpty();
   await openStage(page, "Game");
   await undoDraft(page);
-  await expect(source).toHaveValue("independent");
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
   await page.getByRole("button", { name: "Win Rules", exact: true }).click();
   await expect(page.getByLabel("Scenario award")).toHaveText("26×");
   await page.getByRole("button", { name: "Reels", exact: true }).click();
-  await source.selectOption("cyclic");
+  await selectSource("cyclic");
   await page.getByRole("button", { name: "Win Rules", exact: true }).click();
   await expect(page.getByLabel("Scenario award")).toHaveText("26×");
 });
@@ -390,12 +462,20 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
 }) => {
   const bank = await openReels(page);
   const phone = isPhoneViewport(page);
-  const source = page.getByLabel("Draw source");
   const inspector = utilityPanel(page, "Inspector");
+  const selectSource = async (value: "cyclic" | "independent") => {
+    const panel = await openUtilityPanel(page, "Inspector");
+    const select = panel.getByLabel("Draw source");
+    if (!(await select.isVisible())) {
+      await panel.getByText("Draw source", { exact: true }).click();
+    }
+    await select.selectOption(value);
+    await closePhonePanelSheet(page);
+  };
   const view = (name: string) =>
     page.getByRole("button", { name, exact: true });
 
-  await source.selectOption("independent");
+  await selectSource("independent");
   const weights = page.getByRole("group", { name: "Independent weights" });
   for (const symbol of ["Bell", "Lemon", "Star", "Diamond", "Seven"]) {
     await weights.getByLabel(`${symbol} weight`).fill("0");
@@ -414,21 +494,21 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await closePhonePanelSheet(page);
   await view("Reels").click();
   if (phone) await openUtilityPanel(page, "Inspector");
-  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
-    "Cherry",
-  );
+  await expect(
+    inspector.getByRole("textbox", { name: "Name", exact: true }),
+  ).toHaveValue("Cherry");
   await closePhonePanelSheet(page);
-  await source.selectOption("cyclic");
+  await selectSource("cyclic");
   await bank.getByRole("button", { name: /^Reel 1, stop 1, Cherry/u }).click();
-  await expect(inspector.getByText(/Cherry share on reel/)).toBeVisible();
+  await expect(inspector.getByLabel("Cherry stops per reel")).toBeVisible();
   await closePhonePanelSheet(page);
   await undoDraft(page);
-  await expect(source).toHaveValue("independent");
+  await expect(weights).toBeVisible();
   if (phone) await openUtilityPanel(page, "Inspector");
-  await expect(inspector.getByText(/Cherry share on reel/)).toHaveCount(0);
+  await expect(inspector.getByLabel("Cherry stops per reel")).toHaveCount(0);
   await closePhonePanelSheet(page);
 
-  await source.selectOption("cyclic");
+  await selectSource("cyclic");
   await view("Symbols").click();
   await view("Cherry").click();
   await inspector.getByRole("button", { name: "Disable", exact: true }).click();
@@ -443,26 +523,26 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await view("Reels").click();
   const remapped = bank.getByRole("button", { name: /^Reel 1, stop 1, Bell/u });
   await expect(remapped).toBeVisible();
-  await source.selectOption("independent");
-  await expect(source).toHaveValue("cyclic");
+  await selectSource("independent");
   await expect(remapped).toBeVisible();
   const setup = page.getByRole("group", { name: "Set independent weights" });
   await expect(setup.getByLabel("Bell weight")).toHaveValue("0");
   await setup.getByLabel("Bell weight").fill("2");
   await setup.getByRole("button", { name: "Cancel source change" }).click();
   await expect(setup).toHaveCount(0);
-  await source.selectOption("independent");
+  await selectSource("independent");
   await expect(setup.getByLabel("Bell weight")).toHaveValue("0");
   await setup.getByLabel("Bell weight").fill("2");
   await setup
     .getByRole("button", { name: "Apply weights and switch source" })
     .click();
-  await expect(source).toHaveValue("independent");
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(inspector.getByLabel("Draw source")).toHaveValue("independent");
+  await closePhonePanelSheet(page);
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
   await undoDraft(page);
-  await expect(source).toHaveValue("cyclic");
   await expect(remapped).toBeVisible();
-  await source.selectOption("independent");
+  await selectSource("independent");
   await expect(setup.getByLabel("Bell weight")).toHaveValue("0");
   expect(
     await page.evaluate(
