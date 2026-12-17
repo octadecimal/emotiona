@@ -7,30 +7,48 @@ import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import { StudioShell } from "./shell";
-import { ReelsEditor } from "./reels-editor";
 
-it("resizes a mixed bank atomically and shows a two-stop strip in all three rows", async () => {
+async function renderReelsInShell(initial = decodeLinesDraft(orchardLines)) {
   const user = userEvent.setup();
-  const initial = decodeLinesDraft(orchardLines);
   const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  const source = studioPreviewRegistry.sources[0]!;
   render(
-    <ReelsEditor
-      available={["game"]}
+    <StudioShell
+      available={["game", "targets", "optimize"]}
       draft={draft}
-      inspect={draft.select}
-      openStage={() => undefined}
+      registry={studioPreviewRegistry}
+      source={source}
+      modes={studioPreviewRegistry.modes(initial)}
       stage="game"
+      visible
+      onStage={() => undefined}
+      exitButton={null}
     />,
   );
-  await user.click(screen.getByText("Configure lengths"));
-  await user.selectOptions(screen.getByLabelText("Resize scope"), "all");
+  await user.click(screen.getByRole("button", { name: "Reels" }));
+  return { user, draft, initial };
+}
+
+it("resizes a mixed bank atomically and shows a two-stop strip in all three rows", async () => {
+  const { user, draft, initial } = await renderReelsInShell();
+  const inspector = screen.getByRole("complementary", { name: "Inspector" });
+  await user.click(within(inspector).getByText("Configure lengths"));
+  await user.selectOptions(
+    within(inspector).getByLabelText("Resize scope"),
+    "all",
+  );
   const lengths = [6, 72, 100, 48, 120];
   for (const [reel, length] of lengths.entries()) {
-    fireEvent.change(screen.getByLabelText(`Reel ${reel + 1} length`), {
-      target: { value: String(length) },
-    });
+    fireEvent.change(
+      within(inspector).getByLabelText(`Reel ${reel + 1} length`),
+      {
+        target: { value: String(length) },
+      },
+    );
   }
-  await user.click(screen.getByRole("button", { name: "Apply lengths" }));
+  await user.click(
+    within(inspector).getByRole("button", { name: "Apply lengths" }),
+  );
   expect(
     draft.revision.get().value.strips.map((strip) => strip.length),
   ).toEqual(lengths);
@@ -38,11 +56,16 @@ it("resizes a mixed bank atomically and shows a two-stop strip in all three rows
   expect(draft.revision.get().value.strips[0]).toEqual(
     initial.strips[0]?.slice(0, 6),
   );
-  await user.selectOptions(screen.getByLabelText("Resize scope"), "one");
-  fireEvent.change(screen.getByLabelText("Reel 1 length"), {
+  await user.selectOptions(
+    within(inspector).getByLabelText("Resize scope"),
+    "one",
+  );
+  fireEvent.change(within(inspector).getByLabelText("Reel 1 length"), {
     target: { value: "2" },
   });
-  await user.click(screen.getByRole("button", { name: "Apply lengths" }));
+  await user.click(
+    within(inspector).getByRole("button", { name: "Apply lengths" }),
+  );
   const bank = within(screen.getByRole("group", { name: "Reel bank" }));
   expect(
     bank.getByRole("button", { name: /Reel 1, stop 1, Cherry, visible top/ }),
@@ -58,30 +81,13 @@ it("resizes a mixed bank atomically and shows a two-stop strip in all three rows
 });
 
 it("scrubs across the seam without changing the draft, then swaps and undoes one revision", async () => {
-  const user = userEvent.setup();
-  const initial = decodeLinesDraft(orchardLines);
-  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  const { user, draft } = await renderReelsInShell();
   const hash = async () =>
     (await resolveLines(linesAuthoringJson(draft.revision.get().value)))
       .mathHash;
   const originalHash = await hash();
   draft.recordEstimate(draft.revision.get());
-  const source = studioPreviewRegistry.sources[0]!;
-  render(
-    <StudioShell
-      available={["game"]}
-      draft={draft}
-      registry={studioPreviewRegistry}
-      source={source}
-      modes={studioPreviewRegistry.modes(initial)}
-      stage="game"
-      visible
-      onStage={() => undefined}
-      exitButton={null}
-    />,
-  );
 
-  await user.click(screen.getByRole("button", { name: "Reels" }));
   const board = screen.getByRole("group", { name: "Reel bank" });
   const slider = screen.getByRole("slider", { name: "Center stop" });
   fireEvent.input(slider, { target: { value: "10" } });
@@ -116,7 +122,6 @@ it("scrubs across the seam without changing the draft, then swaps and undoes one
 });
 
 it("clears applied limits on one reel and restores them on undo", async () => {
-  const user = userEvent.setup();
   const initial = decodeLinesDraft({
     ...orchardLines,
     lockedStops: [{ reel: 0, stop: 0 }],
@@ -134,18 +139,10 @@ it("clears applied limits on one reel and restores them on undo", async () => {
       ],
     })),
   });
-  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
-  render(
-    <ReelsEditor
-      available={["game"]}
-      draft={draft}
-      inspect={draft.select}
-      openStage={() => undefined}
-      stage="game"
-    />,
-  );
-  await user.click(screen.getByText("Weights and arrangement"));
-  const clear = screen.getByRole("button", {
+  const { user, draft } = await renderReelsInShell(initial);
+  const inspector = screen.getByRole("complementary", { name: "Inspector" });
+  await user.click(within(inspector).getByText("Weights and arrangement"));
+  const clear = within(inspector).getByRole("button", {
     name: "Clear arrangement limits",
   });
   const addAdjacentDiamond = (current: typeof initial) => ({
@@ -166,11 +163,72 @@ it("clears applied limits on one reel and restores them on undo", async () => {
   expect(cleared.reelConstraints).toEqual(initial.reelConstraints);
   expect(cleared.cellWeights).toEqual(initial.cellWeights);
   expect(cleared.reelWeights?.[1]).toEqual(initial.reelWeights?.[1]);
-  expect(screen.getByLabelText("Diamond weight")).toHaveValue(7);
+  expect(within(inspector).getByLabelText("Diamond weight")).toHaveValue(7);
   expect(() => decodeLinesDraft(addAdjacentDiamond(cleared))).not.toThrow();
   act(() => draft.undo());
   expect(draft.revision.get().value).toEqual(initial);
   expect(
-    screen.getByRole("button", { name: "Clear arrangement limits" }),
+    within(inspector).getByRole("button", { name: "Clear arrangement limits" }),
   ).toBeVisible();
+});
+
+it("portals the reel inspector on header selection, toggles scroll modes, and rebuilds a strip", async () => {
+  const { user, draft, initial } = await renderReelsInShell();
+  const bank = within(screen.getByRole("group", { name: "Reel bank" }));
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+
+  // Header shows One reel / Move together without Draw source clutter.
+  expect(screen.getByRole("button", { name: "Move together" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "One reel" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+
+  // Selecting Reel 3 header switches active column tint and updates portaled inspector.
+  await user.click(bank.getByRole("button", { name: "Reel 3, 10 stops" }));
+  expect(inspector.getByRole("heading", { name: /^Reel 3$/ })).toBeVisible();
+  expect(
+    bank.getByRole("button", { name: /^Reel 3, stop 2,/ }),
+  ).toHaveAttribute("data-current", "true");
+  expect(
+    bank.getByRole("button", { name: /^Reel 1, stop 2,/ }),
+  ).toHaveAttribute("data-current", "false");
+
+  // One reel shifts only the active reel.
+  await user.click(screen.getByRole("button", { name: "One reel" }));
+  await user.click(screen.getByRole("button", { name: "Next center stop" }));
+  expect(screen.getByText(/R3 · Center stop/)).toHaveTextContent("3 / 10");
+  expect(
+    bank.getByRole("button", { name: /^Reel 1, stop 2,.*visible middle/ }),
+  ).toBeVisible();
+
+  // Strip length + Rebuild this reel updates only Reel 3 and undoes cleanly.
+  const lengthInput = inspector.getByLabelText("Strip length");
+  expect(lengthInput).toHaveValue(10);
+  await user.clear(lengthInput);
+  await user.type(lengthInput, "6");
+  await user.click(
+    inspector.getByRole("button", { name: "Rebuild this reel" }),
+  );
+  expect(draft.revision.get().value.strips[2]?.length).toBe(6);
+  expect(draft.revision.get().value.strips[0]).toEqual(initial.strips[0]);
+  expect(inspector.getByText("Rebuilt reel 3 from weights.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(draft.revision.get().value.strips[2]?.length).toBe(10);
+
+  // Relocated Draw source disclosure switches to independent cells and back.
+  await user.click(inspector.getByText("Draw source"));
+  await user.selectOptions(
+    inspector.getByLabelText("Draw source"),
+    "independent",
+  );
+  expect(draft.revision.get().value.source).toBe("independent");
+  expect(screen.queryByRole("group", { name: "Reel bank" })).toBeNull();
+  await user.selectOptions(inspector.getByLabelText("Draw source"), "cyclic");
+  expect(draft.revision.get().value.source).toBe("cyclic");
 });

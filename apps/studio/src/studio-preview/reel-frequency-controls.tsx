@@ -248,7 +248,10 @@ export function ReelFrequencyControls({
             </p>
           </>
         )}
-        <button type="submit">
+        <button
+          type="submit"
+          className="studio-preview-soft studio-preview-full"
+        >
           {settingUpSource
             ? "Apply weights and switch source"
             : independent
@@ -258,6 +261,7 @@ export function ReelFrequencyControls({
         {onCloseSourceSetup && (
           <button
             type="button"
+            className="studio-preview-outline studio-preview-full"
             onClick={() => {
               if (editing) draft.discardPending();
               onCloseSourceSetup();
@@ -269,6 +273,7 @@ export function ReelFrequencyControls({
         {appliedLimits && (
           <button
             type="button"
+            className="studio-preview-outline studio-preview-full"
             disabled={pending}
             onClick={() =>
               draft.edit(
@@ -281,7 +286,11 @@ export function ReelFrequencyControls({
           </button>
         )}
         {editing && !settingUpSource && (
-          <button type="button" onClick={() => draft.discardPending()}>
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            onClick={() => draft.discardPending()}
+          >
             Restore applied frequencies
           </button>
         )}

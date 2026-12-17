@@ -184,7 +184,12 @@ function ReelForm({
       <fieldset disabled={pending}>
         <legend>{label}</legend>
         {children}
-        <button type="submit">{submit}</button>
+        <button
+          type="submit"
+          className="studio-preview-outline studio-preview-full"
+        >
+          {submit}
+        </button>
         {problem && <p role="alert">{problem}</p>}
       </fieldset>
     </form>
