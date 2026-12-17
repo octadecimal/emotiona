@@ -1,14 +1,41 @@
 .studio-paytable h2,
-.studio-paytable h3 {
+.studio-paytable h3,
+.studio-pay-inspector h3 {
   margin: 0;
 }
 
-.studio-paytable > .studio-preview-actions:first-of-type {
-  justify-content: flex-start;
+.studio-paytable h2 {
+  font-size: 18px;
+}
+
+.studio-paytable h3 {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: normal;
+}
+
+.studio-pay-header,
+.studio-pay-progression-header,
+.studio-pay-summary,
+.studio-pay-pending-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-pay-header small,
+.studio-pay-progression-header small,
+.studio-pay-pending-row small,
+.studio-pay-footnote small {
+  color: var(--preview-muted);
+  font-size: 11px;
 }
 
 .studio-pay-matrix {
   overflow-x: auto;
+  margin-top: 13px;
 }
 
 .studio-pay-matrix table {
@@ -19,6 +46,8 @@
 }
 
 .studio-pay-matrix th {
+  padding: 9px 3px;
+  border-bottom: 1px solid var(--preview-border);
   text-align: start;
 }
 
@@ -46,7 +75,6 @@
 
 .studio-pay-matrix tbody tr[data-selected="true"] {
   background: #182633;
-  box-shadow: inset 2px 0 var(--preview-accent);
 }
 
 .studio-pay-matrix tbody tr[data-selected="true"] td,
@@ -55,35 +83,45 @@
 }
 
 .studio-pay-matrix td,
-.studio-pay-matrix th {
-  padding: 3px 1px;
+.studio-pay-matrix tbody th {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--preview-border);
 }
 
 .studio-preview .studio-pay-matrix button {
   width: 100%;
   min-width: 0;
-  min-height: 36px;
-  padding: 8px 6px;
-  border-color: transparent;
+  min-height: 0;
+  padding: 10px 6px;
+  border: 0;
   background: transparent;
   text-align: end;
   white-space: nowrap;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .studio-preview .studio-pay-matrix button:hover:not(:disabled) {
-  border-color: #3a4b60;
-  background: #1b2838;
+  background: var(--preview-hover);
+  color: #fff;
+}
+
+.studio-preview .studio-pay-matrix button:focus-visible {
+  outline: 2px solid var(--preview-accent);
+  outline-offset: -1px;
 }
 
 .studio-preview .studio-pay-matrix th button {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
-  padding-inline-start: 4px;
+  padding-inline-start: 3px;
   text-align: start;
   font-size: 12px;
+}
+
+.studio-preview .studio-pay-matrix tr[data-selected="true"] th button {
+  color: var(--preview-accent);
 }
 
 .studio-pay-matrix .studio-symbol-glyph {
@@ -94,23 +132,22 @@
 }
 
 .studio-preview .studio-pay-matrix button[aria-pressed="true"] {
-  border-color: var(--preview-accent);
   background: #20434a;
   color: var(--preview-accent);
-  box-shadow: inset 0 0 18px #68e5ca10;
+  box-shadow:
+    inset 0 0 0 1px var(--preview-accent),
+    inset 0 0 18px #68e5ca10;
 }
 
-.studio-preview .studio-pay-matrix th button[aria-pressed="true"] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
+.studio-preview
+  .studio-pay-matrix
+  button[aria-pressed="true"]:hover:not(:disabled) {
+  background: #20434a;
   color: var(--preview-accent);
 }
 
 .studio-pay-matrix button[data-proposed="true"] {
   color: var(--preview-accent);
-  border-style: dashed;
-  border-color: currentColor;
 }
 
 .studio-pay-matrix [data-policy] {
@@ -119,7 +156,7 @@
 }
 
 .studio-paytable [data-policy="Locked"] {
-  color: #ffca86;
+  color: #ffc281;
 }
 
 .studio-paytable [data-policy="Bounded"] {
@@ -130,45 +167,48 @@
   color: #c3a1ff;
 }
 
+.studio-paytable [data-policy="Disabled"] {
+  color: #8997aa;
+}
+
 .studio-pay-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 11px;
+  margin: 13px 0;
   color: var(--preview-muted);
   font-size: 11px;
 }
 
-.studio-pay-progression,
-.studio-pay-default {
+.studio-pay-progression {
   display: grid;
-  gap: 8px;
-  padding-top: 12px;
+  gap: 0;
+  margin-top: 13px;
+  padding-top: 10px;
   border-top: 1px solid var(--preview-border);
 }
 
-.studio-pay-progression > .studio-preview-actions {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+.studio-pay-progression-tabs {
+  display: flex;
   gap: 2px;
+  margin: 10px 0;
   padding: 3px;
   border-radius: 8px;
   background: #0b111b;
 }
 
-.studio-preview .studio-pay-progression > .studio-preview-actions button {
-  min-height: 30px;
+.studio-preview .studio-pay-progression-tabs button {
+  flex: 1;
+  min-height: 0;
   padding: 6px;
-  border-color: transparent;
+  border: 0;
   background: transparent;
   font-size: 12px;
 }
 
 .studio-preview
-  .studio-pay-progression
-  > .studio-preview-actions
+  .studio-pay-progression-tabs
   button:is(:hover:not(:disabled), [aria-pressed="true"]) {
-  border-color: transparent;
   background: #20383e;
   color: var(--preview-accent);
 }
@@ -176,10 +216,84 @@
 .studio-pay-curve {
   display: block;
   width: 100%;
-  max-width: 30rem;
   height: 112px;
-  margin: 4px auto 2px;
+  margin: 5px 0 2px;
   font-size: 11px;
+}
+
+.studio-pay-pending {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #162b31;
+}
+
+.studio-pay-pending > p {
+  margin: 0;
+}
+
+.studio-pay-pending-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.studio-preview .studio-pay-pending-actions button {
+  min-height: 0;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.studio-pay-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--preview-muted);
+  font-size: 11px;
+}
+
+.studio-pay-issues {
+  margin-block: 8px;
+  padding-inline-start: 18px;
+}
+
+/* Portaled Paytable inspector */
+
+.studio-pay-inspector {
+  display: grid;
+  min-width: 0;
+}
+
+.studio-pay-key {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.studio-pay-key .studio-symbol-glyph {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  font-size: 18px;
+}
+
+.studio-pay-key h3 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.35px;
+}
+
+.studio-pay-key small {
+  display: block;
+  color: var(--preview-muted);
+  font-size: 12px;
+}
+
+.studio-pay-form {
+  margin-top: 10px;
 }
 
 .studio-pay-form fieldset {
@@ -191,20 +305,41 @@
   gap: 8px;
 }
 
-.studio-pay-form p {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--preview-muted);
-}
-
-.studio-pay-presets button {
-  padding: 5px 7px;
+.studio-pay-state {
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 4px;
   font-size: 12px;
-  border: 1px solid #344458;
 }
 
-.studio-pay-default input {
-  max-width: 12rem;
+.studio-pay-help {
+  margin: 6px 0 0;
+  color: var(--preview-muted);
+  font-size: 11px;
+}
+
+.studio-pay-bound {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.studio-pay-form input.studio-pay-multiplier {
+  font-size: 16px;
+}
+
+.studio-pay-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.studio-preview .studio-pay-presets button {
+  min-height: 0;
+  padding: 5px 7px;
+  border: 1px solid #344458;
+  font-size: 11px;
 }
 
 .studio-pay-form .studio-pay-tie {
@@ -215,11 +350,37 @@
 
 .studio-pay-form .studio-pay-tie input {
   width: auto;
+  min-height: 0;
 }
 
-.studio-pay-issues {
-  margin-block: 8px;
-  padding-inline-start: 18px;
+.studio-pay-error {
+  margin: 6px 0 0;
+  color: #ffbd8d;
+  font-size: 12px;
+}
+
+.studio-pay-actions {
+  display: grid;
+  gap: 0;
+}
+
+.studio-pay-disclosure {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--preview-border);
+}
+
+.studio-pay-disclosure summary {
+  color: var(--preview-secondary);
+  font-size: 12px;
+}
+
+.studio-pay-default {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 @media (max-width: 640px) {
@@ -232,7 +393,7 @@
   }
 
   .studio-preview .studio-pay-matrix button {
-    padding: 8px 3px;
+    padding: 10px 3px;
     font-size: 12px;
   }
 
@@ -245,5 +406,30 @@
     height: 17px;
     min-width: 17px;
     min-height: 17px;
+  }
+
+  .studio-pay-matrix [data-policy] {
+    margin-inline-end: 2px;
+    font-size: 9px;
+  }
+
+  .studio-pay-legend {
+    gap: 7px;
+  }
+
+  .studio-preview .studio-pay-progression-tabs button {
+    font-size: 11px;
+  }
+
+  .studio-pay-key .studio-symbol-glyph {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    font-size: 15px;
+  }
+
+  .studio-preview .studio-pay-inspector .studio-preview-full {
+    padding: 11px;
   }
 }

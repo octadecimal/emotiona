@@ -1,19 +1,16 @@
 import { useMemo, useRef, useState } from "react";
-import type { FormEvent, RefObject } from "react";
-import { fitSession } from "./fit-session";
-import { fitBlockReason } from "./fit-settings";
-import { useStudioSelector, useStudioValue } from "./draft";
+import { useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
+import { StageInspector } from "./inspector-slot";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { PaytableStageInspector } from "./paytable-inspector";
 import {
   applyPayRow,
-  defaultIncrement,
   payKey,
   payRowIssues,
   progressions,
   proposePayRow,
   readPayCell,
-  setDefaultIncrement,
 } from "./paytable-model";
 import type { PayPolicy, Progression } from "./paytable-model";
 import type { EditorProps } from "./registry";
@@ -27,8 +24,6 @@ const marks: Record<PayPolicy, string> = {
   Preferred: "★",
   Disabled: "–",
 };
-
-type Draft = EditorProps<LinesDraft>["draft"];
 
 export function paySelection(selected: StudioSelection | null) {
   if (selected?.kind !== "paytable") return;
@@ -65,8 +60,9 @@ function Curve({
     0.1,
     ...[...current, ...next].map((amount) => toNumber(amount ?? "0")),
   );
-  const x = (index: number) => 36 + (index * 258) / (counts.length - 1);
-  const y = (amount: string) => 79 - (53 * toNumber(amount)) / max;
+  const x = (index: number) =>
+    38 + (index * 254) / Math.max(1, counts.length - 1);
+  const y = (amount: string) => 79 - (56 * toNumber(amount)) / max;
   const points = (row: typeof current) =>
     row
       .flatMap((amount, index) =>
@@ -74,18 +70,18 @@ function Curve({
       )
       .join(" ");
   return (
-    <svg className="studio-pay-curve" viewBox="0 0 330 103" aria-hidden="true">
+    <svg className="studio-pay-curve" viewBox="0 0 330 102" aria-hidden="true">
       <path
-        d="M36 79H294M36 52H294M36 26H294"
+        d="M38 79H292M38 51H292M38 23H292"
         fill="none"
-        stroke="#4b6075"
+        stroke="#354253"
         strokeDasharray="4 5"
       />
       {proposed && (
         <polyline
           points={points(current)}
           fill="none"
-          stroke="#aab9cd"
+          stroke="#abb5c9"
           strokeWidth="2"
           strokeDasharray="4 4"
         />
@@ -103,96 +99,27 @@ function Curve({
             key={count}
             transform={`translate(${x(index)} 0)`}
             textAnchor="middle"
-            fontSize="10"
+            fontSize="11"
           >
             {amount !== undefined && (
               <>
                 <circle
                   cy={y(amount)}
-                  r={count === selected ? 4.5 : 3}
+                  r={count === selected ? 5 : 3.5}
                   fill={symbol.color}
                 />
-                <text y={y(amount) - 9} fill="#f2f6ff">
+                <text y={y(amount) - 10} fill="#f2f6ff">
                   {display(amount)}
                 </text>
               </>
             )}
-            <text y="98" fill="#aab9cd">
+            <text y="99" fill="#9db1c7">
               {count} matches
             </text>
           </g>
         );
       })}
     </svg>
-  );
-}
-
-function DefaultIncrement({
-  draft,
-  initial,
-  restoreFocus,
-}: {
-  draft: Draft;
-  initial: string;
-  restoreFocus: RefObject<boolean>;
-}) {
-  const pending = useStudioValue(draft.pending);
-  const [input, setInput] = useState(initial);
-  const [editing, setEditing] = useState(false);
-  const [error, setError] = useState("");
-  function resetInput() {
-    setInput(initial);
-    setEditing(false);
-    setError("");
-  }
-  function reset() {
-    restoreFocus.current = true;
-    resetInput();
-    draft.setPending(false);
-  }
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    try {
-      draft.edit("Set default pay increment", (value) =>
-        setDefaultIncrement(value, input),
-      );
-      reset();
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      setError(error.message);
-    }
-  }
-  return (
-    <form className="studio-pay-default studio-symbol-form" onSubmit={submit}>
-      <label>
-        Default increment ×
-        <input
-          ref={(element) => {
-            if (element && restoreFocus.current) {
-              element.focus();
-              restoreFocus.current = false;
-            }
-          }}
-          inputMode="decimal"
-          value={input}
-          disabled={pending && !editing}
-          onChange={(event) => {
-            setInput(event.currentTarget.value);
-            setEditing(true);
-            draft.setPending(true, "game", resetInput);
-          }}
-        />
-      </label>
-      {editing && (
-        <div className="studio-preview-actions">
-          <button type="submit">Set increment</button>
-          <button type="button" onClick={reset}>
-            Cancel increment
-          </button>
-        </div>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </form>
   );
 }
 
@@ -205,11 +132,6 @@ export function Paytable({
   const { id, value } = useStudioValue(draft.revision);
   const selected = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
-  const fit = fitSession(draft);
-  const searching = useStudioSelector(
-    fit.state,
-    (state) => state.kind === "running",
-  );
   const [preview, setPreview] = useState<{
     revision: number;
     selection: StudioSelection | null;
@@ -217,7 +139,6 @@ export function Paytable({
   }>();
   const [applyError, setApplyError] = useState("");
   const shapes = useRef<HTMLDivElement>(null);
-  const restoreIncrementFocus = useRef(false);
   const issues = useMemo(() => payRowIssues(value), [value]);
   const selection = paySelection(selected);
   const symbols = value.symbols.filter(({ enabled }) => enabled);
@@ -242,15 +163,13 @@ export function Paytable({
     ([rowId]) => !shape || rowId !== symbol?.id,
   );
   const activeCount = selection?.count ?? 5;
-  const fitBlocked = fitBlockReason(value);
-  const showFit =
-    available.includes("optimize") &&
-    (value.source !== "independent" || value.winRules !== undefined);
+
   function pick(symbolId: string, count: number) {
     setPreview(undefined);
     setApplyError("");
     inspect({ kind: "paytable", id: payKey({ symbolId, count }) });
   }
+
   function closePreview() {
     shapes.current
       ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
@@ -258,6 +177,7 @@ export function Paytable({
     setPreview(undefined);
     setApplyError("");
   }
+
   function apply() {
     if (
       !symbol ||
@@ -278,190 +198,180 @@ export function Paytable({
   }
 
   return (
-    <section className="studio-preview-card studio-paytable">
-      <h2>Paytable</h2>
-      <p className="studio-symbol-note">
-        Select an award to edit it in the Inspector. Each award is a multiple of
-        the original total wager.
-      </p>
-      {symbol && showFit && (
-        <>
-          <button
-            type="button"
-            disabled={pending || Boolean(fitBlocked)}
-            onClick={() => {
-              fit.setScope({
-                kind: "paytable",
-                symbolId: symbol.id,
-              });
-              openStage("optimize");
-            }}
-          >
-            {searching ? "View active search" : "Fit this paytable row"}
-          </button>
-          {fitBlocked && <p className="studio-symbol-note">{fitBlocked}</p>}
-        </>
-      )}
-      <div className="studio-pay-matrix">
-        <table aria-label="Paytable">
-          <thead>
-            <tr>
-              <th scope="col">Symbol</th>
-              {counts.map((count) => (
-                <th key={count} scope="col">
-                  {count} matches
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {symbols.map((row) => (
-              <tr key={row.id} data-selected={row === symbol}>
-                <th scope="row">
-                  <button
-                    type="button"
-                    onClick={() => pick(row.id, activeCount)}
-                    disabled={pending}
-                  >
-                    <SymbolGlyph symbol={row} /> <span>{row.name}</span>
-                  </button>
-                </th>
-                {counts.map((count) => {
-                  const { amount, policy } = readPayCell(value, {
-                    symbolId: row.id,
-                    count,
-                  });
-                  const next =
-                    row === symbol ? proposed?.get(count) : undefined;
-                  return (
-                    <td key={count}>
-                      <button
-                        type="button"
-                        aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}`}
-                        aria-pressed={
-                          selection?.symbolId === row.id &&
-                          selection.count === count
-                        }
-                        data-proposed={next !== undefined}
-                        disabled={pending}
-                        onClick={() => pick(row.id, count)}
-                      >
-                        {policy !== "Auto" && policy !== "Disabled" && (
-                          <span data-policy={policy}>{marks[policy]}</span>
-                        )}
-                        {display(next ?? amount)}
-                      </button>
-                    </td>
-                  );
-                })}
+    <>
+      <StageInspector title="Inspector">
+        <PaytableStageInspector
+          draft={draft}
+          openStage={openStage}
+          available={available}
+          symbol={symbol}
+          count={activeCount}
+        />
+      </StageInspector>
+      <section className="studio-preview-card studio-paytable">
+        <div className="studio-pay-header">
+          <h2>Paytable</h2>
+          <small>× base wager</small>
+        </div>
+        <div className="studio-pay-matrix">
+          <table aria-label="Paytable">
+            <thead>
+              <tr>
+                <th scope="col">Symbol</th>
+                {counts.map((count) => (
+                  <th key={count} scope="col">
+                    {count} matches
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="studio-pay-legend" aria-label="Award policy legend">
-        {(["Locked", "Bounded", "Preferred", "Disabled"] as const).map(
-          (policy) => (
-            <span key={policy}>
-              <span data-policy={policy}>{marks[policy]}</span> {policy}
-            </span>
-          ),
-        )}
-      </div>
-      {otherIssues.length > 0 && (
-        <ul
-          className="studio-pay-issues"
-          aria-label="Paytable progression issues"
-        >
-          {otherIssues.map(([rowId, error]) => (
-            <li key={rowId}>{error}</li>
-          ))}
-        </ul>
-      )}
-      {symbol && (
-        <section className="studio-pay-progression">
-          <h3>{symbol.name} progression</h3>
-          <div
-            className="studio-preview-actions"
-            role="group"
-            ref={shapes}
-            aria-label="Progression shapes"
-          >
-            {progressions.map((option) => (
-              <button
-                key={option}
-                type="button"
-                disabled={pending}
-                aria-pressed={shape === option}
-                onClick={() => {
-                  setApplyError("");
-                  setPreview({
-                    revision: id,
-                    selection: selected,
-                    shape: option,
-                  });
-                }}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
-          <Curve
-            symbol={symbol}
-            counts={counts}
-            current={counts.map(
-              (count) =>
-                readPayCell(value, { symbolId: symbol.id, count }).amount,
-            )}
-            proposed={proposed}
-            selected={activeCount}
-          />
-          {shape ? (
-            <>
-              {result?.error && <p role="alert">{result.error}</p>}
-              {applyError && <p role="alert">{applyError}</p>}
-              {result?.tied && (
-                <p className="studio-symbol-note">
-                  Existing equal awards are kept tied. Clear “Keep equal awards
-                  tied” in the Inspector to let that award move within match and
-                  tier order.
-                </p>
-              )}
-              {proposed && (
-                <p aria-live="polite">
-                  {proposed.size
-                    ? `${proposed.size} would change · dashed curve is current`
-                    : "No awards would change."}
-                </p>
-              )}
-              <div className="studio-preview-actions">
-                <button type="button" disabled={pending} onClick={closePreview}>
-                  Cancel preview
-                </button>
-                <button
-                  type="button"
-                  className="studio-symbol-primary"
-                  disabled={!proposed?.size || pending}
-                  onClick={apply}
-                >
-                  Apply row
-                </button>
-              </div>
-            </>
-          ) : (
-            <p className="studio-symbol-note">
-              Choose a shape to preview this row with its locks, bounds and tier
-              order.
-            </p>
+            </thead>
+            <tbody>
+              {symbols.map((row) => (
+                <tr key={row.id} data-selected={row === symbol}>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      onClick={() => pick(row.id, activeCount)}
+                      disabled={pending}
+                    >
+                      <SymbolGlyph symbol={row} /> <span>{row.name}</span>
+                    </button>
+                  </th>
+                  {counts.map((count) => {
+                    const { amount, policy } = readPayCell(value, {
+                      symbolId: row.id,
+                      count,
+                    });
+                    const next =
+                      row === symbol ? proposed?.get(count) : undefined;
+                    return (
+                      <td key={count}>
+                        <button
+                          type="button"
+                          aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}`}
+                          aria-pressed={row === symbol && count === activeCount}
+                          data-proposed={next !== undefined}
+                          disabled={pending}
+                          onClick={() => pick(row.id, count)}
+                        >
+                          {policy !== "Auto" && policy !== "Disabled" && (
+                            <span data-policy={policy}>{marks[policy]}</span>
+                          )}
+                          {display(next ?? amount)}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="studio-pay-legend" aria-label="Award policy legend">
+          {(["Locked", "Bounded", "Preferred", "Disabled"] as const).map(
+            (policy) => (
+              <span key={policy}>
+                <span data-policy={policy}>{marks[policy]}</span> {policy}
+              </span>
+            ),
           )}
-        </section>
-      )}
-      <DefaultIncrement
-        key={id}
-        draft={draft}
-        initial={value.paytable?.increment ?? defaultIncrement}
-        restoreFocus={restoreIncrementFocus}
-      />
-    </section>
+        </div>
+        {otherIssues.length > 0 && (
+          <ul
+            className="studio-pay-issues"
+            aria-label="Paytable progression issues"
+          >
+            {otherIssues.map(([rowId, error]) => (
+              <li key={rowId}>{error}</li>
+            ))}
+          </ul>
+        )}
+        {symbol && (
+          <section className="studio-pay-progression">
+            <div className="studio-pay-progression-header">
+              <h3>{symbol.name} progression</h3>
+              <small>{shape ? "Dashed = current" : "Row suggestions"}</small>
+            </div>
+            <div
+              className="studio-pay-progression-tabs"
+              role="group"
+              ref={shapes}
+              aria-label="Progression shapes"
+            >
+              {progressions.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  disabled={pending}
+                  aria-pressed={shape === option}
+                  onClick={() => {
+                    setApplyError("");
+                    setPreview({
+                      revision: id,
+                      selection: selected,
+                      shape: option,
+                    });
+                  }}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <Curve
+              symbol={symbol}
+              counts={counts}
+              current={counts.map(
+                (count) =>
+                  readPayCell(value, { symbolId: symbol.id, count }).amount,
+              )}
+              proposed={proposed}
+              selected={activeCount}
+            />
+            {shape ? (
+              <div className="studio-pay-pending">
+                {result?.error && <p role="alert">{result.error}</p>}
+                {applyError && <p role="alert">{applyError}</p>}
+                {result?.tied && (
+                  <p className="studio-symbol-note">
+                    Existing equal awards are kept tied. Clear “Keep equal
+                    awards tied” in the Inspector to let that award move within
+                    match and tier order.
+                  </p>
+                )}
+                <div className="studio-pay-pending-row">
+                  <small aria-live="polite">
+                    {proposed?.size
+                      ? `${proposed.size} of ${counts.length} would change`
+                      : "No awards would change."}
+                  </small>
+                  <div className="studio-pay-pending-actions">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={closePreview}
+                    >
+                      Cancel preview
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-preview-primary"
+                      disabled={!proposed?.size || pending}
+                      onClick={apply}
+                    >
+                      Apply row
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <small className="studio-pay-note">
+                Choose a shape to preview this row with its locks, bounds and
+                tier order.
+              </small>
+            )}
+          </section>
+        )}
+      </section>
+    </>
   );
 }
