@@ -44,6 +44,7 @@ import type {
   StudioSource,
 } from "./registry";
 import { usePhoneLayout, useStickyChrome } from "./sticky-chrome";
+import { useTourHost } from "../tour-v1/signals";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
@@ -140,6 +141,7 @@ function DraftHistoryList<Draft>({
 function DraftMenu<Draft>({
   open,
   phone,
+  sandbox,
   draft,
   saved,
   dirty,
@@ -152,6 +154,7 @@ function DraftMenu<Draft>({
 }: {
   open: boolean;
   phone: boolean;
+  sandbox: boolean;
   draft: StudioDraft<Draft>;
   saved: boolean;
   dirty: boolean;
@@ -162,6 +165,7 @@ function DraftMenu<Draft>({
   reportConflict: (conflict: boolean, message: string) => void;
   onClose: () => void;
 }) {
+  const tourHost = useTourHost();
   const history = useStudioValue(draft.history);
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties | undefined>();
   const [persistentHost] = useState<HTMLDivElement | null>(() =>
@@ -170,6 +174,17 @@ function DraftMenu<Draft>({
   const [hiddenSlot, setHiddenSlot] = useState<HTMLDivElement | null>(null);
   const [openSlot, setOpenSlot] = useState<HTMLDivElement | null>(null);
   const [hasInlineHistorySlot, setHasInlineHistorySlot] = useState(false);
+  const [sheetDockNode, setSheetDockNode] = useState<HTMLDivElement | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!sandbox || !phone || !open || !sheetDockNode || !tourHost) return;
+    tourHost.setSheetDock(sheetDockNode);
+    return () => {
+      tourHost.setSheetDock(null);
+    };
+  }, [open, phone, sandbox, sheetDockNode, tourHost]);
 
   const registerHistorySlot = useCallback((mounted: boolean) => {
     setHasInlineHistorySlot(mounted);
@@ -358,11 +373,18 @@ function DraftMenu<Draft>({
                 </button>
               </div>
             )}
+            {phone && sandbox && (
+              <div ref={setSheetDockNode} className="studio-tour-sheet-dock" />
+            )}
             {savedHistory ? (
               <>
                 <div ref={setOpenSlot} />
                 {!hasInlineHistorySlot && historyNode}
               </>
+            ) : sandbox ? (
+              <p className="studio-preview-muted">
+                Tour sandbox — changes stay temporary and are never saved.
+              </p>
             ) : (
               historyNode
             )}
@@ -377,27 +399,31 @@ function DraftStatus<Draft>({
   draft,
   registry,
   saved,
+  sandbox = false,
 }: {
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
   saved: boolean;
+  sandbox?: boolean;
 }) {
   useStudioValue(draft.revision);
   const stale = useStudioValue(draft.estimatesStale);
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
   useEffect(() => {
-    if (!dirty && !pending) return;
+    if (sandbox || (!dirty && !pending)) return;
     function warn(event: BeforeUnloadEvent) {
       if (draft.dirty.get() || draft.pending.get()) event.preventDefault();
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [draft, dirty, pending]);
+  }, [draft, dirty, pending, sandbox]);
   const summary = registry.footerSummary?.(draft);
-  const saveStatus = dirty
-    ? "Unsaved changes"
-    : saved && (pending ? "Applied changes saved" : "All changes saved");
+  const saveStatus = sandbox
+    ? undefined
+    : dirty
+      ? "Unsaved changes"
+      : saved && (pending ? "Applied changes saved" : "All changes saved");
   return (
     <footer className="studio-preview-status">
       {summary?.targetRtp && (
@@ -414,12 +440,15 @@ function DraftStatus<Draft>({
         className="studio-preview-actions studio-preview-status-badges"
         role="status"
       >
+        {sandbox && (
+          <span className="studio-tour-sandbox-badge">Tour sandbox</span>
+        )}
         {stale && <span>Estimates stale</span>}
         {pending && <span>Unapplied inspector changes</span>}
         {saveStatus && <span>{saveStatus}</span>}
       </div>
       <span className="studio-preview-status-source">
-        {saved ? "Saved game" : "Session-only draft"}
+        {sandbox ? "Tour sandbox" : saved ? "Saved game" : "Session-only draft"}
       </span>
     </footer>
   );
@@ -516,6 +545,7 @@ function PhonePanelsButton<Draft>({
 
 function PhonePanelsSheet<Draft>({
   open,
+  sandbox,
   panel,
   panelTitle,
   hasCustomInspector,
@@ -536,6 +566,7 @@ function PhonePanelsSheet<Draft>({
   onClose,
 }: {
   open: boolean;
+  sandbox: boolean;
   panel: Panel | null;
   panelTitle: string;
   hasCustomInspector: boolean;
@@ -555,6 +586,19 @@ function PhonePanelsSheet<Draft>({
   onBack: () => void;
   onClose: () => void;
 }) {
+  const tourHost = useTourHost();
+  const [sheetDockNode, setSheetDockNode] = useState<HTMLDivElement | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!sandbox || !open || !sheetDockNode || !tourHost) return;
+    tourHost.setSheetDock(sheetDockNode);
+    return () => {
+      tourHost.setSheetDock(null);
+    };
+  }, [open, sandbox, sheetDockNode, tourHost]);
+
   const issueCount = useRegisteredIssueCount(
     registry,
     draft,
@@ -637,6 +681,9 @@ function PhonePanelsSheet<Draft>({
           }}
         >
           <div className="studio-preview-sheet-grab" aria-hidden="true" />
+          {sandbox && (
+            <div ref={setSheetDockNode} className="studio-tour-sheet-dock" />
+          )}
           <div className="studio-preview-sheet-head">
             {panel && (
               <button
@@ -772,6 +819,7 @@ export function StudioShell<Draft>({
   releaseVersion,
   savedHistory,
   saved = false,
+  sandbox = false,
 }: {
   available: readonly Stage[];
   draft: StudioDraft<Draft>;
@@ -785,7 +833,9 @@ export function StudioShell<Draft>({
   releaseVersion?: ReactNode;
   savedHistory?: ReactNode;
   saved?: boolean;
+  sandbox?: boolean;
 }) {
+  const tourHost = useTourHost();
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
     stage ? [stage] : [],
   );
@@ -883,7 +933,13 @@ export function StudioShell<Draft>({
     });
   }, [draft]);
   const [lastPanel, setLastPanel] = useState<Panel | null>(panel);
-  const sticky = useStickyChrome(visible, stage, phone);
+  const sticky = useStickyChrome(visible, stage, phone, {
+    pinToolbar: Boolean(sandbox && tourHost?.pinToolbar),
+  });
+  useEffect(() => {
+    if (!sandbox || !visible || !tourHost) return;
+    tourHost.setStickyHeight(sticky.stickyHeight);
+  }, [sandbox, sticky.stickyHeight, tourHost, visible]);
   const heading = useRef<HTMLHeadingElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const panelsButtonRef = useRef<HTMLButtonElement>(null);
@@ -1024,6 +1080,7 @@ export function StudioShell<Draft>({
                         }}
                         type="button"
                         data-stage={id}
+                        data-tour={`stage-${id}`}
                         aria-current={stage === id ? "page" : undefined}
                         disabled={!ready}
                         onClick={() => openStage(id)}
@@ -1064,33 +1121,35 @@ export function StudioShell<Draft>({
                   >
                     <RedoIcon />
                   </button>
-                  <button
-                    ref={draftButtonRef}
-                    type="button"
-                    className="studio-preview-draft-trigger"
-                    aria-label="Draft and save"
-                    data-tooltip="Draft, save & history"
-                    aria-haspopup="dialog"
-                    aria-expanded={draftMenuOpen}
-                    aria-controls="studio-draft-menu"
-                    onClick={() => setDraftMenuOpen((open) => !open)}
-                  >
-                    {(dirty || conflictState.conflict || saved) && (
-                      <span
-                        className={`studio-preview-draft-dot${saved && !dirty && !conflictState.conflict ? " saved" : ""}`}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="studio-preview-draft-label">Draft</span>
-                    <ChevronDownIcon className="studio-preview-draft-chevron" />
-                    <DraftIcon className="studio-preview-draft-icon" />
-                    {(dirty || conflictState.conflict) && (
-                      <span
-                        className="studio-preview-icon-dot"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
+                  {!sandbox && (
+                    <button
+                      ref={draftButtonRef}
+                      type="button"
+                      className="studio-preview-draft-trigger"
+                      aria-label="Draft and save"
+                      data-tooltip="Draft, save & history"
+                      aria-haspopup="dialog"
+                      aria-expanded={draftMenuOpen}
+                      aria-controls="studio-draft-menu"
+                      onClick={() => setDraftMenuOpen((open) => !open)}
+                    >
+                      {(dirty || conflictState.conflict || saved) && (
+                        <span
+                          className={`studio-preview-draft-dot${saved && !dirty && !conflictState.conflict ? " saved" : ""}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="studio-preview-draft-label">Draft</span>
+                      <ChevronDownIcon className="studio-preview-draft-chevron" />
+                      <DraftIcon className="studio-preview-draft-icon" />
+                      {(dirty || conflictState.conflict) && (
+                        <span
+                          className="studio-preview-icon-dot"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
               {!phone && (
@@ -1165,7 +1224,10 @@ export function StudioShell<Draft>({
                 )}
                 {releaseVersion}
                 {stage && registry.contextualHelp && (
-                  <WorkflowHelp stage={stage} />
+                  <WorkflowHelp
+                    stage={stage}
+                    pendingBlocked={!sandbox && pending}
+                  />
                 )}
                 {exitButton}
               </div>
@@ -1175,7 +1237,12 @@ export function StudioShell<Draft>({
         <div className="studio-preview-hero">
           <BannerArt />
           <div>
-            <p>{source.name}</p>
+            <p>
+              {source.name}
+              {sandbox && (
+                <span className="studio-tour-sandbox-pill">Tour sandbox</span>
+              )}
+            </p>
             <h1 ref={heading} tabIndex={-1}>
               {title}
             </h1>
@@ -1319,7 +1386,12 @@ export function StudioShell<Draft>({
             </aside>
           )}
         </div>
-        <DraftStatus draft={draft} registry={registry} saved={saved} />
+        <DraftStatus
+          draft={draft}
+          registry={registry}
+          saved={saved}
+          sandbox={sandbox}
+        />
         {phone && (
           <nav
             ref={sticky.toolbar}
@@ -1355,12 +1427,13 @@ export function StudioShell<Draft>({
       <DraftMenu
         open={draftMenuOpen}
         phone={phone}
+        sandbox={sandbox}
         draft={draft}
         saved={saved}
         dirty={dirty}
         pending={pending}
         conflict={conflictState.conflict}
-        savedHistory={savedHistory}
+        savedHistory={sandbox ? undefined : savedHistory}
         triggerRef={draftButtonRef}
         reportConflict={reportConflict}
         onClose={() => setDraftMenuOpen(false)}
@@ -1368,6 +1441,7 @@ export function StudioShell<Draft>({
       {phone && registeredPanels.length > 0 && (
         <PhonePanelsSheet
           open={phoneSheetOpen}
+          sandbox={sandbox}
           panel={panel}
           panelTitle={activePanelTitle}
           hasCustomInspector={hasCustomInspector}

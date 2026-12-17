@@ -667,6 +667,7 @@ function GenerateWorkspace({
     ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
+  const storage = selection?.storage ?? "persistent";
   const roundTargetsRevision = useStudioSelector(
     draft.revision,
     ({ value, id }) => (value.targets.roundTargets?.length ? id : undefined),
@@ -674,7 +675,11 @@ function GenerateWorkspace({
   const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
-  const [live, setLive] = useState(() => readLiveGeneration(owner));
+  const [live, setLive] = useState(() =>
+    storage === "memory"
+      ? readLiveGeneration(owner, "memory")
+      : readLiveGeneration(owner),
+  );
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const action = useRef<AbortController | null>(null);
@@ -691,7 +696,8 @@ function GenerateWorkspace({
 
   function publish(next: LiveGeneration | null) {
     setLive(next);
-    writeLiveGeneration(owner, next);
+    if (storage === "memory") writeLiveGeneration(owner, next, "memory");
+    else writeLiveGeneration(owner, next);
   }
 
   async function enqueue(
@@ -732,7 +738,8 @@ function GenerateWorkspace({
         seconds: budget.seconds,
         inputDigest: job.inputDigest,
       };
-      renewGenerationDeadline(owner, next);
+      if (storage === "memory") renewGenerationDeadline(owner, next, "memory");
+      else renewGenerationDeadline(owner, next);
       publish(next);
     } catch (error) {
       if (!signal.aborted) setIssue(generationMessage(error));

@@ -12,6 +12,7 @@ import { FeatureEditor } from "./feature-editor";
 import { LinesScenario } from "./lines-scenario";
 import { activeLines } from "./lines-draft";
 import type { EditorProps } from "./registry";
+import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 import "./symbols.css";
 
@@ -174,6 +175,7 @@ function GameOverview({
         className="studio-overview-grid"
         role="group"
         aria-label="Game overview grid"
+        data-tour="overview-grid"
       >
         {rows.flatMap((rowSymbols, row) =>
           rowSymbols.map((symbol, col) => {
@@ -202,7 +204,11 @@ function GameOverview({
         <button
           type="button"
           className="studio-preview-soft"
-          onClick={() => setShuffleSeed((seed) => seed + 1)}
+          data-tour="overview-shuffle"
+          onClick={() => {
+            setShuffleSeed((seed) => seed + 1);
+            emitTourEvent({ type: "overview:shuffle" });
+          }}
         >
           Shuffle grid
         </button>

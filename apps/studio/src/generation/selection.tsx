@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { generationRunHash, jobReport } from "./report";
 import type { GenerationReport } from "./report";
+import type { GenerationStorageMode } from "./live-state";
 
 export interface SavedGenerationRun {
   id: string;
@@ -63,6 +64,7 @@ function load(key: string): Stored {
 
 type Selection = {
   owner: string;
+  storage: GenerationStorageMode;
   current: SavedGenerationRun | null;
   report: GenerationReport | null;
   saved: readonly SavedGenerationRun[];
@@ -117,13 +119,17 @@ export async function verifyGenerationArtifacts(
 
 export function GenerationSelectionProvider({
   owner,
+  storage = "persistent",
   children,
 }: {
   owner: string;
+  storage?: GenerationStorageMode;
   children: ReactNode;
 }) {
   const key = `emotiona:generation-results:${owner}`;
-  const [stored, setStored] = useState(() => load(key));
+  const [stored, setStored] = useState<Stored>(() =>
+    storage === "memory" ? { runs: [], selected: null } : load(key),
+  );
   const [restore] = useState(() =>
     stored.runs.find(({ id }) => id === stored.selected),
   );
@@ -150,17 +156,19 @@ export function GenerationSelectionProvider({
   }, [owner, restore, selection]);
 
   useEffect(() => {
+    if (storage === "memory") return;
     try {
       localStorage.setItem(key, JSON.stringify(stored));
     } catch {
       // The selection still works in this page.
     }
-  }, [key, stored]);
+  }, [key, storage, stored]);
 
   return (
     <GenerationSelection.Provider
       value={{
         owner,
+        storage,
         current: selection?.run ?? null,
         report: selection?.report ?? null,
         saved: stored.runs,
