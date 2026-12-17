@@ -1,8 +1,13 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { onUnauthenticated } from "../auth/client";
 import { Studio } from "../studio";
+import { StudioPreviewHost } from "../studio-preview/host";
+import type { StudioRegistry } from "../studio-preview/registry";
+import { ReleaseUpdate } from "./release-update";
+import { ReleaseVersion } from "./release-version";
 
 const { loaded, incoming } = vi.hoisted(() => {
   const entry = (sha: string, version: string, summary: string) => ({
@@ -357,5 +362,85 @@ it("waits three visible minutes and checks on visibility return", async () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   } finally {
     spy.mockRestore();
+  }
+});
+
+const previewRegistry: StudioRegistry<number> = {
+  capabilities: new Set(),
+  decode: Number,
+  modes: () => [],
+  sources: [
+    {
+      id: "starter",
+      name: "Starter",
+      label: "Start draft",
+      kind: "template",
+      input: () => 0,
+    },
+  ],
+  editors: { game: { requires: [], View: () => null } },
+  panels: {},
+};
+
+function PreviewWithRelease() {
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  return (
+    <StudioPreviewHost
+      registry={previewRegistry}
+      viewer="test"
+      releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}
+      renderReleaseUpdate={(safe) => (
+        <ReleaseUpdate safe={safe && !changelogOpen} />
+      )}
+    >
+      <div />
+    </StudioPreviewHost>
+  );
+}
+
+it("defers a 1.x update while in a draft or viewing Changelog and prompts on Welcome", async () => {
+  const user = userEvent.setup();
+  let feed = loaded;
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json(feed)));
+  const view = render(<PreviewWithRelease />);
+  try {
+    await screen.findByRole("heading", { name: "Emotiona Studio" });
+    await user.click(screen.getByRole("button", { name: "v0.9.0 changelog" }));
+    expect(screen.getByRole("dialog", { name: "Changelog" })).toBeVisible();
+
+    feed = incoming;
+    await event("online");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(
+      await screen.findByRole("alertdialog", { name: "Update available" }),
+    ).toBeVisible();
+
+    // Revert the update, open a 1.x draft, then activate an update while editing.
+    feed = loaded;
+    await event("online");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Start draft" }));
+    await screen.findByRole("heading", { name: "Game configuration" });
+    expect(
+      screen.getByRole("button", { name: "v0.9.0 changelog" }),
+    ).toBeVisible();
+
+    feed = incoming;
+    await event("online");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Studio home" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "Update available" }),
+    ).toBeVisible();
+  } finally {
+    view.unmount();
+    window.history.replaceState(null, "", "/");
+    sessionStorage.clear();
   }
 });

@@ -424,6 +424,13 @@
   border-inline-start: 1px solid var(--preview-border);
 }
 
+.studio-preview-tools .release-version {
+  padding-inline: 6px;
+  color: var(--preview-muted);
+  font-size: 12px;
+  font-weight: 570;
+}
+
 .studio-preview-tool-icon {
   display: none;
   width: 19px;
@@ -1587,6 +1594,24 @@
     gap: 0;
     padding: 0;
     border: 0;
+  }
+
+  .studio-preview .studio-preview-tools .release-version {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    max-width: 76px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .studio-preview .studio-preview-tool-button,

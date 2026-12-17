@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 const sha = "1".repeat(40);
 const longSubject = `Preserve the complete release subject ${"on small screens ".repeat(8)}during zoom`;
@@ -35,18 +35,64 @@ const snapshot = {
   ],
 };
 
+async function expectCompactAccountRow(page: Page) {
+  const header = page.getByRole("banner").locator(".header-content");
+  expect(await header.ariaSnapshot()).toContain("Emotiona");
+  const logo = await header.locator(".brand img").boundingBox();
+  const bounds = await header.boundingBox();
+  const account = header.getByRole("navigation", { name: "Account" });
+  const version = account.getByRole("button", { name: /changelog/ });
+  await expect(version).toBeInViewport({ ratio: 1 });
+  await expect(
+    account.getByRole("button", { name: "Accounts", exact: true }),
+  ).toBeVisible();
+  const signOut = await account
+    .getByRole("button", { name: "Sign out" })
+    .boundingBox();
+  if (!logo || !bounds || !signOut)
+    throw new Error(
+      "Expected a visible logo and Sign out in the Studio header",
+    );
+  if ((page.viewportSize()?.width ?? Infinity) <= 320) {
+    expect(logo.width).toBeCloseTo(27, 2);
+  }
+  expect(signOut.x + signOut.width).toBeCloseTo(bounds.x + bounds.width, 0);
+
+  for (const control of await account.getByRole("button").all()) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+    const button = await control.boundingBox();
+    if (!button) throw new Error("Expected a visible account control");
+    // Mobile emulation can introduce floating-point noise in the rectangle.
+    expect(Number(button.width.toFixed(2))).toBeGreaterThanOrEqual(44);
+    expect(Number(button.height.toFixed(2))).toBeGreaterThanOrEqual(44);
+    expect(button.y + button.height / 2).toBeCloseTo(
+      logo.y + logo.height / 2,
+      0,
+    );
+    expect(button.x).toBeGreaterThan(logo.x + logo.width);
+  }
+}
+
 test("opens the running build's compact changelog from both signed-in views", async ({
   page,
   baseURL,
 }, testInfo) => {
   let served = snapshot;
   let servedKind = "preview";
-  await page.route(`${baseURL}/`, async (route) => {
-    const response = await route.fetch();
-    const stamp = `<script id="emotiona-release-history" type="application/json" data-build-kind="${servedKind}">${JSON.stringify(served).replaceAll("<", "\\u003c")}</script>`;
-    const body = (await response.text()).replace("</head>", `${stamp}</head>`);
-    await route.fulfill({ response, body });
-  });
+  await page.route(
+    (url) =>
+      url.origin === baseURL &&
+      (url.pathname === "/" || url.pathname === "/studio/1"),
+    async (route) => {
+      const response = await route.fetch();
+      const stamp = `<script id="emotiona-release-history" type="application/json" data-build-kind="${servedKind}">${JSON.stringify(served).replaceAll("<", "\\u003c")}</script>`;
+      const body = (await response.text()).replace(
+        "</head>",
+        `${stamp}</head>`,
+      );
+      await route.fulfill({ response, body });
+    },
+  );
 
   const narrow = testInfo.project.name === "narrow-phone";
   if (narrow) {
@@ -59,18 +105,23 @@ test("opens the running build's compact changelog from both signed-in views", as
   } else {
     await page.goto("/");
   }
-  const trigger = page.getByRole("button", {
+  const account = page.getByRole("navigation", {
+    name: "Account",
+    exact: true,
+  });
+  const trigger = account.getByRole("button", {
     name: "Preview v0.18.1 changelog",
     exact: true,
   });
   await expect(trigger).toHaveText("Preview v0.18.1");
   await expect(trigger).toBeInViewport();
   await expect(
-    page.getByRole("button", { name: "Sign out", exact: true }),
+    account.getByRole("button", { name: "Sign out", exact: true }),
   ).toBeInViewport();
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
+  if (narrow) await expectCompactAccountRow(page);
 
   // Advance the response a new document would see while the current tab is open.
   servedKind = "release";
@@ -164,17 +215,54 @@ test("opens the running build's compact changelog from both signed-in views", as
     page.off("request", recordRequest);
   }
 
+  // Also verify opening the changelog from the 1.x workspace header.
+  if (!narrow) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  await page.getByRole("button", { name: "Quick start", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  ).toBeVisible();
+  const workspaceTrigger = page.getByRole("button", {
+    name: "Preview v0.18.1 changelog",
+    exact: true,
+  });
+  await expect(workspaceTrigger).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await workspaceTrigger.click();
+  const workspaceChangelog = page.getByRole("dialog", {
+    name: "Changelog",
+    exact: true,
+  });
+  await expect(workspaceChangelog.getByText("New deployment")).toHaveCount(0);
+  await expect(
+    workspaceChangelog.getByRole("button", { name: /v0\.18\.0 .* 2 commits/i }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await workspaceChangelog
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await expect(workspaceTrigger).toBeFocused();
+
+  await page.getByRole("button", { name: "Studio home" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
+    account.getByRole("button", { name: "v0.19.0 changelog", exact: true }),
   ).toHaveText("v0.19.0");
+  if (narrow) await expectCompactAccountRow(page);
 });
 
 test("defers a mandatory update until Welcome and verifies each explicit refresh", async ({
   page,
   baseURL,
 }) => {
-  const originalPath = "/?recovery=game%20draft&mode=demo#run";
+  const originalPath = "/studio/1?recovery=game+draft&mode=demo#run";
   const running = { ...snapshot, entries: snapshot.entries.slice(2) };
   const activated = {
     runtimeDigest: "b".repeat(64),
@@ -195,7 +283,9 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   let feed = running;
   const documentRequests: URL[] = [];
   await page.route(
-    (url) => url.origin === baseURL && url.pathname === "/",
+    (url) =>
+      url.origin === baseURL &&
+      (url.pathname === "/" || url.pathname === "/studio/1"),
     async (route) => {
       documentRequests.push(new URL(route.request().url()));
       const response = await route.fetch();
@@ -213,6 +303,10 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   const initialCheck = page.waitForResponse("**/api/changelog");
   await page.goto(originalPath);
   await initialCheck;
+  await page.getByRole("button", { name: "Quick start", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Targets", exact: true }),
+  ).toBeVisible();
   feed = activated;
   const updateCheck = page.waitForResponse("**/api/changelog");
   await page.evaluate(() =>
@@ -221,7 +315,10 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
     }),
   );
   await updateCheck;
+  await expect(page.getByText(/after returning to Welcome/)).toBeVisible();
   const update = page.getByRole("alertdialog", { name: "Update available" });
+  await expect(update).toHaveCount(0);
+  await page.getByRole("button", { name: "Studio home" }).click();
   const versions = update.locator(".release-row-version");
   await expect(versions).toHaveText(["v0.18.1", "v0.18.0", "v0.17.1"]);
 
@@ -252,7 +349,9 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   documentStamp = activated;
   await refresh.click();
   await expect(
-    page.getByRole("button", { name: "v0.18.1 changelog", exact: true }),
+    page
+      .getByRole("navigation", { name: "Account", exact: true })
+      .getByRole("button", { name: "v0.18.1 changelog", exact: true }),
   ).toBeVisible();
   await expect(update).toHaveCount(0);
   await expect(page).toHaveURL(new URL(originalPath, baseURL).href);
