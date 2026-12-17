@@ -91,13 +91,27 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(tile).not.toBeNull();
     await user.click(tile!);
 
-    // Edge-triggered advancement to Step 3: Shuffle grid
+    // Stay-to-explore completion: stays on Step 2 with Completed ✓, hint, and Next primary
+    const step2Done = await screen.findByRole("dialog", {
+      name: /Inspect a symbol from the grid/u,
+    });
+    expect(within(step2Done).getByText("Completed ✓")).toBeVisible();
+    expect(within(step2Done).queryByText("Your turn")).toBeNull();
+    expect(
+      within(step2Done).getByText(/Keep exploring this control/u),
+    ).toBeVisible();
+    expect(within(step2Done).getByRole("button", { name: "Next" })).toHaveClass(
+      "tour-v1-btn-primary",
+    );
+    await user.click(within(step2Done).getByRole("button", { name: "Next" }));
+
+    // Step 3: Shuffle grid
     const step3 = await screen.findByRole("dialog", {
       name: /Shuffle the preview draw/u,
     });
     expect(step3).toBeVisible();
 
-    // Press Back — must NOT auto-bounce forward; shows Completed ✓, Next primary, and Try again
+    // Press Back — must NOT auto-bounce forward; shows Completed ✓ and Next primary
     await user.click(within(step3).getByRole("button", { name: "Back" }));
     const step2Completed = await screen.findByRole("dialog", {
       name: /Inspect a symbol from the grid/u,
@@ -107,24 +121,22 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(
       within(step2Completed).getByRole("button", { name: "Next" }),
     ).toHaveClass("tour-v1-btn-primary");
-    expect(
-      within(step2Completed).getByRole("button", { name: "Try again" }),
-    ).toBeVisible();
 
-    // Advance back to Step 3 and click Shuffle grid
+    // Advance back to Step 3 and click Shuffle grid (also stays so user can shuffle multiple times)
     await user.click(
       within(step2Completed).getByRole("button", { name: "Next" }),
     );
-    expect(
-      await screen.findByRole("dialog", {
-        name: /Shuffle the preview draw/u,
-      }),
-    ).toBeVisible();
+    const step3Again = await screen.findByRole("dialog", {
+      name: /Shuffle the preview draw/u,
+    });
+    expect(step3Again).toBeVisible();
     const shuffleButton = sandbox?.querySelector<HTMLButtonElement>(
       '[data-tour="overview-shuffle"]',
     );
     expect(shuffleButton).not.toBeNull();
     await user.click(shuffleButton!);
+    expect(await within(step3Again).findByText("Completed ✓")).toBeVisible();
+    await user.click(within(step3Again).getByRole("button", { name: "Next" }));
 
     // Advancing past Overview reaches the interactive sub-tab bridge to Symbols.
     const bridgeCard = await screen.findByRole("dialog", {

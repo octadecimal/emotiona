@@ -50,6 +50,7 @@ export const exportReadinessSteps: readonly TourStepDef[] = [
     target: '[data-tour="export-readiness-card"]',
     title: "Review Export readiness and settings",
     body: "Export verifies your frozen run’s payout mix, RTP, hit rate, diversity minima, and deterministic replay before packaging. In the right-rail Export settings panel, you can choose Verified vs. Development packages and optional Math report or Replay evidence supplements.",
+    allowTargetInteraction: true,
     preparingMessage: "Checking frozen run evidence…",
     entry: { stage: "export", exportView: "Readiness", requiresRun: true },
     before: async (ctx, signal) => {
@@ -63,6 +64,7 @@ export const exportReadinessSteps: readonly TourStepDef[] = [
     target: '[data-tour="export-checks"]',
     title: "Expand a verification check",
     body: "Click any check in the Verification card (such as Exact payout mix or Deterministic replay) to inspect its measured vs. required evidence.",
+    autoAdvance: false,
     entry: { stage: "export", exportView: "Readiness", requiresRun: true },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);
@@ -108,6 +110,7 @@ export const exportPackageSteps: readonly TourStepDef[] = [
     target: '[data-tour="export-package-files"]',
     title: "Inspect a package file preview",
     body: "Click any { } package file card (such as definition.json or math-report.json) to inspect its live JSON preview and optional supplements right in Studio without triggering a download.",
+    autoAdvance: false,
     preparingMessage: "Checking frozen run evidence…",
     entry: { stage: "export", exportView: "Package", requiresRun: true },
     before: async (ctx, signal) => {
@@ -140,9 +143,10 @@ export const exportReplaySteps: readonly TourStepDef[] = [
   {
     id: "export-replay-step",
     kind: "action",
-    target: '[data-tour="export-replay-next"]',
+    target: '[data-tour="export-replay-board"]',
     title: "Step through a recorded Free Spins round",
-    body: "Click Next → to advance through this recorded Free Spins round event by event on the 5×3 SVG symbol grid and inspect the exact wire payload in the right-rail Event inspector.",
+    body: "Click Next → (or drag the event scrubber) to advance through this recorded Free Spins round event by event on the 5×3 SVG symbol grid and inspect the exact wire payload in the right-rail Event inspector.",
+    autoAdvance: false,
     preparingMessage: "Loading deterministic replay…",
     entry: { stage: "export", exportView: "Round replay", requiresRun: true },
     before: async (ctx, signal) => {

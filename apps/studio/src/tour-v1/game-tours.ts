@@ -74,6 +74,9 @@ export const gameSymbolsSteps: readonly TourStepDef[] = [
     title: "Inspect a featured symbol",
     body: "Click any symbol row (such as Star) to open its Weight and Clustering controls in the right-rail Inspector (or the Panels sheet on narrow screens).",
     entry: { stage: "game", gameView: "Symbols" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx): SelectionBaseline => ({
       ref: ctx.draft.selection.get(),
     }),
@@ -100,7 +103,8 @@ export const gameSymbolsSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="symbol-inspector-sliders"]',
     title: "Nudge Weight or Clustering",
-    body: "Move the Weight or Clustering slider in the Inspector to adjust how often or tightly this symbol lands—nudging a slider also locks that setting for future fits. Use Undo in the header (or inside the Draft menu on phone) anytime to revert.",
+    body: "Move the Weight or Clustering slider in the Inspector to adjust how often or tightly this symbol lands—nudging a slider also locks that setting for future fits.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Symbols" },
     before: (ctx) => {
       if (
@@ -168,7 +172,11 @@ export const gameReelsSteps: readonly TourStepDef[] = [
     target: '[data-tour="reels-scrubber"]',
     title: "Scrub or step a reel strip",
     body: "Use the ↑ / ↓ buttons or the Center stop slider to roll the viewport along the strip. Scrubbing is view-only and never mutates your draft.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Reels" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: () => null,
     subscribe: (_ctx, onChange) =>
       subscribeTourEvent((event) => {
@@ -202,7 +210,11 @@ export const gameReelsSteps: readonly TourStepDef[] = [
     target: '[data-tour="reels-bank"]',
     title: "Inspect a stop or reel header",
     body: "Click any stop or reel header (R1–R5) to inspect strip length, rebuild-from-weights controls, and per-stop lock/swap tools in the Inspector.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Reels" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx): ReelsInspectBaseline => ({
       selectionRef: ctx.draft.selection.get(),
       activeReel: reelViewing(asLinesDraft(ctx)).activeReel.get(),
@@ -263,6 +275,9 @@ export const gamePaytableSteps: readonly TourStepDef[] = [
     title: "Select an award cell",
     body: "Click any award cell in the matrix to open its multiplier, optimizer policy, and lock controls in the Inspector.",
     entry: { stage: "game", gameView: "Paytable" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx): SelectionBaseline => ({
       ref: ctx.draft.selection.get(),
     }),
@@ -287,7 +302,8 @@ export const gamePaytableSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="paytable-inspector"]',
     title: "Edit or lock an award",
-    body: "Click Enter exact award and Apply & lock (or change Optimizer control) to update this cell. You can revert any edit with Undo in the top header—or inside the Draft menu on narrow phones.",
+    body: "Click Enter exact award and Apply & lock (or change Optimizer control) to update this cell.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Paytable" },
     before: (ctx) => {
       if (ctx.resolveTarget('[data-tour="paytable-inspector"]') !== null) {
@@ -349,10 +365,14 @@ export const gamePaylinesSteps: readonly TourStepDef[] = [
   {
     id: "game-paylines-toggle-overlay",
     kind: "action",
-    target: '[data-tour="paylines-overlay-toggle"]',
+    target: '[data-tour="paylines-editor"]',
     title: "Toggle the All overlay or a payline",
     body: "Click All to overlay every enabled payline on the grid at once, or switch to Coverage / toggle a line below to compare how often each cell pays.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Paylines" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx): RevisionBaseline => ({
       revisionId: ctx.draft.revision.get().id,
     }),
@@ -396,10 +416,14 @@ export const gameWinRulesSteps: readonly TourStepDef[] = [
   {
     id: "game-win-rules-interact",
     kind: "action",
-    target: '[data-tour="win-rules-cards"]',
+    target: '[data-tour="win-rules-workspace"]',
     title: "Click a rule card or paint a cell",
     body: "Select a rule card to inspect its direction and minimum match rules in the Inspector, or paint a cell on the Test grid above to recalculate wins.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Win Rules" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx): WinRulesBaseline => ({
       revisionId: ctx.draft.revision.get().id,
       selectionRef: ctx.draft.selection.get(),
@@ -444,8 +468,10 @@ export const gameFeaturesSteps: readonly TourStepDef[] = [
     target: '[data-tour="features-flow"]',
     title: "Map the Free Spins flow",
     body: "This diagram shows how 3+ Star scatters launch Free Spins, step up the win multiplier, and retrigger. Select any node to tune its option pills in the Inspector.",
+    allowTargetInteraction: true,
     entry: { stage: "game", gameView: "Features" },
-    before: (ctx) => {
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
       if (ctx.resolveTarget('[data-tour="features-flow"]') !== null) return;
       ctx.resolveTarget('[data-tour="features-flow-tab"]')?.click();
     },
@@ -457,6 +483,9 @@ export const gameFeaturesSteps: readonly TourStepDef[] = [
     title: "Open the Feature Test view",
     body: "Click Test to switch into the immediate Free Spins sample replay and seeded round tester.",
     entry: { stage: "game", gameView: "Features" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: () => null,
     subscribe: (_ctx, onChange) =>
       subscribeTourEvent((event) => {
@@ -478,12 +507,14 @@ export const gameFeaturesSteps: readonly TourStepDef[] = [
   {
     id: "game-features-step-replay",
     kind: "action",
-    target: '[data-tour="features-test-step"]',
+    target: '[data-tour="features-test-panel"]',
     title: "Step through a Free Spins round",
     body: "Click Step → (or Play / Run seeded round below) to watch the 5×3 grid, win multiplier, and remaining free spins advance spin by spin.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Features" },
-    before: (ctx) => {
-      if (ctx.resolveTarget('[data-tour="features-test-step"]') !== null) {
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+      if (ctx.resolveTarget('[data-tour="features-test-panel"]') !== null) {
         return;
       }
       ctx.resolveTarget('[data-tour="features-test-tab"]')?.click();

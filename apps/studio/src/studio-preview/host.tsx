@@ -56,7 +56,7 @@ interface OpenDraft<Draft> {
 
 interface ActiveTour<Draft> {
   readonly id: string;
-  readonly launchId: TourLaunchId;
+  readonly launchId: TourLaunchId | null;
   readonly opened: OpenDraft<Draft>;
   readonly priorSurface: "chooser" | "draft";
   readonly priorScrollY: number;
@@ -388,6 +388,50 @@ export function StudioPreviewHost<Draft>({
       return null;
     });
   }, [viewer]);
+
+  const keepTourSandbox = useCallback(() => {
+    setSheetDock(null);
+    setPinToolbar(false);
+    setActiveTour((current) =>
+      current ? { ...current, launchId: null } : null,
+    );
+  }, []);
+
+  const returnToWelcomeFromTour = useCallback(() => {
+    void cancelAllTourEphemeralJobs();
+    clearMemoryGenerationState(viewer);
+    setSheetDock(null);
+    setPinToolbar(false);
+    setActiveTour((current) => {
+      if (!current) return null;
+      if (current.priorSurface === "draft" && opened) {
+        if (opened.draft.dirty.get() || opened.draft.pending.get()) {
+          pendingRestoreRef.current = {
+            scrollY: current.priorScrollY,
+            focus: current.priorFocus,
+          };
+          setSurface("draft");
+          setConfirmExit(true);
+          return null;
+        }
+        remember(optedInKey, null);
+        writeRoute();
+        routeSaved(undefined);
+        setConfirmExit(false);
+        setSourceError("");
+        setOpened(null);
+        setSurface(directEntry ? "chooser" : "legacy");
+        returnFocus.current = true;
+        return null;
+      }
+      pendingRestoreRef.current = {
+        scrollY: current.priorScrollY,
+        focus: current.priorFocus,
+      };
+      setSurface(current.priorSurface);
+      return null;
+    });
+  }, [directEntry, opened, optedInKey, viewer]);
 
   const startTour = useCallback(
     (launchId: TourLaunchId) => {
@@ -773,40 +817,55 @@ export function StudioPreviewHost<Draft>({
                   <button
                     type="button"
                     className="studio-preview-tool-button"
-                    aria-label="End tour"
-                    data-tooltip="End tour"
+                    aria-label={
+                      activeTour.launchId === null ? "Exit sandbox" : "End tour"
+                    }
+                    data-tooltip={
+                      activeTour.launchId === null ? "Exit sandbox" : "End tour"
+                    }
                     onClick={endTour}
                   >
                     <ReturnIcon className="studio-preview-tool-icon" />
-                    <span className="studio-preview-tool-label">End tour</span>
+                    <span className="studio-preview-tool-label">
+                      {activeTour.launchId === null
+                        ? "Exit sandbox"
+                        : "End tour"}
+                    </span>
                   </button>
                 }
                 {...(releaseVersion !== undefined && { releaseVersion })}
               />
-              <TourController
-                launchId={activeTour.launchId}
-                draft={activeTour.opened.draft}
-                canonicalDraft={() =>
-                  registry.decode(activeTour.opened.source.input())
-                }
-                stage={tourStage}
-                setStage={(requested) => {
-                  setActiveTour((current) =>
-                    current
-                      ? {
-                          ...current,
-                          opened: { ...current.opened, requested },
-                        }
-                      : current,
-                  );
-                }}
-                sandboxRootRef={sandboxRootRef}
-                sheetDock={sheetDock}
-                stickyHeight={stickyHeight}
-                setPinToolbar={setPinToolbar}
-                onLaunchChange={(nextLaunchId) => startTour(nextLaunchId)}
-                onEnd={endTour}
-              />
+              {activeTour.launchId !== null && (
+                <TourController
+                  launchId={activeTour.launchId}
+                  draft={activeTour.opened.draft}
+                  canonicalDraft={() =>
+                    registry.decode(activeTour.opened.source.input())
+                  }
+                  stage={tourStage}
+                  setStage={(requested) => {
+                    setActiveTour((current) =>
+                      current
+                        ? {
+                            ...current,
+                            opened: { ...current.opened, requested },
+                          }
+                        : current,
+                    );
+                  }}
+                  sandboxRootRef={sandboxRootRef}
+                  sheetDock={sheetDock}
+                  stickyHeight={stickyHeight}
+                  setPinToolbar={setPinToolbar}
+                  onLaunchChange={(nextLaunchId) => startTour(nextLaunchId)}
+                  onEnd={endTour}
+                  hasPersonalGame={
+                    activeTour.priorSurface === "draft" && opened !== null
+                  }
+                  onKeepSandbox={keepTourSandbox}
+                  onReturnToWelcome={returnToWelcomeFromTour}
+                />
+              )}
             </PreviewViewer.Provider>
           </GenerationSelectionProvider>
         </div>

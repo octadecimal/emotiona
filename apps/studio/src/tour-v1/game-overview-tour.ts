@@ -24,7 +24,11 @@ export const gameOverviewSteps: readonly TourStepDef[] = [
     target: '[data-tour="overview-grid"]',
     title: "Inspect a symbol from the grid",
     body: "Click any symbol tile on the 5×3 grid to open its details in the right-rail Inspector (or the Panels sheet on narrow screens).",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Overview" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx): SelectionBaseline => ({
       ref: ctx.draft.selection.get(),
     }),
@@ -50,7 +54,11 @@ export const gameOverviewSteps: readonly TourStepDef[] = [
     target: '[data-tour="overview-shuffle"]',
     title: "Shuffle the preview draw",
     body: "Click Shuffle grid to step through another deterministic stop draw from the current reel strips without modifying your draft.",
+    autoAdvance: false,
     entry: { stage: "game", gameView: "Overview" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: () => null,
     subscribe: (_ctx, onChange) =>
       subscribeTourEvent((event) => {

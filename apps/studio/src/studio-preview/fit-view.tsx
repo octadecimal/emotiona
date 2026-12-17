@@ -1583,7 +1583,7 @@ export function FitView({
                 <button
                   type="button"
                   className="studio-preview-primary studio-preview-full"
-                  data-tour="optimize-run"
+                  data-tour="optimize-run-inspector"
                   disabled={runDisabled}
                   onClick={startFit}
                 >

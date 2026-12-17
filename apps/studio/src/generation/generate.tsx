@@ -1350,12 +1350,14 @@ function GenerateWorkspace({
   const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
-  const [selectedPreset, setSelectedPreset] = useState<PresetName>("Standard");
+  const defaultPreset: PresetName = tourHost?.active ? "Preview" : "Standard";
+  const [selectedPreset, setSelectedPreset] =
+    useState<PresetName>(defaultPreset);
   const [customMode, setCustomMode] = useState(false);
   const [customBudget, setCustomBudget] = useState<Budget>(() => ({
-    seedBudget: presets.Standard.seedBudget,
-    maxRetained: presets.Standard.maxRetained,
-    seconds: presets.Standard.seconds,
+    seedBudget: presets[defaultPreset].seedBudget,
+    maxRetained: presets[defaultPreset].maxRetained,
+    seconds: presets[defaultPreset].seconds,
   }));
   const [approvedRevision, setApprovedRevision] = useState<number>();
   const budgetDraft: BudgetDraftState = {

@@ -1126,7 +1126,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             onSelect={selectPart}
           />
         ) : (
-          <>
+          <div data-tour="features-test-panel">
             {triggerSymbol && (
               <FeatureSampleReplay
                 config={config}
@@ -1151,7 +1151,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
               />
             )}
             <FeatureTest key={`test-${id}`} value={value} />
-          </>
+          </div>
         )}
 
         {view !== "Test" && (

@@ -243,12 +243,16 @@ describe("Generate stage tour steps and canonical reset", () => {
       }),
     ).toBe(true);
 
-    const vesselStep = generateSteps[2]!;
+    const simulationStep = generateSteps[2]!;
+    expect(simulationStep.id).toBe("generate-simulation");
+    expect(simulationStep.allowTargetInteraction).toBe(true);
+
+    const vesselStep = generateSteps[3]!;
     expect(
       vesselStep.isSatisfied?.(ctx, null, { type: "generate:vessel" }),
     ).toBe(true);
 
-    const savedStep = generateSteps[3]!;
+    const savedStep = generateSteps[4]!;
     const savedBaseline = savedStep.captureBaseline?.(ctx);
     expect(savedStep.isSatisfied?.(ctx, savedBaseline, null)).toBe(false);
     setGeneration({
@@ -269,7 +273,7 @@ describe("Generate stage tour steps and canonical reset", () => {
     });
     expect(savedStep.isSatisfied?.(ctx, savedBaseline, null)).toBe(true);
 
-    const weightsStep = generateSteps[4]!;
+    const weightsStep = generateSteps[5]!;
     expect(
       weightsStep.isSatisfied?.(ctx, null, { type: "generate:weights" }),
     ).toBe(true);

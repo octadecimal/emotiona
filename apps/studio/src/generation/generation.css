@@ -1,11 +1,13 @@
 .generation-workspace,
+.generation-discovery-stage,
 .generation-card {
   display: grid;
   gap: 12px;
   min-width: 0;
 }
 
-.generation-workspace {
+.generation-workspace,
+.generation-discovery-stage {
   gap: 8px;
 }
 

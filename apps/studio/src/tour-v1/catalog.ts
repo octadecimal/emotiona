@@ -393,14 +393,10 @@ function createSubtabBridgeStep(
     title: `Open ${nextLeaf.label}`,
     body,
     entry: prevEntry,
-    ...(stageNode.id !== "game"
-      ? {
-          before: async (ctx: TourStepContext, signal: AbortSignal) => {
-            await ctx.closeSheet?.(signal);
-            await waitForBridgeSelector(ctx, selector, signal);
-          },
-        }
-      : {}),
+    before: async (ctx: TourStepContext, signal: AbortSignal) => {
+      await ctx.closeSheet?.(signal);
+      await waitForBridgeSelector(ctx, selector, signal);
+    },
     captureBaseline: (ctx) => {
       if (targetGameView) return gameView(asLinesDraft(ctx)).get();
       if (targetAnalyzeView) return analyzeView(ctx.draft).get();
@@ -681,7 +677,7 @@ export function compileTour(
         target: "body",
         placement: "center",
         title: "You’ve completed the Studio guided tour",
-        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Click Done to return to your workspace—or reopen any section anytime from the ? Help menu.",
+        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Choose where you’d like to go next—or reopen any section anytime from the ? Help menu.",
         entry: wrapupEntry,
         before: async (ctx, signal) => {
           await ctx.closeSheet?.(signal);
