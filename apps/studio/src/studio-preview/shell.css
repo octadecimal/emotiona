@@ -322,6 +322,28 @@
   flex-wrap: wrap;
 }
 
+/*
+ * Sticky chrome. The slot keeps the expanded height so shrinking the chrome
+ * never moves the page. Keep transform, filter and will-change off both.
+ */
+.studio-preview-chrome-slot {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  pointer-events: none;
+}
+
+.studio-preview-chrome {
+  background: var(--preview-raised);
+  pointer-events: auto;
+}
+
+.studio-preview-chrome[data-condensed="true"] {
+  box-shadow:
+    0 1px 0 var(--preview-border),
+    0 6px 16px rgb(0 0 0 / 30%);
+}
+
 .studio-preview-header {
   gap: 8px;
   padding: 12px var(--preview-gutter);
@@ -417,6 +439,80 @@
   display: block;
   font-size: 10px;
   font-weight: 500;
+}
+
+/* Condensed chrome */
+
+.studio-preview-chrome[data-condensed="true"] .studio-preview-header {
+  padding-block: 5px;
+}
+
+.studio-preview-chrome[data-condensed="true"] .brand img {
+  width: 22px;
+  height: 22px;
+}
+
+.studio-preview-header .brand > span {
+  display: inline-block;
+  max-width: 8rem;
+  overflow: hidden;
+}
+
+.studio-preview-chrome[data-condensed="true"] .brand {
+  gap: 0;
+}
+
+.studio-preview-chrome[data-condensed="true"] .brand > span {
+  max-width: 0;
+  opacity: 0;
+}
+
+.studio-preview
+  .studio-preview-chrome[data-condensed="true"]
+  .studio-preview-stages
+  button {
+  min-height: 32px;
+  padding: 6px;
+  font-size: 12px;
+}
+
+.studio-preview-chrome[data-condensed="true"] .studio-preview-stages small {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-preview-header {
+    transition: padding 160ms ease;
+  }
+
+  .studio-preview-header .brand {
+    transition: gap 160ms ease;
+  }
+
+  .studio-preview-header .brand img {
+    transition:
+      width 160ms ease,
+      height 160ms ease;
+  }
+
+  .studio-preview-header .brand > span {
+    transition:
+      max-width 160ms ease,
+      opacity 120ms ease;
+  }
+
+  .studio-preview .studio-preview-stages button {
+    transition:
+      min-height 160ms ease,
+      padding 160ms ease,
+      font-size 160ms ease,
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+
+  .studio-preview-chrome {
+    transition: box-shadow 160ms ease;
+  }
 }
 
 /* Full-bleed Hero Banner matching reviewed studies */
@@ -572,8 +668,8 @@
 
 .studio-preview-panel {
   position: sticky;
-  top: 16px;
-  max-height: calc(100dvh - 32px);
+  top: calc(var(--studio-preview-sticky-height, 0px) + 12px);
+  max-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 24px);
   overflow: auto;
 }
 
@@ -785,7 +881,55 @@
   }
 }
 
+@media (max-width: 760px) {
+  .studio-preview-chrome[data-condensed="true"] .studio-preview-header {
+    flex-wrap: nowrap;
+  }
+
+  .studio-preview-chrome[data-condensed="true"] .studio-preview-game {
+    max-width: 7rem;
+  }
+
+  .studio-preview-chrome[data-condensed="true"]
+    .studio-preview-header
+    > [role="group"] {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .studio-preview-chrome[data-condensed="true"]
+    .studio-preview-header
+    > [role="group"]
+    button {
+    flex: none;
+  }
+
+  .studio-preview-chrome[data-condensed="true"]
+    .studio-preview-header
+    > [role="group"]
+    + .studio-preview-actions {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
+  .studio-preview-chrome[data-condensed="true"] .studio-preview-stages {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .studio-preview
+    .studio-preview-chrome[data-condensed="true"]
+    .studio-preview-stages
+    button {
+    flex: 1 0 auto;
+  }
+
   .studio-preview {
     --preview-gutter: 10px;
     --preview-card-inset: 11px;

@@ -20,6 +20,7 @@ import type {
   StudioRegistry,
   StudioSource,
 } from "./registry";
+import { useStickyChrome } from "./sticky-chrome";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
@@ -218,6 +219,7 @@ export function StudioShell<Draft>({
         ? "inspector"
         : "math",
   );
+  const sticky = useStickyChrome(visible, stage);
   const heading = useRef<HTMLHeadingElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const panelButtons = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>(
@@ -289,64 +291,78 @@ export function StudioShell<Draft>({
 
   return (
     <main className="studio-preview">
-      <header className="studio-preview-header">
-        <Brand />
-        <span
-          className="studio-preview-game"
-          data-game-name={source.name}
-          aria-hidden="true"
-        />
+      <div className="studio-preview-chrome-slot" ref={sticky.slot}>
         <div
-          className="studio-preview-actions studio-preview-ghost"
-          role="group"
-          aria-label="Utility panels"
+          className="studio-preview-chrome"
+          ref={sticky.chrome}
+          data-condensed={sticky.condensed}
         >
-          {panelOrder
-            .filter((id) => registry.panels[id])
-            .map((id) => (
-              <button
-                key={id}
-                ref={(element) => {
-                  panelButtons.current[id] = element;
-                }}
-                type="button"
-                aria-expanded={panel === id}
-                aria-controls={
-                  panel === id ? "studio-utility-panel" : undefined
-                }
-                disabled={pending || !panelAvailable(id)}
-                onClick={() => {
-                  if (draft.pending.get()) return;
-                  draft.finishEdit();
-                  setPanel(panel === id ? null : id);
-                }}
-              >
-                {panels[id]}
-              </button>
-            ))}
-        </div>
-        <div className="studio-preview-actions studio-preview-ghost">
-          {stage && registry.contextualHelp && <WorkflowHelp stage={stage} />}
-          {exitButton}
-        </div>
-      </header>
-      <nav className="studio-preview-stages" aria-label="Studio stages">
-        {stageOrder.map((id) => {
-          const ready = available.includes(id);
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-current={stage === id ? "page" : undefined}
-              disabled={!ready}
-              onClick={() => openStage(id)}
+          <header className="studio-preview-header">
+            <Brand />
+            <span
+              className="studio-preview-game"
+              data-game-name={source.name}
+              aria-hidden="true"
+            />
+            <div
+              className="studio-preview-actions studio-preview-ghost"
+              role="group"
+              aria-label="Utility panels"
             >
-              {stages[id]}
-              {!ready && <small>Unavailable</small>}
-            </button>
-          );
-        })}
-      </nav>
+              {panelOrder
+                .filter((id) => registry.panels[id])
+                .map((id) => (
+                  <button
+                    key={id}
+                    ref={(element) => {
+                      panelButtons.current[id] = element;
+                    }}
+                    type="button"
+                    aria-expanded={panel === id}
+                    aria-controls={
+                      panel === id ? "studio-utility-panel" : undefined
+                    }
+                    disabled={pending || !panelAvailable(id)}
+                    onClick={() => {
+                      if (draft.pending.get()) return;
+                      draft.finishEdit();
+                      setPanel(panel === id ? null : id);
+                    }}
+                  >
+                    {panels[id]}
+                  </button>
+                ))}
+            </div>
+            <div className="studio-preview-actions studio-preview-ghost">
+              {stage && registry.contextualHelp && (
+                <WorkflowHelp stage={stage} />
+              )}
+              {exitButton}
+            </div>
+          </header>
+          <nav
+            className="studio-preview-stages"
+            aria-label="Studio stages"
+            ref={sticky.nav}
+          >
+            {stageOrder.map((id) => {
+              const ready = available.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={stage === id ? "page" : undefined}
+                  disabled={!ready}
+                  onClick={() => openStage(id)}
+                >
+                  {stages[id]}
+                  {!ready && <small>Unavailable</small>}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
       <div className="studio-preview-hero">
         <BannerArt />
         <div>

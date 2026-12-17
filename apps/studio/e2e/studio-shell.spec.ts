@@ -350,3 +350,97 @@ test("replays a selected trace offline with keyboard and playback controls", asy
   await expect(total).toHaveText("5000×");
   expect(requests).toEqual([]);
 });
+
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 390, height: 800 },
+]) {
+  const phone = viewport.width < 640;
+  test(`keeps a shrinking sticky header at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/e2e/studio-shell.html");
+    await page.addStyleTag({
+      content: ".studio-preview-work::after { content: ''; height: 2400px; }",
+    });
+    await page.getByRole("button", { name: "Try Studio preview" }).click();
+    await page.getByRole("button", { name: "Quick start" }).click();
+    const chrome = page.locator(".studio-preview-chrome");
+    await expect(chrome).toHaveAttribute("data-condensed", "false");
+    const measure = () =>
+      page.evaluate(() => {
+        const box = document
+          .querySelector(".studio-preview-chrome")
+          ?.getBoundingClientRect();
+        const hero = document
+          .querySelector(".studio-preview-hero")
+          ?.getBoundingClientRect();
+        const buttons = [
+          ...document.querySelectorAll(
+            ".studio-preview-header button, .studio-preview-header select",
+          ),
+        ].map((button) => button.getBoundingClientRect().height);
+        const stageTops = [
+          ...document.querySelectorAll(".studio-preview-stages button"),
+        ].map((button) => Math.round(button.getBoundingClientRect().top));
+        const nav = document
+          .querySelector(".studio-preview-stages")
+          ?.getBoundingClientRect();
+        const current = document
+          .querySelector(".studio-preview-stages [aria-current]")
+          ?.getBoundingClientRect();
+        return {
+          top: box?.top ?? NaN,
+          height: box?.height ?? NaN,
+          heroOffset: (hero?.top ?? NaN) + scrollY,
+          minButton: Math.min(...buttons),
+          stageTops,
+          currentVisible:
+            !!nav &&
+            !!current &&
+            current.left >= nav.left - 1 &&
+            current.right <= nav.right + 1,
+          fits: document.documentElement.scrollWidth <= innerWidth,
+          background: getComputedStyle(
+            document.querySelector(".studio-preview-chrome") ?? document.body,
+          ).backgroundColor,
+        };
+      });
+    const rest = await measure();
+    await page.evaluate(() => scrollTo(0, 400));
+    await expect(chrome).toHaveAttribute("data-condensed", "true");
+    await expect
+      .poll(async () => (await measure()).height)
+      .toBeLessThanOrEqual(phone ? 90 : 80);
+    const condensed = await measure();
+    expect(condensed.top).toBe(0);
+    expect(condensed.height).toBeLessThanOrEqual(phone ? 90 : 80);
+    if (phone) expect(new Set(condensed.stageTops).size).toBe(1);
+    expect(condensed.heroOffset).toBe(rest.heroOffset);
+    expect(condensed.background).toMatch(/^rgb\(/u);
+    expect(condensed.minButton).toBeGreaterThanOrEqual(30);
+    expect(condensed.fits).toBe(true);
+    expect(condensed.currentVisible).toBe(true);
+    await page.evaluate(() => scrollTo(0, 10));
+    await expect(chrome).toHaveAttribute("data-condensed", "true");
+    await page.evaluate(() => scrollTo(0, 400));
+    await page.getByRole("button", { name: "Game", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Game", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByRole("heading", { name: "Game configuration" }),
+    ).toBeInViewport();
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(chrome).toHaveAttribute("data-condensed", "false");
+    // The slot keeps the expanded height throughout, so the page never moves.
+    for (let frame = 0; frame < 12; frame += 1) {
+      expect((await measure()).heroOffset).toBe(rest.heroOffset);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(resolve)),
+      );
+    }
+    expect((await measure()).fits).toBe(true);
+  });
+}
