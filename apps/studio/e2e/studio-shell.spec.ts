@@ -424,6 +424,10 @@ for (const viewport of [
     expect(condensed.currentVisible).toBe(true);
     await page.evaluate(() => scrollTo(0, 10));
     await expect(chrome).toHaveAttribute("data-condensed", "true");
+    // Folded labels still name unavailable stages for assistive technology.
+    await expect(
+      page.getByRole("button", { name: /Unavailable/ }).first(),
+    ).toBeDisabled();
     await page.evaluate(() => scrollTo(0, 400));
     await page.getByRole("button", { name: "Game", exact: true }).click();
     await expect(
