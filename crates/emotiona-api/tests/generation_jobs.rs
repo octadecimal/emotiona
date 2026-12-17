@@ -967,13 +967,43 @@ async fn analysis_uses_frozen_natural_odds_despite_targeted_retention() {
     assert!(server.await.unwrap().unwrap());
 }
 
+fn assert_no_forbidden_keys(value: &Value, forbidden: &[&str]) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                assert!(
+                    !forbidden.contains(&key.as_str()),
+                    "unexpected slim-progress key {key:?}"
+                );
+                assert_no_forbidden_keys(child, forbidden);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                assert_no_forbidden_keys(item, forbidden);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[tokio::test]
 async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress() {
     use std::time::Duration;
     use tokio::{net::TcpListener, sync::oneshot};
 
+    const FORBIDDEN_PROGRESS_KEYS: &[&str] = &[
+        "diversityFits",
+        "weightPins",
+        "outcomes",
+        "patternSharePerSeed",
+        "seedShares",
+    ];
+
     let site = site();
     let owner = site.sign_in().await;
+    let db = rusqlite::Connection::open(site.data_dir().join("accounts.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, shutdown) = oneshot::channel();
@@ -997,7 +1027,20 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
             {"payout": "2000000", "probability": {"numerator": "4", "denominator": "9"}}
         ]
     });
+    // Probabilities 1/9, 4/9, 4/9 with maxRetained = 2,500 give sqrt-weighted caps ~500, 1000, 1000.
+    // The 1/9 bucket needs ~4,500 seeds to saturate, so batch 1 commits at cursor = 4,096 unsaturated
+    // and batch 2 saturates early beyond 4,096.
     let job_id = "000000000000000000000000000000a1";
+    db.execute_batch(&format!(
+        "CREATE TRIGGER test_pause_at_batch_1
+         AFTER UPDATE OF cursor ON generation_jobs
+         WHEN NEW.id = '{job_id}' AND NEW.state = 'running' AND NEW.cursor = 4096
+         BEGIN
+             UPDATE generation_jobs SET lease_until = unixepoch() + 120 WHERE id = NEW.id;
+         END;"
+    ))
+    .unwrap();
+
     let submit = json!({
         "version": 1,
         "driver": "lines-generation-v1",
@@ -1007,20 +1050,31 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
         "plan": plan,
         "settings": {
             "seedPrefix": vec![0; 24],
-            "seedBudget": 20_000,
+            "seedBudget": 16_000,
             "evidenceSeeds": 16,
             "enumerationLimit": 100,
-            "maxRetained": 1_000,
+            "maxRetained": 2_500,
             "retentionPolicy": "per-bucket"
         }
     });
     let (status, admitted) = network(address, "POST", PATH, &owner, submit).await;
     assert_eq!(status, 202, "{admitted}");
-    assert_eq!(admitted["seedCount"], 20_000);
+    assert_eq!(admitted["seedCount"], 16_000);
 
     let path = format!("{PATH}/{job_id}");
-    // Pause and resume (if still active) before waiting for early-saturated completion.
-    let (pause_status, _) = network(
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (_, current) = network(address, "GET", &path, &owner, Value::Null).await;
+            if current["cursor"] == 4096 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("first 4,096-seed batch must commit before pausing");
+
+    let (pause_status, paused) = network(
         address,
         "POST",
         &format!("{path}/pause"),
@@ -1028,41 +1082,53 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
         json!({"owner": common::MEMBER}),
     )
     .await;
-    if pause_status == 200 {
-        let (prog_status, mid) = network(
-            address,
-            "GET",
-            &format!("{path}/progress"),
-            &owner,
-            Value::Null,
-        )
-        .await;
-        assert_eq!(prog_status, 200);
-        for bucket in mid["pool"]["buckets"].as_array().unwrap() {
-            assert!(bucket.get("outcomes").is_none());
-            assert!(bucket.get("retentionCap").is_some());
-        }
-        assert_eq!(
-            network(
-                address,
-                "POST",
-                &format!("{path}/resume"),
-                &owner,
-                json!({"owner": common::MEMBER}),
-            )
-            .await
-            .0,
-            200
-        );
-    }
+    assert_eq!(pause_status, 200, "{paused}");
+    assert_eq!(paused["state"], "paused");
+    assert_eq!(paused["cursor"], 4096);
+
+    let (prog_status, mid) = network(
+        address,
+        "GET",
+        &format!("{path}/progress"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(prog_status, 200);
+    assert_eq!(mid["pool"]["searched"], 4096);
+    assert!(mid["pool"].get("saturated").is_none());
+    assert_no_forbidden_keys(&mid, FORBIDDEN_PROGRESS_KEYS);
+    let mid_buckets = mid["pool"]["buckets"].as_array().unwrap();
+    assert!(
+        mid_buckets
+            .iter()
+            .any(|b| b.get("saturated") == Some(&json!(true))),
+        "common buckets should already be saturated at 4096"
+    );
+    assert!(
+        mid_buckets.iter().any(|b| b.get("saturated").is_none()),
+        "rare bucket should still be unsaturated at 4096"
+    );
+
+    db.execute_batch("DROP TRIGGER test_pause_at_batch_1;")
+        .unwrap();
+    let (resume_status, resumed) = network(
+        address,
+        "POST",
+        &format!("{path}/resume"),
+        &owner,
+        json!({"owner": common::MEMBER}),
+    )
+    .await;
+    assert_eq!(resume_status, 200, "{resumed}");
 
     let result = wait_result(address, &path, &owner).await;
     let (_, finished) = network(address, "GET", &path, &owner, Value::Null).await;
     assert_eq!(finished["state"], "succeeded");
     let cursor = finished["cursor"].as_u64().unwrap();
     assert!(
-        cursor > 0 && cursor < 20_000,
-        "expected early saturation, got cursor={cursor}"
+        cursor > 4096 && cursor < 16_000,
+        "expected early saturation beyond first 4,096-seed batch, got cursor={cursor}"
     );
     assert_eq!(result["pool"]["searched"], cursor);
     assert_eq!(result["pool"]["saturated"], true);
@@ -1083,14 +1149,14 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
             outcomes.len()
         })
         .sum();
-    assert_eq!(total_retained, 1_000);
+    assert_eq!(total_retained, 2_500);
 
     // Compact /progress vs full /result.
     let raw_progress = tcp_request(address, "GET", &format!("{path}/progress"), &owner, "").await;
     assert!(raw_progress.starts_with("HTTP/1.1 200 "), "{raw_progress}");
     let (_, progress_body) = raw_progress.split_once("\r\n\r\n").unwrap();
     let raw_result = tcp_request(address, "GET", &format!("{path}/result"), &owner, "").await;
-    let (_, result_body) = raw_result.split_once("\r\n\r\n").unwrap();
+    let (result_head, result_body) = raw_result.split_once("\r\n\r\n").unwrap();
     assert!(
         progress_body.len() * 10 < result_body.len(),
         "slim progress ({}) should be far smaller than full result ({})",
@@ -1100,13 +1166,127 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
     let progress: Value = serde_json::from_str(progress_body).unwrap();
     assert_eq!(progress["pool"]["searched"], cursor);
     assert_eq!(progress["pool"]["saturated"], true);
-    for bucket in progress["pool"]["buckets"].as_array().unwrap() {
-        assert!(bucket.get("outcomes").is_none());
-        assert!(bucket.get("patternSharePerSeed").is_none());
-        assert!(bucket.get("seedShares").is_none());
-        assert_eq!(bucket["saturated"], true);
-        assert!(bucket["retentionCap"].as_u64().unwrap() > 0);
-    }
+    assert_no_forbidden_keys(&progress, FORBIDDEN_PROGRESS_KEYS);
+
+    // Refine pattern pins and save a diversity fit, then confirm /progress omits
+    // diversityFits, weightPins, outcomes, patternSharePerSeed, and seedShares while /result keeps them.
+    let raw_input = tcp_request(address, "GET", &format!("{path}/input"), &owner, "").await;
+    let input_etag = raw_input
+        .lines()
+        .find_map(|line| line.strip_prefix("etag: "))
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    let result_etag = result_head
+        .lines()
+        .find_map(|line| line.strip_prefix("etag: "))
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    let bucket_1x = result_buckets
+        .iter()
+        .find(|b| b["payout"] == "1000000")
+        .unwrap();
+    let first_pattern = bucket_1x["outcomes"][0]["patternHash"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let pinned_id = "000000000000000000000000000000a4";
+    let (pin_status, pin_job) = network(
+        address,
+        "POST",
+        &format!("{path}/refine-weights"),
+        &owner,
+        json!({
+            "owner": common::MEMBER,
+            "id": pinned_id,
+            "inputDigest": input_etag,
+            "resultDigest": result_etag,
+            "payout": "1000000",
+            "pins": { first_pattern: 5000 }
+        }),
+    )
+    .await;
+    assert_eq!(pin_status, 202, "{pin_job}");
+    let pinned_path = format!("{PATH}/{pinned_id}");
+    let pinned_input_raw =
+        tcp_request(address, "GET", &format!("{pinned_path}/input"), &owner, "").await;
+    let pinned_input_etag = pinned_input_raw
+        .lines()
+        .find_map(|line| line.strip_prefix("etag: "))
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    let pinned_result_raw =
+        tcp_request(address, "GET", &format!("{pinned_path}/result"), &owner, "").await;
+    let (pinned_res_head, pinned_res_body) = pinned_result_raw.split_once("\r\n\r\n").unwrap();
+    let pinned_res_etag = pinned_res_head
+        .lines()
+        .find_map(|line| line.strip_prefix("etag: "))
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    let pinned_result: Value = serde_json::from_str(pinned_res_body).unwrap();
+    assert!(pinned_result.get("weightPins").is_some());
+    let (_, pinned_progress) = network(
+        address,
+        "GET",
+        &format!("{pinned_path}/progress"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    assert_no_forbidden_keys(&pinned_progress, FORBIDDEN_PROGRESS_KEYS);
+
+    let fitted_id = "000000000000000000000000000000a5";
+    let (fit_status, fit_job) = network(
+        address,
+        "POST",
+        &format!("{pinned_path}/diversity"),
+        &owner,
+        json!({
+            "owner": common::MEMBER,
+            "id": fitted_id,
+            "inputDigest": pinned_input_etag,
+            "resultDigest": pinned_res_etag,
+            "payout": "1000000",
+            "preferences": {
+                "priorities": { "patterns": 3 },
+                "experienceMinima": {}
+            }
+        }),
+    )
+    .await;
+    assert_eq!(fit_status, 202, "{fit_job}");
+    let fitted_path = format!("{PATH}/{fitted_id}");
+    let (_, fitted_result) = network(
+        address,
+        "GET",
+        &format!("{fitted_path}/result"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    assert!(fitted_result.get("weightPins").is_some());
+    assert!(fitted_result.get("diversityFits").is_some());
+    let fitted_1x = fitted_result["pool"]["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["payout"] == "1000000")
+        .unwrap();
+    assert!(fitted_1x.get("outcomes").is_some());
+    assert!(fitted_1x.get("seedShares").is_some());
+    let (fit_prog_status, fitted_progress) = network(
+        address,
+        "GET",
+        &format!("{fitted_path}/progress"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(fit_prog_status, 200);
+    assert_no_forbidden_keys(&fitted_progress, FORBIDDEN_PROGRESS_KEYS);
 
     // Trace replay works for a retained ordinal.
     let first_ordinal = result_buckets[0]["outcomes"][0]["ordinal"]
@@ -1125,7 +1305,7 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
         200
     );
 
-    // Extend with higher maxRetained rescans and continues searching to the higher caps.
+    // Cap-changing Extend queues from cursor 0 and rescans through the durable worker.
     let extended_id = "000000000000000000000000000000a2";
     let (ext_status, ext_job) = network(
         address,
@@ -1136,11 +1316,13 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
             "owner": common::MEMBER,
             "id": extended_id,
             "seedBudget": 25_000,
-            "maxRetained": 2_000
+            "maxRetained": 3_000
         }),
     )
     .await;
     assert_eq!(ext_status, 202, "{ext_job}");
+    assert_eq!(ext_job["cursor"], 0);
+    assert_eq!(ext_job["state"], "queued");
     let extended_path = format!("{PATH}/{extended_id}");
     let extended = wait_result(address, &extended_path, &owner).await;
     let (_, ext_done) = network(address, "GET", &extended_path, &owner, Value::Null).await;
@@ -1153,9 +1335,9 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
         .iter()
         .map(|bucket| bucket["outcomes"].as_array().unwrap().len())
         .sum();
-    assert_eq!(ext_retained, 2_000);
+    assert_eq!(ext_retained, 3_000);
 
-    // Reclassify keeps per-bucket semantics under a different target plan.
+    // Reclassify also queues from cursor 0 and rescans under the new target plan.
     let reclassified_id = "000000000000000000000000000000a3";
     let (reclass_status, reclass_job) = network(
         address,
@@ -1178,6 +1360,8 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
     )
     .await;
     assert_eq!(reclass_status, 202, "{reclass_job}");
+    assert_eq!(reclass_job["cursor"], 0);
+    assert_eq!(reclass_job["state"], "queued");
     let reclassified_path = format!("{PATH}/{reclassified_id}");
     let reclassified = wait_result(address, &reclassified_path, &owner).await;
     assert_eq!(reclassified["pool"]["buckets"].as_array().unwrap().len(), 2);

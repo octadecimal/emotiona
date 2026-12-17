@@ -36,6 +36,10 @@ impl Checkpoints {
         self.0.lock().unwrap().iter().any(|(key, _)| key == digest)
     }
 
+    pub(super) fn get_warm(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
+        self.get(digest)
+    }
+
     fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
         let mut entries = self.0.lock().unwrap();
         let index = entries.iter().position(|(key, _)| key == digest)?;

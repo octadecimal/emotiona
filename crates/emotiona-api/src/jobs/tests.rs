@@ -286,15 +286,8 @@ fn sweep_migrates_the_old_view_and_archives_cancelled_provenance_without_copying
     let source = store::enqueue_run(&auth, &account, &id(2), prepared, None).unwrap();
     store::cancel(&auth, &account, &id(2), false).unwrap();
     let evidence = store::evidence(&auth, &account, &id(2)).unwrap();
-    let follow = generation::follow(
-        id(2),
-        &evidence.input,
-        &source.snapshot_hash,
-        evidence.job.cursor,
-        &evidence.checkpoint,
-        generation::Action::Retry,
-    )
-    .unwrap();
+    let _ = source;
+    let follow = generation::follow(&evidence, generation::Action::Retry, None).unwrap();
     store::enqueue_run(&auth, &account, &id(3), follow, Some(&evidence)).unwrap();
     let history = |auth: &Auth, account: &crate::auth::CurrentAccount, job| {
         let value = serde_json::to_value(super::history::list(auth, account).unwrap()).unwrap();
@@ -664,15 +657,7 @@ fn real_pause_and_cancel_fence_concurrent_writes_and_retry_keeps_evidence() {
     assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
     let evidence = store::evidence(auth, &account, &id(1)).unwrap();
     assert_eq!(evidence.checkpoint, before.1);
-    let prepared = generation::follow(
-        id(1),
-        &evidence.input,
-        &cancelled.snapshot_hash,
-        cancelled.cursor,
-        &evidence.checkpoint,
-        generation::Action::Retry,
-    )
-    .unwrap();
+    let prepared = generation::follow(&evidence, generation::Action::Retry, None).unwrap();
     let retried = store::enqueue_run(auth, &account, &id(2), prepared, Some(&evidence)).unwrap();
     assert_eq!(retried.cursor, 64);
     worker::tick(&other, false, || true).unwrap();
@@ -815,7 +800,7 @@ fn wide_generation_recovery_timing() {
         seed_budget: 4096,
         evidence_seeds: 0,
         enumeration_limit: 10000,
-        max_retained: 2048,
+        max_retained: 3000,
         retention_policy: Default::default(),
     };
     let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
@@ -901,17 +886,13 @@ fn real_quota_refuses_growth_and_reclaims_only_expired_evidence() {
         store::cancel(auth, &account, &id(job), false).unwrap();
     }
     let evidence = store::evidence(auth, &account, &id(10)).unwrap();
-    let job = &evidence.job;
     let prepared = generation::follow(
-        id(10),
-        &evidence.input,
-        &job.snapshot_hash,
-        job.cursor,
-        &evidence.checkpoint,
+        &evidence,
         generation::Action::Extend {
             seed_budget: 10_000,
             max_retained: Some(10_000),
         },
+        None,
     )
     .unwrap();
     assert!(matches!(
@@ -987,15 +968,12 @@ fn reclassifying_completed_positions_can_retain_a_previously_unweighted_seed() {
     );
     let evidence = store::evidence(auth, &account, &id(1)).unwrap();
     let prepared = generation::follow(
-        id(1),
-        &evidence.input,
-        &source.snapshot_hash,
-        evidence.job.cursor,
-        &evidence.checkpoint,
+        &evidence,
         generation::Action::Reclassify {
             plan: plan("7000000"),
             math_hash: source.snapshot_hash.clone(),
         },
+        None,
     )
     .unwrap();
     let reclassified =
@@ -1987,14 +1965,7 @@ fn per_bucket_runs_use_4096_batches_early_saturate_and_warm_cache_holds_eight_en
     // Retry on an already-saturated job is rejected with Conflict.
     let evidence = store::evidence(auth, &account, &id(1)).unwrap();
     assert!(matches!(
-        generation::follow(
-            id(1),
-            &evidence.input,
-            &evidence.job.snapshot_hash,
-            evidence.job.cursor,
-            &evidence.checkpoint,
-            generation::Action::Retry,
-        ),
+        generation::follow(&evidence, generation::Action::Retry, None),
         Err(Error::Conflict)
     ));
 
@@ -2059,16 +2030,36 @@ fn policy_keyed_limits_and_corrupted_input_work_limit_query_are_enforced() {
         )
     };
     use emotiona_contract::generation::RetentionPolicy;
-    // GlobalLimit keeps 4,096 / 2,048 limits.
-    assert!(try_prepare(RetentionPolicy::GlobalLimit, 4096, 2048).is_ok());
+    // GlobalLimit keeps main's exact limits (seed_budget <= 4,096, 0 < max_retained <= seed_budget).
+    assert!(try_prepare(RetentionPolicy::GlobalLimit, 4096, 3000).is_ok());
+    assert!(try_prepare(RetentionPolicy::GlobalLimit, 4096, 4096).is_ok());
     assert!(matches!(
         try_prepare(RetentionPolicy::GlobalLimit, 4097, 2048),
         Err(Error::Invalid)
     ));
-    assert!(matches!(
-        try_prepare(RetentionPolicy::GlobalLimit, 4096, 2049),
-        Err(Error::Invalid)
-    ));
+    // Reopening and advancing a stored GlobalLimit input with 4096/3000 succeeds without Corrupt.
+    let stored_legacy = try_prepare(RetentionPolicy::GlobalLimit, 4096, 3000).unwrap();
+    store::enqueue_run(auth, &account, &id(90), stored_legacy, None).unwrap();
+    let reopened = store.reopen();
+    let reopened_account = self::account(&reopened);
+    worker::tick(&reopened, false, || true).unwrap();
+    assert_eq!(checkpoint(&reopened, owner, 90).0, 64);
+    let legacy_ev = store::evidence(&reopened, &reopened_account, &id(90)).unwrap();
+    let legacy_prog: Value = serde_json::from_slice(
+        &worker::Checkpoints::default()
+            .evidence(&reopened, &reopened_account, legacy_ev, None)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        legacy_prog["pool"]["buckets"][0]["outcomes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        64
+    );
+    store::cancel(&reopened, &reopened_account, &id(90), false).unwrap();
+
     // PerBucket lifts to 500,000 / 10,000.
     assert!(try_prepare(RetentionPolicy::PerBucket, 500_000, 10_000).is_ok());
     assert!(matches!(
@@ -2116,5 +2107,230 @@ fn policy_keyed_limits_and_corrupted_input_work_limit_query_are_enforced() {
     assert_eq!(
         checkpoint(auth, owner, 1).3.as_deref(),
         Some("invalid_checkpoint")
+    );
+}
+
+#[test]
+fn saturated_shortfall_fails_with_retained_outcomes_and_extends_to_succeed() {
+    use emotiona_contract::generation::RetentionPolicy;
+
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let account = account(auth);
+
+    // Two distinct winning lines both pay 2x. Reel 0 shows A on the middle line
+    // for most stops and on the top line for one stop, so the earliest 2 matches
+    // share one pattern while a larger cap captures both patterns.
+    let draft = serde_json::value::to_raw_value(&json!({
+        "version": 1, "evaluatorVersion": 1, "streamVersion": 1,
+        "id": "two-patterns", "modeId": "base",
+        "modes": [{
+            "id": "base", "symbols": ["A", "B"],
+            "strips": [
+                ["B", "A", "B", "A", "B", "A", "B", "A", "B", "A", "B", "A", "B", "B", "B", "B"],
+                ["A"], ["A"], ["A"], ["A"]
+            ],
+            "lines": [
+                {"id": "top", "rows": [0, 0, 0, 0, 0]},
+                {"id": "middle", "rows": [1, 1, 1, 1, 1]}
+            ],
+            "awards": [{"symbolId": "A", "count": 5, "amount": ["2"], "quantize": "exact"}]
+        }]
+    }))
+    .unwrap();
+    let plan: emotiona_contract::feasibility::PlanInput = serde_json::from_value(json!({
+        "cap": "4000000",
+        "exacts": [
+            {"payout": "2000000", "probability": {"numerator": "1", "denominator": "1"}, "minima": {"patterns": 2}}
+        ],
+        "ranges": []
+    }))
+    .unwrap();
+    // Pick a seed_prefix whose first 2 matching ordinals for 2x share the same pattern.
+    let resolved = emotiona_contract::resolution::resolve_lines(draft.get()).unwrap();
+    let prefix = (0u8..=255)
+        .find(|&p| {
+            let settings = emotiona_contract::generation::Settings {
+                seed_prefix: [p; 24],
+                seed_budget: 200,
+                evidence_seeds: 0,
+                enumeration_limit: 16,
+                max_retained: 2,
+                retention_policy: RetentionPolicy::PerBucket,
+            };
+            let run =
+                emotiona_contract::generation::Generation::prepare(&resolved, &plan, settings)
+                    .unwrap();
+            let mut disc = run.start();
+            run.scan(&mut disc, 0..200).unwrap();
+            let pool = run.build_pool(&disc).unwrap();
+            disc.is_saturated() && disc.searched() < 200 && !pool.shortfalls().is_empty()
+        })
+        .expect("expected a deterministic prefix where the first 2 matches share a pattern");
+
+    let settings = emotiona_contract::generation::Settings {
+        seed_prefix: [prefix; 24],
+        seed_budget: 200,
+        evidence_seeds: 0,
+        enumeration_limit: 16,
+        max_retained: 2,
+        retention_policy: RetentionPolicy::PerBucket,
+    };
+    let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
+    store::enqueue_run(auth, &account, &id(1), prepared, None).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+
+    let (cursor, _, state, failure) = checkpoint(auth, owner, 1);
+    assert!(
+        cursor > 0 && cursor < 200,
+        "expected early saturation, cursor={cursor}"
+    );
+    assert_eq!(state, "failed");
+    assert_eq!(failure.as_deref(), Some("retained_outcomes"));
+    let first_report = report(auth, owner, 1);
+    assert_eq!(first_report["pool"]["saturated"], true);
+    assert!(
+        !first_report["pool"]["shortfalls"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Extending with a larger max_retained rescans via the durable queue and completes.
+    let evidence = store::evidence(auth, &account, &id(1)).unwrap();
+    let extended = generation::follow(
+        &evidence,
+        generation::Action::Extend {
+            seed_budget: 200,
+            max_retained: Some(32),
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(extended.cursor, 0);
+    assert!(extended.finished.is_none());
+    store::enqueue_run(auth, &account, &id(2), extended, Some(&evidence)).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    let (ext_cursor, _, ext_state, ext_failure) = checkpoint(auth, owner, 2);
+    assert!(ext_cursor > cursor && ext_cursor < 200);
+    assert_eq!((ext_state.as_str(), ext_failure), ("succeeded", None));
+    assert_eq!(report(auth, owner, 2)["pool"]["shortfalls"], json!([]));
+}
+
+#[test]
+fn per_bucket_rescan_for_extend_and_reclassify_queues_in_batches_and_shares_worker_fairly() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner_a = store.owner("a");
+    let account_a = account(auth);
+    auth.create_member("b", "test").unwrap();
+    let owner_b = store.owner("b");
+    let session_b = auth.sign_in("b", "test", "127.0.0.1").unwrap();
+    let account_b = auth.authenticate(&session_b.token).unwrap().unwrap();
+
+    // Owner A runs a >1-batch PerBucket job (cursor = 5,000 > GENERATION_BATCH = 4,096).
+    real_per_bucket(auth, &account_a, 1, 10_000, 5_000).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    assert_eq!(checkpoint(auth, owner_a, 1).0, 5_000);
+    assert_eq!(checkpoint(auth, owner_a, 1).2, "succeeded");
+    let usage_before = write(auth, |tx, now| Ok(store::work_usage(tx, owner_a, now)?))
+        .unwrap()
+        .0;
+    assert_eq!(usage_before, 2);
+
+    // 1) Cap-changing Extend re-enters the durable queue at cursor 0 with 0 synchronous scans.
+    let ev1 = store::evidence(auth, &account_a, &id(1)).unwrap();
+    let ext = generation::follow(
+        &ev1,
+        generation::Action::Extend {
+            seed_budget: 10_000,
+            max_retained: Some(9_000),
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(ext.cursor, 0);
+    assert!(ext.finished.is_none());
+    let ext_job = store::enqueue_run(auth, &account_a, &id(2), ext, Some(&ev1)).unwrap();
+    assert_eq!((ext_job.state.as_str(), ext_job.cursor), ("queued", 0));
+
+    // Owner B queues a job while Owner A's rescan is queued.
+    real_per_bucket(auth, &account_b, 10, 100, 100).unwrap();
+
+    // Tick 1 advances Owner A's rescan by one GENERATION_BATCH (0 -> 4096) and debits +1 batch.
+    worker::tick(auth, false, || true).unwrap();
+    assert_eq!(checkpoint(auth, owner_a, 2).0, 4096);
+    assert_eq!(
+        write(auth, |tx, now| Ok(store::work_usage(tx, owner_a, now)?))
+            .unwrap()
+            .0,
+        usage_before + 1
+    );
+
+    // Tick 2 claims Owner B's queued job while Owner A's rescan is still in progress.
+    worker::tick(auth, false, || true).unwrap();
+    assert_eq!(checkpoint(auth, owner_b, 10).2, "succeeded");
+
+    // Reopen across restart and finish Owner A's rescan (+2 more batches: 4096->8192->9000).
+    let reopened = store.reopen();
+    worker::tick(&reopened, false, || true).unwrap();
+    assert_eq!(checkpoint(&reopened, owner_a, 2).0, 8192);
+    worker::tick(&reopened, false, || true).unwrap();
+    assert_eq!(checkpoint(&reopened, owner_a, 2).0, 9_000);
+    assert_eq!(checkpoint(&reopened, owner_a, 2).2, "succeeded");
+    let usage_after_ext = write(&reopened, |tx, now| {
+        Ok(store::work_usage(tx, owner_a, now)?)
+    })
+    .unwrap()
+    .0;
+    assert_eq!(usage_after_ext, usage_before + 3);
+
+    // 2) Reclassify on a >1-batch PerBucket job also queues from 0 and shares the worker.
+    let reopened_a = self::account(&reopened);
+    let reopened_b = {
+        let s = reopened.sign_in("b", "test", "127.0.0.1").unwrap();
+        reopened.authenticate(&s.token).unwrap().unwrap()
+    };
+    let ev2 = store::evidence(&reopened, &reopened_a, &id(2)).unwrap();
+    let new_plan: emotiona_contract::feasibility::PlanInput = serde_json::from_value(json!({
+        "cap": "5000000",
+        "exacts": [{"payout": "2000000", "probability": {"numerator": "1", "denominator": "1"}}],
+        "ranges": []
+    }))
+    .unwrap();
+    let reclass = generation::follow(
+        &ev2,
+        generation::Action::Reclassify {
+            plan: new_plan,
+            math_hash: ev2.job.snapshot_hash.clone(),
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(reclass.cursor, 0);
+    assert!(reclass.finished.is_none());
+    store::enqueue_run(&reopened, &reopened_a, &id(3), reclass, Some(&ev2)).unwrap();
+    real_per_bucket(&reopened, &reopened_b, 11, 100, 100).unwrap();
+
+    // Tick 1: Owner A's reclassify runs 0 -> 4096 (+1 batch).
+    worker::tick(&reopened, false, || true).unwrap();
+    assert_eq!(checkpoint(&reopened, owner_a, 3).0, 4096);
+    // Tick 2: Owner B's queued job runs while Owner A's reclassify waits for its next turn.
+    worker::tick(&reopened, false, || true).unwrap();
+    assert_eq!(checkpoint(&reopened, owner_b, 11).2, "succeeded");
+    // Ticks 3 & 4: Owner A's reclassify finishes 4096 -> 8192 -> 9000.
+    worker::tick(&reopened, false, || true).unwrap();
+    worker::tick(&reopened, false, || true).unwrap();
+    assert_eq!(checkpoint(&reopened, owner_a, 3).0, 9_000);
+    assert_eq!(checkpoint(&reopened, owner_a, 3).2, "succeeded");
+    assert_eq!(
+        write(&reopened, |tx, now| Ok(store::work_usage(
+            tx, owner_a, now
+        )?))
+        .unwrap()
+        .0,
+        usage_after_ext + 3
     );
 }

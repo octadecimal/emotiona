@@ -296,7 +296,7 @@ fn load_source(
            AND ((j.expires_at > ?4 AND i.expires_at > ?4 AND o.expires_at > ?4) OR h.bookmarked
                 OR EXISTS (SELECT 1 FROM generation_read_leases l WHERE l.owner = ?1 AND l.job_id = ?2
                     AND l.lease_id = ?5 AND l.expires_at > ?4))
-           AND (j.state = 'succeeded' OR (j.state = 'failed' AND j.failure = 'seed_budget'))",
+           AND (j.state = 'succeeded' OR (j.state = 'failed' AND j.failure IN ('seed_budget', 'retained_outcomes')))",
         (owner, run, DRIVER, now, lease),
             |row| {
                 Ok((
