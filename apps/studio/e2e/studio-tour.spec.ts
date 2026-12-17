@@ -27,11 +27,98 @@ async function assertNoHorizontalOverflow(page: Page, width: number) {
   expect(scrollWidth).toBeLessThanOrEqual(width);
 }
 
-test("walks the full Game tour across every sub-tab and runs standalone Paytable and Features tours on desktop", async ({
+test("walks the full Game tour across every sub-tab and runs standalone Paytable and Features tours", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "desktop-only viewport coverage");
+  if (isMobile) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    await assertNoHorizontalOverflow(page, 320);
+
+    await page
+      .getByRole("button", { name: "Take the tour", exact: true })
+      .click();
+    const sandbox = page.locator('[data-tour-sandbox="true"]');
+    const card = page.locator('[data-tour-card="active"]');
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Start tour" }).click();
+
+    await expect(card).toContainText("Meet the live 5×3 Game overview");
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("Inspect a symbol from the grid");
+
+    await sandbox.locator('[data-tour="overview-grid"] button').first().click();
+
+    const dockedCard = page.locator(
+      '[data-tour-card="active"][data-tour-docked="true"]',
+    );
+    await expect(dockedCard).toBeVisible();
+    await expect(dockedCard).toContainText("Shuffle the preview draw");
+    await assertNoHorizontalOverflow(page, 320);
+
+    await dockedCard.getByRole("button", { name: "Back" }).click();
+    await expect(dockedCard).toContainText("Inspect a symbol from the grid");
+    await expect(dockedCard).toContainText("Completed ✓");
+
+    await dockedCard.getByRole("button", { name: "Next" }).click();
+    await expect(dockedCard).toContainText("Shuffle the preview draw");
+
+    await dockedCard.getByRole("button", { name: "Skip step" }).click();
+    await expect(dockedCard).toContainText("Open Symbols");
+
+    await dockedCard.getByRole("button", { name: "End tour" }).click();
+    await expect(sandbox).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Take the tour", exact: true }),
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, 320);
+
+    await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+    await assertNoHorizontalOverflow(page, 320);
+
+    // Standalone Paytable on phone (including interacting inside PhonePanelsSheet)
+    await page.getByRole("button", { name: "Help" }).click();
+    const helpPopover = page.getByRole("dialog", { name: "Guided tours" });
+    await expect(helpPopover).toBeVisible();
+    await helpPopover.getByRole("button", { name: "Paytable" }).click();
+
+    await expect(card).toContainText("Explore the paytable matrix");
+    await assertNoHorizontalOverflow(page, 320);
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("Select an award cell");
+    await sandbox.locator('[data-tour="paytable-cell"]').first().click();
+
+    await expect(dockedCard).toBeVisible();
+    await expect(dockedCard).toContainText("Edit or lock an award");
+    await assertNoHorizontalOverflow(page, 320);
+    const sheetInspector = page.locator('[data-tour="paytable-inspector"]');
+    await sheetInspector
+      .getByRole("button", { name: "Enter exact award" })
+      .click();
+    await sheetInspector.getByRole("button", { name: "Apply & lock" }).click();
+    await expect(dockedCard).toContainText("Completed ✓");
+    await dockedCard.getByRole("button", { name: "Done" }).click();
+    await expect(sandbox).toHaveCount(0);
+
+    // Standalone Features on phone
+    await page.getByRole("button", { name: "Help" }).click();
+    await expect(helpPopover).toBeVisible();
+    await helpPopover.getByRole("button", { name: "Features" }).click();
+
+    await expect(card).toContainText("Map the Free Spins flow");
+    await assertNoHorizontalOverflow(page, 320);
+    await card.getByRole("button", { name: "Next" }).click();
+    await sandbox.locator('[data-tour="features-test-tab"]').click();
+    await expect(card).toContainText("Step through a Free Spins round");
+    await sandbox.locator('[data-tour="features-test-step"]').click();
+    await expect(card).toContainText("Completed ✓");
+    await card.getByRole("button", { name: "Done" }).click();
+
+    await expect(sandbox).toHaveCount(0);
+    await assertNoHorizontalOverflow(page, 320);
+    return;
+  }
 
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto("/");
@@ -218,101 +305,4 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     page.getByRole("heading", { name: "Targets", level: 1 }),
   ).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(beforeDraft);
-});
-
-test("docks the tour card inside PhonePanelsSheet and runs standalone Paytable and Features tours at 320px phone width", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "mobile-only viewport coverage");
-
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/");
-  await assertNoHorizontalOverflow(page, 320);
-
-  await page
-    .getByRole("button", { name: "Take the tour", exact: true })
-    .click();
-  const sandbox = page.locator('[data-tour-sandbox="true"]');
-  const card = page.locator('[data-tour-card="active"]');
-  await expect(card).toBeVisible();
-  await card.getByRole("button", { name: "Start tour" }).click();
-
-  await expect(card).toContainText("Meet the live 5×3 Game overview");
-  await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Inspect a symbol from the grid");
-
-  // Open PhonePanelsSheet by tapping a symbol tile (advances to Step 3 and opens Inspector sheet)
-  await sandbox.locator('[data-tour="overview-grid"] button').first().click();
-
-  // TourCard should now be docked inside the open PhonePanelsSheet
-  const dockedCard = page.locator(
-    '[data-tour-card="active"][data-tour-docked="true"]',
-  );
-  await expect(dockedCard).toBeVisible();
-  await expect(dockedCard).toContainText("Shuffle the preview draw");
-  await assertNoHorizontalOverflow(page, 320);
-
-  // Tap Back, Next, Skip step, and End tour cleanly while PhonePanelsSheet is open
-  await dockedCard.getByRole("button", { name: "Back" }).click();
-  await expect(dockedCard).toContainText("Inspect a symbol from the grid");
-  await expect(dockedCard).toContainText("Completed ✓");
-
-  await dockedCard.getByRole("button", { name: "Next" }).click();
-  await expect(dockedCard).toContainText("Shuffle the preview draw");
-
-  await dockedCard.getByRole("button", { name: "Skip step" }).click();
-  await expect(dockedCard).toContainText("Open Symbols");
-
-  await dockedCard.getByRole("button", { name: "End tour" }).click();
-  await expect(sandbox).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Take the tour", exact: true }),
-  ).toBeVisible();
-  await assertNoHorizontalOverflow(page, 320);
-
-  // Open a draft and launch standalone Paytable & Features tours at 320px phone width
-  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
-  await assertNoHorizontalOverflow(page, 320);
-
-  // Standalone Paytable on phone (including interacting inside PhonePanelsSheet)
-  await page.getByRole("button", { name: "Help" }).click();
-  const helpPopover = page.getByRole("dialog", { name: "Guided tours" });
-  await expect(helpPopover).toBeVisible();
-  await helpPopover.getByRole("button", { name: "Paytable" }).click();
-
-  await expect(card).toContainText("Explore the paytable matrix");
-  await assertNoHorizontalOverflow(page, 320);
-  await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Select an award cell");
-  await sandbox.locator('[data-tour="paytable-cell"]').first().click();
-
-  await expect(dockedCard).toBeVisible();
-  await expect(dockedCard).toContainText("Edit or lock an award");
-  await assertNoHorizontalOverflow(page, 320);
-  const sheetInspector = page.locator('[data-tour="paytable-inspector"]');
-  await sheetInspector
-    .getByRole("button", { name: "Enter exact award" })
-    .click();
-  await sheetInspector.getByRole("button", { name: "Apply & lock" }).click();
-  await expect(dockedCard).toContainText("Completed ✓");
-  await dockedCard.getByRole("button", { name: "Done" }).click();
-  await expect(sandbox).toHaveCount(0);
-
-  // Standalone Features on phone
-  await page.getByRole("button", { name: "Help" }).click();
-  await expect(helpPopover).toBeVisible();
-  await helpPopover.getByRole("button", { name: "Features" }).click();
-
-  await expect(card).toContainText("Map the Free Spins flow");
-  await assertNoHorizontalOverflow(page, 320);
-  await card.getByRole("button", { name: "Next" }).click();
-  await sandbox.locator('[data-tour="features-test-tab"]').click();
-  await expect(card).toContainText("Step through a Free Spins round");
-  await sandbox.locator('[data-tour="features-test-step"]').click();
-  await expect(card).toContainText("Completed ✓");
-  await card.getByRole("button", { name: "Done" }).click();
-
-  await expect(sandbox).toHaveCount(0);
-  await assertNoHorizontalOverflow(page, 320);
 });

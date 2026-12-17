@@ -197,13 +197,40 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
 
   const first = page.viewportSize();
   if (!first) throw new Error("Expected an explicit test viewport.");
-  for (const width of [1280, 900, 768, 390]) {
+  for (const width of [1280, 1100, 1040, 1030, 900, 768, 600, 390]) {
     await page.setViewportSize({ width, height: 800 });
     if (width > 640) {
       await openUtilityPanel(page, "Inspector");
       await expect(page.locator("aside:visible")).toHaveCount(1);
     } else {
       await expect(page.locator("aside:visible")).toHaveCount(0);
+    }
+    const navBox = await navigation.boundingBox();
+    expect(navBox).not.toBeNull();
+    if (width >= 1040) {
+      expect(Math.round(navBox!.width)).toBe(180);
+      const asideBox = await page.locator("aside:visible").boundingBox();
+      expect(asideBox).not.toBeNull();
+      expect(Math.round(asideBox!.width)).toBe(235);
+    } else if (width === 1030) {
+      const cols = await navigation.evaluate(
+        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
+      );
+      expect(cols).toBe(3);
+      expect(navBox!.width).toBeGreaterThan(400);
+      const asideBox = await page.locator("aside:visible").boundingBox();
+      expect(asideBox).not.toBeNull();
+      expect(Math.round(asideBox!.width)).toBe(300);
+    } else if (width <= 600) {
+      const cols = await navigation.evaluate(
+        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
+      );
+      expect(cols).toBe(3);
+      const iconDisplay = await navigation
+        .locator("button svg")
+        .first()
+        .evaluate((el) => getComputedStyle(el).display);
+      expect(iconDisplay).toBe("none");
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -243,20 +270,38 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
 
   await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
   const symbols = analyze.getByRole("region", { name: "Symbols & Lines" });
+  await expect(page.locator("aside:visible")).toHaveCount(
+    isPhoneViewport(page) ? 0 : 1,
+  );
+  await expect(symbols.locator(".analysis-stack")).toBeVisible();
+  await expect(
+    symbols.getByText("Total credited RTP", { exact: true }),
+  ).toBeVisible();
   await expect(
     symbols.getByText("400 pp", { exact: true }).first(),
   ).toBeVisible();
+  await symbols
+    .getByRole("group", { name: "Attribution dimension" })
+    .getByRole("button", { name: "Paylines" })
+    .click();
+  await expect(symbols.locator(".analysis-linegrid")).toBeVisible();
+  await symbols
+    .getByRole("group", { name: "Attribution dimension" })
+    .getByRole("button", { name: "Symbols" })
+    .click();
   await symbols.getByLabel("Breakdown payout").selectOption("4000000");
   await symbols
     .getByRole("button", { name: /Inspect award event/u })
     .first()
     .click();
-  const event = analyze.getByRole("complementary", { name: "Recorded event" });
-  await expect(event).toContainText("Requested 6×");
-  await expect(event).toContainText("Credited 4×");
+  const symbolsInspector = utilityPanel(page, "Symbols & Lines");
+  await expect(symbolsInspector).toContainText("Requested 6×");
+  await expect(symbolsInspector).toContainText("Credited 4×");
+  await closePhonePanelSheet(page);
   await navigation.getByRole("button", { name: "Pool Diversity" }).click();
   const diversity = analyze.getByRole("region", { name: "Pool Diversity" });
   await expect(diversity.getByLabel("Breakdown payout")).toHaveValue("4000000");
+  await expect(diversity.locator(".analysis-formula")).toBeVisible();
   await expect(
     diversity.getByText("Distinct experiences", { exact: true }),
   ).toBeVisible();
@@ -264,7 +309,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .getByRole("button", { name: /Inspect experience event/u })
     .first()
     .click();
-  await expect(event).toContainText("Grid revealed");
+  const diversityInspector = utilityPanel(page, "Pool Diversity");
+  await expect(diversityInspector).toContainText("Grid revealed");
+  await closePhonePanelSheet(page);
   await diversity
     .getByRole("button", { name: "Compare independent natural draws" })
     .click();
@@ -356,6 +403,12 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     convergence.getByText("Approximate 95% interval", { exact: true }),
   ).toBeVisible();
   await expect(
+    convergence.locator("svg.analysis-plot-deep polygon.analysis-plot-band"),
+  ).toHaveCount(1);
+  await expect(
+    convergence.locator("svg.analysis-plot-deep circle.analysis-plot-dot"),
+  ).toHaveCount(4);
+  await expect(
     convergence.getByText("Known RTP", { exact: true }).locator(".."),
   ).toContainText("100%");
   const checkpoint = convergence.getByRole("slider", {
@@ -364,6 +417,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await checkpoint.press("Home");
   await expect(checkpoint).toHaveAttribute("aria-valuetext", "100 rounds");
   await expect(convergence.getByText("100", { exact: true })).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(utilityPanel(page, "Convergence")).toContainText("100 rounds");
+  await closePhonePanelSheet(page);
   expect(samples).toBe(4);
   await convergence.getByRole("button", { name: "Resample" }).click();
   await expect(
@@ -373,6 +431,19 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   expect(samples).toBe(5);
   await navigation.getByRole("button", { name: "Compare Runs" }).click();
   const comparison = page.getByRole("region", { name: "Compare Runs" });
+  if (!isPhoneViewport(page)) {
+    for (const width of [1040, 1100]) {
+      await page.setViewportSize({ width, height: 800 });
+      const navBox = await navigation.boundingBox();
+      const panelBox = await comparison.boundingBox();
+      expect(navBox).not.toBeNull();
+      expect(panelBox).not.toBeNull();
+      expect(Math.round(navBox!.width)).toBe(180);
+      expect(panelBox!.x).toBeGreaterThanOrEqual(navBox!.x + navBox!.width);
+      expect(panelBox!.width).toBeGreaterThan(450);
+    }
+    await page.setViewportSize(first);
+  }
   await comparison.getByLabel("Other run").selectOption(repeat.id);
   await comparison
     .getByRole("button", { name: "Compare selected runs" })
@@ -385,6 +456,17 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     comparison.getByRole("row", { name: /Natural RTP/u }),
   ).toContainText("+0 pp");
+  await expect(
+    comparison.getByRole("heading", { name: "Where return changed" }),
+  ).toBeVisible();
+  await expect(comparison.locator(".experiment-barline")).toHaveCount(1);
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(utilityPanel(page, "Compare Runs")).toContainText(
+    "Configuration diff",
+  );
+  await closePhonePanelSheet(page);
   await comparison.getByLabel("Other run").selectOption(secondRun.id);
   await comparison
     .getByRole("button", { name: "Compare selected runs" })
@@ -442,7 +524,10 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .getByRole("button", { name: /Inspect award event/u })
     .first()
     .click();
-  await expect(event).toContainText("Credited 4×");
+  await expect(utilityPanel(page, "Symbols & Lines")).toContainText(
+    "Credited 4×",
+  );
+  await closePhonePanelSheet(page);
   await openStage(page, "Generate");
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   const replacement = page
@@ -474,8 +559,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     symbols.getByText("200 pp", { exact: true }).first(),
   ).toBeVisible();
-  await expect(event).toContainText(
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(utilityPanel(page, "Symbols & Lines")).toContainText(
     "Choose a recorded event to inspect its round.",
   );
-  await expect(event.getByText(/Credited 4×/u)).toHaveCount(0);
+  await expect(
+    utilityPanel(page, "Symbols & Lines").getByText(/Credited 4×/u),
+  ).toHaveCount(0);
+  await closePhonePanelSheet(page);
 });

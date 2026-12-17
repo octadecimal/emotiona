@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   readRunDraft,
   type RunDraftIdentity,
@@ -8,12 +8,16 @@ import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
+import { useStudioValue } from "../studio-preview/draft";
 import { StageInspector } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
-import { CompareRuns } from "./compare-runs";
+import { CompareRuns, type CompareRunsInspectorState } from "./compare-runs";
 import type { Analysis } from "./evidence";
-import { ParameterSweep } from "./parameter-sweep";
+import {
+  ParameterSweep,
+  type ParameterSweepInspectorState,
+} from "./parameter-sweep";
 import { readAnalysisRun } from "./read-run";
 import { AnalysisReport } from "./view";
 import "./experiments.css";
@@ -29,6 +33,20 @@ function SelectedAnalysis({
   draft: EditorProps<LinesDraft>["draft"];
   empty: ReactNode;
 }) {
+  const revision = useStudioValue(draft.revision);
+  const [compareState, setCompareState] =
+    useState<CompareRunsInspectorState | null>(null);
+  const [sweepState, setSweepState] =
+    useState<ParameterSweepInspectorState | null>(null);
+  const handleCompareState = useCallback(
+    (next: CompareRunsInspectorState | null) => {
+      setCompareState(next);
+    },
+    [],
+  );
+  const handleSweepState = useCallback((next: ParameterSweepInspectorState) => {
+    setSweepState(next);
+  }, []);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     run: SavedGenerationRun;
@@ -98,10 +116,24 @@ function SelectedAnalysis({
             runId: run.id,
             selection: { owner, run },
           })}
+        draft={revision.value}
+        compareState={compareState}
+        sweepState={sweepState}
         empty={run ? waiting : empty}
         experiments={{
-          compare: <CompareRuns baseline={run} />,
-          sweep: <ParameterSweep owner={owner} draft={draft} />,
+          compare: (
+            <CompareRuns
+              baseline={run}
+              onInspectorStateChange={handleCompareState}
+            />
+          ),
+          sweep: (
+            <ParameterSweep
+              owner={owner}
+              draft={draft}
+              onInspectorStateChange={handleSweepState}
+            />
+          ),
         }}
       />
     </>
@@ -136,7 +168,7 @@ export function Analyze({
     return (
       <>
         {empty}
-        <StageInspector title="Range inspector">
+        <StageInspector width="narrow" title="Range inspector">
           <p className="analysis-inspector-empty">
             Choose a generation result to inspect its payout ranges and session
             replays.

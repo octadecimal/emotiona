@@ -183,7 +183,6 @@
   stroke-linejoin: round;
   stroke-linecap: round;
   stroke-width: 2.25px;
-  vector-effect: non-scaling-stroke;
   filter: none;
 }
 
@@ -193,18 +192,23 @@
   stroke-linejoin: round;
   stroke-linecap: round;
   stroke-width: 3px;
-  vector-effect: non-scaling-stroke;
-  stroke-dasharray: 1;
   animation: studio-path-trace-in 0.44s ease-out both;
   filter: drop-shadow(0 0 4px #59ffda8c);
 }
 
 @keyframes studio-path-trace-in {
   from {
+    stroke-dasharray: 1;
     stroke-dashoffset: 1;
   }
 
+  99% {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+
   to {
+    stroke-dasharray: none;
     stroke-dashoffset: 0;
   }
 }
@@ -220,7 +224,6 @@
   fill: #baffe8;
   stroke: #103734;
   stroke-width: 1.5px;
-  vector-effect: non-scaling-stroke;
 }
 
 .studio-path-tip {

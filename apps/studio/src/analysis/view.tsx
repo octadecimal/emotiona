@@ -1,25 +1,39 @@
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import {
   StageInspector,
   useStageInspector,
 } from "../studio-preview/inspector-slot";
+import type { LinesDraft } from "../studio-preview/lines-draft";
 import {
   fraction,
   sum,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 import {
+  BreakdownInspector,
   BreakdownView,
   breakdownViews,
+  type BreakdownInspectorState,
   type BreakdownName,
+  type BreakdownSelectionState,
 } from "./breakdown-view";
+import {
+  CompareRunsInspector,
+  type CompareRunsInspectorState,
+} from "./compare-runs";
 import type { Analysis } from "./evidence";
+import {
+  ParameterSweepInspector,
+  type ParameterSweepInspectorState,
+} from "./parameter-sweep";
 import type { SampleSelection } from "./sampling";
 import {
+  ConvergenceInspector,
   SamplingView,
   SessionReplayInspector,
+  type ConvergenceInspectorState,
   type SessionReplayState,
 } from "./sampling-view";
 import {
@@ -236,56 +250,32 @@ function InsightCallout({
 }
 
 function NavIcon({ name }: { name: string }) {
-  const paths: Record<string, ReactNode> = {
-    Overview: (
-      <>
-        <rect x="2" y="2" width="5" height="5" rx="1" />
-        <rect x="9" y="2" width="5" height="5" rx="1" />
-        <rect x="2" y="9" width="5" height="5" rx="1" />
-        <rect x="9" y="9" width="5" height="5" rx="1" />
-      </>
-    ),
-    Distribution: <path d="M3 13V8M8 13V4M13 13V6" />,
-    Sessions: (
-      <>
-        <circle cx="8" cy="8" r="5.5" />
-        <path d="M8 5v3.5l2.5 1.5" />
-      </>
-    ),
-    "Symbols & Lines": <path d="M3 6l2.5-3h5L13 6l-5 7.5L3 6zM3 6h10" />,
-    Features: (
-      <>
-        <rect x="5" y="2" width="6" height="3" rx="1" />
-        <rect x="2" y="11" width="5" height="3" rx="1" />
-        <rect x="9" y="11" width="5" height="3" rx="1" />
-        <path d="M8 5v3M4.5 8h7M4.5 8v3M11.5 8v3" />
-      </>
-    ),
-    "Pool Diversity": (
-      <path d="M2 5.5L8 2.5l6 3-6 3-6-3zm0 3.5l6 3 6-3m-12 3l6 3 6-3" />
-    ),
-    Convergence: <path d="M2 4c4 0 5 4 12 4M2 12c4 0 5-4 12-4" />,
-    "Compare Runs": (
-      <>
-        <rect x="2.5" y="3" width="4.5" height="10" rx="1" />
-        <rect x="9" y="3" width="4.5" height="10" rx="1" />
-      </>
-    ),
-    "Parameter Sweep": <path d="M2 5h12M2 11h12M6 3v4M10 9v4" />,
+  const paths: Readonly<Record<string, string>> = {
+    Overview: "M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z",
+    Distribution: "M3 20h18M5 16v-4M10 16V5M15 16V8M20 16v-2",
+    Sessions: "M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l4 2",
+    "Symbols & Lines":
+      "M2 8l5-5h10l5 5-10 13ZM2 8h20M9 8l3 13 3-13M9 8l3-5 3 5",
+    Features:
+      "M12 3v4m-7 7v-3h14v3M12 7v4M2 15h6v6H2zM16 15h6v6h-6zM9 2h6v5H9z",
+    "Pool Diversity": "M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5",
+    Convergence: "M2 3l6 7 4-2 4 3h6M2 21l6-7 4 2 4-3h6",
+    "Compare Runs": "M3 5h14v14H3zM8 2h13v14M7 15v-4M12 15V8",
+    "Parameter Sweep": "M3 18h18M3 12h18M3 6h18M8 4v4M16 10v4M10 16v4",
   };
   return (
     <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.4"
+      strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {paths[name] ?? <circle cx="8" cy="8" r="4" />}
+      <path d={paths[name] ?? "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z"} />
     </svg>
   );
 }
@@ -1160,13 +1150,19 @@ export function AnalysisReport({
   analysis,
   runId,
   selection,
+  draft,
   experiments,
+  compareState,
+  sweepState,
   empty,
 }: {
   analysis?: Analysis;
   runId?: string;
   selection?: SampleSelection;
+  draft?: LinesDraft;
   experiments?: Experiments;
+  compareState?: CompareRunsInspectorState | null;
+  sweepState?: ParameterSweepInspectorState | null;
   empty?: ReactNode;
 }) {
   const { openInspector } = useStageInspector();
@@ -1175,8 +1171,28 @@ export function AnalysisReport({
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
   const [breakdownPayout, setBreakdownPayout] = useState("");
+  const [breakdownSelection, setBreakdownSelection] =
+    useState<BreakdownSelectionState>({
+      dimension: "symbols",
+      selectedSymbol: null,
+      selectedLine: null,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: undefined,
+    });
+  const [breakdownInspector, setBreakdownInspector] =
+    useState<BreakdownInspectorState | null>(null);
   const [sessionState, setSessionState] = useState<SessionReplayState | null>(
     null,
+  );
+  const [convergenceState, setConvergenceState] =
+    useState<ConvergenceInspectorState | null>(null);
+
+  const handleBreakdownInspector = useCallback(
+    (next: BreakdownInspectorState) => {
+      setBreakdownInspector(next);
+    },
+    [],
   );
 
   const enabledViews = new Set<View>(["Overview", "Distribution"]);
@@ -1203,11 +1219,34 @@ export function AnalysisReport({
       ]
     : null;
 
+  const isBreakdownView =
+    view === "Symbols & Lines" ||
+    view === "Features" ||
+    view === "Pool Diversity";
+
   const inspectorTitle =
-    view === "Sessions" ? "Session replay" : "Range inspector";
+    view === "Sessions"
+      ? "Session replay"
+      : view === "Convergence" ||
+          view === "Compare Runs" ||
+          view === "Parameter Sweep" ||
+          isBreakdownView
+        ? view
+        : "Range inspector";
 
   const inspectorContent =
-    !analysis || !sources ? (
+    view === "Compare Runs" ? (
+      <CompareRunsInspector
+        state={compareState ?? null}
+        onOpenSweep={() => setView("Parameter Sweep")}
+      />
+    ) : view === "Parameter Sweep" ? (
+      <ParameterSweepInspector
+        state={sweepState ?? null}
+        draft={draft}
+        onOpenCompare={() => setView("Compare Runs")}
+      />
+    ) : !analysis || !sources ? (
       <div className="analysis-inspector-body">
         <h2>Range inspector</h2>
         <p>
@@ -1217,6 +1256,33 @@ export function AnalysisReport({
       </div>
     ) : view === "Sessions" ? (
       <SessionReplayInspector state={sessionState} />
+    ) : view === "Convergence" ? (
+      <ConvergenceInspector
+        state={convergenceState}
+        onOpenOverview={() => setView("Overview")}
+      />
+    ) : isBreakdownView && selection ? (
+      <BreakdownInspector
+        state={breakdownInspector}
+        analysis={analysis}
+        selection={selection}
+        draft={draft}
+        onDimensionChange={(dimension) =>
+          setBreakdownSelection((current) => ({ ...current, dimension }))
+        }
+        onClearEvent={() =>
+          setBreakdownSelection((current) => ({
+            ...current,
+            reference: undefined,
+          }))
+        }
+        onOpenCompare={() => setView("Compare Runs")}
+        onInspectPayouts={(rangeIndex) => {
+          setSelected(rangeIndex);
+          setSelectedPayout(null);
+          setView("Distribution");
+        }}
+      />
     ) : (
       <RangeInspectorBody
         sources={sources}
@@ -1261,7 +1327,10 @@ export function AnalysisReport({
               sessionState,
               onSessionStateChange: setSessionState,
             }
-          : {})}
+          : {
+              convergenceState,
+              onConvergenceStateChange: setConvergenceState,
+            })}
       />
     ));
   const showResults = view === "Overview" || view === "Distribution";
@@ -1279,25 +1348,29 @@ export function AnalysisReport({
 
   return (
     <>
-      <StageInspector title={inspectorTitle}>{inspectorContent}</StageInspector>
+      <StageInspector width="narrow" title={inspectorTitle}>
+        {inspectorContent}
+      </StageInspector>
       <div className="analysis-layout">
         {navigation}
         {experimentPanels}
         {samplingPanels}
-        {selection &&
-          analysis &&
-          (view === "Symbols & Lines" ||
-            view === "Features" ||
-            view === "Pool Diversity") && (
-            <BreakdownView
-              view={view}
-              analysis={analysis}
-              selection={selection}
-              payout={breakdownPayout}
-              selectPayout={setBreakdownPayout}
-            />
-          )}
-        {showResults && !analysis && empty}
+        {selection && analysis && isBreakdownView && (
+          <BreakdownView
+            view={view}
+            analysis={analysis}
+            selection={selection}
+            draft={draft}
+            payout={breakdownPayout}
+            selectPayout={setBreakdownPayout}
+            breakdownSelection={breakdownSelection}
+            onBreakdownSelectionChange={setBreakdownSelection}
+            onInspectorStateChange={handleBreakdownInspector}
+          />
+        )}
+        {showResults && !analysis && (
+          <div className="analysis-main">{empty}</div>
+        )}
         {showResults && analysis && sources && (
           <div className="analysis-main">
             <CompactHeader view={view} runId={runId} analysis={analysis} />

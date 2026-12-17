@@ -10,6 +10,7 @@ import {
 } from "../studio-preview/inspector-slot";
 import { readBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
+import { CheckpointLinePlot } from "./sampling-view";
 import { AnalysisReport } from "./view";
 
 const identity = { inputDigest: "a".repeat(64), resultDigest: "b".repeat(64) };
@@ -732,5 +733,66 @@ describe("analysis evidence", () => {
       cap,
     );
     expect(decodedBreakdown.seeds).toBe(1);
+  });
+
+  it("registers narrow inspector width and renders the Convergence confidence polygon plot", () => {
+    const openInspector = vi.fn();
+    let registeredWidth: string | undefined;
+
+    function NarrowHost() {
+      const { store, metadataByStage, setStageHost } =
+        useStageInspectorHost(openInspector);
+      registeredWidth = metadataByStage.analyze?.width;
+      return (
+        <StageInspectorHostProvider store={store}>
+          <StageInspectorScopeProvider
+            stageId="analyze"
+            active
+            openInspector={openInspector}
+          >
+            <AnalysisReport
+              analysis={decodeAnalysis(identity, input, result, natural)}
+              runId="selected-id"
+            />
+            <aside aria-label={metadataByStage.analyze?.title ?? "Inspector"}>
+              <StageInspectorPortalHosts
+                stages={["analyze"]}
+                activeStage="analyze"
+                available
+                setStageHost={setStageHost}
+              />
+            </aside>
+          </StageInspectorScopeProvider>
+        </StageInspectorHostProvider>
+      );
+    }
+
+    render(<NarrowHost />);
+    expect(registeredWidth).toBe("narrow");
+
+    const { container } = render(
+      <CheckpointLinePlot
+        label="Convergence plot"
+        points={[
+          { label: "100", value: 94.1, lower: 91.5, upper: 96.7 },
+          { label: "500", value: 94.6, lower: 93.4, upper: 95.8 },
+          { label: "1k", value: 94.8, lower: 94.0, upper: 95.6 },
+        ]}
+        reference={94.82}
+        cursor={1}
+      />,
+    );
+    const polygon = container.querySelector("polygon.analysis-plot-band");
+    expect(polygon).not.toBeNull();
+    expect(polygon?.getAttribute("fill")).toBe("#ab97f82c");
+    expect(container.querySelector("path.analysis-plot-target")).not.toBeNull();
+    expect(container.querySelectorAll("circle.analysis-plot-dot")).toHaveLength(
+      3,
+    );
+    const activeDot = container.querySelector(
+      "circle.analysis-plot-dot-active",
+    );
+    expect(activeDot?.getAttribute("r")).toBe("6");
+    expect(activeDot?.getAttribute("fill")).toBe("#ffca81");
   });
 });

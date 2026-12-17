@@ -10,6 +10,7 @@ import {
   openSavedHistory,
   openStage,
   saveDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
@@ -230,10 +231,11 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     .getByRole("button", { name: /^Inspect feature entry event/u })
     .first()
     .click();
-  const recorded = page.getByRole("complementary", { name: "Recorded event" });
+  const recorded = utilityPanel(page, "Features");
   await expect(
     recorded.getByRole("heading", { name: "Feature entered" }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await fitsViewport(page);
 
   const historyMenu = await openSavedHistory(page);

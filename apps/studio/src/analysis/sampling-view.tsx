@@ -50,27 +50,36 @@ export type SessionReplayState = {
   readonly round: number;
 };
 
+export type ConvergenceInspectorState = {
+  readonly sample: RecordedSample;
+  readonly values: ReturnType<typeof checkpoints>;
+  readonly cursor: number;
+  readonly exact: number | null;
+};
+
+function shortCheckpointLabel(rounds: number): string {
+  if (rounds >= 1_000_000) {
+    const m = rounds / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}m`;
+  }
+  if (rounds >= 1000) {
+    const k = rounds / 1000;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return String(rounds);
+}
+
+function signedPoints(delta: number): string {
+  const formatted = format.format(Math.abs(delta));
+  if (delta > 0) return `+${formatted} pp`;
+  if (delta < 0) return `−${formatted} pp`;
+  return "+0 pp";
+}
+
 function selectedRankedSession(state: SessionReplayState) {
   const percentile = percentiles[state.rank]?.[1] ?? 0.5;
   const { ranked } = state.described;
   return ranked[Math.ceil(ranked.length * percentile) - 1] ?? null;
-}
-
-function Stats({
-  rows,
-}: {
-  rows: readonly (readonly [string, string | number])[];
-}) {
-  return (
-    <dl>
-      {rows.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
 }
 
 function KeyValueRows({
@@ -87,6 +96,132 @@ function KeyValueRows({
         </div>
       ))}
     </div>
+  );
+}
+
+export type CheckpointPlotPoint = {
+  readonly label: string;
+  readonly value: number;
+  readonly lower?: number;
+  readonly upper?: number;
+};
+
+export function CheckpointLinePlot({
+  label,
+  points,
+  reference,
+  cursor,
+  onSelect,
+  traceKey,
+}: {
+  label: string;
+  points: readonly CheckpointPlotPoint[];
+  reference: number | null;
+  cursor: number;
+  onSelect?: (index: number) => void;
+  traceKey?: string;
+}) {
+  if (!points.length) return null;
+  const allValues = points.flatMap(
+    ({ value, lower = value, upper = value }) => [value, lower, upper],
+  );
+  if (reference !== null) allValues.push(reference);
+  const rawHi = Math.max(...allValues);
+  const rawLo = Math.min(...allValues);
+  const hi = rawHi === rawLo ? rawHi + 1 : rawHi;
+  const lo = rawHi === rawLo ? rawLo - 1 : rawLo;
+  const x = (index: number) =>
+    points.length === 1 ? 221.5 : 48 + (index * 344) / (points.length - 1);
+  const y = (value: number) => 165 - ((value - lo) * 140) / (hi - lo);
+  const hasBand = points.some(
+    ({ value, lower = value, upper = value }) =>
+      upper !== value || lower !== value,
+  );
+  const upperBand = points.map(
+    (point, index) => `${x(index)},${y(point.upper ?? point.value)}`,
+  );
+  const lowerBand = points
+    .map((point, index) => `${x(index)},${y(point.lower ?? point.value)}`)
+    .reverse();
+  const polyPoints = points
+    .map((point, index) => `${x(index)},${y(point.value)}`)
+    .join(" ");
+  const ticks = [hi, (hi + lo) / 2, lo];
+  return (
+    <svg
+      className="analysis-plot-deep"
+      role="img"
+      aria-label={label}
+      viewBox="0 0 410 201"
+    >
+      {ticks.map((tick, index) => (
+        <g key={index}>
+          <path d={`M48 ${y(tick)}H395`} stroke="#324054" fill="none" />
+          <text
+            x="41"
+            y={y(tick) + 4}
+            fontSize="11"
+            fill="#a5b6cc"
+            textAnchor="end"
+          >
+            {tick.toFixed(1)}
+          </text>
+        </g>
+      ))}
+      {hasBand && (
+        <polygon
+          className="analysis-plot-band"
+          points={upperBand.concat(lowerBand).join(" ")}
+          fill="#ab97f82c"
+        />
+      )}
+      {reference !== null && (
+        <path
+          className="analysis-plot-target"
+          d={`M48 ${y(reference)}H395`}
+          stroke="#ffca81"
+          strokeDasharray="4 4"
+          fill="none"
+        />
+      )}
+      <polyline
+        key={traceKey}
+        className="analysis-plot-trajectory"
+        points={polyPoints}
+        fill="none"
+        stroke="#68e5ca"
+        strokeWidth="2.7"
+      />
+      {points.map((point, index) => {
+        const active = index === cursor;
+        return (
+          <g key={`${point.label}-${index}`}>
+            <circle
+              className={
+                active
+                  ? "analysis-plot-dot analysis-plot-dot-active"
+                  : "analysis-plot-dot"
+              }
+              cx={x(index)}
+              cy={y(point.value)}
+              r={active ? 6 : 3.5}
+              fill={active ? "#ffca81" : "#68e5ca"}
+              style={onSelect ? { cursor: "pointer" } : undefined}
+              onClick={onSelect ? () => onSelect(index) : undefined}
+            />
+            <text
+              x={x(index)}
+              y="188"
+              fontSize="11"
+              fill="#bfcadd"
+              textAnchor="middle"
+            >
+              {point.label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -371,18 +506,84 @@ function SessionAggregateCard({ state }: { state: SessionReplayState }) {
   );
 }
 
-function ConvergenceResults({
-  sample,
-  analysis,
+export function ConvergenceInspector({
+  state,
+  onOpenOverview,
 }: {
-  sample: RecordedSample;
-  analysis: Analysis;
+  state: ConvergenceInspectorState | null;
+  onOpenOverview: () => void;
 }) {
-  const [cursor, setCursor] = useState(() => sampleSizes.indexOf(sample.size));
-  const values = checkpoints(
-    sample.draws,
-    sampleSizes.filter((size) => size <= sample.size),
+  if (!state) {
+    return (
+      <div className="analysis-inspector-body">
+        <h2>Convergence</h2>
+        <p>
+          Run a cumulative sample to inspect checkpoint RTP estimates and
+          approximate 95% confidence intervals.
+        </p>
+      </div>
+    );
+  }
+  const current = state.values[state.cursor];
+  if (!current) return null;
+  const { sample, exact } = state;
+  const lower =
+    current.halfWidth === null
+      ? "—"
+      : percent(current.mean - current.halfWidth);
+  const upper =
+    current.halfWidth === null
+      ? "—"
+      : percent(current.mean + current.halfWidth);
+  const error =
+    exact === null ? "—" : signedPoints((current.mean - exact) * 100);
+  return (
+    <div className="analysis-inspector-body">
+      <h2>{format.format(current.rounds)} rounds</h2>
+      <p>Estimated {sample.source === "natural" ? "natural" : "final"} RTP</p>
+      <div className="analysis-out">{percent(current.mean)}</div>
+      <KeyValueRows
+        rows={[
+          ["Lower", lower],
+          ["Upper", upper],
+          ["Error", error],
+          [
+            "Sample SE",
+            current.standardError === null
+              ? "—"
+              : `${format.format(current.standardError * 100)} pp`,
+          ],
+        ]}
+      />
+      <p className="analysis-hint">
+        Known natural RTP comes from exact enumeration when available. The final
+        weighted pool has its own distribution.
+      </p>
+      <button
+        type="button"
+        className="studio-preview-outline studio-preview-full"
+        onClick={onOpenOverview}
+      >
+        Compare distributions
+      </button>
+    </div>
   );
+}
+
+function ConvergenceResults({
+  state,
+  analysis,
+  onCursorChange,
+  onResample,
+  canResample,
+}: {
+  state: ConvergenceInspectorState;
+  analysis: Analysis;
+  onCursorChange: (cursor: number) => void;
+  onResample: () => void;
+  canResample: boolean;
+}) {
+  const { sample, values, cursor, exact } = state;
   const current = values[cursor];
   if (!current) return null;
   const distribution =
@@ -391,72 +592,127 @@ function ConvergenceResults({
       : analysis.natural.method === "enumerated"
         ? analysis.natural.summary
         : null;
-  const exact = distribution?.mean ? approximate(distribution.mean) : null;
   const tail = distribution?.mean
     ? distribution.ranges.at(-1)?.probability
     : null;
   return (
-    <section className="studio-preview-card analysis-sample-card">
-      <h3>RTP convergence</h3>
-      <p>
-        Estimated RTP · Approximate 95% intervals
-        {exact !== null && " · Known RTP reference"}
-      </p>
-      <Plot
-        label="Cumulative RTP estimate and pointwise uncertainty by paid rounds"
-        points={values.map(({ rounds, mean, halfWidth }) => ({
-          x: rounds,
-          y: mean,
-          ...(halfWidth === null
-            ? {}
-            : { lower: mean - halfWidth, upper: mean + halfWidth }),
-        }))}
-        reference={exact}
-        cursor={cursor}
-      />
-      <label className="analysis-slider">
-        Inspect checkpoint
-        <input
-          type="range"
-          min={0}
-          max={values.length - 1}
-          value={cursor}
-          aria-valuetext={`${format.format(current.rounds)} rounds`}
-          onChange={(event) => setCursor(event.currentTarget.valueAsNumber)}
+    <>
+      <section className="studio-preview-card analysis-sample-card">
+        <div className="analysis-toolbar">
+          <h3>RTP convergence</h3>
+          <button
+            type="button"
+            className="studio-preview-soft analysis-small-btn"
+            disabled={!canResample}
+            onClick={onResample}
+          >
+            Resample
+          </button>
+        </div>
+        <p>
+          {sample.source === "natural" ? "Natural odds" : "Final weighted pool"}{" "}
+          · seeded independent draws
+        </p>
+        <div className="analysis-deep-keys" aria-hidden="true">
+          <span>
+            <i style={{ background: "#68e5ca" }} />
+            Estimate
+          </span>
+          {exact !== null && (
+            <span>
+              <i style={{ background: "#ffca81" }} />
+              Known {percent(exact)}
+            </span>
+          )}
+          <span>
+            <i style={{ background: "#ab97f8" }} />
+            Approx. 95% interval
+          </span>
+        </div>
+        <CheckpointLinePlot
+          label="Cumulative RTP estimate and pointwise uncertainty by paid rounds"
+          points={values.map(({ rounds, mean, halfWidth }) => ({
+            label: shortCheckpointLabel(rounds),
+            value: mean * 100,
+            ...(halfWidth === null
+              ? {}
+              : {
+                  lower: (mean - halfWidth) * 100,
+                  upper: (mean + halfWidth) * 100,
+                }),
+          }))}
+          reference={exact === null ? null : exact * 100}
+          cursor={cursor}
+          onSelect={onCursorChange}
+          traceKey={`${sample.seed}-${sample.source}-${sample.size}`}
         />
-      </label>
-      <Stats
-        rows={[
-          ["Cumulative paid rounds", format.format(current.rounds)],
-          ["Estimated RTP", percent(current.mean)],
-          [
-            "Sample standard error",
-            current.standardError === null
-              ? "Unavailable"
-              : `${format.format(current.standardError * 100)} pp`,
-          ],
-          [
-            "Approximate 95% interval",
-            current.halfWidth === null
-              ? "Unavailable with zero observed variance"
-              : `${percent(current.mean - current.halfWidth)} to ${percent(current.mean + current.halfWidth)}`,
-          ],
-          ["Known RTP", exact === null ? "Unavailable" : percent(exact)],
-          [`Observed awards ≥ ${units(largeAward)}`, current.largeAwards],
-          [
-            "Expected count at known odds",
-            tail
-              ? format.format(current.rounds * approximate(tail))
-              : "Unavailable",
-          ],
-        ]}
-      />
-      <p>
-        Each checkpoint estimates RTP as the mean payout per 1× wager. Intervals
-        are pointwise normal approximations using 1.96 times the sample standard
-        error. Rare awards can make them unreliable.
-      </p>
-    </section>
+        <div className="analysis-scale" aria-hidden="true">
+          <span>RTP in %</span>
+          <span>Cumulative rounds · checkpoints</span>
+        </div>
+        <div className="analysis-chooser">
+          <div className="analysis-kv-row">
+            <span>Inspect checkpoint</span>
+            <strong>{format.format(current.rounds)} rounds</strong>
+          </div>
+          <input
+            aria-label="Inspect checkpoint"
+            type="range"
+            min={0}
+            max={values.length - 1}
+            value={cursor}
+            aria-valuetext={`${format.format(current.rounds)} rounds`}
+            onChange={(event) =>
+              onCursorChange(event.currentTarget.valueAsNumber)
+            }
+          />
+        </div>
+        <div className="analysis-call" aria-live="polite">
+          {percent(current.mean)} estimated RTP
+          {current.halfWidth !== null
+            ? ` · ±${format.format(current.halfWidth * 100)} points`
+            : ""}
+          . Rare payouts can shift early estimates substantially.
+        </div>
+      </section>
+      <section className="studio-preview-card analysis-sample-card">
+        <h3>Evidence</h3>
+        <p>
+          Normal approximation using the sample standard error. Rare outcomes
+          can make this interval unreliable. These are pointwise intervals on
+          one cumulative sample.
+        </p>
+        <KeyValueRows
+          rows={[
+            [
+              "Sample standard error",
+              current.standardError === null
+                ? "Unavailable"
+                : `${format.format(current.standardError * 100)} pp`,
+            ],
+            [
+              "Approximate 95% interval",
+              current.halfWidth === null
+                ? "Unavailable with zero observed variance"
+                : `${percent(current.mean - current.halfWidth)} to ${percent(current.mean + current.halfWidth)}`,
+            ],
+            ["Known RTP", exact === null ? "Unavailable" : percent(exact)],
+            [`${units(largeAward)} or higher`, `${current.largeAwards} hits`],
+            [
+              "Expected count",
+              tail
+                ? format.format(current.rounds * approximate(tail))
+                : "Unavailable",
+            ],
+          ]}
+        />
+        <p className="analysis-hint analysis-sample-provenance">
+          Estimated · {sourceLabel(sample.source)} ·{" "}
+          {format.format(sample.draws.length)} paid rounds · Seed{" "}
+          <code>{sample.seed}</code>
+        </p>
+      </section>
+    </>
   );
 }
 
@@ -467,6 +723,8 @@ export function SamplingView({
   hidden,
   sessionState,
   onSessionStateChange,
+  convergenceState,
+  onConvergenceStateChange,
 }: {
   selection: SampleSelection;
   analysis: Analysis;
@@ -474,19 +732,30 @@ export function SamplingView({
   hidden: boolean;
   sessionState?: SessionReplayState | null;
   onSessionStateChange?: (state: SessionReplayState | null) => void;
+  convergenceState?: ConvergenceInspectorState | null;
+  onConvergenceStateChange?: (state: ConvergenceInspectorState | null) => void;
 }) {
   const heading = useId();
   const sessions = view === "Sessions";
   const [source, setSource] = useState<SampleSource>("natural");
   const [size, setSize] = useState(sessions ? 25 : 5000);
   const [seed, setSeed] = useState("");
-  const [localSample, setLocalSample] = useState<RecordedSample | null>(null);
+  const [localConvergence, setLocalConvergence] =
+    useState<ConvergenceInspectorState | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  const sample = sessions ? (sessionState?.sample ?? null) : localSample;
+  const activeConvergence =
+    convergenceState !== undefined ? convergenceState : localConvergence;
+  const setConvergence = (next: ConvergenceInspectorState | null) => {
+    setLocalConvergence(next);
+    onConvergenceStateChange?.(next);
+  };
+  const sample = sessions
+    ? (sessionState?.sample ?? null)
+    : (activeConvergence?.sample ?? null);
 
   async function run(nextSeed: string) {
     if (request.current) return;
@@ -496,7 +765,7 @@ export function SamplingView({
     if (sessions) {
       onSessionStateChange?.(null);
     } else {
-      setLocalSample(null);
+      setConvergence(null);
     }
     setError(null);
     setPending(true);
@@ -524,7 +793,25 @@ export function SamplingView({
             round: size,
           });
         } else {
-          setLocalSample(recorded);
+          const values = checkpoints(
+            draws,
+            sampleSizes.filter((rounds) => rounds <= size),
+          );
+          const distribution =
+            source === "final"
+              ? analysis.final
+              : analysis.natural.method === "enumerated"
+                ? analysis.natural.summary
+                : null;
+          const exact = distribution?.mean
+            ? approximate(distribution.mean)
+            : null;
+          setConvergence({
+            sample: recorded,
+            values,
+            cursor: Math.max(0, values.length - 1),
+            exact,
+          });
         }
       }
     } catch (issue) {
@@ -680,34 +967,50 @@ export function SamplingView({
       hidden={hidden}
       aria-labelledby={heading}
     >
+      <div className="analysis-header">
+        <h2 id={heading} className="analysis-header-title">
+          {view}
+        </h2>
+        <span className="analysis-run-tag">
+          {incomplete ? "Provisional pool" : "Completed pool"} · Run{" "}
+          {selection.run.id.slice(0, 8)}
+        </span>
+      </div>
       <div className="studio-preview-card analysis-sample-card">
-        <h2 id={heading}>{view}</h2>
-        <p className="analysis-run-id">
-          Run <code>{selection.run.id}</code>
-        </p>
+        <div className="analysis-toolbar">
+          <h3>Sample configuration</h3>
+          <div
+            className="analysis-metric-switch"
+            role="group"
+            aria-label="Sample source"
+          >
+            <button
+              type="button"
+              aria-pressed={source === "natural"}
+              disabled={pending}
+              onClick={() => setSource("natural")}
+            >
+              Natural
+            </button>
+            <button
+              type="button"
+              aria-pressed={source === "final"}
+              disabled={pending || incomplete}
+              onClick={() => setSource("final")}
+            >
+              Final
+            </button>
+          </div>
+        </div>
         <p>One cumulative sample of independent rounds · 1× per paid round</p>
         <form className="analysis-sampling-form" onSubmit={submit}>
-          <fieldset disabled={pending}>
-            <label>
-              Sample source
+          <div className="analysis-session-controls">
+            <label className="analysis-sampling-seed-inline">
+              <span>Maximum sample size</span>
               <select
-                value={source}
-                onChange={(event) =>
-                  setSource(
-                    event.currentTarget.value === "final" ? "final" : "natural",
-                  )
-                }
-              >
-                <option value="natural">Natural rules</option>
-                <option value="final" disabled={incomplete}>
-                  Final weighted pool
-                </option>
-              </select>
-            </label>
-            <label>
-              Maximum sample size
-              <select
+                aria-label="Maximum sample size"
                 value={size}
+                disabled={pending}
                 onChange={(event) => setSize(Number(event.currentTarget.value))}
               >
                 {sampleSizes.slice(3).map((rounds) => (
@@ -717,34 +1020,31 @@ export function SamplingView({
                 ))}
               </select>
             </label>
-            <label className="analysis-sampling-seed">
-              Sample seed
-              <input
-                value={seed}
-                onChange={(event) => setSeed(event.currentTarget.value)}
-                spellCheck={false}
-                maxLength={64}
-                placeholder="Generated when blank"
-              />
-            </label>
-          </fieldset>
-          <div className="analysis-sample-options">
-            <button
-              type="submit"
-              className="studio-preview-soft"
-              disabled={!ready || (seed !== "" && !seedPattern.test(seed))}
-            >
-              Run sample
-            </button>
-            <button
-              type="button"
-              className="studio-preview-outline"
-              disabled={!ready || !sample}
-              onClick={() => void run(freshSeed())}
-            >
-              Resample
-            </button>
+            <div className="analysis-sample-options">
+              <button
+                type="submit"
+                className={
+                  activeConvergence
+                    ? "studio-preview-outline"
+                    : "studio-preview-soft"
+                }
+                disabled={!ready || (seed !== "" && !seedPattern.test(seed))}
+              >
+                Run sample
+              </button>
+            </div>
           </div>
+          <label className="analysis-sampling-seed analysis-sampling-seed-inline">
+            <span>Sample seed</span>
+            <input
+              value={seed}
+              disabled={pending}
+              onChange={(event) => setSeed(event.currentTarget.value)}
+              spellCheck={false}
+              maxLength={64}
+              placeholder="Generated when blank"
+            />
+          </label>
         </form>
         {seed && !seedPattern.test(seed) && (
           <p>Enter 64 hexadecimal characters or clear the seed.</p>
@@ -755,16 +1055,19 @@ export function SamplingView({
         {pending && <p role="status">Drawing independent rounds…</p>}
         {error && <p role="alert">{error}</p>}
       </div>
-      {sample && (
-        <>
-          <p className="analysis-sample-provenance">
-            Estimated · {sourceLabel(sample.source)} ·{" "}
-            {format.format(sample.draws.length)} paid rounds
-            <br />
-            Seed <code>{sample.seed}</code>
-          </p>
-          <ConvergenceResults sample={sample} analysis={analysis} />
-        </>
+      {activeConvergence && (
+        <ConvergenceResults
+          state={activeConvergence}
+          analysis={analysis}
+          onCursorChange={(nextCursor) =>
+            setConvergence({
+              ...activeConvergence,
+              cursor: nextCursor,
+            })
+          }
+          onResample={() => void run(freshSeed())}
+          canResample={ready}
+        />
       )}
     </section>
   );

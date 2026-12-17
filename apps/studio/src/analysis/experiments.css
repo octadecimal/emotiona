@@ -2,29 +2,28 @@
   min-width: 0;
 }
 
-@media (min-width: 75rem) {
+@media (min-width: 1040px) {
   .experiment-panel {
     grid-column: 2 / -1;
   }
+}
+
+.experiment-stack {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  align-content: start;
 }
 
 .experiment-card {
   overflow-wrap: anywhere;
 }
 
-.experiment-card form,
-.experiment-card table,
-.experiment-card details,
-.experiment-card button,
-.experiment-card section {
-  margin-top: 0.65rem;
-}
-
 .experiment-card fieldset {
   min-width: 0;
   border: 1px solid var(--preview-border);
-  border-radius: 0.45rem;
-  padding: 0.6rem;
+  border-radius: 8px;
+  padding: 10px 12px 12px;
 }
 
 .experiment-form,
@@ -32,43 +31,107 @@
 .experiment-points {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 0.65rem;
+  gap: 10px;
 }
 
 .experiment-form label {
   display: grid;
-  gap: 0.25rem;
+  gap: 4px;
   min-width: 0;
+  font-size: 12px;
+  color: var(--preview-muted);
 }
 
 .experiment-form select,
 .experiment-form input {
   width: 100%;
   min-width: 0;
-  padding: 0.4rem;
-  color: inherit;
-  background: var(--preview-surface);
-  border: 1px solid var(--preview-border);
-  border-radius: 0.35rem;
 }
 
 .experiment-form button {
   align-self: end;
 }
 
-.experiment-card table {
+.experiment-consent {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.experiment-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--preview-text);
+}
+
+.experiment-card fieldset > button[type="submit"] {
+  margin-top: 10px;
+}
+
+.experiment-table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  text-align: left;
-  font-size: 0.8rem;
+  text-align: right;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.experiment-card th,
-.experiment-card td {
-  padding: 0.4rem 0.2rem;
+.experiment-table th:first-child,
+.experiment-table td:first-child {
+  text-align: left;
+}
+
+.experiment-table thead th {
+  padding: 7px 4px;
   border-bottom: 1px solid var(--preview-border);
+  color: var(--preview-muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.experiment-table tbody th,
+.experiment-table tbody td {
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--preview-border);
+  color: var(--preview-text);
+  font-weight: 500;
+}
+
+.experiment-delta-pos {
+  color: #68e5ca;
+  font-weight: 600;
+}
+
+.experiment-delta-neg {
+  color: #ffca86;
+  font-weight: 600;
+}
+
+.experiment-delta-zero {
+  color: var(--preview-muted);
+  font-weight: 550;
+}
+
+.experiment-where-changed {
+  display: grid;
+  gap: 10px;
+}
+
+.experiment-barline {
+  display: grid;
+  gap: 3px;
+}
+
+.experiment-bar-delta {
+  font-size: 11px;
+}
+
+.experiment-sweep-chart {
+  display: grid;
+  gap: 4px;
 }
 
 .experiment-points {
@@ -77,12 +140,49 @@
 }
 
 .experiment-points li {
-  padding: 0.65rem;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 10px;
   border: 1px solid var(--preview-border);
-  border-radius: 0.45rem;
+  border-radius: 8px;
+  background: #0e151f;
+}
+
+.experiment-points li.experiment-point-active {
+  border-color: #68e5ca;
+  background: #14282e;
+}
+
+.experiment-points dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
 }
 
 .experiment-card dt {
-  margin-top: 0.35rem;
-  font-size: 0.8rem;
+  font-size: 11px;
+  color: var(--preview-muted);
+}
+
+.experiment-card dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .experiment-table {
+    font-size: 11px;
+  }
+
+  .experiment-table tbody th,
+  .experiment-table tbody td {
+    padding: 8px 2px;
+  }
+
+  .experiment-points {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

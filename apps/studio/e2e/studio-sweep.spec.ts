@@ -8,7 +8,7 @@ import {
 } from "../src/studio-preview/revision-client";
 import { fraction } from "../src/targets/allocation-fraction";
 import { share } from "../src/targets/live-mix-starter";
-import { undoDraft } from "./studio-panels";
+import { isPhoneViewport, undoDraft } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -124,6 +124,18 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   const nav = page.getByRole("navigation", { name: "Analysis views" });
   await nav.getByRole("button", { name: "Parameter Sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
+  if (!isPhoneViewport(page)) {
+    const original = page.viewportSize();
+    await page.setViewportSize({ width: 1100, height: 800 });
+    const navBox = await nav.boundingBox();
+    const sweepBox = await sweep.boundingBox();
+    expect(navBox).not.toBeNull();
+    expect(sweepBox).not.toBeNull();
+    expect(Math.round(navBox!.width)).toBe(180);
+    expect(sweepBox!.x).toBeGreaterThanOrEqual(navBox!.x + navBox!.width);
+    expect(sweepBox!.width).toBeGreaterThan(450);
+    if (original) await page.setViewportSize(original);
+  }
   const award = sweep.getByRole("combobox", { name: "Award", exact: true });
   await expect(
     award.getByRole("option", { name: "Cherry · 3 matches" }),
@@ -153,6 +165,13 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 30_000 },
   );
+  await expect(sweep.locator("svg.analysis-plot-deep")).toBeVisible();
+  const sweepSlider = sweep.getByRole("slider", {
+    name: "Inspect sweep point",
+  });
+  await expect(sweepSlider).toBeVisible();
+  await sweepSlider.press("End");
+  await expect(sweepSlider).toHaveAttribute("aria-valuetext", "Upper 0.6×");
   for (const [name, rtp] of [
     ["Lower", "17.5%"],
     ["Center", "17.8125%"],
