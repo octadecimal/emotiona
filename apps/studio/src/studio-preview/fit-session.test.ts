@@ -13,7 +13,7 @@ import {
   rankFits,
   weightedFitLoss,
 } from "./fit-ranking";
-import { decodeFitReport } from "./fit-service";
+import { decodeFitReport, runFit } from "./fit-service";
 import { fraction } from "../targets/allocation-fraction";
 import { fitSession } from "./fit-session";
 import { fitBlockReason, fitSettings } from "./fit-settings";
@@ -948,4 +948,45 @@ it("rejects the wrong snapshot even when its delta fits the scope", async () => 
       settings,
     ),
   ).rejects.toThrow("The proposed snapshot could not be verified.");
+});
+
+it("serializes ephemeral only when true on optimizer job submissions", async () => {
+  const { original, identity, settings, report } = await fixture();
+  const { fetchJob } = mockJob(identity.mathHash, () => Response.json(report));
+  const authoring = linesAuthoringJson(original);
+  const base = {
+    id: "d".repeat(32),
+    owner: "test",
+    authoring,
+    mathHash: identity.mathHash,
+    targetHash: identity.targetHash,
+    settings,
+  };
+
+  await runFit(
+    base,
+    () => true,
+    () => {},
+  );
+  await runFit(
+    { ...base, ephemeral: false },
+    () => true,
+    () => {},
+  );
+  await runFit(
+    { ...base, ephemeral: true },
+    () => true,
+    () => {},
+  );
+
+  const submissions = fetchJob.mock.calls
+    .filter(([path]) => path === "/api/generation/jobs")
+    .map(([, init]) => {
+      if (typeof init.body !== "string") throw new Error("Missing body");
+      return JSON.parse(init.body) as Record<string, unknown>;
+    });
+  expect(submissions).toHaveLength(3);
+  expect(submissions[0]).not.toHaveProperty("ephemeral");
+  expect(submissions[1]).not.toHaveProperty("ephemeral");
+  expect(submissions[2]?.ephemeral).toBe(true);
 });

@@ -11,7 +11,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   await expect(quick).toBeInViewport({ ratio: 1 });
   const templates = page.getByRole("region", { name: "Templates" });
   const cards = templates.getByRole("button");
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(4);
   const boxes = await cards.evaluateAll((buttons) =>
     buttons.map((button) => {
       const { top, left, right, height } = button.getBoundingClientRect();
@@ -24,7 +24,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     expect(box.right).toBeLessThanOrEqual(width);
   }
   const rows = new Set(boxes.map((box) => box.top));
-  expect(rows.size).toBe(isMobile ? 3 : 1);
+  expect(rows.size).toBe(isMobile ? 4 : 1);
   await page.getByText("Personal library", { exact: true }).click();
   await expect(page.getByText("Import definition or table")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(

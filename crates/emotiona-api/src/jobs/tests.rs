@@ -1522,8 +1522,8 @@ fn history_replay_survives_cleanup_and_then_keeps_summary_only() {
 #[test]
 fn idle_expiry_respects_download_leases_and_reclaims_shared_quota() {
     use super::retention::{
-        OWNER_BYTES, acquire_reservation_lease, release_reservation, release_reservation_lease,
-        reserve, reserved,
+        OWNER_BYTES, QuotaScope, acquire_reservation_lease, release_reservation,
+        release_reservation_lease, reserve, reserved,
     };
     let fixtures = Store::new();
     let auth = &fixtures.auth;
@@ -1566,7 +1566,7 @@ fn idle_expiry_respects_download_leases_and_reclaims_shared_quota() {
             Err(Error::Missing)
         ));
         release_reservation_lease(tx, owner, "package", "first")?;
-        assert_eq!(reserved(tx, owner, false)?.0, OWNER_BYTES);
+        assert_eq!(reserved(tx, owner, QuotaScope::Real)?.0, OWNER_BYTES);
         assert_eq!(
             tx.query_row("SELECT count(*) FROM staged_test_package", [], |row| row
                 .get::<_, i64>(0))?,
@@ -2333,4 +2333,797 @@ fn per_bucket_rescan_for_extend_and_reclassify_queues_in_batches_and_shares_work
         .0,
         usage_after_ext + 3
     );
+}
+
+async fn api_call(
+    router: &axum::Router,
+    cookie: &str,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
+    use axum::{
+        body::Body,
+        http::{
+            Request,
+            header::{CONTENT_TYPE, COOKIE, HOST, ORIGIN},
+        },
+    };
+    use tower::ServiceExt as _;
+
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(HOST, "127.0.0.1:4173")
+        .header(COOKIE, cookie)
+        .header(ORIGIN, "http://127.0.0.1:4173");
+    let request_body = if let Some(body) = body {
+        builder = builder.header(CONTENT_TYPE, "application/json");
+        Body::from(body.to_string())
+    } else {
+        Body::empty()
+    };
+    let response = router
+        .clone()
+        .oneshot(builder.body(request_body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let json = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, json)
+}
+
+fn generation_submission(job_id: &str, ephemeral: Option<bool>) -> Value {
+    let mut payload = json!({
+        "version": 1,
+        "driver": "lines-generation-v1",
+        "owner": "a",
+        "id": job_id,
+        "draft": input(1, "A", 1)["draft"],
+        "plan": {
+            "cap": "5000000",
+            "exacts": [{"payout": "2000000", "probability": {"numerator": "1", "denominator": "1"}}],
+            "ranges": []
+        },
+        "settings": {
+            "seedPrefix": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            "seedBudget": 4,
+            "evidenceSeeds": 0,
+            "enumerationLimit": 1,
+            "maxRetained": 4
+        }
+    });
+    if let Some(flag) = ephemeral {
+        payload["ephemeral"] = json!(flag);
+    }
+    payload
+}
+
+fn optimizer_submission(job_id: &str, ephemeral: Option<bool>) -> Value {
+    let mut payload = optimizer_input(16, 2, 4);
+    payload["id"] = json!(job_id);
+    if let Some(flag) = ephemeral {
+        payload["ephemeral"] = json!(flag);
+    }
+    payload
+}
+
+#[test]
+fn ephemeral_column_migration_adds_default_zero_and_is_idempotent() {
+    let store = Store::new();
+    let account = account(&store.auth);
+    real(&store.auth, &account, 1, 4).unwrap();
+    worker::tick(&store.auth, false, || true).unwrap();
+
+    // Recreate generation_jobs with the post-Slice-2 schema minus the ephemeral column
+    // so migration runs the ALTER TABLE path without needing a table rebuild.
+    {
+        let db = store.auth.db();
+        let copy_cols = "owner, id, state, input_digest, snapshot_hash, seed_count, cursor, \
+            retained, checkpoint_digest, reserved_bytes, batches, lease_epoch, lease_until, \
+            created_at, last_claim, expires_at, failure, driver";
+        db.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        db.execute_batch(&format!(
+            "BEGIN IMMEDIATE;
+             DROP TRIGGER IF EXISTS archive_generation_history;
+             DROP VIEW IF EXISTS generation_live_history;
+             CREATE TABLE generation_jobs_pre_ephemeral (
+                 owner INTEGER NOT NULL REFERENCES accounts(id),
+                 id TEXT NOT NULL,
+                 state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'cancelled', 'failed')),
+                 input_digest TEXT NOT NULL,
+                 snapshot_hash TEXT NOT NULL,
+                 seed_count INTEGER NOT NULL CHECK (seed_count BETWEEN 1 AND 500000),
+                 cursor INTEGER NOT NULL CHECK (cursor BETWEEN 0 AND seed_count),
+                 retained BLOB NOT NULL,
+                 checkpoint_digest TEXT NOT NULL,
+                 reserved_bytes INTEGER NOT NULL CHECK (reserved_bytes > 0),
+                 batches INTEGER NOT NULL DEFAULT 0,
+                 lease_epoch INTEGER NOT NULL DEFAULT 0,
+                 lease_until INTEGER,
+                 created_at INTEGER NOT NULL,
+                 last_claim INTEGER,
+                 expires_at INTEGER,
+                 failure TEXT,
+                 driver TEXT,
+                 PRIMARY KEY (owner, id),
+                 CHECK (lease_until IS NULL OR state = 'running'),
+                 CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
+                 CHECK ((failure IS NOT NULL) = (state = 'failed')),
+                 CHECK (state <> 'succeeded' OR cursor = seed_count OR (driver = 'lines-generation-v1' AND cursor > 0))
+             ) STRICT;
+             INSERT INTO generation_jobs_pre_ephemeral ({copy_cols})
+             SELECT {copy_cols} FROM generation_jobs;
+             DROP TABLE generation_jobs;
+             ALTER TABLE generation_jobs_pre_ephemeral RENAME TO generation_jobs;
+             COMMIT;"
+        ))
+        .unwrap();
+        db.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let has_ephemeral: bool = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'ephemeral')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!has_ephemeral);
+    }
+
+    let migrated = store.reopen();
+    {
+        let mut db = migrated.db();
+        // Second migration call must be a clean no-op.
+        super::retention::migrate(&mut db).unwrap();
+        let ephemeral: i64 = db
+            .query_row(
+                "SELECT ephemeral FROM generation_jobs WHERE id = ?1",
+                [id(1)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(ephemeral, 0);
+        // CHECK (ephemeral IN (0, 1)) must be enforced.
+        let invalid = db.execute(
+            "UPDATE generation_jobs SET ephemeral = 2 WHERE id = ?1",
+            [id(1)],
+        );
+        assert!(invalid.is_err());
+    }
+    let reopened_account = self::account(&migrated);
+    let hist =
+        serde_json::to_value(super::history::list(&migrated, &reopened_account).unwrap()).unwrap();
+    assert_eq!(hist["runs"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn ephemeral_generation_lifecycle_excludes_history_allows_trace_and_readiness_and_expires_in_10m()
+ {
+    use super::retention::EPHEMERAL_RETENTION_SECONDS;
+
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let router = crate::try_app(crate::Config::new(auth.clone())).unwrap();
+
+    let job_id = id(1);
+    let (status, created) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&job_id, Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    assert_eq!(created["state"], "queued");
+
+    // Idempotent retry with matching ephemeral=true succeeds; mismatched ephemeral=false conflicts.
+    let (status, retry) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&job_id, Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202);
+    assert_eq!(retry["inputDigest"], created["inputDigest"]);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&job_id, Some(false))),
+    )
+    .await;
+    assert_eq!(status, 409);
+
+    // Run worker to completion.
+    worker::tick(auth, false, || true).unwrap();
+    let (status, done) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(done["state"], "succeeded");
+    assert_eq!(done["expiresAt"], START + EPHEMERAL_RETENTION_SECONDS);
+    let artifact_expiries: Vec<i64> = {
+        let db = auth.db();
+        let mut stmt = db
+            .prepare("SELECT expires_at FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2")
+            .unwrap();
+        stmt.query_map((owner, &job_id), |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    assert_eq!(
+        artifact_expiries,
+        vec![
+            START + EPHEMERAL_RETENTION_SECONDS,
+            START + EPHEMERAL_RETENTION_SECONDS
+        ]
+    );
+
+    // /api/generation/history reports zero trace of ephemeral runs.
+    let (status, hist) = api_call(&router, &cookie, "GET", "/api/generation/history", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(hist["runs"], json!([]));
+    assert_eq!(hist["measuredBytes"], 0);
+    assert_eq!(hist["reservedBytes"], 0);
+
+    // Bookmarking an ephemeral run fails with 404.
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/history/{job_id}/bookmark"),
+        Some(json!({"owner": "a", "keep": true})),
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    // /trace/{ordinal} succeeds via acquire_run_lease on a live ephemeral run.
+    let (status, trace) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/trace/0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{trace}");
+
+    // /package-readiness succeeds on a live ephemeral run.
+    let account = auth.authenticate(&session.token).unwrap().unwrap();
+    let input_hash = store::artifact(auth, &account, &job_id, "input", false)
+        .unwrap()
+        .0;
+    let result_hash = store::artifact(auth, &account, &job_id, "result", false)
+        .unwrap()
+        .0;
+    let (status, readiness) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{job_id}/package-readiness"),
+        Some(json!({
+            "owner": "a",
+            "inputDigest": input_hash,
+            "resultDigest": result_hash
+        })),
+    )
+    .await;
+    assert_eq!(status, 200, "{readiness}");
+    assert_eq!(readiness["coverageComplete"], true);
+
+    // Extending an ephemeral run inherits ephemeral=1 and stays excluded from history.
+    let ext_id = id(2);
+    let (status, ext_job) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{job_id}/extend"),
+        Some(json!({"owner": "a", "id": ext_id, "seedBudget": 8, "maxRetained": 8})),
+    )
+    .await;
+    assert_eq!(status, 202, "{ext_job}");
+    worker::tick(auth, false, || true).unwrap();
+    let (status, ext_done) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{ext_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(ext_done["state"], "succeeded");
+    assert_eq!(ext_done["expiresAt"], START + EPHEMERAL_RETENTION_SECONDS);
+
+    // Compatible isolates ephemeral vs non-ephemeral runs.
+    let real_id = id(3);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&real_id, None)),
+    )
+    .await;
+    assert_eq!(status, 202);
+    worker::tick(auth, false, || true).unwrap();
+    let (status, real_compat) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{real_id}/compatible"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(real_compat, json!([]));
+    let (status, eph_compat) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/compatible"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(eph_compat.as_array().unwrap().len(), 1);
+    assert_eq!(eph_compat[0]["id"], ext_id);
+
+    // Advance past 600s, expire, and verify ephemeral jobs are deleted without archiving.
+    store.advance(EPHEMERAL_RETENTION_SECONDS + 1);
+    worker::tick(auth, false, || true).unwrap();
+    let remaining_ephemeral: i64 = auth
+        .db()
+        .query_row(
+            "SELECT count(*) FROM generation_jobs WHERE owner = ?1 AND ephemeral = 1",
+            [owner],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining_ephemeral, 0);
+    let archived: i64 = auth
+        .db()
+        .query_row(
+            "SELECT count(*) FROM generation_expired_history WHERE owner = ?1",
+            [owner],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(archived, 0);
+    let (status, hist) = api_call(&router, &cookie, "GET", "/api/generation/history", None).await;
+    assert_eq!(status, 200);
+    let run_ids: Vec<&str> = hist["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(run_ids, vec![real_id.as_str()]);
+}
+
+#[tokio::test]
+async fn ephemeral_cancel_works_for_queued_running_and_paused_with_10m_expiry() {
+    use super::retention::EPHEMERAL_RETENTION_SECONDS;
+
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let router = crate::try_app(crate::Config::new(auth.clone())).unwrap();
+
+    // 1) Queued ephemeral job.
+    let queued_id = id(10);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&queued_id, Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202);
+    let (status, cancelled) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{queued_id}/cancel"),
+        Some(json!({"owner": "a"})),
+    )
+    .await;
+    assert_eq!(status, 200, "{cancelled}");
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["expiresAt"], START + EPHEMERAL_RETENTION_SECONDS);
+
+    // 2) Running ephemeral job.
+    let running_id = id(11);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&running_id, Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202);
+    let lease = worker::claim(auth, false, || true).unwrap();
+    assert!(lease.is_some());
+    let (status, cancelled) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{running_id}/cancel"),
+        Some(json!({"owner": "a"})),
+    )
+    .await;
+    assert_eq!(status, 200, "{cancelled}");
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["expiresAt"], START + EPHEMERAL_RETENTION_SECONDS);
+
+    // 3) Paused ephemeral job.
+    let paused_id = id(12);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&paused_id, Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202);
+    let (status, paused) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{paused_id}/pause"),
+        Some(json!({"owner": "a"})),
+    )
+    .await;
+    assert_eq!(status, 200, "{paused}");
+    assert_eq!(paused["state"], "paused");
+    let (status, cancelled) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{paused_id}/cancel"),
+        Some(json!({"owner": "a"})),
+    )
+    .await;
+    assert_eq!(status, 200, "{cancelled}");
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["expiresAt"], START + EPHEMERAL_RETENTION_SECONDS);
+
+    store.advance(EPHEMERAL_RETENTION_SECONDS + 1);
+    worker::tick(auth, false, || true).unwrap();
+    let (jobs_left, archived): (i64, i64) = auth
+        .db()
+        .query_row(
+            "SELECT (SELECT count(*) FROM generation_jobs WHERE owner = ?1),
+                    (SELECT count(*) FROM generation_expired_history WHERE owner = ?1)",
+            [owner],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((jobs_left, archived), (0, 0));
+}
+
+#[tokio::test]
+async fn ephemeral_optimizer_job_completes_with_10m_ttl_and_zero_history_footprint() {
+    use super::retention::EPHEMERAL_RETENTION_SECONDS;
+
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let router = crate::try_app(crate::Config::new(auth.clone())).unwrap();
+
+    let job_id = id(20);
+    let (status, created) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(optimizer_submission(&job_id, Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    assert_eq!(created["state"], "queued");
+
+    // Idempotent retry checks ephemeral flag too.
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(optimizer_submission(&job_id, Some(false))),
+    )
+    .await;
+    assert_eq!(status, 409);
+
+    worker::tick(auth, false, || true).unwrap();
+    let (status, done) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(done["state"], "succeeded");
+    assert_eq!(done["expiresAt"], START + EPHEMERAL_RETENTION_SECONDS);
+
+    let (status, result_json) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{result_json}");
+    assert_eq!(result_json["driver"], "lines-optimizer-v1");
+
+    let (status, hist) = api_call(&router, &cookie, "GET", "/api/generation/history", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(hist["runs"], json!([]));
+    assert_eq!(hist["measuredBytes"], 0);
+    assert_eq!(hist["reservedBytes"], 0);
+
+    store.advance(EPHEMERAL_RETENTION_SECONDS + 1);
+    worker::tick(auth, false, || true).unwrap();
+    let remaining: i64 = auth
+        .db()
+        .query_row(
+            "SELECT count(*) FROM generation_jobs WHERE owner = ?1",
+            [owner],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+#[tokio::test]
+async fn ephemeral_quotas_are_isolated_from_real_quotas_and_bounded() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let owner = store.owner("a");
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let router = crate::try_app(crate::Config::new(auth.clone())).unwrap();
+
+    // 1) Fill normal OWNER_QUEUED = 4.
+    for i in 1..=4 {
+        let (status, body) = api_call(
+            &router,
+            &cookie,
+            "POST",
+            "/api/generation/jobs",
+            Some(generation_submission(&id(i), None)),
+        )
+        .await;
+        assert_eq!(status, 202, "real queued {i}: {body}");
+    }
+    let (status, err) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&id(5), None)),
+    )
+    .await;
+    assert_eq!(status, 429, "{err}");
+    assert_eq!(err["error"]["code"], "job_capacity");
+
+    // Ephemeral jobs still succeed up to EPHEMERAL_OWNER_QUEUED = 2 even when normal queue is full.
+    for i in 101..=102 {
+        let (status, body) = api_call(
+            &router,
+            &cookie,
+            "POST",
+            "/api/generation/jobs",
+            Some(generation_submission(&id(i), Some(true))),
+        )
+        .await;
+        assert_eq!(status, 202, "ephemeral queued {i}: {body}");
+    }
+    let (status, err) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&id(103), Some(true))),
+    )
+    .await;
+    assert_eq!(status, 429, "{err}");
+    assert_eq!(err["error"]["code"], "job_capacity");
+
+    // Cancelling one real job lets a real job enqueue even while ephemeral queue is full.
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{}/cancel", id(1)),
+        Some(json!({"owner": "a"})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&id(6), None)),
+    )
+    .await;
+    assert_eq!(status, 202, "{body}");
+
+    // Cancel all currently queued jobs so we can test row limits cleanly.
+    for i in [2, 3, 4, 6, 101, 102] {
+        let (status, _) = api_call(
+            &router,
+            &cookie,
+            "POST",
+            &format!("/api/generation/jobs/{}/cancel", id(i)),
+            Some(json!({"owner": "a"})),
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+
+    // 2) Fill ephemeral OWNER_ROWS = 8 (we already have 2 cancelled ephemeral rows: 101, 102).
+    let account = auth.authenticate(&session.token).unwrap().unwrap();
+    for i in 103..=108 {
+        let draft = serde_json::value::to_raw_value(&input(1, "A", 1)["draft"]).unwrap();
+        let plan = serde_json::from_value(json!({
+            "cap":"5000000",
+            "exacts":[{"payout":"2000000", "probability":{"numerator":"1","denominator":"1"}}],
+            "ranges":[]
+        }))
+        .unwrap();
+        let settings = emotiona_contract::generation::Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 4,
+            evidence_seeds: 0,
+            enumeration_limit: 1,
+            max_retained: 4,
+            retention_policy: Default::default(),
+        };
+        let mut prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
+        prepared.job.ephemeral = true;
+        store::enqueue_run(auth, &account, &id(i), prepared, None).unwrap();
+        store::cancel(auth, &account, &id(i), false).unwrap();
+    }
+    // 9th ephemeral row is rejected with 429 job_capacity (retained_jobs).
+    let (status, err) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&id(109), Some(true))),
+    )
+    .await;
+    assert_eq!(status, 429, "{err}");
+    assert_eq!(err["error"]["code"], "job_capacity");
+
+    // Real jobs still enqueue and can fill up to OWNER_ROWS = 64 despite ephemeral rows being full!
+    // We currently have 5 real rows (1, 2, 3, 4, 6). Add 59 more to reach 64.
+    for i in 7..=65 {
+        real(auth, &account, i, 1).unwrap();
+        store::cancel(auth, &account, &id(i), false).unwrap();
+    }
+    assert!(matches!(
+        real(auth, &account, 66, 1),
+        Err(Error::Limit("retained_jobs"))
+    ));
+
+    // 3) Ephemeral byte quota isolation: fill real byte quota completely via artifact_reservations
+    // and clear ephemeral rows; ephemeral job still succeeds, and exceeding EPHEMERAL_OWNER_BYTES fails.
+    auth.db()
+        .execute(
+            "DELETE FROM generation_jobs WHERE owner = ?1 AND ephemeral = 1",
+            [owner],
+        )
+        .unwrap();
+    write(auth, |tx, now| {
+        let (used, _) = super::retention::reserved(tx, owner, super::retention::QuotaScope::Real)?;
+        super::retention::reserve(
+            tx,
+            owner,
+            "fill-real-bytes",
+            super::retention::OWNER_BYTES - used,
+            now + 60,
+            now,
+        )
+    })
+    .unwrap();
+    // Real quota is full, yet an ephemeral job succeeds because it uses the separate ephemeral cap.
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&id(200), Some(true))),
+    )
+    .await;
+    assert_eq!(status, 202, "{body}");
+    // Bumping the ephemeral row's reserved_bytes to EPHEMERAL_OWNER_BYTES blocks the next ephemeral job.
+    auth.db()
+        .execute(
+            "UPDATE generation_jobs SET reserved_bytes = ?1 WHERE owner = ?2 AND id = ?3",
+            (super::retention::EPHEMERAL_OWNER_BYTES, owner, id(200)),
+        )
+        .unwrap();
+    let (status, err) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(generation_submission(&id(201), Some(true))),
+    )
+    .await;
+    assert_eq!(status, 429, "{err}");
+    assert_eq!(err["error"]["code"], "job_capacity");
+}
+
+#[tokio::test]
+async fn stub_driver_rejects_ephemeral_flag_with_400() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+
+    for stub_enabled in [true, false] {
+        let mut config = crate::Config::new(auth.clone());
+        config.generation_stub = stub_enabled;
+        let router = crate::try_app(config).unwrap();
+
+        let mut explicit_stub = input(4, "A", 1);
+        explicit_stub["driver"] = json!("seed-stub-v1");
+        explicit_stub["ephemeral"] = json!(true);
+        let (status, body) = api_call(
+            &router,
+            &cookie,
+            "POST",
+            "/api/generation/jobs",
+            Some(explicit_stub),
+        )
+        .await;
+        assert_eq!(status, 400, "stub_enabled={stub_enabled}: {body}");
+        assert_eq!(body["error"]["code"], "invalid_job_input");
+
+        let mut implicit_stub = input(4, "A", 1);
+        implicit_stub["ephemeral"] = json!(true);
+        let (status, body) = api_call(
+            &router,
+            &cookie,
+            "POST",
+            "/api/generation/jobs",
+            Some(implicit_stub),
+        )
+        .await;
+        assert_eq!(status, 400, "stub_enabled={stub_enabled}: {body}");
+        assert_eq!(body["error"]["code"], "invalid_job_input");
+    }
 }

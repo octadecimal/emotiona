@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "evaluatorVersion": 5,
+  "winRules": {
+    "between": "sum",
+    "stack": "highest",
+    "wilds": [],
+    "multipliers": [],
+    "rules": [
+      {
+        "id": "rule-1",
+        "kind": "line",
+        "direction": "left-to-right",
+        "minimum": 1,
+        "priority": 0,
+        "exclusive": false,
+        "overlap": true,
+        "within": "highest-per-path",
+        "symbols": [],
+        "awards": []
+      }
+    ]
+  },
+  "freeSpins": {
+    "modeId": "free-spins",
+    "symbolId": "star",
+    "entryThreshold": 3,
+    "retriggerThreshold": 3,
+    "initialSpins": 4,
+    "retriggerSpins": 2,
+    "initialMultiplier": 3,
+    "multiplierIncrement": 1
+  },
+  "streamVersion": 1,
+  "id": "orchard-lines",
+  "modeId": "base",
+  "modes": [
+    {
+      "id": "base",
+      "symbols": ["cherry", "lemon", "bell", "star", "diamond", "seven"],
+      "strips": [
+        [
+          "cherry",
+          "lemon",
+          "bell",
+          "seven",
+          "cherry",
+          "lemon",
+          "star",
+          "bell",
+          "cherry",
+          "diamond",
+          "lemon",
+          "cherry"
+        ],
+        [
+          "lemon",
+          "bell",
+          "diamond",
+          "cherry",
+          "bell",
+          "lemon",
+          "cherry",
+          "star",
+          "seven",
+          "bell",
+          "cherry",
+          "lemon"
+        ],
+        [
+          "cherry",
+          "bell",
+          "lemon",
+          "bell",
+          "star",
+          "diamond",
+          "cherry",
+          "lemon",
+          "bell",
+          "cherry",
+          "lemon",
+          "seven"
+        ],
+        [
+          "lemon",
+          "bell",
+          "cherry",
+          "seven",
+          "lemon",
+          "cherry",
+          "bell",
+          "lemon",
+          "star",
+          "diamond",
+          "cherry",
+          "bell"
+        ],
+        [
+          "cherry",
+          "diamond",
+          "lemon",
+          "bell",
+          "cherry",
+          "star",
+          "lemon",
+          "seven",
+          "bell",
+          "cherry",
+          "bell",
+          "lemon"
+        ]
+      ],
+      "lines": [
+        { "id": "middle", "rows": [1, 1, 1, 1, 1] },
+        { "id": "top", "rows": [0, 0, 0, 0, 0] },
+        { "id": "bottom", "rows": [2, 2, 2, 2, 2] },
+        { "id": "valley", "rows": [0, 1, 2, 1, 0] },
+        { "id": "peak", "rows": [2, 1, 0, 1, 2] }
+      ],
+      "awards": [
+        { "symbolId": "cherry", "count": 3, "amount": ["0.5"], "quantize": "exact" },
+        { "symbolId": "cherry", "count": 4, "amount": ["1"], "quantize": "exact" },
+        { "symbolId": "cherry", "count": 5, "amount": ["1.5"], "quantize": "exact" },
+        { "symbolId": "lemon", "count": 3, "amount": ["1"], "quantize": "exact" },
+        { "symbolId": "lemon", "count": 4, "amount": ["1.5"], "quantize": "exact" },
+        { "symbolId": "lemon", "count": 5, "amount": ["2"], "quantize": "exact" },
+        { "symbolId": "bell", "count": 3, "amount": ["2"], "quantize": "exact" },
+        { "symbolId": "bell", "count": 4, "amount": ["2.5"], "quantize": "exact" },
+        { "symbolId": "bell", "count": 5, "amount": ["3"], "quantize": "exact" },
+        { "symbolId": "star", "count": 3, "amount": ["1"], "quantize": "exact" },
+        { "symbolId": "star", "count": 4, "amount": ["1.5"], "quantize": "exact" },
+        { "symbolId": "star", "count": 5, "amount": ["2"], "quantize": "exact" },
+        { "symbolId": "diamond", "count": 3, "amount": ["2"], "quantize": "exact" },
+        { "symbolId": "diamond", "count": 4, "amount": ["2.5"], "quantize": "exact" },
+        { "symbolId": "diamond", "count": 5, "amount": ["3"], "quantize": "exact" },
+        { "symbolId": "seven", "count": 3, "amount": ["2"], "quantize": "exact" },
+        { "symbolId": "seven", "count": 4, "amount": ["3"], "quantize": "exact" },
+        { "symbolId": "seven", "count": 5, "amount": ["3.5"], "quantize": "exact" }
+      ]
+    },
+    {
+      "id": "free-spins",
+      "parent": "base",
+      "independentWeights": [
+        ["cherry", 16],
+        ["lemon", 12],
+        ["bell", 40],
+        ["star", 4],
+        ["diamond", 16],
+        ["seven", 12]
+      ]
+    }
+  ]
+}

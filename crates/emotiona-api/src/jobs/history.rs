@@ -6,7 +6,7 @@ use crate::{Auth, auth::CurrentAccount};
 
 use super::{
     Error, Result,
-    retention::{OWNER_BYTES, RETENTION_SECONDS, TOTAL_BYTES, expire, reserved},
+    retention::{OWNER_BYTES, QuotaScope, RETENTION_SECONDS, TOTAL_BYTES, expire, reserved},
     store::{authorize, read, write},
 };
 
@@ -68,17 +68,19 @@ pub(super) fn list(auth: &Auth, account: &CurrentAccount) -> Result<History> {
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
-        let (reserved_bytes, _) = reserved(tx, owner, false)?;
+        let (reserved_bytes, _) = reserved(tx, owner, QuotaScope::Real)?;
         let measured_bytes = tx.query_row(
             "SELECT (
                  SELECT coalesce(sum(a.size), 0) FROM generation_artifacts a
                  JOIN generation_jobs j ON j.owner = a.owner AND j.id = a.job_id
-                 WHERE a.owner = ?1 AND j.driver IS NOT 'seed-stub-v1'
+                 WHERE a.owner = ?1 AND j.driver IS NOT 'seed-stub-v1' AND j.ephemeral = 0
              ) + (
                  SELECT coalesce(sum(length(retained)), 0) FROM generation_jobs
-                 WHERE owner = ?1 AND driver IS NOT 'seed-stub-v1'
+                 WHERE owner = ?1 AND driver IS NOT 'seed-stub-v1' AND ephemeral = 0
              ) + (
-                 SELECT coalesce(sum(length(details)), 0) FROM generation_sweep_points WHERE owner = ?1
+                 SELECT coalesce(sum(length(s.details)), 0) FROM generation_sweep_points s
+                 JOIN generation_jobs j ON j.owner = s.owner AND j.id = s.job_id
+                 WHERE s.owner = ?1 AND j.driver IS NOT 'seed-stub-v1' AND j.ephemeral = 0
              )",
             [owner],
             |row| row.get(0),

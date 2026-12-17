@@ -200,6 +200,7 @@ interface Request {
   mathHash: string;
   targetHash: string;
   settings: FitSettings;
+  ephemeral?: boolean;
 }
 
 async function json(path: string, body?: string) {
@@ -260,9 +261,10 @@ export async function runFit(
   active: () => boolean,
   progress: (status: { cursor: number; seedCount: number }) => void,
 ) {
-  const { id, owner, authoring, settings } = request;
+  const { id, owner, authoring, settings, ephemeral } = request;
+  const ephemeralField = ephemeral === true ? `,"ephemeral":true` : "";
   // Inline validated authoring JSON so its exact decimal strings reach the resolver.
-  const body = `{"version":1,"driver":"${driver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
+  const body = `{"version":1,"driver":"${driver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
   const deadline = Date.now() + (settings.maxSeconds + 25) * 1_000;
   let status = readStatus(await json("", body), request);
   while (active()) {

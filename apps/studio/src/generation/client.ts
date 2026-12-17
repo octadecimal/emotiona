@@ -234,13 +234,16 @@ export function submitGeneration(
     plan: object;
     settings: GenerationSettings;
     sweep?: SweepProvenance;
+    ephemeral?: boolean;
   },
   signal: AbortSignal,
 ) {
+  const { ephemeral, ...rest } = input;
   return jobRequest(jobs, input.id, signal, {
     version: 1,
     driver: "lines-generation-v1",
-    ...input,
+    ...rest,
+    ...(ephemeral === true ? { ephemeral: true } : {}),
   });
 }
 

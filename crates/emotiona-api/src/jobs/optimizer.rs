@@ -28,7 +28,7 @@ struct Input {
     settings: Settings,
 }
 
-pub(super) fn prepare(draft: &RawValue, settings: &RawValue) -> Result<Prepared> {
+pub(super) fn prepare(draft: &RawValue, settings: &RawValue, ephemeral: bool) -> Result<Prepared> {
     let source = resolve_lines(draft.get()).map_err(|_| Error::Invalid)?;
     let settings = serde_json::from_str(settings.get()).map_err(|_| Error::Invalid)?;
     let search = Search::new(&source, &settings).ok_or(Error::Invalid)?;
@@ -56,6 +56,7 @@ pub(super) fn prepare(draft: &RawValue, settings: &RawValue) -> Result<Prepared>
         seed_count,
         bytes,
         reservation,
+        ephemeral,
     })
 }
 

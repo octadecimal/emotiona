@@ -294,13 +294,14 @@ async fn enqueue(
                     store::revision(&state.auth, &account, revision)
                 })
                 .transpose()?;
-            let prepared = generation::prepare(
+            let mut prepared = generation::prepare(
                 input.draft.as_deref(),
                 revision,
                 input.plan.ok_or(Error::Invalid)?,
                 settings,
                 input.sweep,
             )?;
+            prepared.job.ephemeral = input.ephemeral;
             store::enqueue_run(&state.auth, &account, &input.id, prepared, None)?
         } else {
             store::enqueue(&state.auth, &account, &input.id, input.prepare()?)?

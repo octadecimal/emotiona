@@ -10,6 +10,7 @@ import { decodeLinesDraft, linesMode } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { orchardLines } from "./lines-starter";
+import { orchardFreeSpins } from "./orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "./pocket-lines";
 import type { StudioEditor, StudioRegistry } from "./registry";
 import { LinesPreview, SymbolsLibrary } from "./symbols-library";
@@ -72,6 +73,15 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       description: "Edit Orchard Lines with six symbols and five paylines.",
       kind: "template",
       input: () => orchardLines,
+    },
+    {
+      id: "orchard-free-spins",
+      name: "Orchard Free Spins",
+      label: "Start Orchard Free Spins",
+      description:
+        "Explore a 5×3 Lines game with Star Free Spins, retriggers, and Preview targets.",
+      kind: "template",
+      input: () => orchardFreeSpins,
     },
     {
       id: "pocket-lines",

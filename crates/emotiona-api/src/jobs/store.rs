@@ -7,13 +7,19 @@ use super::{
     Error, Result,
     generation::{PreparedRun, Revision},
     input::{Prepared, checkpoint_digest, digest, input_digest},
-    retention::{self, RETENTION_SECONDS, expire, register},
+    retention::{
+        self, EPHEMERAL_RETENTION_SECONDS, QuotaScope, RETENTION_SECONDS, expire, register,
+    },
 };
 
 const OWNER_QUEUED: i64 = 4;
 const TOTAL_QUEUED: i64 = 32;
 const OWNER_ROWS: i64 = 64;
 const TOTAL_ROWS: i64 = 512;
+const EPHEMERAL_OWNER_QUEUED: i64 = 2;
+const EPHEMERAL_TOTAL_QUEUED: i64 = 16;
+const EPHEMERAL_OWNER_ROWS: i64 = 8;
+const EPHEMERAL_TOTAL_ROWS: i64 = 64;
 pub(super) const OWNER_BATCHES_PER_MINUTE: i64 = 256;
 pub(super) const TOTAL_BATCHES_PER_MINUTE: i64 = 1024;
 const OWNER_INPUTS_PER_MINUTE: i64 = 32;
@@ -47,19 +53,29 @@ fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
     })
 }
 
-fn find(tx: &Transaction<'_>, owner: i64, id: &str, now: i64) -> Result<Option<Job>> {
+fn find_with_ephemeral(
+    tx: &Transaction<'_>,
+    owner: i64,
+    id: &str,
+    now: i64,
+) -> Result<Option<(Job, bool)>> {
     Ok(tx
         .query_row(
             "SELECT j.id, CASE WHEN r.paused = 1 AND j.expires_at IS NULL
                          THEN 'paused' ELSE j.state END,
-                    j.input_digest, j.snapshot_hash, j.seed_count, j.cursor, j.expires_at, j.failure
+                    j.input_digest, j.snapshot_hash, j.seed_count, j.cursor, j.expires_at, j.failure,
+                    j.ephemeral
              FROM generation_jobs j LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
              WHERE j.owner = ?1 AND j.id = ?2 AND (j.expires_at IS NULL OR j.expires_at > ?3
                  OR EXISTS (SELECT 1 FROM generation_bookmarks b WHERE b.owner = ?1 AND b.job_id = ?2))",
             (owner, id, now),
-            view,
+            |row| Ok((view(row)?, row.get(8)?)),
         )
         .optional()?)
+}
+
+fn find(tx: &Transaction<'_>, owner: i64, id: &str, now: i64) -> Result<Option<Job>> {
+    Ok(find_with_ephemeral(tx, owner, id, now)?.map(|(job, _)| job))
 }
 
 pub(super) fn write<T>(
@@ -94,33 +110,62 @@ fn capacity(
     owner: i64,
     reservation: i64,
     now: i64,
-    stub: bool,
+    scope: QuotaScope,
 ) -> Result<()> {
     // A database reused with the test driver disabled can contain stub jobs
-    // that will never run. Give synthetic data its own queue and storage limits.
-    let usage = tx.query_row(
-        "SELECT count(*) FILTER (WHERE owner = ?1 AND expires_at IS NULL),
-                count(*) FILTER (WHERE expires_at IS NULL),
-                count(*) FILTER (WHERE owner = ?1), count(*)
-         FROM generation_jobs WHERE (driver IS 'seed-stub-v1') = ?2",
-        (owner, stub),
-        |row| {
-            Ok(Usage {
-                owner_jobs: row.get(0)?,
-                jobs: row.get(1)?,
-                owner_rows: row.get(2)?,
-                rows: row.get(3)?,
-            })
-        },
-    )?;
-    if usage.owner_jobs >= OWNER_QUEUED || usage.jobs >= TOTAL_QUEUED {
+    // that will never run, and tour jobs run ephemerally. Give synthetic and
+    // ephemeral jobs their own queue and storage limits.
+    let read_usage = |row: &Row<'_>| {
+        Ok(Usage {
+            owner_jobs: row.get(0)?,
+            jobs: row.get(1)?,
+            owner_rows: row.get(2)?,
+            rows: row.get(3)?,
+        })
+    };
+    let usage = match scope {
+        QuotaScope::Real => tx.query_row(
+            "SELECT count(*) FILTER (WHERE owner = ?1 AND expires_at IS NULL),
+                    count(*) FILTER (WHERE expires_at IS NULL),
+                    count(*) FILTER (WHERE owner = ?1), count(*)
+             FROM generation_jobs WHERE driver IS NOT 'seed-stub-v1' AND ephemeral = 0",
+            [owner],
+            read_usage,
+        )?,
+        QuotaScope::Stub => tx.query_row(
+            "SELECT count(*) FILTER (WHERE owner = ?1 AND expires_at IS NULL),
+                    count(*) FILTER (WHERE expires_at IS NULL),
+                    count(*) FILTER (WHERE owner = ?1), count(*)
+             FROM generation_jobs WHERE driver IS 'seed-stub-v1'",
+            [owner],
+            read_usage,
+        )?,
+        QuotaScope::Ephemeral => tx.query_row(
+            "SELECT count(*) FILTER (WHERE owner = ?1 AND expires_at IS NULL),
+                    count(*) FILTER (WHERE expires_at IS NULL),
+                    count(*) FILTER (WHERE owner = ?1), count(*)
+             FROM generation_jobs WHERE driver IS NOT 'seed-stub-v1' AND ephemeral = 1",
+            [owner],
+            read_usage,
+        )?,
+    };
+    let (owner_queued, total_queued, owner_rows, total_rows) = match scope {
+        QuotaScope::Real | QuotaScope::Stub => (OWNER_QUEUED, TOTAL_QUEUED, OWNER_ROWS, TOTAL_ROWS),
+        QuotaScope::Ephemeral => (
+            EPHEMERAL_OWNER_QUEUED,
+            EPHEMERAL_TOTAL_QUEUED,
+            EPHEMERAL_OWNER_ROWS,
+            EPHEMERAL_TOTAL_ROWS,
+        ),
+    };
+    if usage.owner_jobs >= owner_queued || usage.jobs >= total_queued {
         return Err(Error::Limit("queue"));
     }
-    if usage.owner_rows >= OWNER_ROWS || usage.rows >= TOTAL_ROWS {
+    if usage.owner_rows >= owner_rows || usage.rows >= total_rows {
         return Err(Error::Limit("retained_jobs"));
     }
-    let (own_bytes, bytes) = retention::reserved(tx, owner, stub)?;
-    retention::check_bytes(own_bytes, bytes, reservation)?;
+    let (own_bytes, bytes) = retention::reserved(tx, owner, scope)?;
+    retention::check_bytes(scope, own_bytes, bytes, reservation)?;
     let (own, total) = work_usage(tx, owner, now)?;
     if own >= OWNER_BATCHES_PER_MINUTE || total >= TOTAL_BATCHES_PER_MINUTE {
         return Err(Error::Limit("worker_budget"));
@@ -206,8 +251,9 @@ fn insert_checkpoint(
         return Err(Error::Conflict);
     }
     let input_digest = input_digest(owner, id, &prepared.bytes);
-    if let Some(existing) = find(tx, owner, id, now)? {
-        return if existing.input_digest == input_digest {
+    if let Some((existing, existing_ephemeral)) = find_with_ephemeral(tx, owner, id, now)? {
+        return if existing.input_digest == input_digest && existing_ephemeral == prepared.ephemeral
+        {
             Ok(existing)
         } else {
             Err(Error::Conflict)
@@ -220,14 +266,14 @@ fn insert_checkpoint(
         owner,
         reservation,
         now,
-        prepared.driver == "seed-stub-v1",
+        QuotaScope::for_job(prepared.driver, prepared.ephemeral),
     )?;
     let initial_digest = checkpoint_digest(&input_digest, cursor, checkpoint);
     tx.execute(
         "INSERT INTO generation_jobs (
             owner, id, state, input_digest, snapshot_hash, seed_count, cursor, retained,
-            checkpoint_digest, reserved_bytes, created_at, driver
-         ) VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            checkpoint_digest, reserved_bytes, created_at, driver, ephemeral
+         ) VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         (
             owner,
             id,
@@ -240,6 +286,7 @@ fn insert_checkpoint(
             reservation,
             now,
             prepared.driver,
+            prepared.ephemeral,
         ),
     )?;
     register(
@@ -258,14 +305,15 @@ pub(super) fn enqueue_run(
     auth: &Auth,
     account: &CurrentAccount,
     id: &str,
-    prepared: PreparedRun,
+    mut prepared: PreparedRun,
     source: Option<&Evidence>,
 ) -> Result<Job> {
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
         if let Some(source) = source {
-            let previous = find(tx, owner, &source.job.id, now)?.ok_or(Error::Missing)?;
+            let (previous, source_ephemeral) =
+                find_with_ephemeral(tx, owner, &source.job.id, now)?.ok_or(Error::Missing)?;
             if previous.expires_at.is_none()
                 || previous.input_digest != source.job.input_digest
                 || previous.expires_at != source.job.expires_at
@@ -273,6 +321,7 @@ pub(super) fn enqueue_run(
             {
                 return Err(Error::Conflict);
             }
+            prepared.job.ephemeral = source_ephemeral;
         } else if let Some(revision) = &prepared.revision {
             revision_material(tx, owner, revision)?;
         }
@@ -281,7 +330,7 @@ pub(super) fn enqueue_run(
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
-        if let Some(existing) = find(tx, owner, id, now)? {
+        if let Some((existing, existing_ephemeral)) = find_with_ephemeral(tx, owner, id, now)? {
             let previous: Option<String> = tx
                 .query_row(
                     "SELECT details FROM generation_sweep_points WHERE owner = ?1 AND job_id = ?2",
@@ -291,6 +340,7 @@ pub(super) fn enqueue_run(
                 .optional()?;
             return if existing.input_digest == input_digest(owner, id, &prepared.job.bytes)
                 && previous == sweep
+                && existing_ephemeral == prepared.job.ephemeral
             {
                 Ok(existing)
             } else {
@@ -471,7 +521,7 @@ pub(super) fn compatible(auth: &Auth, account: &CurrentAccount, id: &str) -> Res
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
-        find(tx, owner, id, now)?.ok_or(Error::Missing)?;
+        let (_, ephemeral) = find_with_ephemeral(tx, owner, id, now)?.ok_or(Error::Missing)?;
         let key: String = tx
             .query_row(
                 "SELECT execution_key FROM generation_runs WHERE owner = ?1 AND job_id = ?2",
@@ -484,13 +534,14 @@ pub(super) fn compatible(auth: &Auth, account: &CurrentAccount, id: &str) -> Res
             "SELECT j.id, j.state, j.input_digest, j.snapshot_hash, j.seed_count,
                     j.cursor, j.expires_at, j.failure
              FROM generation_runs r JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
-             WHERE r.owner = ?1 AND r.execution_key = ?2 AND (j.expires_at > ?3 OR EXISTS (
+             WHERE r.owner = ?1 AND r.execution_key = ?2 AND j.ephemeral = ?5
+               AND (j.expires_at > ?3 OR EXISTS (
                  SELECT 1 FROM generation_bookmarks b WHERE b.owner = j.owner AND b.job_id = j.id))
                AND j.cursor > 0 AND j.id <> ?4
              ORDER BY j.cursor DESC, j.id",
         )?;
         Ok(query
-            .query_map((owner, key, now, id), view)?
+            .query_map((owner, key, now, id, ephemeral), view)?
             .collect::<rusqlite::Result<_>>()?)
     })
 }
@@ -636,6 +687,22 @@ pub(super) fn cancel(
     })
 }
 
+fn retention_seconds(tx: &Transaction<'_>, owner: i64, id: &str) -> Result<i64> {
+    let ephemeral: bool = tx
+        .query_row(
+            "SELECT ephemeral FROM generation_jobs WHERE owner = ?1 AND id = ?2",
+            (owner, id),
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Missing)?;
+    Ok(if ephemeral {
+        EPHEMERAL_RETENTION_SECONDS
+    } else {
+        RETENTION_SECONDS
+    })
+}
+
 pub(super) fn publish_result(
     tx: &Transaction<'_>,
     owner: i64,
@@ -644,6 +711,7 @@ pub(super) fn publish_result(
     failure: Option<&str>,
     now: i64,
 ) -> Result<()> {
+    let expiry = now.saturating_add(retention_seconds(tx, owner, id)?);
     register(
         tx,
         owner,
@@ -651,7 +719,7 @@ pub(super) fn publish_result(
         "result",
         &digest(result),
         result,
-        Some(now.saturating_add(RETENTION_SECONDS)),
+        Some(expiry),
     )?;
     let state = if failure.is_some() {
         "failed"
@@ -669,7 +737,7 @@ pub(super) fn finish(
     failure: Option<&str>,
     now: i64,
 ) -> Result<()> {
-    let expiry = now.saturating_add(RETENTION_SECONDS);
+    let expiry = now.saturating_add(retention_seconds(tx, owner, id)?);
     tx.execute(
         "UPDATE generation_jobs SET state = ?3, lease_until = NULL, expires_at = ?4, failure = ?5
          WHERE owner = ?1 AND id = ?2",
