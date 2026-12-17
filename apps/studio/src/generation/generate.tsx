@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useStudioSelector } from "../studio-preview/draft";
-import { StageInspector } from "../studio-preview/inspector-slot";
+import {
+  StageInspector,
+  useStageInspector,
+} from "../studio-preview/inspector-slot";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
-import { targetSelection } from "../targets/live-mix-display";
+import { multiplier, targetSelection } from "../targets/live-mix-display";
 import {
   extendGenerationJob,
   GenerationEvidenceError,
@@ -31,6 +34,8 @@ import {
   BucketInspectorContent,
   Discovery,
   PoolSummary,
+  ShortfallCard,
+  ShortfallInspectorContent,
   vesselShade,
 } from "./discovery";
 import { isWorking, useLiveGeneration } from "./live-run";
@@ -43,7 +48,11 @@ import type { LiveGeneration } from "./live-state";
 import type { GenerationReport } from "./report";
 import { useGenerationSelection, verifyGenerationSelection } from "./selection";
 import type { SavedGenerationRun } from "./selection";
-import { WeightInspector } from "./weight-inspector";
+import { PoolImpactContent, WeightInspector } from "./weight-inspector";
+import type {
+  WeightInspectorSnapshot,
+  WeightInspectorTarget,
+} from "./weight-inspector";
 import "./generation.css";
 
 const legacyMaxRetainedSeeds = 2048;
@@ -338,6 +347,123 @@ const failures: Record<string, string> = {
   invalid_checkpoint: "The worker could not verify the checkpoint.",
 };
 
+type GenerateTab = "discovery" | "shortfall";
+
+function GenerateSubTabs({
+  activeTab,
+  onSelect,
+}: {
+  activeTab: GenerateTab;
+  onSelect: (tab: GenerateTab) => void;
+}) {
+  return (
+    <div
+      className="studio-preview-tabs generation-tabs"
+      role="group"
+      aria-label="Generate views"
+    >
+      <button
+        type="button"
+        aria-pressed={activeTab === "discovery"}
+        onClick={() => onSelect("discovery")}
+      >
+        Discovery
+      </button>
+      <button
+        type="button"
+        aria-pressed={activeTab === "shortfall"}
+        onClick={() => onSelect("shortfall")}
+      >
+        Shortfall
+      </button>
+    </div>
+  );
+}
+
+function summarizeStatus(report: GenerationReport, job?: GenerationJob | null) {
+  const hasGap =
+    report.missingKeys > 0 ||
+    report.shortfalls.length > 0 ||
+    Boolean(job?.state === "failed" && job.failure !== null);
+  const label =
+    job && isWorking(job)
+      ? "Searching outcomes"
+      : job?.state === "paused"
+        ? "Job paused"
+        : report.saturated && hasGap
+          ? "All buckets saturated"
+          : hasGap
+            ? "Budget reached"
+            : "Quotas filled";
+
+  const singleExactShortfall =
+    report.shortfalls.length === 1 &&
+    report.shortfalls[0] &&
+    report.shortfalls[0].scope === "exact" &&
+    report.shortfalls[0].required.distinctSeeds >
+      report.shortfalls[0].actual.distinctSeeds
+      ? report.shortfalls[0]
+      : null;
+
+  const gapText = !hasGap
+    ? "Ready for refinement"
+    : singleExactShortfall
+      ? `${(singleExactShortfall.required.distinctSeeds - singleExactShortfall.actual.distinctSeeds).toLocaleString()} short at ${multiplier(singleExactShortfall.lower)}`
+      : report.shortfalls.length > 0
+        ? `${report.shortfalls.length.toLocaleString()} diversity ${report.shortfalls.length === 1 ? "shortfall" : "shortfalls"}`
+        : report.missingKeys > 0
+          ? `${report.missingKeys.toLocaleString()} missing ${report.missingKeys === 1 ? "payout" : "payouts"}`
+          : "Search incomplete";
+
+  return { hasGap, label, gapText };
+}
+
+function StatusBanner({
+  report,
+  job,
+  canInspectWeights,
+  onReviewGap,
+  onReviewWeights,
+}: {
+  report: GenerationReport;
+  job?: GenerationJob | null;
+  canInspectWeights: boolean;
+  onReviewGap: () => void;
+  onReviewWeights: () => void;
+}) {
+  const { hasGap, label, gapText } = summarizeStatus(report, job);
+  return (
+    <div
+      className={`generation-status-banner${hasGap ? "" : " is-full"}`}
+      role="status"
+    >
+      <span>
+        <b>{label}</b>
+        <small>
+          {report.retained.toLocaleString()} retained · {gapText}
+        </small>
+      </span>
+      {hasGap ? (
+        <button
+          type="button"
+          className="studio-preview-soft"
+          onClick={onReviewGap}
+        >
+          Review gap →
+        </button>
+      ) : canInspectWeights ? (
+        <button
+          type="button"
+          className="studio-preview-soft"
+          onClick={onReviewWeights}
+        >
+          Review weights →
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function LiveJob({
   live,
   owner,
@@ -347,6 +473,14 @@ function LiveJob({
   busy,
   roundTargetsRevision,
   retainedFloor,
+  activeTab,
+  onSelectTab,
+  inspectingWeights,
+  weightTarget,
+  weightSnapshot,
+  onToggleWeights,
+  onOpenWeightPayout,
+  onInspectChange,
   onViewTarget,
 }: {
   live: LiveGeneration;
@@ -361,6 +495,14 @@ function LiveJob({
   busy: boolean;
   roundTargetsRevision: number | undefined;
   retainedFloor: number;
+  activeTab: GenerateTab;
+  onSelectTab: (tab: GenerateTab) => void;
+  inspectingWeights: boolean;
+  weightTarget: WeightInspectorTarget | undefined;
+  weightSnapshot: WeightInspectorSnapshot | null;
+  onToggleWeights: (open: boolean) => void;
+  onOpenWeightPayout: (groupId: string, payout: bigint) => void;
+  onInspectChange: (snapshot: WeightInspectorSnapshot | null) => void;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
@@ -409,165 +551,307 @@ function LiveJob({
         ? (failures[job.failure] ?? "The worker stopped before completion.")
         : null;
   const hasDiscovery = run.ownerVerified && frames.length > 0;
-  const fallbackGroup = selection?.report?.groups[0];
+  const activeReport =
+    (run.ownerVerified ? last?.report : undefined) ?? selection?.report ?? null;
+  const fallbackGroup = activeReport?.groups[0];
+  const canInspectWeights = Boolean(selection?.current && selection.report);
+  const statusInfo = activeReport
+    ? summarizeStatus(activeReport, job)
+    : { hasGap: false, label: job ? stateLabels[job.state] : "Connecting" };
+
+  const poolImpactOverride: { title: string; content: ReactNode } | undefined =
+    inspectingWeights && canInspectWeights
+      ? {
+          title: "Pool impact",
+          content: (
+            <PoolImpactContent
+              snapshot={weightSnapshot}
+              report={selection?.report ?? activeReport}
+              hasGap={statusInfo.hasGap}
+              onReviewShortfall={() => {
+                onToggleWeights(false);
+                onSelectTab("shortfall");
+              }}
+              onCloseWeights={() => onToggleWeights(false)}
+            />
+          ),
+        }
+      : undefined;
+
   return (
     <>
-      {hasDiscovery ? (
-        <Discovery
-          frames={frames}
-          liveRunning={Boolean(job && isWorking(job))}
-          onViewTarget={onViewTarget}
+      {activeTab === "discovery" && activeReport && (
+        <StatusBanner
+          report={activeReport}
+          job={job}
+          canInspectWeights={canInspectWeights}
+          onReviewGap={() => onSelectTab("shortfall")}
+          onReviewWeights={() => onToggleWeights(true)}
         />
-      ) : (
-        <StageInspector title="Bucket inspector">
-          <BucketInspectorContent
-            group={fallbackGroup}
-            shade={fallbackGroup ? vesselShade(0) : undefined}
-            onViewTarget={onViewTarget}
-          />
-        </StageInspector>
       )}
-      <section
-        className="studio-preview-card generation-card"
-        aria-label="Live search"
-      >
-        <h2>Live search</h2>
-        <p role="status">
-          {canReconnect
-            ? "Updates stopped"
-            : !job
-              ? "Connecting to job"
-              : stateLabels[job.state]}
-          {run.connection === "reconnecting" && " · Reconnecting"}
-          {run.pressure && " · Waiting for a worker slot to read progress"}
-        </p>
-        {job && run.ownerVerified && (
-          <>
-            <div className="generation-cursor">
-              <strong data-testid="live-cursor">
-                {job.cursor.toLocaleString()} / {job.seedCount.toLocaleString()}
-              </strong>{" "}
-              seeds searched
-              {job.state === "running" && rate !== null && (
-                <span> · {rate.toLocaleString()}/s observed</span>
-              )}
-            </div>
-            <progress
-              aria-label="Live seed budget"
-              max={job.seedCount}
-              value={job.cursor}
-            />
-            <p>
-              Job <code>{job.id.slice(0, 8)}</code> · Frozen game and targets
-            </p>
-            {failureMessage && <p>{failureMessage}</p>}
-            <div className="studio-preview-actions generation-actions">
-              {isWorking(job) && (
-                <button
-                  type="button"
-                  className="studio-preview-outline"
-                  disabled={run.busy || canReconnect}
-                  onClick={() => void run.control("pause")}
-                >
-                  Pause job
-                </button>
-              )}
-              {job.state === "paused" && (
-                <button
-                  type="button"
-                  className="studio-preview-soft"
-                  disabled={run.busy || canReconnect}
-                  onClick={() => void run.control("resume")}
-                >
-                  Resume job
-                </button>
-              )}
-              {job.expiresAt === null && (
-                <button
-                  type="button"
-                  className="studio-preview-outline"
-                  disabled={run.busy || canReconnect}
-                  onClick={() => void run.control("cancel")}
-                >
-                  End search
-                </button>
-              )}
-              {canExtend && !extension && (
-                <button
-                  type="button"
-                  className="studio-preview-soft"
-                  onClick={() => setExtension(true)}
-                >
-                  Extend budget
-                </button>
-              )}
-            </div>
-          </>
-        )}
-        {saved && run.ownerVerified && (
-          <p>Result available in Saved results.</p>
-        )}
-        {run.issue && <p role="alert">{run.issue}</p>}
-        {canReconnect && (
-          <div className="studio-preview-actions generation-actions">
-            <button
-              type="button"
-              className="studio-preview-soft"
-              onClick={run.reconnect}
-            >
-              Reconnect
-            </button>
-            {run.connection === "unavailable" && (
-              <button
-                type="button"
-                className="studio-preview-outline"
-                onClick={forget}
-              >
-                Forget unavailable search
-              </button>
+
+      {activeTab === "shortfall" ? (
+        <>
+          <StageInspector
+            title={poolImpactOverride?.title ?? "Bucket inspector"}
+          >
+            {poolImpactOverride ? (
+              poolImpactOverride.content
+            ) : (
+              <ShortfallInspectorContent
+                report={activeReport}
+                statusLabel={statusInfo.label}
+                hasGap={statusInfo.hasGap}
+                canInspectWeights={canInspectWeights}
+                onInspectWeights={
+                  canInspectWeights
+                    ? () => {
+                        onSelectTab("discovery");
+                        onToggleWeights(true);
+                      }
+                    : undefined
+                }
+                onViewDiscovery={() => onSelectTab("discovery")}
+              />
             )}
-          </div>
-        )}
-      </section>
-      {canExtend && extension && (
-        <BudgetForm
-          source={{
-            id: job.id,
-            seedCount: job.seedCount,
-            maxRetained: last.report.maxRetained,
-            failure: job.failure,
-            retentionPolicy: last.report.retentionPolicy,
-          }}
-          busy={busy}
-          start={start}
-          extend={extend}
-          clear={() => setExtension(false)}
-          roundTargetsRevision={roundTargetsRevision}
-          retainedFloor={retainedFloor}
-        />
+          </StageInspector>
+          <ShortfallCard
+            report={activeReport}
+            statusLabel={statusInfo.label}
+            failureMessage={failureMessage}
+            canExtend={Boolean(canExtend)}
+            canInspectWeights={canInspectWeights}
+            onExtend={canExtend ? () => setExtension(true) : undefined}
+            onInspectWeights={
+              canInspectWeights
+                ? () => {
+                    onSelectTab("discovery");
+                    onToggleWeights(true);
+                  }
+                : undefined
+            }
+            onViewDiscovery={() => onSelectTab("discovery")}
+          />
+          {canExtend && extension && (
+            <BudgetForm
+              source={{
+                id: job.id,
+                seedCount: job.seedCount,
+                maxRetained: last.report.maxRetained,
+                failure: job.failure,
+                retentionPolicy: last.report.retentionPolicy,
+              }}
+              busy={busy}
+              start={start}
+              extend={extend}
+              clear={() => setExtension(false)}
+              roundTargetsRevision={roundTargetsRevision}
+              retainedFloor={retainedFloor}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          {hasDiscovery ? (
+            <Discovery
+              frames={frames}
+              liveRunning={Boolean(job && isWorking(job))}
+              onViewTarget={onViewTarget}
+              weightedPayouts={weightSnapshot?.weightedPayouts}
+              dirtyPayout={weightSnapshot?.dirtyPayout}
+              onInspectPayout={
+                canInspectWeights ? onOpenWeightPayout : undefined
+              }
+              inspectorOverride={poolImpactOverride}
+            />
+          ) : (
+            <StageInspector
+              title={poolImpactOverride?.title ?? "Bucket inspector"}
+            >
+              {poolImpactOverride ? (
+                poolImpactOverride.content
+              ) : (
+                <BucketInspectorContent
+                  group={fallbackGroup}
+                  shade={fallbackGroup ? vesselShade(0) : undefined}
+                  weightedPayouts={weightSnapshot?.weightedPayouts}
+                  dirtyPayout={weightSnapshot?.dirtyPayout}
+                  onInspectPayout={
+                    canInspectWeights ? onOpenWeightPayout : undefined
+                  }
+                  onViewTarget={onViewTarget}
+                />
+              )}
+            </StageInspector>
+          )}
+          <section
+            className="studio-preview-card generation-card"
+            aria-label="Live search"
+          >
+            <h2>Live search</h2>
+            <p role="status">
+              {canReconnect
+                ? "Updates stopped"
+                : !job
+                  ? "Connecting to job"
+                  : stateLabels[job.state]}
+              {run.connection === "reconnecting" && " · Reconnecting"}
+              {run.pressure && " · Waiting for a worker slot to read progress"}
+            </p>
+            {job && run.ownerVerified && (
+              <>
+                <div className="generation-cursor">
+                  <strong data-testid="live-cursor">
+                    {job.cursor.toLocaleString()} /{" "}
+                    {job.seedCount.toLocaleString()}
+                  </strong>{" "}
+                  seeds searched
+                  {job.state === "running" && rate !== null && (
+                    <span> · {rate.toLocaleString()}/s observed</span>
+                  )}
+                </div>
+                <progress
+                  aria-label="Live seed budget"
+                  max={job.seedCount}
+                  value={job.cursor}
+                />
+                <p>
+                  Job <code>{job.id.slice(0, 8)}</code> · Frozen game and
+                  targets
+                </p>
+                {failureMessage && <p>{failureMessage}</p>}
+                <div className="studio-preview-actions generation-actions">
+                  {isWorking(job) && (
+                    <button
+                      type="button"
+                      className="studio-preview-outline"
+                      disabled={run.busy || canReconnect}
+                      onClick={() => void run.control("pause")}
+                    >
+                      Pause job
+                    </button>
+                  )}
+                  {job.state === "paused" && (
+                    <button
+                      type="button"
+                      className="studio-preview-soft"
+                      disabled={run.busy || canReconnect}
+                      onClick={() => void run.control("resume")}
+                    >
+                      Resume job
+                    </button>
+                  )}
+                  {job.expiresAt === null && (
+                    <button
+                      type="button"
+                      className="studio-preview-outline"
+                      disabled={run.busy || canReconnect}
+                      onClick={() => void run.control("cancel")}
+                    >
+                      End search
+                    </button>
+                  )}
+                  {canExtend && !extension && (
+                    <button
+                      type="button"
+                      className="studio-preview-soft"
+                      onClick={() => setExtension(true)}
+                    >
+                      Extend budget
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+            {saved && run.ownerVerified && (
+              <p>Result available in Saved results.</p>
+            )}
+            {run.issue && <p role="alert">{run.issue}</p>}
+            {canReconnect && (
+              <div className="studio-preview-actions generation-actions">
+                <button
+                  type="button"
+                  className="studio-preview-soft"
+                  onClick={run.reconnect}
+                >
+                  Reconnect
+                </button>
+                {run.connection === "unavailable" && (
+                  <button
+                    type="button"
+                    className="studio-preview-outline"
+                    onClick={forget}
+                  >
+                    Forget unavailable search
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+          {canExtend && extension && (
+            <BudgetForm
+              source={{
+                id: job.id,
+                seedCount: job.seedCount,
+                maxRetained: last.report.maxRetained,
+                failure: job.failure,
+                retentionPolicy: last.report.retentionPolicy,
+              }}
+              busy={busy}
+              start={start}
+              extend={extend}
+              clear={() => setExtension(false)}
+              roundTargetsRevision={roundTargetsRevision}
+              retainedFloor={retainedFloor}
+            />
+          )}
+          {terminal && !extension && (
+            <BudgetForm
+              busy={busy}
+              start={start}
+              extend={extend}
+              roundTargetsRevision={roundTargetsRevision}
+              retainedFloor={retainedFloor}
+            />
+          )}
+          {run.ownerVerified && (
+            <SavedResults
+              inspecting={inspectingWeights}
+              weightTarget={weightTarget}
+              onToggleInspect={onToggleWeights}
+              onInspectChange={onInspectChange}
+            />
+          )}
+        </>
       )}
-      {terminal && !extension && (
-        <BudgetForm
-          busy={busy}
-          start={start}
-          extend={extend}
-          roundTargetsRevision={roundTargetsRevision}
-          retainedFloor={retainedFloor}
-        />
-      )}
-      {run.ownerVerified && <SavedResults />}
     </>
   );
 }
 
-function SavedResults() {
+function SavedResults({
+  inspecting,
+  weightTarget,
+  onToggleInspect,
+  onInspectChange,
+}: {
+  inspecting: boolean;
+  weightTarget: WeightInspectorTarget | undefined;
+  onToggleInspect: (open: boolean) => void;
+  onInspectChange: (snapshot: WeightInspectorSnapshot | null) => void;
+}) {
   const selection = useGenerationSelection();
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState<string | null>(null);
-  const [inspecting, setInspecting] = useState(false);
   const [refined, setRefined] = useState<string>();
   const request = useRef<AbortController | null>(null);
+  const weightContainerRef = useRef<HTMLDivElement>(null);
   useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => {
+    if (inspecting && weightTarget && weightContainerRef.current) {
+      weightContainerRef.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [inspecting, weightTarget]);
 
   async function select(run: SavedGenerationRun) {
     if (!selection) return;
@@ -584,7 +868,7 @@ function SavedResults() {
       );
       if (next.signal.aborted) return;
       selection.select(run, report);
-      setInspecting(false);
+      onToggleInspect(false);
     } catch (error) {
       if (!next.signal.aborted)
         setIssue(
@@ -634,20 +918,24 @@ function SavedResults() {
               type="button"
               className="studio-preview-soft"
               aria-expanded={inspecting}
-              onClick={() => setInspecting(!inspecting)}
+              onClick={() => onToggleInspect(!inspecting)}
             >
               {inspecting ? "Hide payout weights" : "Inspect payout weights"}
             </button>
           </div>
           {inspecting && (
-            <WeightInspector
-              run={active}
-              owner={selection.owner}
-              onSaved={(run, report) => {
-                selection.select(run, report);
-                setRefined(run.id);
-              }}
-            />
+            <div ref={weightContainerRef}>
+              <WeightInspector
+                run={active}
+                owner={selection.owner}
+                initialTarget={weightTarget}
+                onInspectChange={onInspectChange}
+                onSaved={(run, report) => {
+                  selection.select(run, report);
+                  setRefined(run.id);
+                }}
+              />
+            </div>
           )}
         </>
       )}
@@ -667,6 +955,7 @@ function GenerateWorkspace({
     ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
+  const { openInspector } = useStageInspector();
   const roundTargetsRevision = useStudioSelector(
     draft.revision,
     ({ value, id }) => (value.targets.roundTargets?.length ? id : undefined),
@@ -675,6 +964,12 @@ function GenerateWorkspace({
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
   const [live, setLive] = useState(() => readLiveGeneration(owner));
+  const [activeTab, setActiveTab] = useState<GenerateTab>("discovery");
+  const [inspectingWeights, setInspectingWeights] = useState(false);
+  const [weightTarget, setWeightTarget] = useState<WeightInspectorTarget>();
+  const [weightSnapshot, setWeightSnapshot] =
+    useState<WeightInspectorSnapshot | null>(null);
+  const targetToken = useRef(0);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const action = useRef<AbortController | null>(null);
@@ -688,6 +983,31 @@ function GenerateWorkspace({
     },
     [],
   );
+
+  const handleToggleWeights = useCallback((open: boolean) => {
+    setInspectingWeights(open);
+    if (!open) {
+      setWeightTarget(undefined);
+    }
+  }, []);
+
+  const handleOpenWeightPayout = useCallback(
+    (groupId: string, payout: bigint) => {
+      targetToken.current += 1;
+      setActiveTab("discovery");
+      setInspectingWeights(true);
+      setWeightTarget({ groupId, payout, token: targetToken.current });
+      openInspector();
+    },
+    [openInspector],
+  );
+
+  const handleSelectTab = useCallback((tab: GenerateTab) => {
+    setActiveTab(tab);
+    if (tab === "shortfall") {
+      setInspectingWeights(false);
+    }
+  }, []);
 
   function publish(next: LiveGeneration | null) {
     setLive(next);
@@ -795,8 +1115,15 @@ function GenerateWorkspace({
     );
   }
 
+  const savedReport = selection?.report ?? null;
+  const canInspectWeights = Boolean(selection?.current && savedReport);
+  const savedStatus = savedReport
+    ? summarizeStatus(savedReport)
+    : { hasGap: false, label: "Ready" };
+
   return (
     <div className="generation-workspace">
+      <GenerateSubTabs activeTab={activeTab} onSelect={handleSelectTab} />
       {roundTargetsRevision !== undefined && (
         <p role="status">
           Searches and saved results cover payout targets only. Check
@@ -814,26 +1141,104 @@ function GenerateWorkspace({
           busy={busy}
           roundTargetsRevision={roundTargetsRevision}
           retainedFloor={retainedFloor}
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          inspectingWeights={inspectingWeights}
+          weightTarget={weightTarget}
+          weightSnapshot={weightSnapshot}
+          onToggleWeights={handleToggleWeights}
+          onOpenWeightPayout={handleOpenWeightPayout}
+          onInspectChange={setWeightSnapshot}
           onViewTarget={onViewTarget}
           forget={() => publish(null)}
         />
       ) : (
         <>
-          <StageInspector title="Bucket inspector">
-            <BucketInspectorContent
-              group={selection?.report?.groups[0]}
-              shade={selection?.report?.groups[0] ? vesselShade(0) : undefined}
-              onViewTarget={onViewTarget}
-            />
+          <StageInspector
+            title={
+              inspectingWeights && canInspectWeights
+                ? "Pool impact"
+                : "Bucket inspector"
+            }
+          >
+            {inspectingWeights && canInspectWeights ? (
+              <PoolImpactContent
+                snapshot={weightSnapshot}
+                report={savedReport}
+                hasGap={savedStatus.hasGap}
+                onReviewShortfall={() => handleSelectTab("shortfall")}
+                onCloseWeights={() => handleToggleWeights(false)}
+              />
+            ) : activeTab === "shortfall" ? (
+              <ShortfallInspectorContent
+                report={savedReport}
+                statusLabel={savedStatus.label}
+                hasGap={savedStatus.hasGap}
+                canInspectWeights={canInspectWeights}
+                onInspectWeights={
+                  canInspectWeights
+                    ? () => {
+                        setActiveTab("discovery");
+                        handleToggleWeights(true);
+                      }
+                    : undefined
+                }
+                onViewDiscovery={() => handleSelectTab("discovery")}
+              />
+            ) : (
+              <BucketInspectorContent
+                group={savedReport?.groups[0]}
+                shade={savedReport?.groups[0] ? vesselShade(0) : undefined}
+                weightedPayouts={weightSnapshot?.weightedPayouts}
+                dirtyPayout={weightSnapshot?.dirtyPayout}
+                onInspectPayout={
+                  canInspectWeights ? handleOpenWeightPayout : undefined
+                }
+                onViewTarget={onViewTarget}
+              />
+            )}
           </StageInspector>
-          <BudgetForm
-            busy={busy}
-            start={start}
-            extend={extend}
-            roundTargetsRevision={roundTargetsRevision}
-            retainedFloor={retainedFloor}
-          />
-          <SavedResults />
+          {activeTab === "discovery" && savedReport && (
+            <StatusBanner
+              report={savedReport}
+              canInspectWeights={canInspectWeights}
+              onReviewGap={() => handleSelectTab("shortfall")}
+              onReviewWeights={() => handleToggleWeights(true)}
+            />
+          )}
+          {activeTab === "shortfall" ? (
+            <ShortfallCard
+              report={savedReport}
+              statusLabel={savedStatus.label}
+              canExtend={false}
+              canInspectWeights={canInspectWeights}
+              onInspectWeights={
+                canInspectWeights
+                  ? () => {
+                      setActiveTab("discovery");
+                      handleToggleWeights(true);
+                    }
+                  : undefined
+              }
+              onViewDiscovery={() => handleSelectTab("discovery")}
+            />
+          ) : (
+            <>
+              <BudgetForm
+                busy={busy}
+                start={start}
+                extend={extend}
+                roundTargetsRevision={roundTargetsRevision}
+                retainedFloor={retainedFloor}
+              />
+              <SavedResults
+                inspecting={inspectingWeights}
+                weightTarget={weightTarget}
+                onToggleInspect={handleToggleWeights}
+                onInspectChange={setWeightSnapshot}
+              />
+            </>
+          )}
         </>
       )}
     </div>

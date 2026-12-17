@@ -6,6 +6,7 @@ import {
   closeDraftMenu,
   closePhonePanelSheet,
   expectUndoDisabled,
+  isPhoneViewport,
   openSavedHistory,
   openStage,
   saveDraft,
@@ -526,11 +527,13 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   }
 
   const discovery = page.getByRole("region", { name: "Recorded discovery" });
-  const historyCard = page.getByRole("region", { name: "Discovery history" });
+  const historyCard = page.getByRole("region", {
+    name: "Original discovery run",
+  });
   const summary = page.getByRole("region", { name: "Pool summary" });
   await expect(historyCard).toBeVisible();
   await expect(
-    historyCard.getByRole("heading", { name: "Discovery history" }),
+    historyCard.getByRole("heading", { name: "Original discovery run" }),
   ).toBeVisible();
   const metricToggle = historyCard.getByRole("button", {
     name: "Show remaining",
@@ -586,6 +589,22 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(
     inspector.getByRole("heading", { name: "Pattern weights" }),
   ).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    await page
+      .getByRole("dialog", { name: "Panels" })
+      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .click();
+  }
+  const poolImpact = utilityPanel(page, "Pool impact");
+  await expect(poolImpact).toBeVisible();
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Shortfall", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Search shortfall" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "View discovery replay" }).click();
+  await expect(discovery).toBeVisible();
 
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });

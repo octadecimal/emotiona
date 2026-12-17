@@ -230,6 +230,7 @@ export function DiversityPanel({
                   </span>
                   <button
                     type="button"
+                    className="studio-preview-outline"
                     aria-label={`Remove minimum for seed ${item?.example ?? "unknown"}`}
                     onClick={() =>
                       edit({
@@ -272,6 +273,7 @@ export function DiversityPanel({
             </label>
             <button
               type="button"
+              className="studio-preview-outline"
               disabled={
                 !experience ||
                 !points ||
@@ -295,6 +297,7 @@ export function DiversityPanel({
           <div className="studio-preview-actions generation-actions">
             <button
               type="button"
+              className="studio-preview-soft"
               disabled={blocked || !fitAvailable || !hasPreference}
               onClick={() => void previewFit()}
             >
@@ -302,6 +305,7 @@ export function DiversityPanel({
             </button>
             <button
               type="button"
+              className="studio-preview-primary"
               disabled={blocked || !preview}
               onClick={() => {
                 if (preview) onSave(preview);
@@ -312,6 +316,7 @@ export function DiversityPanel({
             {saved && (
               <button
                 type="button"
+                className="studio-preview-outline"
                 disabled={blocked}
                 onClick={() => onSave(null)}
               >

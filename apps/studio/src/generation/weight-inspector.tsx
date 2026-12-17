@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { multiplier } from "../targets/live-mix-display";
 import {
   generationMessage,
@@ -10,6 +10,7 @@ import {
   requireGenerationOwner,
   saveGenerationDiversity,
 } from "./client";
+import { vesselShade } from "./discovery";
 import { DiversityPanel } from "./diversity-panel";
 import { readDiversityFits, verifyFittedMix } from "./diversity";
 import type { FitPreferences } from "./diversity";
@@ -20,6 +21,7 @@ import type { SavedGenerationRun } from "./selection";
 import {
   conditionalMix,
   exactPercent,
+  fullShare,
   readWeightPins,
   verifyPatternMix,
   weightPatterns,
@@ -27,6 +29,48 @@ import {
 import type { Pins } from "./weights";
 
 const pageSize = 12;
+const patternSwatches = [
+  "#68e5ca",
+  "#a99aff",
+  "#ffbe7b",
+  "#60d3ee",
+  "#ff869f",
+  "#84aedb",
+] as const;
+
+const shareFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 4,
+});
+
+function patternSwatch(index: number): string {
+  return patternSwatches[index % patternSwatches.length] ?? "#68e5ca";
+}
+
+export interface WeightInspectorSnapshot {
+  readonly view: "list" | "detail";
+  readonly weightedPayouts: ReadonlySet<string>;
+  readonly dirtyPayout: string | null;
+  readonly activePayout?:
+    | {
+        readonly payout: bigint;
+        readonly numerator: bigint;
+        readonly denominator: bigint;
+        readonly distinctSeeds: number;
+        readonly seedMinimum: number;
+        readonly patternCount: number;
+        readonly pinnedCount: number;
+        readonly hasFit: boolean;
+        readonly dirty: boolean;
+        readonly mixError: string | null;
+      }
+    | undefined;
+}
+
+export interface WeightInspectorTarget {
+  readonly groupId?: string | undefined;
+  readonly payout: bigint;
+  readonly token: number;
+}
 
 function readDetails(
   report: GenerationReport,
@@ -97,14 +141,150 @@ function readDetails(
 type Groups = ReturnType<typeof readDetails>;
 type Payout = Groups[number]["buckets"][number];
 
+export function PoolImpactContent({
+  snapshot,
+  report,
+  hasGap,
+  onReviewShortfall,
+  onCloseWeights,
+}: {
+  snapshot: WeightInspectorSnapshot | null;
+  report: GenerationReport | null;
+  hasGap: boolean;
+  onReviewShortfall: () => void;
+  onCloseWeights: () => void;
+}) {
+  const active = snapshot?.activePayout;
+  const mixStatus = active
+    ? active.dirty
+      ? "Unsaved mix"
+      : active.pinnedCount > 0 || active.hasFit
+        ? "Weighted"
+        : "Automatic"
+    : null;
+  return (
+    <div className="generation-pool-impact generation-wside">
+      {active ? (
+        <>
+          <h3 className="generation-bucket-title">
+            {multiplier(active.payout)} payout
+          </h3>
+          <div className="generation-inspect-section">
+            <div className="generation-inspect-row">
+              <span>{multiplier(active.payout)} chance</span>
+              <b>{exactPercent(active.numerator, active.denominator)}</b>
+            </div>
+            <div className="generation-inspect-row">
+              <span>RTP contribution</span>
+              <b>
+                {exactPercent(
+                  active.numerator * active.payout,
+                  active.denominator * 1_000_000n,
+                )}
+              </b>
+            </div>
+            <div className="generation-inspect-row">
+              <span>Retained seeds</span>
+              <b>{active.distinctSeeds.toLocaleString()}</b>
+            </div>
+            {active.seedMinimum > 0 && (
+              <div className="generation-inspect-row">
+                <span>Seed quota</span>
+                <b>{active.seedMinimum.toLocaleString()}</b>
+              </div>
+            )}
+            <div className="generation-inspect-row">
+              <span>Patterns</span>
+              <b>{active.patternCount.toLocaleString()}</b>
+            </div>
+            {mixStatus && (
+              <div className="generation-inspect-row">
+                <span>Mix status</span>
+                <b
+                  className={
+                    active.dirty
+                      ? "generation-gold"
+                      : mixStatus === "Weighted"
+                        ? "generation-green"
+                        : undefined
+                  }
+                >
+                  {mixStatus}
+                </b>
+              </div>
+            )}
+          </div>
+          <p className="generation-inspect-sub">
+            Weights change which patterns appear when{" "}
+            {multiplier(active.payout)} is drawn. Its total chance and RTP
+            contribution stay fixed.
+          </p>
+        </>
+      ) : (
+        <>
+          <h3 className="generation-bucket-title">Pattern weights</h3>
+          {report && (
+            <div className="generation-inspect-section">
+              <div className="generation-inspect-row">
+                <span>Retained seeds</span>
+                <b>{report.retained.toLocaleString()}</b>
+              </div>
+              <div className="generation-inspect-row">
+                <span>Assigned RTP</span>
+                <b>{shareFormat.format(report.assignedRtp)}%</b>
+              </div>
+              <div className="generation-inspect-row">
+                <span>Weighted payouts</span>
+                <b>{(snapshot?.weightedPayouts.size ?? 0).toLocaleString()}</b>
+              </div>
+            </div>
+          )}
+          <p className="generation-inspect-sub">
+            Select a payout card to adjust pattern weights while keeping exact
+            payout mass locked.
+          </p>
+        </>
+      )}
+
+      <div className="generation-scope">
+        <h4>Export readiness</h4>
+        <p className="generation-inspect-sub">
+          {hasGap
+            ? "Development only. A mandatory quota is incomplete."
+            : "All required counts met. Replay and mathematical checks still pending."}
+        </p>
+        <button
+          type="button"
+          className="studio-preview-soft studio-preview-full"
+          onClick={onReviewShortfall}
+        >
+          Review search
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          onClick={onCloseWeights}
+        >
+          Back to bucket inspector
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function WeightInspector({
   run,
   owner,
   onSaved,
+  initialTarget,
+  onInspectChange,
 }: {
   run: SavedGenerationRun;
   owner: string;
   onSaved: (run: SavedGenerationRun, report: GenerationReport) => void;
+  initialTarget?: WeightInspectorTarget | undefined;
+  onInspectChange?:
+    ((snapshot: WeightInspectorSnapshot | null) => void) | undefined;
 }) {
   const [loaded, setLoaded] = useState<
     { id: string; groups: Groups } | { id: string; error: string }
@@ -113,6 +293,13 @@ export function WeightInspector({
   const [page, setPage] = useState(0);
   const [payout, setPayout] = useState<bigint>();
   const [showDetails, setShowDetails] = useState(false);
+  const [detailStatus, setDetailStatus] = useState<{
+    payoutKey: string;
+    dirty: boolean;
+    pinnedCount: number;
+    mixError: string | null;
+  } | null>(null);
+  const appliedToken = useRef<number>(-1);
   const restoreFocus = useRef(false);
   const payoutButton = useRef<HTMLButtonElement>(null);
 
@@ -131,33 +318,155 @@ export function WeightInspector({
   }, [run, owner]);
 
   useEffect(() => {
+    if (
+      !initialTarget ||
+      initialTarget.token === appliedToken.current ||
+      loaded?.id !== run.id ||
+      "error" in loaded
+    ) {
+      return;
+    }
+    const targetGroup =
+      loaded.groups.find((item) =>
+        item.buckets.some((bucket) => bucket.payout === initialTarget.payout),
+      ) ??
+      (initialTarget.groupId
+        ? loaded.groups.find((item) => item.id === initialTarget.groupId)
+        : undefined);
+    if (!targetGroup) return;
+    const bucketIndex = targetGroup.buckets.findIndex(
+      (bucket) => bucket.payout === initialTarget.payout,
+    );
+    if (bucketIndex < 0) return;
+    appliedToken.current = initialTarget.token;
+    setGroupId(targetGroup.id);
+    setPage(Math.floor(bucketIndex / pageSize));
+    setPayout(initialTarget.payout);
+    setShowDetails(true);
+  }, [initialTarget, loaded, run.id]);
+
+  useEffect(() => {
     if (!showDetails && restoreFocus.current) {
       payoutButton.current?.focus();
       restoreFocus.current = false;
     }
   }, [showDetails]);
 
+  const loadedGroups =
+    loaded?.id === run.id && !("error" in loaded) ? loaded.groups : null;
+
+  const weightedPayouts = useMemo(() => {
+    const set = new Set<string>();
+    if (!loadedGroups) return set;
+    for (const grp of loadedGroups) {
+      for (const item of grp.buckets) {
+        if (
+          Object.keys(item.pins).length > 0 ||
+          item.preferences !== undefined
+        ) {
+          set.add(item.payout.toString());
+        }
+      }
+    }
+    return set;
+  }, [loadedGroups]);
+
+  const groupIndex = loadedGroups
+    ? Math.max(
+        0,
+        loadedGroups.findIndex(({ id }) => id === groupId),
+      )
+    : 0;
+  const group = loadedGroups?.[groupIndex];
+  const selected = group?.buckets.find((item) => item.payout === payout);
+
+  useEffect(() => {
+    if (!onInspectChange) return;
+    if (!loadedGroups) {
+      onInspectChange({
+        view: "list",
+        weightedPayouts,
+        dirtyPayout: null,
+      });
+      return;
+    }
+    if (selected && showDetails) {
+      const payoutKey = selected.payout.toString();
+      const status =
+        detailStatus?.payoutKey === payoutKey ? detailStatus : null;
+      const dirty = status?.dirty ?? false;
+      onInspectChange({
+        view: "detail",
+        weightedPayouts,
+        dirtyPayout: dirty ? payoutKey : null,
+        activePayout: {
+          payout: selected.payout,
+          numerator: selected.numerator,
+          denominator: selected.denominator,
+          distinctSeeds: selected.diversity.distinctSeeds,
+          seedMinimum: selected.seedMinimum,
+          patternCount: selected.patterns.length,
+          pinnedCount: status?.pinnedCount ?? Object.keys(selected.pins).length,
+          hasFit: selected.preferences !== undefined,
+          dirty,
+          mixError: status?.mixError ?? null,
+        },
+      });
+    } else {
+      onInspectChange({
+        view: "list",
+        weightedPayouts,
+        dirtyPayout: null,
+      });
+    }
+  }, [
+    detailStatus,
+    loadedGroups,
+    onInspectChange,
+    selected,
+    showDetails,
+    weightedPayouts,
+  ]);
+
+  useEffect(
+    () => () => {
+      onInspectChange?.(null);
+    },
+    [onInspectChange],
+  );
+
   if (loaded?.id !== run.id) return <p role="status">Loading exact payouts…</p>;
   if ("error" in loaded) return <p role="alert">{loaded.error}</p>;
-  const group =
-    loaded.groups.find(({ id }) => id === groupId) ?? loaded.groups[0];
   if (!group) return <p>No positive payouts were allocated.</p>;
-  const selected = group.buckets.find((item) => item.payout === payout);
+  const groupShade = vesselShade(groupIndex);
 
   return (
     <section
-      className="generation-inspector"
+      className="generation-inspector generation-wside"
       aria-label="Payout weight inspector"
     >
       {selected && showDetails ? (
         <PayoutWeights
           key={`${run.id}/${selected.payout}`}
           bucket={selected}
+          groupBuckets={group.buckets}
           run={run}
           owner={owner}
           onSaved={onSaved}
+          onSelectPayout={(nextPayout) => {
+            const nextIndex = group.buckets.findIndex(
+              (item) => item.payout === nextPayout,
+            );
+            if (nextIndex >= 0) {
+              setPage(Math.floor(nextIndex / pageSize));
+            }
+            setPayout(nextPayout);
+            setDetailStatus(null);
+          }}
+          onStatusChange={setDetailStatus}
           back={() => {
             restoreFocus.current = true;
+            setDetailStatus(null);
             setShowDetails(false);
           }}
         />
@@ -165,8 +474,8 @@ export function WeightInspector({
         <>
           <h3>Exact payouts</h3>
           {loaded.groups.length > 1 && (
-            <label className="generation-seek">
-              Payout range
+            <label className="generation-wrange">
+              <span>Payout range</span>
               <select
                 value={group.id}
                 onChange={(event) => {
@@ -183,27 +492,79 @@ export function WeightInspector({
               </select>
             </label>
           )}
-          <ul className="generation-details">
+          <ul className="generation-wpayout-list">
             {group.buckets
               .slice(page * pageSize, (page + 1) * pageSize)
-              .map((bucket) => (
-                <li key={bucket.payout.toString()}>
-                  <button
-                    type="button"
-                    ref={bucket.payout === payout ? payoutButton : undefined}
-                    aria-current={bucket.payout === payout ? "true" : undefined}
-                    onClick={() => {
-                      setPayout(bucket.payout);
-                      setShowDetails(true);
-                    }}
-                  >
-                    {multiplier(bucket.payout)} payout
-                  </button>{" "}
-                  {exactPercent(bucket.numerator, bucket.denominator)} chance ·{" "}
-                  {bucket.diversity.distinctSeeds} seeds
-                </li>
-              ))}
+              .map((bucket) => {
+                const payoutKey = bucket.payout.toString();
+                const denominator =
+                  bucket.seedMinimum > 0
+                    ? bucket.seedMinimum
+                    : bucket.retentionCap !== undefined &&
+                        bucket.retentionCap > 0
+                      ? bucket.retentionCap
+                      : Math.max(1, group.retained);
+                const fillPct = Math.min(
+                  100,
+                  Math.max(
+                    0,
+                    (bucket.diversity.distinctSeeds / denominator) * 100,
+                  ),
+                );
+                const isWeighted = weightedPayouts.has(payoutKey);
+                return (
+                  <li key={payoutKey}>
+                    <button
+                      type="button"
+                      className="generation-wpayout"
+                      ref={bucket.payout === payout ? payoutButton : undefined}
+                      aria-label={`${multiplier(bucket.payout)} payout`}
+                      aria-current={
+                        bucket.payout === payout ? "true" : undefined
+                      }
+                      onClick={() => {
+                        setPayout(bucket.payout);
+                        setShowDetails(true);
+                      }}
+                    >
+                      <span className="generation-wtop">
+                        <b>{multiplier(bucket.payout)}</b>
+                        <span className="generation-wcount">
+                          {bucket.diversity.distinctSeeds.toLocaleString()}
+                          {bucket.seedMinimum > 0
+                            ? ` / ${bucket.seedMinimum.toLocaleString()}`
+                            : " seeds"}{" "}
+                          · {exactPercent(bucket.numerator, bucket.denominator)}
+                        </span>
+                        <span
+                          className="generation-wchevron"
+                          aria-hidden="true"
+                        >
+                          ›
+                        </span>
+                      </span>
+                      <span
+                        className="generation-mini generation-wpayout-bar"
+                        aria-hidden="true"
+                      >
+                        <i
+                          style={{
+                            width: `${fillPct}%`,
+                            background: groupShade,
+                          }}
+                        />
+                      </span>
+                      {isWeighted && (
+                        <small className="generation-green">Weighted</small>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
           </ul>
+          <small className="generation-whint">
+            Select a payout to edit its pattern weights.
+          </small>
           <Pagination
             page={page}
             count={group.buckets.length}
@@ -230,6 +591,7 @@ function Pagination({
       <div className="studio-preview-actions generation-actions">
         <button
           type="button"
+          className="studio-preview-outline"
           onClick={() => select(page - 1)}
           disabled={page === 0}
         >
@@ -240,6 +602,7 @@ function Pagination({
         </span>
         <button
           type="button"
+          className="studio-preview-outline"
           onClick={() => select(page + 1)}
           disabled={page + 1 >= pages}
         >
@@ -252,15 +615,26 @@ function Pagination({
 
 function PayoutWeights({
   bucket,
+  groupBuckets,
   run,
   owner,
   onSaved,
+  onSelectPayout,
+  onStatusChange,
   back,
 }: {
   bucket: Payout;
+  groupBuckets: readonly Payout[];
   run: SavedGenerationRun;
   owner: string;
   onSaved: (run: SavedGenerationRun, report: GenerationReport) => void;
+  onSelectPayout: (payout: bigint) => void;
+  onStatusChange: (status: {
+    payoutKey: string;
+    dirty: boolean;
+    pinnedCount: number;
+    mixError: string | null;
+  }) => void;
   back: () => void;
 }) {
   const [draft, setDraft] = useState<Pins>(bucket.pins);
@@ -274,6 +648,17 @@ function PayoutWeights({
   const dirty =
     Object.keys(draft).length !== Object.keys(bucket.pins).length ||
     Object.entries(draft).some(([id, points]) => bucket.pins[id] !== points);
+  const pinnedCount = Object.keys(draft).length;
+  const payoutKey = bucket.payout.toString();
+
+  useEffect(() => {
+    onStatusChange({
+      payoutKey,
+      dirty,
+      pinnedCount,
+      mixError: mix.error,
+    });
+  }, [dirty, mix.error, onStatusChange, payoutKey, pinnedCount]);
 
   function change(id: string, points?: number) {
     setDraft((previous) => {
@@ -282,6 +667,19 @@ function PayoutWeights({
       else next[id] = points;
       return next;
     });
+    setIssue("");
+  }
+
+  function balancePatterns() {
+    const count = bucket.patterns.length;
+    if (count <= 1 || count > fullShare) return;
+    const base = Math.floor(fullShare / count);
+    const extra = fullShare - base * count;
+    const next: Record<string, number> = {};
+    bucket.patterns.forEach((pattern, index) => {
+      next[pattern.id] = base + (index < extra ? 1 : 0);
+    });
+    setDraft(next);
     setIssue("");
   }
 
@@ -341,85 +739,178 @@ function PayoutWeights({
     }
   }
 
+  const patternShares = bucket.patterns.map((pattern) => {
+    const pinned = draft[pattern.id];
+    const automatic =
+      mix.automatic > 0
+        ? (Math.max(0, mix.remainder) * pattern.seeds) / mix.automatic
+        : 0;
+    const points =
+      pinned ??
+      (!dirty ? bucket.fittedPoints?.[pattern.id] : undefined) ??
+      automatic;
+    return { pattern, pinned, points };
+  });
+
+  const allocatedPoints = patternShares.reduce(
+    (sum, item) => sum + item.points,
+    0,
+  );
+  const pinnedTotal = Object.values(draft).reduce((sum, v) => sum + v, 0);
   const { distinctSeeds, grids, patterns, experiences } = bucket.diversity;
+
   return (
-    <>
-      <div className="studio-preview-actions generation-actions">
-        <button type="button" disabled={busy} onClick={back}>
-          Back to payouts
-        </button>
+    <div className="generation-weights">
+      <button
+        type="button"
+        className="generation-wback"
+        disabled={busy}
+        onClick={back}
+      >
+        ‹ All payouts
+      </button>
+
+      <div className="generation-wpick">
+        <h3>{multiplier(bucket.payout)} payout</h3>
+        {groupBuckets.length > 0 && (
+          <select
+            aria-label="Choose exact payout"
+            value={bucket.payout.toString()}
+            disabled={busy}
+            onChange={(event) =>
+              onSelectPayout(BigInt(event.currentTarget.value))
+            }
+          >
+            {groupBuckets.map((item) => (
+              <option
+                key={item.payout.toString()}
+                value={item.payout.toString()}
+              >
+                {multiplier(item.payout)}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-      <h3>{multiplier(bucket.payout)} payout</h3>
-      <dl className="studio-mix-kpis generation-metrics">
-        <div>
-          <dt>Round chance</dt>
-          <dd>{exactPercent(bucket.numerator, bucket.denominator)}</dd>
+
+      <div className="generation-wfixed">
+        <div className="generation-inspect-row">
+          <span>Round chance</span>
+          <b>{exactPercent(bucket.numerator, bucket.denominator)}</b>
         </div>
-        <div>
-          <dt>RTP contribution</dt>
-          <dd>
+        <div className="generation-inspect-row">
+          <span>RTP contribution</span>
+          <b>
             {exactPercent(
               bucket.numerator * bucket.payout,
               bucket.denominator * 1_000_000n,
             )}
-          </dd>
+          </b>
         </div>
-      </dl>
-      <p>
-        {distinctSeeds} seeds · {grids} grids · {patterns} patterns ·{" "}
-        {experiences} experiences
-      </p>
+        <div className="generation-inspect-row">
+          <span>Retained variety</span>
+          <b>
+            {distinctSeeds.toLocaleString()} seeds · {grids.toLocaleString()}{" "}
+            grids · {patterns.toLocaleString()} patterns ·{" "}
+            {experiences.toLocaleString()} experiences
+          </b>
+        </div>
+      </div>
+
       {Object.keys(bucket.pins).length > 0 && (
-        <p>New searches and search extensions start with automatic weights.</p>
+        <p className="generation-wnote">
+          New searches and search extensions start with automatic weights.
+        </p>
       )}
       {bucket.preferences && (
-        <p>
+        <p className="generation-wnote">
           Natural fit saved. Saving pattern edits reruns the fit with those
           pins.
         </p>
       )}
       {bucket.seedMinimum > distinctSeeds && (
-        <p>
+        <p className="generation-wnote generation-gold">
           {distinctSeeds} / {bucket.seedMinimum} required seeds · Diversity
           shortfall
         </p>
       )}
+
       {bucket.patterns.length === 0 ? (
         <p>No retained seeds for this payout.</p>
       ) : (
         <>
           <h4>Pattern weights</h4>
-          <ul className="generation-details generation-patterns">
-            {bucket.patterns
+          <div className="generation-wband" aria-hidden="true">
+            {patternShares.map(({ pattern, points }, index) => (
+              <i
+                key={pattern.id}
+                style={{
+                  width: `${Math.max(0, Math.min(100, points / 100))}%`,
+                  background: patternSwatch(index),
+                }}
+              />
+            ))}
+          </div>
+
+          <ul className="generation-wsliders">
+            {patternShares
               .slice(page * pageSize, (page + 1) * pageSize)
-              .map((pattern, index) => {
-                const label = `Pattern ${page * pageSize + index + 1}`;
-                const pinned = draft[pattern.id];
-                const automatic =
-                  mix.automatic > 0
-                    ? (Math.max(0, mix.remainder) * pattern.seeds) /
-                      mix.automatic
-                    : 0;
-                const points =
-                  pinned ??
-                  (!dirty ? bucket.fittedPoints?.[pattern.id] : undefined) ??
-                  automatic;
+              .map(({ pattern, pinned, points }, index) => {
+                const globalIndex = page * pageSize + index;
+                const label = `Pattern ${globalIndex + 1}`;
+                const swatch = patternSwatch(globalIndex);
+                const otherPinned = pinnedTotal - (pinned ?? 0);
+                const hasOtherUnpinned = bucket.patterns.some(
+                  (item) =>
+                    item.id !== pattern.id && draft[item.id] === undefined,
+                );
+                const safeDragMax = hasOtherUnpinned
+                  ? Math.max(100, fullShare - otherPinned - 100)
+                  : fullShare;
+                const sliderMax = Math.max(
+                  safeDragMax,
+                  Math.min(fullShare, Math.round(points)),
+                );
+                const sliderValue = Math.max(
+                  1,
+                  Math.min(sliderMax, Math.round(points)),
+                );
+                const formatted = shareFormat.format(points / 100);
                 return (
-                  <li key={pattern.id}>
-                    <strong>
-                      {label} ·{" "}
-                      {new Intl.NumberFormat(undefined, {
-                        maximumFractionDigits: 4,
-                      }).format(points / 100)}
-                      %
-                    </strong>
-                    <small>
-                      {pattern.seeds} seeds · {pattern.grids} grids ·{" "}
-                      {pattern.experiences} experiences · Example seed{" "}
-                      {pattern.example}
-                    </small>
-                    <div className="studio-preview-actions generation-actions">
-                      <label>
+                  <li key={pattern.id} className="generation-wslider">
+                    <div className="generation-wslider-head">
+                      <span className="generation-wslider-name">
+                        <i
+                          className="generation-dot"
+                          style={{ background: swatch }}
+                          aria-hidden="true"
+                        />
+                        <span>{label}</span>
+                      </span>
+                      <b>{formatted}%</b>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={`${label} share slider`}
+                      min={1}
+                      max={sliderMax}
+                      step={100}
+                      value={sliderValue}
+                      disabled={busy}
+                      style={{ accentColor: swatch }}
+                      onChange={(event) => {
+                        const nextPoints = Math.max(
+                          1,
+                          Math.min(
+                            fullShare,
+                            Math.round(event.currentTarget.valueAsNumber),
+                          ),
+                        );
+                        change(pattern.id, nextPoints);
+                      }}
+                    />
+                    <div className="generation-wslider-controls">
+                      <label className="generation-switchline">
                         <input
                           type="checkbox"
                           checked={pinned !== undefined}
@@ -432,14 +923,17 @@ function PayoutWeights({
                                 : undefined,
                             )
                           }
-                        />{" "}
+                        />
                         Pin {label.toLowerCase()}
                       </label>
                       {pinned !== undefined && (
-                        <label>
-                          {label} share (%)
+                        <label className="generation-wslider-exact">
+                          <span className="studio-preview-sr-only">
+                            {label} share (%)
+                          </span>
                           <input
                             type="number"
+                            aria-label={`${label} share (%)`}
                             min="0.01"
                             max="100"
                             step="0.01"
@@ -455,22 +949,44 @@ function PayoutWeights({
                               );
                             }}
                           />
+                          <span aria-hidden="true">%</span>
                         </label>
                       )}
                     </div>
+                    <small className="generation-wslider-meta">
+                      {pattern.seeds.toLocaleString()} seeds ·{" "}
+                      {pattern.grids.toLocaleString()} grids ·{" "}
+                      {pattern.experiences.toLocaleString()} experiences ·
+                      Example seed {pattern.example}
+                    </small>
                   </li>
                 );
               })}
           </ul>
+
           <Pagination
             page={page}
             count={bucket.patterns.length}
             select={setPage}
           />
           {mix.error && <p role="alert">{mix.error}</p>}
-          <div className="studio-preview-actions generation-actions">
+
+          <div className="generation-wbuttons">
             <button
               type="button"
+              className="studio-preview-outline"
+              disabled={
+                busy ||
+                bucket.patterns.length <= 1 ||
+                bucket.patterns.length > fullShare
+              }
+              onClick={balancePatterns}
+            >
+              Balance
+            </button>
+            <button
+              type="button"
+              className="studio-preview-outline"
               disabled={busy || !Object.keys(draft).length}
               onClick={() => {
                 setDraft({});
@@ -479,26 +995,37 @@ function PayoutWeights({
             >
               Reset to automatic
             </button>
-            <button
-              type="button"
-              disabled={busy || !dirty || !!mix.error}
-              onClick={() => void save()}
-            >
-              {busy ? "Saving…" : "Save as new result"}
-            </button>
           </div>
-          <div className="studio-preview-actions generation-actions">
-            <button
-              type="button"
-              aria-expanded={compare && !dirty}
-              disabled={busy || dirty}
-              onClick={() => setCompare((open) => !open)}
-            >
-              {compare && !dirty
-                ? "Hide natural comparison"
-                : "Compare with natural rounds"}
-            </button>
-          </div>
+
+          <button
+            type="button"
+            className="studio-preview-primary studio-preview-full"
+            disabled={busy || !dirty || !!mix.error}
+            onClick={() => void save()}
+          >
+            {busy ? "Saving…" : "Save as new result"}
+          </button>
+          <small className="generation-wmsg">
+            {dirty
+              ? "Unsaved mix"
+              : Object.keys(bucket.pins).length > 0 || bucket.preferences
+                ? "Weighted mix"
+                : "Current mix"}{" "}
+            · {shareFormat.format(allocatedPoints / 100)}% allocated
+          </small>
+
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            aria-expanded={compare && !dirty}
+            disabled={busy || dirty}
+            onClick={() => setCompare((open) => !open)}
+          >
+            {compare && !dirty
+              ? "Hide natural comparison"
+              : "Compare with natural rounds"}
+          </button>
+
           {compare && !dirty && (
             <DiversityPanel
               runId={run.id}
@@ -511,6 +1038,6 @@ function PayoutWeights({
           {issue && <p role="alert">{issue}</p>}
         </>
       )}
-    </>
+    </div>
   );
 }
