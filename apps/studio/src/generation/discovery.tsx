@@ -5,6 +5,10 @@ import {
   playBucketChime,
 } from "../playback/success-chime";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
+import {
+  StageInspector,
+  useStageInspector,
+} from "../studio-preview/inspector-slot";
 import { multiplier } from "../targets/live-mix-display";
 import type { Frame } from "./live-run";
 import { payoutRange } from "./report";
@@ -28,8 +32,33 @@ const formatTime = (ms: number) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${Math.floor(ms / 100) % 10}`;
 };
 
-function vesselShade(index: number): string {
+export function vesselShade(index: number): string {
   return vesselShades[index % vesselShades.length] ?? "#68e5ca";
+}
+
+function shortVesselLabel(name: string, isLastGroup: boolean): string {
+  if (name === "No win") return "0×";
+  if (name === "Below 1×") return "<1×";
+  const andUp = /^([^×]+)× and up$/u.exec(name);
+  if (andUp?.[1]) return `${andUp[1]}+`;
+  const openUpper = /^([^×]+)× to <([^×]+)×$/u.exec(name);
+  if (openUpper?.[1] && openUpper[2]) return `${openUpper[1]}–${openUpper[2]}`;
+  const closedUpper = /^([^×]+)× to ([^×]+)×$/u.exec(name);
+  if (closedUpper?.[1] && closedUpper[2]) {
+    return isLastGroup
+      ? `${closedUpper[1]}+`
+      : `${closedUpper[1]}–${closedUpper[2]}`;
+  }
+  return name;
+}
+
+function groupRtpContribution(
+  group: GenerationReport["groups"][number],
+): number {
+  return group.buckets.reduce(
+    (sum, item) => sum + (Number(item.payout) / 1_000_000) * item.probability,
+    0,
+  );
 }
 
 export function PoolSummary({ report }: { report: GenerationReport }) {
@@ -139,6 +168,7 @@ function Pages({
     <div className="studio-preview-actions generation-actions">
       <button
         type="button"
+        className="studio-preview-outline"
         onClick={() => onPage(page - 1)}
         disabled={page === 0}
       >
@@ -149,6 +179,7 @@ function Pages({
       </span>
       <button
         type="button"
+        className="studio-preview-outline"
         onClick={() => onPage(page + 1)}
         disabled={page + 1 >= count}
       >
@@ -167,49 +198,67 @@ function ExactOutcomes({
 }) {
   const [page, setPage] = useState(0);
   const start = page * pageSize;
+  const subLabel =
+    group.retentionCap !== undefined
+      ? "Seeds retained / retention cap"
+      : group.minimum > 0
+        ? "Seeds retained / quota"
+        : "Seeds retained";
+
   return (
-    <div className="generation-inspector">
-      <h3 style={{ color: shade }}>{group.name}</h3>
-      <p>
-        {percent.format(group.chance)}% planned chance ·{" "}
-        {group.retained.toLocaleString()}
-        {group.retentionCap !== undefined
-          ? ` / ${group.retentionCap.toLocaleString()} retention cap`
-          : " retained"}
-        {group.minimum > 0
-          ? ` / ${group.minimum.toLocaleString()} minimum seeds`
-          : ""}
-        {group.saturated ? " · Saturated" : ""}
-      </p>
-      <ul className="generation-details">
+    <div className="generation-inspect-section">
+      <h4>Exact payouts</h4>
+      <p className="generation-inspect-sub">{subLabel}</p>
+      <ul className="generation-exact-list">
         {group.buckets
           .slice(start, start + pageSize)
           .map(
-            ({ payout, probability, diversity, retentionCap, saturated }) => (
-              <li key={payout.toString()}>
-                <div className="generation-detail-row">
-                  <strong>{multiplier(payout)}</strong>
-                  <span>
-                    {saturated && (
-                      <span className="generation-saturated-badge">
-                        Saturated
-                      </span>
-                    )}
-                    {saturated ? " · " : ""}
-                    {percent.format(probability)}% chance
-                  </span>
-                </div>
-                <small>
-                  {diversity.distinctSeeds.toLocaleString()}
-                  {retentionCap !== undefined
-                    ? ` / ${retentionCap.toLocaleString()} cap`
-                    : ""}{" "}
-                  seeds · {diversity.grids.toLocaleString()} grids ·{" "}
-                  {diversity.patterns.toLocaleString()} patterns ·{" "}
-                  {diversity.experiences.toLocaleString()} experiences
-                </small>
-              </li>
-            ),
+            ({ payout, probability, diversity, retentionCap, saturated }) => {
+              const denominator =
+                retentionCap !== undefined && retentionCap > 0
+                  ? retentionCap
+                  : group.minimum > 0
+                    ? group.minimum
+                    : Math.max(1, group.retained);
+              const fillPct = Math.min(
+                100,
+                Math.max(0, (diversity.distinctSeeds / denominator) * 100),
+              );
+              return (
+                <li key={payout.toString()}>
+                  <div className="generation-inspect-row">
+                    <span>
+                      {multiplier(payout)}
+                      {saturated && (
+                        <>
+                          {" "}
+                          <span className="generation-saturated-badge">
+                            Saturated
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    <b>
+                      {diversity.distinctSeeds.toLocaleString()}
+                      {retentionCap !== undefined
+                        ? ` / ${retentionCap.toLocaleString()} cap`
+                        : group.minimum > 0
+                          ? ` / ${group.minimum.toLocaleString()}`
+                          : ""}
+                    </b>
+                  </div>
+                  <div className="generation-mini" aria-hidden="true">
+                    <i style={{ width: `${fillPct}%`, background: shade }} />
+                  </div>
+                  <small className="generation-exact-meta">
+                    {percent.format(probability)}% chance ·{" "}
+                    {diversity.grids.toLocaleString()} grids ·{" "}
+                    {diversity.patterns.toLocaleString()} patterns ·{" "}
+                    {diversity.experiences.toLocaleString()} experiences
+                  </small>
+                </li>
+              );
+            },
           )}
       </ul>
       <Pages
@@ -217,6 +266,87 @@ function ExactOutcomes({
         count={Math.ceil(group.buckets.length / pageSize)}
         onPage={setPage}
       />
+    </div>
+  );
+}
+
+export function BucketInspectorContent({
+  group,
+  shade = vesselShades[0],
+  onViewTarget,
+}: {
+  group?: GenerationReport["groups"][number] | undefined;
+  shade?: string | undefined;
+  onViewTarget?:
+    ((group: GenerationReport["groups"][number]) => void) | undefined;
+}) {
+  if (!group) {
+    return (
+      <div className="generation-bucket-empty">
+        <h3>No bucket selected</h3>
+        <p>
+          Start a search or select a saved result to inspect payout bucket
+          retention, exact payouts, and saturation caps.
+        </p>
+      </div>
+    );
+  }
+  const rtpContribution = groupRtpContribution(group);
+  return (
+    <div className="generation-bucket-inspector">
+      <h3 className="generation-bucket-title" style={{ color: shade }}>
+        {group.name}
+      </h3>
+      <div className="generation-inspect-section">
+        <div className="generation-inspect-row">
+          <span>Planned chance</span>
+          <b>{percent.format(group.chance)}%</b>
+        </div>
+        <div className="generation-inspect-row">
+          <span>RTP contribution</span>
+          <b>{percent.format(rtpContribution)}%</b>
+        </div>
+        {group.minimum > 0 && (
+          <div className="generation-inspect-row">
+            <span>Seed quota</span>
+            <b>{group.minimum.toLocaleString()}</b>
+          </div>
+        )}
+        {group.retentionCap !== undefined && (
+          <div className="generation-inspect-row">
+            <span>Retention cap</span>
+            <b>{group.retentionCap.toLocaleString()}</b>
+          </div>
+        )}
+        <div className="generation-inspect-row">
+          <span>Retained</span>
+          <b>
+            {group.retained.toLocaleString()}
+            {group.saturated && (
+              <>
+                {" · "}
+                <span className="generation-saturated-badge">Saturated</span>
+              </>
+            )}
+          </b>
+        </div>
+      </div>
+      <ExactOutcomes key={group.id} group={group} shade={shade} />
+      <div className="generation-inspect-section">
+        <small>
+          Seed counts control variety. The planned chance stays fixed as the
+          bucket fills.
+        </small>
+        {onViewTarget && (
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            onClick={() => onViewTarget(group)}
+          >
+            View target →
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -280,7 +410,7 @@ function HistoryChart({
     (frame) => {
       const ratioX = frames.length <= 1 ? 1 : (frame.time - firstTime) / span;
       const x = 4 + Math.max(0, Math.min(1, ratioX)) * 492;
-      const y = 95 - (frame.report[metric] / max) * 88;
+      const y = 95 - (frame.report[metric] / max) * 90;
       return { x, y };
     },
   );
@@ -313,7 +443,7 @@ function HistoryChart({
           </linearGradient>
         </defs>
         <path
-          d="M4 7H496M4 51H496M4 95H496"
+          d="M4 5H496M4 50H496M4 95H496"
           stroke="#394759"
           strokeDasharray="4 5"
           fill="none"
@@ -334,15 +464,19 @@ function HistoryChart({
 export const Discovery = memo(function Discovery({
   frames,
   liveRunning = false,
+  onViewTarget,
 }: {
   frames: readonly Frame[];
   liveRunning?: boolean;
+  onViewTarget?:
+    ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
+  const { openInspector } = useStageInspector();
   const first = frames[0];
   const latest = frames.at(-1);
   const [cursor, setCursor] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [sound, setSound] = useState(false);
   const completedRef = useRef<Set<string>>(new Set());
   const allowChimeRef = useRef(false);
@@ -358,15 +492,22 @@ export const Discovery = memo(function Discovery({
   const followingLive = liveRunning && cursor === null;
 
   useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
     if (!advancing) return;
     let last = performance.now();
     const timer = window.setInterval(
       () => {
         const now = performance.now();
-        const time = (now - last) * speed;
+        const delta = (now - last) * speed;
         last = now;
         allowChimeRef.current = true;
-        setCursor((previous) => Math.min(end, (previous ?? 0) + time));
+        setCursor((previous) => Math.min(end, (previous ?? 0) + delta));
       },
       reduced ? 500 : 100,
     );
@@ -443,7 +584,15 @@ export const Discovery = memo(function Discovery({
       ? "All buckets saturated"
       : activeMotion
         ? "● Discovering outcomes"
-        : "Discovery replay";
+        : "Discovery paused";
+  const vesselCols = Math.max(1, Math.min(visibleGroups.length, 6));
+  const atEnd = time >= end;
+  const primaryLabel =
+    advancing || followingLive
+      ? "Ⅱ Pause"
+      : atEnd && !liveRunning
+        ? "Replay"
+        : "▶ Play";
 
   function toggleChimes() {
     if (!sound) activateSuccessChime();
@@ -451,162 +600,214 @@ export const Discovery = memo(function Discovery({
   }
 
   return (
-    <section
-      className={`studio-preview-card generation-card generation-runbox${reduced ? " generation-reduced" : ""}${!activeMotion ? " generation-stopped" : ""}`}
-      aria-label="Recorded discovery"
-    >
-      <div className="generation-runbox-head">
-        <div>
-          <div className="studio-preview-eyebrow">{statusEyebrow}</div>
-          <h2>Recorded discovery</h2>
-          <div className="generation-hero-count">
-            <strong>{shown.report.retained.toLocaleString()}</strong>{" "}
-            <small>
-              {shown.report.retentionPolicy === "per-bucket"
-                ? `of ${shown.report.maxRetained.toLocaleString()} retained`
-                : "retained"}{" "}
-              · {fullBucketCount} of {shown.report.groups.length} buckets full
-              {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
-            </small>
-          </div>
-        </div>
-        <div className="studio-preview-actions generation-actions generation-controls">
-          <button
-            type="button"
-            className="studio-preview-primary"
-            disabled={first === latest}
-            onClick={() => {
-              if (playing && time < end) setPlaying(false);
-              else {
-                if (cursor === null || time >= end) setCursor(first.time);
-                setPlaying(true);
-              }
-            }}
-          >
-            {playing && time < end ? "Pause playback" : "Play recording"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPlaying(false);
-              setCursor(null);
-            }}
-            disabled={cursor === null}
-          >
-            Follow live
-          </button>
-          <label>
-            Speed{" "}
-            <select
-              value={speed}
-              onChange={(event) => setSpeed(Number(event.currentTarget.value))}
-            >
-              <option value={1}>1×</option>
-              <option value={2}>2×</option>
-              <option value={4}>4×</option>
-            </select>
-          </label>
-          <label className="generation-motion-toggle">
-            <input
-              type="checkbox"
-              checked={reduced}
-              onChange={(event) => setReduced(event.currentTarget.checked)}
-            />{" "}
-            Reduced motion
-          </label>
-        </div>
-      </div>
+    <>
+      <StageInspector title="Bucket inspector">
+        <BucketInspectorContent
+          group={group}
+          shade={groupShade}
+          onViewTarget={onViewTarget}
+        />
+      </StageInspector>
 
-      <div className="generation-buckets" aria-label="Payout buckets">
-        {visibleGroups.map((item, index) => {
-          const fill =
-            item.minimum === 0
-              ? item.covered / Math.max(1, item.buckets.length)
-              : item.retained / item.minimum;
-          const pct = Math.min(100, Math.floor(fill * 100));
-          const isDone = fill >= 1;
-          const color = vesselShade(page * pageSize + index);
-          return (
+      <section
+        className={`studio-preview-card generation-card generation-runbox${reduced ? " generation-reduced" : ""}${!activeMotion ? " generation-stopped" : ""}`}
+        aria-label="Recorded discovery"
+      >
+        <div className="generation-runbox-head">
+          <div>
+            <div className="studio-preview-eyebrow">{statusEyebrow}</div>
+            <div className="generation-hero-count">
+              <strong>{shown.report.retained.toLocaleString()}</strong>{" "}
+              <small>
+                / {shown.report.maxRetained.toLocaleString()} seeds
+                {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
+              </small>
+            </div>
+          </div>
+          <div className="generation-controls">
+            {liveRunning && cursor !== null && (
+              <button
+                type="button"
+                className="studio-preview-soft"
+                onClick={() => {
+                  setPlaying(false);
+                  setCursor(null);
+                }}
+              >
+                Follow live
+              </button>
+            )}
             <button
               type="button"
-              key={item.id}
-              aria-pressed={item.id === group?.id}
-              style={{ "--vessel-color": color } as CSSProperties}
-              onClick={() => setSelection(item.id)}
+              className="studio-preview-outline"
+              aria-label="Restart"
+              title="Restart"
+              disabled={first === latest}
+              onClick={() => {
+                setCursor(first.time);
+                setPlaying(true);
+              }}
             >
-              <span className="generation-bucket-pct">
-                {fill > 0 && fill < 0.01 ? "<1" : pct}%
-              </span>
-              <span
-                className={`generation-vessel${isDone ? " generation-vessel-done" : ""}${item.saturated ? " generation-vessel-saturated" : ""}`}
-                aria-hidden="true"
-              >
-                {!reduced &&
-                  !isDone &&
-                  !item.saturated &&
-                  particleIndices.map((j) => (
-                    <em
-                      key={j}
-                      style={{
-                        left: `${7 + ((j * 37) % 86)}%`,
-                        animationDelay: `-${((j * 41 + index * 17) % 165) / 100}s`,
-                      }}
-                    />
-                  ))}
-                <i
-                  style={{
-                    height:
-                      fill > 0 ? `max(2px, ${Math.min(1, fill) * 100}%)` : "0",
-                  }}
-                />
-              </span>
-              <small>{item.name}</small>
-              {item.retentionCap !== undefined && (
-                <span
-                  className={`generation-bucket-cap${item.saturated ? " is-saturated" : ""}`}
-                >
-                  {item.saturated
-                    ? "Saturated"
-                    : item.saturatedCount > 0
-                      ? `${item.saturatedCount}/${item.buckets.length} sat.`
-                      : `Cap ${item.retentionCap.toLocaleString()}`}
-                </span>
-              )}
+              ↺
             </button>
-          );
-        })}
-      </div>
+            <button
+              type="button"
+              className="studio-preview-outline"
+              aria-label="Playback speed"
+              title="Playback speed"
+              disabled={first === latest}
+              onClick={() =>
+                setSpeed((current) =>
+                  current === 1 ? 2 : current === 2 ? 4 : 1,
+                )
+              }
+            >
+              {speed}×
+            </button>
+            <button
+              type="button"
+              className="studio-preview-primary generation-play-toggle"
+              disabled={!liveRunning && first === latest}
+              onClick={() => {
+                if (advancing) {
+                  setPlaying(false);
+                } else if (followingLive) {
+                  setCursor(end);
+                  setPlaying(false);
+                } else if (atEnd) {
+                  if (liveRunning) {
+                    setCursor(null);
+                    setPlaying(false);
+                  } else {
+                    setCursor(first.time);
+                    setPlaying(true);
+                  }
+                } else {
+                  setPlaying(true);
+                }
+              }}
+            >
+              {primaryLabel}
+            </button>
+          </div>
+        </div>
 
-      <div className="generation-vessel-foot">
-        <p>
-          Fill shows minimum seeds or exact payout coverage when a bucket has no
-          seed minimum.
-          {shown.report.retentionPolicy === "per-bucket" &&
-            " Saturated buckets keep their earliest matches up to their retention cap while the search continues."}
-        </p>
-        <button
-          type="button"
-          className="generation-chimes"
-          aria-pressed={sound}
-          onClick={toggleChimes}
+        <div
+          className="generation-buckets"
+          aria-label="Payout buckets"
+          style={{ "--vessel-cols": vesselCols } as CSSProperties}
         >
-          Chimes {sound ? "on" : "off"}
-        </button>
-      </div>
+          {visibleGroups.map((item, index) => {
+            const globalIndex = page * pageSize + index;
+            const fill =
+              item.minimum === 0
+                ? item.covered / Math.max(1, item.buckets.length)
+                : item.retained / item.minimum;
+            const pct = Math.min(100, Math.floor(fill * 100));
+            const isDone = fill >= 1;
+            const color = vesselShade(globalIndex);
+            const label = shortVesselLabel(
+              item.name,
+              globalIndex === shown.report.groups.length - 1,
+            );
+            return (
+              <button
+                type="button"
+                key={item.id}
+                title={item.name}
+                aria-pressed={item.id === group?.id}
+                style={{ "--vessel-color": color } as CSSProperties}
+                onClick={() => {
+                  setSelection(item.id);
+                  openInspector();
+                }}
+              >
+                <span className="generation-bucket-pct">
+                  {isDone
+                    ? "✓ 100%"
+                    : fill > 0 && fill < 0.01
+                      ? "<1%"
+                      : `${pct}%`}
+                </span>
+                <span
+                  className={`generation-vessel${isDone ? " generation-vessel-done" : ""}${item.saturated ? " generation-vessel-saturated" : ""}`}
+                  aria-hidden="true"
+                >
+                  {!reduced &&
+                    !isDone &&
+                    !item.saturated &&
+                    particleIndices.map((j) => (
+                      <em
+                        key={j}
+                        style={{
+                          left: `${7 + ((j * 37) % 86)}%`,
+                          animationDelay: `-${((j * 41 + index * 17) % 165) / 100}s`,
+                        }}
+                      />
+                    ))}
+                  <i
+                    style={{
+                      height:
+                        fill > 0
+                          ? `max(2px, ${Math.min(1, fill) * 100}%)`
+                          : "0",
+                    }}
+                  />
+                </span>
+                {label !== item.name ? (
+                  <>
+                    <span className="studio-preview-sr-only">{item.name}</span>
+                    <small aria-hidden="true">{label}</small>
+                  </>
+                ) : (
+                  <small>{item.name}</small>
+                )}
+                {item.retentionCap !== undefined && (
+                  <span
+                    className={`generation-bucket-cap${item.saturated ? " is-saturated" : ""}`}
+                  >
+                    {item.saturated
+                      ? "Saturated"
+                      : item.saturatedCount > 0
+                        ? `${item.saturatedCount}/${item.buckets.length} sat.`
+                        : `Cap ${item.retentionCap.toLocaleString()}`}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-      <Pages
-        page={page}
-        count={Math.ceil(shown.report.groups.length / pageSize)}
-        onPage={(next) => {
-          setSelection(undefined);
-          setPage(next);
-        }}
-      />
+        <div className="generation-vessel-foot">
+          <small>
+            Share of seed quota filled
+            {shown.report.retentionPolicy === "per-bucket" &&
+              saturatedGroups > 0 &&
+              " · Saturated buckets keep earliest matches up to cap"}
+          </small>
+          <button
+            type="button"
+            className="studio-preview-soft generation-chimes"
+            aria-pressed={sound}
+            onClick={toggleChimes}
+          >
+            Chimes {sound ? "on" : "off"}
+          </button>
+        </div>
 
-      <label className="generation-seek">
-        Discovery position
+        <Pages
+          page={page}
+          count={Math.ceil(shown.report.groups.length / pageSize)}
+          onPage={(next) => {
+            setSelection(undefined);
+            setPage(next);
+          }}
+        />
+
         <input
           type="range"
+          className="generation-seek-slider"
+          aria-label="Discovery position"
           min={first.time}
           max={end}
           step="any"
@@ -618,50 +819,39 @@ export const Discovery = memo(function Discovery({
             setCursor(Number(event.currentTarget.value));
           }}
         />
-      </label>
-      <div className="generation-time">
-        <span>
-          {formatTime(time)} / {formatTime(end)}
-        </span>
-        <span data-testid="recorded-cursor">
-          {shown.report.searched.toLocaleString()} seeds searched
-        </span>
-      </div>
-
-      <PoolSummary report={shown.report} />
-      {group && (
-        <ExactOutcomes key={group.id} group={group} shade={groupShade} />
-      )}
-      <Shortfalls items={shown.report.shortfalls} />
-
-      <div className="generation-inspector generation-history-card">
-        <div className="generation-history-head">
-          <div>
-            <h3>Discovery history</h3>
-            <small>
-              {metric === "retained"
-                ? `${shown.report.retained.toLocaleString()} retained seeds`
-                : `${shown.report.missingKeys} missing payouts`}{" "}
-              · {fullBucketCount} of {shown.report.groups.length} buckets full
-            </small>
-          </div>
-          <label>
-            Measure{" "}
-            <select
-              value={metric}
-              onChange={(event) =>
-                setMetric(
-                  event.currentTarget.value === "missingKeys"
-                    ? "missingKeys"
-                    : "retained",
-                )
-              }
-            >
-              <option value="retained">Retained seeds</option>
-              <option value="missingKeys">Missing payouts</option>
-            </select>
-          </label>
+        <div className="generation-time">
+          <span>{formatTime(time)}</span>
+          <span data-testid="recorded-cursor">
+            {shown.report.searched.toLocaleString()} seeds searched
+          </span>
+          <span>{formatTime(end)}</span>
         </div>
+      </section>
+
+      <section
+        className="studio-preview-card generation-card generation-history-card"
+        aria-label="Discovery history"
+      >
+        <div className="generation-history-head">
+          <h2>Discovery history</h2>
+          <button
+            type="button"
+            className="studio-preview-soft"
+            onClick={() =>
+              setMetric((current) =>
+                current === "retained" ? "missingKeys" : "retained",
+              )
+            }
+          >
+            {metric === "retained" ? "Show remaining" : "Show retained"}
+          </button>
+        </div>
+        <small className="generation-history-caption">
+          {metric === "retained"
+            ? `${shown.report.retained.toLocaleString()} retained seeds`
+            : `${shown.report.missingKeys.toLocaleString()} missing payouts`}{" "}
+          · {fullBucketCount} of {shown.report.groups.length} buckets full
+        </small>
         <HistoryChart
           frames={frames}
           metric={metric}
@@ -669,7 +859,16 @@ export const Discovery = memo(function Discovery({
           firstTime={first.time}
           endTime={end}
         />
-      </div>
-    </section>
+      </section>
+
+      <section
+        className="studio-preview-card generation-card generation-summary-card"
+        aria-label="Pool summary"
+      >
+        <h3>Pool summary</h3>
+        <PoolSummary report={shown.report} />
+        <Shortfalls items={shown.report.shortfalls} />
+      </section>
+    </>
   );
 });

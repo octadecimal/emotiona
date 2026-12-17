@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useStudioSelector } from "../studio-preview/draft";
+import { StageInspector } from "../studio-preview/inspector-slot";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
+import { targetSelection } from "../targets/live-mix-display";
 import {
   extendGenerationJob,
   GenerationEvidenceError,
@@ -25,7 +27,12 @@ import type {
   GenerationSettings,
   RetentionPolicy,
 } from "./client";
-import { Discovery, PoolSummary } from "./discovery";
+import {
+  BucketInspectorContent,
+  Discovery,
+  PoolSummary,
+  vesselShade,
+} from "./discovery";
 import { isWorking, useLiveGeneration } from "./live-run";
 import {
   readLiveGeneration,
@@ -33,6 +40,7 @@ import {
   writeLiveGeneration,
 } from "./live-state";
 import type { LiveGeneration } from "./live-state";
+import type { GenerationReport } from "./report";
 import { useGenerationSelection, verifyGenerationSelection } from "./selection";
 import type { SavedGenerationRun } from "./selection";
 import { WeightInspector } from "./weight-inspector";
@@ -298,7 +306,11 @@ function BudgetForm({
               : "Start search"}
         </button>
         {clear && (
-          <button type="button" onClick={clear}>
+          <button
+            type="button"
+            className="studio-preview-outline"
+            onClick={clear}
+          >
             Close extension
           </button>
         )}
@@ -335,6 +347,7 @@ function LiveJob({
   busy,
   roundTargetsRevision,
   retainedFloor,
+  onViewTarget,
 }: {
   live: LiveGeneration;
   owner: string;
@@ -348,6 +361,8 @@ function LiveJob({
   busy: boolean;
   roundTargetsRevision: number | undefined;
   retainedFloor: number;
+  onViewTarget?:
+    ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
   const run = useLiveGeneration(live, owner, (ref) => selection?.remember(ref));
@@ -393,8 +408,25 @@ function LiveJob({
       : job?.failure
         ? (failures[job.failure] ?? "The worker stopped before completion.")
         : null;
+  const hasDiscovery = run.ownerVerified && frames.length > 0;
+  const fallbackGroup = selection?.report?.groups[0];
   return (
     <>
+      {hasDiscovery ? (
+        <Discovery
+          frames={frames}
+          liveRunning={Boolean(job && isWorking(job))}
+          onViewTarget={onViewTarget}
+        />
+      ) : (
+        <StageInspector title="Bucket inspector">
+          <BucketInspectorContent
+            group={fallbackGroup}
+            shade={fallbackGroup ? vesselShade(0) : undefined}
+            onViewTarget={onViewTarget}
+          />
+        </StageInspector>
+      )}
       <section
         className="studio-preview-card generation-card"
         aria-label="Live search"
@@ -433,6 +465,7 @@ function LiveJob({
               {isWorking(job) && (
                 <button
                   type="button"
+                  className="studio-preview-outline"
                   disabled={run.busy || canReconnect}
                   onClick={() => void run.control("pause")}
                 >
@@ -442,6 +475,7 @@ function LiveJob({
               {job.state === "paused" && (
                 <button
                   type="button"
+                  className="studio-preview-soft"
                   disabled={run.busy || canReconnect}
                   onClick={() => void run.control("resume")}
                 >
@@ -451,6 +485,7 @@ function LiveJob({
               {job.expiresAt === null && (
                 <button
                   type="button"
+                  className="studio-preview-outline"
                   disabled={run.busy || canReconnect}
                   onClick={() => void run.control("cancel")}
                 >
@@ -458,7 +493,11 @@ function LiveJob({
                 </button>
               )}
               {canExtend && !extension && (
-                <button type="button" onClick={() => setExtension(true)}>
+                <button
+                  type="button"
+                  className="studio-preview-soft"
+                  onClick={() => setExtension(true)}
+                >
                   Extend budget
                 </button>
               )}
@@ -471,11 +510,19 @@ function LiveJob({
         {run.issue && <p role="alert">{run.issue}</p>}
         {canReconnect && (
           <div className="studio-preview-actions generation-actions">
-            <button type="button" onClick={run.reconnect}>
+            <button
+              type="button"
+              className="studio-preview-soft"
+              onClick={run.reconnect}
+            >
               Reconnect
             </button>
             {run.connection === "unavailable" && (
-              <button type="button" onClick={forget}>
+              <button
+                type="button"
+                className="studio-preview-outline"
+                onClick={forget}
+              >
                 Forget unavailable search
               </button>
             )}
@@ -497,12 +544,6 @@ function LiveJob({
           clear={() => setExtension(false)}
           roundTargetsRevision={roundTargetsRevision}
           retainedFloor={retainedFloor}
-        />
-      )}
-      {run.ownerVerified && (
-        <Discovery
-          frames={frames}
-          liveRunning={Boolean(job && isWorking(job))}
         />
       )}
       {terminal && !extension && (
@@ -591,6 +632,7 @@ function SavedResults() {
           <div className="studio-preview-actions generation-actions">
             <button
               type="button"
+              className="studio-preview-soft"
               aria-expanded={inspecting}
               onClick={() => setInspecting(!inspecting)}
             >
@@ -617,10 +659,14 @@ function SavedResults() {
 function GenerateWorkspace({
   draft,
   owner,
+  onViewTarget,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   owner: string;
+  onViewTarget?:
+    ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
+  const selection = useGenerationSelection();
   const roundTargetsRevision = useStudioSelector(
     draft.revision,
     ({ value, id }) => (value.targets.roundTargets?.length ? id : undefined),
@@ -768,10 +814,18 @@ function GenerateWorkspace({
           busy={busy}
           roundTargetsRevision={roundTargetsRevision}
           retainedFloor={retainedFloor}
+          onViewTarget={onViewTarget}
           forget={() => publish(null)}
         />
       ) : (
         <>
+          <StageInspector title="Bucket inspector">
+            <BucketInspectorContent
+              group={selection?.report?.groups[0]}
+              shade={selection?.report?.groups[0] ? vesselShade(0) : undefined}
+              onViewTarget={onViewTarget}
+            />
+          </StageInspector>
           <BudgetForm
             busy={busy}
             start={start}
@@ -793,12 +847,30 @@ export function Generate({
   openStage,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
+  const onViewTarget = available.includes("targets")
+    ? (group: GenerationReport["groups"][number]) => {
+        const { targets } = draft.revision.get().value;
+        const firstPayout = group.buckets[0]?.payout;
+        if (group.id === "0" || firstPayout === 0n) {
+          draft.select(targetSelection({ range: -1 }));
+        } else if (firstPayout !== undefined) {
+          const index = targets.ranges.findIndex(
+            (range) => range.lower <= firstPayout && firstPayout <= range.upper,
+          );
+          if (index >= 0) {
+            draft.select(targetSelection({ range: index }));
+          }
+        }
+        openStage("targets");
+      }
+    : undefined;
   return selection ? (
     <>
       <GenerateWorkspace
         key={selection.owner}
         owner={selection.owner}
         draft={draft}
+        onViewTarget={onViewTarget}
       />
       {stage === "generate" &&
         selection.report &&

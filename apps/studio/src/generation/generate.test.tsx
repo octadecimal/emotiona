@@ -1,5 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  StageInspectorHostProvider,
+  StageInspectorPortalHosts,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "../studio-preview/inspector-slot";
 import type { EditorProps } from "../studio-preview/registry";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { GenerationJob, RetentionPolicy } from "./client";
@@ -379,5 +386,79 @@ describe("Generate extension bounds and defaults", () => {
       target: { value: "513" },
     });
     expect(screen.getByRole("button", { name: "Extend search" })).toBeEnabled();
+  });
+
+  it("mounts a single right-rail Bucket inspector in idle and live states", () => {
+    const openInspector = vi.fn();
+    function InspectorShell({ children }: { children: ReactNode }) {
+      const { store, metadataByStage, setStageHost } =
+        useStageInspectorHost(openInspector);
+      const title = metadataByStage.generate?.title ?? "Inspector";
+      return (
+        <StageInspectorHostProvider store={store}>
+          <StageInspectorScopeProvider
+            stageId="generate"
+            active={true}
+            openInspector={openInspector}
+          >
+            <main>{children}</main>
+            <aside aria-label={title}>
+              <h2>{title}</h2>
+              <StageInspectorPortalHosts
+                stages={["generate"]}
+                activeStage="generate"
+                available={true}
+                setStageHost={setStageHost}
+              />
+            </aside>
+          </StageInspectorScopeProvider>
+        </StageInspectorHostProvider>
+      );
+    }
+
+    vi.mocked(readLiveGeneration).mockReturnValue(null);
+    const idleRender = render(
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
+    );
+    const inspector = screen.getByRole("complementary", {
+      name: "Bucket inspector",
+    });
+    expect(within(inspector).getByText("No bucket selected")).toBeVisible();
+    idleRender.unmount();
+
+    vi.mocked(readLiveGeneration).mockReturnValue({
+      id: "1".repeat(32),
+      seconds: 60,
+      inputDigest: hash,
+    });
+    mockTerminalJob({
+      seedCount: 512,
+      maxRetained: 512,
+      retentionPolicy: "per-bucket",
+      state: "succeeded",
+      failure: null,
+    });
+    render(
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Bucket inspector" }),
+    ).toBeVisible();
   });
 });
