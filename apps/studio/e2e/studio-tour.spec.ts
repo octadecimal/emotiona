@@ -27,11 +27,88 @@ async function assertNoHorizontalOverflow(page: Page, width: number) {
   expect(scrollWidth).toBeLessThanOrEqual(width);
 }
 
-test("runs the Game › Overview pilot from Welcome and from an edited draft at desktop and 1100px condensed", async ({
+async function readGenerationHistoryIds(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const response = await fetch("/api/generation/history");
+    if (!response.ok) {
+      throw new Error(`Unexpected history status: ${response.status}`);
+    }
+    const payload = (await response.json()) as {
+      runs?: Array<{ id?: string }>;
+    };
+    return (payload.runs ?? [])
+      .map((run) => run.id)
+      .filter((id): id is string => typeof id === "string");
+  });
+}
+
+async function openTourFromHelp(
+  page: Page,
+  buttonName: string | RegExp,
+  options?: { readonly expand?: string },
+) {
+  await page.getByRole("button", { name: "Help" }).click();
+  const popover = page.getByRole("dialog", { name: "Guided tours" });
+  await expect(popover).toBeVisible();
+  if (options?.expand) {
+    const toggle = popover.getByRole("button", { name: options.expand });
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+      await toggle.click();
+    }
+  }
+  await popover.getByRole("button", { name: buttonName }).click();
+}
+
+test("runs the Game › Overview pilot across desktop, 1100px condensed, and 320px phone", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "desktop-only viewport coverage");
+  if (isMobile) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    await assertNoHorizontalOverflow(page, 320);
+
+    await page
+      .getByRole("button", { name: "Take the tour", exact: true })
+      .click();
+    const card = page.locator('[data-tour-card="active"]');
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Start tour" }).click();
+
+    await expect(card).toContainText("Meet the live 5×3 Game overview");
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("Inspect a symbol from the grid");
+
+    await page
+      .locator('[data-tour-sandbox="true"] [data-tour="overview-grid"] button')
+      .first()
+      .click();
+
+    const dockedCard = page.locator(
+      '[data-tour-card="active"][data-tour-docked="true"]',
+    );
+    await expect(dockedCard).toBeVisible();
+    await expect(dockedCard).toContainText("Shuffle the preview draw");
+    await assertNoHorizontalOverflow(page, 320);
+
+    await dockedCard.getByRole("button", { name: "Back" }).click();
+    await expect(dockedCard).toContainText("Inspect a symbol from the grid");
+    await expect(dockedCard).toContainText("Completed ✓");
+
+    await dockedCard.getByRole("button", { name: "Next" }).click();
+    await expect(dockedCard).toContainText("Shuffle the preview draw");
+
+    await dockedCard.getByRole("button", { name: "Skip step" }).click();
+    await expect(dockedCard).toContainText("Move to Targets");
+
+    await dockedCard.getByRole("button", { name: "End tour" }).click();
+    await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Take the tour", exact: true }),
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, 320);
+    return;
+  }
 
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto("/");
@@ -46,17 +123,14 @@ test("runs the Game › Overview pilot from Welcome and from an edited draft at 
   const beforeWelcome = await readStorageEntries(page);
   await takeTour.click();
 
-  // Intro card
   const intro = page.locator('[data-tour-card="active"]');
   await expect(intro).toBeVisible();
   await expect(intro).toContainText("Welcome to the Studio guided tour");
   await intro.getByRole("button", { name: "Start tour" }).click();
 
-  // Step 1: Explain
   await expect(intro).toContainText("Meet the live 5×3 Game overview");
   await intro.getByRole("button", { name: "Next" }).click();
 
-  // Step 2: Action — click real symbol tile inside sandbox
   await expect(intro).toContainText("Inspect a symbol from the grid");
   await expect(
     intro.getByRole("button", { name: "Go to control" }),
@@ -66,7 +140,6 @@ test("runs the Game › Overview pilot from Welcome and from an edited draft at 
     .first()
     .click();
 
-  // Step 3: Shuffle grid + test Back without auto-bounce
   await expect(intro).toContainText("Shuffle the preview draw");
   await intro.getByRole("button", { name: "Back" }).click();
   await expect(intro).toContainText("Inspect a symbol from the grid");
@@ -77,8 +150,8 @@ test("runs the Game › Overview pilot from Welcome and from an edited draft at 
   await page
     .locator('[data-tour-sandbox="true"] [data-tour="overview-shuffle"]')
     .click();
-  await expect(intro).toContainText("Completed ✓");
-  await intro.getByRole("button", { name: "Done" }).click();
+  await expect(intro).toContainText("Move to Targets");
+  await intro.getByRole("button", { name: "End tour" }).click();
 
   await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
   await expect(takeTour).toBeVisible();
@@ -91,13 +164,7 @@ test("runs the Game › Overview pilot from Welcome and from an edited draft at 
   await assertNoHorizontalOverflow(page, 1100);
 
   const beforeDraft = await readStorageEntries(page);
-  await page.getByRole("button", { name: "Help" }).click();
-  const helpPopover = page.getByRole("dialog", { name: "Guided tours" });
-  await expect(helpPopover).toBeVisible();
-  await assertNoHorizontalOverflow(page, 1100);
-
-  await helpPopover.getByRole("button", { name: "Game subsections" }).click();
-  await helpPopover.getByRole("button", { name: "Overview" }).click();
+  await openTourFromHelp(page, "Overview", { expand: "Game subsections" });
 
   await expect(intro).toContainText("Meet the live 5×3 Game overview");
   await intro.getByRole("button", { name: "End tour" }).click();
@@ -108,56 +175,106 @@ test("runs the Game › Overview pilot from Welcome and from an edited draft at 
   expect(await readStorageEntries(page)).toEqual(beforeDraft);
 });
 
-test("docks the tour card inside PhonePanelsSheet at 320px phone width", async ({
+test("runs Targets, Optimize, and Generate tours against the live API without leaking into history", async ({
   page,
   isMobile,
 }) => {
-  test.skip(!isMobile, "mobile-only viewport coverage");
-
-  await page.setViewportSize({ width: 320, height: 640 });
+  test.setTimeout(120_000);
+  const width = isMobile ? 320 : 1280;
+  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
   await page.goto("/");
-  await assertNoHorizontalOverflow(page, 320);
 
-  await page
-    .getByRole("button", { name: "Take the tour", exact: true })
-    .click();
+  // Open a real draft so we can launch stage tours from ? Help and verify zero workspace/storage leak.
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  const beforeDraft = await readStorageEntries(page);
+  const beforeHistory = await readGenerationHistoryIds(page);
+
   const card = page.locator('[data-tour-card="active"]');
-  await expect(card).toBeVisible();
-  await card.getByRole("button", { name: "Start tour" }).click();
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
 
-  await expect(card).toContainText("Meet the live 5×3 Game overview");
+  // 1. Targets tour
+  await openTourFromHelp(page, /^Targets/u);
+  await expect(card).toContainText("Plan your payout mix and RTP");
+  await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Inspect a symbol from the grid");
 
-  // Open PhonePanelsSheet by tapping a symbol tile (advances to Step 3 and opens Inspector sheet!)
-  await page
-    .locator('[data-tour-sandbox="true"] [data-tour="overview-grid"] button')
+  await expect(card).toContainText("Select a winning payout range");
+  await sandbox.locator('[data-tour="targets-row-1"]').click();
+
+  await expect(card).toContainText("Adjust share or lock a range");
+  const lockButton = page.locator('[data-tour="targets-lock-button"]');
+  await expect(lockButton).toBeVisible();
+  await lockButton.click();
+
+  await expect(card).toContainText("Switch to Feature contributions");
+  await sandbox.locator('[data-tour="targets-feature-tab"]').click();
+
+  await expect(card).toContainText(
+    "Feature split, feasibility, and max return",
+  );
+  await card.getByRole("button", { name: "Continue to Optimize" }).click();
+
+  // 2. Optimize tour (ephemeral lines-optimizer-v1 job)
+  await expect(card).toContainText("Optional parameter fitting");
+  await assertNoHorizontalOverflow(page, width);
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Choose a ranking priority");
+  await card.getByRole("button", { name: "Skip step" }).click();
+
+  await expect(card).toContainText("Run an ephemeral comparison");
+  const runButton = page.locator('[data-tour="optimize-run"]').first();
+  await expect(runButton).toBeVisible();
+  await runButton.click();
+
+  await expect(card).toContainText("Inspect a ranked candidate", {
+    timeout: 45_000,
+  });
+  await sandbox
+    .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first()
     .click();
 
-  // TourCard should now be docked inside the open PhonePanelsSheet
-  const dockedCard = page.locator(
-    '[data-tour-card="active"][data-tour-docked="true"]',
+  await expect(card).toContainText("Apply the candidate to the draft");
+  const applyButton = page.locator('[data-tour="optimize-apply"]');
+  await expect(applyButton).toBeEnabled({ timeout: 15_000 });
+  await applyButton.click();
+
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Continue to Generate" }).click();
+
+  // 3. Generate tour (canonical reset + ephemeral 512/512 Preview job)
+  await expect(card).toContainText("Frozen snapshots and Preview budgets");
+  await assertNoHorizontalOverflow(page, width);
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Start a deterministic Preview search");
+  await sandbox.locator('[data-tour="generate-start"]').click();
+
+  await expect(card).toContainText("Inspect a filled payout vessel", {
+    timeout: 45_000,
+  });
+  await sandbox
+    .locator('[data-tour="generate-vessels"] button')
+    .first()
+    .click();
+
+  await expect(card).toContainText("Select the completed run");
+  await sandbox
+    .locator('[data-tour="generate-saved-results"] ul.generation-saved button')
+    .first()
+    .click();
+
+  await expect(card).toContainText("Open Pattern Weights", { timeout: 15_000 });
+  await sandbox.locator('[data-tour="generate-weights-toggle"]').click();
+
+  await expect(card).toContainText(
+    "Refine variety without altering payout math",
   );
-  await expect(dockedCard).toBeVisible();
-  await expect(dockedCard).toContainText("Shuffle the preview draw");
-  await assertNoHorizontalOverflow(page, 320);
+  await card.getByRole("button", { name: "Done" }).click();
 
-  // Tap Back, Skip step, and End tour cleanly while PhonePanelsSheet is open
-  await dockedCard.getByRole("button", { name: "Back" }).click();
-  await expect(dockedCard).toContainText("Inspect a symbol from the grid");
-  await expect(dockedCard).toContainText("Completed ✓");
-
-  await dockedCard.getByRole("button", { name: "Next" }).click();
-  await expect(dockedCard).toContainText("Shuffle the preview draw");
-
-  await dockedCard.getByRole("button", { name: "Skip step" }).click();
-  await expect(dockedCard).toContainText("Completed ✓");
-
-  await dockedCard.getByRole("button", { name: "End tour" }).click();
-  await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Take the tour", exact: true }),
-  ).toBeVisible();
-  await assertNoHorizontalOverflow(page, 320);
+  // Verify complete isolation: sandbox gone, prior draft intact, storage/URL identical, history untouched
+  await expect(sandbox).toHaveCount(0);
+  expect(await readStorageEntries(page)).toEqual(beforeDraft);
+  expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
 });

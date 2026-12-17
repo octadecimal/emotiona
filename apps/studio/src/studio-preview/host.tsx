@@ -16,6 +16,7 @@ import { clearMemoryGenerationState } from "../generation/live-state";
 import { GenerationSelectionProvider } from "../generation/selection";
 import { Landscape } from "../landscape";
 import { TourController } from "../tour-v1/controller";
+import { cancelAllTourEphemeralJobs } from "../tour-v1/ephemeral-jobs";
 import { TourHostContext } from "../tour-v1/signals";
 import type { TourHostContextValue, TourLaunchId } from "../tour-v1/signals";
 import { createStudioDraft } from "./draft";
@@ -373,6 +374,7 @@ export function StudioPreviewHost<Draft>({
   }, [surface, stage, opened, lastStageKey]);
 
   const endTour = useCallback(() => {
+    void cancelAllTourEphemeralJobs();
     clearMemoryGenerationState(viewer);
     setSheetDock(null);
     setPinToolbar(false);
@@ -399,6 +401,7 @@ export function StudioPreviewHost<Draft>({
       }
       if (surface === "tour" && activeTour) {
         if (launchId === "full") {
+          void cancelAllTourEphemeralJobs();
           clearMemoryGenerationState(viewer);
           const fresh = openDraft(registry, tourSource, "game");
           setActiveTour({
@@ -783,6 +786,9 @@ export function StudioPreviewHost<Draft>({
               <TourController
                 launchId={activeTour.launchId}
                 draft={activeTour.opened.draft}
+                canonicalDraft={() =>
+                  registry.decode(activeTour.opened.source.input())
+                }
                 stage={tourStage}
                 setStage={(requested) => {
                   setActiveTour((current) =>

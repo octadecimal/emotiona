@@ -1,0 +1,339 @@
+import {
+  emitTourEvent,
+  subscribeTourEvent,
+  type TourStepContext,
+  type TourStepDef,
+} from "./signals";
+
+async function waitForSelector(
+  ctx: TourStepContext,
+  selector: string,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted || ctx.resolveTarget(selector) !== null) return;
+  await new Promise<void>((resolve) => {
+    const started = performance.now();
+    let frame = 0;
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const check = () => {
+      if (
+        signal.aborted ||
+        ctx.resolveTarget(selector) !== null ||
+        performance.now() - started >= 5000
+      ) {
+        finish();
+        return;
+      }
+      frame = requestAnimationFrame(check);
+    };
+    signal.addEventListener("abort", finish, { once: true });
+    frame = requestAnimationFrame(check);
+  });
+}
+
+async function waitForSavedGeneration(
+  ctx: TourStepContext,
+  signal: AbortSignal,
+): Promise<void> {
+  const hasSaved = () => (ctx.generation?.()?.saved.length ?? 0) > 0;
+  if (signal.aborted || hasSaved()) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(
+        new Error(
+          "The Preview search did not finish in time. Retry to continue.",
+        ),
+      );
+    }, 30_000);
+
+    const check = () => {
+      if (signal.aborted) {
+        cleanup();
+        resolve();
+        return;
+      }
+      if (hasSaved()) {
+        cleanup();
+        resolve();
+      }
+    };
+
+    const onAbort = () => {
+      cleanup();
+      resolve();
+    };
+
+    const unsubSignal = ctx.generationSignal?.subscribe(check);
+    const unsubEvent = subscribeTourEvent((event) => {
+      if (event.type === "generate:completed") {
+        cleanup();
+        resolve();
+      }
+    });
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      unsubSignal?.();
+      unsubEvent();
+      signal.removeEventListener("abort", onAbort);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    check();
+  });
+}
+
+async function waitForSelectedGeneration(
+  ctx: TourStepContext,
+  signal: AbortSignal,
+): Promise<void> {
+  const hasSelected = () => {
+    const snapshot = ctx.generation?.();
+    return Boolean(snapshot?.current && snapshot.report);
+  };
+  if (signal.aborted || hasSelected()) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("The saved search result could not be verified."));
+    }, 10_000);
+
+    const check = () => {
+      if (signal.aborted || hasSelected()) {
+        cleanup();
+        resolve();
+      }
+    };
+
+    const onAbort = () => {
+      cleanup();
+      resolve();
+    };
+
+    const unsubSignal = ctx.generationSignal?.subscribe(check);
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      unsubSignal?.();
+      signal.removeEventListener("abort", onAbort);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    check();
+  });
+}
+
+export const generateSteps: readonly TourStepDef[] = [
+  {
+    id: "generate-intro",
+    kind: "explain",
+    target: '[data-tour="generate-budget"]',
+    title: "Frozen snapshots and Preview budgets",
+    body: "Generate freezes your game and targets into an immutable search snapshot with Pause/Resume checkpoints. For this walkthrough, any earlier sandbox tweaks are reset to canonical Orchard Free Spins so the 512-seed Preview preset fills every payout vessel cleanly.",
+    entry: { stage: "generate", resetCanonicalDraft: true },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
+  },
+  {
+    id: "generate-start",
+    kind: "action",
+    target: '[data-tour="generate-start"]',
+    title: "Start a deterministic Preview search",
+    body: "Click Start search to run an ephemeral 512/512 Preview job with a pinned tour seed. The tour waits for completion on this stage so polling never stalls before moving on.",
+    entry: { stage: "generate", resetCanonicalDraft: true },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+      await waitForSelector(ctx, '[data-tour="generate-start"]', signal);
+    },
+    captureBaseline: (ctx) => ctx.generation?.()?.saved.length ?? 0,
+    subscribe: (ctx, onChange) => {
+      const unsubEvent = subscribeTourEvent((event) => {
+        if (
+          event.type === "generate:started" ||
+          event.type === "generate:completed"
+        ) {
+          onChange(event);
+        }
+      });
+      const unsubGen = ctx.generationSignal?.subscribe(() => onChange());
+      return () => {
+        unsubEvent();
+        unsubGen?.();
+      };
+    },
+    isSatisfied: (ctx, baseline, lastEvent) => {
+      if (
+        lastEvent?.type === "generate:started" ||
+        lastEvent?.type === "generate:completed"
+      ) {
+        return true;
+      }
+      const savedCount = ctx.generation?.()?.saved.length ?? 0;
+      return typeof baseline === "number" && savedCount > baseline;
+    },
+    performSkip: (ctx) => {
+      if ((ctx.generation?.()?.saved.length ?? 0) > 0) return;
+      const startButton = ctx.resolveTarget('[data-tour="generate-start"]');
+      if (startButton) {
+        startButton.click();
+        return;
+      }
+      emitTourEvent({ type: "generate:started", jobId: "tour-skip" });
+    },
+  },
+  {
+    id: "generate-vessels",
+    kind: "action",
+    target: '[data-tour="generate-vessels"]',
+    title: "Inspect a filled payout vessel",
+    body: "Every payout vessel reached its seed quota. Click any filled vessel to open the Bucket inspector and review retained seeds, exact payouts, and saturation caps.",
+    preparingMessage: "Running 512-seed Preview search…",
+    entry: { stage: "generate" },
+    before: async (ctx, signal) => {
+      if ((ctx.generation?.()?.saved.length ?? 0) === 0) {
+        const startButton = ctx.resolveTarget('[data-tour="generate-start"]');
+        if (startButton && !(startButton as HTMLButtonElement).disabled) {
+          startButton.click();
+        }
+      }
+      await waitForSavedGeneration(ctx, signal);
+      if (signal.aborted) return;
+      await ctx.closeSheet?.(signal);
+      await waitForSelector(ctx, '[data-tour="generate-vessels"]', signal);
+    },
+    captureBaseline: () => null,
+    subscribe: (_ctx, onChange) =>
+      subscribeTourEvent((event) => {
+        if (event.type === "generate:vessel") onChange(event);
+      }),
+    isSatisfied: (_ctx, _baseline, lastEvent) =>
+      lastEvent?.type === "generate:vessel",
+    performSkip: (ctx) => {
+      const buttons = Array.from(
+        ctx
+          .resolveTarget('[data-tour="generate-vessels"]')
+          ?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+      );
+      const target = buttons[1] ?? buttons[0];
+      if (target) {
+        target.click();
+        return;
+      }
+      emitTourEvent({ type: "generate:vessel" });
+    },
+  },
+  {
+    id: "generate-saved-results",
+    kind: "action",
+    target: '[data-tour="generate-saved-results"]',
+    title: "Select the completed run",
+    body: "Click the completed Result button in Saved results to verify and activate this run—carrying it directly into Pattern Weights, Analyze, and Export.",
+    entry: { stage: "generate" },
+    before: async (ctx, signal) => {
+      await waitForSavedGeneration(ctx, signal);
+      if (signal.aborted) return;
+      await ctx.closeSheet?.(signal);
+      await waitForSelector(
+        ctx,
+        '[data-tour="generate-saved-results"] button',
+        signal,
+      );
+    },
+    captureBaseline: (ctx) => ctx.generation?.()?.current?.id ?? null,
+    subscribe: (ctx, onChange) => {
+      const unsubEvent = subscribeTourEvent((event) => {
+        if (event.type === "generate:saved-select") onChange(event);
+      });
+      const unsubGen = ctx.generationSignal?.subscribe(() => onChange());
+      return () => {
+        unsubEvent();
+        unsubGen?.();
+      };
+    },
+    isSatisfied: (ctx, baseline, lastEvent) => {
+      if (lastEvent?.type === "generate:saved-select") return true;
+      const snapshot = ctx.generation?.();
+      return Boolean(
+        snapshot?.current &&
+        snapshot.report &&
+        snapshot.current.id !== baseline,
+      );
+    },
+    performSkip: async (ctx) => {
+      const resultButton = ctx
+        .resolveTarget('[data-tour="generate-saved-results"]')
+        ?.querySelector<HTMLButtonElement>("ul.generation-saved button");
+      if (resultButton) {
+        resultButton.click();
+        const controller = new AbortController();
+        await waitForSelectedGeneration(ctx, controller.signal);
+        return;
+      }
+      emitTourEvent({ type: "generate:saved-select", runId: "tour-skip" });
+    },
+  },
+  {
+    id: "generate-weights",
+    kind: "action",
+    target: '[data-tour="generate-weights-toggle"]',
+    title: "Open Pattern Weights",
+    body: "Click Inspect payout weights to open the Pattern Weights panel and explore how win patterns inside a payout bucket can be rebalanced with color sliders.",
+    entry: { stage: "generate" },
+    before: async (ctx, signal) => {
+      await waitForSavedGeneration(ctx, signal);
+      if (signal.aborted) return;
+      await ctx.closeSheet?.(signal);
+      if (!ctx.generation?.()?.current) {
+        const resultButton = ctx
+          .resolveTarget('[data-tour="generate-saved-results"]')
+          ?.querySelector<HTMLButtonElement>("ul.generation-saved button");
+        resultButton?.click();
+      }
+      await waitForSelectedGeneration(ctx, signal);
+      if (signal.aborted) return;
+      await waitForSelector(
+        ctx,
+        '[data-tour="generate-weights-toggle"]',
+        signal,
+      );
+    },
+    captureBaseline: () => null,
+    subscribe: (_ctx, onChange) =>
+      subscribeTourEvent((event) => {
+        if (event.type === "generate:weights") onChange(event);
+      }),
+    isSatisfied: (_ctx, _baseline, lastEvent) =>
+      lastEvent?.type === "generate:weights",
+    performSkip: (ctx) => {
+      const button = ctx.resolveTarget('[data-tour="generate-weights-toggle"]');
+      if (button) {
+        button.click();
+        return;
+      }
+      emitTourEvent({ type: "generate:weights" });
+    },
+  },
+  {
+    id: "generate-weights-explain",
+    kind: "explain",
+    target: '[data-tour="generate-weight-inspector"]',
+    title: "Refine variety without altering payout math",
+    body: "Pattern Weights let you shape which visual win patterns appear when an exact payout lands while keeping its total probability and RTP locked. Your selected run is now ready for Analyze and Export.",
+    entry: { stage: "generate" },
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+      if (!ctx.resolveTarget('[data-tour="generate-weight-inspector"]')) {
+        ctx.resolveTarget('[data-tour="generate-weights-toggle"]')?.click();
+      }
+      await waitForSelector(
+        ctx,
+        '[data-tour="generate-weight-inspector"]',
+        signal,
+      );
+    },
+  },
+];

@@ -143,10 +143,16 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
     ]);
   });
 
-  it("reports availability accurately for Slice 2 wired vs unwired launches", () => {
+  it("reports availability accurately for wired vs unwired launches", () => {
     expect(isTourLaunchAvailable("full")).toBe(true);
     expect(isTourLaunchAvailable("game")).toBe(true);
     expect(isTourLaunchAvailable("game:overview")).toBe(true);
+    expect(isTourLaunchAvailable("targets")).toBe(true);
+    expect(isTourLaunchAvailable("targets:overview")).toBe(true);
+    expect(isTourLaunchAvailable("optimize")).toBe(true);
+    expect(isTourLaunchAvailable("optimize:overview")).toBe(true);
+    expect(isTourLaunchAvailable("generate")).toBe(true);
+    expect(isTourLaunchAvailable("generate:overview")).toBe(true);
 
     expect(isTourLaunchAvailable("game:symbols")).toBe(false);
     expect(isTourLaunchAvailable("game:reels")).toBe(false);
@@ -154,10 +160,6 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
     expect(isTourLaunchAvailable("game:paylines")).toBe(false);
     expect(isTourLaunchAvailable("game:win-rules")).toBe(false);
     expect(isTourLaunchAvailable("game:features")).toBe(false);
-    expect(isTourLaunchAvailable("targets")).toBe(false);
-    expect(isTourLaunchAvailable("targets:overview")).toBe(false);
-    expect(isTourLaunchAvailable("optimize")).toBe(false);
-    expect(isTourLaunchAvailable("generate")).toBe(false);
     expect(isTourLaunchAvailable("analyze")).toBe(false);
     expect(isTourLaunchAvailable("analyze:results")).toBe(false);
     expect(isTourLaunchAvailable("export")).toBe(false);
@@ -173,10 +175,10 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
   });
 });
 
-describe("compileTour on default Slice 2 catalog", () => {
-  it("compiles full tour with 1-card welcome intro and 3 Game › Overview steps", () => {
+describe("compileTour on default catalog", () => {
+  it("compiles full tour with 1-card welcome intro, wired stages, and stage bridges", () => {
     const compiled = compileTour("full");
-    expect(compiled).toHaveLength(4);
+    expect(compiled.length).toBeGreaterThan(10);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");
@@ -184,16 +186,13 @@ describe("compileTour on default Slice 2 catalog", () => {
     expect(intro?.step.placement).toBe("center");
     expect(intro?.isBridge).toBe(false);
 
-    expect(compiled.slice(1).map((item) => item.step.id)).toEqual([
+    expect(compiled.slice(1, 4).map((item) => item.step.id)).toEqual([
       "game-overview-intro",
       "game-overview-select-symbol",
       "game-overview-shuffle",
     ]);
-    expect(compiled.slice(1).map((item) => item.breadcrumb)).toEqual([
-      "1 of 6 · Game › Overview · 1 of 3",
-      "1 of 6 · Game › Overview · 2 of 3",
-      "1 of 6 · Game › Overview · 3 of 3",
-    ]);
+    expect(compiled[4]?.isBridge).toBe(true);
+    expect(compiled[4]?.step.target).toBe('[data-tour="stage-targets"]');
 
     const last = compiled[compiled.length - 1];
     expect(last?.isLeafEnd).toBe(true);
@@ -213,7 +212,7 @@ describe("compileTour on default Slice 2 catalog", () => {
     ]);
   });
 
-  it("compiles standalone game:overview leaf with exact breadcrumbs", () => {
+  it("compiles standalone game:overview leaf with next stage continuation", () => {
     const compiled = compileTour("game:overview");
     expect(compiled).toHaveLength(3);
     expect(compiled.map((item) => item.step.id)).toEqual([
@@ -227,12 +226,13 @@ describe("compileTour on default Slice 2 catalog", () => {
       "Game › Overview · 3 of 3",
     ]);
     expect(compiled[2]?.isLeafEnd).toBe(true);
-    expect(compiled[2]?.isFinalLeaf).toBe(true);
-    expect(compiled[2]?.nextLaunchId).toBeNull();
+    expect(compiled[2]?.isFinalLeaf).toBe(false);
+    expect(compiled[2]?.nextLaunchId).toBe("targets");
+    expect(compiled[2]?.nextLabel).toBe("Targets");
   });
 
   it("returns an empty list for unwired launches", () => {
-    expect(compileTour("targets")).toEqual([]);
+    expect(compileTour("analyze")).toEqual([]);
     expect(compileTour("export:replay")).toEqual([]);
   });
 });

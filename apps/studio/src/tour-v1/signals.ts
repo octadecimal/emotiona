@@ -1,5 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Placement } from "react-joyride";
+import type { GenerationReport } from "../generation/report";
+import type { SavedGenerationRun } from "../generation/selection";
 import type { StudioDraft, StudioSelection } from "../studio-preview/draft";
 import type { GameView } from "../studio-preview/lines-game-view";
 import type { Stage } from "../studio-preview/registry";
@@ -28,6 +30,12 @@ export type TourEvent =
   | { readonly type: "overview:shuffle" }
   | { readonly type: "reels:scrub" }
   | { readonly type: "paylines:overlay" }
+  | { readonly type: "optimize:candidate" }
+  | { readonly type: "generate:started"; readonly jobId: string }
+  | { readonly type: "generate:completed"; readonly runId: string }
+  | { readonly type: "generate:vessel" }
+  | { readonly type: "generate:weights" }
+  | { readonly type: "generate:saved-select"; readonly runId: string }
   | { readonly type: "analyze:metric" }
   | { readonly type: "analyze:session-scrub" }
   | { readonly type: "export:check-expand" }
@@ -60,6 +68,13 @@ export interface TourReadableSignal<T> {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
+export interface TourGenerationSnapshot {
+  readonly owner: string;
+  readonly current: SavedGenerationRun | null;
+  readonly report: GenerationReport | null;
+  readonly saved: readonly SavedGenerationRun[];
+}
+
 export interface TourStepContext {
   readonly draft: StudioDraft<unknown>;
   readonly stage: () => Stage | undefined;
@@ -68,7 +83,11 @@ export interface TourStepContext {
   readonly inspect: (selected: StudioSelection) => void;
   readonly sandboxRoot: () => HTMLElement | null;
   readonly sheetDock: () => HTMLElement | null;
+  readonly closeSheet?: ((signal?: AbortSignal) => Promise<void>) | undefined;
   readonly resolveTarget: (selector: string) => HTMLElement | null;
+  readonly generation?: (() => TourGenerationSnapshot | null) | undefined;
+  readonly generationSignal?:
+    TourReadableSignal<TourGenerationSnapshot | null> | undefined;
 }
 
 export type TourStepKind = "intro" | "explain" | "action";
@@ -79,6 +98,7 @@ export interface TourStepDef {
   readonly target: string;
   readonly title: string;
   readonly body: string;
+  readonly preparingMessage?: string | undefined;
   readonly placement?: Placement | "auto" | "center" | undefined;
   readonly isFixed?: boolean | undefined;
   readonly pinToolbar?: boolean | undefined;

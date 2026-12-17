@@ -1,5 +1,6 @@
 import { signal } from "./draft";
 import type { StudioDraft } from "./draft";
+import { registerTourEphemeralJob } from "../tour-v1/ephemeral-jobs";
 import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
 import {
   fitEvidence,
@@ -162,7 +163,13 @@ function createFitSession(draft: Draft) {
       reset("idle");
       scope.set(next);
     },
-    async start(owner: string) {
+    async start(
+      owner: string,
+      options?: {
+        readonly ephemeral?: boolean | undefined;
+        readonly sampleSeed?: readonly number[] | undefined;
+      },
+    ) {
       if (!owner || activeJob || applying.get() || draft.pending.get()) return;
       draft.finishEdit();
       const revision = draft.revision.get();
@@ -187,18 +194,33 @@ function createFitSession(draft: Draft) {
       state.set({ kind: "running", cursor: 0 });
       let submitted = false;
       let terminal = false;
+      let cancelledByTour = false;
+      const unregisterTourJob = options?.ephemeral
+        ? registerTourEphemeralJob(job.id, () => {
+            if (active()) reset("cancelled");
+            if (submitted && !terminal && !cancelledByTour) {
+              cancelledByTour = true;
+              return cancelFit(job).catch(() => undefined);
+            }
+            return undefined;
+          })
+        : undefined;
       try {
-        const settings = fitSettings(
-          revision.value,
-          scope.get(),
-          Array.from(crypto.getRandomValues(new Uint8Array(32))),
-        );
+        const sampleSeed = options?.sampleSeed
+          ? [...options.sampleSeed]
+          : Array.from(crypto.getRandomValues(new Uint8Array(32)));
+        const settings = fitSettings(revision.value, scope.get(), sampleSeed);
         const scoring = fitScoring(revision.value, settings);
         const identity = await fitIdentity(revision.value);
         if (!active()) return;
         submitted = true;
         const outcome = await runFit(
-          { ...job, ...identity, settings },
+          {
+            ...job,
+            ...identity,
+            settings,
+            ...(options?.ephemeral ? { ephemeral: true } : {}),
+          },
           active,
           ({ cursor, seedCount }) =>
             state.set({ kind: "running", cursor, seedCount }),
@@ -238,8 +260,9 @@ function createFitSession(draft: Draft) {
           state.set({ kind: "error", message: errorMessage(error) });
       } finally {
         unsubscribe();
+        unregisterTourJob?.();
         if (active()) activeJob = undefined;
-        if (submitted && !terminal) {
+        if (submitted && !terminal && !cancelledByTour) {
           // A cancelled submit may still enqueue before its response arrives.
           // Fence it once the submit settles. The local discard is immediate.
           await cancelFit(job).catch(() => undefined);

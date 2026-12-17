@@ -3,6 +3,9 @@ import type { LinesDraft } from "../studio-preview/lines-draft";
 import { gameView } from "../studio-preview/lines-game-view";
 import type { Stage } from "../studio-preview/registry";
 import { gameOverviewSteps } from "./game-overview-tour";
+import { generateSteps } from "./generate-tour";
+import { optimizeSteps } from "./optimize-tour";
+import { targetsSteps } from "./targets-tour";
 import type {
   TourLaunchId,
   TourLeafId,
@@ -123,42 +126,42 @@ export const tourCatalog: readonly TourStageNode[] = [
   {
     id: "targets",
     label: "Targets",
-    available: false,
+    available: true,
     directLeaf: {
       id: "targets:overview",
       stage: "targets",
       label: "Targets",
-      available: false,
+      available: true,
       entry: { stage: "targets" },
-      steps: [],
+      steps: targetsSteps,
     },
     children: [],
   },
   {
     id: "optimize",
     label: "Optimize",
-    available: false,
+    available: true,
     directLeaf: {
       id: "optimize:overview",
       stage: "optimize",
       label: "Optimize",
-      available: false,
+      available: true,
       entry: { stage: "optimize" },
-      steps: [],
+      steps: optimizeSteps,
     },
     children: [],
   },
   {
     id: "generate",
     label: "Generate",
-    available: false,
+    available: true,
     directLeaf: {
       id: "generate:overview",
       stage: "generate",
       label: "Generate",
-      available: false,
-      entry: { stage: "generate" },
-      steps: [],
+      available: true,
+      entry: { stage: "generate", resetCanonicalDraft: true },
+      steps: generateSteps,
     },
     children: [],
   },

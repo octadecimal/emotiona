@@ -7,11 +7,18 @@ import {
 } from "../studio-preview/inspector-slot";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { orchardFreeSpinsTourSeedPrefix } from "../studio-preview/orchard-free-spins";
 import type { EditorProps } from "../studio-preview/registry";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { multiplier, targetSelection } from "../targets/live-mix-display";
 import {
+  registerTourEphemeralJob,
+  unregisterTourEphemeralJob,
+} from "../tour-v1/ephemeral-jobs";
+import { emitTourEvent, useTourHost } from "../tour-v1/signals";
+import {
+  changeGenerationJob,
   extendGenerationJob,
   GenerationEvidenceError,
   generationMessage,
@@ -180,7 +187,11 @@ function BudgetForm({
   }
 
   return (
-    <form className="studio-preview-card generation-card" onSubmit={submit}>
+    <form
+      className="studio-preview-card generation-card"
+      data-tour={source ? undefined : "generate-budget"}
+      onSubmit={submit}
+    >
       <h2>{source ? "Extend search budget" : "Search budget"}</h2>
       {!source && (
         <div
@@ -304,6 +315,7 @@ function BudgetForm({
         <button
           type="submit"
           className="studio-preview-primary"
+          data-tour={source ? undefined : "generate-start"}
           disabled={!canSubmit || busy || (payoutOnly && !payoutOnlyApproved)}
         >
           {source
@@ -507,7 +519,11 @@ function LiveJob({
     ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
-  const run = useLiveGeneration(live, owner, (ref) => selection?.remember(ref));
+  const run = useLiveGeneration(live, owner, (ref) => {
+    selection?.remember(ref);
+    unregisterTourEphemeralJob(ref.id);
+    emitTourEvent({ type: "generate:completed", runId: ref.id });
+  });
   const [extension, setExtension] = useState(false);
   const { job, frames, saved } = run;
   const last = frames.at(-1);
@@ -527,6 +543,11 @@ function LiveJob({
     job.expiresAt !== null &&
     run.settled &&
     run.connection === "connected";
+  useEffect(() => {
+    if (terminal) {
+      unregisterTourEphemeralJob(live.id);
+    }
+  }, [live.id, terminal]);
   const canReconnect =
     run.connection === "wrong-owner" ||
     run.connection === "stopped" ||
@@ -869,6 +890,7 @@ function SavedResults({
       if (next.signal.aborted) return;
       selection.select(run, report);
       onToggleInspect(false);
+      emitTourEvent({ type: "generate:saved-select", runId: run.id });
     } catch (error) {
       if (!next.signal.aborted)
         setIssue(
@@ -884,6 +906,7 @@ function SavedResults({
   return (
     <section
       className="studio-preview-card generation-card"
+      data-tour="generate-saved-results"
       aria-label="Saved results"
     >
       <h2>Saved results</h2>
@@ -917,6 +940,7 @@ function SavedResults({
             <button
               type="button"
               className="studio-preview-soft"
+              data-tour="generate-weights-toggle"
               aria-expanded={inspecting}
               onClick={() => onToggleInspect(!inspecting)}
             >
@@ -955,6 +979,7 @@ function GenerateWorkspace({
     ((group: GenerationReport["groups"][number]) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
+  const tourHost = useTourHost();
   const storage = selection?.storage ?? "persistent";
   const { openInspector } = useStageInspector();
   const roundTargetsRevision = useStudioSelector(
@@ -991,7 +1016,9 @@ function GenerateWorkspace({
 
   const handleToggleWeights = useCallback((open: boolean) => {
     setInspectingWeights(open);
-    if (!open) {
+    if (open) {
+      emitTourEvent({ type: "generate:weights" });
+    } else {
       setWeightTarget(undefined);
     }
   }, []);
@@ -1002,6 +1029,7 @@ function GenerateWorkspace({
       setActiveTab("discovery");
       setInspectingWeights(true);
       setWeightTarget({ groupId, payout, token: targetToken.current });
+      emitTourEvent({ type: "generate:weights" });
       openInspector();
     },
     [openInspector],
@@ -1061,7 +1089,9 @@ function GenerateWorkspace({
       if (storage === "memory") renewGenerationDeadline(owner, next, "memory");
       else renewGenerationDeadline(owner, next);
       publish(next);
+      emitTourEvent({ type: "generate:started", jobId: id });
     } catch (error) {
+      unregisterTourEphemeralJob(id);
       if (!signal.aborted) setIssue(generationMessage(error));
     } finally {
       if (!signal.aborted) {
@@ -1092,16 +1122,42 @@ function GenerateWorkspace({
     const authoring: unknown = JSON.parse(linesAuthoringJson(current));
     const plan = feasibilityPlan(buildAllocationLedger(current.targets));
     const { seedBudget, maxRetained } = budget;
+    const ephemeral = Boolean(tourHost?.active);
     const settings: GenerationSettings = {
-      seedPrefix: Array.from(crypto.getRandomValues(new Uint8Array(24))),
+      seedPrefix: ephemeral
+        ? [...orchardFreeSpinsTourSeedPrefix]
+        : Array.from(crypto.getRandomValues(new Uint8Array(24))),
       seedBudget,
       maxRetained,
       evidenceSeeds: Math.min(64, seedBudget),
       enumerationLimit: 10_000,
       retentionPolicy: "per-bucket",
     };
+    if (ephemeral) {
+      registerTourEphemeralJob(id, () =>
+        changeGenerationJob(
+          id,
+          "cancel",
+          owner,
+          AbortSignal.timeout(5_000),
+        ).then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+    }
     void enqueue(id, budget, (signal) =>
-      submitGeneration({ owner, id, draft: authoring, plan, settings }, signal),
+      submitGeneration(
+        {
+          owner,
+          id,
+          draft: authoring,
+          plan,
+          settings,
+          ...(ephemeral ? { ephemeral: true } : {}),
+        },
+        signal,
+      ),
     );
   }
 

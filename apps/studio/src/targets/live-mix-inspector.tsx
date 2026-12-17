@@ -208,6 +208,7 @@ function TargetControls<Draft extends TargetDraft>({
   return (
     <div
       className="studio-mix-inspector"
+      data-tour="targets-inspector-controls"
       onKeyDown={(event) => {
         if (event.key === "Escape" && invalid) {
           event.preventDefault();
@@ -320,6 +321,7 @@ function TargetControls<Draft extends TargetDraft>({
         <button
           type="button"
           className="studio-preview-outline studio-preview-full studio-mix-lock"
+          data-tour="targets-lock-button"
           disabled={!!invalid}
           aria-pressed={locked}
           onClick={() => {

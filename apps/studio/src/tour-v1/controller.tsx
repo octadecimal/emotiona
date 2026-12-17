@@ -13,6 +13,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { EVENTS, Joyride } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
+import { useGenerationSelection } from "../generation/selection";
 import {
   signal,
   useStudioValue,
@@ -21,14 +22,21 @@ import {
 } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { gameView } from "../studio-preview/lines-game-view";
+import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import type { Stage } from "../studio-preview/registry";
 import { compileTour, type CompiledStep } from "./catalog";
-import type { TourEvent, TourLaunchId, TourStepContext } from "./signals";
+import type {
+  TourEvent,
+  TourGenerationSnapshot,
+  TourLaunchId,
+  TourStepContext,
+} from "./signals";
 import "./tour.css";
 
 export interface TourControllerProps<Draft> {
   readonly launchId: TourLaunchId;
   readonly draft: StudioDraft<Draft>;
+  readonly canonicalDraft?: (() => Draft) | undefined;
   readonly stage: Stage | undefined;
   readonly setStage: (stage: Stage) => void;
   readonly sandboxRootRef: RefObject<HTMLElement | null>;
@@ -79,8 +87,10 @@ export function resolveTourTarget(
 ): HTMLElement | null {
   if (selector === "body") return document.body;
   const containers: HTMLElement[] = [];
-  if (sheetDock) containers.push(sheetDock);
-  if (root && root !== sheetDock) containers.push(root);
+  const sheetDialog =
+    sheetDock?.closest<HTMLElement>('[role="dialog"]') ?? sheetDock ?? null;
+  if (sheetDialog) containers.push(sheetDialog);
+  if (root && root !== sheetDialog) containers.push(root);
   for (const container of containers) {
     const matches = container.querySelectorAll<HTMLElement>(selector);
     for (const match of matches) {
@@ -489,6 +499,7 @@ type PrepState =
 function TourSession<Draft>({
   launchId,
   draft,
+  canonicalDraft,
   stage,
   setStage,
   sandboxRootRef,
@@ -498,6 +509,7 @@ function TourSession<Draft>({
   onLaunchChange,
   onEnd,
 }: TourControllerProps<Draft>) {
+  const generationSelection = useGenerationSelection();
   const compiledSteps = useMemo(() => compileTour(launchId), [launchId]);
   const [visit, setVisit] = useState<Visit>({ index: 0, attempt: 0 });
   const [completedSteps, setCompletedSteps] = useState<ReadonlySet<string>>(
@@ -514,9 +526,29 @@ function TourSession<Draft>({
   if (stageSignalRef.current === null) {
     stageSignalRef.current = signal<Stage | undefined>(stage);
   }
+  const generationSnapshot = useMemo<TourGenerationSnapshot | null>(
+    () =>
+      generationSelection
+        ? {
+            owner: generationSelection.owner,
+            current: generationSelection.current,
+            report: generationSelection.report,
+            saved: generationSelection.saved,
+          }
+        : null,
+    [generationSelection],
+  );
+  const generationSignalRef =
+    useRef<ReturnType<typeof signal<TourGenerationSnapshot | null>>>(null);
+  if (generationSignalRef.current === null) {
+    generationSignalRef.current = signal<TourGenerationSnapshot | null>(
+      generationSnapshot,
+    );
+  }
   const stageRef = useRef(stage);
   const sheetDockRef = useRef(sheetDock);
   const setStageRef = useRef(setStage);
+  const generationRef = useRef(generationSnapshot);
   const abortRef = useRef<AbortController | null>(null);
   const skipInFlightRef = useRef(false);
 
@@ -537,6 +569,11 @@ function TourSession<Draft>({
   }, [stage]);
 
   useLayoutEffect(() => {
+    generationRef.current = generationSnapshot;
+    generationSignalRef.current?.set(generationSnapshot);
+  }, [generationSnapshot]);
+
+  useLayoutEffect(() => {
     sheetDockRef.current = sheetDock;
   }, [sheetDock]);
 
@@ -544,9 +581,43 @@ function TourSession<Draft>({
     setStageRef.current = setStage;
   }, [setStage]);
 
+  const closeSheet = useEffectEvent((signal?: AbortSignal): Promise<void> => {
+    const dock = sheetDockRef.current;
+    if (!dock || signal?.aborted) return Promise.resolve();
+    const dialog = dock.closest<HTMLElement>('[role="dialog"]') ?? dock;
+    const closeButton = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close panels"], button[aria-label="Close draft menu"]',
+    );
+    if (!closeButton || closeButton.disabled) return Promise.resolve();
+    closeButton.click();
+    return new Promise((resolve) => {
+      const started = performance.now();
+      let frame = 0;
+      const done = () => {
+        cancelAnimationFrame(frame);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      };
+      const check = () => {
+        if (
+          signal?.aborted ||
+          sheetDockRef.current === null ||
+          performance.now() - started >= 600
+        ) {
+          done();
+          return;
+        }
+        frame = requestAnimationFrame(check);
+      };
+      signal?.addEventListener("abort", done, { once: true });
+      frame = requestAnimationFrame(check);
+    });
+  });
+
   const buildStepContext = useEffectEvent((): TourStepContext => {
     const stageSig = stageSignalRef.current;
-    if (!stageSig) {
+    const genSig = generationSignalRef.current;
+    if (!stageSig || !genSig) {
       throw new Error("Tour stage signal is not initialized.");
     }
     return {
@@ -559,18 +630,29 @@ function TourSession<Draft>({
       },
       sandboxRoot: () => sandboxRootRef.current,
       sheetDock: () => sheetDockRef.current,
+      closeSheet,
       resolveTarget: (selector: string) =>
         resolveTourTarget(
           sandboxRootRef.current,
           selector,
           sheetDockRef.current,
         ),
+      generation: () => generationRef.current,
+      generationSignal: genSig,
     };
   });
 
   const applyStepEntry = useEffectEvent((compiled: CompiledStep) => {
     const { entry } = compiled.step;
     if (!entry) return;
+    if (entry.resetCanonicalDraft && draft.dirty.get()) {
+      draft.discardPending();
+      const canonical = canonicalDraft
+        ? canonicalDraft()
+        : (orchardFreeSpins as unknown as Draft);
+      draft.edit("Reset tour sandbox to canonical fixture", () => canonical);
+      draft.markSaved(draft.revision.get().value);
+    }
     if (stageRef.current !== entry.stage) {
       setStageRef.current(entry.stage);
     }
@@ -902,7 +984,7 @@ function TourSession<Draft>({
     const loadingCard = (
       <TourStatusCard
         status="preparing"
-        message="Preparing tour step…"
+        message={current.step.preparingMessage ?? "Preparing tour step…"}
         canGoBack={visit.index > 0}
         docked={sheetDock !== null}
         onBack={handleBack}
