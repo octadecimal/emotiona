@@ -1269,17 +1269,18 @@ fn per_bucket_retains_unbiased_earliest_matches_compatible_with_diversity_fittin
 }
 
 #[test]
-fn per_bucket_overflow_for_diversity_never_starves_other_floors_and_rejects_out_of_order_scans() {
-    // 2 payouts: 0x (common, only 2 distinct grids where grid #2 is 1/20 of losses)
-    // and 5x (rare, 1/200). With small cap on 0x and grids=2, 0x may exceed its
-    // nominal cap to satisfy grids=2 while strictly reserving 5x's floor.
+fn per_bucket_hard_caps_stay_unbiased_prevent_starvation_and_reject_gapped_scans() {
+    // 2 payouts: 0x (common, mostly one visible grid) and 5x (rare, 1/400).
+    // With grids=4 on 0x and max_retained=8, 0x gets cap=5 and 5x gets cap=3.
+    // Hard caps keep strictly the earliest `cap` hits per bucket without
+    // over-retaining for diversity, reporting any unmet minimum as a shortfall.
     let mut r1 = vec!["b"; 20];
     r1[0] = "a";
-    let mut r2 = vec!["c"; 10];
+    let mut r2 = vec!["c"; 20];
     r2[0] = "a";
     let draft = json!({
         "version": 1, "evaluatorVersion": 1, "streamVersion": 1,
-        "id": "overflow-diversity", "modeId": "base",
+        "id": "hard-cap-diversity", "modeId": "base",
         "modes": [{
             "id": "base",
             "symbols": ["a", "b", "c"],
@@ -1298,7 +1299,7 @@ fn per_bucket_overflow_for_diversity_never_starves_other_floors_and_rejects_out_
                 payout: Amount(0),
                 probability: share(1, 2),
                 minima: DiversityMinima {
-                    grids: 3,
+                    grids: 4,
                     ..DiversityMinima::default()
                 },
             },
@@ -1313,27 +1314,51 @@ fn per_bucket_overflow_for_diversity_never_starves_other_floors_and_rejects_out_
         ],
         ranges: vec![],
     };
-    let run = Generation::prepare(
-        &snapshot,
-        &plan,
-        Settings {
-            seed_prefix: [13; 24],
-            seed_budget: 2_000,
-            evidence_seeds: 0,
-            enumeration_limit: 200,
-            max_retained: 8,
-            retention_policy: RetentionPolicy::PerBucket,
-        },
-    )
-    .unwrap();
+    let settings = Settings {
+        seed_prefix: [13; 24],
+        seed_budget: 5_000,
+        evidence_seeds: 0,
+        enumeration_limit: 400,
+        max_retained: 8,
+        retention_policy: RetentionPolicy::PerBucket,
+    };
+    let run = Generation::prepare(&snapshot, &plan, settings).unwrap();
+    let caps = run.retention_caps().unwrap();
     let mut discovery = run.start();
-    run.scan(&mut discovery, 0..2_000).unwrap();
+    run.scan(&mut discovery, 0..5_000).unwrap();
+    assert!(discovery.is_saturated());
+    let searched = discovery.searched();
+    assert!(searched < 5_000);
+
+    // Independently collect earliest `cap` ordinals per bucket and verify exact equality.
+    let mut expected_by_payout: BTreeMap<Amount, Vec<u32>> = BTreeMap::new();
+    let rules = run.allocation().identity().rules();
+    for ordinal in 0..searched {
+        let mut seed = [0u8; 32];
+        seed[..24].copy_from_slice(&settings.seed_prefix);
+        seed[24..].copy_from_slice(&u64::from(ordinal).to_be_bytes());
+        let round = play_resolved_round(&snapshot, seed, rules).unwrap();
+        if let Some(payout) = round.allocation_payout() {
+            let entry = expected_by_payout.entry(payout).or_default();
+            if entry.len() < caps[&payout] as usize {
+                entry.push(ordinal);
+            }
+        }
+    }
+
     let pool = run.build_pool(&discovery).unwrap();
-    assert!(pool.is_complete(), "shortfalls: {:?}", pool.shortfalls());
     assert!(pool.is_saturated());
-    assert!(discovery.outcomes().len() <= 8);
-    assert!(pool.buckets()[0].diversity.grids >= 3);
-    assert!(pool.buckets()[1].diversity.distinct_seeds >= 2);
+    assert!(!pool.is_complete());
+    assert_eq!(pool.shortfalls().len(), 1);
+    assert_eq!(pool.shortfalls()[0].scope, CoverageScope::Exact);
+    assert_eq!(pool.shortfalls()[0].lower, Amount(0));
+    assert!(pool.shortfalls()[0].actual.grids < 4);
+    for bucket in pool.buckets() {
+        let cap = bucket.retention_cap.unwrap() as usize;
+        assert_eq!(bucket.outcomes.len(), cap);
+        let actual: Vec<u32> = bucket.outcomes.iter().map(|o| o.ordinal).collect();
+        assert_eq!(actual, expected_by_payout[&bucket.payout]);
+    }
     let checkpoint = discovery.checkpoint().unwrap();
     assert_eq!(
         run.restore(&checkpoint).unwrap().checkpoint().unwrap(),
@@ -1361,4 +1386,111 @@ fn per_bucket_overflow_for_diversity_never_starves_other_floors_and_rejects_out_
         run.merge(&mut ordered, shard),
         Err(Error::InvalidRange)
     ));
+}
+
+#[test]
+fn per_bucket_unmet_whole_range_patterns_never_starve_rare_bucket_cap() {
+    // 0x (common), 1x (common, single pattern), and 50x (rare, single pattern).
+    // A whole-range [1x, 50x] patterns minimum cannot be met, and 0x has an
+    // unmet grids minimum. Hard caps stop 0x and 1x at their exact caps so the
+    // rare 50x bucket still fills all the way to its cap (> floor).
+    let mut strip = vec!["b"; 20];
+    strip[0] = "a";
+    strip[1] = "c";
+    let draft = json!({
+        "version": 1, "evaluatorVersion": 1, "streamVersion": 1,
+        "id": "no-starvation", "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["a", "b", "c"],
+            "strips": [strip, ["a", "b"], ["a"], ["a"], ["a"]],
+            "lines": [{"id": "middle", "rows": [1, 1, 1, 1, 1]}],
+            "awards": [
+                {"symbolId": "b", "count": 1, "amount": ["1"], "quantize": "exact"},
+                {"symbolId": "a", "count": 5, "amount": ["50"], "quantize": "exact"}
+            ]
+        }]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let plan = PlanInput {
+        cap: Amount(50_000_000),
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(0),
+                probability: share(50, 100),
+                minima: DiversityMinima {
+                    grids: 3,
+                    ..DiversityMinima::default()
+                },
+            },
+            ExactTarget {
+                payout: Amount(1_000_000),
+                probability: share(49, 100),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(50_000_000),
+                probability: share(1, 100),
+                minima: DiversityMinima {
+                    distinct_seeds: 1,
+                    ..DiversityMinima::default()
+                },
+            },
+        ],
+        ranges: vec![RangeTarget {
+            lower: Amount(1_000_000),
+            upper: Amount(50_000_000),
+            probability: share(0, 1),
+            mean: None,
+            minima: DiversityMinima::default(),
+            range_minima: DiversityMinima {
+                patterns: 5,
+                ..DiversityMinima::default()
+            },
+        }],
+    };
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [19; 24],
+            seed_budget: 10_000,
+            evidence_seeds: 0,
+            enumeration_limit: 0,
+            max_retained: 60,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let caps = run.retention_caps().unwrap();
+    assert!(
+        caps[&Amount(50_000_000)] > 1,
+        "rare cap should exceed floor"
+    );
+
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..10_000).unwrap();
+    assert!(discovery.is_saturated());
+    assert!(discovery.searched() < 10_000);
+
+    let pool = run.build_pool(&discovery).unwrap();
+    assert!(pool.is_saturated());
+    assert!(!pool.is_complete());
+    for bucket in pool.buckets() {
+        let cap = bucket.retention_cap.unwrap() as usize;
+        assert_eq!(
+            bucket.outcomes.len(),
+            cap,
+            "bucket {:?} should fill exactly its cap",
+            bucket.payout
+        );
+        assert!(bucket.saturated);
+    }
+    assert!(
+        pool.shortfalls()
+            .iter()
+            .any(|gap| gap.scope == CoverageScope::WholeRange && gap.actual.patterns < 5)
+    );
 }

@@ -1934,3 +1934,122 @@ fn per_bucket_deep_budget_rare_recovery_and_development_shortfall_round_trip() {
         "archive version disagrees",
     );
 }
+
+#[test]
+fn per_bucket_early_stop_with_unmet_minimum_reports_shortfall_and_accepts_development_export() {
+    let snapshot = draft("2.0");
+    // 1. Feasible per-bucket run with an unmet `grids` minimum stops early once
+    //    every positive bucket reaches its cap and reports the diversity shortfall.
+    let grids_plan: PlanInput = serde_json::from_value(json!({
+        "cap": "2000000", "ranges": [], "exacts": [
+            {"payout": "0", "probability": {"numerator": "1", "denominator": "2"}},
+            {"payout": "2000000", "probability": {"numerator": "1", "denominator": "2"},
+             "minima": {"grids": 2}}
+        ]
+    }))
+    .unwrap();
+    // In `draft("2.0")`, payout 2x only has one stop combination on reel 1, so
+    // `enumeration_limit: 0` admits the plan and every 2x seed shares 1 grid.
+    let grids_run = Generation::prepare(
+        &snapshot,
+        &grids_plan,
+        Settings {
+            seed_prefix: [17; 24],
+            seed_budget: 2_000,
+            evidence_seeds: 0,
+            enumeration_limit: 0,
+            max_retained: 12,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut grids_discovery = grids_run.start();
+    grids_run.scan(&mut grids_discovery, 0..2_000).unwrap();
+    assert!(grids_discovery.is_saturated());
+    assert!(grids_discovery.searched() < 2_000);
+    let grids_pool = grids_run.build_pool(&grids_discovery).unwrap();
+    assert!(grids_pool.is_saturated());
+    assert!(!grids_pool.is_complete());
+    assert_eq!(grids_pool.shortfalls().len(), 1);
+    assert!(grids_pool.shortfalls()[0].actual.grids < 2);
+    let origin = Origin {
+        run_id: "early-shortfall".into(),
+        revision_id: None,
+        input_digest: "a".repeat(64),
+        result_digest: "b".repeat(64),
+    };
+    assert!(
+        encode_run_package(
+            Kind::Development,
+            origin.clone(),
+            &grids_run,
+            &snapshot,
+            &grids_discovery,
+            usize::MAX,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("mandatory outcome diversity shortfall")
+    );
+
+    // 2. Frozen allocation with an unmet `distinct_seeds` shortfall on an empty
+    //    range remainder stops early once all positive buckets reach their caps,
+    //    discloses the shortfall, and verifies cleanly as a v8 Development archive.
+    let mut allocation_json = serde_json::to_value(grids_run.allocation()).unwrap();
+    allocation_json["exacts"][1]["minima"] = json!({});
+    allocation_json["ranges"] = json!([{
+        "target": {
+            "lower": "1000000",
+            "upper": "2000000",
+            "probability": {"numerator": "0", "denominator": "1"},
+            "mean": null,
+            "minima": {"distinctSeeds": 2},
+            "rangeMinima": {}
+        },
+        "allocatedKeys": []
+    }]);
+    let allocation: FrozenAllocation = serde_json::from_value(allocation_json).unwrap();
+    let run = Generation::from_allocation(&snapshot, allocation, grids_run.settings()).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..2_000).unwrap();
+    assert!(discovery.is_saturated());
+    assert!(discovery.searched() < 2_000);
+    let pool = run.build_pool(&discovery).unwrap();
+    assert!(pool.is_saturated());
+    assert!(!pool.is_complete());
+    assert_eq!(pool.shortfalls().len(), 1);
+    assert_eq!(pool.shortfalls()[0].scope, CoverageScope::Remainder);
+
+    assert!(
+        encode_run_package(
+            Kind::Verified,
+            origin.clone(),
+            &run,
+            &snapshot,
+            &discovery,
+            usize::MAX,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("mandatory distinct seed shortfall")
+    );
+    let archive = encode_run_package(
+        Kind::Development,
+        origin,
+        &run,
+        &snapshot,
+        &discovery,
+        usize::MAX,
+    )
+    .unwrap();
+    let first_ordinal = discovery.outcomes().next().unwrap().ordinal;
+    let verified = read_run_package(archive.as_slice(), Some(first_ordinal)).unwrap();
+    assert_eq!(verified.version, 8);
+    assert_eq!(verified.kind, Kind::Development);
+    assert_eq!(verified.total_mass, share(1, 1));
+    assert_eq!(verified.seed_shortfalls.len(), 1);
+    assert_eq!(verified.seed_shortfalls[0].scope, CoverageScope::Remainder);
+    assert_eq!(verified.seed_shortfalls[0].required, Amount(2));
+    assert_eq!(verified.seed_shortfalls[0].actual, Amount(0));
+    assert!(verified.round.is_some());
+}

@@ -179,8 +179,8 @@ impl<'a> Generation<'a> {
             .map(retention::RetentionPlan::caps_by_payout)
     }
 
-    /// True for a per-bucket run once every positive bucket is saturated and
-    /// all exact, remainder, and whole-range diversity minima are satisfied.
+    /// True for a per-bucket run once every positive bucket has reached its
+    /// retention cap.
     pub fn is_saturated(&self, discovery: &Discovery) -> Result<bool, Error> {
         self.check_discovery(discovery)?;
         Ok(discovery.is_saturated())

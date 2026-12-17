@@ -557,8 +557,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             discovery.scanned_ranges(),
             [range] if range.start == 0 && range.end > 0 && range.end <= targets.settings.seed_budget
         )
-        && expected.is_saturated()
-        && expected.is_complete();
+        && expected.is_saturated();
     require(
         (full_budget || saturated_prefix)
             && serde_json::from_slice::<Value>(&checkpoint).map_err(invalid)? == targets.checkpoint,

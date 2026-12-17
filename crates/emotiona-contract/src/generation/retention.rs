@@ -1,4 +1,4 @@
-use super::{Error, Outcome};
+use super::Error;
 use crate::{
     Amount,
     feasibility::{DiversityMinima, FrozenAllocation, Share},
@@ -6,7 +6,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::{Ordering, Reverse},
-    collections::{BTreeMap, BTreeSet, BinaryHeap},
+    collections::{BTreeMap, BinaryHeap},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,10 +17,10 @@ pub enum RetentionPolicy {
     /// historical archives that omit `retentionPolicy`.
     #[default]
     GlobalLimit,
-    /// Derive deterministic per-bucket retention caps from the frozen
-    /// allocation and `max_retained`. Discard additional hits to saturated
-    /// buckets without aborting, and allow early completion once every bucket
-    /// is saturated and all exact, remainder, and whole-range minima are met.
+    /// Derive deterministic hard per-bucket retention caps from the frozen
+    /// allocation and `max_retained`. Each bucket keeps exactly its earliest
+    /// `cap` matches, discarding additional hits without aborting, and the run
+    /// stops early once every positive bucket has reached its cap.
     PerBucket,
 }
 
@@ -34,32 +34,15 @@ impl RetentionPolicy {
 struct BucketRule {
     payout: Amount,
     cap: u32,
-    floor: u32,
-    exact_minima: DiversityMinima,
-    /// `(range_index, is_in_remainder)` memberships for this payout.
-    ranges: Vec<(usize, bool)>,
-}
-
-#[derive(Clone, Debug)]
-struct RangeRule {
-    remainder_minima: DiversityMinima,
-    whole_minima: DiversityMinima,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct RetentionPlan {
-    max_retained: u32,
-    has_zero_key_minima: bool,
     buckets: Vec<BucketRule>,
-    ranges: Vec<RangeRule>,
 }
 
 impl RetentionPlan {
     pub(super) fn new(allocation: &FrozenAllocation, max_retained: u32) -> Result<Self, Error> {
-        let has_zero_key_minima = allocation
-            .exacts()
-            .iter()
-            .any(|key| key.probability.is_zero() && key.minima != DiversityMinima::default());
         let positive: Vec<_> = allocation
             .exacts()
             .iter()
@@ -82,23 +65,16 @@ impl RetentionPlan {
             }
             raw_floors.push(floor as u32);
         }
-        let mut bucket_ranges: Vec<Vec<(usize, bool)>> = vec![Vec::new(); positive.len()];
-        let mut ranges = Vec::with_capacity(allocation.ranges().len());
 
-        for (range_idx, range) in allocation.ranges().iter().enumerate() {
+        for range in allocation.ranges() {
             let target = range.target();
             let mut rem_indices = Vec::new();
             let mut whole_indices = Vec::new();
             for (bucket_idx, key) in positive.iter().enumerate() {
-                let in_whole = target.lower <= key.payout && key.payout <= target.upper;
-                let in_remainder = range.allocated_keys().binary_search(&key.payout).is_ok();
-                if in_whole || in_remainder {
-                    bucket_ranges[bucket_idx].push((range_idx, in_remainder));
-                }
-                if in_remainder {
+                if range.allocated_keys().binary_search(&key.payout).is_ok() {
                     rem_indices.push(bucket_idx);
                 }
-                if in_whole {
+                if target.lower <= key.payout && key.payout <= target.upper {
                     whole_indices.push(bucket_idx);
                 }
             }
@@ -118,31 +94,19 @@ impl RetentionPlan {
                 &whole_indices,
                 required_seeds_u64(target.range_minima),
             )?;
-            ranges.push(RangeRule {
-                remainder_minima: target.minima,
-                whole_minima: target.range_minima,
-            });
         }
 
         let caps = compute_caps(&raw_floors, &weights, max_retained);
         let buckets = positive
             .into_iter()
-            .enumerate()
-            .map(|(index, key)| BucketRule {
+            .zip(caps)
+            .map(|(key, cap)| BucketRule {
                 payout: key.payout,
-                cap: caps[index],
-                floor: raw_floors[index],
-                exact_minima: key.minima,
-                ranges: std::mem::take(&mut bucket_ranges[index]),
+                cap,
             })
             .collect();
 
-        Ok(Self {
-            max_retained,
-            has_zero_key_minima,
-            buckets,
-            ranges,
-        })
+        Ok(Self { buckets })
     }
 
     pub(super) fn cap(&self, bucket: usize) -> u32 {
@@ -158,155 +122,37 @@ impl RetentionPlan {
 }
 
 #[derive(Clone, Debug)]
-struct DiversityCounters {
-    required: DiversityMinima,
-    seeds: u64,
-    grids: Option<BTreeSet<String>>,
-    patterns: Option<BTreeSet<String>>,
-    experiences: Option<BTreeSet<String>>,
-    satisfied: bool,
-}
-
-impl DiversityCounters {
-    fn new(required: DiversityMinima) -> Self {
-        let satisfied = required == DiversityMinima::default();
-        Self {
-            required,
-            seeds: 0,
-            grids: (required.grids > 0).then(BTreeSet::new),
-            patterns: (required.patterns > 0).then(BTreeSet::new),
-            experiences: (required.experiences > 0).then(BTreeSet::new),
-            satisfied,
-        }
-    }
-
-    fn observe(&mut self, outcome: &Outcome) {
-        if self.satisfied {
-            return;
-        }
-        self.seeds += 1;
-        if let Some(grids) = &mut self.grids {
-            grids.insert(outcome.grid_hash.clone());
-        }
-        if let Some(patterns) = &mut self.patterns {
-            patterns.insert(outcome.pattern_hash.clone());
-        }
-        if let Some(experiences) = &mut self.experiences {
-            experiences.insert(outcome.experience_hash.clone());
-        }
-        let grids_ok = self
-            .grids
-            .as_ref()
-            .is_none_or(|set| set.len() as u64 >= self.required.grids);
-        let patterns_ok = self
-            .patterns
-            .as_ref()
-            .is_none_or(|set| set.len() as u64 >= self.required.patterns);
-        let experiences_ok = self
-            .experiences
-            .as_ref()
-            .is_none_or(|set| set.len() as u64 >= self.required.experiences);
-        if self.seeds >= self.required.distinct_seeds && grids_ok && patterns_ok && experiences_ok {
-            self.satisfied = true;
-            self.grids = None;
-            self.patterns = None;
-            self.experiences = None;
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
 pub(super) struct RetentionTracker {
     counts: Vec<u32>,
-    reserved_total: u32,
-    exact_diversity: Vec<DiversityCounters>,
-    remainder_diversity: Vec<DiversityCounters>,
-    whole_diversity: Vec<DiversityCounters>,
+    saturated_buckets: usize,
 }
 
 impl RetentionTracker {
     pub(super) fn new(plan: &RetentionPlan) -> Self {
-        let reserved_total: u32 = plan.buckets.iter().map(|bucket| bucket.floor).sum();
         Self {
             counts: vec![0; plan.buckets.len()],
-            reserved_total,
-            exact_diversity: plan
-                .buckets
-                .iter()
-                .map(|bucket| DiversityCounters::new(bucket.exact_minima))
-                .collect(),
-            remainder_diversity: plan
-                .ranges
-                .iter()
-                .map(|range| DiversityCounters::new(range.remainder_minima))
-                .collect(),
-            whole_diversity: plan
-                .ranges
-                .iter()
-                .map(|range| DiversityCounters::new(range.whole_minima))
-                .collect(),
+            saturated_buckets: 0,
         }
-    }
-
-    fn needs_diversity(&self, plan: &RetentionPlan, bucket: usize) -> bool {
-        if !self.exact_diversity[bucket].satisfied {
-            return true;
-        }
-        plan.buckets[bucket]
-            .ranges
-            .iter()
-            .any(|&(range_idx, is_remainder)| {
-                !self.whole_diversity[range_idx].satisfied
-                    || (is_remainder && !self.remainder_diversity[range_idx].satisfied)
-            })
     }
 
     pub(super) fn is_bucket_saturated(&self, plan: &RetentionPlan, bucket: usize) -> bool {
-        let count = self.counts[bucket];
-        let rule = &plan.buckets[bucket];
-        if count < rule.floor {
-            return false;
-        }
-        if self.reserved_total >= plan.max_retained {
-            return true;
-        }
-        if count < rule.cap {
-            return false;
-        }
-        !self.needs_diversity(plan, bucket)
+        self.counts[bucket] >= plan.buckets[bucket].cap
     }
 
     pub(super) fn can_retain(&self, plan: &RetentionPlan, bucket: usize) -> bool {
-        !self.is_bucket_saturated(plan, bucket)
+        self.counts[bucket] < plan.buckets[bucket].cap
     }
 
-    pub(super) fn record(&mut self, plan: &RetentionPlan, bucket: usize, outcome: &Outcome) {
-        let previous = self.counts[bucket];
-        self.counts[bucket] = previous + 1;
-        if previous >= plan.buckets[bucket].floor {
-            self.reserved_total += 1;
-        }
-        self.exact_diversity[bucket].observe(outcome);
-        for &(range_idx, is_remainder) in &plan.buckets[bucket].ranges {
-            self.whole_diversity[range_idx].observe(outcome);
-            if is_remainder {
-                self.remainder_diversity[range_idx].observe(outcome);
-            }
+    pub(super) fn record(&mut self, plan: &RetentionPlan, bucket: usize) {
+        let next = self.counts[bucket] + 1;
+        self.counts[bucket] = next;
+        if next == plan.buckets[bucket].cap {
+            self.saturated_buckets += 1;
         }
     }
 
     pub(super) fn is_all_saturated(&self, plan: &RetentionPlan) -> bool {
-        if plan.has_zero_key_minima || plan.buckets.is_empty() {
-            return false;
-        }
-        (0..plan.buckets.len())
-            .all(|bucket| self.counts[bucket] > 0 && self.is_bucket_saturated(plan, bucket))
-            && self.exact_diversity.iter().all(|counter| counter.satisfied)
-            && self
-                .remainder_diversity
-                .iter()
-                .all(|counter| counter.satisfied)
-            && self.whole_diversity.iter().all(|counter| counter.satisfied)
+        !plan.buckets.is_empty() && self.saturated_buckets == plan.buckets.len()
     }
 }
 

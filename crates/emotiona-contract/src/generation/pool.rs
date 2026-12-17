@@ -191,8 +191,8 @@ impl Pool {
         self.missing_probability.is_zero() && self.shortfalls.is_empty()
     }
 
-    /// True for a per-bucket run once every positive bucket is saturated and
-    /// all exact, remainder, and whole-range diversity minima are satisfied.
+    /// True for a per-bucket run once every positive bucket has reached its
+    /// retention cap.
     pub fn is_saturated(&self) -> bool {
         self.saturated
     }
@@ -341,7 +341,7 @@ impl Generation<'_> {
             );
         }
         pool.saturated = self.retention.is_some()
-            && pool.is_complete()
+            && !pool.buckets.is_empty()
             && pool.buckets.iter().all(|bucket| bucket.saturated);
         debug_assert_eq!(pool.saturated, discovery.is_saturated());
         Ok(pool)

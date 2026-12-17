@@ -76,8 +76,8 @@ impl Discovery {
         self.maximum_return
     }
 
-    /// True for a per-bucket run once every positive bucket is saturated and
-    /// all exact, remainder, and whole-range diversity minima are satisfied.
+    /// True for a per-bucket run once every positive bucket has reached its
+    /// retention cap.
     pub fn is_saturated(&self) -> bool {
         self.saturated
     }
@@ -116,8 +116,8 @@ impl Generation<'_> {
     /// Scan a half-open range. A failed scan commits neither outcomes nor
     /// cursor, so a caller can safely retry it. Independently scanned shards
     /// can be joined in any completion order under the legacy global limit;
-    /// per-bucket runs scan in ascending order and stop early once every
-    /// bucket is saturated and all diversity minima are satisfied.
+    /// per-bucket runs scan a contiguous zero-based prefix and stop early once
+    /// every positive bucket has reached its retention cap.
     pub fn scan(&self, discovery: &mut Discovery, range: Range<u32>) -> Result<(), Error> {
         self.check_run(&discovery.run_hash)?;
         self.check_range(&range)?;
@@ -167,7 +167,7 @@ impl Generation<'_> {
                 }) && tracker.can_retain(plan, bucket_idx)
                 {
                     let outcome = self.describe(index, &round, payout)?;
-                    tracker.record(plan, bucket_idx, &outcome);
+                    tracker.record(plan, bucket_idx);
                     retained.insert(index, outcome);
                     if tracker.is_all_saturated(plan) {
                         break;
