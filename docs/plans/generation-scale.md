@@ -31,22 +31,18 @@ The real bottlenecks are uncapped retention of common payouts, 64-seed batching 
 
 ### Slice 1: Per-bucket retention and 500k discovery contract
 
-- **Status:** in progress
+- **Status:** merged in #229
 - **Depends on:** studio-generation/6, studio-export/4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-16.
+Added [deterministic per-bucket retention](../../crates/emotiona-contract/src/generation/retention.rs) and decoupled the `lines-generation-v1` ceilings (`MAX_SEED_BUDGET = 500,000`, `MAX_RETAINED_SEEDS = 10,000`) from the feasibility probe limit (`MAX_SEARCH_SEEDS = 10,000`). Updated `emotiona-export` to verify saturated early-stop ranges while keeping historical v2–v7 archives unchanged.
 
-**Outcome** The deterministic Lines discovery engine and export verifier can scan up to 500,000 seeds and retain up to 10,000 well-distributed outcomes without common payouts aborting rare discovery (Decisions 1, 2, 3).
+Rules:
 
-**Changes for members** Deep searches keep scanning past common-payout saturation until rare payouts and diversity minima fill or the seed budget is exhausted, while keeping every bucket an unbiased earliest-match sample for weighting, fitting, and verified export.
-
-- Decouple `MAX_SEED_BUDGET` (`500,000`) and `MAX_RETAINED_SEEDS` (`10,000`) in `crates/emotiona-contract/src/generation.rs` from feasibility probe `MAX_SEARCH_SEEDS` (`10,000`).
-- Add a backward-compatible retention policy to generation `Settings` (`#[serde(default)]` legacy global limit for historical inputs; deterministic per-bucket caps for new runs) bound into `run_hash`.
-- Skip `describe()` and SHA-256 fingerprinting when a round hits a bucket that has already reached its cap and satisfied its mandatory diversity minima; expose per-bucket cap and saturation state on `Pool`/`Bucket` and allow early completion when all buckets are saturated and all exact, remainder, and whole-range minima are satisfied.
-- Update `emotiona-export` verification to accept saturated early-stop ranges for per-bucket runs while preserving historical v2–v7 archive verification unchanged.
-
-**Verify** Run contract and export tests covering 100k+ discovery, rare payout recovery under heavy 0× hit rates, early saturation stop, budget extension across caps, natural conditional unbiasedness for diversity fitting, and full export round-trip verification.
+- Bind `RetentionPolicy` into `Settings` and `run_hash`. Historical v1 inputs and v2–v7 archives that omit `retentionPolicy` decode as `GlobalLimit`, omit the field on re-serialization, and keep legacy uncapped global-limit semantics.
+- Derive per-bucket retention caps deterministically from the frozen allocation and `max_retained` using exact integer arithmetic: reserve mandatory exact, remainder and whole-range diversity floors first, then allocate surplus sublinearly by square-root probability using house-monotone Sainte-Laguë apportionment so common payouts cannot starve rare tiers and increasing `max_retained` never reduces any bucket cap.
+- Skip `describe()` and SHA-256 fingerprinting for hits to saturated buckets without aborting, expose per-bucket `retentionCap` and `saturated` state on `Bucket` and `is_saturated()` on `Pool`/`Discovery`/`Generation`, stop early only when every positive bucket is saturated and all exact, remainder and whole-range minima are satisfied, and rescan previously scanned ranges on `extend()` when `max_retained` changes caps.
+- Require `emotiona-export` to replay the full `0..searched` prefix deterministically, rejecting non-saturated premature prefixes and ranges past the deterministic early-stop point while preserving legacy v2–v7 archive verification byte-for-byte.
 
 ### Slice 2: Durable queue scaling, SQLite migration, and slim progress
 
