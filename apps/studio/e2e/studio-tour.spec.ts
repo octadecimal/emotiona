@@ -27,11 +27,59 @@ async function assertNoHorizontalOverflow(page: Page, width: number) {
   expect(scrollWidth).toBeLessThanOrEqual(width);
 }
 
-test("runs the Game › Overview pilot from Welcome and from an edited draft at desktop and 1100px condensed", async ({
+test("runs the Game › Overview pilot across desktop, 1100px condensed, and 320px phone", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "desktop-only viewport coverage");
+  if (isMobile) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    await assertNoHorizontalOverflow(page, 320);
+
+    await page
+      .getByRole("button", { name: "Take the tour", exact: true })
+      .click();
+    const card = page.locator('[data-tour-card="active"]');
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Start tour" }).click();
+
+    await expect(card).toContainText("Meet the live 5×3 Game overview");
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("Inspect a symbol from the grid");
+
+    // Open PhonePanelsSheet by tapping a symbol tile (advances to Step 3 and opens Inspector sheet!)
+    await page
+      .locator('[data-tour-sandbox="true"] [data-tour="overview-grid"] button')
+      .first()
+      .click();
+
+    // TourCard should now be docked inside the open PhonePanelsSheet
+    const dockedCard = page.locator(
+      '[data-tour-card="active"][data-tour-docked="true"]',
+    );
+    await expect(dockedCard).toBeVisible();
+    await expect(dockedCard).toContainText("Shuffle the preview draw");
+    await assertNoHorizontalOverflow(page, 320);
+
+    // Tap Back, Skip step, and End tour cleanly while PhonePanelsSheet is open
+    await dockedCard.getByRole("button", { name: "Back" }).click();
+    await expect(dockedCard).toContainText("Inspect a symbol from the grid");
+    await expect(dockedCard).toContainText("Completed ✓");
+
+    await dockedCard.getByRole("button", { name: "Next" }).click();
+    await expect(dockedCard).toContainText("Shuffle the preview draw");
+
+    await dockedCard.getByRole("button", { name: "Skip step" }).click();
+    await expect(dockedCard).toContainText("Completed ✓");
+
+    await dockedCard.getByRole("button", { name: "End tour" }).click();
+    await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Take the tour", exact: true }),
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, 320);
+    return;
+  }
 
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto("/");
@@ -106,58 +154,4 @@ test("runs the Game › Overview pilot from Welcome and from an edited draft at 
     page.getByRole("heading", { name: "Targets", level: 1 }),
   ).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(beforeDraft);
-});
-
-test("docks the tour card inside PhonePanelsSheet at 320px phone width", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "mobile-only viewport coverage");
-
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/");
-  await assertNoHorizontalOverflow(page, 320);
-
-  await page
-    .getByRole("button", { name: "Take the tour", exact: true })
-    .click();
-  const card = page.locator('[data-tour-card="active"]');
-  await expect(card).toBeVisible();
-  await card.getByRole("button", { name: "Start tour" }).click();
-
-  await expect(card).toContainText("Meet the live 5×3 Game overview");
-  await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Inspect a symbol from the grid");
-
-  // Open PhonePanelsSheet by tapping a symbol tile (advances to Step 3 and opens Inspector sheet!)
-  await page
-    .locator('[data-tour-sandbox="true"] [data-tour="overview-grid"] button')
-    .first()
-    .click();
-
-  // TourCard should now be docked inside the open PhonePanelsSheet
-  const dockedCard = page.locator(
-    '[data-tour-card="active"][data-tour-docked="true"]',
-  );
-  await expect(dockedCard).toBeVisible();
-  await expect(dockedCard).toContainText("Shuffle the preview draw");
-  await assertNoHorizontalOverflow(page, 320);
-
-  // Tap Back, Skip step, and End tour cleanly while PhonePanelsSheet is open
-  await dockedCard.getByRole("button", { name: "Back" }).click();
-  await expect(dockedCard).toContainText("Inspect a symbol from the grid");
-  await expect(dockedCard).toContainText("Completed ✓");
-
-  await dockedCard.getByRole("button", { name: "Next" }).click();
-  await expect(dockedCard).toContainText("Shuffle the preview draw");
-
-  await dockedCard.getByRole("button", { name: "Skip step" }).click();
-  await expect(dockedCard).toContainText("Completed ✓");
-
-  await dockedCard.getByRole("button", { name: "End tour" }).click();
-  await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Take the tour", exact: true }),
-  ).toBeVisible();
-  await assertNoHorizontalOverflow(page, 320);
 });
