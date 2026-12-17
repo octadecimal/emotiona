@@ -143,23 +143,22 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
     ]);
   });
 
-  it("reports availability accurately for wired vs unwired launches", () => {
+  it("reports availability accurately for Slice 4 wired vs unwired launches", () => {
     expect(isTourLaunchAvailable("full")).toBe(true);
     expect(isTourLaunchAvailable("game")).toBe(true);
     expect(isTourLaunchAvailable("game:overview")).toBe(true);
+    expect(isTourLaunchAvailable("game:symbols")).toBe(true);
+    expect(isTourLaunchAvailable("game:reels")).toBe(true);
+    expect(isTourLaunchAvailable("game:paytable")).toBe(true);
+    expect(isTourLaunchAvailable("game:paylines")).toBe(true);
+    expect(isTourLaunchAvailable("game:win-rules")).toBe(true);
+    expect(isTourLaunchAvailable("game:features")).toBe(true);
     expect(isTourLaunchAvailable("targets")).toBe(true);
     expect(isTourLaunchAvailable("targets:overview")).toBe(true);
     expect(isTourLaunchAvailable("optimize")).toBe(true);
     expect(isTourLaunchAvailable("optimize:overview")).toBe(true);
     expect(isTourLaunchAvailable("generate")).toBe(true);
     expect(isTourLaunchAvailable("generate:overview")).toBe(true);
-
-    expect(isTourLaunchAvailable("game:symbols")).toBe(false);
-    expect(isTourLaunchAvailable("game:reels")).toBe(false);
-    expect(isTourLaunchAvailable("game:paytable")).toBe(false);
-    expect(isTourLaunchAvailable("game:paylines")).toBe(false);
-    expect(isTourLaunchAvailable("game:win-rules")).toBe(false);
-    expect(isTourLaunchAvailable("game:features")).toBe(false);
     expect(isTourLaunchAvailable("analyze")).toBe(false);
     expect(isTourLaunchAvailable("analyze:results")).toBe(false);
     expect(isTourLaunchAvailable("export")).toBe(false);
@@ -175,10 +174,11 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
   });
 });
 
-describe("compileTour on default catalog", () => {
-  it("compiles full tour with 1-card welcome intro, wired stages, and stage bridges", () => {
+describe("compileTour on default Slice 4 catalog", () => {
+  it("compiles full tour with 1-card welcome intro, all 7 Game subsections, and Targets/Optimize/Generate stages", () => {
     const compiled = compileTour("full");
-    expect(compiled.length).toBeGreaterThan(10);
+    // 26 (intro + 7 Game leaves + 6 sub-tab bridges) + 3 stage bridges + 5 Targets + 5 Optimize + 6 Generate = 45
+    expect(compiled).toHaveLength(45);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");
@@ -191,28 +191,48 @@ describe("compileTour on default catalog", () => {
       "game-overview-select-symbol",
       "game-overview-shuffle",
     ]);
-    expect(compiled[4]?.isBridge).toBe(true);
-    expect(compiled[4]?.step.target).toBe('[data-tour="stage-targets"]');
+    expect(compiled.slice(1, 4).map((item) => item.breadcrumb)).toEqual([
+      "1 of 6 · Game › Overview · 1 of 3",
+      "1 of 6 · Game › Overview · 2 of 3",
+      "1 of 6 · Game › Overview · 3 of 3",
+    ]);
+
+    const bridges = compiled.filter((item) => item.isBridge);
+    expect(bridges.map((item) => item.step.target)).toEqual([
+      '[data-tour="game-tab-symbols"]',
+      '[data-tour="game-tab-reels"]',
+      '[data-tour="game-tab-paytable"]',
+      '[data-tour="game-tab-paylines"]',
+      '[data-tour="game-tab-win-rules"]',
+      '[data-tour="game-tab-features"]',
+      '[data-tour="stage-targets"]',
+      '[data-tour="stage-optimize"]',
+      '[data-tour="stage-generate"]',
+    ]);
 
     const last = compiled[compiled.length - 1];
+    expect(last?.leafId).toBe("generate:overview");
     expect(last?.isLeafEnd).toBe(true);
     expect(last?.isFinalLeaf).toBe(true);
     expect(last?.nextLaunchId).toBeNull();
     expect(last?.nextLabel).toBeNull();
   });
 
-  it("compiles standalone game stage without welcome intro", () => {
+  it("compiles standalone game stage without welcome intro and chains all 7 leaves", () => {
     const compiled = compileTour("game");
-    expect(compiled).toHaveLength(3);
+    expect(compiled).toHaveLength(25);
     expect(compiled.every((item) => item.step.kind !== "intro")).toBe(true);
-    expect(compiled.map((item) => item.breadcrumb)).toEqual([
+    expect(compiled.slice(0, 3).map((item) => item.breadcrumb)).toEqual([
       "Game › Overview · 1 of 3",
       "Game › Overview · 2 of 3",
       "Game › Overview · 3 of 3",
     ]);
+    expect(compiled[3]?.isBridge).toBe(true);
+    expect(compiled[3]?.step.target).toBe('[data-tour="game-tab-symbols"]');
+    expect(compiled[compiled.length - 1]?.leafId).toBe("game:features");
   });
 
-  it("compiles standalone game:overview leaf with next stage continuation", () => {
+  it("compiles standalone game:overview leaf with Continue to Game › Symbols", () => {
     const compiled = compileTour("game:overview");
     expect(compiled).toHaveLength(3);
     expect(compiled.map((item) => item.step.id)).toEqual([
@@ -227,8 +247,8 @@ describe("compileTour on default catalog", () => {
     ]);
     expect(compiled[2]?.isLeafEnd).toBe(true);
     expect(compiled[2]?.isFinalLeaf).toBe(false);
-    expect(compiled[2]?.nextLaunchId).toBe("targets");
-    expect(compiled[2]?.nextLabel).toBe("Targets");
+    expect(compiled[2]?.nextLaunchId).toBe("game:symbols");
+    expect(compiled[2]?.nextLabel).toBe("Game › Symbols");
   });
 
   it("returns an empty list for unwired launches", () => {
@@ -251,7 +271,7 @@ describe("compileTour with multi-stage catalogOverride", () => {
     expect(gameSubtabBridge?.isBridge).toBe(true);
     expect(gameSubtabBridge?.step.kind).toBe("action");
     expect(gameSubtabBridge?.step.target).toBe(
-      '[data-tour="subtab-game:symbols"]',
+      '[data-tour="game-tab-symbols"]',
     );
 
     const targetsStageBridge = compiled[7];
@@ -293,7 +313,7 @@ describe("compileTour with multi-stage catalogOverride", () => {
     expect(compiled).toHaveLength(6);
     expect(compiled[0]?.step.id).toBe("game-overview-intro");
     expect(compiled[3]?.isBridge).toBe(true);
-    expect(compiled[3]?.step.target).toBe('[data-tour="subtab-game:symbols"]');
+    expect(compiled[3]?.step.target).toBe('[data-tour="game-tab-symbols"]');
 
     const last = compiled[5];
     expect(last?.isLeafEnd).toBe(true);

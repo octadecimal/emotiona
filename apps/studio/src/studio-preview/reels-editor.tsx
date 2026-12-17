@@ -9,6 +9,7 @@ import type { ReelSource } from "./reel-source";
 import { reelViewing, selectedStop, stopSelection, wrap } from "./reel-viewing";
 import type { LinesDraft, ReelStop } from "./lines-draft";
 import type { EditorProps } from "./registry";
+import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 import "./reels.css";
 
@@ -80,6 +81,7 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
         matchingSymbol ? { kind: "symbol", id: matchingSymbol } : null,
       );
     }
+    emitTourEvent({ type: "reels:inspect" });
   }
 
   function choose(stopPosition: ReelStop, row: number) {
@@ -173,12 +175,14 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
               className="studio-reel-bank"
               role="group"
               aria-label="Reel bank"
+              data-tour="reels-bank"
             >
               {value.strips.map((strip, column) => (
                 <div className="studio-reel-column" key={column}>
                   <button
                     type="button"
                     className="studio-reel-heading"
+                    data-tour={`reels-header-${column}`}
                     aria-label={`Reel ${column + 1}, ${strip.length} stops`}
                     aria-pressed={column === reel}
                     onClick={() => selectReelHeader(column)}
@@ -205,6 +209,7 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                         className="studio-reel-stop"
                         key={row}
                         type="button"
+                        data-tour="reels-stop"
                         aria-label={`Reel ${column + 1}, stop ${stop + 1}, ${symbol.name}${visible ? `, visible ${visible}` : strip.length < rows.length ? `, offset ${row}` : ""}${stop === 0 ? ", wrap" : ""}${isLocked ? ", locked" : ""}`}
                         aria-pressed={selected === key}
                         data-visible={Boolean(visible)}
@@ -236,39 +241,49 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
               ))}
             </div>
 
-            <div className="studio-reel-controls">
-              <button
-                type="button"
-                className="studio-preview-outline"
-                aria-label="Previous center stop"
-                onClick={() => view.shift(reel, -1)}
-              >
-                ↑
-              </button>
-              <small className="studio-reel-center-label">
-                R{reel + 1} · Center stop <b>{center + 1}</b> / {length}
-              </small>
-              <button
-                type="button"
-                className="studio-preview-outline"
-                aria-label="Next center stop"
-                onClick={() => view.shift(reel, 1)}
-              >
-                ↓
-              </button>
+            <div className="studio-reel-scrubber" data-tour="reels-scrubber">
+              <div className="studio-reel-controls">
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  aria-label="Previous center stop"
+                  onClick={() => {
+                    view.shift(reel, -1);
+                    emitTourEvent({ type: "reels:scrub" });
+                  }}
+                >
+                  ↑
+                </button>
+                <small className="studio-reel-center-label">
+                  R{reel + 1} · Center stop <b>{center + 1}</b> / {length}
+                </small>
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  aria-label="Next center stop"
+                  onClick={() => {
+                    view.shift(reel, 1);
+                    emitTourEvent({ type: "reels:scrub" });
+                  }}
+                >
+                  ↓
+                </button>
+              </div>
+              <input
+                className="studio-reel-slider"
+                aria-label="Center stop"
+                type="range"
+                min={1}
+                max={length}
+                value={center + 1}
+                disabled={length === 1}
+                onChange={(event) => {
+                  const delta = event.currentTarget.valueAsNumber - center - 1;
+                  view.shift(reel, delta);
+                  if (delta !== 0) emitTourEvent({ type: "reels:scrub" });
+                }}
+              />
             </div>
-            <input
-              className="studio-reel-slider"
-              aria-label="Center stop"
-              type="range"
-              min={1}
-              max={length}
-              value={center + 1}
-              disabled={length === 1}
-              onChange={(event) =>
-                view.shift(reel, event.currentTarget.valueAsNumber - center - 1)
-              }
-            />
             {tool ? (
               <div className="studio-preview-actions">
                 <p role="status">
@@ -305,6 +320,7 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                       return;
                     event.preventDefault();
                     view.shift(reel, event.key === "ArrowUp" ? -1 : 1);
+                    emitTourEvent({ type: "reels:scrub" });
                   }}
                   onPointerDown={(event) => {
                     if (event.button !== 0 || !event.isPrimary) return;
@@ -321,7 +337,9 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                     const steps = Math.trunc(
                       (current.y - event.clientY) / dragStep,
                     );
-                    view.shift(reel, steps - current.steps);
+                    const delta = steps - current.steps;
+                    view.shift(reel, delta);
+                    if (delta !== 0) emitTourEvent({ type: "reels:scrub" });
                     current.steps = steps;
                   }}
                   onLostPointerCapture={() => {
