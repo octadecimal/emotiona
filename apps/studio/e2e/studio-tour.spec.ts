@@ -460,7 +460,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Start a deterministic Preview search");
-  await sandbox.locator('[data-tour="generate-start"]').click();
+  await page.locator('[data-tour="generate-start"]').click();
 
   await expect(card).toContainText("Inspect a filled payout vessel", {
     timeout: 45_000,
@@ -471,13 +471,13 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
     .click();
 
   await expect(card).toContainText("Select the completed run");
-  await sandbox
+  await page
     .locator('[data-tour="generate-saved-results"] ul.generation-saved button')
     .first()
     .click();
 
   await expect(card).toContainText("Open Pattern Weights", { timeout: 15_000 });
-  await sandbox.locator('[data-tour="generate-weights-toggle"]').click();
+  await page.locator('[data-tour="generate-weights-toggle"]').click();
 
   await expect(card).toContainText(
     "Refine variety without altering payout math",
@@ -651,7 +651,7 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Frozen snapshots and Preview budgets");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Start a deterministic Preview search");
-  await sandbox.locator('[data-tour="generate-start"]').click();
+  await page.locator('[data-tour="generate-start"]').click();
   await expect(card).toContainText("Inspect a filled payout vessel", {
     timeout: 45_000,
   });
@@ -660,12 +660,12 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
     .first()
     .click();
   await expect(card).toContainText("Select the completed run");
-  await sandbox
+  await page
     .locator('[data-tour="generate-saved-results"] ul.generation-saved button')
     .first()
     .click();
   await expect(card).toContainText("Open Pattern Weights", { timeout: 15_000 });
-  await sandbox.locator('[data-tour="generate-weights-toggle"]').click();
+  await page.locator('[data-tour="generate-weights-toggle"]').click();
   await expect(card).toContainText(
     "Refine variety without altering payout math",
   );

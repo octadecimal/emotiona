@@ -228,18 +228,30 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
       new URL(response.url()).pathname === jobs &&
       response.request().method() === "POST",
   );
-  await page
-    .getByRole("checkbox", { name: "Search payout targets only" })
-    .check();
+  const payoutCheck = page.getByRole("checkbox", {
+    name: "Search payout targets only",
+  });
+  if (!(await payoutCheck.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
+  await payoutCheck.check();
   await page.getByRole("button", { name: "Start payout-only search" }).click();
   const submitted = await jobResponse;
   expect(submitted.status(), await submitted.text()).toBe(202);
   const { id } = (await submitted.json()) as { id: string };
+  await page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Run" })
+    .click();
   const saved = page
     .getByRole("region", { name: "Saved results" })
     .getByRole("button", { name: "Result " + id.slice(0, 8) });
   await saved.click({ timeout: 30_000 });
   await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
   await panel
     .getByRole("button", { name: "Replay selected run seeds" })
@@ -262,6 +274,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   });
   await consent.check();
   await expect(extend).toBeEnabled();
+  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
   if (!(await panel.getByLabel("Target value", { exact: true }).isVisible()))
     await joint.click();
@@ -271,6 +284,12 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .getByRole("button", { name: "Apply target to planned mix" })
     .click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
+  if (!(await consent.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
   await expect(consent).not.toBeChecked();
   await expect(extend).toBeDisabled();
   await consent.check();
@@ -281,6 +300,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   const extended = await extension;
   expect(extended.status(), await extended.text()).toBe(202);
 
+  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
   await expect(
     page.getByText("All changes saved", { exact: true }),

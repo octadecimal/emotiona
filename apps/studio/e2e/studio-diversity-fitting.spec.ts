@@ -130,7 +130,16 @@ test("fits losing-grid diversity without moving payout mass", async ({
   await page.reload();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await page.getByRole("button", { name: "Inspect payout weights" }).click();
+  const weightsTab = page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Weights" });
+  if (!(await weightsTab.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
+  await weightsTab.click();
   const inspector = page.getByRole("region", {
     name: "Payout weight inspector",
   });

@@ -59,6 +59,7 @@ async function startAndPause(page: Page) {
       { times: 1 },
     );
     await button(page, "Start payout-only search").click();
+    await closePhonePanelSheet(page);
     const live = page.getByRole("region", { name: "Live search" });
     await expect(live.getByTestId("live-cursor")).toHaveText(
       /^[1-9][\d,]* \/ 4,288$/u,
@@ -76,9 +77,26 @@ async function startAndPause(page: Page) {
     await expect(live).toContainText(id.slice(0, 8));
     await expect(live.getByRole("status")).toContainText("Job paused");
     await button(page, "Resume job").click();
-    const result = page
-      .getByRole("region", { name: "Saved results" })
-      .getByRole("button", { name: `Result ${id.slice(0, 8)}`, exact: true });
+    const savedRegion = page.getByRole("region", { name: "Saved results" });
+    if (!(await savedRegion.isVisible().catch(() => false))) {
+      const runTab = page
+        .getByRole("group", { name: "Inspector views" })
+        .getByRole("button", { name: "Run" });
+      if (await runTab.isVisible().catch(() => false)) {
+        await runTab.click();
+      } else {
+        const budgetBtn = live.getByRole("button", {
+          name: "Budget",
+          exact: true,
+        });
+        await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
+        await budgetBtn.click();
+      }
+    }
+    const result = savedRegion.getByRole("button", {
+      name: `Result ${id.slice(0, 8)}`,
+      exact: true,
+    });
     await expect(result).toBeVisible({ timeout: 30_000 });
     await result.click();
     await expect(result).toHaveAttribute("aria-pressed", "true");
@@ -203,6 +221,16 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
   ).toHaveAttribute("aria-current", "location");
   await page.keyboard.press("Escape");
+  if (
+    !(await button(page, "Custom")
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
   await button(page, "Custom").click();
   await page.getByLabel("Seed limit", { exact: true }).fill("4288");
   await page.getByLabel("Retained seed limit").fill("4288");
@@ -222,6 +250,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const frozen = await artifacts();
   expect(frozen[0]?.body).toContain(originalHash);
   await button(page, "Analyze selected result").click();
+  await closePhonePanelSheet(page);
   const analysis = page.getByRole("navigation", { name: "Analysis views" });
   await analysis.getByRole("button", { name: "Features", exact: true }).click();
   await expect(

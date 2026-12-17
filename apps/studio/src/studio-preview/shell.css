@@ -1402,6 +1402,15 @@
     padding-block: 10px;
   }
 
+  .studio-preview-work[data-stage="generate"] .studio-preview-panel {
+    max-height: calc(100dvh - 220px);
+    padding: 11px 13px;
+  }
+
+  .studio-preview-work[data-stage="generate"] .studio-preview-panel-header {
+    padding-bottom: 7px;
+  }
+
   .studio-preview[data-stage="generate"] .studio-preview-status {
     padding-block: 7px;
   }

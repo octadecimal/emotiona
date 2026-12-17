@@ -377,19 +377,16 @@ describe("Discovery", () => {
     const telemetryCard = screen.getByRole("region", {
       name: "Telemetry and discovery curve",
     });
-    const summaryCard = screen.getByRole("region", { name: "Pool summary" });
     const inspector = screen.getByRole("complementary", {
       name: "Bucket inspector",
     });
 
-    // Bento Deck and Pool summary are siblings outside #runbox.
+    // Bento Deck cards are siblings outside #runbox; legacy Pool summary card is removed from main column.
     expect(runbox.contains(matrixCard)).toBe(false);
     expect(runbox.contains(telemetryCard)).toBe(false);
-    expect(runbox.contains(summaryCard)).toBe(false);
+    expect(screen.queryByRole("region", { name: "Pool summary" })).toBeNull();
 
     expect(within(runbox).getByText(/All buckets saturated/u)).toBeTruthy();
-    expect(within(summaryCard).getByText("Retained limit")).toBeTruthy();
-    expect(within(summaryCard).getByText("Saturated buckets")).toBeTruthy();
 
     // Switch discovery curve metrics via the compact pill switcher.
     const missingPill = within(telemetryCard).getByRole("button", {
@@ -408,12 +405,17 @@ describe("Discovery", () => {
     fireEvent.click(keepPill);
     expect(keepPill).toHaveAttribute("aria-pressed", "true");
 
-    // Clicking a vessel calls openInspector and updates Bucket inspector in the right rail.
+    // Clicking a vessel calls openInspector and updates Bucket inspector with 4-bar diversity cluster in the right rail.
     fireEvent.click(within(runbox).getByRole("button", { name: /1×/u }));
     expect(openInspector).toHaveBeenCalledTimes(1);
     expect(within(inspector).getByText("Planned chance")).toBeTruthy();
     expect(within(inspector).getByText("RTP contribution")).toBeTruthy();
-    expect(within(inspector).getByText("Retention cap")).toBeTruthy();
+    expect(within(inspector).getByText("Quota / Cap")).toBeTruthy();
+    expect(within(inspector).getByText("500 / 250")).toBeTruthy();
+    expect(within(inspector).getByText("Seeds")).toBeTruthy();
+    expect(within(inspector).getByText("Grids")).toBeTruthy();
+    expect(within(inspector).getByText("Patterns")).toBeTruthy();
+    expect(within(inspector).getByText("Experiences")).toBeTruthy();
     expect(within(inspector).getByText("250 / 250 cap")).toBeTruthy();
     expect(within(inspector).getByText("Weighted")).toBeTruthy();
     expect(inspector.querySelector(".generation-wpayout-bar i")).not.toBeNull();

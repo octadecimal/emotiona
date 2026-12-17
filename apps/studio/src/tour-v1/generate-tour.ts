@@ -126,6 +126,31 @@ async function waitForSelectedGeneration(
   });
 }
 
+async function openRunConsole(
+  ctx: TourStepContext,
+  desiredSelector: string,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
+  const runTab = ctx.resolveTarget('[data-tour="generate-run-tab"]');
+  if (runTab) {
+    if (runTab.getAttribute("aria-pressed") !== "true") {
+      runTab.click();
+    }
+    await waitForSelector(ctx, desiredSelector, signal);
+    return;
+  }
+  const budgetBtn = ctx
+    .sandboxRoot()
+    ?.querySelector<HTMLButtonElement>(
+      '[aria-label="Live search"] button[title="Budget & new search"]',
+    );
+  if (budgetBtn) {
+    budgetBtn.click();
+    await waitForSelector(ctx, desiredSelector, signal);
+  }
+}
+
 export const generateSteps: readonly TourStepDef[] = [
   {
     id: "generate-intro",
@@ -135,7 +160,7 @@ export const generateSteps: readonly TourStepDef[] = [
     body: "Generate freezes your game and targets into an immutable search snapshot with Pause/Resume checkpoints. For this walkthrough, any earlier sandbox tweaks are reset to canonical Orchard Free Spins so the 512-seed Preview preset fills every payout vessel cleanly.",
     entry: { stage: "generate", resetCanonicalDraft: true },
     before: async (ctx, signal) => {
-      await ctx.closeSheet?.(signal);
+      await openRunConsole(ctx, '[data-tour="generate-budget"]', signal);
     },
   },
   {
@@ -146,7 +171,7 @@ export const generateSteps: readonly TourStepDef[] = [
     body: "Click Start search to run an ephemeral 512/512 Preview job with a pinned tour seed. The tour waits for completion on this stage so polling never stalls before moving on.",
     entry: { stage: "generate", resetCanonicalDraft: true },
     before: async (ctx, signal) => {
-      await ctx.closeSheet?.(signal);
+      await openRunConsole(ctx, '[data-tour="generate-start"]', signal);
       await waitForSelector(ctx, '[data-tour="generate-start"]', signal);
     },
     captureBaseline: (ctx) => ctx.generation?.()?.saved.length ?? 0,
@@ -236,7 +261,11 @@ export const generateSteps: readonly TourStepDef[] = [
     before: async (ctx, signal) => {
       await waitForSavedGeneration(ctx, signal);
       if (signal.aborted) return;
-      await ctx.closeSheet?.(signal);
+      await openRunConsole(
+        ctx,
+        '[data-tour="generate-saved-results"] button',
+        signal,
+      );
       await waitForSelector(
         ctx,
         '[data-tour="generate-saved-results"] button',
@@ -286,8 +315,12 @@ export const generateSteps: readonly TourStepDef[] = [
     before: async (ctx, signal) => {
       await waitForSavedGeneration(ctx, signal);
       if (signal.aborted) return;
-      await ctx.closeSheet?.(signal);
       if (!ctx.generation?.()?.current) {
+        await openRunConsole(
+          ctx,
+          '[data-tour="generate-saved-results"] ul.generation-saved button',
+          signal,
+        );
         const resultButton = ctx
           .resolveTarget('[data-tour="generate-saved-results"]')
           ?.querySelector<HTMLButtonElement>("ul.generation-saved button");
@@ -295,6 +328,11 @@ export const generateSteps: readonly TourStepDef[] = [
       }
       await waitForSelectedGeneration(ctx, signal);
       if (signal.aborted) return;
+      await openRunConsole(
+        ctx,
+        '[data-tour="generate-weights-toggle"]',
+        signal,
+      );
       await waitForSelector(
         ctx,
         '[data-tour="generate-weights-toggle"]',
@@ -325,7 +363,11 @@ export const generateSteps: readonly TourStepDef[] = [
     body: "Pattern Weights let you shape which visual win patterns appear when an exact payout lands while keeping its total probability and RTP locked. Your selected run is now ready for Analyze and Export.",
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
-      await ctx.closeSheet?.(signal);
+      await openRunConsole(
+        ctx,
+        '[data-tour="generate-weights-toggle"]',
+        signal,
+      );
       const toggle = ctx.resolveTarget('[data-tour="generate-weights-toggle"]');
       if (
         !ctx.resolveTarget('[data-tour="generate-weight-inspector"]') &&
