@@ -20,10 +20,10 @@ use super::{
     },
 };
 
-pub(super) const LEASE_SECONDS: i64 = 5;
+pub(super) const LEASE_SECONDS: i64 = 30;
 const INSTALLATION_SLOTS: i64 = 2;
 const INTERRUPTED_BATCHES: u32 = 4;
-const WARM_CHECKPOINTS: usize = 4;
+const WARM_CHECKPOINTS: usize = 8;
 
 type CachedProgress = (String, Arc<generation::VerifiedProgress>);
 
@@ -34,6 +34,10 @@ impl Checkpoints {
     #[cfg(test)]
     pub(super) fn is_warm(&self, digest: &str) -> bool {
         self.0.lock().unwrap().iter().any(|(key, _)| key == digest)
+    }
+
+    pub(super) fn get_warm(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
+        self.get(digest)
     }
 
     fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
@@ -175,7 +179,7 @@ fn claim_pending(
 
     let candidate = tx
         .query_row(
-            "SELECT j.owner, j.id, j.seed_count, j.batches
+            "SELECT j.owner, j.id, j.seed_count, j.batches, r.job_id IS NOT NULL
                  FROM generation_jobs j
                  JOIN accounts a ON a.id = j.owner
                  LEFT JOIN generation_work_usage u ON u.owner = j.owner AND u.minute = ?2
@@ -194,14 +198,36 @@ fn claim_pending(
                     row.get::<_, String>(1)?,
                     row.get::<_, u32>(2)?,
                     row.get::<_, u32>(3)?,
+                    row.get::<_, bool>(4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((owner, id, seed_count, batches)) = candidate else {
+    let Some((owner, id, seed_count, batches, is_real)) = candidate else {
         return Ok(None);
     };
-    if batches >= seed_count.div_ceil(BATCH) + INTERRUPTED_BATCHES {
+    let batch = if is_real {
+        let per_bucket: bool = tx
+            .query_row(
+                "SELECT CASE WHEN json_valid(CAST(bytes AS TEXT))
+                    THEN json_extract(CAST(bytes AS TEXT), '$.initialSettings.retentionPolicy') IS 'per-bucket'
+                    ELSE 0 END
+                 FROM generation_artifacts
+                 WHERE owner = ?1 AND job_id = ?2 AND kind = 'input'",
+                (owner, &id),
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if per_bucket {
+            generation::GENERATION_BATCH
+        } else {
+            BATCH
+        }
+    } else {
+        BATCH
+    };
+    if batches >= seed_count.div_ceil(batch) + INTERRUPTED_BATCHES {
         finish(tx, owner, &id, "failed", Some("work_limit"), now)?;
         return Ok(None);
     }

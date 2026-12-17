@@ -600,14 +600,10 @@ async fn follow(
         if evidence.job.expires_at.is_none() {
             return Err(Error::Conflict);
         }
-        let prepared = generation::follow(
-            source.clone(),
-            &evidence.input,
-            &evidence.job.snapshot_hash,
-            evidence.job.cursor,
-            &evidence.checkpoint,
-            action,
-        )?;
+        let warm = state
+            .generation_checkpoints
+            .get_warm(&evidence.checkpoint_digest);
+        let prepared = generation::follow(&evidence, action, warm.as_deref())?;
         let job = store::enqueue_run(&state.auth, &account, &id, prepared, Some(&evidence))?;
         Ok((StatusCode::ACCEPTED, Json(job)))
     })

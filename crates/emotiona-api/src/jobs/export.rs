@@ -125,7 +125,7 @@ fn verify_source(source: &staging::Source) -> Result<VerifiedProgress> {
         &source.checkpoint,
     )
     .map_err(|_| Error::ExportBlocked("Frozen run replay could not be verified.".into()))?;
-    if trusted.evidence(None)? != source.result {
+    if trusted.result_report()? != source.result {
         return Err(Error::ExportBlocked(
             "Frozen result disagrees with deterministic replay.".into(),
         ));

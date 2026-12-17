@@ -48,21 +48,22 @@ Rules:
 
 ### Slice 2: Durable queue scaling, SQLite migration, and slim progress
 
-- **Status:** in progress
+- **Status:** merged in #232
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-16.
+Merge condition (user, 2026-12-16): "All slices approved for merge on-green after adversarial review".
 
-**Outcome** The API, SQLite store, and background worker execute 500,000-seed / 10,000-retained generation jobs quickly within updated storage and rate budgets, and live progress polls stay compact (Decisions 1, 4).
+Scaled the durable generation queue, SQLite store, background worker, progress endpoint, and export staging in [`crates/emotiona-api/src/jobs`](../../crates/emotiona-api/src/jobs/generation.rs) to execute 500,000-seed / 10,000-retained per-bucket runs cleanly while keeping legacy `GlobalLimit` runs compatible with Studio until Slice 3 lands.
 
-**Changes for members** Large searches run cleanly through the durable queue, survive restarts and extensions, stage 10k-outcome exports without hitting the 2 MiB quota, and stream progress without multi-megabyte poll responses.
+Rules:
 
-- Migrate `generation_jobs` in `crates/emotiona-api/src/jobs/retention.rs` via table rebuild to lift `CHECK (seed_count BETWEEN 1 AND 500000)` and permit `state = 'succeeded'` on saturated early completion (`cursor <= seed_count`), preserving existing rows, indexes, and foreign keys.
-- Lift `lines-generation-v1` limits to `500,000` searched / `10,000` retained, decouple `GENERATION_BATCH = 4096` from `BATCH = 64` (kept for `seed-stub-v1` and `lines-optimizer-v1`), increase worker `LEASE_SECONDS` (`30s`) and `WARM_CHECKPOINTS` (`8`), and recalibrate work rate budgets and storage reservations (`OWNER_BYTES = 64 MiB`, `TOTAL_BYTES = 512 MiB`).
-- Serve summary-only bucket counts, caps, saturation, diversity, and shortfalls on `GET /api/generation/jobs/{id}/progress` (omitting per-outcome fingerprints) while keeping full outcomes on immutable `/result` for Analyze, Weight Inspector, and Export.
-
-**Verify** Run API, migration, worker, and export staging integration tests, including migrating a pre-existing SQLite database with legacy 4,096-capped rows, running a >4,096-seed job through pause/resume/extend/reclassify, verifying compact `/progress` vs full `/result`, and staging a high-retained export archive.
+- `lines-generation-v1` behavior is keyed on retention policy: `PerBucket` jobs get the 500k/10k limits, 4,096-seed batches and slim `/progress`; `GlobalLimit` jobs keep `main`'s legacy 4,096-seed limit (`0 < max_retained <= seed_budget`), 64-seed batches and full `/progress` outcomes.
+- Rebuild `generation_jobs` in [`retention.rs`](../../crates/emotiona-api/src/jobs/retention.rs) with `PRAGMA foreign_keys = OFF` outside the migration transaction (verified by `PRAGMA foreign_key_check` before commit and unconditionally restoring `PRAGMA foreign_keys = ON`) to lift `CHECK (seed_count BETWEEN 1 AND 500000)` and allow `state = 'succeeded'` on early-saturated `lines-generation-v1` runs (`cursor > 0`), while keeping `cursor = seed_count` for `seed-stub-v1` and `lines-optimizer-v1` and preserving existing rows, indexes, views, triggers, and foreign keys idempotently across restarts.
+- Decouple `GENERATION_BATCH = 4096` (for `PerBucket` `lines-generation-v1`) from `BATCH = 64` (kept for `seed-stub-v1`, `lines-optimizer-v1`, and legacy `GlobalLimit`), raise `LEASE_SECONDS` to `30` and `WARM_CHECKPOINTS` to `8`, recalibrate work rate budgets (`OWNER_BATCHES_PER_MINUTE = 256`, `TOTAL_BATCHES_PER_MINUTE = 1024`), and raise storage quotas (`OWNER_BYTES = 64 MiB`, `TOTAL_BYTES = 512 MiB`).
+- Keep HTTP follow requests bounded to at most one `GENERATION_BATCH`: per-bucket rescans for `reclassify` and cap-changing `extend` (and cold checkpoints beyond one batch) queue from ordinal 0 and run in `GENERATION_BATCH` units through the durable worker under normal per-owner work-rate budgets; `GlobalLimit` keeps its in-request behavior.
+- End saturated per-bucket runs with unmet diversity minima as `failed` / `retained_outcomes` (keeping `seed_budget` only for runs that exhausted their seed budget without saturating), and admit both `seed_budget` and `retained_outcomes` terminal runs for Development v8 export staging.
+- Serve slim summary reports on `GET /api/generation/jobs/{id}/progress` for `PerBucket` runs (same `Report` envelope without `weightPins` or `diversityFits`, `pool` with `saturated`, `shortfalls`, `maximumReturn`, and `buckets` with `payout`, `probability`, `conditionalShare`, `missingStatus`, `diversity`, `retentionCap`, and `saturated`, omitting `outcomes`, `patternSharePerSeed`, and `seedShares`) while preserving full outcomes and weight maps on immutable `/result` and verifying full replay in export staging for both full-budget and early-saturated v8 archives (`0 < cursor <= seed_count`).
 
 ### Slice 3: Studio 500k/10k budgets, validators, and bucket saturation UI
 

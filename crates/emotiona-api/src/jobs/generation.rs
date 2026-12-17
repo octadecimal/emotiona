@@ -2,11 +2,13 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use emotiona_contract::{
     Amount,
-    feasibility::{FrozenAllocation, PlanInput},
+    feasibility::{DiversityMinima, FrozenAllocation, PayoutStatus, PlanInput, Share},
     generation::{
-        Comparison, Discovery, DiversityFits, Error as EngineError, FitPreferences, Generation,
-        PatternPins, Pool, Settings,
+        Comparison, Discovery, DiversityFits, DiversityShortfall, Error as EngineError,
+        FitPreferences, Generation, MAX_RETAINED_SEEDS, MAX_SEED_BUDGET, PatternPins, Pool,
+        RetentionPolicy, Settings,
     },
+    maximum_return::MaximumReturnStats,
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
     round::{ROUND_VERSION, RoundError},
 };
@@ -32,8 +34,35 @@ use super::{
 };
 
 pub(super) const DRIVER: &str = "lines-generation-v1";
+pub(super) const GENERATION_BATCH: u32 = 4096;
 const MAX_ENUMERATION: u64 = 10_000;
 const MAX_PROBE: u32 = 64;
+
+fn budget_limits(policy: RetentionPolicy) -> (u32, u32) {
+    match policy {
+        RetentionPolicy::GlobalLimit => (MAX_SEEDS, MAX_SEEDS),
+        RetentionPolicy::PerBucket => (MAX_SEED_BUDGET, MAX_RETAINED_SEEDS),
+    }
+}
+
+fn incomplete_failure(discovery: &Discovery) -> &'static str {
+    if discovery.is_saturated() {
+        "retained_outcomes"
+    } else {
+        "seed_budget"
+    }
+}
+
+fn batch_size(policy: RetentionPolicy) -> u32 {
+    match policy {
+        RetentionPolicy::GlobalLimit => BATCH,
+        RetentionPolicy::PerBucket => GENERATION_BATCH,
+    }
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -141,30 +170,54 @@ impl VerifiedProgress {
     }
 
     pub(super) fn evidence(&self, ordinal: Option<u32>) -> Result<Vec<u8>> {
+        match ordinal {
+            Some(ordinal) => self.trace(ordinal),
+            None => self.progress(),
+        }
+    }
+
+    pub(super) fn progress(&self) -> Result<Vec<u8>> {
         let run = self.frozen_run()?;
-        if let Some(ordinal) = ordinal {
-            let outcome = self
-                .discovery
-                .outcomes()
-                .find(|outcome| outcome.ordinal == ordinal)
-                .ok_or(Error::Missing)?;
-            let trace = run
-                .replay_bounded(outcome, crate::MAX_RESPONSE_BYTES)
-                .map_err(|error| match error {
-                    EngineError::Replay(RoundError::LedgerLimit) => Error::ResponseTooLarge,
-                    _ => Error::Corrupt,
-                })?;
-            return crate::encode_round(&trace).map_err(|error| {
-                if error.is_io() {
-                    Error::ResponseTooLarge
-                } else {
-                    Error::Corrupt
-                }
-            });
+        if self.input.initial_settings.retention_policy == RetentionPolicy::PerBucket {
+            let pool = run.build_pool(&self.discovery).map_err(weight_error)?;
+            return Ok(serde_json::to_vec(&self.input.progress_report(
+                &run,
+                &self.discovery,
+                &pool,
+            ))?);
         }
         Ok(serde_json::to_vec(
             &self.input.report(&run, &self.discovery)?,
         )?)
+    }
+
+    pub(super) fn result_report(&self) -> Result<Vec<u8>> {
+        let run = self.frozen_run()?;
+        Ok(serde_json::to_vec(
+            &self.input.report(&run, &self.discovery)?,
+        )?)
+    }
+
+    fn trace(&self, ordinal: u32) -> Result<Vec<u8>> {
+        let run = self.frozen_run()?;
+        let outcome = self
+            .discovery
+            .outcomes()
+            .find(|outcome| outcome.ordinal == ordinal)
+            .ok_or(Error::Missing)?;
+        let trace = run
+            .replay_bounded(outcome, crate::MAX_RESPONSE_BYTES)
+            .map_err(|error| match error {
+                EngineError::Replay(RoundError::LedgerLimit) => Error::ResponseTooLarge,
+                _ => Error::Corrupt,
+            })?;
+        crate::encode_round(&trace).map_err(|error| {
+            if error.is_io() {
+                Error::ResponseTooLarge
+            } else {
+                Error::Corrupt
+            }
+        })
     }
 
     pub(super) fn package_readiness(&self) -> Result<Value> {
@@ -327,6 +380,54 @@ pub(super) enum Action {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ProgressBucket<'a> {
+    payout: Amount,
+    probability: &'a Share,
+    conditional_share: Option<&'a Share>,
+    missing_status: Option<PayoutStatus>,
+    diversity: DiversityMinima,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retention_cap: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saturated: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressPool<'a> {
+    run_hash: &'a str,
+    plan_hash: &'a str,
+    searched: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    unclassified_attempts: u32,
+    seed_budget: u32,
+    buckets: Vec<ProgressBucket<'a>>,
+    missing_probability: &'a Share,
+    assigned_hit_rate: &'a Share,
+    assigned_rtp: &'a Share,
+    shortfalls: &'a [DiversityShortfall],
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saturated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_return: Option<MaximumReturnStats>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressReport<'a> {
+    version: u8,
+    driver: &'static str,
+    snapshot_hash: &'a str,
+    target_hash: Option<&'a str>,
+    source_job: Option<&'a str>,
+    revision: Option<&'a Revision>,
+    settings: Settings,
+    allocation: &'a FrozenAllocation,
+    pool: ProgressPool<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Report<'a> {
     version: u8,
     driver: &'static str,
@@ -399,11 +500,12 @@ fn freeze<'a>(
     plan: &PlanInput,
     settings: Settings,
 ) -> Result<Generation<'a>> {
-    if settings.seed_budget > MAX_SEEDS
+    let (max_seeds, max_retained) = budget_limits(settings.retention_policy);
+    if settings.seed_budget > max_seeds
         || settings.evidence_seeds > MAX_PROBE
         || settings.enumeration_limit > MAX_ENUMERATION
         || settings.max_retained == 0
-        || !settings.retention_policy.is_global_limit()
+        || settings.max_retained > max_retained
     {
         return Err(Error::Invalid);
     }
@@ -447,7 +549,8 @@ impl Input {
     }
 
     fn run<'a>(&self, snapshot: &'a ResolvedSnapshot) -> Result<Generation<'a>> {
-        if self.seed_budget > MAX_SEEDS {
+        let (max_seeds, max_retained) = budget_limits(self.initial_settings.retention_policy);
+        if self.seed_budget > max_seeds || self.max_retained > max_retained {
             return Err(Error::Corrupt);
         }
         let run = freeze(snapshot, &self.plan, self.initial_settings)
@@ -481,7 +584,7 @@ impl Input {
         let (finished, reservation) =
             if self.weight_pins.is_some() || !self.diversity_fits.is_empty() {
                 let report = self.report(run, discovery)?;
-                let failure = (!report.pool.is_complete()).then_some("seed_budget");
+                let failure = (!report.pool.is_complete()).then(|| incomplete_failure(discovery));
                 let result = serde_json::to_vec(&report)?;
                 let reservation = bytes.len() + result.len() + checkpoint.len() + 32 * 1024;
                 (
@@ -496,8 +599,8 @@ impl Input {
             } else {
                 let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
                 let reservation =
-                    bytes.len() + empty.len() + settings.max_retained as usize * 640 + 32 * 1024;
-                let finished = if cursor == settings.seed_budget {
+                    bytes.len() + empty.len() + settings.max_retained as usize * 640 + 64 * 1024;
+                let finished = if cursor == settings.seed_budget || discovery.is_saturated() {
                     Some(self.progress(run, discovery, None)?)
                 } else {
                     None
@@ -545,6 +648,51 @@ impl Input {
         })
     }
 
+    fn progress_report<'a>(
+        &'a self,
+        run: &'a Generation<'_>,
+        discovery: &Discovery,
+        pool: &'a Pool,
+    ) -> ProgressReport<'a> {
+        let buckets = pool
+            .buckets()
+            .iter()
+            .map(|bucket| ProgressBucket {
+                payout: bucket.payout,
+                probability: &bucket.probability,
+                conditional_share: bucket.conditional_share.as_ref(),
+                missing_status: bucket.missing_status,
+                diversity: bucket.diversity,
+                retention_cap: bucket.retention_cap,
+                saturated: bucket.saturated,
+            })
+            .collect();
+        ProgressReport {
+            version: 1,
+            driver: DRIVER,
+            snapshot_hash: &self.snapshot_hash,
+            target_hash: self.target_hash.as_deref(),
+            source_job: self.source_job.as_deref(),
+            revision: self.revision.as_ref(),
+            settings: run.settings(),
+            allocation: run.allocation(),
+            pool: ProgressPool {
+                run_hash: run.run_hash(),
+                plan_hash: run.plan_hash(),
+                searched: discovery.searched(),
+                unclassified_attempts: pool.unclassified_attempts(),
+                seed_budget: run.settings().seed_budget,
+                buckets,
+                missing_probability: pool.missing_probability(),
+                assigned_hit_rate: pool.assigned_hit_rate(),
+                assigned_rtp: pool.assigned_rtp(),
+                shortfalls: pool.shortfalls(),
+                saturated: pool.is_saturated(),
+                maximum_return: pool.maximum_return(),
+            },
+        }
+    }
+
     fn progress(
         &self,
         run: &Generation<'_>,
@@ -552,10 +700,11 @@ impl Input {
         mut failure: Option<&'static str>,
     ) -> Result<Progress> {
         let cursor = discovery.searched();
-        let result = if failure.is_some() || cursor == self.seed_budget {
+        let done = cursor == self.seed_budget || discovery.is_saturated();
+        let result = if failure.is_some() || done {
             let report = self.report(run, discovery)?;
             if failure.is_none() && !report.pool.is_complete() {
-                failure = Some("seed_budget");
+                failure = Some(incomplete_failure(discovery));
             }
             Some(serde_json::to_vec(&report)?)
         } else {
@@ -599,12 +748,13 @@ pub(super) fn evaluate(
         Some(verified) => verified,
         None => VerifiedProgress::restore(bytes, snapshot_hash, cursor, checkpoint)?,
     };
-    if input.seed_budget != seed_count || cursor >= seed_count {
+    if input.seed_budget != seed_count || cursor >= seed_count || discovery.is_saturated() {
         return Err(Error::Corrupt);
     }
     let run = Generation::from_allocation(&snapshot, allocation, input.settings())
         .map_err(|_| Error::Corrupt)?;
-    let failure = match run.scan(&mut discovery, cursor..(cursor + BATCH).min(seed_count)) {
+    let batch = batch_size(input.initial_settings.retention_policy);
+    let failure = match run.scan(&mut discovery, cursor..(cursor + batch).min(seed_count)) {
         Ok(()) => None,
         Err(EngineError::RetentionLimit) => Some("retention_limit"),
         Err(_) => Some("replay_failed"),
@@ -623,22 +773,123 @@ pub(super) fn evaluate(
 }
 
 pub(super) fn follow(
-    source_id: String,
-    bytes: &[u8],
-    snapshot_hash: &str,
-    cursor: u32,
-    checkpoint: &[u8],
+    evidence: &super::store::Evidence,
     action: Action,
+    verified: Option<&VerifiedProgress>,
 ) -> Result<PreparedRun> {
+    let source_id = evidence.job.id.clone();
+    let bytes = &evidence.input;
+    let snapshot_hash = evidence.job.snapshot_hash.as_str();
+    let cursor = evidence.job.cursor;
+    let checkpoint = &evidence.checkpoint;
     let (mut input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
     let run = input.run(&snapshot)?;
-    let discovery = restore(&run, cursor, checkpoint)?;
+    let per_bucket = input.initial_settings.retention_policy == RetentionPolicy::PerBucket;
     input.source_job = Some(source_id);
     // A new search returns to automatic weights for its new evidence.
     input.weight_pins = None;
     input.diversity_fits.clear();
     // The source revision was checked at submission. The new job depends on
     // the source job's immutable copy, which can outlive that named revision.
+    if per_bucket {
+        let already_saturated = evidence.job.state == "succeeded"
+            || evidence.job.failure.as_deref() == Some("retained_outcomes");
+        return match action {
+            Action::Retry => {
+                if cursor >= input.seed_budget || already_saturated {
+                    return Err(Error::Conflict);
+                }
+                if let Some(verified) = verified {
+                    if verified.discovery.is_saturated() {
+                        return Err(Error::Conflict);
+                    }
+                    input.prepared(&snapshot, &run, &verified.discovery)
+                } else if cursor <= GENERATION_BATCH {
+                    let discovery = restore(&run, cursor, checkpoint)?;
+                    if discovery.is_saturated() {
+                        return Err(Error::Conflict);
+                    }
+                    input.prepared(&snapshot, &run, &discovery)
+                } else {
+                    // Cold checkpoints beyond one batch rescan through the durable
+                    // queue rather than replaying >GENERATION_BATCH seeds in-request.
+                    let fresh = run.start();
+                    input.prepared(&snapshot, &run, &fresh)
+                }
+            }
+            Action::Extend {
+                seed_budget,
+                max_retained,
+            } => {
+                let (max_seeds, max_retained_limit) = budget_limits(RetentionPolicy::PerBucket);
+                let max_retained = max_retained.unwrap_or(input.max_retained);
+                if seed_budget < input.seed_budget
+                    || seed_budget > max_seeds
+                    || max_retained < input.max_retained
+                    || max_retained > max_retained_limit
+                    || (seed_budget == input.seed_budget && max_retained == input.max_retained)
+                {
+                    return Err(Error::Invalid);
+                }
+                if max_retained != input.max_retained {
+                    // Cap changes require rescanning from ordinal 0. Queue the
+                    // rescan in GENERATION_BATCH units under per-owner budgets.
+                    let extended = run
+                        .with_budget(seed_budget, max_retained)
+                        .map_err(|_| Error::Invalid)?;
+                    input.seed_budget = seed_budget;
+                    input.max_retained = max_retained;
+                    input.run_hash = extended.run_hash().to_owned();
+                    let fresh = extended.start();
+                    return input.prepared(&snapshot, &extended, &fresh);
+                }
+                if let Some(verified) = verified {
+                    let (extended, discovery) = run
+                        .extend(verified.discovery.clone(), seed_budget, max_retained)
+                        .map_err(|_| Error::Invalid)?;
+                    input.seed_budget = seed_budget;
+                    input.max_retained = max_retained;
+                    input.run_hash = extended.run_hash().to_owned();
+                    input.prepared(&snapshot, &extended, &discovery)
+                } else if cursor <= GENERATION_BATCH {
+                    let discovery = restore(&run, cursor, checkpoint)?;
+                    let (extended, discovery) = run
+                        .extend(discovery, seed_budget, max_retained)
+                        .map_err(|_| Error::Invalid)?;
+                    input.seed_budget = seed_budget;
+                    input.max_retained = max_retained;
+                    input.run_hash = extended.run_hash().to_owned();
+                    input.prepared(&snapshot, &extended, &discovery)
+                } else {
+                    let extended = run
+                        .with_budget(seed_budget, max_retained)
+                        .map_err(|_| Error::Invalid)?;
+                    input.seed_budget = seed_budget;
+                    input.max_retained = max_retained;
+                    input.run_hash = extended.run_hash().to_owned();
+                    let fresh = extended.start();
+                    input.prepared(&snapshot, &extended, &fresh)
+                }
+            }
+            Action::Reclassify { plan, math_hash } => {
+                if math_hash != snapshot_hash || plan.cap != input.plan.cap {
+                    return Err(Error::Conflict);
+                }
+                let mut settings = run.settings();
+                settings.evidence_seeds = settings.evidence_seeds.min(cursor);
+                let run = freeze(&snapshot, &plan, settings)?;
+                input.plan = plan;
+                input.plan_hash = run.plan_hash().to_owned();
+                input.run_hash = run.run_hash().to_owned();
+                input.initial_settings = settings;
+                // Reclassifying a per-bucket run rescans from ordinal 0 through
+                // the durable queue so HTTP requests stay bounded to <=1 batch.
+                let fresh = run.start();
+                input.prepared(&snapshot, &run, &fresh)
+            }
+        };
+    }
+    let discovery = restore(&run, cursor, checkpoint)?;
     match action {
         Action::Retry if cursor < input.seed_budget => input.prepared(&snapshot, &run, &discovery),
         Action::Retry => Err(Error::Conflict),
@@ -646,10 +897,13 @@ pub(super) fn follow(
             seed_budget,
             max_retained,
         } => {
+            let (max_seeds, max_retained_limit) =
+                budget_limits(input.initial_settings.retention_policy);
             let max_retained = max_retained.unwrap_or(input.max_retained);
             if seed_budget < input.seed_budget
-                || seed_budget > MAX_SEEDS
+                || seed_budget > max_seeds
                 || max_retained < input.max_retained
+                || max_retained > max_retained_limit
                 || (seed_budget == input.seed_budget && max_retained == input.max_retained)
             {
                 return Err(Error::Invalid);
