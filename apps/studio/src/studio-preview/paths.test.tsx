@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
 import { decodeLinesDraft } from "./lines-draft";
 import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "./lines-starter";
+import { PathBoard, PathOverlay, pathPositions } from "./path-board";
 import { studioPreviewRegistry } from "./production";
 import { StudioShell } from "./shell";
 
@@ -207,5 +208,114 @@ describe("Paylines and Win Rules visual fidelity", () => {
     expect(
       screen.getByRole("region", { name: "Payline editor" }),
     ).toBeVisible();
+  });
+
+  it("matches PathOverlay viewBox and cell centers to measured board dimensions while keeping mini thumbnails 500x300", () => {
+    let observerCallback: ResizeObserverCallback | undefined;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observerCallback = callback;
+        }
+        observe = observe;
+        unobserve = vi.fn();
+        disconnect = disconnect;
+      },
+    );
+
+    const rectSpy = vi
+      .spyOn(SVGSVGElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({
+        width: 780,
+        height: 184,
+        top: 0,
+        left: 0,
+        right: 780,
+        bottom: 184,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }));
+
+    const { container } = render(
+      <div>
+        <PathBoard
+          label="Measured board"
+          cell={(_, __, index) => <span key={index} />}
+          overlay={
+            <PathOverlay
+              lines={[pathPositions([0, 0, 0, 0, 0])]}
+              selected={pathPositions([0, 1, 2, 1, 0])}
+              traceKey="v-line"
+            />
+          }
+        />
+        <PathOverlay
+          lines={[]}
+          selected={pathPositions([0, 1, 2, 1, 0])}
+          mini
+        />
+      </div>,
+    );
+
+    const board = screen.getByRole("group", { name: "Measured board" });
+    board.style.columnGap = "3px";
+    board.style.rowGap = "3px";
+    expect(observe).toHaveBeenCalledTimes(1);
+
+    // Re-trigger with styled board gaps applied
+    act(() => {
+      observerCallback?.([], {} as ResizeObserver);
+    });
+
+    const boardSvg = board.querySelector("svg")!;
+    expect(boardSvg.getAttribute("viewBox")).toBe("0 0 780 184");
+    expect(boardSvg.hasAttribute("preserveAspectRatio")).toBe(false);
+
+    const trace = boardSvg.querySelector("polyline.studio-path-trace")!;
+    expect(trace.getAttribute("pathLength")).toBe("1");
+    const points = trace
+      .getAttribute("points")!
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number));
+    // First reel center: (780 - 4*3)/5 / 2 = 76.8; fifth reel center: 780 - 76.8 = 703.2
+    expect(points[0]?.[0]).toBeCloseTo(76.8, 3);
+    expect(points[4]?.[0]).toBeCloseTo(703.2, 3);
+    // Middle row center: 184 / 2 = 92; bottom row center: 184 - (184 - 2*3)/3 / 2 = 154.333...
+    expect(points[1]?.[1]).toBeCloseTo(92, 3);
+    expect(points[2]?.[1]).toBeCloseTo(154.333, 3);
+
+    const circles = boardSvg.querySelectorAll("circle");
+    expect(circles).toHaveLength(5);
+    expect(Number(circles[0]?.getAttribute("cx"))).toBeCloseTo(76.8, 3);
+    expect(Number(circles[4]?.getAttribute("cx"))).toBeCloseTo(703.2, 3);
+
+    // Resize updates viewBox dynamically
+    rectSpy.mockImplementation(() => ({
+      width: 360,
+      height: 150,
+      top: 0,
+      left: 0,
+      right: 360,
+      bottom: 150,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }));
+    act(() => {
+      observerCallback?.([], {} as ResizeObserver);
+    });
+    expect(boardSvg.getAttribute("viewBox")).toBe("0 0 360 150");
+
+    // Mini thumbnail retains 500x300 viewBox and preserveAspectRatio="none"
+    const svgs = container.querySelectorAll("svg");
+    const miniSvg = svgs[1]!;
+    expect(miniSvg.getAttribute("viewBox")).toBe("0 0 500 300");
+    expect(miniSvg.getAttribute("preserveAspectRatio")).toBe("none");
+
+    vi.unstubAllGlobals();
   });
 });
