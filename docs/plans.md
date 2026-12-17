@@ -28,3 +28,4 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Studio analysis](plans/studio-analysis.md) | Analyzing distributions, session replays, convergence or award contributions |
 | [Studio revisions and experiments](plans/studio-experiments.md) | Saving revisions, comparing runs, sweeping parameters or managing reusable components |
 | [Studio export and verification](plans/studio-export.md) | Packaging precomputed rounds, enforcing export eligibility or verifying serialized bytes |
+| [Studio 1.x visual fidelity](plans/studio-visual-fidelity.md) | Aligning Studio 1.x shell, typography, controls, single right-rail inspector, and all six stages with the approved HTML mockups |

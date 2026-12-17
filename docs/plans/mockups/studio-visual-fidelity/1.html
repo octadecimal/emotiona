@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emotiona Â· Slice 1 Â· Shell, Header Draft Controls &amp; Game Overview (R1)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--foreground, #f1f5fc);
+    font: 13px/1.45 var(--font-sans, "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Controls bar */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+  }
+  .controls .label {
+    margin-right: auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted-foreground, #a5b6cc);
+  }
+  .controls button {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 550;
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid #364557;
+    background: #131923;
+    color: #c7d4e6;
+    cursor: pointer;
+  }
+  .controls button:hover { background: #202c3d; color: #fff; }
+  .controls button.on {
+    background: #203b3d;
+    border-color: #3f8f82;
+    color: #68e5ca;
+  }
+
+  /* Viewport preview frame */
+  .viewport-wrap {
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .scale-host {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid #2a3545;
+    background: #0b0f16;
+  }
+
+  /* Product tokens matching Studio 1.x mockups */
+  .app {
+    --bg: #0b0f16;
+    --raised: #111620;
+    --surface: #131923;
+    --input: #0c111a;
+    --hover: #283747;
+    --l: #2a3545;
+    --ctrl: #364557;
+    --text: #f1f5fc;
+    --m: #a5b6cc;
+    --dim: #7d8aa0;
+    --a: #68e5ca;
+    --soft: #203b3d;
+    --ink: #092622;
+    --warn: #ffc384;
+    position: relative;
+    background: var(--bg);
+    color: var(--text);
+    transform-origin: 0 0;
+  }
+  .app button, .app input, .app select { font: inherit; color: inherit; }
+  .app button {
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 550;
+    line-height: 1.25;
+  }
+  .app button:hover:not(:disabled) { background: var(--hover); color: #fff; }
+  .app button:disabled { opacity: .45; cursor: default; }
+  .app .soft { background: var(--soft); color: var(--a); }
+  .app .soft:hover:not(:disabled) { background: #284c4f; color: #9cf5e1; }
+  .app .outline { border: 1px solid var(--ctrl); }
+  .app .primary { background: var(--a); color: var(--ink); font-weight: 600; }
+  .app .primary:hover:not(:disabled) { background: #a3f8e6; color: var(--ink); }
+  .app .full { width: 100%; margin-top: 8px; }
+
+  /* Header + stages (studio-navigation/4 + Decision 4 draft controls) */
+  .chrome {
+    position: relative;
+    z-index: 10;
+    background: var(--raised);
+  }
+  .chrome.condensed {
+    box-shadow: 0 1px 0 var(--l), 0 6px 16px rgb(0 0 0 / 35%);
+  }
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    padding: 12px 22px 0;
+    min-width: 0;
+  }
+  .brand {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -.5px;
+  }
+  .brand svg { width: 28px; height: 28px; flex: none; }
+  .game {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-left: 4px;
+    padding-left: 12px;
+    border-left: 1px solid var(--l);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .spacer { flex: 1 1 0; min-width: 0; }
+  .group {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+  }
+  .sep {
+    padding-left: 8px;
+    border-left: 1px solid var(--l);
+  }
+  .icon-btn {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0 !important;
+    border-radius: 7px;
+    color: var(--m);
+  }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .draft-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 9px !important;
+    color: var(--text);
+  }
+  .draft-pill.open { background: var(--soft); color: var(--a); }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: var(--warn);
+    flex: none;
+  }
+  .dot.saved { background: var(--a); }
+  .icon-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: var(--warn);
+    box-shadow: 0 0 0 2px var(--raised);
+  }
+  .badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--a);
+    color: var(--ink);
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 16px;
+    text-align: center;
+  }
+  .stages {
+    order: 10;
+    display: flex;
+    flex: 1 0 100%;
+    gap: 2px;
+    margin: 10px -22px 0;
+    padding: 0 22px;
+    border-top: 1px solid var(--l);
+    border-bottom: 1px solid var(--l);
+    background: var(--raised);
+  }
+  .stages button {
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    padding: 9px 14px;
+    color: var(--m);
+    font-size: 13px;
+  }
+  .stages button.on {
+    border-bottom-color: var(--a);
+    color: var(--a);
+    background: transparent;
+  }
+
+  /* Condensed desktop (>= 1100px) */
+  .condensed .header {
+    flex-wrap: nowrap;
+    column-gap: 6px;
+    padding: 4px 22px;
+  }
+  .condensed .brand { gap: 0; }
+  .condensed .brand svg { width: 22px; height: 22px; }
+  .condensed .brand span { display: none; }
+  .condensed .game { max-width: 11rem; padding-left: 10px; margin-left: 2px; }
+  .condensed .stages {
+    order: 0;
+    flex: 0 0 auto;
+    margin: 0 0 0 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .condensed .stages button {
+    padding: 9px 7px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .condensed .panels button { padding: 5px 7px; font-size: 12px; }
+  .condensed .sep { padding-left: 6px; }
+  .condensed .tool-label { display: none; }
+  .condensed .draft-label { display: none; }
+  .condensed .draft-pill {
+    width: 32px;
+    padding: 0 !important;
+    justify-content: center;
+  }
+
+  /* Desktop Draft Popover */
+  .popover {
+    position: absolute;
+    top: 48px;
+    right: 256px;
+    z-index: 30;
+    width: 304px;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid #334357;
+    background: #131923;
+    box-shadow: 0 14px 36px rgb(0 0 0 / 55%);
+  }
+  .condensed .popover { top: 44px; right: 356px; }
+  .pop-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .eyebrow { color: var(--a); font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700; }
+  .line { border-top: 1px solid var(--l); margin-top: 10px; padding-top: 10px; }
+  .hist-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; }
+  .hist-list li {
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--m);
+    display: flex;
+    justify-content: space-between;
+  }
+  .hist-list li.curr { background: #192e36; color: var(--a); font-weight: 600; }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--warn);
+  }
+
+  /* Hero */
+  .hero {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 24px;
+    background: #131e2a;
+    border-bottom: 1px solid #1e2a38;
+  }
+  .hero h1 { margin: 2px 0 0; font-size: 22px; letter-spacing: -.8px; }
+  .hero svg.art {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 61%;
+    height: 100%;
+    z-index: -1;
+    mask-image: linear-gradient(90deg, transparent, black 42%);
+  }
+  .hero select {
+    background: #111b28ed;
+    border: 1px solid #415764;
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  /* Workspace directly beneath hero (NO toolbar strip!) */
+  .work {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 20px;
+    padding: 22px;
+  }
+  .tabs { display: flex; gap: 2px; margin-bottom: 12px; }
+  .tabs button { color: var(--m); padding: 7px 10px; }
+  .tabs button.on { background: var(--soft); color: var(--a); }
+  .card, .aside {
+    background: var(--surface);
+    border: 1px solid var(--l);
+    border-radius: 10px;
+    padding: 20px;
+    min-width: 0;
+  }
+  .aside { align-self: start; }
+  .card h2, .aside h2 { margin: 0; font-size: 16px; letter-spacing: -.35px; }
+  .muted { color: var(--m); font-size: 12px; }
+
+  /* Game Overview 5x3 grid */
+  .grid5 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    background: #090f18;
+    padding: 6px;
+    border-radius: 9px;
+    margin: 14px 0;
+  }
+  .tile {
+    display: grid;
+    place-items: center;
+    height: 76px;
+    padding: 0 !important;
+    background: linear-gradient(140deg, #223247, #17212e) !important;
+    border: 1px solid #304056 !important;
+    border-radius: 7px;
+  }
+  .tile.sel {
+    border-color: var(--a) !important;
+    background: #1b393d !important;
+  }
+  .tile svg { width: 42px; height: 42px; }
+
+  /* Inspector mock */
+  .insp-key { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .insp-key svg { width: 34px; height: 34px; }
+  .slider-row { display: block; margin-top: 12px; }
+  .slider-row input { width: 100%; accent-color: var(--a); margin-top: 4px; }
+
+  /* Status footer */
+  .foot {
+    padding: 10px 22px;
+    background: var(--raised);
+    border-top: 1px solid var(--l);
+    color: var(--m);
+    font-size: 11px;
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .foot b { color: #e5efff; }
+
+  /* Phone frames */
+  .phone-pair {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    justify-content: center;
+    padding: 4px 0;
+  }
+  .phone-shell {
+    border: 6px solid #1d232e;
+    border-radius: 26px;
+    overflow: hidden;
+    background: #0b0f16;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #a5b6cc);
+    margin: 0 0 6px 4px;
+  }
+  .phone .header {
+    flex-wrap: nowrap;
+    column-gap: 0;
+    padding: 6px 4px 6px 10px;
+    border-bottom: 1px solid var(--l);
+  }
+  .phone .brand { gap: 0; }
+  .phone .brand svg { width: 24px; height: 24px; }
+  .phone .brand span { display: none; }
+  .phone .game {
+    flex: 1 1 auto;
+    max-width: none;
+    margin-left: 8px;
+    padding-left: 8px;
+    font-size: 14px;
+  }
+  .phone .icon-btn { width: 40px; height: 44px; }
+  .phone.w390 .icon-btn { width: 44px; }
+  .phone .hero { padding: 12px; }
+  .phone .hero h1 { font-size: 18px; }
+  .phone .work {
+    display: block;
+    padding: 10px 10px 68px;
+  }
+  .phone .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .phone .tabs button { padding: 6px 4px; font-size: 11px; text-align: center; background: #131b27; }
+  .phone .tabs button.on { background: var(--soft); color: var(--a); }
+  .phone .card { padding: 11px; }
+  .phone .tile { height: 50px; }
+  .phone .tile svg { width: 28px; height: 28px; }
+  .phone .foot { padding: 8px 10px 66px; gap: 8px; font-size: 10.5px; }
+
+  /* Phone bottom stage toolbar */
+  .bottom-nav {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    padding: 0 2px 12px;
+    background: var(--raised);
+    border-top: 1px solid var(--l);
+    z-index: 8;
+  }
+  .bottom-nav button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 48px;
+    padding: 0 !important;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 9.5px;
+    color: var(--m);
+    border-radius: 0;
+  }
+  .bottom-nav button svg { width: 18px; height: 18px; padding: 2px 10px; box-sizing: content-box; border-radius: 99px; }
+  .bottom-nav button.on { color: var(--a); }
+  .bottom-nav button.on svg { background: var(--soft); }
+  .home-ind {
+    position: absolute;
+    left: 50%;
+    bottom: 4px;
+    width: 96px;
+    height: 3.5px;
+    margin-left: -48px;
+    border-radius: 4px;
+    background: #e8edf5;
+    opacity: .5;
+    z-index: 9;
+  }
+
+  /* Phone Draft modal bottom sheet */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 56%);
+    z-index: 20;
+  }
+  .sheet {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 21;
+    padding: 6px 12px 18px;
+    background: var(--surface);
+    border-top: 1px solid var(--l);
+    border-radius: 16px 16px 0 0;
+  }
+  .grab { width: 34px; height: 4px; border-radius: 4px; background: #3a475a; margin: 0 auto 6px; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+  .split-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .sheet-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 10px !important;
+    background: #1b2535 !important;
+    border-radius: 8px;
+  }
+  .caption {
+    margin: 8px 0 0;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #a5b6cc);
+  }
+</style>
+</head>
+<body>
+  <div class="controls" role="group" aria-label="Mockup view selector">
+    <span class="label">Slice 1 Mockup R1 Â· Header Draft Controls &amp; Shell</span>
+    <button type="button" class="on" data-view="desktop-rest">1280px Rest + Draft Popover</button>
+    <button type="button" data-view="desktop-condensed">1100px Condensed (40-char + 5 panels)</button>
+    <button type="button" data-view="phones">390px &amp; 320px Phone + Draft Sheet</button>
+  </div>
+  <div id="mount"></div>
+
+<script>
+const logoSvg = `<svg viewBox="0 0 40 40" aria-hidden="true"><defs><ellipse id="p" cx="20" cy="10" rx="4.3" ry="9"/><mask id="c"><path fill="#fff" d="M0 0h40v40H0z"/><circle cx="20" cy="20" r="5.2"/></mask></defs><g fill="#68e5ca" mask="url(#c)"><use href="#p"/><use href="#p" transform="rotate(36 20 20)"/><use href="#p" transform="rotate(72 20 20)"/><use href="#p" transform="rotate(108 20 20)"/><use href="#p" transform="rotate(144 20 20)"/><use href="#p" transform="rotate(180 20 20)"/><use href="#p" transform="rotate(216 20 20)"/><use href="#p" transform="rotate(252 20 20)"/><use href="#p" transform="rotate(288 20 20)"/><use href="#p" transform="rotate(324 20 20)"/></g></svg>`;
+const ico = {
+  undo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-2"/></svg>`,
+  redo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a5.5 5.5 0 0 0 0 11h2"/></svg>`,
+  draft: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>`,
+  panels: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14 4v16M16.5 8h2M16.5 11h2"/></svg>`,
+  help: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4"/></svg>`,
+  exit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+  chev: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>`,
+  game: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15 4v16"/></svg>`,
+  targets: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>`,
+  opt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>`,
+  gen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg>`,
+  an: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`,
+  ex: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/></svg>`,
+};
+const sym = [
+  `<svg viewBox="0 0 48 48"><path d="M12 32Q22 22 23 7Q33 16 34 33" fill="none" stroke="#a6d978" stroke-width="3"/><path fill="#69cd90" d="M24 10Q31 -1 43 9Q36 17 24 10"/><g fill="#ef5372"><circle cx="13" cy="32" r="10"/><circle cx="34" cy="33" r="10"/></g></svg>`,
+  `<svg viewBox="0 0 48 48"><path fill="#ffdb63" d="M4 40C5 22 14 6 38 9L44 6L43 14Q40 44 11 41Z"/><path fill="#70ce88" d="M36 9Q32 0 17 5L28 11Z"/></svg>`,
+  `<svg viewBox="0 0 48 48"><circle fill="#ffb751" cx="24" cy="39" r="6"/><path fill="#ffcb62" d="M6 36Q12 30 12 18Q12 9 21 8V4H27V8Q36 9 36 18Q36 30 42 36Z"/></svg>`,
+  `<svg viewBox="0 0 48 48"><path fill="#b19af3" d="M24 2L31 16L47 19L35 30L38 46L24 38L10 46L13 30L1 19L17 16Z"/></svg>`,
+  `<svg viewBox="0 0 48 48"><path fill="#55c5eb" d="M2 17L12 5H36L46 17L24 44Z"/><path fill="#adf6ff" d="M2 17H46L36 5L31 17L24 5L16 17L12 5Z"/><path fill="#208cd0" d="M16 17H32L24 44Z"/></svg>`,
+  `<svg viewBox="0 0 48 48"><path fill="#ff7986" stroke="#ffd0be" stroke-width="2" d="M6 5H42V14Q26 29 26 44H12Q14 27 29 16H16L14 20H6Z"/></svg>`
+];
+const ridgeArt = `<svg class="art" viewBox="0 0 460 90" preserveAspectRatio="none"><circle cx="48" cy="18" r=".9" fill="#97dfce"/><circle cx="144" cy="12" r=".9" fill="#97dfce"/><circle cx="288" cy="24" r=".9" fill="#97dfce"/><circle cx="380" cy="14" r=".9" fill="#97dfce"/><path d="M0 96 L0 56 L110 42 L230 58 L350 38 L460 52 V96Z" fill="#385b68" stroke="#a0cbbe"/><path d="M0 96 L0 68 L130 56 L260 72 L380 54 L460 66 V96Z" fill="#244150" stroke="#6ba5ad"/><path d="M0 96 L0 80 L150 72 L290 84 L460 74 V96Z" fill="#172d3d" stroke="#467786"/></svg>`;
+const gridIdx = [0,2,3,1,5,4,4,4,2,0,1,3,0,5,2];
+const stages = ['Game','Targets','Optimize','Generate','Analyze','Export'];
+const gameTabs = ['Overview','Symbols','Reels','Paytable','Paylines','Win Rules','Features'];
+
+let currentView = 'desktop-rest';
+let popOpen = true;
+let phoneSheetOpen = true;
+
+function desktopHtml({ width, condensed, gameName, panelList, showPopover }) {
+  const hostW = Math.min(width, Math.max(320, (window.innerWidth || width) - 16));
+  const scale = hostW / width;
+  const rawH = condensed ? 600 : 665;
+  return `
+    <div class="scale-host" style="width:${hostW}px;height:${Math.round(rawH * scale)}px">
+      <div class="app" style="width:${width}px;height:${rawH}px;transform:scale(${scale.toFixed(4)})">
+        <div class="chrome ${condensed ? 'condensed' : ''}">
+          <header class="header">
+            <span class="brand">${logoSvg}<span>Emotiona</span></span>
+            <span class="game" title="${gameName}">${gameName}</span>
+            <nav class="stages" aria-label="Studio stages">
+              ${stages.map((s, i) => `<button type="button" class="${i===0?'on':''}">${s}</button>`).join('')}
+            </nav>
+            <span class="spacer"></span>
+            <div class="group" role="group" aria-label="Draft controls">
+              <button type="button" class="icon-btn" aria-label="Undo" title="Undo">${ico.undo}</button>
+              <button type="button" class="icon-btn" aria-label="Redo" title="Redo" disabled>${ico.redo}</button>
+              <button type="button" class="draft-pill ${showPopover?'open':''}" id="togglePop" aria-label="Draft and save" title="Draft, save &amp; history">
+                ${condensed ? `${ico.draft}<span class="icon-dot"></span>` : `<span class="dot"></span><span class="draft-label">Draft</span>${ico.chev}`}
+              </button>
+            </div>
+            <div class="group sep panels" role="group" aria-label="Utility panels">
+              ${panelList.map((p, i) => `<button type="button" class="${i===0?'soft':''}">${p}</button>`).join('')}
+            </div>
+            <div class="group sep" role="group" aria-label="Workspace actions">
+              <button type="button" class="${condensed ? 'icon-btn' : ''}" aria-label="Help" title="Workflow help">${condensed ? ico.help : 'Help'}</button>
+              <button type="button" class="${condensed ? 'icon-btn' : ''}" aria-label="Return to existing Studio" title="Return to existing Studio">${condensed ? ico.exit : 'Return'}</button>
+            </div>
+          </header>
+          ${showPopover ? `
+            <div class="popover" role="dialog" aria-label="Saved draft and history">
+              <div class="pop-row">
+                <span class="eyebrow">Draft &amp; Save</span>
+                <span class="status-pill"><span class="dot"></span>Unsaved edits</span>
+              </div>
+              <button type="button" class="primary full">Save draft</button>
+              <div class="line">
+                <div class="pop-row"><span class="eyebrow">Draft history</span><span class="muted">3 steps</span></div>
+                <ol class="hist-list">
+                  <li><span>Opened draft</span></li>
+                  <li><span>Weight: Diamond â†’ 12</span></li>
+                  <li class="curr"><span>Payline 4 enabled</span><span>Current</span></li>
+                </ol>
+              </div>
+              <div class="line" style="display:grid;gap:4px">
+                <button type="button" class="outline" style="text-align:left">Saved history &amp; named revisionsâ€¦</button>
+                <div class="pop-row" style="gap:6px">
+                  <button type="button" class="outline" style="flex:1">Open another draft</button>
+                  <button type="button" class="outline" style="flex:1">Library</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+        <div class="hero">
+          ${ridgeArt}
+          <div>
+            <div class="eyebrow">${gameName}</div>
+            <h1>Game configuration</h1>
+          </div>
+          <select aria-label="Game mode"><option>Base game</option></select>
+        </div>
+        <div class="work">
+          <section>
+            <div class="tabs">
+              ${gameTabs.map((t, i) => `<button type="button" class="${i===0?'on':''}">${t}</button>`).join('')}
+            </div>
+            <div class="card">
+              <div class="pop-row"><h2>Game overview</h2><span class="muted">5 Ã— 3 Â· 20 lines</span></div>
+              <div class="grid5">
+                ${gridIdx.map(n => `<button type="button" class="tile ${n===4?'sel':''}">${sym[n]}</button>`).join('')}
+              </div>
+              <div class="pop-row">
+                <span class="muted">Select a symbol to inspect it</span>
+                <button type="button" class="soft">Shuffle grid</button>
+              </div>
+            </div>
+          </section>
+          <aside class="aside">
+            <div class="pop-row"><span class="eyebrow">Inspector</span><button type="button" style="padding:2px 6px;color:var(--m)">Ã—</button></div>
+            <div class="line">
+              <div class="insp-key">${sym[4]}<div><h2>Diamond</h2><span class="muted">Premium Â· Regular</span></div></div>
+              <label class="slider-row">
+                <div class="pop-row"><b>Weight</b><b style="color:var(--a)">8</b></div>
+                <input type="range" min="1" max="60" value="8">
+              </label>
+              <label class="slider-row">
+                <div class="pop-row"><b>Clustering</b><b style="color:var(--a)">55%</b></div>
+                <input type="range" min="0" max="100" value="55">
+              </label>
+              <button type="button" class="primary full">Find on reels â†’</button>
+              <button type="button" class="outline full">Edit awards</button>
+            </div>
+          </aside>
+        </div>
+        <footer class="foot">
+          <span>Target RTP <b>96%</b></span>
+          <span>Hit rate <b>35%</b></span>
+          <span class="spacer">Draft changed Â· estimates stale</span>
+          <span>Saved game Â· Unsaved changes</span>
+        </footer>
+      </div>
+    </div>
+    <p class="caption">${condensed
+      ? 'At 1100px condensed, Undo, Redo, and Draft collapse to 32px icons beside the 5 utility panels, 6 inline stage tabs, and icon-only Help/Return â€” fitting in one ~44px row with zero overflow even with a 40-character game name.'
+      : 'At 1280px rest, the full-width toolbar strip below the hero is removed; Undo, Redo, and the Draft popover live cleanly in the header top right alongside utility panels, Help, and Return. Click "Draft" above to toggle the popover.'}</p>
+  `;
+}
+
+function phoneHtml(width, withSheet) {
+  const navIcons = [ico.game, ico.targets, ico.opt, ico.gen, ico.an, ico.ex];
+  return `
+    <div>
+      <div class="phone-label">${width}px phone Â· ${withSheet ? 'Draft sheet open' : 'Top bar + 3-col sub-tabs'}</div>
+      <div class="phone-shell" style="width:${width}px;height:520px">
+        <div class="app phone w${width}" style="width:100%;height:100%">
+          <header class="header">
+            <span class="brand">${logoSvg}</span>
+            <span class="game">Midnight Valley</span>
+            <div class="group">
+              <button type="button" class="icon-btn" id="toggleSheet${width}" aria-label="Draft and save" title="Draft, undo &amp; save">${ico.draft}<span class="icon-dot"></span></button>
+              <button type="button" class="icon-btn" aria-label="Panels, 1 issue" title="Panels">${ico.panels}<span class="badge">1</span></button>
+              <button type="button" class="icon-btn" aria-label="Help" title="Help">${ico.help}</button>
+              <button type="button" class="icon-btn" aria-label="Return" title="Return">${ico.exit}</button>
+            </div>
+          </header>
+          <div class="hero">
+            ${ridgeArt}
+            <div><div class="eyebrow">Midnight Valley</div><h1>Game configuration</h1></div>
+          </div>
+          <div class="work">
+            <div class="tabs">
+              ${gameTabs.slice(0,6).map((t,i) => `<button type="button" class="${i===0?'on':''}">${t}</button>`).join('')}
+            </div>
+            <div class="card">
+              <div class="pop-row"><h2>Game overview</h2><span class="muted">5 Ã— 3 Â· 20 lines</span></div>
+              <div class="grid5">${gridIdx.map(n => `<button type="button" class="tile ${n===4?'sel':''}">${sym[n]}</button>`).join('')}</div>
+              <div class="pop-row"><span class="muted">Tap a symbol</span><button type="button" class="soft">Shuffle</button></div>
+            </div>
+          </div>
+          <nav class="bottom-nav">
+            ${stages.map((s,i) => `<button type="button" class="${i===0?'on':''}">${navIcons[i]}<span>${s}</span></button>`).join('')}
+          </nav>
+          <div class="home-ind"></div>
+          ${withSheet ? `
+            <div class="scrim"></div>
+            <div class="sheet" role="dialog" aria-label="Draft and save">
+              <div class="grab"></div>
+              <div class="sheet-head">
+                <span class="eyebrow">Draft &amp; Save</span>
+                <button type="button" class="icon-btn" style="width:36px;height:36px" id="closeSheet${width}" aria-label="Close draft">${ico.close}</button>
+              </div>
+              <div class="split-2">
+                <button type="button" class="sheet-action">${ico.undo}<span>Undo</span></button>
+                <button type="button" class="sheet-action" disabled>${ico.redo}<span>Redo</span></button>
+              </div>
+              <button type="button" class="primary full">Save draft</button>
+              <div class="line">
+                <div class="pop-row"><span class="eyebrow">History</span><span class="status-pill"><span class="dot"></span>Unsaved edits</span></div>
+                <ol class="hist-list">
+                  <li><span>Weight: Diamond â†’ 12</span></li>
+                  <li class="curr"><span>Payline 4 enabled</span><span>Current</span></li>
+                </ol>
+              </div>
+              <div class="line" style="display:grid;gap:5px">
+                <button type="button" class="outline">Saved history &amp; named revisionsâ€¦</button>
+                <button type="button" class="outline">Open another draft Â· Library</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  const mount = document.getElementById('mount');
+  if (currentView === 'desktop-rest') {
+    mount.innerHTML = desktopHtml({
+      width: 1280,
+      condensed: false,
+      gameName: 'Midnight Valley',
+      panelList: ['Inspector', 'Preview'],
+      showPopover: popOpen
+    });
+    const btn = document.getElementById('togglePop');
+    if (btn) btn.onclick = () => { popOpen = !popOpen; render(); };
+  } else if (currentView === 'desktop-condensed') {
+    mount.innerHTML = desktopHtml({
+      width: 1100,
+      condensed: true,
+      gameName: 'Midnight Valley Extended Edition v1.42 Test',
+      panelList: ['Inspector', 'Preview', 'Math', 'Issues', 'Jobs'],
+      showPopover: false
+    });
+  } else {
+    mount.innerHTML = `<div class="phone-pair">${phoneHtml(340, false)}${phoneHtml(320, phoneSheetOpen)}</div>
+      <p class="caption">On phones (&le; 640px), one compact Draft icon button (with dirty dot) joins Panels, Help, and Return in the single-row top bar â€” keeping the game name visible down to 320px â€” and opens a modal Draft bottom sheet for Undo, Redo, Save, History, and Revisions. Game sub-tabs switch to a clean 3-column grid.</p>`;
+    const c = document.getElementById('closeSheet320');
+    if (c) c.onclick = () => { phoneSheetOpen = false; render(); };
+    const o = document.getElementById('toggleSheet320');
+    if (o) o.onclick = () => { phoneSheetOpen = !phoneSheetOpen; render(); };
+  }
+}
+
+document.querySelectorAll('.controls button').forEach(b => {
+  b.onclick = () => {
+    currentView = b.dataset.view;
+    document.querySelectorAll('.controls button').forEach(x => x.classList.toggle('on', x === b));
+    render();
+  };
+});
+render();
+</script>
+</body>
+</html>
