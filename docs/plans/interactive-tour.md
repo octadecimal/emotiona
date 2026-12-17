@@ -2,7 +2,7 @@
 
 **Status:** proposed
 
-Paused by the owner on December 15, 2026. Slice 1 merged. Work on slices 2–5 is paused indefinitely. Their existing build records do not authorize resumption.
+Paused by the owner on December 15, 2026. Slice 1 merged. Work on slices 2–5 is paused indefinitely. Their existing build records do not authorize resumption. Superseded for Studio 1.x by [Studio 1.x interactive guided tour](studio-tour.md).
 
 [Planning index](../plans.md) · [Existing guided tour](guided-tour.md) · [Studio navigation](studio-navigation.md)
 
