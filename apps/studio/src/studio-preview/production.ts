@@ -1,6 +1,9 @@
 import { Analyze } from "../analysis/analyze";
 import { Export } from "../export/export";
 import { Generate } from "../generation/generate";
+import { buildAllocationLedger } from "../targets/lines-allocation";
+import { mixHitRate } from "../targets/live-mix";
+import { percent } from "../targets/live-mix-display";
 import { LiveMix } from "../targets/live-mix-view";
 import { FitView } from "./fit-view";
 import { decodeLinesDraft, linesMode } from "./lines-draft";
@@ -99,5 +102,12 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
   panels: { inspector: LinesInspector, preview: LinesPreview },
   panelCapabilities: {
     preview: symbolsEditor.requires,
+  },
+  footerSummary(draft) {
+    const ledger = buildAllocationLedger(draft.revision.get().value.targets);
+    return {
+      targetRtp: percent(ledger.contribution),
+      hitRate: percent(mixHitRate(ledger)),
+    };
   },
 };

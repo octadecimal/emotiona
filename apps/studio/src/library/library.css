@@ -5,22 +5,30 @@
   max-width: 42rem;
 }
 
-/* Closed, the library is a compact disclosure beside the other draft tools. */
-.studio-preview-toolbar .studio-library:not([open]) {
-  flex-basis: auto;
-  width: auto;
-}
-
 .studio-library summary {
   width: fit-content;
   cursor: pointer;
   font-weight: 600;
 }
 
-.studio-preview-toolbar .studio-library > summary {
-  padding: 0.5rem 0.4rem;
-  color: var(--preview-secondary);
-  font-size: 0.8125rem;
+/* Inside the Draft popover/sheet, style the disclosure summary like a secondary outline control. */
+.studio-draft-saved-section .studio-library > summary {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--preview-control);
+  border-radius: 7px;
+  color: var(--preview-text);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.studio-draft-saved-section .studio-library > summary:hover {
+  border-color: #4f6580;
+  background: var(--preview-hover);
+  color: #fff;
 }
 
 .studio-library-work,

@@ -24,6 +24,7 @@ import {
 import type { Revision } from "./revision-client";
 import { RunHistory } from "./run-history";
 import type { RunHistoryProps } from "./run-history";
+import { DraftHistorySlot, useReportDraftConflict } from "./shell";
 import "./saved-history.css";
 
 type Client = ReturnType<typeof createRevisionClient>;
@@ -473,15 +474,17 @@ function SavedHistory({
     if (!conflict && !pending) void doWork(save);
   }
 
+  useReportDraftConflict(conflict, error);
+
   const currentParts = comparison ? parts(current) : null;
   const compared = comparison ? parts(comparison.value) : null;
 
   return (
     <section
-      className="studio-saved-controls"
+      className="studio-saved-controls studio-draft-saved-section"
       aria-label="Saved draft and history"
     >
-      <form className="studio-saved-controls" onSubmit={submit}>
+      <form className="studio-saved-form" onSubmit={submit}>
         {!saved && (
           <label>
             Draft name
@@ -494,20 +497,22 @@ function SavedHistory({
         )}
         <button
           type="submit"
+          className="studio-preview-primary studio-preview-full"
           disabled={busy || pending || conflict || (!saved && !title.trim())}
         >
           {saveRetry.current ? "Retry save" : "Save draft"}
         </button>
         {saved && (
-          <span role="status">
+          <span className="studio-saved-status" role="status">
             {dirty ? "Unsaved edits" : status || "Draft saved"}
           </span>
         )}
       </form>
       {conflict && gameId && (
-        <div className="studio-saved-controls">
+        <div className="studio-saved-conflict">
           <button
             type="button"
+            className="studio-preview-soft studio-preview-full"
             disabled={busy || pending}
             onClick={() =>
               void doWork(async () => {
@@ -531,40 +536,45 @@ function SavedHistory({
           </button>
         </div>
       )}
-      {gameId && (
-        <>
+      {error && <p role="alert">{error}</p>}
+      <DraftHistorySlot />
+      <div className="studio-preview-line studio-saved-secondary">
+        {gameId && (
           <button
             type="button"
-            disabled={busy || pending || dirty}
-            onClick={close}
-          >
-            Open another Lines draft
-          </button>
-          <button
-            type="button"
+            className="studio-preview-outline"
             aria-expanded={show}
             onClick={() => setShow(!show)}
           >
             Saved history
           </button>
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <PersonalLibrary
-        client={library}
-        draft={draft}
-        name={name}
-        {...(saved && { sourceGameId: saved.id })}
-        open={async (id) => {
-          const copy = await client.load(id);
-          draft.finishEdit();
-          if (draft.dirty.get() || draft.pending.get())
-            throw new Error(
-              "Your copy was created. Save your changes, then open the copy.",
-            );
-          open(copy);
-        }}
-      />
+        )}
+        {gameId && (
+          <button
+            type="button"
+            className="studio-preview-outline"
+            disabled={busy || pending || dirty}
+            onClick={close}
+          >
+            Open another Lines draft
+          </button>
+        )}
+        <PersonalLibrary
+          client={library}
+          draft={draft}
+          name={name}
+          {...(saved && { sourceGameId: saved.id })}
+          open={async (id) => {
+            const copy = await client.load(id);
+            draft.finishEdit();
+            if (draft.dirty.get() || draft.pending.get())
+              throw new Error(
+                "Your copy was created. Save your changes, then open the copy.",
+              );
+            open(copy);
+          }}
+        />
+      </div>
       {show && gameId && saved && (
         <div className="studio-saved-history">
           <h2>Named revisions</h2>

@@ -1,20 +1,40 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Activity,
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../generation/selection";
 import { useStudioValue } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
-import { BackIcon, CloseIcon, PanelIcon, PanelsIcon, StageIcon } from "./icons";
+import {
+  BackIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  DraftIcon,
+  PanelIcon,
+  PanelsIcon,
+  RedoIcon,
+  StageIcon,
+  UndoIcon,
+} from "./icons";
+import {
+  StageInspectorHostProvider,
+  StageInspectorPortalHosts,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "./inspector-slot";
 import { panelOrder, panels, stageOrder, stages } from "./registry";
 import type {
   EditorProps,
@@ -27,51 +47,97 @@ import { usePhoneLayout, useStickyChrome } from "./sticky-chrome";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
-function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
+interface DraftMenuBridgeValue {
+  readonly historyNode: ReactNode;
+  readonly registerHistorySlot: (mounted: boolean) => void;
+  readonly reportConflict: (conflict: boolean, message: string) => void;
+}
+
+const DraftMenuBridgeContext = createContext<DraftMenuBridgeValue | null>(null);
+
+export function DraftHistorySlot() {
+  const bridge = useContext(DraftMenuBridgeContext);
+  useLayoutEffect(() => {
+    bridge?.registerHistorySlot(true);
+    return () => {
+      bridge?.registerHistorySlot(false);
+    };
+  }, [bridge]);
+  return bridge?.historyNode ?? null;
+}
+
+export function useReportDraftConflict(conflict: boolean, message: string) {
+  const bridge = useContext(DraftMenuBridgeContext);
+  useEffect(() => {
+    bridge?.reportConflict(conflict, message);
+    return () => {
+      bridge?.reportConflict(false, "");
+    };
+  }, [bridge, conflict, message]);
+}
+
+function DraftHistoryList<Draft>({
+  draft,
+  saved,
+  dirty,
+  conflict,
+  phone,
+}: {
+  draft: StudioDraft<Draft>;
+  saved: boolean;
+  dirty: boolean;
+  conflict: boolean;
+  phone: boolean;
+}) {
   const history = useStudioValue(draft.history);
-  const pending = useStudioValue(draft.pending);
-  const [expanded, setExpanded] = useState(false);
+  const stepCount = history.labels.length;
   return (
-    <div className="studio-preview-history">
-      <div
-        className="studio-preview-actions studio-preview-ghost"
-        aria-label="Draft history"
-      >
-        <button
-          type="button"
-          onClick={draft.undo}
-          disabled={pending || history.position === 0}
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          onClick={draft.redo}
-          disabled={pending || history.position + 1 === history.labels.length}
-        >
-          Redo
-        </button>
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls="studio-draft-history"
-          onClick={() => setExpanded(!expanded)}
-        >
-          History
-        </button>
+    <div className="studio-preview-line studio-preview-history">
+      <div className="studio-preview-pop-row">
+        <span className="studio-preview-eyebrow">
+          {phone ? "History" : "Draft history"}
+        </span>
+        {phone ? (
+          <span
+            className={`studio-preview-status-pill${saved && !dirty && !conflict ? " saved" : ""}`}
+          >
+            {(dirty || conflict || saved) && (
+              <span
+                className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
+                aria-hidden="true"
+              />
+            )}
+            {conflict
+              ? "Save conflict"
+              : dirty
+                ? "Unsaved edits"
+                : saved
+                  ? "Draft saved"
+                  : `${stepCount} ${stepCount === 1 ? "step" : "steps"}`}
+          </span>
+        ) : (
+          <span className="studio-preview-muted">
+            {stepCount} {stepCount === 1 ? "step" : "steps"}
+          </span>
+        )}
       </div>
       <ol
         id="studio-draft-history"
+        className="studio-preview-hist-list"
         aria-label="Draft revisions"
-        hidden={!expanded}
       >
         {history.labels.map((label, index) => (
           <li
             key={index}
             aria-current={index === history.position ? "step" : undefined}
           >
-            {label}
-            {index > history.position ? " (undone)" : ""}
+            <span>
+              {label}
+              {index > history.position ? " (undone)" : ""}
+            </span>
+            {index === history.position && (
+              <span className="studio-preview-hist-current">Current</span>
+            )}
           </li>
         ))}
       </ol>
@@ -79,13 +145,237 @@ function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   );
 }
 
+function DraftMenu<Draft>({
+  open,
+  phone,
+  draft,
+  saved,
+  dirty,
+  pending,
+  conflict,
+  savedHistory,
+  triggerRef,
+  reportConflict,
+  onClose,
+}: {
+  open: boolean;
+  phone: boolean;
+  draft: StudioDraft<Draft>;
+  saved: boolean;
+  dirty: boolean;
+  pending: boolean;
+  conflict: boolean;
+  savedHistory: ReactNode;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  reportConflict: (conflict: boolean, message: string) => void;
+  onClose: () => void;
+}) {
+  const history = useStudioValue(draft.history);
+  const [anchorStyle, setAnchorStyle] = useState<CSSProperties | undefined>();
+  const [hiddenHost, setHiddenHost] = useState<HTMLDivElement | null>(null);
+  const [openHost, setOpenHost] = useState<HTMLDivElement | null>(null);
+  const [hasInlineHistorySlot, setHasInlineHistorySlot] = useState(false);
+
+  const registerHistorySlot = useCallback((mounted: boolean) => {
+    setHasInlineHistorySlot(mounted);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open || phone) {
+      setAnchorStyle(undefined);
+      return;
+    }
+    function positionPopover() {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        setAnchorStyle(undefined);
+        return;
+      }
+      const top = Math.max(8, Math.round(rect.bottom + 6));
+      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+      const maxHeight = Math.max(
+        220,
+        Math.round(window.innerHeight - top - 16),
+      );
+      setAnchorStyle({ top, right, maxHeight });
+    }
+    positionPopover();
+    window.addEventListener("resize", positionPopover);
+    window.addEventListener("scroll", positionPopover, { passive: true });
+    return () => {
+      window.removeEventListener("resize", positionPopover);
+      window.removeEventListener("scroll", positionPopover);
+    };
+  }, [open, phone, triggerRef]);
+
+  const historyNode = useMemo(
+    () => (
+      <DraftHistoryList
+        draft={draft}
+        saved={saved}
+        dirty={dirty}
+        conflict={conflict}
+        phone={phone}
+      />
+    ),
+    [draft, saved, dirty, conflict, phone],
+  );
+
+  const bridgeValue = useMemo<DraftMenuBridgeValue>(
+    () => ({ historyNode, registerHistorySlot, reportConflict }),
+    [historyNode, registerHistorySlot, reportConflict],
+  );
+
+  const statusText = conflict
+    ? "Save conflict"
+    : dirty
+      ? "Unsaved edits"
+      : saved
+        ? "Draft saved"
+        : "Session-only";
+
+  const persistedTarget = open && openHost ? openHost : hiddenHost;
+
+  return (
+    <>
+      {savedHistory && (
+        <div
+          ref={setHiddenHost}
+          className="studio-preview-draft-hidden"
+          hidden
+          inert
+        />
+      )}
+      {savedHistory &&
+        persistedTarget &&
+        createPortal(
+          <DraftMenuBridgeContext.Provider value={bridgeValue}>
+            {savedHistory}
+          </DraftMenuBridgeContext.Provider>,
+          persistedTarget,
+        )}
+      <Dialog.Root
+        open={open}
+        modal={phone}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onClose();
+        }}
+      >
+        <Dialog.Portal>
+          {phone && <Dialog.Overlay className="studio-preview-sheet-scrim" />}
+          <Dialog.Content
+            id="studio-draft-menu"
+            style={!phone ? anchorStyle : undefined}
+            className={
+              phone
+                ? "studio-preview studio-preview-sheet studio-preview-draft-sheet"
+                : "studio-preview studio-preview-draft-popover"
+            }
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              if (triggerRef.current?.isConnected) {
+                event.preventDefault();
+                triggerRef.current.focus();
+              }
+            }}
+            onPointerDownOutside={(event) => {
+              if (
+                !phone &&
+                event.target instanceof Node &&
+                triggerRef.current?.contains(event.target)
+              ) {
+                event.preventDefault();
+              }
+            }}
+            onInteractOutside={(event) => {
+              if (
+                !phone &&
+                event.target instanceof Node &&
+                triggerRef.current?.contains(event.target)
+              ) {
+                event.preventDefault();
+              }
+            }}
+          >
+            {phone && (
+              <div className="studio-preview-sheet-grab" aria-hidden="true" />
+            )}
+            <div className="studio-preview-draft-head">
+              <Dialog.Title asChild>
+                <h2 className="studio-preview-eyebrow">Draft &amp; Save</h2>
+              </Dialog.Title>
+              {!phone && (
+                <span
+                  className={`studio-preview-status-pill${saved && !dirty && !conflict ? " saved" : ""}`}
+                >
+                  {(dirty || conflict || saved) && (
+                    <span
+                      className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {statusText}
+                </span>
+              )}
+              <button
+                type="button"
+                className="studio-preview-icon-button studio-preview-draft-close"
+                aria-label="Close draft"
+                data-tooltip="Close draft"
+                onClick={onClose}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+            {phone && (
+              <div className="studio-preview-split-2">
+                <button
+                  type="button"
+                  className="studio-preview-sheet-action"
+                  disabled={pending || history.position === 0}
+                  onClick={draft.undo}
+                >
+                  <UndoIcon />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  className="studio-preview-sheet-action"
+                  disabled={
+                    pending || history.position + 1 === history.labels.length
+                  }
+                  onClick={draft.redo}
+                >
+                  <RedoIcon />
+                  <span>Redo</span>
+                </button>
+              </div>
+            )}
+            {savedHistory ? (
+              <>
+                <div ref={setOpenHost} />
+                {!hasInlineHistorySlot && historyNode}
+              </>
+            ) : (
+              historyNode
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
 function DraftStatus<Draft>({
   draft,
+  registry,
   saved,
 }: {
   draft: StudioDraft<Draft>;
+  registry: StudioRegistry<Draft>;
   saved: boolean;
 }) {
+  useStudioValue(draft.revision);
   const stale = useStudioValue(draft.estimatesStale);
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
@@ -97,17 +387,33 @@ function DraftStatus<Draft>({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [draft, dirty, pending]);
+  const summary = registry.footerSummary?.(draft);
   const saveStatus = dirty
     ? "Unsaved changes"
     : saved && (pending ? "Applied changes saved" : "All changes saved");
   return (
     <footer className="studio-preview-status">
-      <span>{saved ? "Saved game" : "Session-only draft"}</span>
-      <div className="studio-preview-actions" role="status">
-        {saveStatus && <span>{saveStatus}</span>}
+      {summary?.targetRtp && (
+        <span className="studio-preview-status-metric">
+          Target RTP <strong>{summary.targetRtp}</strong>
+        </span>
+      )}
+      {summary?.hitRate && (
+        <span className="studio-preview-status-metric">
+          Hit rate <strong>{summary.hitRate}</strong>
+        </span>
+      )}
+      <div
+        className="studio-preview-actions studio-preview-status-badges"
+        role="status"
+      >
         {stale && <span>Estimates stale</span>}
         {pending && <span>Unapplied inspector changes</span>}
+        {saveStatus && <span>{saveStatus}</span>}
       </div>
+      <span className="studio-preview-status-source">
+        {saved ? "Saved game" : "Session-only draft"}
+      </span>
     </footer>
   );
 }
@@ -204,6 +510,11 @@ function PhonePanelsButton<Draft>({
 function PhonePanelsSheet<Draft>({
   open,
   panel,
+  panelTitle,
+  hasCustomInspector,
+  inspectorStages,
+  activeStage,
+  setStageHost,
   lastPanel,
   registeredPanels,
   panelAvailable,
@@ -219,6 +530,11 @@ function PhonePanelsSheet<Draft>({
 }: {
   open: boolean;
   panel: Panel | null;
+  panelTitle: string;
+  hasCustomInspector: boolean;
+  inspectorStages: readonly Stage[];
+  activeStage: Stage | undefined;
+  setStageHost: (stage: Stage, element: HTMLDivElement | null) => void;
   lastPanel: Panel | null;
   registeredPanels: readonly Panel[];
   panelAvailable: (id: Panel) => boolean;
@@ -272,6 +588,10 @@ function PhonePanelsSheet<Draft>({
 
   const PanelView = panel && registry.panels[panel];
   const dismissalLocked = panel !== null && pending;
+  const available = panel ? panelAvailable(panel) : true;
+  const showFallbackPanel = Boolean(
+    PanelView && !(panel === "inspector" && hasCustomInspector),
+  );
 
   return (
     <Dialog.Root
@@ -325,7 +645,7 @@ function PhonePanelsSheet<Draft>({
             )}
             <Dialog.Title asChild>
               <h2 ref={sheetTitleRef} tabIndex={-1}>
-                {panel ? panels[panel] : "Panels"}
+                {panel ? panelTitle : "Panels"}
               </h2>
             </Dialog.Title>
             <button
@@ -364,13 +684,21 @@ function PhonePanelsSheet<Draft>({
             </div>
           ) : (
             <div ref={sheetBodyRef} className="studio-preview-sheet-body">
-              {PanelView && panelAvailable(panel) ? null : (
+              {(!PanelView && panel !== "inspector") || !available ? (
                 <p>{panels[panel]} is unavailable in this preview.</p>
+              ) : null}
+              {panel === "inspector" && (
+                <StageInspectorPortalHosts
+                  stages={inspectorStages}
+                  activeStage={activeStage}
+                  available={available}
+                  setStageHost={setStageHost}
+                />
               )}
               {PanelView && (
                 <div
-                  hidden={!panelAvailable(panel)}
-                  inert={!panelAvailable(panel)}
+                  hidden={!available || !showFallbackPanel}
+                  inert={!available || !showFallbackPanel}
                 >
                   <PanelView {...editorProps} />
                 </div>
@@ -452,6 +780,8 @@ export function StudioShell<Draft>({
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
     stage ? [stage] : [],
   );
+  const history = useStudioValue(draft.history);
+  const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
   const pendingStage = pending ? draft.pendingEditor() : undefined;
   const pendingStageFocus = useRef<Stage | null>(null);
@@ -461,10 +791,24 @@ export function StudioShell<Draft>({
   const contentRef = useRef<HTMLDivElement>(null);
   const desktopPanelRef = useRef<HTMLElement>(null);
   const phoneSheetBodyRef = useRef<HTMLDivElement>(null);
+  const draftButtonRef = useRef<HTMLButtonElement>(null);
   const stageButtons = useRef<Partial<Record<Stage, HTMLButtonElement | null>>>(
     {},
   );
   const [phoneSheetOpen, setPhoneSheetOpen] = useState(false);
+  const [draftMenuOpen, setDraftMenuOpen] = useState(false);
+  const [conflictState, setConflictState] = useState({
+    conflict: false,
+    message: "",
+  });
+
+  const reportConflict = useCallback((conflict: boolean, message: string) => {
+    setConflictState((previous) =>
+      previous.conflict === conflict && previous.message === message
+        ? previous
+        : { conflict, message },
+    );
+  }, []);
 
   const phone = usePhoneLayout((nextPhone) => {
     const active = document.activeElement;
@@ -485,6 +829,7 @@ export function StudioShell<Draft>({
       draft.discardPending();
     }
 
+    setDraftMenuOpen(false);
     if (nextPhone) {
       if (!draft.pending.get()) draft.finishEdit();
       setPhoneSheetOpen(false);
@@ -541,22 +886,33 @@ export function StudioShell<Draft>({
     (next: Stage) => {
       if (!available.includes(next)) return;
       draft.finishEdit();
+      setDraftMenuOpen(false);
       setPhoneSheetOpen(false);
       if (phone) setPanel(null);
       onStage(next);
     },
     [available, draft, onStage, phone],
   );
+  const openInspector = useCallback(() => {
+    if (draft.pending.get()) return;
+    setDraftMenuOpen(false);
+    setLastPanel("inspector");
+    setPanel("inspector");
+    if (phone) setPhoneSheetOpen(true);
+  }, [draft, phone]);
   const inspect = useCallback(
     (selected: StudioSelection) => {
       if (draft.pending.get()) return;
       draft.select(selected);
-      setLastPanel("inspector");
-      setPanel("inspector");
-      if (phone) setPhoneSheetOpen(true);
+      openInspector();
     },
-    [draft, phone],
+    [draft, openInspector],
   );
+  const {
+    store: inspectorHostStore,
+    metadataByStage,
+    setStageHost,
+  } = useStageInspectorHost(openInspector);
   const editorProps: EditorProps<Draft> = {
     draft,
     stage,
@@ -598,6 +954,25 @@ export function StudioShell<Draft>({
     ) ?? true;
   const registeredPanels = panelOrder.filter((id) => registry.panels[id]);
   const PanelView = panel && registry.panels[panel];
+  const activeInspectorMeta = stage ? metadataByStage[stage] : undefined;
+  const hasCustomInspector = Boolean(activeInspectorMeta);
+  const activePanelTitle =
+    panel === "inspector" && activeInspectorMeta?.title
+      ? activeInspectorMeta.title
+      : panel
+        ? panels[panel]
+        : "";
+  const isNarrowInspector =
+    panel === "inspector" && activeInspectorMeta?.width === "narrow";
+  const inspectorStages = useMemo(() => {
+    const list: Stage[] = [...visited];
+    if (stage && !list.includes(stage)) list.push(stage);
+    if (pendingStage && !list.includes(pendingStage)) list.push(pendingStage);
+    return list;
+  }, [visited, stage, pendingStage]);
+  const showDesktopFallback = Boolean(
+    PanelView && !(panel === "inspector" && hasCustomInspector),
+  );
   const title =
     stage === "game"
       ? "Game configuration"
@@ -606,8 +981,11 @@ export function StudioShell<Draft>({
         : "Editors unavailable";
 
   return (
-    <>
-      <main className="studio-preview" inert={phone && phoneSheetOpen}>
+    <StageInspectorHostProvider store={inspectorHostStore}>
+      <main
+        className="studio-preview"
+        inert={phone && (phoneSheetOpen || draftMenuOpen)}
+      >
         <div className="studio-preview-chrome-slot" ref={sticky.slot}>
           <div
             className="studio-preview-chrome"
@@ -651,6 +1029,63 @@ export function StudioShell<Draft>({
               <span className="studio-preview-spacer" aria-hidden="true" />
               {!phone && (
                 <div
+                  className="studio-preview-actions studio-preview-ghost studio-preview-draft-group"
+                  role="group"
+                  aria-label="Draft controls"
+                >
+                  <button
+                    type="button"
+                    className="studio-preview-icon-button"
+                    aria-label="Undo"
+                    data-tooltip="Undo"
+                    disabled={pending || history.position === 0}
+                    onClick={draft.undo}
+                  >
+                    <UndoIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="studio-preview-icon-button"
+                    aria-label="Redo"
+                    data-tooltip="Redo"
+                    disabled={
+                      pending || history.position + 1 === history.labels.length
+                    }
+                    onClick={draft.redo}
+                  >
+                    <RedoIcon />
+                  </button>
+                  <button
+                    ref={draftButtonRef}
+                    type="button"
+                    className="studio-preview-draft-trigger"
+                    aria-label="Draft and save"
+                    data-tooltip="Draft, save & history"
+                    aria-haspopup="dialog"
+                    aria-expanded={draftMenuOpen}
+                    aria-controls="studio-draft-menu"
+                    onClick={() => setDraftMenuOpen((open) => !open)}
+                  >
+                    {(dirty || conflictState.conflict || saved) && (
+                      <span
+                        className={`studio-preview-draft-dot${saved && !dirty && !conflictState.conflict ? " saved" : ""}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="studio-preview-draft-label">Draft</span>
+                    <ChevronDownIcon className="studio-preview-draft-chevron" />
+                    <DraftIcon className="studio-preview-draft-icon" />
+                    {(dirty || conflictState.conflict) && (
+                      <span
+                        className="studio-preview-icon-dot"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                </div>
+              )}
+              {!phone && (
+                <div
                   className="studio-preview-actions studio-preview-ghost studio-preview-panels-group"
                   role="group"
                   aria-label="Utility panels"
@@ -681,6 +1116,27 @@ export function StudioShell<Draft>({
                 </div>
               )}
               <div className="studio-preview-actions studio-preview-ghost studio-preview-tools">
+                {phone && (
+                  <button
+                    ref={draftButtonRef}
+                    type="button"
+                    className="studio-preview-icon-button studio-preview-draft-phone-trigger"
+                    aria-label="Draft and save"
+                    data-tooltip="Draft, save & history"
+                    aria-haspopup="dialog"
+                    aria-expanded={draftMenuOpen}
+                    aria-controls="studio-draft-menu"
+                    onClick={() => setDraftMenuOpen((open) => !open)}
+                  >
+                    <DraftIcon />
+                    {(dirty || conflictState.conflict) && (
+                      <span
+                        className="studio-preview-icon-dot"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                )}
                 {phone && registeredPanels.length > 0 && (
                   <PhonePanelsButton
                     buttonRef={panelsButtonRef}
@@ -692,6 +1148,7 @@ export function StudioShell<Draft>({
                     onOpen={() => {
                       if (draft.pending.get()) return;
                       draft.finishEdit();
+                      setDraftMenuOpen(false);
                       setPanel(null);
                       setPhoneSheetOpen(true);
                     }}
@@ -716,10 +1173,21 @@ export function StudioShell<Draft>({
           </div>
           {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
         </div>
-        <div className="studio-preview-toolbar">
-          <DraftHistory draft={draft} />
-          {savedHistory}
-        </div>
+        {conflictState.conflict && !draftMenuOpen && (
+          <div className="studio-preview-card studio-preview-notice studio-preview-conflict-notice">
+            <p role="alert">
+              {conflictState.message ||
+                "A newer draft was saved elsewhere. Your edits are still in this tab."}
+            </p>
+            <button
+              type="button"
+              className="studio-preview-soft"
+              onClick={() => setDraftMenuOpen(true)}
+            >
+              Review conflict
+            </button>
+          </div>
+        )}
         {pendingStage && pendingStage !== stage && (
           <div className="studio-preview-card studio-preview-notice">
             {available.includes(pendingStage) ? (
@@ -734,6 +1202,7 @@ export function StudioShell<Draft>({
                 </p>
                 <button
                   type="button"
+                  className="studio-preview-outline"
                   onClick={() => {
                     draft.discardPending();
                     heading.current?.focus();
@@ -748,6 +1217,9 @@ export function StudioShell<Draft>({
         <div
           className="studio-preview-work"
           data-panel-open={!phone && panel !== null}
+          data-inspector-width={
+            !phone && isNarrowInspector ? "narrow" : undefined
+          }
         >
           <div ref={contentRef} className="studio-preview-content">
             {!stage && (
@@ -763,9 +1235,15 @@ export function StudioShell<Draft>({
                 View &&
                 (id === stage || visited.includes(id)) && (
                   <Activity key={id} mode={id === stage ? "visible" : "hidden"}>
-                    <section aria-label={stages[id]}>
-                      <View {...editorProps} />
-                    </section>
+                    <StageInspectorScopeProvider
+                      stageId={id}
+                      active={id === stage}
+                      openInspector={openInspector}
+                    >
+                      <section aria-label={stages[id]}>
+                        <View {...editorProps} />
+                      </section>
+                    </StageInspectorScopeProvider>
                   </Activity>
                 )
               );
@@ -788,7 +1266,7 @@ export function StudioShell<Draft>({
             <aside
               ref={desktopPanelRef}
               id="studio-utility-panel"
-              aria-label={panels[panel]}
+              aria-label={activePanelTitle}
               className="studio-preview-card studio-preview-panel"
               onKeyDown={(event) => {
                 if (event.key === "Escape" && !event.defaultPrevented)
@@ -797,24 +1275,33 @@ export function StudioShell<Draft>({
             >
               <div className="studio-preview-panel-header">
                 <h2 ref={panelHeading} tabIndex={-1}>
-                  {panels[panel]}
+                  {activePanelTitle}
                 </h2>
                 <button
                   type="button"
-                  aria-label={`Close ${panels[panel]}`}
+                  aria-label={`Close ${activePanelTitle}`}
                   disabled={pending}
                   onClick={closePanel}
                 >
                   ×
                 </button>
               </div>
-              {PanelView && panelAvailable(panel) ? null : (
+              {((!PanelView && panel !== "inspector") ||
+                !panelAvailable(panel)) && (
                 <p>{panels[panel]} is unavailable in this preview.</p>
+              )}
+              {panel === "inspector" && (
+                <StageInspectorPortalHosts
+                  stages={inspectorStages}
+                  activeStage={stage}
+                  available={panelAvailable("inspector")}
+                  setStageHost={setStageHost}
+                />
               )}
               {PanelView && (
                 <div
-                  hidden={!panelAvailable(panel)}
-                  inert={!panelAvailable(panel)}
+                  hidden={!panelAvailable(panel) || !showDesktopFallback}
+                  inert={!panelAvailable(panel) || !showDesktopFallback}
                 >
                   <PanelView {...editorProps} />
                 </div>
@@ -822,7 +1309,7 @@ export function StudioShell<Draft>({
             </aside>
           )}
         </div>
-        <DraftStatus draft={draft} saved={saved} />
+        <DraftStatus draft={draft} registry={registry} saved={saved} />
         {phone && (
           <nav
             ref={sticky.toolbar}
@@ -855,10 +1342,28 @@ export function StudioShell<Draft>({
           </nav>
         )}
       </main>
+      <DraftMenu
+        open={draftMenuOpen}
+        phone={phone}
+        draft={draft}
+        saved={saved}
+        dirty={dirty}
+        pending={pending}
+        conflict={conflictState.conflict}
+        savedHistory={savedHistory}
+        triggerRef={draftButtonRef}
+        reportConflict={reportConflict}
+        onClose={() => setDraftMenuOpen(false)}
+      />
       {phone && registeredPanels.length > 0 && (
         <PhonePanelsSheet
           open={phoneSheetOpen}
           panel={panel}
+          panelTitle={activePanelTitle}
+          hasCustomInspector={hasCustomInspector}
+          inspectorStages={inspectorStages}
+          activeStage={stage}
+          setStageHost={setStageHost}
           lastPanel={lastPanel}
           registeredPanels={registeredPanels}
           panelAvailable={panelAvailable}
@@ -887,6 +1392,6 @@ export function StudioShell<Draft>({
           }}
         />
       )}
-    </>
+    </StageInspectorHostProvider>
   );
 }
