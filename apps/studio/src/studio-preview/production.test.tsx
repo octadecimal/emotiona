@@ -95,6 +95,7 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
+  await user.click(screen.getByText("Symbol settings"));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Sapphire");
@@ -128,6 +129,7 @@ it("opens Game overview with a 5×3 grid and Symbols editor through the producti
   expect(screen.getByRole("heading", { name: "Symbol library" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   expect(screen.getByRole("heading", { name: "Diamond" })).toBeVisible();
+  await user.click(screen.getByText("Symbol settings"));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Diamond ");
@@ -156,6 +158,7 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
+  await user.click(screen.getByText("Symbol settings"));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Unapplied");
@@ -198,6 +201,7 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
+  await user.click(screen.getByText("Symbol settings"));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Sapphire");
@@ -215,5 +219,6 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
   rerender(host(true));
   await user.click(screen.getByRole("button", { name: "Game" }));
   await user.click(screen.getByRole("button", { name: "Sapphire" }));
+  await user.click(screen.getByText("Symbol settings"));
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sapphire");
 });

@@ -39,53 +39,46 @@ const SymbolRow = memo(function SymbolRow({
     (selection) => selection?.kind === "symbol" && selection.id === symbol.id,
   );
   const pending = useStudioValue(draft.pending);
+  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, 5 hits ${pay ? `${pay}×` : "none"}`;
   return (
-    <tr
-      data-selected={selected}
-      onClick={() => {
-        if (!pending) inspect({ kind: "symbol", id: symbol.id });
-      }}
+    <button
+      type="button"
+      className="studio-symbol-row"
+      aria-pressed={selected}
+      aria-label={symbol.name}
+      aria-description={description}
+      disabled={pending}
+      onClick={() => inspect({ kind: "symbol", id: symbol.id })}
     >
-      <th scope="row">
-        <button
-          type="button"
-          aria-pressed={selected}
-          aria-label={symbol.name}
-          disabled={pending}
-          onClick={(event) => {
-            event.stopPropagation();
-            inspect({ kind: "symbol", id: symbol.id });
-          }}
-        >
-          <SymbolGlyph symbol={symbol} />
-          <span>
-            {symbol.name}
-            <small>
-              {symbol.tier}
-              {symbol.enabled ? "" : " · Disabled"}
-            </small>
-          </span>
-        </button>
-      </th>
-      <td>
+      <span className="studio-symbol-pair">
+        <SymbolGlyph symbol={symbol} />
+        <span>
+          {symbol.name}
+          <small>
+            {symbol.tier}
+            {symbol.enabled ? "" : " · Disabled"}
+          </small>
+        </span>
+      </span>
+      <span>
         {symbol.weight.value}
-        <div className="studio-symbol-meter" aria-hidden="true">
+        <span className="studio-symbol-meter" aria-hidden="true">
           <span
             style={{
               width: `${(100 * symbol.weight.value) / maxWeight}%`,
               background: symbol.color,
             }}
           />
-        </div>
-      </td>
-      <td>
+        </span>
+      </span>
+      <span>
         {symbol.clustering.value}%
-        <div className="studio-symbol-meter" aria-hidden="true">
+        <span className="studio-symbol-meter" aria-hidden="true">
           <span style={{ width: `${symbol.clustering.value}%` }} />
-        </div>
-      </td>
-      <td>{pay ? `${pay}×` : "—"}</td>
-    </tr>
+        </span>
+      </span>
+      <span>{pay ? `${pay}×` : "—"}</span>
+    </button>
   );
 });
 
@@ -229,6 +222,10 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   const pending = useStudioValue(draft.pending);
   const maxWeight = Math.max(1, ...symbols.map(({ weight }) => weight.value));
   const enabled = symbols.filter(({ enabled }) => enabled);
+  const totalEnabledWeight = enabled.reduce(
+    (sum, { weight }) => sum + weight.value,
+    0,
+  );
 
   function open(next: GameView) {
     if (view === next || draft.pending.get()) return;
@@ -297,46 +294,56 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         <div className="studio-preview-card">
           <div className="studio-symbol-section-title">
             <h2>Symbol library</h2>
-            <small>{symbols.length} symbols</small>
+            <small>
+              {symbols.length} {symbols.length === 1 ? "symbol" : "symbols"}
+            </small>
           </div>
           <div className="studio-symbol-mix" aria-hidden="true">
-            {enabled.map(({ id, color, weight }) => (
+            {enabled.map(({ id, name, color, weight }) => (
               <span
                 key={id}
+                title={
+                  totalEnabledWeight > 0
+                    ? `${name} ${((100 * weight.value) / totalEnabledWeight).toFixed(1)}%`
+                    : name
+                }
                 style={{ background: color, flex: weight.value }}
               />
             ))}
           </div>
-          <table className="studio-symbol-table" aria-label="Symbol library">
-            <thead>
-              <tr>
-                <th scope="col">Symbol</th>
-                <th scope="col">Weight</th>
-                <th scope="col">Clustering</th>
-                <th scope="col">5 hits</th>
-              </tr>
-            </thead>
-            <tbody>
-              {symbols.map((symbol) => (
-                <SymbolRow
-                  key={symbol.id}
-                  symbol={symbol}
-                  maxWeight={maxWeight}
-                  pay={
-                    awards.find(
-                      ({ symbolId, count }) =>
-                        symbolId === symbol.id && count === 5,
-                    )?.multiplier
-                  }
-                  draft={draft}
-                  inspect={inspect}
-                />
-              ))}
-            </tbody>
-          </table>
+          <div
+            className="studio-symbol-list"
+            role="group"
+            aria-label="Symbol library"
+          >
+            <div
+              className="studio-symbol-row studio-symbol-header"
+              aria-hidden="true"
+            >
+              <span>Symbol</span>
+              <span>Weight</span>
+              <span>Clustering</span>
+              <span>5 hits</span>
+            </div>
+            {symbols.map((symbol) => (
+              <SymbolRow
+                key={symbol.id}
+                symbol={symbol}
+                maxWeight={maxWeight}
+                pay={
+                  awards.find(
+                    ({ symbolId, count }) =>
+                      symbolId === symbol.id && count === 5,
+                  )?.multiplier
+                }
+                draft={draft}
+                inspect={inspect}
+              />
+            ))}
+          </div>
           <p className="studio-symbol-note">
-            Select a symbol to edit it in the Inspector. Reels shows the active
-            draw source and its current frequencies.
+            Weights set relative frequency. Clustering changes the order of
+            stops.
           </p>
         </div>
       )}
