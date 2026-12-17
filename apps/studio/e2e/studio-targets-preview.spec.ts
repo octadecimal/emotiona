@@ -300,7 +300,16 @@ async function checkTouchDrag(
   const phone = isPhoneViewport(page);
   const touch = await page.context().newCDPSession(page);
   // A vertical swipe starting on the slider should still scroll its container.
+  let restoredToExact = false;
   if (phone) {
+    const canScroll = await inspector.evaluate(
+      (sheet) => sheet.scrollHeight > sheet.clientHeight,
+    );
+    if (!canScroll) {
+      await closePhonePanelSheet(page);
+      await page.getByRole("button", { name: "1× to <5×", exact: true }).tap();
+      restoredToExact = true;
+    }
     await inspector.evaluate((sheet) => {
       sheet.scrollTop = sheet.scrollHeight;
     });
@@ -309,7 +318,9 @@ async function checkTouchDrag(
   }
   await slider.scrollIntoViewIfNeeded();
   // Keep an invalid edit while a vertical swipe takes over the slider.
-  await value.fill("7x");
+  const invalidText = restoredToExact ? "17x" : "7x";
+  const validText = restoredToExact ? "17" : "7";
+  await value.fill(invalidText);
   await value.press("Enter");
   await slider.scrollIntoViewIfNeeded();
   const startY = phone
@@ -341,13 +352,17 @@ async function checkTouchDrag(
   } else {
     await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(startY);
   }
-  await expect(value).toHaveValue("7x");
+  await expect(value).toHaveValue(invalidText);
   await inspector.getByRole("button", { name: "Restore valid values" }).click();
-  await expect(value).toHaveValue("7");
+  await expect(value).toHaveValue(validText);
   if (phone) {
     await closePhonePanelSheet(page);
     await expectUndoDisabled(page);
-    await openUtilityPanel(page, "Inspector");
+    if (restoredToExact) {
+      await page.getByRole("button", { name: "2× payout", exact: true }).tap();
+    } else {
+      await openUtilityPanel(page, "Inspector");
+    }
   } else {
     await expectUndoDisabled(page);
   }
