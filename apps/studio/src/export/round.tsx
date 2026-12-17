@@ -363,27 +363,27 @@ export function RoundReplay({
       <section className="studio-preview-card">
         <div className="studio-export-row">
           <h2>Round #{round.ordinal.toLocaleString()}</h2>
-          <div className="studio-export-replay-meta">
-            <select
-              aria-label="Retained round"
-              className="studio-export-select"
-              value={round.ordinal}
-              onChange={(change) =>
-                onSelectOrdinal(Number(change.currentTarget.value))
-              }
-            >
-              {review.rounds.map(({ ordinal: id, payout }) => (
-                <option key={id} value={id}>
-                  Seed {id} · {multiplier(BigInt(payout))}
-                </option>
-              ))}
-            </select>
-            {events && (
-              <small>
-                Event {safeIndex + 1} / {events.length}
-              </small>
-            )}
-          </div>
+          {events && (
+            <small>
+              Event {safeIndex + 1} / {events.length}
+            </small>
+          )}
+        </div>
+        <div className="studio-export-replay-meta">
+          <select
+            aria-label="Retained round"
+            className="studio-export-select"
+            value={round.ordinal}
+            onChange={(change) =>
+              onSelectOrdinal(Number(change.currentTarget.value))
+            }
+          >
+            {review.rounds.map(({ ordinal: id, payout }) => (
+              <option key={id} value={id}>
+                Seed {id} · {multiplier(BigInt(payout))}
+              </option>
+            ))}
+          </select>
         </div>
         {!replayState && (
           <p role="status" className="studio-export-hint">
@@ -463,7 +463,7 @@ export function RoundReplay({
             <h2>Event stream</h2>
             <button
               type="button"
-              className="studio-preview-outline studio-export-small-btn"
+              className="studio-preview-outline studio-export-small-btn studio-export-inspect-btn"
               onClick={() => onInspectEvent(safeIndex)}
             >
               Inspect event

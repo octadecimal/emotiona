@@ -274,7 +274,14 @@
 .studio-preview .studio-export-file[aria-pressed="true"] {
   border-color: #437b78;
   background: #1b373c;
-  color: var(--preview-text);
+  color: var(--preview-accent);
+}
+
+.studio-export-file.chosen .studio-export-file-info strong,
+.studio-export-file[aria-pressed="true"] .studio-export-file-info strong,
+.studio-export-file.chosen .studio-export-chevron,
+.studio-export-file[aria-pressed="true"] .studio-export-chevron {
+  color: var(--preview-accent);
 }
 
 .studio-export-ext {
@@ -437,15 +444,15 @@
   color: #75ead4;
 }
 
+.studio-export-inspect-btn {
+  display: none;
+}
+
 .studio-export-event-num {
   flex: none;
   color: #91a6bb;
   font: 11px / 1
     var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-}
-
-.studio-export-event.selected .studio-export-event-num {
-  color: inherit;
 }
 
 .studio-export-event-name {
@@ -609,6 +616,10 @@
 }
 
 @media (max-width: 640px) {
+  .studio-export-inspect-btn {
+    display: inline-flex;
+  }
+
   .studio-preview .studio-export-select {
     width: 100%;
   }
