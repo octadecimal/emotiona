@@ -1,8 +1,8 @@
 # Studio 1.x interactive guided tour
 
-**Status:** active
+**Status:** complete
 
-Proposed on Dec 16, 2026 following the Studio 1.x tour brainstorm and revised after an adversarial architecture review against `main` (`149d9ae`, including `generation-scale/3` and `studio-visual-fidelity/1`). Coordinated with the remaining [Studio 1.x visual fidelity](studio-visual-fidelity.md) slices (`2–13`) so stage tour targets wire directly onto the finalized UI without throwaway selectors or rebase churn. Slice 1 merged in #255; Slice 2 is in progress; Slices 3–5 remain proposed.
+Proposed on Dec 16, 2026 following the Studio 1.x tour brainstorm and revised after an adversarial architecture review against `main` (`149d9ae`, including `generation-scale/3` and `studio-visual-fidelity/1`). Coordinated with the remaining [Studio 1.x visual fidelity](studio-visual-fidelity.md) slices (`2–13`) so stage tour targets wire directly onto the finalized UI without throwaway selectors or rebase churn. All 5 slices merged (`#255` and `#269`).
 
 [Planning index](../plans.md) · [Studio shell](studio-shell.md) · [Studio 1.x visual fidelity](studio-visual-fidelity.md) · [Hands-on guided tour for 0.x](interactive-tour.md)
 
@@ -75,89 +75,41 @@ Rules:
 
 ### Slice 2: Interactive tour engine, isolated sandbox, Help popover, and Overview pilot
 
-- **Status:** in progress
+- **Status:** merged in #269
 - **Depends on:** Slice 1, studio-visual-fidelity/1
 - **Merge:** after testing
 
-**Outcome** The nav `?` Help icon becomes a collapsible nested tour Popover (replacing the static stage-help popup), Welcome gains **"Take the tour"**, launching a tour opens an isolated real-`StudioShell` sandbox with zero client storage leaks and phone-sheet support, and the **Game › Overview** pilot proves the full interactive Joyride engine end-to-end (Decisions 1, 3, 4, 5, 6, 7).
+Studio 1.x replaces the static `WorkflowHelp` dialog with an accessible Radix Popover tour launcher (`?`), adds the Welcome **Take the tour** CTA, mounts tours in an isolated `surface: "tour"` `StudioShell` sandbox with memory-only generation storage and full state/scroll/focus restoration, and ships the Joyride 3.2.0 interactive engine with sticky-chrome pinning, phone-sheet coach card docking, and the **Game › Overview** pilot.
 
-**Changes for members** Clicking `?` in the nav opens a popover listing **Run full tour** and the six stages (with collapsible subsections for Game, Analyze, and Export, and the current stage auto-expanded and badged). Launching **Game › Overview** (or **Take the tour** from Welcome) opens the isolated sandbox with a `"Tour sandbox"` status badge and guides the user through clicking a symbol tile on the 5×3 Overview grid to inspect it and clicking **Shuffle grid**, with **Skip step**, **Back**, **End tour**, **Go to control**, and **Continue** controls.
+Rules:
 
-The slice covers:
-
-- **Tour tree, compiler & event signals** in `apps/studio/src/tour-v1/catalog.ts` and `apps/studio/src/tour-v1/signals.ts`: define the full 6-stage + nested subsection tree schema, `compileTour()`, and `emitTourEvent` hook. Unwired sections/leaves remain cleanly marked or hidden until Slices 3–5 populate their steps.
-- **Interactive Joyride controller & phone sheet docking** in `apps/studio/src/tour-v1/controller.tsx` and `apps/studio/src/tour-v1/tour.css`: implement `explain` (`blockTargetInteraction: true`) and `action` (`blockTargetInteraction: false`, `disableFocusTrap: true`, `"Go to control"` focus button) steps, edge-triggered state advancement subscribing only to the active step's dependencies, sandbox-scoped visible target lookup, async `before` loading/retry/exit cards, `Back` with `"Completed ✓"` / `Try again`, off-track `"Return to step"` recovery, `draft.pending` cleanup, `dismissKeyAction: false` Escape precedence, and in-sheet coach card docking when `PhonePanelsSheet` or phone Draft sheet is open.
-- **Sticky-chrome coordination** in [sticky-chrome.ts](../../apps/studio/src/studio-preview/sticky-chrome.ts): expose `stickyHeight` and `pinToolbar` so Joyride scroll offsets stay accurate and the phone bottom stage toolbar stays visible when targeted; re-measure targets on `transitionend` and `resize`.
-- **Help tour Popover** replacing [workflow-help.tsx](../../apps/studio/src/studio-preview/workflow-help.tsx): add `@radix-ui/react-popover` to `apps/studio/package.json`, remove the static two-paragraph dialog, and render an accessible disclosure-list popover anchored to `?` (arrow-key navigation, `Escape` returning focus to `?`, current stage auto-expanded with accessible badge, sibling `aria-expanded` chevron disclosures, compact active-tour switcher/End-tour state while touring, and zero overflow at `1100px` condensed alongside `#242`'s version button and `320px` phone). Update [studio-full-workflow.spec.ts](../../apps/studio/e2e/studio-full-workflow.spec.ts) where it previously opened the `"Game help"` dialog.
-- **Isolated sandbox host & Welcome CTA** in [host.tsx](../../apps/studio/src/studio-preview/host.tsx), [shell.tsx](../../apps/studio/src/studio-preview/shell.tsx), [selection.tsx](../../apps/studio/src/generation/selection.tsx), and [live-state.ts](../../apps/studio/src/generation/live-state.ts): implement the full sandbox isolation contract (`surface: "tour"`, `visible={false}` on real shell, memory-only storage mode, `"tour-orchard-free-spins"` source ID, disabled persistence controls, suppressed `beforeunload`, deferred release refresh, `popstate` exit/restore, pending-edit launch guard, post-layout scroll restore) and add **"Take the tour"** on Welcome.
-- **Game › Overview pilot tour** in `apps/studio/src/tour-v1/game-overview-tour.ts` plus `data-tour` hooks and `overview:shuffle` event in [symbols-library.tsx](../../apps/studio/src/studio-preview/symbols-library.tsx): 3-step interactive pilot (orient on the 5×3 Overview grid → click a symbol tile to inspect it → click **Shuffle grid** to preview another draw without mutating the draft).
-
-**Verify** Add unit tests for `compileTour()`, edge-triggered advancement/Back/off-track recovery, Help popover ARIA/keyboard behavior, and byte-identical preservation of every `localStorage`/`sessionStorage` key and URL before and after a tour. Add `apps/studio/e2e/studio-tour.spec.ts` covering desktop (`1280px`, `1100px` condensed) and narrow phone (`320px`, including tapping `Skip step`, `Back`, and `End tour` while `PhonePanelsSheet` is open), launching from both Welcome and an edited personal draft. Run `corepack pnpm check`, `studio-tour.spec.ts`, and `studio-full-workflow.spec.ts`. Include `1280px`, `1100px` condensed, and `320px` captures of the Help popover, Welcome CTA, and tour card in the PR (Decision 6).
+- Keep `.studio-help-popover` and `.studio-preview.studio-help-popover` styled with an opaque dark surface (`var(--preview-surface, #131923)`) and `min-height: 0` so the portaled Radix popover never turns transparent or inherits `.studio-preview`'s `100dvh` height.
+- Keep `resolveTourTarget` scoped to the active phone sheet dialog (`sheetDock.closest('[role="dialog"]')`) and sandbox root container so hidden real-shell or inactive `<Activity>` controls are never spotlighted.
 
 ### Slice 3: Game nested subsection tours
 
-- **Status:** proposed
+- **Status:** merged in #269
 - **Depends on:** Slice 2, studio-visual-fidelity/2, studio-visual-fidelity/3, studio-visual-fidelity/4, studio-visual-fidelity/5, studio-visual-fidelity/6
 - **Merge:** after testing
 
-**Outcome** Every Game subsection (`Overview`, `Symbols`, `Reels`, `Paytable`, `Paylines`, `Win Rules`, and `Features`) is launchable individually from the Help popover and chains together via interactive sub-tab clicks when running the **Game** tour, targeting the finalized visual-fidelity controls and right-rail `<StageInspector>` (Decisions 3, 4, 7).
-
-**Changes for members** Designers can launch a quick interactive tour for any individual Game tab (such as `Game › Paytable` or `Game › Reels`) or run the entire **Game** tour and click through each tab in order, interacting with the slider-driven Symbol Inspector, mixed-length Reel scrubber, Paytable matrix/pending banner, Paylines overlay/heatmap, interactive Win Rules cards, and Features SVG flow + immediate Test replay.
-
-The slice covers:
-
-- **`data-tour` target hooks & ephemeral tour events** across [symbols-library.tsx](../../apps/studio/src/studio-preview/symbols-library.tsx), [symbol-inspector.tsx](../../apps/studio/src/studio-preview/symbol-inspector.tsx), [reels-editor.tsx](../../apps/studio/src/studio-preview/reels-editor.tsx), [paytable.tsx](../../apps/studio/src/studio-preview/paytable.tsx), [paylines.tsx](../../apps/studio/src/studio-preview/paylines.tsx), [lines-scenario.tsx](../../apps/studio/src/studio-preview/lines-scenario.tsx), [feature-editor.tsx](../../apps/studio/src/studio-preview/feature-editor.tsx), and [feature-test.tsx](../../apps/studio/src/studio-preview/feature-test.tsx) (adapting Undo copy/targets between desktop header Undo and phone Draft sheet).
-- **Nested Game leaf tours** in `apps/studio/src/tour-v1/game-tours.ts`:
-  - `Symbols`: orient on the symbol library → click a featured symbol → nudge its Weight or Clustering slider in the right-rail / phone Inspector.
-  - `Reels`: orient on cyclic strips & start-of-strip seam → scrub/step a reel strip (view-only, emitting `reels:scrub`) → click a stop or reel header to inspect strip length & rebuild controls.
-  - `Paytable`: orient on the award matrix & progression curve → click a cell → edit or lock its award and undo the edit cleanly.
-  - `Paylines`: orient on payline paths & coverage heatmap → click/toggle a payline or `"All"` overlay (`paylines:overlay`).
-  - `Win Rules`: orient on the Test grid & clickable `.ruleset` rule cards → click a rule card or paint a test cell to see accepted/rejected wins and total payout.
-  - `Features`: orient on the SVG Flow diagram & right-rail option pills → click **Test** and step through a recorded Free Spins trigger/spin.
-- **Interactive sub-tab bridges** chaining `Overview → Symbols → Reels → Paytable → Paylines → Win Rules → Features` when launching the parent **Game** tour.
-
-**Verify** Add unit tests for every Game leaf tour's `entry`, edge-triggered `isSatisfied`, and `performSkip` handlers, and extend `apps/studio/e2e/studio-tour.spec.ts` to walk the full **Game** tour (clicking every sub-tab) plus standalone launches of `Paytable` and `Features` on desktop and `320px` phone. Run `corepack pnpm check` and `studio-tour.spec.ts`.
+All seven **Game** subsections (`Overview`, `Symbols`, `Reels`, `Paytable`, `Paylines`, `Win Rules`, and `Features`) are launchable individually from `?` and chain via interactive sub-tab click bridges when running the **Game** tour across desktop and `320px` phone widths.
 
 ### Slice 4: Targets, Optimize, and Generate stage tours
 
-- **Status:** proposed
+- **Status:** merged in #269
 - **Depends on:** Slice 2, studio-visual-fidelity/7, studio-visual-fidelity/8, studio-visual-fidelity/9, studio-visual-fidelity/10
 - **Merge:** after testing
 
-**Outcome** Designers can run interactive **Targets**, **Optimize**, and **Generate** tours standalone from the Help popover—targeting the finalized flush Targets mix/sub-tabs, right-rail Optimize priorities, Generate vessels/Discovery/Shortfall/Pattern Weights sub-tabs, and ephemeral server jobs—and carrying the selected run forward during a Full tour (Decisions 1, 3, 4, 7).
-
-**Changes for members** Launching **Targets** walks through selecting a payout range, nudging its share to see live rebalancing, and viewing `Feature contributions` / max return. Launching **Optimize** walks through picking a right-rail priority preset, running an ephemeral search, inspecting a candidate's convergence/diffs, and applying (with Undo fit). Launching **Generate** walks through resetting to the canonical fixture if prior tour edits occurred, running a fast deterministic Preview search, watching vessels fill, inspecting a bucket / Pattern Weight sliders, and selecting the completed run in Saved results.
-
-The slice covers:
-
-- **`data-tour` target hooks & ephemeral job wiring** in [live-mix-view.tsx](../../apps/studio/src/targets/live-mix-view.tsx), [live-mix-inspector.tsx](../../apps/studio/src/targets/live-mix-inspector.tsx), [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx), [generate.tsx](../../apps/studio/src/generation/generate.tsx), [discovery.tsx](../../apps/studio/src/generation/discovery.tsx), and [weight-inspector.tsx](../../apps/studio/src/generation/weight-inspector.tsx): submit `ephemeral: true` and fixed sandbox `seedPrefix` when running inside the tour sandbox, and cancel in-flight ephemeral jobs on tour exit.
-- **Targets stage tour** in `apps/studio/src/tour-v1/targets-tour.ts`: orient on Probability vs. RTP Contribution bars & KPI strip → click a payout range row → adjust target share (or lock pill) and observe live rebalance feedback → switch to `Feature contributions` / explain Feasibility & Maximum return.
-- **Optimize stage tour** in `apps/studio/src/tour-v1/optimize-tour.ts`: orient on optional parameter fitting → choose a right-rail priority preset and click **Run search** (tour-owned async wait; **Skip step** waits or advances cleanly) → click a ranked candidate row to inspect convergence & `white → teal` diffs → click **Apply** (noting Undo fit).
-- **Generate stage tour** in `apps/studio/src/tour-v1/generate-tour.ts`: orient on frozen snapshots, Pause/Resume checkpoints, and the `512`/`512` Preview preset (resetting cleanly to the canonical `orchardFreeSpins` snapshot if mutated earlier in a Full tour) → click **Start search** (wait for terminal completion before allowing stage exit so hidden `<Activity>` stages never stall polling) → click a filled vessel / open **Pattern Weights** color sliders → select the completed run in **Saved results** (carrying it directly into Analyze & Export).
-
-**Verify** Add unit tests for Targets, Optimize, and Generate step predicates, canonical snapshot reset, skip actions, and ephemeral job cancellation on exit. Extend `apps/studio/e2e/studio-tour.spec.ts` to run all three tours against the live API on desktop and `320px` phone, asserting completed runs do not appear in `/api/generation/history` or leak into the user's real workspace. Run `corepack pnpm check` and `studio-tour.spec.ts`.
+**Targets**, **Optimize**, and **Generate** stage tours run interactively against the live API using deterministic `ephemeral: true` jobs with `/cancel` cleanup on tour exit (`ephemeral-jobs.ts`), canonical `orchardFreeSpins` snapshot reset ahead of **Generate**, and zero leaks into `/api/generation/history` or user drafts.
 
 ### Slice 5: Analyze, Export nested tours, and Full Tour integration
 
-- **Status:** proposed
+- **Status:** merged in #269
 - **Depends on:** Slice 3, Slice 4, studio-visual-fidelity/11, studio-visual-fidelity/12, studio-visual-fidelity/13
 - **Merge:** after testing
 
-**Outcome** **Analyze** (`Results`, `Breakdowns`, `Experiments`) and **Export** (`Readiness`, `Package`, `Round replay`) are launchable standalone or by subsection with a cached ephemeral tour run—targeting the finalized grouped Analyze navigation, single right-rail inspectors, `{ }` Package cards, and SVG Round Replay—and **Run full tour** walks end-to-end across all six stages via interactive top-nav/phone-toolbar stage clicks within ~6–8 minutes (Decisions 1, 3, 4, 5, 7).
+**Analyze** (`Results`, `Breakdowns`, `Experiments`) and **Export** (`Readiness`, `Package`, `Round replay`) nested tours auto-prepare and reuse a cached ephemeral `512/512` Orchard Free Spins run with automatic 404/10m TTL expiry fallback, and **Run full tour** walks end-to-end across all 6 stages and 16 subsections through interactive stage/sub-tab click bridges to the wrap-up card.
 
-**Changes for members** Every item in the Help popover is live. Jumping straight into **Analyze › Breakdowns** or **Export › Round replay** immediately loads a ready-to-inspect verified tour run with zero empty-state friction. Launching **Run full tour** from Welcome or `?` guides a first-time visitor from the 1-card intro through Game, Targets, Optimize, Generate, Analyze, and Export—clicking each stage in the nav bar to progress—and finishes by returning cleanly to Studio.
+Rules:
 
-The slice covers:
-
-- **Pre-seeded run bootstrap & lifted view signals** in new `apps/studio/src/tour-v1/sandbox-run.ts`, [view.tsx](../../apps/studio/src/analysis/view.tsx), and [export.tsx](../../apps/studio/src/export/export.tsx): lift Analyze's active view and Export's active view into observable/controllable signals; on any leaf entry with `requiresRun: true` (including standalone launches, `Continue to next`, or after skipping `Start search`), reuse an unexpired in-session ephemeral tour run ID or run one deterministic `512/512` Preview job on the canonical `orchardFreeSpins` fixture with tour-owned loading/retry/exit cards and auto-selection.
-- **`data-tour` target hooks & Analyze nested tours** (`apps/studio/src/tour-v1/analyze-tours.ts`) across [analyze.tsx](../../apps/studio/src/analysis/analyze.tsx), [view.tsx](../../apps/studio/src/analysis/view.tsx), [sampling-view.tsx](../../apps/studio/src/analysis/sampling-view.tsx), [breakdown-view.tsx](../../apps/studio/src/analysis/breakdown-view.tsx), [compare-runs.tsx](../../apps/studio/src/analysis/compare-runs.tsx), and [parameter-sweep.tsx](../../apps/studio/src/analysis/parameter-sweep.tsx):
-  - `Results`: orient on **Overview** KPIs & Range Inspector → click **Distribution** (toggle Chance / RTP / Variance metric via `analyze:metric`) → click **Sessions** (scrub a simulated session via `analyze:session-scrub`).
-  - `Breakdowns`: click **Symbols & Lines** (stacked bars + heatmap) → click **Features** (and highlight **Pool Diversity**).
-  - `Experiments`: click **Convergence** (shaded confidence polygon) → click **Parameter Sweep** (explaining untying an award to test draft edits vs. frozen runs, and noting **Compare Runs** for comparing two retained runs).
-- **`data-tour` target hooks & Export nested tours** (`apps/studio/src/tour-v1/export-tours.ts`) across [export.tsx](../../apps/studio/src/export/export.tsx) and [round.tsx](../../apps/studio/src/export/round.tsx):
-  - `Readiness`: orient on the Readiness status card & right-rail Export settings → click to expand a check in the Verification card (`export:check-expand`) to inspect measured vs. required evidence.
-  - `Package`: click **Package** tab → click a `{ }` Package file card (`export:package-card`) to inspect its preview and optional supplements (without triggering a download).
-  - `Round replay`: click **Round replay** tab → click `Next →` (`export:replay-step`) to step through a recorded Free Spins round on the 5×3 SVG symbol grid and Event inspector (showing **Done** only, no `Continue to next`).
-- **Full Tour wiring & stage-click bridges:** Wire `"full"` in `catalog.ts` (1-card welcome intro + all 6 stages with top-nav/phone-toolbar stage-click bridges between stages) and finish with a concise wrap-up card returning cleanly to the user's prior Studio surface.
-
-**Verify** Extend `apps/studio/e2e/studio-tour.spec.ts` to test: (1) complete end-to-end **Run full tour** from Welcome through all 6 stages (clicking every nav stage and sub-tab), (2) standalone launches of `Analyze › Breakdowns` and `Export › Round replay` with cached ephemeral run preparation, (3) skipping interactive steps, off-track `"Return to step"` recovery, and stepping **Back** across stage boundaries without auto-bouncing, and (4) `320px` narrow-phone layout parity (with pinned bottom toolbar and in-sheet coach card) and full restoration of an edited draft on exit. Run `corepack pnpm check` and `studio-tour.spec.ts`.
+- Reset lifted `analyzeView(draft)` to `"Overview"` and `exportView(draft)` to `"Readiness"` when switching retained runs (or leaving Export) outside tour mode so non-tour navigation matches remount defaults while keeping tour-driven view selection intact.
