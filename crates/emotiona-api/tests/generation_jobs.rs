@@ -966,3 +966,223 @@ async fn analysis_uses_frozen_natural_odds_despite_targeted_retention() {
     stop.send(()).unwrap();
     assert!(server.await.unwrap().unwrap());
 }
+
+#[tokio::test]
+async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress() {
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let site = site();
+    let owner = site.sign_in().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, shutdown) = oneshot::channel();
+    let server = tokio::spawn(emotiona_api::serve(
+        listener,
+        site.config(),
+        async move { shutdown.await.unwrap() },
+        Duration::from_secs(5),
+    ));
+
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+    ))
+    .unwrap();
+    let plan = json!({
+        "cap": "2000000",
+        "ranges": [],
+        "exacts": [
+            {"payout": "0", "probability": {"numerator": "1", "denominator": "9"}},
+            {"payout": "1000000", "probability": {"numerator": "4", "denominator": "9"}},
+            {"payout": "2000000", "probability": {"numerator": "4", "denominator": "9"}}
+        ]
+    });
+    let job_id = "000000000000000000000000000000a1";
+    let submit = json!({
+        "version": 1,
+        "driver": "lines-generation-v1",
+        "owner": common::MEMBER,
+        "id": job_id,
+        "draft": fixture["authoring"],
+        "plan": plan,
+        "settings": {
+            "seedPrefix": vec![0; 24],
+            "seedBudget": 20_000,
+            "evidenceSeeds": 16,
+            "enumerationLimit": 100,
+            "maxRetained": 1_000,
+            "retentionPolicy": "per-bucket"
+        }
+    });
+    let (status, admitted) = network(address, "POST", PATH, &owner, submit).await;
+    assert_eq!(status, 202, "{admitted}");
+    assert_eq!(admitted["seedCount"], 20_000);
+
+    let path = format!("{PATH}/{job_id}");
+    // Pause and resume (if still active) before waiting for early-saturated completion.
+    let (pause_status, _) = network(
+        address,
+        "POST",
+        &format!("{path}/pause"),
+        &owner,
+        json!({"owner": common::MEMBER}),
+    )
+    .await;
+    if pause_status == 200 {
+        let (prog_status, mid) = network(
+            address,
+            "GET",
+            &format!("{path}/progress"),
+            &owner,
+            Value::Null,
+        )
+        .await;
+        assert_eq!(prog_status, 200);
+        for bucket in mid["pool"]["buckets"].as_array().unwrap() {
+            assert!(bucket.get("outcomes").is_none());
+            assert!(bucket.get("retentionCap").is_some());
+        }
+        assert_eq!(
+            network(
+                address,
+                "POST",
+                &format!("{path}/resume"),
+                &owner,
+                json!({"owner": common::MEMBER}),
+            )
+            .await
+            .0,
+            200
+        );
+    }
+
+    let result = wait_result(address, &path, &owner).await;
+    let (_, finished) = network(address, "GET", &path, &owner, Value::Null).await;
+    assert_eq!(finished["state"], "succeeded");
+    let cursor = finished["cursor"].as_u64().unwrap();
+    assert!(
+        cursor > 0 && cursor < 20_000,
+        "expected early saturation, got cursor={cursor}"
+    );
+    assert_eq!(result["pool"]["searched"], cursor);
+    assert_eq!(result["pool"]["saturated"], true);
+    let result_buckets = result["pool"]["buckets"].as_array().unwrap();
+    let total_retained: usize = result_buckets
+        .iter()
+        .map(|bucket| {
+            assert_eq!(bucket["saturated"], true);
+            let outcomes = bucket["outcomes"].as_array().unwrap();
+            assert_eq!(
+                outcomes.len() as u64,
+                bucket["diversity"]["distinctSeeds"].as_u64().unwrap()
+            );
+            assert_eq!(
+                outcomes.len() as u64,
+                bucket["retentionCap"].as_u64().unwrap()
+            );
+            outcomes.len()
+        })
+        .sum();
+    assert_eq!(total_retained, 1_000);
+
+    // Compact /progress vs full /result.
+    let raw_progress = tcp_request(address, "GET", &format!("{path}/progress"), &owner, "").await;
+    assert!(raw_progress.starts_with("HTTP/1.1 200 "), "{raw_progress}");
+    let (_, progress_body) = raw_progress.split_once("\r\n\r\n").unwrap();
+    let raw_result = tcp_request(address, "GET", &format!("{path}/result"), &owner, "").await;
+    let (_, result_body) = raw_result.split_once("\r\n\r\n").unwrap();
+    assert!(
+        progress_body.len() * 10 < result_body.len(),
+        "slim progress ({}) should be far smaller than full result ({})",
+        progress_body.len(),
+        result_body.len()
+    );
+    let progress: Value = serde_json::from_str(progress_body).unwrap();
+    assert_eq!(progress["pool"]["searched"], cursor);
+    assert_eq!(progress["pool"]["saturated"], true);
+    for bucket in progress["pool"]["buckets"].as_array().unwrap() {
+        assert!(bucket.get("outcomes").is_none());
+        assert!(bucket.get("patternSharePerSeed").is_none());
+        assert!(bucket.get("seedShares").is_none());
+        assert_eq!(bucket["saturated"], true);
+        assert!(bucket["retentionCap"].as_u64().unwrap() > 0);
+    }
+
+    // Trace replay works for a retained ordinal.
+    let first_ordinal = result_buckets[0]["outcomes"][0]["ordinal"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        network(
+            address,
+            "GET",
+            &format!("{path}/trace/{first_ordinal}"),
+            &owner,
+            Value::Null
+        )
+        .await
+        .0,
+        200
+    );
+
+    // Extend with higher maxRetained rescans and continues searching to the higher caps.
+    let extended_id = "000000000000000000000000000000a2";
+    let (ext_status, ext_job) = network(
+        address,
+        "POST",
+        &format!("{path}/extend"),
+        &owner,
+        json!({
+            "owner": common::MEMBER,
+            "id": extended_id,
+            "seedBudget": 25_000,
+            "maxRetained": 2_000
+        }),
+    )
+    .await;
+    assert_eq!(ext_status, 202, "{ext_job}");
+    let extended_path = format!("{PATH}/{extended_id}");
+    let extended = wait_result(address, &extended_path, &owner).await;
+    let (_, ext_done) = network(address, "GET", &extended_path, &owner, Value::Null).await;
+    assert_eq!(ext_done["state"], "succeeded");
+    assert!(ext_done["cursor"].as_u64().unwrap() > cursor);
+    assert_eq!(extended["pool"]["saturated"], true);
+    let ext_retained: usize = extended["pool"]["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|bucket| bucket["outcomes"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(ext_retained, 2_000);
+
+    // Reclassify keeps per-bucket semantics under a different target plan.
+    let reclassified_id = "000000000000000000000000000000a3";
+    let (reclass_status, reclass_job) = network(
+        address,
+        "POST",
+        &format!("{extended_path}/reclassify"),
+        &owner,
+        json!({
+            "owner": common::MEMBER,
+            "id": reclassified_id,
+            "mathHash": finished["snapshotHash"],
+            "plan": {
+                "cap": "2000000",
+                "ranges": [],
+                "exacts": [
+                    {"payout": "0", "probability": {"numerator": "1", "denominator": "2"}},
+                    {"payout": "2000000", "probability": {"numerator": "1", "denominator": "2"}}
+                ]
+            }
+        }),
+    )
+    .await;
+    assert_eq!(reclass_status, 202, "{reclass_job}");
+    let reclassified_path = format!("{PATH}/{reclassified_id}");
+    let reclassified = wait_result(address, &reclassified_path, &owner).await;
+    assert_eq!(reclassified["pool"]["buckets"].as_array().unwrap().len(), 2);
+    assert_eq!(reclassified["pool"]["saturated"], true);
+
+    stop.send(()).unwrap();
+    assert!(server.await.unwrap().unwrap());
+}

@@ -100,7 +100,7 @@ Production runs `lines-generation-v1` and `lines-optimizer-v1` in the same durab
 | `GET /api/generation/jobs/{id}` | Reads `id`, `state`, `inputDigest`, `snapshotHash`, `seedCount`, `cursor`, `expiresAt` and `failure`. |
 | `GET /api/generation/jobs/{id}/input` | Reads the immutable canonical executable input, with the SHA-256 of the response bytes in `ETag`. |
 | `GET /api/generation/jobs/{id}/result` | Reads the immutable terminal report, including partial pools produced at seed or retention exhaustion. Uses the same digest convention. |
-| `GET /api/generation/jobs/{id}/progress` | Builds a pool report from the latest committed real-generation checkpoint, including after pause or cancellation. |
+| `GET /api/generation/jobs/{id}/progress` | Builds a pool report from the latest committed real-generation checkpoint, including after pause or cancellation. `per-bucket` jobs return a slim summary without per-outcome fingerprints or per-seed/pattern weight maps; legacy `global-limit` jobs keep full `outcomes`. |
 | `GET /api/generation/jobs/{id}/trace/{ordinal}` | Replays one retained ordinal to return the complete credited round. The result is bound to the job's evaluator, stream, math and cap. Returns 500 `response_too_large` if the complete response exceeds 8 MiB. |
 | `GET /api/generation/jobs/{id}/compatible` | Lists the owner's other unexpired terminal runs with committed ranges under the same round, evaluator, stream, math and cap. |
 | `POST /api/generation/jobs/{id}/pause` | Takes `{"owner":"<username>"}` and freezes the committed cursor until resume. |
@@ -197,18 +197,18 @@ To use a named revision, replace `draft` with `revision: {gameId, revisionId, ma
 
 The synthetic driver is for local queue tests. With `EMOTIONA_GENERATION_DRIVER=seed-stub-v1`, omit `driver` or send `"driver": "seed-stub-v1"` and use settings `{"firstSeed":8,"seedCount":130,"retainModulo":4}` without a plan. This visits ascending seed numbers and retains multiples of four. Production denies those submissions and skips persisted synthetic jobs. Synthetic jobs have separate queue, row and storage limits and share work rate limits with real jobs when enabled.
 
-Jobs use the accounts SQLite database and dedicated tables. Claims are debited before work, including interrupted attempts. A worker attempts up to 64 new seed visits with a five-second lease. An expired lease permits recovery from the last committed cursor. The fence and owner check must still pass to write the next cursor, retained IDs and final artifact. Disabling the owner prevents publication. A worker finishes the job with `work_limit` after its normal allowance plus four interrupted batches, or with `invalid_checkpoint` if persisted inputs or checkpoint bytes fail verification. Pausing an unexpired lease preserves the per-job crash allowance. Account and installation work debits still apply.
+Jobs use the accounts SQLite database and dedicated tables. Claims are debited before work, including interrupted attempts. A worker runs up to 4,096 new seed visits per batch for `per-bucket` `lines-generation-v1` jobs and up to 64 for legacy `global-limit`, `lines-optimizer-v1`, and `seed-stub-v1` jobs, with a 30-second lease. An expired lease permits recovery from the last committed cursor. The fence and owner check must still pass to write the next cursor, retained IDs and final artifact. Disabling the owner prevents publication. A worker finishes the job with `work_limit` after its normal allowance plus four interrupted batches, or with `invalid_checkpoint` if persisted inputs or checkpoint bytes fail verification. Pausing an unexpired lease preserves the per-job crash allowance. Account and installation work debits still apply.
 
 | Limit | Per owner | Per installation |
 | --- | ---: | ---: |
 | Queued, running or paused jobs | 4 | 32 |
 | Active worker leases | 1 | 2 |
 | Retained job rows, including active jobs | 64 | 512 |
-| Reserved job payload | 2 MiB | 16 MiB |
+| Reserved job payload | 64 MiB | 512 MiB |
 | Input resolutions per UTC minute | 32 | 128 |
-| Worker batches per UTC minute | 128 | 512 |
+| Worker batches per UTC minute | 256 | 1024 |
 
-The original Lines authoring document limit is 256 KiB. The job envelope is capped at 272 KiB. Real jobs allow up to 4,096 positions, 64 initial evidence seeds and 10,000 enumerated combinations, subject to the storage reservation. Reservations cover canonical inputs, replay fingerprints, checkpoints and pool results. Full traces are replayed from seed and verified on demand. A write larger than its reservation preserves the previous checkpoint and terminates with `storage_limit`. Expired rows free reservations and SQLite can reuse their pages. Enqueue returns 429 `job_capacity` (or 413 for oversized input) with the limiting resource. A temporarily exhausted worker rate leaves admitted work pending until the next window.
+The original Lines authoring document limit is 256 KiB. The job envelope is capped at 272 KiB. `lines-generation-v1` jobs with `retentionPolicy: "per-bucket"` allow up to 500,000 positions and 10,000 retained outcomes (legacy `global-limit` keeps 4,096 positions and 2,048 retained outcomes), plus 64 initial evidence seeds and 10,000 enumerated combinations, subject to the storage reservation. Reservations cover canonical inputs, replay fingerprints, checkpoints and pool results. Full traces are replayed from seed and verified on demand. A write larger than its reservation preserves the previous checkpoint and terminates with `storage_limit`. Expired rows free reservations and SQLite can reuse their pages. Enqueue returns 429 `job_capacity` (or 413 for oversized input) with the limiting resource. A temporarily exhausted worker rate leaves admitted work pending until the next window.
 
 ### Consumer handoff
 

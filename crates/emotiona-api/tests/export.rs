@@ -205,7 +205,7 @@ async fn runs_08_09_and_10_release_only_verified_bytes_to_their_owner() {
     let (input, result) = artifact_digests(&owner, 8).await;
     db.execute(
         "INSERT INTO artifact_reservations (owner, key, bytes, expires_at)
-         SELECT owner, 'test-competition', 2097152 - sum(reserved_bytes) - 5120, max(expires_at)
+         SELECT owner, 'test-competition', 67108864 - sum(reserved_bytes) - 5120, max(expires_at)
          FROM generation_jobs GROUP BY owner",
         [],
     )
@@ -409,6 +409,189 @@ async fn runs_08_09_and_10_release_only_verified_bytes_to_their_owner() {
     .await
     .unwrap();
     assert_eq!(count(1), 0);
+
+    stop.send(()).unwrap();
+    assert!(server.await.unwrap().unwrap());
+}
+
+#[tokio::test]
+async fn stages_and_verifies_v8_export_for_early_saturated_and_high_retained_per_bucket_runs() {
+    let site = site();
+    let app = site.router();
+    let owner = signed_in(app, &site.sign_in().await);
+    let (stop, shutdown) = oneshot::channel();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = tokio::spawn(emotiona_api::serve(
+        listener,
+        site.config(),
+        async {
+            shutdown.await.unwrap();
+        },
+        Duration::from_secs(5),
+    ));
+
+    let draft = json!({
+        "version":1,"evaluatorVersion":1,"streamVersion":1,"id":"scale-export","modeId":"base",
+        "modes":[{
+            "id":"base","symbols":["A","B"],
+            "strips":[["A","B","A","B"],["A"],["A"],["A"],["A"]],
+            "lines":[{"id":"middle","rows":[1,1,1,1,1]}],
+            "awards":[{"symbolId":"A","count":5,"amount":["900"],"quantize":"exact"}]
+        }]
+    });
+    let cap = Amount(900_000_000);
+    let plan = json!({
+        "cap": cap,
+        "rtp": Share::new(9, 100),
+        "hitRate": Share::new(1, 10_000),
+        "exacts": [
+            {"payout": "0", "probability": Share::new(9999, 10_000)},
+            {"payout": cap, "probability": Share::new(1, 10_000)}
+        ],
+        "ranges": []
+    });
+
+    // 1) Early-saturated per-bucket run (cursor < seed_budget = 20,000, maxRetained = 256).
+    let early_run = 20;
+    let early_pkg = 120;
+    response_data(
+        call(
+            &owner,
+            "POST",
+            JOBS,
+            json!({
+                "version": 1, "owner": MEMBER, "id": id(early_run),
+                "driver": "lines-generation-v1", "draft": draft, "plan": plan,
+                "settings": {
+                    "seedPrefix": vec![0; 24], "seedBudget": 20_000, "evidenceSeeds": 0,
+                    "enumerationLimit": 104, "maxRetained": 256,
+                    "retentionPolicy": "per-bucket"
+                }
+            }),
+        )
+        .await,
+        202,
+    )
+    .await;
+    let (early_input, early_result) = artifact_digests(&owner, early_run).await;
+    let status_body: Value = serde_json::from_slice(
+        &response_data(
+            call(
+                &owner,
+                "GET",
+                &format!("{JOBS}/{}", id(early_run)),
+                Value::Null,
+            )
+            .await,
+            200,
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(status_body["state"], "succeeded");
+    assert!(status_body["cursor"].as_u64().unwrap() < 20_000);
+
+    let readiness: Value = serde_json::from_slice(
+        &response_data(
+            call(
+                &owner,
+                "POST",
+                &format!("{JOBS}/{}/package-readiness", id(early_run)),
+                json!({
+                    "owner": MEMBER,
+                    "inputDigest": early_input,
+                    "resultDigest": early_result
+                }),
+            )
+            .await,
+            200,
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(readiness["verifiedBlock"], Value::Null);
+    assert_eq!(readiness["roundCount"], 256);
+
+    response_data(
+        release(
+            &owner,
+            early_run,
+            early_pkg,
+            Kind::Verified,
+            &early_input,
+            &early_result,
+        )
+        .await,
+        201,
+    )
+    .await;
+    let early_bytes = to_bytes(
+        call(&owner, "GET", &item(early_run, early_pkg), Value::Null)
+            .await
+            .into_body(),
+        64 * 1024 * 1024,
+    )
+    .await
+    .unwrap();
+    let reopened_early = read_run_package(early_bytes.as_ref(), None).unwrap();
+    assert_eq!(reopened_early.version, 8);
+    assert_eq!(reopened_early.pool.len(), 256);
+
+    // 2) High-retained per-bucket run whose uncompressed USTAR archive exceeds the legacy 2 MiB quota.
+    let large_run = 21;
+    let large_pkg = 121;
+    response_data(
+        call(
+            &owner,
+            "POST",
+            JOBS,
+            json!({
+                "version": 1, "owner": MEMBER, "id": id(large_run),
+                "driver": "lines-generation-v1", "draft": draft, "plan": plan,
+                "settings": {
+                    "seedPrefix": vec![1; 24], "seedBudget": 12_000, "evidenceSeeds": 0,
+                    "enumerationLimit": 104, "maxRetained": 4_000,
+                    "retentionPolicy": "per-bucket"
+                }
+            }),
+        )
+        .await,
+        202,
+    )
+    .await;
+    let (large_input, large_result) = artifact_digests(&owner, large_run).await;
+    let created: Value = serde_json::from_slice(
+        &response_data(
+            release(
+                &owner,
+                large_run,
+                large_pkg,
+                Kind::Verified,
+                &large_input,
+                &large_result,
+            )
+            .await,
+            201,
+        )
+        .await,
+    )
+    .unwrap();
+    let archive_bytes = created["bytes"].as_u64().unwrap();
+    assert!(
+        archive_bytes > 2 * 1024 * 1024,
+        "expected >2 MiB USTAR export archive to prove raised 64 MiB quota, got {archive_bytes}"
+    );
+    let large_bytes = to_bytes(
+        call(&owner, "GET", &item(large_run, large_pkg), Value::Null)
+            .await
+            .into_body(),
+        64 * 1024 * 1024,
+    )
+    .await
+    .unwrap();
+    let reopened_large = read_run_package(large_bytes.as_ref(), None).unwrap();
+    assert_eq!(reopened_large.version, 8);
+    assert_eq!(reopened_large.pool.len(), 4_000);
 
     stop.send(()).unwrap();
     assert!(server.await.unwrap().unwrap());

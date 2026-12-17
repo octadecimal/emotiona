@@ -14,8 +14,8 @@ const OWNER_QUEUED: i64 = 4;
 const TOTAL_QUEUED: i64 = 32;
 const OWNER_ROWS: i64 = 64;
 const TOTAL_ROWS: i64 = 512;
-pub(super) const OWNER_BATCHES_PER_MINUTE: i64 = 128;
-pub(super) const TOTAL_BATCHES_PER_MINUTE: i64 = 512;
+pub(super) const OWNER_BATCHES_PER_MINUTE: i64 = 256;
+pub(super) const TOTAL_BATCHES_PER_MINUTE: i64 = 1024;
 const OWNER_INPUTS_PER_MINUTE: i64 = 32;
 const TOTAL_INPUTS_PER_MINUTE: i64 = 128;
 

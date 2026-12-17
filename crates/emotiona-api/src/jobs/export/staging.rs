@@ -291,7 +291,8 @@ fn load_source(
          FROM generation_jobs j JOIN generation_live_history h ON h.owner = j.owner AND h.id = j.id
          JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
          JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
-         WHERE j.owner = ?1 AND j.id = ?2 AND j.driver = ?3 AND j.cursor = j.seed_count
+         WHERE j.owner = ?1 AND j.id = ?2 AND j.driver = ?3
+           AND j.cursor > 0 AND j.cursor <= j.seed_count
            AND ((j.expires_at > ?4 AND i.expires_at > ?4 AND o.expires_at > ?4) OR h.bookmarked
                 OR EXISTS (SELECT 1 FROM generation_read_leases l WHERE l.owner = ?1 AND l.job_id = ?2
                     AND l.lease_id = ?5 AND l.expires_at > ?4))

@@ -3,36 +3,72 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 use super::{Error, Result};
 
 pub(super) const RETENTION_SECONDS: i64 = 24 * 60 * 60;
-pub(super) const OWNER_BYTES: i64 = 2 * 1024 * 1024;
-pub(super) const TOTAL_BYTES: i64 = 16 * 1024 * 1024;
+pub(super) const OWNER_BYTES: i64 = 64 * 1024 * 1024;
+pub(super) const TOTAL_BYTES: i64 = 512 * 1024 * 1024;
+
+const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
+    owner INTEGER NOT NULL REFERENCES accounts(id),
+    id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'cancelled', 'failed')),
+    input_digest TEXT NOT NULL,
+    snapshot_hash TEXT NOT NULL,
+    seed_count INTEGER NOT NULL CHECK (seed_count BETWEEN 1 AND 500000),
+    cursor INTEGER NOT NULL CHECK (cursor BETWEEN 0 AND seed_count),
+    retained BLOB NOT NULL,
+    checkpoint_digest TEXT NOT NULL,
+    reserved_bytes INTEGER NOT NULL CHECK (reserved_bytes > 0),
+    batches INTEGER NOT NULL DEFAULT 0,
+    lease_epoch INTEGER NOT NULL DEFAULT 0,
+    lease_until INTEGER,
+    created_at INTEGER NOT NULL,
+    last_claim INTEGER,
+    expires_at INTEGER,
+    failure TEXT,
+    driver TEXT,
+    PRIMARY KEY (owner, id),
+    CHECK (lease_until IS NULL OR state = 'running'),
+    CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
+    CHECK ((failure IS NOT NULL) = (state = 'failed')),
+    CHECK (state <> 'succeeded' OR cursor = seed_count OR (driver = 'lines-generation-v1' AND cursor > 0))
+";
+
+const GENERATION_JOBS_COLUMNS: &str = "owner, id, state, input_digest, snapshot_hash, seed_count, \
+    cursor, retained, checkpoint_digest, reserved_bytes, batches, lease_epoch, lease_until, \
+    created_at, last_claim, expires_at, failure, driver";
+
+fn needs_generation_jobs_rebuild(conn: &Connection) -> rusqlite::Result<bool> {
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'generation_jobs'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(sql.is_some_and(|ddl| {
+        !ddl.contains("BETWEEN 1 AND 500000")
+            || !ddl.contains("driver = 'lines-generation-v1' AND cursor > 0")
+    }))
+}
 
 pub(crate) fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
+    let rebuild = needs_generation_jobs_rebuild(db)?;
+    if rebuild {
+        // SQLite requires foreign_keys = OFF outside a transaction before
+        // rebuilding a parent table referenced by child foreign keys.
+        db.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        let result = migrate_in_transaction(db, true);
+        let restore = db.execute_batch("PRAGMA foreign_keys = ON;");
+        result?;
+        restore
+    } else {
+        migrate_in_transaction(db, false)
+    }
+}
+
+fn migrate_in_transaction(db: &mut Connection, allow_rebuild: bool) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS generation_jobs (
-            owner INTEGER NOT NULL REFERENCES accounts(id),
-            id TEXT NOT NULL,
-            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'cancelled', 'failed')),
-            input_digest TEXT NOT NULL,
-            snapshot_hash TEXT NOT NULL,
-            seed_count INTEGER NOT NULL CHECK (seed_count BETWEEN 1 AND 4096),
-            cursor INTEGER NOT NULL CHECK (cursor BETWEEN 0 AND seed_count),
-            retained BLOB NOT NULL,
-            checkpoint_digest TEXT NOT NULL,
-            reserved_bytes INTEGER NOT NULL CHECK (reserved_bytes > 0),
-            batches INTEGER NOT NULL DEFAULT 0,
-            lease_epoch INTEGER NOT NULL DEFAULT 0,
-            lease_until INTEGER,
-            created_at INTEGER NOT NULL,
-            last_claim INTEGER,
-            expires_at INTEGER,
-            failure TEXT,
-            PRIMARY KEY (owner, id),
-            CHECK (lease_until IS NULL OR state = 'running'),
-            CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
-            CHECK ((failure IS NOT NULL) = (state = 'failed')),
-            CHECK (state <> 'succeeded' OR cursor = seed_count)
-        ) STRICT;
+    tx.execute_batch(&format!(
+        "CREATE TABLE IF NOT EXISTS generation_jobs ({GENERATION_JOBS_SCHEMA_COLUMNS}) STRICT;
         CREATE TABLE IF NOT EXISTS generation_artifacts (
             owner INTEGER NOT NULL,
             job_id TEXT NOT NULL,
@@ -63,8 +99,8 @@ pub(crate) fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
             FOREIGN KEY (owner, job_id) REFERENCES generation_jobs(owner, id) ON DELETE CASCADE
         ) STRICT;
         CREATE INDEX IF NOT EXISTS generation_runs_compatibility
-            ON generation_runs(owner, execution_key, job_id);",
-    )?;
+            ON generation_runs(owner, execution_key, job_id);"
+    ))?;
     let has_driver: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'driver')",
         [],
@@ -81,7 +117,33 @@ pub(crate) fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
              );",
         )?;
     }
+    let rebuilt = allow_rebuild && needs_generation_jobs_rebuild(&tx)?;
+    if rebuilt {
+        tx.execute_batch(&format!(
+            "DROP TRIGGER IF EXISTS archive_generation_history;
+             DROP VIEW IF EXISTS generation_live_history;
+             DROP TABLE IF EXISTS generation_jobs_v2;
+             CREATE TABLE generation_jobs_v2 ({GENERATION_JOBS_SCHEMA_COLUMNS}) STRICT;
+             INSERT INTO generation_jobs_v2 ({GENERATION_JOBS_COLUMNS})
+             SELECT {GENERATION_JOBS_COLUMNS} FROM generation_jobs;
+             DROP TABLE generation_jobs;
+             ALTER TABLE generation_jobs_v2 RENAME TO generation_jobs;"
+        ))?;
+    }
     tx.execute_batch(include_str!("history.sql"))?;
+    if rebuilt {
+        let violation: Option<String> = tx
+            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+            .optional()?;
+        if let Some(table) = violation {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+                Some(format!(
+                    "foreign key check failed on {table} after generation_jobs rebuild"
+                )),
+            ));
+        }
+    }
     tx.commit()
 }
 
