@@ -340,7 +340,7 @@ describe("Discovery", () => {
     ).toHaveLength(0);
   });
 
-  it("separates Original discovery run card, portals Bucket inspector to the right rail, and displays saturation and clickable payout cards", () => {
+  it("replaces history card with Telemetry Bento Deck, portals Bucket inspector to the right rail, and displays saturation and clickable payout cards", () => {
     const openInspector = vi.fn();
     const onViewTarget = vi.fn();
     const onInspectPayout = vi.fn();
@@ -371,29 +371,42 @@ describe("Discovery", () => {
     );
 
     const runbox = screen.getByRole("region", { name: "Recorded discovery" });
-    const historyCard = screen.getByRole("region", {
-      name: "Original discovery run",
+    const matrixCard = screen.getByRole("region", {
+      name: "Live seed decision matrix",
+    });
+    const telemetryCard = screen.getByRole("region", {
+      name: "Telemetry and discovery curve",
     });
     const summaryCard = screen.getByRole("region", { name: "Pool summary" });
     const inspector = screen.getByRole("complementary", {
       name: "Bucket inspector",
     });
 
-    // Original discovery run and Pool summary are siblings outside #runbox.
-    expect(runbox.contains(historyCard)).toBe(false);
+    // Bento Deck and Pool summary are siblings outside #runbox.
+    expect(runbox.contains(matrixCard)).toBe(false);
+    expect(runbox.contains(telemetryCard)).toBe(false);
     expect(runbox.contains(summaryCard)).toBe(false);
 
     expect(within(runbox).getByText(/All buckets saturated/u)).toBeTruthy();
     expect(within(summaryCard).getByText("Retained limit")).toBeTruthy();
     expect(within(summaryCard).getByText("Saturated buckets")).toBeTruthy();
 
-    // Toggle history metric via the compact soft button.
-    const metricToggle = within(historyCard).getByRole("button", {
-      name: "Show remaining",
+    // Switch discovery curve metrics via the compact pill switcher.
+    const missingPill = within(telemetryCard).getByRole("button", {
+      name: "Missing",
     });
-    fireEvent.click(metricToggle);
-    expect(metricToggle).toHaveTextContent("Show retained");
-    expect(within(historyCard).getByText(/0 missing payouts/u)).toBeTruthy();
+    const keepPill = within(telemetryCard).getByRole("button", {
+      name: "Keep %",
+    });
+    const retainedPill = within(telemetryCard).getByRole("button", {
+      name: "Retained",
+    });
+    expect(retainedPill).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(missingPill);
+    expect(missingPill).toHaveAttribute("aria-pressed", "true");
+    expect(retainedPill).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(keepPill);
+    expect(keepPill).toHaveAttribute("aria-pressed", "true");
 
     // Clicking a vessel calls openInspector and updates Bucket inspector in the right rail.
     fireEvent.click(within(runbox).getByRole("button", { name: /1×/u }));
@@ -545,5 +558,176 @@ describe("Discovery", () => {
     expect(container.querySelector(".generation-cap-phone")?.textContent).toBe(
       "SAT",
     );
+  });
+
+  it("renders 48-cell Seed Decision Matrix with roving tabindex, arrow navigation, idle planned mix, and legacy fallback", () => {
+    const idleView = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[]}
+          placeholderGroups={[
+            makeGroup(0, {
+              retained: 0,
+              minimum: 120,
+              retentionCap: 480,
+              name: "No win",
+              payout: 0n,
+            }),
+            makeGroup(1, {
+              retained: 0,
+              minimum: 40,
+              retentionCap: 160,
+              name: "5×",
+              payout: 5_000_000n,
+            }),
+          ]}
+          placeholderMaxRetained={640}
+        />
+      </InspectorHarness>,
+    );
+    const idleMatrix = screen.getByRole("region", {
+      name: "Live seed decision matrix",
+    });
+    expect(idleMatrix.querySelectorAll(".generation-s-cell")).toHaveLength(48);
+    expect(
+      within(idleMatrix).getByText("48-draw window · Standby"),
+    ).toBeTruthy();
+    const idleTelemetry = screen.getByRole("region", {
+      name: "Telemetry and discovery curve",
+    });
+    expect(within(idleTelemetry).getByText("Planned payout mix")).toBeTruthy();
+    expect(within(idleTelemetry).getByText("Target RTP")).toBeTruthy();
+    expect(within(idleTelemetry).getByText("Hit rate")).toBeTruthy();
+    expect(within(idleTelemetry).getByText("Min floor")).toBeTruthy();
+    expect(within(idleTelemetry).getByText("Max target")).toBeTruthy();
+    idleView.unmount();
+
+    const recentSeeds = Array.from({ length: 48 }, (_, index) => ({
+      ordinal: index,
+      payout: index % 3 === 0 ? 5_000_000n : 0n,
+      kept: index % 3 === 0,
+      reason:
+        index % 3 === 0
+          ? ("kept" as const)
+          : index % 3 === 1
+            ? ("saturated" as const)
+            : ("unweighted" as const),
+    }));
+    const outcomes = recentSeeds
+      .filter((item) => item.kept)
+      .map((item) => ({
+        ordinal: item.ordinal,
+        seedTag: item.ordinal.toString(16).padStart(8, "0"),
+      }));
+    const activeReport: GenerationReport = {
+      ...makeReport({
+        retained: outcomes.length,
+        minimum: 8,
+        retentionPolicy: "per-bucket",
+        retentionCap: outcomes.length,
+        saturated: true,
+        maxRetained: 48,
+      }),
+      searched: 48,
+      recentSeeds,
+      groups: [
+        {
+          id: "0",
+          name: "5×",
+          minimum: 8,
+          retained: outcomes.length,
+          covered: 1,
+          chance: 100,
+          retentionCap: outcomes.length,
+          saturatedCount: 1,
+          saturated: true,
+          retainedOutcomes: outcomes,
+          buckets: [
+            {
+              payout: 5_000_000n,
+              probability: 100,
+              retentionCap: outcomes.length,
+              saturated: true,
+              diversity: {
+                distinctSeeds: outcomes.length,
+                grids: outcomes.length,
+                patterns: 3,
+                experiences: outcomes.length,
+              },
+              outcomes,
+            },
+          ],
+        },
+      ],
+    };
+
+    const activeView = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[{ time: 0, segment: 0, report: activeReport }]}
+          liveRunning={false}
+          commandBar={{
+            statusText: "Search complete",
+            beaconState: "done",
+            cursor: { searched: 48, budget: 48 },
+            roundsPerSecond: 148_200,
+          }}
+        />
+      </InspectorHarness>,
+    );
+    const matrix = screen.getByRole("region", {
+      name: "Live seed decision matrix",
+    });
+    const cells =
+      matrix.querySelectorAll<HTMLButtonElement>(".generation-s-cell");
+    expect(cells).toHaveLength(48);
+    expect(cells[0]?.classList.contains("is-newest")).toBe(true);
+    expect(cells[0]?.tabIndex).toBe(0);
+    expect(cells[1]?.tabIndex).toBe(-1);
+    expect(matrix.querySelectorAll(".generation-pip")).toHaveLength(
+      outcomes.length,
+    );
+    const ticker = matrix.querySelector(".generation-seed-ticker");
+    expect(ticker?.getAttribute("role")).toBeNull();
+    cells[0]?.focus();
+    fireEvent.keyDown(cells[0]!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(cells[1]);
+    expect(cells[1]?.tabIndex).toBe(0);
+    expect(cells[0]?.tabIndex).toBe(-1);
+    fireEvent.click(cells[2]!);
+    expect(cells[2]?.classList.contains("is-sel")).toBe(true);
+    expect(matrix.querySelector('[aria-live="polite"]')?.textContent).toContain(
+      "Draw #46",
+    );
+    expect(within(matrix).getByText("kept")).toBeTruthy();
+    expect(within(matrix).getByText("saturated")).toBeTruthy();
+    expect(within(matrix).getByText("outside quota")).toBeTruthy();
+    const telemetry = screen.getByRole("region", {
+      name: "Telemetry and discovery curve",
+    });
+    expect(within(telemetry).getByText("148.2k/s")).toBeTruthy();
+    expect(within(telemetry).getByText("5×")).toBeTruthy();
+    expect(
+      telemetry.querySelectorAll(".generation-curve-svg line").length,
+    ).toBeGreaterThan(0);
+    activeView.unmount();
+
+    const { recentSeeds: _omitted, ...legacyReport } = activeReport;
+    void _omitted;
+    const legacyView = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[{ time: 0, segment: 0, report: legacyReport }]}
+          liveRunning={false}
+        />
+      </InspectorHarness>,
+    );
+    const legacyMatrix = screen.getByRole("region", {
+      name: "Live seed decision matrix",
+    });
+    expect(
+      legacyMatrix.querySelector(".generation-seed-ticker")?.textContent,
+    ).toContain("Discarded · reason unavailable");
+    legacyView.unmount();
   });
 });

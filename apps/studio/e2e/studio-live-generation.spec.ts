@@ -572,22 +572,37 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   expect(terminalJob.roundsPerSecond).toBeGreaterThan(0);
 
   const discovery = page.getByRole("region", { name: "Recorded discovery" });
-  const historyCard = page.getByRole("region", {
-    name: "Original discovery run",
+  const matrixCard = page.getByRole("region", {
+    name: "Live seed decision matrix",
+  });
+  const telemetryCard = page.getByRole("region", {
+    name: "Telemetry and discovery curve",
   });
   const summary = page.getByRole("region", { name: "Pool summary" });
-  await expect(historyCard).toBeVisible();
+  await expect(matrixCard).toBeVisible();
+  await expect(telemetryCard).toBeVisible();
   await expect(
-    historyCard.getByRole("heading", { name: "Original discovery run" }),
+    matrixCard.getByRole("heading", { name: "Seed decision matrix" }),
   ).toBeVisible();
-  const metricToggle = historyCard.getByRole("button", {
-    name: "Show remaining",
-  });
-  await metricToggle.click();
+  await expect(matrixCard.locator(".generation-s-cell")).toHaveCount(48);
+  await matrixCard.locator(".generation-s-cell").first().click();
+  await expect(matrixCard.locator(".generation-s-cell.is-sel")).toHaveCount(1);
+
   await expect(
-    historyCard.getByRole("button", { name: "Show retained" }),
+    telemetryCard.getByRole("heading", { name: "Discovery curve" }),
   ).toBeVisible();
-  await historyCard.getByRole("button", { name: "Show retained" }).click();
+  await telemetryCard.getByRole("button", { name: "Missing" }).click();
+  await expect(
+    telemetryCard.getByRole("button", { name: "Missing" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await telemetryCard.getByRole("button", { name: "Keep %" }).click();
+  await expect(
+    telemetryCard.getByRole("button", { name: "Keep %" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await telemetryCard.getByRole("button", { name: "Retained" }).click();
+  await expect(
+    telemetryCard.getByRole("button", { name: "Retained" }),
+  ).toHaveAttribute("aria-pressed", "true");
 
   await expect(summary.getByText("Retained limit")).toBeVisible();
   await expect(summary.getByText("2,048").first()).toBeVisible();
@@ -610,10 +625,18 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
       .getByRole("region", { name: "Live search" })
       .boundingBox();
     const runBox = await discovery.boundingBox();
+    const bentoBox = await page.locator(".generation-bento").boundingBox();
     expect(cmdBox).not.toBeNull();
     expect(runBox).not.toBeNull();
+    expect(bentoBox).not.toBeNull();
     expect(cmdBox!.height).toBeLessThanOrEqual(52);
     expect(runBox!.y + runBox!.height - cmdBox!.y).toBeLessThanOrEqual(340);
+    const viewport = page.viewportSize();
+    if (viewport && viewport.height <= 820) {
+      expect(bentoBox!.y + bentoBox!.height - cmdBox!.y).toBeLessThanOrEqual(
+        548,
+      );
+    }
   }
   await expect(discovery.locator(".generation-m-tick").first()).toBeVisible();
   await discovery.getByRole("button", { name: /No win/u }).click();
