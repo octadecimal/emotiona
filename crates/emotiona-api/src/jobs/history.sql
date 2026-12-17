@@ -59,7 +59,8 @@ JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
 JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
 LEFT JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
 LEFT JOIN generation_sweep_points s ON s.owner = j.owner AND s.job_id = j.id
-LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id;
+LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
+WHERE j.ephemeral = 0;
 CREATE TABLE IF NOT EXISTS generation_expired_history (
     owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     id TEXT NOT NULL,

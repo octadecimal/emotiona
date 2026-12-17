@@ -74,7 +74,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
         let owner = account.account_id;
         const ALLOWANCE: i64 = 16 * 1024;
         write(&auth, |tx, now| {
-            let (used, _) = retention::reserved(tx, owner, false)?;
+            let (used, _) = retention::reserved(tx, owner, retention::QuotaScope::Real)?;
             retention::reserve(
                 tx,
                 owner,

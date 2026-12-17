@@ -621,6 +621,7 @@ impl Input {
                 seed_count: settings.seed_budget,
                 bytes,
                 reservation,
+                ephemeral: false,
             },
             checkpoint,
             cursor,

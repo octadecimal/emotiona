@@ -27,6 +27,8 @@ pub(super) struct Submission {
     pub(super) plan: Option<PlanInput>,
     pub(super) revision: Option<Revision>,
     pub(super) sweep: Option<Sweep>,
+    #[serde(default)]
+    pub(super) ephemeral: bool,
 }
 
 #[derive(Deserialize)]
@@ -78,11 +80,16 @@ pub(super) struct Prepared {
     pub(super) seed_count: u32,
     pub(super) bytes: Vec<u8>,
     pub(super) reservation: usize,
+    pub(super) ephemeral: bool,
 }
 
 impl Submission {
     pub(super) fn validate(&self) -> Result<()> {
-        if self.version == 1 && valid_id(&self.id) && self.settings.get().starts_with('{') {
+        if self.version == 1
+            && valid_id(&self.id)
+            && self.settings.get().starts_with('{')
+            && !(self.ephemeral && matches!(self.driver, None | Some(Driver::Stub)))
+        {
             Ok(())
         } else {
             Err(Error::Invalid)
@@ -96,7 +103,7 @@ impl Submission {
         }
         let draft = self.draft.as_deref().ok_or(Error::Invalid)?;
         if matches!(self.driver, Some(Driver::Optimizer)) {
-            return super::optimizer::prepare(draft, &self.settings);
+            return super::optimizer::prepare(draft, &self.settings, self.ephemeral);
         }
         let settings: Settings =
             serde_json::from_str(self.settings.get()).map_err(|_| Error::Invalid)?;
@@ -130,6 +137,7 @@ impl Submission {
             seed_count: input.settings.seed_count,
             bytes,
             reservation,
+            ephemeral: false,
         })
     }
 }

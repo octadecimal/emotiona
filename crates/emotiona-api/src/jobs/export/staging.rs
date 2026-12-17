@@ -118,7 +118,7 @@ impl<'a> Stage<'a> {
                 None,
             )?;
             retention::acquire_run_lease(tx, owner, run, &key, expires_at, now)?;
-            let (own, total) = retention::reserved(tx, owner, false)?;
+            let (own, total) = retention::reserved(tx, owner, retention::QuotaScope::Real)?;
             let allowance = (retention::OWNER_BYTES - own).min(retention::TOTAL_BYTES - total);
             if allowance <= 0 {
                 return Err(Error::Limit("storage_bytes"));
@@ -288,12 +288,14 @@ fn load_source(
         .query_row(
             "SELECT j.snapshot_hash, j.cursor, j.retained, j.checkpoint_digest, j.input_digest,
                 i.digest, i.bytes, o.digest, o.bytes
-         FROM generation_jobs j JOIN generation_live_history h ON h.owner = j.owner AND h.id = j.id
+         FROM generation_jobs j
+         JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
+         LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
          JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
          JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
          WHERE j.owner = ?1 AND j.id = ?2 AND j.driver = ?3
            AND j.cursor > 0 AND j.cursor <= j.seed_count
-           AND ((j.expires_at > ?4 AND i.expires_at > ?4 AND o.expires_at > ?4) OR h.bookmarked
+           AND ((j.expires_at > ?4 AND i.expires_at > ?4 AND o.expires_at > ?4) OR b.job_id IS NOT NULL
                 OR EXISTS (SELECT 1 FROM generation_read_leases l WHERE l.owner = ?1 AND l.job_id = ?2
                     AND l.lease_id = ?5 AND l.expires_at > ?4))
            AND (j.state = 'succeeded' OR (j.state = 'failed' AND j.failure IN ('seed_budget', 'retained_outcomes')))",

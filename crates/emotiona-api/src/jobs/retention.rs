@@ -3,8 +3,30 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 use super::{Error, Result};
 
 pub(super) const RETENTION_SECONDS: i64 = 24 * 60 * 60;
+pub(super) const EPHEMERAL_RETENTION_SECONDS: i64 = 10 * 60;
 pub(super) const OWNER_BYTES: i64 = 64 * 1024 * 1024;
 pub(super) const TOTAL_BYTES: i64 = 512 * 1024 * 1024;
+pub(super) const EPHEMERAL_OWNER_BYTES: i64 = 16 * 1024 * 1024;
+pub(super) const EPHEMERAL_TOTAL_BYTES: i64 = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum QuotaScope {
+    Real,
+    Stub,
+    Ephemeral,
+}
+
+impl QuotaScope {
+    pub(super) fn for_job(driver: &str, ephemeral: bool) -> Self {
+        if driver == "seed-stub-v1" {
+            Self::Stub
+        } else if ephemeral {
+            Self::Ephemeral
+        } else {
+            Self::Real
+        }
+    }
+}
 
 const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
     owner INTEGER NOT NULL REFERENCES accounts(id),
@@ -25,6 +47,7 @@ const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
     expires_at INTEGER,
     failure TEXT,
     driver TEXT,
+    ephemeral INTEGER NOT NULL DEFAULT 0 CHECK (ephemeral IN (0, 1)),
     PRIMARY KEY (owner, id),
     CHECK (lease_until IS NULL OR state = 'running'),
     CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
@@ -34,7 +57,7 @@ const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
 
 const GENERATION_JOBS_COLUMNS: &str = "owner, id, state, input_digest, snapshot_hash, seed_count, \
     cursor, retained, checkpoint_digest, reserved_bytes, batches, lease_epoch, lease_until, \
-    created_at, last_claim, expires_at, failure, driver";
+    created_at, last_claim, expires_at, failure, driver, ephemeral";
 
 fn needs_generation_jobs_rebuild(conn: &Connection) -> rusqlite::Result<bool> {
     let sql: Option<String> = conn
@@ -117,6 +140,16 @@ fn migrate_in_transaction(db: &mut Connection, allow_rebuild: bool) -> rusqlite:
              );",
         )?;
     }
+    let has_ephemeral: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'ephemeral')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_ephemeral {
+        tx.execute_batch(
+            "ALTER TABLE generation_jobs ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0 CHECK (ephemeral IN (0, 1));",
+        )?;
+    }
     let rebuilt = allow_rebuild && needs_generation_jobs_rebuild(&tx)?;
     if rebuilt {
         tx.execute_batch(&format!(
@@ -192,22 +225,42 @@ pub(super) fn expire(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
 pub(super) fn reserved(
     tx: &Transaction<'_>,
     owner: i64,
-    stub: bool,
+    scope: QuotaScope,
 ) -> rusqlite::Result<(i64, i64)> {
-    tx.query_row(
-        "SELECT coalesce(sum(bytes) FILTER (WHERE owner = ?1), 0), coalesce(sum(bytes), 0)
-         FROM (
-             SELECT owner, reserved_bytes AS bytes
-             FROM generation_jobs WHERE (driver IS 'seed-stub-v1') = ?2
-             UNION ALL SELECT owner, bytes FROM artifact_reservations WHERE NOT ?2
-         )",
-        (owner, stub),
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
+    match scope {
+        QuotaScope::Real => tx.query_row(
+            "SELECT coalesce(sum(bytes) FILTER (WHERE owner = ?1), 0), coalesce(sum(bytes), 0)
+             FROM (
+                 SELECT owner, reserved_bytes AS bytes
+                 FROM generation_jobs WHERE driver IS NOT 'seed-stub-v1' AND ephemeral = 0
+                 UNION ALL SELECT owner, bytes FROM artifact_reservations
+             )",
+            [owner],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+        QuotaScope::Stub => tx.query_row(
+            "SELECT coalesce(sum(reserved_bytes) FILTER (WHERE owner = ?1), 0),
+                    coalesce(sum(reserved_bytes), 0)
+             FROM generation_jobs WHERE driver IS 'seed-stub-v1'",
+            [owner],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+        QuotaScope::Ephemeral => tx.query_row(
+            "SELECT coalesce(sum(reserved_bytes) FILTER (WHERE owner = ?1), 0),
+                    coalesce(sum(reserved_bytes), 0)
+             FROM generation_jobs WHERE driver IS NOT 'seed-stub-v1' AND ephemeral = 1",
+            [owner],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+    }
 }
 
-pub(super) fn check_bytes(own: i64, total: i64, requested: i64) -> Result<()> {
-    if requested > OWNER_BYTES - own || requested > TOTAL_BYTES - total {
+pub(super) fn check_bytes(scope: QuotaScope, own: i64, total: i64, requested: i64) -> Result<()> {
+    let (owner_cap, total_cap) = match scope {
+        QuotaScope::Real | QuotaScope::Stub => (OWNER_BYTES, TOTAL_BYTES),
+        QuotaScope::Ephemeral => (EPHEMERAL_OWNER_BYTES, EPHEMERAL_TOTAL_BYTES),
+    };
+    if requested > owner_cap - own || requested > total_cap - total {
         return Err(Error::Limit("storage_bytes"));
     }
     Ok(())
@@ -241,8 +294,8 @@ pub(crate) fn reserve(
             Err(Error::Conflict)
         };
     }
-    let (own, total) = reserved(tx, owner, false)?;
-    check_bytes(own, total, bytes)?;
+    let (own, total) = reserved(tx, owner, QuotaScope::Real)?;
+    check_bytes(QuotaScope::Real, own, total, bytes)?;
     tx.execute(
         "INSERT INTO artifact_reservations VALUES (?1, ?2, ?3, ?4)",
         (owner, key, bytes, expires_at),
@@ -317,8 +370,12 @@ pub(crate) fn acquire_run_lease(
     }
     let changed = tx.execute(
         "INSERT INTO generation_read_leases
-         SELECT owner, id, ?3, ?4 FROM generation_live_history
-         WHERE owner = ?1 AND id = ?2 AND (expires_at IS NULL OR expires_at > ?5 OR bookmarked)
+         SELECT j.owner, j.id, ?3, ?4
+         FROM generation_runs r
+         JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
+         LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
+         WHERE j.owner = ?1 AND j.id = ?2
+           AND (j.expires_at IS NULL OR j.expires_at > ?5 OR b.job_id IS NOT NULL)
          ON CONFLICT DO NOTHING",
         (owner, job_id, lease_id, expires_at, now),
     )?;
