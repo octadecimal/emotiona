@@ -228,25 +228,16 @@ The slice covers:
 
 ### Slice 11: Analyze single right-rail inspector, Overview, Distribution, and Sessions
 
-- **Status:** in progress
+- **Status:** merged in #251
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Analyze mounts a single contextual right-rail `<StageInspector>` (`Range inspector` / `Session replay`), opens KPIs directly beneath a compact header row with an expandable `Run details` disclosure, and aligns Overview (`133px` bar pairs, unified `#ab97f8`/`#ffcb82`/`#68e5ca` series colors, mint `.call` insight box, `Natural to final` card), Distribution (`Exact payouts` expandable rows), Range Inspector (clickable `.exact` payout cards with `.mini` share bars and `All payouts →`), and Sessions (borderless trace, animated path draw, gold `r=5` replay dot, live `.call` readout, and right-rail `Session replay` inspector) with the approved mockup.
 
-Mockup: [Analyze Overview, Distribution, and Sessions](mockups/studio-visual-fidelity/11.html)
+Rules:
 
-**Outcome** The Analyze stage eliminates its double right-hand sidebar, replaces the tall provenance block with a compact header, and aligns Overview, Distribution, Range Inspector, and Sessions with `11.html` using the standard `300px` desktop right rail (Decisions 1, 2, 3).
-
-**Changes for members** Analyze renders one contextual right-hand Inspector rail (`Range inspector` / `Session replay`) instead of two sidebars, opens KPIs directly beneath a compact header row, adds mint `.call` insight boxes, the `Natural to final` table, clickable Range Inspector payout cards with `.mini` bars and `All payouts →`, consistent bar-chart colors at `133px` height, and a borderless Sessions chart with a gold `r=5` replay dot.
-
-The slice covers:
-
-- **Single right-rail inspector and compact header** in [view.tsx](../../apps/studio/src/analysis/view.tsx), [analyze.tsx](../../apps/studio/src/analysis/analyze.tsx), and [analysis.css](../../apps/studio/src/analysis/analysis.css): remove the internal duplicate `<aside>` from `AnalysisReport` and always mount Analyze's single `<StageInspector>` (using the standard `300px` desktop rail matching `11.html`, displaying an empty/prompt state before a run loads, `Range inspector` on Overview/Distribution, and `Session replay` on Sessions); replace the tall multi-paragraph `.analysis-evidence` provenance card above KPIs with the compact single-row header (placing extended run digest / provenance metadata in a clean expandable disclosure so nothing is lost while KPIs rise to the top) (Decisions 1, 2, 3).
-- **Overview, Distribution, and Range Inspector fidelity** in [view.tsx](../../apps/studio/src/analysis/view.tsx) and [analysis.css](../../apps/studio/src/analysis/analysis.css): add the mint `.call` insight callout boxes, the `Natural to final` summary card, and clickable `.exact` payout cards with `.mini` bars and `All payouts →` in the Range Inspector; unify series hex colors between distribution bars and tables; restore `133px` bar pair height; and call `openInspector()` when a payout range bar or row is tapped (Decisions 2, 3).
-- **Sessions visual alignment** in [sampling-view.tsx](../../apps/studio/src/analysis/sampling-view.tsx) and [analysis.css](../../apps/studio/src/analysis/analysis.css): remove the outer chart border box on the Sessions trace, style the active replay cursor dot as gold `#ffc172` with `r=5` and `#0a161c` stroke, add the path draw animation (honoring `prefers-reduced-motion`), and render Session replay details inside Analyze's `<StageInspector title="Session replay">` (scrubbing the session slider updates state without opening the phone modal sheet) (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [evidence.test.tsx](../../apps/studio/src/analysis/evidence.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-lines-journey.spec.ts`, verifying zero duplicate sidebars at `1280px`, `900px`, `768px`, and `390px`, Range Inspector click-through, and Sessions scrubbing/resampling on desktop and phone. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/11.html` at `1280px`, `768px`, and `390px` (Overview, Distribution, and Sessions views) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Always mount Analyze's single `<StageInspector>` in `AnalysisReport` (and the `!selection` fallback in `Analyze`) so `Range inspector` and `Session replay` share `StudioShell`'s single right-hand `<aside>` and phone `PhonePanelsSheet` without duplicate sidebars; explicit range and payout taps call `openInspector()`, while Sessions slider scrubbing and rank changes update lifted `SessionReplayState` in place without calling `openInspector()`.
+- Keep `.analysis-plot-session` borderless with `stroke-dasharray: 1` scoped strictly to `@keyframes analysis-stroke` (omitting `vector-effect: non-scaling-stroke` on the animated `<path>`) so Chromium renders continuous trace lines after the draw animation finishes, and keep Range Inspector's compact `Natural to final` matrix non-wrapping so `218px` (`768px` tablet) rails stay single-line.
 
 ### Slice 12: Analyze grouped navigation, Convergence, Breakdowns, and Experiments visuals
 

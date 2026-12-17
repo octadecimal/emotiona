@@ -199,9 +199,12 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   if (!first) throw new Error("Expected an explicit test viewport.");
   for (const width of [1280, 900, 768, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(page.locator("aside:visible")).toHaveCount(
-      width > 640 ? 1 : 0,
-    );
+    if (width > 640) {
+      await openUtilityPanel(page, "Inspector");
+      await expect(page.locator("aside:visible")).toHaveCount(1);
+    } else {
+      await expect(page.locator("aside:visible")).toHaveCount(0);
+    }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
@@ -220,9 +223,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     await expect(exact).toHaveAccessibleDescription(
       /Natural Variance share,\s*75%.*Planned.*Final/u,
     );
-    if (viewport.width <= 640) {
-      await openUtilityPanel(page, "Inspector");
-    }
+    await openUtilityPanel(page, "Inspector");
     await expect(utilityPanel(page, "Range inspector")).toContainText(
       "4× per paid round",
     );

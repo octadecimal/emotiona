@@ -621,8 +621,8 @@ export function SamplingView({
                 </button>
               </div>
             </div>
-            <label className="analysis-sampling-seed">
-              Sample seed
+            <label className="analysis-sampling-seed analysis-sampling-seed-inline">
+              <span>Sample seed</span>
               <input
                 value={seed}
                 disabled={pending}

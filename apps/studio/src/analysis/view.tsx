@@ -526,15 +526,19 @@ function PayoutRangesChart({
                 {ratioCompact(finalVal, 100, metric === "rtp" ? "%" : "%")}
               </strong>
               <div className="analysis-bar-pair" aria-hidden="true">
-                <i
-                  style={{
-                    height: `${Math.max(0, Math.min(100, natPct))}%`,
-                    background: sourceColors.Natural,
-                  }}
-                />
+                {naturalVal && (
+                  <i
+                    style={{
+                      height: `${Math.max(0, Math.min(100, natPct))}%`,
+                      minHeight: natPct > 0 ? "1px" : "0",
+                      background: sourceColors.Natural,
+                    }}
+                  />
+                )}
                 <i
                   style={{
                     height: `${Math.max(0, Math.min(100, finPct))}%`,
+                    minHeight: finPct > 0 ? "1px" : "0",
                     background: sourceColors.Final,
                   }}
                 />
@@ -943,6 +947,7 @@ function RangeInspectorBody({
 
   const comparisonRows: readonly {
     label: string;
+    title?: string;
     render: (summary: ReturnSummary | null) => ReactNode;
   }[] = [
     {
@@ -953,7 +958,15 @@ function RangeInspectorBody({
           selectedPayout === null
             ? range
             : range?.returns.find((item) => item.payout === selectedPayout);
-        return ratio(row?.probability);
+        return row?.probability ? (
+          <span
+            title={`${row.probability.numerator}/${row.probability.denominator} × 100`}
+          >
+            {ratioCompact(row.probability, 100, "%")}
+          </span>
+        ) : (
+          "—"
+        );
       },
     },
     {
@@ -964,7 +977,13 @@ function RangeInspectorBody({
           selectedPayout === null
             ? range
             : range?.returns.find((item) => item.payout === selectedPayout);
-        return ratio(row?.mean, 1, "×");
+        return row?.mean ? (
+          <span title={`${row.mean.numerator}/${row.mean.denominator}`}>
+            {ratioCompact(row.mean, 1, "×")}
+          </span>
+        ) : (
+          "—"
+        );
       },
     },
     {
@@ -975,18 +994,33 @@ function RangeInspectorBody({
           selectedPayout === null
             ? range
             : range?.returns.find((item) => item.payout === selectedPayout);
-        return ratio(row?.rtp, 100, " pp");
+        return row?.rtp ? (
+          <span title={`${row.rtp.numerator}/${row.rtp.denominator} × 100`}>
+            {ratioCompact(row.rtp, 100, " pp")}
+          </span>
+        ) : (
+          "—"
+        );
       },
     },
     {
-      label: "Variance",
+      label: "Var.",
+      title: "Variance share",
       render: (summary) => {
         const range = summary?.ranges[selected];
         const row =
           selectedPayout === null
             ? range
             : range?.returns.find((item) => item.payout === selectedPayout);
-        return ratio(row?.varianceShare);
+        return row?.varianceShare ? (
+          <span
+            title={`${row.varianceShare.numerator}/${row.varianceShare.denominator} × 100`}
+          >
+            {ratioCompact(row.varianceShare, 100, "%")}
+          </span>
+        ) : (
+          "—"
+        );
       },
     },
   ];
@@ -1007,7 +1041,17 @@ function RangeInspectorBody({
         </div>
         <div className="analysis-kv-row">
           <span>Mean award</span>
-          <strong>{ratio(finalRange?.mean, 1, "×")}</strong>
+          <strong>
+            {finalRange?.mean ? (
+              <span
+                title={`${finalRange.mean.numerator}/${finalRange.mean.denominator}`}
+              >
+                {ratioCompact(finalRange.mean, 1, "×")}
+              </span>
+            ) : (
+              "—"
+            )}
+          </strong>
         </div>
       </div>
 
@@ -1082,12 +1126,12 @@ function RangeInspectorBody({
             <span>Plan</span>
             <span>Fin.</span>
           </div>
-          {comparisonRows.map(({ label, render }) => (
+          {comparisonRows.map(({ label, title, render }) => (
             <div
               key={label}
               className="analysis-comparison analysis-inspector-matrix"
             >
-              <span>{label}</span>
+              <span title={title}>{label}</span>
               {sources.map(({ label: src, summary }) => (
                 <span key={src} data-source={src}>
                   {render(summary)}
