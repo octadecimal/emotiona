@@ -98,7 +98,7 @@ export function WorkflowHelp({
           collisionPadding={12}
           role="dialog"
           aria-label="Guided tours"
-          className="studio-help-popover"
+          className="studio-preview studio-help-popover"
           onKeyDown={handleKeyDown}
         >
           <div className="studio-help-popover-head">
