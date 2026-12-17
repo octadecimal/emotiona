@@ -1,8 +1,8 @@
 # Studio 1.x interactive guided tour
 
-**Status:** proposed
+**Status:** active
 
-Proposed on Dec 16, 2026 following the Studio 1.x tour brainstorm and revised after an adversarial architecture review against `main` (`149d9ae`, including `generation-scale/3` and `studio-visual-fidelity/1`). Coordinated with the remaining [Studio 1.x visual fidelity](studio-visual-fidelity.md) slices (`2–13`) so stage tour targets wire directly onto the finalized UI without throwaway selectors or rebase churn. No slices are authorized yet.
+Proposed on Dec 16, 2026 following the Studio 1.x tour brainstorm and revised after an adversarial architecture review against `main` (`149d9ae`, including `generation-scale/3` and `studio-visual-fidelity/1`). Coordinated with the remaining [Studio 1.x visual fidelity](studio-visual-fidelity.md) slices (`2–13`) so stage tour targets wire directly onto the finalized UI without throwaway selectors or rebase churn. Slice 1 is in progress; Slices 2–5 remain proposed.
 
 [Planning index](../plans.md) · [Studio shell](studio-shell.md) · [Studio 1.x visual fidelity](studio-visual-fidelity.md) · [Hands-on guided tour for 0.x](interactive-tour.md)
 
@@ -63,7 +63,7 @@ Studio 1.x is now the default landing (`#231`), organized into six stages (`Game
 
 ### Slice 1: Orchard Free Spins fixture, template registration, and ephemeral tour jobs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** after testing
 
 **Outcome** Studio 1.x ships a mathematically verified, full-featured 5×3 Lines + Free Spins fixture (**Orchard Free Spins**) registered as a Welcome starter template, backed by ephemeral tour job support in `emotiona-api` so tour Optimize/Generate runs never pollute user Run history or exhaust VPS job quotas (Decisions 1, 2, 7).
