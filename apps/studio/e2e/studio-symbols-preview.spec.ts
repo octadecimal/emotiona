@@ -38,7 +38,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     page.getByRole("button", { name: "Reels", exact: true }),
   ).toBeEnabled();
   const phone = isPhoneViewport(page);
-  const library = page.getByRole("table", { name: "Symbol library" });
+  const library = page.getByRole("group", { name: "Symbol library" });
   const diamond = library.getByRole("button", { name: "Diamond", exact: true });
   await diamond.focus();
   await diamond.press("Enter");
@@ -46,10 +46,10 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(
     inspector.getByRole("heading", { name: "Diamond", exact: true }),
   ).toBeVisible();
-  await closePhonePanelSheet(page);
-  await expect(diamond).toHaveAttribute("aria-pressed", "true");
-  await expect(library.getByRole("textbox")).toHaveCount(0);
-  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await expect(inspector.getByText("Premium · Enabled")).toBeVisible();
+  await expect(inspector.getByText("8.0% target share")).toBeVisible();
+  await expect(inspector.getByText("25×")).toBeVisible();
+  await inspector.getByRole("button", { name: "Find on reels →" }).click();
   await expect(
     page.getByRole("button", {
       name: "Reel 1, stop 3, Diamond, visible middle",
@@ -60,14 +60,40 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     "1 / 10",
   );
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
+  await expect(diamond).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByRole("textbox")).toHaveCount(0);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await inspector.getByRole("button", { name: "Edit awards" }).click();
   await expect(
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
-  ).toBeVisible();
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Game mode")).toHaveValue("base");
 
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
   if (phone) await openUtilityPanel(page, "Inspector");
+  const weightSlider = inspector.getByRole("slider", { name: "Weight" });
+  await weightSlider.focus();
+  await weightSlider.fill("18");
+  await expect(
+    inspector.getByRole("button", { name: "Weight: ◆ Locked" }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await undoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(weightSlider).toHaveValue("8");
+  await expect(
+    inspector.getByRole("button", { name: "Weight: Auto" }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Clustering: Auto" }).click();
+  await expect(
+    inspector.getByRole("button", { name: "Clustering: ◆ Locked" }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await undoDraft(page);
+
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
   await inspector
     .getByLabel("Groups", { exact: true })
@@ -88,7 +114,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     inspector.getByRole("heading", { name: "Sapphire", exact: true }),
   ).toBeVisible();
   await closePhonePanelSheet(page);
-  await expect(page.getByText("25×", { exact: true })).toBeVisible();
+  await expect(library.getByText("25×", { exact: true })).toBeVisible();
   await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Groups", { exact: true })).toHaveValue(
@@ -353,6 +379,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   });
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await inspector.getByRole("button", { name: "Delete symbol" }).click();
   const remove = inspector.getByRole("button", {
     name: "Remap and delete Diamond",
@@ -369,6 +396,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   ).toHaveCount(0);
   await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Diamond",
   );

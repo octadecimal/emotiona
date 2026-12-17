@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useStudioValue } from "./draft";
 import {
@@ -11,6 +11,9 @@ import {
   weightRange,
 } from "./lines-draft";
 import type { LinesDraft, LinesSymbol, SymbolSetting } from "./lines-draft";
+import { gameView } from "./lines-game-view";
+import { payKey } from "./paytable-model";
+import { findOnReel, reelViewing } from "./reel-viewing";
 import type { EditorProps } from "./registry";
 import { SymbolGlyph } from "./symbol-glyph";
 import { useSelectedSymbol } from "./symbols-library";
@@ -159,7 +162,7 @@ function SymbolFields({
     <form
       className="studio-symbol-form"
       onSubmit={apply}
-      onChange={() => draft.setPending(true, "game")}
+      onChange={() => draft.setPending(true, "game", onReset)}
     >
       <label>
         Name
@@ -401,25 +404,323 @@ function InspectorFields({
   );
 }
 
-export function SymbolDetails({ draft }: EditorProps<LinesDraft>) {
+function SymbolSlider({
+  label,
+  field,
+  symbol,
+  setting,
+  range,
+  unit,
+  meta,
+  pending,
+  draft,
+}: {
+  label: "Weight" | "Clustering";
+  field: "weight" | "clustering";
+  symbol: LinesSymbol;
+  setting: SymbolSetting;
+  range: typeof weightRange;
+  unit: "" | "%";
+  meta: string;
+  pending: boolean;
+  draft: Draft;
+}) {
+  const sliderId = useId();
+  const editRef = useRef<ReturnType<Draft["beginEdit"]> | null>(null);
+  const slideRef = useRef<{ pointerId: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      editRef.current?.commit();
+      editRef.current = null;
+    };
+  }, []);
+
+  function finish(cancel = false) {
+    if (cancel) editRef.current?.cancel();
+    else editRef.current?.commit();
+    editRef.current = null;
+  }
+
+  function completeSlide(pointerId: number, canceled: boolean) {
+    if (slideRef.current?.pointerId !== pointerId) return;
+    slideRef.current = null;
+    finish(canceled);
+  }
+
+  function updateValue(nextValue: number) {
+    if (draft.pending.get()) return;
+    if (!editRef.current?.active()) {
+      editRef.current = draft.beginEdit(`Adjust ${symbol.name} ${field}`);
+    }
+    editRef.current.update((current) => {
+      const target = current.symbols.find((item) => item.id === symbol.id);
+      if (
+        target &&
+        target[field].value === nextValue &&
+        target[field].policy === "Locked"
+      ) {
+        return current;
+      }
+      return {
+        ...current,
+        symbols: current.symbols.map((item) =>
+          item.id === symbol.id
+            ? {
+                ...item,
+                [field]: {
+                  ...item[field],
+                  value: nextValue,
+                  policy: "Locked",
+                },
+              }
+            : item,
+        ),
+      };
+    });
+  }
+
+  const locked = setting.policy === "Locked";
+  const nextPolicy = locked ? "Auto" : "Locked";
+  const pillText =
+    setting.policy === "Locked"
+      ? "◆ Locked"
+      : setting.policy === "Auto"
+        ? "Auto"
+        : setting.policy === "Bounded"
+          ? "↔ Bounded"
+          : "★ Preferred";
+  const pillClass =
+    setting.policy === "Locked"
+      ? "studio-symbol-pill studio-symbol-pill-locked"
+      : setting.policy === "Auto"
+        ? "studio-preview-soft studio-symbol-pill"
+        : "studio-preview-outline studio-symbol-pill";
+
+  return (
+    <div className="studio-symbol-slider">
+      <div className="studio-symbol-slider-head">
+        <label htmlFor={sliderId}>{label}</label>
+        <span className="studio-symbol-readout">
+          {setting.value}
+          {unit}
+        </span>
+      </div>
+      <input
+        id={sliderId}
+        type="range"
+        min={range.min}
+        max={range.max}
+        step={1}
+        value={setting.value}
+        disabled={pending}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || slideRef.current || pending) return;
+          finish();
+          slideRef.current = { pointerId: event.pointerId };
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        }}
+        onPointerUp={(event) => completeSlide(event.pointerId, false)}
+        onPointerCancel={(event) => completeSlide(event.pointerId, true)}
+        onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
+        onBlur={() => {
+          if (!slideRef.current) finish();
+        }}
+        onChange={(event) => {
+          updateValue(Number(event.currentTarget.value));
+          if (!slideRef.current) finish();
+        }}
+      />
+      <div className="studio-symbol-slider-meta">
+        <small>{meta}</small>
+        <button
+          type="button"
+          className={pillClass}
+          aria-label={`${label}: ${pillText}`}
+          aria-pressed={locked}
+          disabled={pending}
+          onClick={() => {
+            if (draft.pending.get()) return;
+            finish();
+            draft.edit(
+              `${nextPolicy === "Locked" ? "Lock" : "Unlock"} ${symbol.name} ${field}`,
+              (current) => ({
+                ...current,
+                symbols: current.symbols.map((item) =>
+                  item.id === symbol.id
+                    ? {
+                        ...item,
+                        [field]: {
+                          ...item[field],
+                          policy: nextPolicy,
+                        },
+                      }
+                    : item,
+                ),
+              }),
+            );
+          }}
+        >
+          {pillText}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SymbolDetailsBody({
+  draft,
+  revisionId,
+  value,
+  symbol,
+  openStage,
+}: {
+  draft: Draft;
+  revisionId: number;
+  value: LinesDraft;
+  symbol: LinesSymbol;
+  openStage: EditorProps<LinesDraft>["openStage"];
+}) {
+  const pending = useStudioValue(draft.pending);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const totalEnabledWeight = value.symbols
+    .filter(({ enabled }) => enabled)
+    .reduce((sum, { weight }) => sum + weight.value, 0);
+  const targetShare =
+    totalEnabledWeight > 0
+      ? ((100 * symbol.weight.value) / totalEnabledWeight).toFixed(1)
+      : "0.0";
+  const fiveMatch = value.awards.find(
+    ({ symbolId, count }) => symbolId === symbol.id && count === 5,
+  );
+
+  function findOnReels() {
+    if (draft.pending.get()) return;
+    reelViewing(draft).tool.set(null);
+    draft.select(
+      findOnReel(draft, symbol.id) ?? { kind: "symbol", id: symbol.id },
+    );
+    gameView(draft).set("Reels");
+    openStage("game");
+  }
+
+  function editAwards() {
+    if (draft.pending.get()) return;
+    const symbolAwards = value.awards.filter(
+      ({ symbolId }) => symbolId === symbol.id,
+    );
+    const targetAward =
+      symbolAwards.find(({ count }) => count === 5) ??
+      symbolAwards.reduce<(typeof symbolAwards)[number] | undefined>(
+        (best, item) => (!best || item.count > best.count ? item : best),
+        undefined,
+      );
+    reelViewing(draft).tool.set(null);
+    draft.select(
+      targetAward
+        ? {
+            kind: "paytable",
+            id: payKey({ symbolId: symbol.id, count: targetAward.count }),
+          }
+        : { kind: "symbol", id: symbol.id },
+    );
+    gameView(draft).set("Paytable");
+    openStage("game");
+  }
+
+  return (
+    <div className="studio-symbol-inspector">
+      <div className="studio-symbol-key">
+        <SymbolGlyph symbol={symbol} />
+        <div>
+          <h3>{symbol.name}</h3>
+          <small>
+            {symbol.tier} · {symbol.enabled ? "Enabled" : "Disabled"}
+          </small>
+        </div>
+      </div>
+      <SymbolSlider
+        label="Weight"
+        field="weight"
+        symbol={symbol}
+        setting={symbol.weight}
+        range={weightRange}
+        unit=""
+        meta={
+          symbol.enabled ? `${targetShare}% target share` : "Disabled on reels"
+        }
+        pending={pending}
+        draft={draft}
+      />
+      <SymbolSlider
+        label="Clustering"
+        field="clustering"
+        symbol={symbol}
+        setting={symbol.clustering}
+        range={clusteringRange}
+        unit="%"
+        meta="Prefer adjacent stops"
+        pending={pending}
+        draft={draft}
+      />
+      <div className="studio-preview-line studio-symbol-actions">
+        <div className="studio-symbol-award-row">
+          <span>Five matches</span>
+          <strong>{fiveMatch ? `${fiveMatch.multiplier}×` : "—"}</strong>
+        </div>
+        <button
+          type="button"
+          className="studio-preview-primary studio-preview-full"
+          disabled={pending}
+          onClick={findOnReels}
+        >
+          Find on reels →
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          disabled={pending}
+          onClick={editAwards}
+        >
+          Edit awards
+        </button>
+      </div>
+      <p className="studio-symbol-note">
+        Adjusting a slider locks that setting for future fits.
+      </p>
+      <details
+        className="studio-symbol-settings"
+        open={settingsOpen}
+        onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
+      >
+        <summary>Symbol settings</summary>
+        <div className="studio-symbol-settings-body">
+          <InspectorFields
+            key={`${symbol.id}:${revisionId}`}
+            symbol={symbol}
+            value={value}
+            draft={draft}
+          />
+        </div>
+      </details>
+    </div>
+  );
+}
+
+export function SymbolDetails({ draft, openStage }: EditorProps<LinesDraft>) {
   const symbol = useSelectedSymbol(draft);
   const { id, value } = useStudioValue(draft.revision);
   if (!symbol) return <p>Select a symbol to inspect it.</p>;
   return (
-    <>
-      <h3 className="studio-symbol-heading">
-        <SymbolGlyph symbol={symbol} /> {symbol.name}
-      </h3>
-      <p className="studio-symbol-note">
-        {symbol.id} · {symbol.enabled ? "Enabled" : "Disabled"} · {symbol.tier}
-      </p>
-      <InspectorFields
-        key={`${symbol.id}:${id}`}
-        symbol={symbol}
-        value={value}
-        draft={draft}
-      />
-    </>
+    <SymbolDetailsBody
+      key={symbol.id}
+      draft={draft}
+      revisionId={id}
+      value={value}
+      symbol={symbol}
+      openStage={openStage}
+    />
   );
 }
 

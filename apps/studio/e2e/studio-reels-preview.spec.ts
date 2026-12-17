@@ -511,6 +511,7 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await selectSource("cyclic");
   await view("Symbols").click();
   await view("Cherry").click();
+  await inspector.getByText("Symbol settings").click();
   await inspector.getByRole("button", { name: "Disable", exact: true }).click();
   await inspector.getByLabel("Replacement symbol").selectOption("bell");
   await inspector

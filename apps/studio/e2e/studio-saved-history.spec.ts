@@ -35,10 +35,11 @@ async function rename(page: Page, from: string, to: string) {
     .getByRole("button", { name: "Symbols", exact: true })
     .click();
   await page
-    .getByRole("table", { name: "Symbol library" })
+    .getByRole("group", { name: "Symbol library" })
     .getByRole("button", { name: from, exact: true })
     .click();
   const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await inspector.getByLabel("Name", { exact: true }).fill(to);
   await inspector.getByRole("button", { name: "Apply changes" }).click();
   await expect(
@@ -83,7 +84,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     page.getByRole("heading", { name: "Symbol library" }),
   ).toBeVisible();
   const sapphire = page
-    .getByRole("table", { name: "Symbol library" })
+    .getByRole("group", { name: "Symbol library" })
     .getByRole("button", { name: "Local Sapphire", exact: true });
   await expect(sapphire).toHaveAttribute("aria-pressed", "true");
 
@@ -130,7 +131,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     .getByRole("button", { name: "Adopt selected changes" })
     .click();
   await closeDraftMenu(page);
-  const library = page.getByRole("table", { name: "Symbol library" });
+  const library = page.getByRole("group", { name: "Symbol library" });
   await expect(
     library.getByRole("button", { name: "Diamond", exact: true }),
   ).toBeVisible();

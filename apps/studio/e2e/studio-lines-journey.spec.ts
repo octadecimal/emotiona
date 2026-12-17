@@ -483,6 +483,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   await button(page, "Start 5×3 Lines").click();
   await button(page, "Symbols").click();
   await button(page, "Diamond").click();
+  await inspector(page).getByText("Symbol settings").click();
   await inspector(page)
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("Sapphire");

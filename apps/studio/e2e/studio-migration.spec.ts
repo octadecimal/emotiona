@@ -127,9 +127,10 @@ test("previews a private legacy result before making an independent Lines copy",
     page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
   await button(page, "Symbols").click();
-  const symbols = page.getByRole("table", { name: "Symbol library" });
+  const symbols = page.getByRole("group", { name: "Symbol library" });
   await symbols.getByRole("button", { name: "Cherry", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await inspector.getByLabel("Name", { exact: true }).fill("Copy Cherry");
   await inspector.getByRole("button", { name: "Apply changes" }).click();
   await closePhonePanelSheet(page);
