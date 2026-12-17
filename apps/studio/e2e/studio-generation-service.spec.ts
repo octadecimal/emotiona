@@ -650,7 +650,10 @@ test("keeps excluded natural observations out of generation and package weights"
     ]),
   });
   await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
-  await sessions.getByLabel("Sample source").selectOption("final");
+  await sessions
+    .getByRole("group", { name: "Sample source" })
+    .getByRole("button", { name: "Final", exact: true })
+    .click();
   const finalSample = runSample();
   await sessions.getByRole("button", { name: "Run sample" }).click();
   const finalResponse = await finalSample;
@@ -1039,6 +1042,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     analyze.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(analyze.getByRole("code")).toHaveText([refined]);
   await openStage(page, "Export");
   await expect(

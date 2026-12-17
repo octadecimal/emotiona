@@ -113,6 +113,7 @@ test("reopens a verified terminal result from History for its owner", async ({
   await expect(
     analyze.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(analyze.getByRole("code")).toHaveText([job.id]);
   await expect(
     analyze.getByRole("region", { name: /^(Sessions|Convergence)$/u }),
@@ -592,6 +593,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(
     analyze.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(
     analyze.getByText(/retained from 10,000 searched/u),
   ).toBeVisible();
