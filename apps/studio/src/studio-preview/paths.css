@@ -219,7 +219,7 @@
 .studio-path-board > svg circle {
   fill: #baffe8;
   stroke: #103734;
-  stroke-width: 2px;
+  stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -648,6 +648,23 @@
 
   .studio-path-list svg {
     height: 20px;
+  }
+
+  .studio-path-brush {
+    gap: 2px;
+  }
+
+  .studio-preview .studio-path-brush button {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 3px;
+  }
+
+  .studio-path-brush .studio-symbol-glyph {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
   }
 
   .studio-preview .studio-path-rule {

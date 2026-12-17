@@ -136,7 +136,10 @@ test("paints a scenario and compares the same grid before and after disabling a 
   await ruleset.getByRole("button", { name: /Line wins/u }).click();
   const ruleInspector = await openUtilityPanel(page, "Inspector");
   await ruleInspector.getByLabel("Minimum matches").selectOption("4");
-  await expect(ruleInspector.getByText("25×")).toBeVisible();
+  await expect(
+    ruleInspector.getByText("L4 25×", { exact: true }),
+  ).toBeVisible();
+  await expect(ruleInspector.getByText("25×", { exact: true })).toBeVisible();
   await closePhonePanelSheet(page);
   await expect(award).toHaveText("25×");
   await undoDraft(page);
