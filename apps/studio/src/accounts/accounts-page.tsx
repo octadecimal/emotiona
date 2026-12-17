@@ -386,6 +386,10 @@ function AddMember({
   );
 }
 
+function formatLoginTime(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleString();
+}
+
 function AccountRow({
   account,
   busy,
@@ -401,69 +405,98 @@ function AccountRow({
   onReset: () => void;
   onRevoke: () => void;
 }) {
-  const { username } = account;
+  const { username, recentLogins } = account;
   const root = account.role === "root";
   return (
     <li className="account-row">
-      <div className="account-summary">
-        <strong className="account-name">{username}</strong>
-        <span className="account-badge">{root ? "Root" : "Member"}</span>
-        <span
-          className={`account-state${account.disabled ? " account-state-disabled" : ""}`}
-        >
-          {account.disabled ? "Disabled" : "Active"}
-        </span>
-        <span className="account-sessions">
-          {sessionsText(account.sessions)}
-        </span>
-      </div>
-      {root ? (
-        <p className="account-note">
-          Change this account's password from Your account.
-        </p>
-      ) : (
-        <div className="account-actions">
-          {account.disabled ? (
-            <button
-              className="button button-secondary"
-              type="button"
-              aria-label={`Enable ${username}`}
-              disabled={busy}
-              onClick={onEnable}
-            >
-              Enable
-            </button>
-          ) : (
-            <button
-              className="button button-secondary"
-              type="button"
-              aria-label={`Disable ${username}`}
-              disabled={busy}
-              onClick={onDisable}
-            >
-              Disable
-            </button>
-          )}
-          <button
-            className="button button-secondary"
-            type="button"
-            aria-label={`Reset password for ${username}`}
-            disabled={busy}
-            onClick={onReset}
+      <div className="account-row-main">
+        <div className="account-summary">
+          <strong className="account-name">{username}</strong>
+          <span className="account-badge">{root ? "Root" : "Member"}</span>
+          <span
+            className={`account-state${account.disabled ? " account-state-disabled" : ""}`}
           >
-            Reset password
-          </button>
-          <button
-            className="button button-secondary"
-            type="button"
-            aria-label={`Sign out ${username} everywhere`}
-            disabled={busy || account.sessions === 0}
-            onClick={onRevoke}
-          >
-            Sign out everywhere
-          </button>
+            {account.disabled ? "Disabled" : "Active"}
+          </span>
+          <span className="account-sessions">
+            {sessionsText(account.sessions)}
+          </span>
         </div>
-      )}
+        {root ? (
+          <p className="account-note">
+            Change this account's password from Your account.
+          </p>
+        ) : (
+          <div className="account-actions">
+            {account.disabled ? (
+              <button
+                className="button button-secondary"
+                type="button"
+                aria-label={`Enable ${username}`}
+                disabled={busy}
+                onClick={onEnable}
+              >
+                Enable
+              </button>
+            ) : (
+              <button
+                className="button button-secondary"
+                type="button"
+                aria-label={`Disable ${username}`}
+                disabled={busy}
+                onClick={onDisable}
+              >
+                Disable
+              </button>
+            )}
+            <button
+              className="button button-secondary"
+              type="button"
+              aria-label={`Reset password for ${username}`}
+              disabled={busy}
+              onClick={onReset}
+            >
+              Reset password
+            </button>
+            <button
+              className="button button-secondary"
+              type="button"
+              aria-label={`Sign out ${username} everywhere`}
+              disabled={busy || account.sessions === 0}
+              onClick={onRevoke}
+            >
+              Sign out everywhere
+            </button>
+          </div>
+        )}
+      </div>
+      <details className="account-logins">
+        <summary className="account-logins-toggle">
+          {recentLogins.length === 0
+            ? "No logins recorded"
+            : `Last ${recentLogins.length} ${recentLogins.length === 1 ? "login" : "logins"}`}
+        </summary>
+        {recentLogins.length > 0 && (
+          <div
+            className="account-login-list"
+            aria-label={`Recent logins for ${username}`}
+          >
+            {recentLogins.map((login, index) => (
+              <div
+                key={`${login.loggedInAt}-${login.client}-${index}`}
+                className="account-login-item"
+              >
+                <time
+                  dateTime={new Date(login.loggedInAt * 1000).toISOString()}
+                >
+                  {formatLoginTime(login.loggedInAt)}
+                </time>
+                <span className="account-login-client">{login.client}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
     </li>
   );
 }
