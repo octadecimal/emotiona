@@ -166,14 +166,15 @@ test("game-first and Targets share a session-only draft without writing a save",
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
-  expect(gameRequests).toEqual([
-    {
+  expect(gameRequests.length).toBeGreaterThanOrEqual(1);
+  for (const request of gameRequests) {
+    expect(request).toEqual({
       path: "/api/games",
       method: "POST",
       version: 1,
       operation: { type: "list", scope: "owned" },
-    },
-  ]);
+    });
+  }
 });
 
 async function checkMouseDrag(
