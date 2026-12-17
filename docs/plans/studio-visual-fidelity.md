@@ -52,8 +52,11 @@ Merging this plan adopts the following shared contracts so stage slices can deve
 
 ### Slice 1: Shell foundation, right-rail inspector slot, header draft controls, and Game Overview
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** studio-navigation/4
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Shell foundation, Header Draft Controls (R1), and Game Overview](mockups/studio-visual-fidelity/1.html)
 
