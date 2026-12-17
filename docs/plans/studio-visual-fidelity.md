@@ -90,24 +90,15 @@ The slice covers:
 
 ### Slice 3: Reels mixed-length bank and right-rail strip inspector
 
-- **Status:** in progress
+- **Status:** merged in #254
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Reels card opens directly with `Reel strips` and `One reel` / `Move together` mode toggles, renders active-column `#1a373d` tint, `#53badd` symbol-match rings, `#ffbe72` start-of-strip seams, and a full-width center-stop scrubber below `↑` / `↓`, while portaling `Reel N`, `Strip length`, `Rebuild this reel`, key-value symbol share rows, stacked `.soft`/`.outline` actions, and secondary `Draw source` / `Configure lengths` / `Weights and arrangement` disclosures into the shell's single right `<aside>` via `<StageInspector>`.
 
-Mockup: [Reels mixed-length bank and inspector](mockups/studio-visual-fidelity/3.html)
+Rules:
 
-**Outcome** The Reels tab matches `3.html` (`studio-game/4.html`, superseding `studio-game/3.html`) with clean header controls, active-column and matching-symbol visual cues, full-width center-stop scrubbing, and strip-length / rebuild controls portaled into the right `<aside>` without editing `symbol-inspector.tsx` or `lines-inspector.tsx` (Decisions 1, 2, 3).
-
-**Changes for members** The Reels card opens directly with `Reel strips` and the `One reel` / `Move together` toggle in the header, shows a full-width stop scrubber beneath `↑` / `↓`, highlights the active reel column, matching symbols, and strip start seam (`━ Start of strip`), and moves strip length and `Rebuild this reel` out of a buried `<details>` block into the right-hand Inspector.
-
-The slice covers:
-
-- **Reels card header and bank** in [reels-editor.tsx](../../apps/studio/src/studio-preview/reels-editor.tsx) and [reels.css](../../apps/studio/src/studio-preview/reels.css): remove the extra `Draw source` dropdown above the card heading (relocating draw-source switching to a compact secondary disclosure in the Reels inspector so the card opens cleanly with `<h2>Reel strips</h2>` and right-aligned `.tiny` `One reel` / `Move together` buttons); move the full-width center-stop `<input type="range">` below the `↑` / `R# · Center stop X / N` / `↓` row; add active-column `#1a373d` (`.current`) tint, cyan `#53badd` inset ring (`.found`) on stops matching the selected symbol, `#ffbe72` top seam border (`.seam`), and the `━ Start of strip` legend note (Decisions 2, 3).
-- **Right-rail Reels Inspector** via `<StageInspector>` in [reels-editor.tsx](../../apps/studio/src/studio-preview/reels-editor.tsx), [reel-inspector.tsx](../../apps/studio/src/studio-preview/reel-inspector.tsx), [reel-length-controls.tsx](../../apps/studio/src/studio-preview/reel-length-controls.tsx), and [reel-frequency-controls.tsx](../../apps/studio/src/studio-preview/reel-frequency-controls.tsx): render `Reel N`, `Strip length` input, and primary `Rebuild this reel` CTA at the top of the right `<aside>` (replacing the buried `<details>` container and showing the reel inspector even when a reel header is selected without a specific stop), format `Stops`, `Actual share`, and `Weight target` as clean key-value rows (replacing cramped `14 / 100` table cells), and restyle inspector actions into the mockup's stacked `.soft` / `.outline` / `.primary` buttons instead of up to 8 flat bordered buttons (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [reels.test.tsx](../../apps/studio/src/studio-preview/reels.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-reels-preview.spec.ts studio-lines-journey.spec.ts`, verifying independent and linked scrolling, seam indicator, mixed-length resize/rebuild, stop swap + undo/redo, and draw-source switching. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/3.html` at `1280px` and `390px` in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Portal the Reels inspector via `<StageInspector title="Inspector">` from `ReelsEditor` (including header-only and `independent` source states), keep `Draw source` in a compact secondary disclosure inside that inspector, and have `ReelInspector` yield (`null`) whenever `gameView` is `"Reels"` so `LinesInspector`'s hidden fallback never duplicates inspector accessible labels.
 
 ### Slice 4: Paytable matrix, pending banner, progression curve, and inspector
 
