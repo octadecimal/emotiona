@@ -1,6 +1,8 @@
-.studio-help-popover {
+.studio-help-popover,
+.studio-preview.studio-help-popover {
   z-index: 165;
   width: min(304px, calc(100vw - 24px));
+  min-height: 0;
   max-height: min(70vh, 460px);
   overflow-y: auto;
   padding: 10px;

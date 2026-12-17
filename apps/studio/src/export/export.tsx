@@ -107,13 +107,34 @@ function RunSelector({
 
 export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
-  if (stage !== "export") return null;
+  const tourHost = useTourHost();
   const run = selection?.current;
+  const runKey =
+    selection && run
+      ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
+      : null;
+  const previousRunKey = useRef<string | null>(runKey);
+  useLayoutEffect(() => {
+    if (tourHost?.active) {
+      previousRunKey.current = runKey;
+      return;
+    }
+    if (
+      stage !== "export" ||
+      (previousRunKey.current !== null &&
+        runKey !== null &&
+        previousRunKey.current !== runKey)
+    ) {
+      exportView(draft).set("Readiness");
+    }
+    previousRunKey.current = runKey;
+  }, [draft, runKey, stage, tourHost?.active]);
+  if (stage !== "export") return null;
   if (selection && run) {
     return (
       <div className="studio-export-flow">
         <ReviewRun
-          key={`${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`}
+          key={runKey ?? run.id}
           run={run}
           owner={selection.owner}
           draft={draft}

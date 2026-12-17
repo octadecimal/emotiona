@@ -66,6 +66,18 @@ async function openTourFromHelp(
   await page.getByRole("button", { name: "Help" }).click();
   const popover = page.getByRole("dialog", { name: "Guided tours" });
   await expect(popover).toBeVisible();
+  const popoverStyle = await popover.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return {
+      backgroundColor: computed.backgroundColor,
+      height: rect.height,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  expect(popoverStyle.backgroundColor).toBe("rgb(19, 25, 35)");
+  expect(popoverStyle.height).toBeLessThanOrEqual(462);
+  expect(popoverStyle.height).toBeLessThan(popoverStyle.viewportHeight);
   if (options?.expand) {
     const toggle = popover.getByRole("button", { name: options.expand });
     if ((await toggle.getAttribute("aria-expanded")) !== "true") {

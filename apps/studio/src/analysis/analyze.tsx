@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   readRunDraft,
   type RunDraftIdentity,
@@ -12,6 +19,7 @@ import { useStudioValue } from "../studio-preview/draft";
 import { StageInspector } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
+import { useTourHost } from "../tour-v1/signals";
 import { CompareRuns, type CompareRunsInspectorState } from "./compare-runs";
 import type { Analysis } from "./evidence";
 import {
@@ -19,7 +27,7 @@ import {
   type ParameterSweepInspectorState,
 } from "./parameter-sweep";
 import { readAnalysisRun } from "./read-run";
-import { AnalysisReport } from "./view";
+import { AnalysisReport, analyzeView } from "./view";
 import "./experiments.css";
 
 function SelectedAnalysis({
@@ -147,6 +155,25 @@ export function Analyze({
   draft,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
+  const tourHost = useTourHost();
+  const run = selection?.current ?? null;
+  const runKey = selection
+    ? run
+      ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
+      : selection.owner
+    : null;
+  const previousRunKey = useRef<string | null>(runKey);
+  useLayoutEffect(() => {
+    if (
+      !tourHost?.active &&
+      previousRunKey.current !== null &&
+      runKey !== null &&
+      previousRunKey.current !== runKey
+    ) {
+      analyzeView(draft).set("Overview");
+    }
+    previousRunKey.current = runKey;
+  }, [draft, runKey, tourHost?.active]);
   const empty = (
     <section className="studio-preview-card">
       <h2>Choose a generation result</h2>
@@ -178,15 +205,10 @@ export function Analyze({
       </>
     );
   }
-  const run = selection.current;
   return (
     <>
       <SelectedAnalysis
-        key={
-          run
-            ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
-            : selection.owner
-        }
+        key={runKey ?? selection.owner}
         owner={selection.owner}
         run={run}
         draft={draft}
