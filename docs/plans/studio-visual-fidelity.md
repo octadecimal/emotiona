@@ -258,25 +258,17 @@ The slice covers:
 
 ### Slice 13: Export single right-rail settings, Readiness split, `{ }` Package cards, and SVG Round Replay
 
-- **Status:** in progress
+- **Status:** merged in #252
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Export stage renders one right-hand `<StageInspector>` rail (`Export settings` on Readiness/Package and `Event inspector` + JSON payload on Round Replay), opens with a borderless run/tab top row, splits Readiness status (`Verified` / `Incomplete` / `Invalid`) from the expandable `Verification` card, lists package files as clickable purple `{ }` cards preserving `"version": 8` manifests, replays rounds on a 5×3 SVG `SymbolGlyph` grid with numbered `01`/`02` event stream buttons, and keeps `Verify and download` full-width when disabled.
 
-Mockup: [Export Readiness, Package cards, and Round Replay](mockups/studio-visual-fidelity/13.html)
+Rules:
 
-**Outcome** The Export stage matches `13.html`, eliminating its double right-hand sidebar, removing the two stacked toolbar cards, splitting Readiness from Verification, replacing `<select>` dropdowns with clickable `{ }` file cards and numbered replay events, rendering an SVG 5×3 Round Replay grid, and fixing the disabled download button width bug (Decisions 1, 2, 3).
-
-**Changes for members** Export uses one right-hand rail for `Export settings` and Round Replay's `Event inspector` (including the JSON payload), starts with a lightweight borderless run/tab top row, displays status headings (`Verified` / `Incomplete` / `Invalid`) in a dedicated Readiness card separate from Verification, lists package files as clickable purple `{ }` cards, replays rounds on an SVG symbol 5×3 grid with numbered `01`/`02` event buttons and a primary `Next →` button, and keeps the download button full-width even when disabled.
-
-The slice covers:
-
-- **Single right-rail Export settings & Event inspector plus lightweight top row** in [export.tsx](../../apps/studio/src/export/export.tsx) and [export.css](../../apps/studio/src/export/export.css): remove the internal duplicate `<aside>` and always mount Export's single `<StageInspector>` (showing a select-run prompt when no run is selected, `Export settings` on Readiness/Package, and `Event inspector` + JSON payload on Round replay); keep `kind`, `options`, and selected file/event state in `Export` above `<StageInspector>` so closing the rail or phone sheet preserves selections; replace the two heavy stacked toolbar cards with the lightweight borderless `.top` row for run selector, view tabs, and compact digests; hide native radio circles inside `.studio-export-choice` cards (retaining full keyboard and screen-reader radio semantics), add `.line` dividers and `.note`/`.warn` callouts, and fix [export.css](../../apps/studio/src/export/export.css) so `width: 100%` applies to the download button whether enabled or disabled (Decisions 1, 2, 3).
-- **Split Readiness and Verification cards** in [export.tsx](../../apps/studio/src/export/export.tsx) and [export.css](../../apps/studio/src/export/export.css): replace the hardcoded `<h2>Readiness</h2>` merged card with a dedicated status card displaying `Verified`, `Incomplete`, or `Invalid` plus the bottom `Inspect package →` / `Review missing seeds →` action, followed by a separate `Verification` card for expandable evidence checks (Decisions 2, 3).
-- **Clickable `{ }` Package file cards and SVG Round Replay** in [export.tsx](../../apps/studio/src/export/export.tsx), [round.tsx](../../apps/studio/src/export/round.tsx), and [export.css](../../apps/studio/src/export/export.css): replace the Package `<select>` with clickable file cards featuring purple `{ }` JSON badges; rebuild Round Replay with a 5×3 SVG `SymbolGlyph` grid highlighting winning cells (instead of raw strings + `"Win"` text), numbered `01`/`02` event stream buttons (instead of a `<select>`), primary `.studio-preview-primary` `Next →` button (updating the active event without opening the phone modal sheet so phone users can step smoothly, while tapping an explicit `"Inspect event"` / event button opens the phone sheet to inspect JSON), and right-rail JSON payload inspection (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-lines-journey.spec.ts studio-feature-export.spec.ts`, verifying single right-rail settings/event inspector on desktop and phone, disabled download button width stability, Readiness/Verification split, Package `{ }` file inspection, Round Replay `Next →` stepping on phones without modal lockup, SVG symbol rendering, and verified archive download/reopen checks. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/13.html` at `1280px` and `390px` (Readiness, Package, and Round Replay views) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Mount exactly one `<StageInspector>` for Export (showing a select-run prompt before a run is selected, `Export settings` on Readiness/Package, and `Event inspector` + JSON payload on Round Replay) and keep `kind`, `options`, selected file, retained round ordinal, replay state, and active event index owned above `<StageInspector>` so closing the rail or phone sheet preserves selections.
+- Keep native `<input type="radio">` semantics (visually hidden via `.studio-preview-sr-only`) inside `.studio-export-choice` cards and keep `width: 100%` on `.studio-export-download` whether enabled or disabled.
+- Update Round Replay event index without calling `openInspector()` from `← Back`, `Restart`, `Next →`, and the `Event position` slider so phone users can step smoothly, while calling `openInspector()` on explicit event row taps or the phone `Inspect event` button.
 
 ## Considered and set aside
 

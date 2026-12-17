@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
+import type { CSSProperties } from "react";
 import { generationMessage, isCount } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
+import { useStudioValue } from "../studio-preview/draft";
+import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
+import type { EditorProps } from "../studio-preview/registry";
+import { SymbolGlyph } from "../studio-preview/symbol-glyph";
 import { multiplier } from "../targets/live-mix-display";
 import { readReplay } from "./client";
 import type { Readiness, Replay } from "./client";
 
 type Event = Replay["events"][number];
+
+export type ExportRoundState = { replay: Replay } | { error: string } | null;
 
 const eventNames = {
   "round-started": "Round started",
@@ -22,7 +29,7 @@ const eventNames = {
   "round-completed": "Round completed",
 } satisfies Record<Event["payload"]["kind"], string>;
 
-function eventName({ payload }: Event) {
+export function eventName({ payload }: Event) {
   const name = eventNames[payload.kind];
   switch (payload.kind) {
     case "grid-transformed":
@@ -34,6 +41,16 @@ function eventName({ payload }: Event) {
     default:
       return name;
   }
+}
+
+function eventDeltaLabel(event: Event): string | null {
+  if (event.payload.kind === "award-applied" || event.delta > 0n) {
+    return `+${multiplier(event.delta)}`;
+  }
+  if (event.payload.kind === "round-completed") {
+    return `${multiplier(event.runningTotal)} total`;
+  }
+  return null;
 }
 
 type Grid = (string | null)[][];
@@ -118,6 +135,45 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
   };
 }
 
+const fallbackGlyphs: Record<
+  string,
+  { icon: string; name: string; color: string }
+> = {
+  cherry: { icon: "🍒", name: "Cherry", color: "#ef5372" },
+  lemon: { icon: "🍋", name: "Lemon", color: "#ffdb63" },
+  bell: { icon: "🔔", name: "Bell", color: "#ffcb62" },
+  star: { icon: "⭐", name: "Star", color: "#b19af3" },
+  diamond: { icon: "💎", name: "Diamond", color: "#55c5eb" },
+  seven: { icon: "7️⃣", name: "Seven", color: "#ff7986" },
+};
+
+const syntheticSetting = {
+  value: 1,
+  policy: "Auto" as const,
+  min: 1,
+  max: 1,
+};
+
+function resolveSymbol(
+  symbolId: string,
+  draftSymbols: readonly LinesSymbol[],
+): LinesSymbol {
+  const existing = draftSymbols.find((item) => item.id === symbolId);
+  if (existing) return existing;
+  const fallback = fallbackGlyphs[symbolId.toLowerCase()];
+  return {
+    id: symbolId,
+    name: fallback?.name ?? symbolId,
+    icon: fallback?.icon ?? symbolId,
+    color: fallback?.color ?? "#68e5ca",
+    tier: "Low",
+    groups: [],
+    enabled: true,
+    weight: syntheticSetting,
+    clustering: syntheticSetting,
+  };
+}
+
 export function JsonPreview({ value }: { value: unknown }) {
   return (
     <pre className="studio-export-code">{JSON.stringify(value, null, 2)}</pre>
@@ -129,25 +185,31 @@ export function useExportRound(
   owner: string,
   review: Readiness,
   round: Readiness["rounds"][number] | undefined,
-) {
-  const [state, setState] = useState<
-    { replay: Replay } | { error: string } | null
-  >(null);
+): ExportRoundState {
+  const key = round
+    ? `${owner}/${run.id}/${run.resultDigest}/${round.ordinal}`
+    : null;
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    state: Exclude<ExportRoundState, null>;
+  } | null>(null);
+
   useEffect(() => {
-    if (!round) return;
+    if (!round || !key) return;
     const controller = new AbortController();
     void readReplay(run, owner, review, round, controller.signal).then(
       (replay) => {
-        if (!controller.signal.aborted) setState({ replay });
+        if (!controller.signal.aborted) setLoaded({ key, state: { replay } });
       },
       (error: unknown) => {
         if (!controller.signal.aborted)
-          setState({ error: generationMessage(error) });
+          setLoaded({ key, state: { error: generationMessage(error) } });
       },
     );
     return () => controller.abort();
-  }, [run, owner, review, round]);
-  return state;
+  }, [run, owner, review, round, key]);
+
+  return key && loaded?.key === key ? loaded.state : null;
 }
 
 export function RoundFile({
@@ -164,7 +226,7 @@ export function RoundFile({
   if (round && "replay" in round)
     return <JsonPreview value={round.replay.raw} />;
   return (
-    <p role="status">
+    <p role="status" className="studio-export-hint">
       {review.rounds.length
         ? "Replaying sample retained round…"
         : "No retained rounds."}
@@ -172,155 +234,328 @@ export function RoundFile({
   );
 }
 
-export function RoundReplay({
-  run,
-  owner,
-  review,
+function ReplayGrid({
+  draft,
+  grid,
+  positions,
 }: {
-  run: SavedGenerationRun;
-  owner: string;
-  review: Readiness;
+  draft: EditorProps<LinesDraft>["draft"];
+  grid: Grid | undefined;
+  positions: ReadonlySet<string>;
 }) {
-  const [ordinal, setOrdinal] = useState(
-    review.rounds.find(({ payout }) => payout !== "0")?.ordinal ??
-      review.rounds[0]?.ordinal,
-  );
-  const round = review.rounds.find((round) => round.ordinal === ordinal);
+  const { value } = useStudioValue(draft.revision);
+  if (!grid) {
+    return (
+      <div
+        className="studio-export-grid"
+        role="img"
+        aria-label="Waiting for grid reveal"
+      >
+        {Array.from({ length: 15 }, (_, slot) => (
+          <div key={slot} className="studio-export-tile empty">
+            <span className="studio-export-empty-dot" aria-hidden="true">
+              ·
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  const columns = Math.max(1, grid.length);
+  const rows = Math.max(3, ...grid.map((column) => column.length));
   return (
-    <section className="studio-preview-card">
-      <h2>Round replay</h2>
-      {round ? (
-        <>
-          <label className="studio-export-field">
-            Retained round
-            <select
-              value={ordinal}
-              onChange={(event) =>
-                setOrdinal(Number(event.currentTarget.value))
-              }
-            >
-              {review.rounds.map(({ ordinal, payout }) => (
-                <option key={ordinal} value={ordinal}>
-                  Seed {ordinal} · {multiplier(BigInt(payout))}
-                </option>
-              ))}
-            </select>
-          </label>
-          <ReplayFrames
-            key={ordinal}
-            run={run}
-            owner={owner}
-            review={review}
-            round={round}
-          />
-        </>
-      ) : (
-        <p>No retained rounds.</p>
-      )}
-    </section>
+    <div
+      className="studio-export-grid"
+      style={{ "--export-grid-cols": columns } as CSSProperties}
+      role="table"
+      aria-label="Revealed grid"
+    >
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} role="row" className="studio-export-grid-row">
+          {grid.map((column, reel) => {
+            const symbolId = column[row];
+            const win = positions.has(`${reel},${row}`);
+            if (symbolId === null || symbolId === undefined) {
+              return (
+                <div
+                  key={reel}
+                  role="cell"
+                  className="studio-export-tile empty"
+                  data-win={win ? "true" : undefined}
+                >
+                  <span className="studio-export-empty-dot" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="studio-preview-sr-only">Empty</span>
+                  {win && (
+                    <>
+                      {" "}
+                      <span className="studio-preview-sr-only">Win</span>
+                    </>
+                  )}
+                </div>
+              );
+            }
+            const symbol = resolveSymbol(symbolId, value.symbols);
+            return (
+              <div
+                key={reel}
+                role="cell"
+                className="studio-export-tile"
+                data-win={win ? "true" : undefined}
+              >
+                <SymbolGlyph symbol={symbol} />
+                <span className="studio-preview-sr-only">{symbol.name}</span>
+                {win && (
+                  <>
+                    {" "}
+                    <span className="studio-preview-sr-only">Win</span>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
   );
 }
 
-function ReplayFrames({
-  run,
-  owner,
+export function RoundReplay({
   review,
-  round,
+  draft,
+  ordinal,
+  onSelectOrdinal,
+  index,
+  onSelectIndex,
+  onInspectEvent,
+  replayState,
 }: {
-  run: SavedGenerationRun;
-  owner: string;
   review: Readiness;
-  round: Readiness["rounds"][number];
+  draft: EditorProps<LinesDraft>["draft"];
+  ordinal: number | undefined;
+  onSelectOrdinal: (ordinal: number) => void;
+  index: number;
+  onSelectIndex: (index: number) => void;
+  onInspectEvent: (index: number) => void;
+  replayState: ExportRoundState;
 }) {
-  const state = useExportRound(run, owner, review, round);
-  const [index, setIndex] = useState(0);
-  if (!state) return <p role="status">Loading deterministic replay…</p>;
-  if ("error" in state) return <p role="alert">{state.error}</p>;
-  const { events, raw } = state.replay;
-  const event = events[index];
-  if (!event) return null;
-  const { grid, positions } = frame(review, events, event);
-  const rawEvents: unknown = raw.events;
-  const wire: unknown = Array.isArray(rawEvents) ? rawEvents[index] : undefined;
-  const title = eventName(event);
+  const round = review.rounds.find((item) => item.ordinal === ordinal);
+  if (!round) {
+    return (
+      <section className="studio-preview-card">
+        <h2>Round replay</h2>
+        <p className="studio-export-hint">No retained rounds.</p>
+      </section>
+    );
+  }
+  const events =
+    replayState && "replay" in replayState ? replayState.replay.events : null;
+  const safeIndex = events
+    ? Math.min(Math.max(0, index), Math.max(0, events.length - 1))
+    : 0;
+  const event = events?.[safeIndex];
+  const title = event ? eventName(event) : null;
+  const frameState = events && event ? frame(review, events, event) : undefined;
+
   return (
-    <div className="studio-export-flow">
-      {grid ? (
-        <table className="studio-export-grid">
-          <caption>Revealed grid</caption>
-          <tbody>
-            {[0, 1, 2].map((row) => (
-              <tr key={row}>
-                {grid.map((column, reel) => {
-                  const win = positions.has(`${reel},${row}`);
-                  return (
-                    <td key={reel} data-win={win}>
-                      {column[row] ?? "Empty"}
-                      {win && <span>Win</span>}
-                    </td>
-                  );
-                })}
-              </tr>
+    <>
+      <section className="studio-preview-card">
+        <div className="studio-export-row">
+          <h2>Round #{round.ordinal.toLocaleString()}</h2>
+          {events && (
+            <small>
+              Event {safeIndex + 1} / {events.length}
+            </small>
+          )}
+        </div>
+        <div className="studio-export-replay-meta">
+          <select
+            aria-label="Retained round"
+            className="studio-export-select"
+            value={round.ordinal}
+            onChange={(change) =>
+              onSelectOrdinal(Number(change.currentTarget.value))
+            }
+          >
+            {review.rounds.map(({ ordinal: id, payout }) => (
+              <option key={id} value={id}>
+                Seed {id} · {multiplier(BigInt(payout))}
+              </option>
             ))}
-          </tbody>
-        </table>
-      ) : (
-        <p>Waiting for grid reveal.</p>
+          </select>
+        </div>
+        {!replayState && (
+          <p role="status" className="studio-export-hint">
+            Loading deterministic replay…
+          </p>
+        )}
+        {replayState && "error" in replayState && (
+          <p role="alert">{replayState.error}</p>
+        )}
+        {events && event && title && frameState && (
+          <>
+            <ReplayGrid
+              draft={draft}
+              grid={frameState.grid}
+              positions={frameState.positions}
+            />
+            <div className="studio-export-row" role="status">
+              <strong>{title}</strong>
+              <span className="studio-export-green">
+                <span className="studio-preview-sr-only">
+                  Running total {multiplier(event.runningTotal)}
+                </span>
+                <span aria-hidden="true">
+                  {multiplier(event.runningTotal)} total
+                </span>
+              </span>
+            </div>
+            {event.modePath.length > 1 && (
+              <small className="studio-export-mode">
+                Mode {event.modePath.join(" / ")}
+              </small>
+            )}
+            <input
+              className="studio-export-range"
+              type="range"
+              aria-label="Event position"
+              min={0}
+              max={Math.max(0, events.length - 1)}
+              value={safeIndex}
+              aria-valuetext={`Event ${safeIndex + 1} of ${events.length}: ${title}`}
+              onChange={(change) =>
+                onSelectIndex(change.currentTarget.valueAsNumber)
+              }
+            />
+            <div className="studio-export-bar">
+              <button
+                type="button"
+                className="studio-preview-outline"
+                disabled={safeIndex === 0}
+                onClick={() => onSelectIndex(safeIndex - 1)}
+              >
+                ← Back
+              </button>
+              <button
+                type="button"
+                className="studio-preview-soft"
+                disabled={safeIndex === 0}
+                onClick={() => onSelectIndex(0)}
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                className="studio-preview-primary"
+                disabled={safeIndex >= events.length - 1}
+                onClick={() => onSelectIndex(safeIndex + 1)}
+              >
+                Next →
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+      {events && (
+        <section className="studio-preview-card">
+          <div className="studio-export-row">
+            <h2>Event stream</h2>
+            <button
+              type="button"
+              className="studio-preview-outline studio-export-small-btn studio-export-inspect-btn"
+              onClick={() => onInspectEvent(safeIndex)}
+            >
+              Inspect event
+            </button>
+          </div>
+          <div
+            className="studio-export-events"
+            role="group"
+            aria-label="Event stream"
+          >
+            {events.map((item, position) => {
+              const active = position === safeIndex;
+              const delta = eventDeltaLabel(item);
+              return (
+                <button
+                  key={item.sequence}
+                  type="button"
+                  className={`studio-export-event${active ? " selected" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => onInspectEvent(position)}
+                >
+                  <span className="studio-export-event-num">
+                    {String(position + 1).padStart(2, "0")}
+                  </span>
+                  <span className="studio-export-event-name">
+                    {eventName(item)}
+                  </span>
+                  {delta && <small>{delta}</small>}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
-      <p role="status">
-        <strong>{title}</strong> · Running total{" "}
-        {multiplier(event.runningTotal)}
-      </p>
-      {event.modePath.length > 1 && <p>Mode {event.modePath.join(" / ")}</p>}
-      <label className="studio-export-field">
-        Event position
-        <input
-          type="range"
-          min={0}
-          max={events.length - 1}
-          value={index}
-          aria-valuetext={`Event ${index + 1} of ${events.length}: ${title}`}
-          onChange={(event) => setIndex(event.currentTarget.valueAsNumber)}
-        />
-      </label>
-      <div className="studio-export-controls">
-        <button
-          type="button"
-          disabled={index === 0}
-          onClick={() => setIndex(index - 1)}
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          disabled={index === 0}
-          onClick={() => setIndex(0)}
-        >
-          Restart
-        </button>
-        <button
-          type="button"
-          disabled={index === events.length - 1}
-          onClick={() => setIndex(index + 1)}
-        >
-          Next
-        </button>
+    </>
+  );
+}
+
+export function EventInspector({
+  replayState,
+  index,
+  onViewPackage,
+}: {
+  replayState: ExportRoundState;
+  index: number;
+  onViewPackage: () => void;
+}) {
+  if (!replayState) {
+    return (
+      <div className="studio-export-inspector">
+        <p role="status" className="studio-export-hint">
+          Loading deterministic replay…
+        </p>
       </div>
-      <label className="studio-export-field">
-        Event stream
-        <select
-          value={index}
-          onChange={(event) => setIndex(Number(event.currentTarget.value))}
-        >
-          {events.map((event) => (
-            <option key={event.sequence} value={event.sequence}>
-              {event.sequence + 1} · {eventName(event)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <h3>Event payload</h3>
-      <JsonPreview value={wire} />
+    );
+  }
+  if ("error" in replayState) {
+    return (
+      <div className="studio-export-inspector">
+        <p role="alert">{replayState.error}</p>
+      </div>
+    );
+  }
+  const { events, raw } = replayState.replay;
+  const safeIndex = Math.min(
+    Math.max(0, index),
+    Math.max(0, events.length - 1),
+  );
+  const event = events[safeIndex];
+  const rawEvents: unknown = raw.events;
+  const wire: unknown = Array.isArray(rawEvents)
+    ? rawEvents[safeIndex]
+    : undefined;
+  return (
+    <div className="studio-export-inspector">
+      {event && (
+        <>
+          <h3>{eventName(event)}</h3>
+          <JsonPreview value={wire} />
+          <p className="studio-export-hint">
+            Deterministic event stream. Grid positions are zero-based by reel
+            and row.
+          </p>
+        </>
+      )}
+      <button
+        type="button"
+        className="studio-preview-outline studio-preview-full"
+        onClick={onViewPackage}
+      >
+        View package
+      </button>
     </div>
   );
 }
