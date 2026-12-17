@@ -388,29 +388,6 @@ function PayFields({
               ))}
             </div>
           )}
-          <label>
-            Cell increment ×
-            <input
-              name="increment"
-              inputMode="decimal"
-              placeholder={inherited}
-              value={increment}
-              onChange={(event) => setIncrement(event.currentTarget.value)}
-            />
-          </label>
-          <small>Leave empty to use the default increment.</small>
-          {policy !== "Disabled" && (
-            <label className="studio-pay-tie">
-              <input
-                type="checkbox"
-                checked={!independent}
-                onChange={(event) =>
-                  setIndependent(!event.currentTarget.checked)
-                }
-              />
-              Keep equal awards tied
-            </label>
-          )}
           {movedAward && (
             <p role="status">
               Award changes from{" "}
@@ -423,8 +400,58 @@ function PayFields({
               {boundsError || error}
             </p>
           )}
-          <div className="studio-pay-actions">
-            {editing && (
+          {!editing && (
+            <div className="studio-pay-actions">
+              {policy !== "Locked" ? (
+                <button
+                  type="button"
+                  className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
+                  onClick={() => {
+                    focusAmountOnMount.current = true;
+                    setPolicy("Locked");
+                    touch();
+                  }}
+                >
+                  Enter exact award
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="studio-preview-outline studio-preview-full"
+                  onClick={unlock}
+                >
+                  Unlock award
+                </button>
+              )}
+            </div>
+          )}
+          <div className="studio-pay-cell-options">
+            <label>
+              Cell increment ×
+              <input
+                name="increment"
+                inputMode="decimal"
+                placeholder={inherited}
+                value={increment}
+                onChange={(event) => setIncrement(event.currentTarget.value)}
+              />
+            </label>
+            <small>Leave empty to use the default increment.</small>
+            {policy !== "Disabled" && (
+              <label className="studio-pay-tie">
+                <input
+                  type="checkbox"
+                  checked={!independent}
+                  onChange={(event) =>
+                    setIndependent(!event.currentTarget.checked)
+                  }
+                />
+                Keep equal awards tied
+              </label>
+            )}
+          </div>
+          {editing && (
+            <div className="studio-pay-actions">
               <button
                 type="submit"
                 className="studio-preview-primary studio-preview-full"
@@ -432,30 +459,6 @@ function PayFields({
               >
                 {actions[policy]}
               </button>
-            )}
-            {policy !== "Locked" && !editing && (
-              <button
-                type="button"
-                className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
-                onClick={() => {
-                  focusAmountOnMount.current = true;
-                  setPolicy("Locked");
-                  touch();
-                }}
-              >
-                Enter exact award
-              </button>
-            )}
-            {policy === "Locked" && !editing && (
-              <button
-                type="button"
-                className="studio-preview-outline studio-preview-full"
-                onClick={unlock}
-              >
-                Unlock award
-              </button>
-            )}
-            {editing && (
               <button
                 type="button"
                 className="studio-preview-outline studio-preview-full"
@@ -463,8 +466,8 @@ function PayFields({
               >
                 Cancel edit
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </fieldset>
       </form>
       <div className="studio-pay-actions">

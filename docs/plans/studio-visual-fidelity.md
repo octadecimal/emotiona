@@ -95,24 +95,16 @@ Rules:
 
 ### Slice 4: Paytable matrix, pending banner, progression curve, and inspector
 
-- **Status:** in progress
+- **Status:** merged in #257
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Paytable card uses an `18px` heading with right-aligned `× base wager`, `10px` vertical cell padding with text-color-only proposed highlights, a `#162b31` pending-proposal banner, and a full-width progression curve SVG with `#354253` dashed gridlines, while portaling `PaytableStageInspector` (with `16px` numeric multiplier inputs, compact `.tiny` preset chips, full-width stacked actions including `Unlock award` / `Find on reels →` / `Fit this paytable row`, and `Default increment ×` inside a `Paytable settings` disclosure) via `<StageInspector title="Inspector">`.
 
-Mockup: [Paytable matrix, curve, and inspector](mockups/studio-visual-fidelity/4.html)
+Rules:
 
-**Outcome** The Paytable tab and its portaled inspector match `4.html`'s typography, header alignment, `#162b31` pending-change banner, matrix cell geometry, full-width progression curve, and `16px` inspector controls without touching `symbol-inspector.tsx` or `lines-inspector.tsx` (Decisions 1, 2, 3).
-
-**Changes for members** The Paytable card shows an `18px` heading with right-aligned `× base wager`, cleaner cell spacing without dashed proposed-cell boxes, a styled `#162b31` banner around Apply/Cancel for pending proposals, a full-width progression curve with subtle gridlines, and larger `16px` inspector multiplier inputs with full-width stacked buttons.
-
-The slice covers:
-
-- **Paytable card header, matrix, pending banner, and curve** in [paytable.tsx](../../apps/studio/src/studio-preview/paytable.tsx) and [paytable.css](../../apps/studio/src/studio-preview/paytable.css): raise card `h2` to `18px` with right-aligned `× base wager`; remove the multi-line intro paragraph, standalone `Fit this paytable row` header button, and bottom `Default increment ×` form from the primary matrix surface (keeping row fitting and increment preference cleanly reachable in the inspector/disclosure); wrap Apply/Cancel pending actions in the `#162b31` `.pending` banner; increase cell vertical padding to `10px`; style proposed cells by text color only (removing dashed cell borders); and widen the progression curve SVG to full card width (removing the `30rem` cap) with `#354253` dashed gridlines (Decisions 2, 3).
-- **Paytable Inspector** portaled via `<StageInspector>` in [paytable.tsx](../../apps/studio/src/studio-preview/paytable.tsx), [paytable-inspector.tsx](../../apps/studio/src/studio-preview/paytable-inspector.tsx), and [paytable.css](../../apps/studio/src/studio-preview/paytable.css): increase numeric multiplier input size to `16px`, arrange primary `Apply & lock` / outline lock toggle / `Find on reels →` as full-width stacked buttons, and style preferred award chips as compact `.tiny` buttons (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [paytable.test.tsx](../../apps/studio/src/studio-preview/paytable.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-symbols-preview.spec.ts studio-lines-journey.spec.ts`, verifying direct cell editing, pending proposal Apply/Cancel banner (including survival across stage switches), lock toggling, row fit, and undo/redo. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/4.html` at `1280px` and `390px` (default and pending-proposal states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Portal the Paytable inspector via `<StageInspector title="Inspector">` from `Paytable` and have `PaytableInspector` yield (`null`) whenever `gameView` is `"Paytable"` so `LinesInspector`'s hidden fallback never duplicates inspector accessible labels while keeping uncommitted `draft.pending` edits alive across stage switches and capability rollbacks.
+- Keep `Fit this paytable row` and the `Paytable settings` disclosure (`Default increment ×`) inside the portaled Paytable inspector rather than on the primary matrix card.
 
 ### Slice 5: Paylines overlay, thumbnails, and interactive Win Rules
 
