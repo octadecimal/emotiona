@@ -16,12 +16,22 @@ import { payoutRange } from "../generation/report";
 import { useGenerationSelection } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
-import type { EditorProps } from "../studio-preview/registry";
+import {
+  StageInspector,
+  useStageInspector,
+} from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import type { EditorProps } from "../studio-preview/registry";
 import { multiplier } from "../targets/live-mix-display";
 import { downloadPackage, percentage, reviewRun } from "./client";
 import type { PackageKind, Readiness, Supplements } from "./client";
-import { JsonPreview, RoundFile, RoundReplay } from "./round";
+import {
+  EventInspector,
+  JsonPreview,
+  RoundFile,
+  RoundReplay,
+  useExportRound,
+} from "./round";
 import "./export.css";
 
 const views = ["Readiness", "Package", "Round replay"] as const;
@@ -34,49 +44,86 @@ const supplementOptions = [
   { id: "replayEvidence", label: "Replay evidence" },
 ] as const;
 
+type GenerationSelection = NonNullable<
+  ReturnType<typeof useGenerationSelection>
+>;
+
+function RunSelector({
+  selection,
+  run,
+}: {
+  selection: GenerationSelection | null;
+  run: SavedGenerationRun | null | undefined;
+}) {
+  return (
+    <select
+      aria-label="Generation run"
+      className="studio-export-select"
+      value={run?.id ?? ""}
+      onChange={(event) => {
+        const id = event.currentTarget.value;
+        selection?.select(
+          selection.saved.find((saved) => saved.id === id) ?? null,
+        );
+      }}
+    >
+      <option value="">Select a retained run</option>
+      {selection?.saved.map(({ id }) => (
+        <option key={id} value={id}>
+          Run {id.slice(0, 8)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   if (stage !== "export") return null;
   const run = selection?.current;
-  return (
-    <div className="studio-export-flow">
-      <div className="studio-preview-card">
-        <label className="studio-export-field">
-          Generation run
-          <select
-            value={run?.id ?? ""}
-            onChange={(event) => {
-              const id = event.currentTarget.value;
-              selection?.select(
-                selection.saved.find((saved) => saved.id === id) ?? null,
-              );
-            }}
-          >
-            <option value="">Select a retained run</option>
-            {selection?.saved.map(({ id }) => (
-              <option key={id} value={id}>
-                Run {id.slice(0, 8)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {selection && run ? (
+  if (selection && run) {
+    return (
+      <div className="studio-export-flow">
         <ReviewRun
           key={`${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`}
           run={run}
           owner={selection.owner}
           draft={draft}
+          selection={selection}
+          openStage={openStage}
         />
-      ) : (
-        <section className="studio-preview-card">
-          <h2>Readiness</h2>
-          <p>Select a retained Generation run to review its export evidence.</p>
-          <button type="button" onClick={() => openStage("generate")}>
+      </div>
+    );
+  }
+  return (
+    <div className="studio-export-flow">
+      <div className="studio-export-top">
+        <strong>Export</strong>
+        <RunSelector selection={selection} run={run} />
+      </div>
+      <section className="studio-preview-card">
+        <h2>Readiness</h2>
+        <p className="studio-export-muted">
+          Select a retained Generation run to review its export evidence.
+        </p>
+        <div>
+          <button
+            type="button"
+            className="studio-preview-soft"
+            onClick={() => openStage("generate")}
+          >
             Go to Generate
           </button>
-        </section>
-      )}
+        </div>
+      </section>
+      <StageInspector title="Export settings">
+        <div className="studio-export-inspector">
+          <p className="studio-export-hint">
+            Select a retained Generation run to configure package settings and
+            download an archive.
+          </p>
+        </div>
+      </StageInspector>
     </div>
   );
 }
@@ -85,16 +132,21 @@ function ReviewRun({
   draft,
   run,
   owner,
+  selection,
+  openStage,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
   owner: string;
+  selection: GenerationSelection;
+  openStage: EditorProps<LinesDraft>["openStage"];
 }) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
   >(null);
   const [attempt, setAttempt] = useState(0);
   const [input, setInput] = useState<RunDraftIdentity | null>();
+
   useEffect(() => {
     const controller = new AbortController();
     void readGenerationInput(run.id, controller.signal)
@@ -118,55 +170,69 @@ function ReviewRun({
     );
     return () => controller.abort();
   }, [run, owner, attempt]);
-  if (state && "data" in state)
+
+  if (state && "data" in state) {
     return (
-      <>
-        {input === undefined ? (
-          <p className="studio-preview-card" role="status">
-            Checking this run against the current draft…
-          </p>
-        ) : (
-          <DraftNotice
-            draft={draft}
-            frozen={{
-              mathHash: state.data.mathHash,
-              payoutPlan:
-                input?.mathHash === state.data.mathHash
-                  ? input.payoutPlan
-                  : null,
-            }}
-          />
-        )}
-        <RunEvidence
-          review={state.data}
-          run={run}
-          owner={owner}
-          invalidate={(error) => setState({ error })}
-        />
-      </>
+      <RunEvidence
+        review={state.data}
+        run={run}
+        owner={owner}
+        draft={draft}
+        input={input}
+        selection={selection}
+        openStage={openStage}
+        invalidate={(error) => setState({ error })}
+      />
     );
+  }
+
   return (
-    <section className="studio-preview-card">
-      <h2>Readiness</h2>
-      {state ? (
-        <>
-          <p role="alert">
-            <strong>Export blocked.</strong> {state.error}
+    <>
+      <div className="studio-export-top">
+        <strong>Run {run.id.slice(0, 8)}</strong>
+        <RunSelector selection={selection} run={run} />
+      </div>
+      <section className="studio-preview-card">
+        <h2>Readiness</h2>
+        {state ? (
+          <>
+            <p role="alert">
+              <strong>Export blocked.</strong> {state.error}
+            </p>
+            <div>
+              <button
+                type="button"
+                className="studio-preview-outline"
+                onClick={() => {
+                  setState(null);
+                  setAttempt(attempt + 1);
+                }}
+              >
+                Recheck run
+              </button>
+            </div>
+          </>
+        ) : (
+          <p role="status" className="studio-export-muted">
+            Checking frozen run evidence…
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setState(null);
-              setAttempt(attempt + 1);
-            }}
-          >
-            Recheck run
-          </button>
-        </>
-      ) : (
-        <p role="status">Checking frozen run evidence…</p>
-      )}
-    </section>
+        )}
+      </section>
+      <StageInspector title="Export settings">
+        <div className="studio-export-inspector">
+          {state ? (
+            <div className="studio-export-note warn">
+              Verification failure blocks export. Recheck or rebuild this run
+              before packaging.
+            </div>
+          ) : (
+            <p role="status" className="studio-export-hint">
+              Checking frozen run evidence…
+            </p>
+          )}
+        </div>
+      </StageInspector>
+    </>
   );
 }
 
@@ -174,13 +240,22 @@ function RunEvidence({
   review,
   run,
   owner,
+  draft,
+  input,
+  selection,
+  openStage,
   invalidate,
 }: {
   review: Readiness;
   run: SavedGenerationRun;
   owner: string;
+  draft: EditorProps<LinesDraft>["draft"];
+  input: RunDraftIdentity | null | undefined;
+  selection: GenerationSelection;
+  openStage: EditorProps<LinesDraft>["openStage"];
   invalidate: (message: string) => void;
 }) {
+  const { openInspector } = useStageInspector();
   const [view, setView] = useState<(typeof views)[number]>("Readiness");
   const [kind, setKind] = useState<PackageKind>(
     review.blocked.verified === null ? "verified" : "development",
@@ -189,10 +264,27 @@ function RunEvidence({
     mathReport: true,
     replayEvidence: true,
   });
+  const [selectedFile, setSelectedFile] = useState("manifest.json");
+  const [selectedOrdinal, setSelectedOrdinal] = useState<number | undefined>(
+    () =>
+      review.rounds.find(({ payout }) => payout !== "0")?.ordinal ??
+      review.rounds[0]?.ordinal,
+  );
+  const [eventIndex, setEventIndex] = useState(0);
   const [status, setStatus] = useState<{ message: string; failed: boolean }>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
+
+  const selectedRound = review.rounds.find(
+    (item) => item.ordinal === selectedOrdinal,
+  );
+  const replayState = useExportRound(
+    run,
+    owner,
+    review,
+    view === "Round replay" ? selectedRound : undefined,
+  );
 
   async function startDownload() {
     if (request.current || review.blocked[kind] !== null) return;
@@ -224,121 +316,230 @@ function RunEvidence({
 
   return (
     <>
-      <div className="studio-preview-card studio-export-toolbar">
-        <p>
-          Revision {review.revision?.slice(0, 8) ?? "unsaved"} · Math{" "}
-          <code>{review.mathHash.slice(0, 12)}</code> · Frozen payout plan{" "}
-          <code>{review.planHash.slice(0, 12)}</code>
-        </p>
-        <nav aria-label="Export views" className="studio-export-controls">
-          {views.map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={view === name}
-              onClick={() => setView(name)}
-            >
-              {name}
-            </button>
-          ))}
-        </nav>
-      </div>
-      <div className="studio-export-work">
-        <div className="studio-export-flow">
-          {view === "Readiness" && <Checks review={review} />}
-          {view === "Package" && (
-            <PackageFiles
-              run={run}
-              owner={owner}
-              review={review}
-              kind={kind}
-              options={options}
-              onReplay={() => setView("Round replay")}
-            />
-          )}
-          {view === "Round replay" && (
-            <RoundReplay run={run} owner={owner} review={review} />
-          )}
+      <div className="studio-export-top">
+        <div className="studio-export-meta">
+          <strong>Revision {review.revision?.slice(0, 8) ?? "unsaved"}</strong>
+          <small className="studio-export-digests">
+            Math <code>{review.mathHash.slice(0, 12)}</code> · Frozen payout
+            plan <code>{review.planHash.slice(0, 12)}</code>
+          </small>
         </div>
-        <aside
-          className="studio-preview-card studio-export-settings"
-          aria-label="Export settings"
-        >
-          <h2>Export settings</h2>
-          <fieldset disabled={pending}>
-            <legend>Package type</legend>
-            {kinds.map(({ id, label }) => {
-              const blocked = review.blocked[id] !== null;
-              const checked = kind === id && !blocked;
-              const descriptionId = `export-kind-${id}-desc`;
-              return (
-                <div
-                  key={id}
-                  className={`studio-export-choice${checked ? " active" : ""}`}
-                  data-disabled={blocked ? "true" : undefined}
-                >
-                  <label>
-                    <input
-                      type="radio"
-                      name="export-kind"
-                      value={id}
-                      disabled={blocked}
-                      checked={checked}
-                      aria-describedby={descriptionId}
-                      onChange={() => setKind(id)}
-                    />
-                    <strong>{label}</strong>
-                  </label>
-                  <small id={descriptionId}>
-                    {id === "verified"
-                      ? "Requires all mandatory checks."
-                      : "Integration testing with disclosed gaps."}
-                  </small>
-                </div>
-              );
-            })}
-          </fieldset>
-          <fieldset disabled={pending || review.blocked[kind] !== null}>
-            <legend>Optional files</legend>
-            {supplementOptions.map(({ id, label }) => (
-              <label key={id}>
-                <input
-                  type="checkbox"
-                  checked={options[id]}
-                  onChange={(event) =>
-                    setOptions({
-                      ...options,
-                      [id]: event.currentTarget.checked,
-                    })
-                  }
-                />
-                {label}
-              </label>
-            ))}
-          </fieldset>
-          {review.blocked[kind] === null && kind === "development" && (
-            <p>
-              For development use. The manifest discloses any distinct-seed
-              shortfall.
-            </p>
-          )}
-          <button
-            className="studio-export-primary"
-            type="button"
-            disabled={pending || review.blocked[kind] !== null}
-            onClick={() => void startDownload()}
-          >
-            {pending ? "Verifying package…" : "Verify and download"}
-          </button>
-          {pending && (
-            <p role="status">The server is checking the serialized package.</p>
-          )}
-          {status && (
-            <p role={status.failed ? "alert" : "status"}>{status.message}</p>
-          )}
-        </aside>
+        <RunSelector selection={selection} run={run} />
       </div>
+      <nav aria-label="Export views" className="studio-export-tabs">
+        {views.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={view === name}
+            onClick={() => setView(name)}
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
+      {view === "Readiness" && (
+        <Checks
+          review={review}
+          onInspectPackage={() => setView("Package")}
+          onReviewMissing={() => openStage("generate")}
+        />
+      )}
+      {view === "Package" && (
+        <PackageFiles
+          run={run}
+          owner={owner}
+          review={review}
+          kind={kind}
+          options={options}
+          selected={selectedFile}
+          onSelect={setSelectedFile}
+          onReplay={() => setView("Round replay")}
+        />
+      )}
+      {view === "Round replay" && (
+        <RoundReplay
+          review={review}
+          draft={draft}
+          ordinal={selectedOrdinal}
+          onSelectOrdinal={(next) => {
+            setSelectedOrdinal(next);
+            setEventIndex(0);
+          }}
+          index={eventIndex}
+          onSelectIndex={setEventIndex}
+          onInspectEvent={(next) => {
+            setEventIndex(next);
+            openInspector();
+          }}
+          replayState={replayState}
+        />
+      )}
+      <div className="studio-export-draft-notice">
+        {input === undefined ? (
+          <p className="studio-preview-card" role="status">
+            Checking this run against the current draft…
+          </p>
+        ) : (
+          <DraftNotice
+            draft={draft}
+            frozen={{
+              mathHash: review.mathHash,
+              payoutPlan:
+                input?.mathHash === review.mathHash ? input.payoutPlan : null,
+            }}
+          />
+        )}
+      </div>
+      <StageInspector
+        title={view === "Round replay" ? "Event inspector" : "Export settings"}
+      >
+        {view === "Round replay" ? (
+          <EventInspector
+            replayState={replayState}
+            index={eventIndex}
+            onViewPackage={() => {
+              setSelectedFile("events.ndjson");
+              setView("Package");
+            }}
+          />
+        ) : (
+          <ExportSettings
+            review={review}
+            kind={kind}
+            options={options}
+            pending={pending}
+            status={status}
+            onKindChange={setKind}
+            onOptionsChange={setOptions}
+            onDownload={() => void startDownload()}
+          />
+        )}
+      </StageInspector>
     </>
+  );
+}
+
+function ExportSettings({
+  review,
+  kind,
+  options,
+  pending,
+  status,
+  onKindChange,
+  onOptionsChange,
+  onDownload,
+}: {
+  review: Readiness;
+  kind: PackageKind;
+  options: Supplements;
+  pending: boolean;
+  status: { message: string; failed: boolean } | undefined;
+  onKindChange: (kind: PackageKind) => void;
+  onOptionsChange: (options: Supplements) => void;
+  onDownload: () => void;
+}) {
+  const blocked = review.blocked[kind] !== null;
+  const bothBlocked = review.blocked.development !== null;
+  return (
+    <div className="studio-export-settings">
+      <fieldset className="studio-export-fieldset" disabled={pending}>
+        <legend>Package type</legend>
+        {kinds.map(({ id, label }) => {
+          const isBlocked = review.blocked[id] !== null;
+          const checked = kind === id && !isBlocked;
+          const descriptionId = `export-kind-${id}-desc`;
+          return (
+            <div
+              key={id}
+              className={`studio-export-choice${checked ? " active" : ""}`}
+              data-disabled={isBlocked ? "true" : undefined}
+              onClick={() => {
+                if (!isBlocked && !pending) onKindChange(id);
+              }}
+            >
+              <label className="studio-export-choice-label">
+                <input
+                  type="radio"
+                  className="studio-preview-sr-only"
+                  name="export-kind"
+                  value={id}
+                  disabled={isBlocked}
+                  checked={checked}
+                  aria-describedby={descriptionId}
+                  onChange={() => onKindChange(id)}
+                />
+                <strong>{label}</strong>
+              </label>
+              <small id={descriptionId}>
+                {id === "verified"
+                  ? "Requires all mandatory checks."
+                  : "Integration testing with disclosed gaps."}
+              </small>
+            </div>
+          );
+        })}
+      </fieldset>
+      <div className="studio-export-line">
+        <fieldset
+          className="studio-export-fieldset"
+          disabled={pending || blocked}
+        >
+          <legend>Include</legend>
+          {supplementOptions.map(({ id, label }) => (
+            <label key={id} className="studio-export-checkbox">
+              <input
+                type="checkbox"
+                checked={options[id]}
+                onChange={(event) =>
+                  onOptionsChange({
+                    ...options,
+                    [id]: event.currentTarget.checked,
+                  })
+                }
+              />
+              {label}
+            </label>
+          ))}
+          <p className="studio-export-hint">
+            Core files and check status are always included.
+          </p>
+        </fieldset>
+      </div>
+      <div
+        className={`studio-export-note${bothBlocked || kind === "development" ? " warn" : ""}`}
+      >
+        {bothBlocked
+          ? "Verification failure blocks export."
+          : kind === "development"
+            ? "Marked for development only. The manifest discloses any distinct-seed shortfall."
+            : "All required checks passed for this frozen run."}
+      </div>
+      <button
+        className="studio-preview-primary studio-export-download"
+        type="button"
+        disabled={pending || blocked}
+        onClick={onDownload}
+      >
+        {pending ? "Verifying package…" : "Verify and download"}
+      </button>
+      <p className="studio-export-hint">
+        The server verifies and reopens the archive before download.
+      </p>
+      {pending && (
+        <p role="status" className="studio-export-hint">
+          The server is checking the serialized package.
+        </p>
+      )}
+      {status && (
+        <p
+          role={status.failed ? "alert" : "status"}
+          className={`studio-export-note${status.failed ? " warn" : ""}`}
+        >
+          {status.message}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -378,147 +579,197 @@ const diversityKeys = [
   "experiences",
 ] as const;
 
-function Checks({ review }: { review: Readiness }) {
+function Checks({
+  review,
+  onInspectPackage,
+  onReviewMissing,
+}: {
+  review: Readiness;
+  onInspectPackage: () => void;
+  onReviewMissing: () => void;
+}) {
   const { blocked, shortfalls, rounds } = review;
   const verifiedReady = blocked.verified === null;
+  const developmentOnly = !verifiedReady && blocked.development === null;
+  const stateHeading = verifiedReady
+    ? "Verified"
+    : developmentOnly
+      ? "Incomplete"
+      : "Invalid";
+  const stateSubtitle = verifiedReady
+    ? "Mandatory checks passed."
+    : developmentOnly
+      ? "Development only. Distinct seeds fall short."
+      : (blocked.development ?? "Verification checks failed.");
+
   return (
-    <section className="studio-preview-card">
-      <div className="studio-export-seal-head">
-        <span
-          className={`studio-export-seal${verifiedReady ? "" : " attention"}`}
-          aria-hidden="true"
-        >
-          {verifiedReady ? "✓" : "!"}
-        </span>
-        <div>
-          <h2>Readiness</h2>
-          <p>
-            Checks apply to this run’s frozen payout plan and resolved
-            definition.
-          </p>
+    <>
+      <section className="studio-preview-card">
+        <div className="studio-export-seal-head">
+          <span
+            className={`studio-export-seal${verifiedReady ? "" : " attention"}`}
+            aria-hidden="true"
+          >
+            {verifiedReady ? "✓" : "!"}
+          </span>
+          <div>
+            <h2>{stateHeading}</h2>
+            <small>{stateSubtitle}</small>
+          </div>
         </div>
-      </div>
-      <dl className="studio-export-kpis" aria-hidden="true">
-        <div>
-          <dt>Weighted RTP</dt>
-          <dd>{percentage(review.assignedRtp)}</dd>
+        <dl className="studio-export-kpis">
+          <div>
+            <dt>Weighted RTP</dt>
+            <dd>{percentage(review.assignedRtp)}</dd>
+          </div>
+          <div>
+            <dt>Hit rate</dt>
+            <dd>{percentage(review.assignedHitRate)}</dd>
+          </div>
+          <div>
+            <dt>Seeds</dt>
+            <dd>{rounds.length.toLocaleString()}</dd>
+          </div>
+        </dl>
+      </section>
+      <section className="studio-preview-card">
+        <div className="studio-export-row">
+          <h2>Verification</h2>
+          <small>Frozen run checks</small>
         </div>
-        <div>
-          <dt>Hit rate</dt>
-          <dd>{percentage(review.assignedHitRate)}</dd>
-        </div>
-        <div>
-          <dt>Seeds</dt>
-          <dd>{rounds.length.toLocaleString()}</dd>
-        </div>
-      </dl>
-      <p
-        className="studio-export-result"
-        data-blocked={blocked.verified !== null}
-      >
-        {blocked.verified === null
-          ? "Mandatory checks passed."
-          : blocked.development === null
-            ? "Development only. Distinct seeds fall short."
-            : "Both package types are blocked."}
-      </p>
-      <Check
-        label="Exact payout mix"
-        result={review.coverageComplete ? "100% covered" : "Uncovered payout"}
-        ok={review.coverageComplete}
-      >
-        <p>
-          {percentage(review.retainedMass)} of required probability is
-          represented. Every positive payout allocation needs a retained round.
+        <p className="studio-export-muted">
+          Expand a check to inspect the evidence. Checks apply to this run’s
+          frozen payout plan and resolved definition.
         </p>
-        {!!review.missingPayouts.length && (
-          <p>
-            Uncovered payouts:{" "}
-            {review.missingPayouts
-              .map((payout) => multiplier(BigInt(payout)))
-              .join(", ")}
-            .
-          </p>
-        )}
-      </Check>
-      <Check
-        label="RTP and hit rate"
-        result={`${percentage(review.assignedRtp)} · ${percentage(review.assignedHitRate)}`}
-        ok={review.coverageComplete}
-      >
-        <p>
-          Planned RTP {percentage(review.plannedRtp)}. Planned hit rate{" "}
-          {percentage(review.plannedHitRate)}.
-        </p>
-        {!review.coverageComplete && (
-          <p>These weighted results cover only the retained outcomes.</p>
-        )}
-      </Check>
-      <Check
-        label="Mandatory diversity"
-        result={
-          shortfalls.length ? `${shortfalls.length} shortfalls` : "Complete"
-        }
-        ok={shortfalls.length === 0}
-      >
-        {shortfalls.length ? (
-          <ul>
-            {shortfalls.map(({ scope, lower, upper, actual, required }) => (
-              <li key={`${scope}-${lower}-${upper}`}>
-                {payoutRange(BigInt(lower), BigInt(upper))} ({scope}) ·{" "}
-                {diversityKeys
-                  .filter((key) => actual[key] < required[key])
-                  .map(
-                    (key) =>
-                      `${actual[key]} of ${required[key]} required ${diversityLabels[key]}`,
-                  )
+        <div className="studio-export-checks">
+          <Check
+            label="Exact payout mix"
+            result={
+              review.coverageComplete ? "100% covered" : "Uncovered payout"
+            }
+            ok={review.coverageComplete}
+          >
+            <p>
+              {percentage(review.retainedMass)} of required probability is
+              represented. Every positive payout allocation needs a retained
+              round.
+            </p>
+            {!!review.missingPayouts.length && (
+              <p>
+                Uncovered payouts:{" "}
+                {review.missingPayouts
+                  .map((payout) => multiplier(BigInt(payout)))
                   .join(", ")}
-              </li>
-            ))}
-          </ul>
+                .
+              </p>
+            )}
+          </Check>
+          <Check
+            label="RTP and hit rate"
+            result={`${percentage(review.assignedRtp)} · ${percentage(review.assignedHitRate)}`}
+            ok={review.coverageComplete}
+          >
+            <p>
+              Planned RTP {percentage(review.plannedRtp)}. Planned hit rate{" "}
+              {percentage(review.plannedHitRate)}.
+            </p>
+            {!review.coverageComplete && (
+              <p>These weighted results cover only the retained outcomes.</p>
+            )}
+          </Check>
+          <Check
+            label="Mandatory diversity"
+            result={
+              shortfalls.length ? `${shortfalls.length} shortfalls` : "Complete"
+            }
+            ok={shortfalls.length === 0}
+          >
+            {shortfalls.length ? (
+              <ul>
+                {shortfalls.map(({ scope, lower, upper, actual, required }) => (
+                  <li key={`${scope}-${lower}-${upper}`}>
+                    {payoutRange(BigInt(lower), BigInt(upper))} ({scope}) ·{" "}
+                    {diversityKeys
+                      .filter((key) => actual[key] < required[key])
+                      .map(
+                        (key) =>
+                          `${actual[key]} of ${required[key]} required ${diversityLabels[key]}`,
+                      )
+                      .join(", ")}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                All required seed, grid, pattern and experience minima are met.
+              </p>
+            )}
+          </Check>
+          <Check
+            label="Deterministic replay"
+            result={`${rounds.length} reproduced`}
+            ok={rounds.length > 0}
+          >
+            <p>
+              The server replayed the frozen run and matched the retained
+              result.
+            </p>
+          </Check>
+          <Check
+            label="Maximum return"
+            result={
+              review.maximum === null
+                ? "No retained rounds"
+                : multiplier(BigInt(review.maximum))
+            }
+            ok={review.maximum !== null}
+          >
+            <p>
+              {review.maximumReturnPolicy
+                ? `${maximumReturnLabels[review.maximumReturnPolicy.kind]} · Threshold`
+                : "Configured cap"}{" "}
+              {multiplier(BigInt(review.cap))}.
+            </p>
+          </Check>
+          <Check
+            label="Package integrity"
+            result={
+              blocked.development === null ? "Checked on download" : "Blocked"
+            }
+            ok={blocked.development === null}
+          >
+            {blocked.development === null ? (
+              <p>
+                The server writes and reopens the archive before releasing it.
+              </p>
+            ) : (
+              <p>{blocked.development}</p>
+            )}
+          </Check>
+        </div>
+        {verifiedReady ? (
+          <button
+            type="button"
+            className="studio-preview-soft studio-preview-full"
+            onClick={onInspectPackage}
+          >
+            Inspect package →
+          </button>
+        ) : developmentOnly ? (
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            onClick={onReviewMissing}
+          >
+            Review missing seeds →
+          </button>
         ) : (
-          <p>All required seed, grid, pattern and experience minima are met.</p>
+          <div className="studio-export-note warn">
+            Both package types are blocked.
+          </div>
         )}
-      </Check>
-      <Check
-        label="Deterministic replay"
-        result={`${rounds.length} reproduced`}
-        ok={rounds.length > 0}
-      >
-        <p>
-          The server replayed the frozen run and matched the retained result.
-        </p>
-      </Check>
-      <Check
-        label="Maximum return"
-        result={
-          review.maximum === null
-            ? "No retained rounds"
-            : multiplier(BigInt(review.maximum))
-        }
-        ok={review.maximum !== null}
-      >
-        <p>
-          {review.maximumReturnPolicy
-            ? `${maximumReturnLabels[review.maximumReturnPolicy.kind]} · Threshold`
-            : "Configured cap"}{" "}
-          {multiplier(BigInt(review.cap))}.
-        </p>
-      </Check>
-      <Check
-        label="Package integrity"
-        result={
-          blocked.development === null ? "Checked on download" : "Blocked"
-        }
-        ok={blocked.development === null}
-      >
-        {blocked.development === null ? (
-          <p>The server writes and reopens the archive before releasing it.</p>
-        ) : (
-          <p>{blocked.development}</p>
-        )}
-      </Check>
-    </section>
+      </section>
+    </>
   );
 }
 
@@ -528,6 +779,8 @@ function PackageFiles({
   review,
   kind,
   options,
+  selected,
+  onSelect,
   onReplay,
 }: {
   run: SavedGenerationRun;
@@ -535,9 +788,10 @@ function PackageFiles({
   review: Readiness;
   kind: PackageKind;
   options: Supplements;
+  selected: string;
+  onSelect: (name: string) => void;
   onReplay: () => void;
 }) {
-  const [selected, setSelected] = useState("manifest.json");
   const odds = {
     totalMass: review.retainedMass,
     hitRate: review.assignedHitRate,
@@ -628,30 +882,68 @@ function PackageFiles({
   });
   const file = files.find(({ name }) => name === selected) ?? files[0];
   return (
-    <section className="studio-preview-card">
-      <h2>Package</h2>
-      <label className="studio-export-field">
-        Package file
-        <select
-          value={file?.name}
-          onChange={(event) => setSelected(event.currentTarget.value)}
+    <>
+      <section className="studio-preview-card">
+        <div className="studio-export-row">
+          <h2>Package contents</h2>
+          <small>{files.length} files</small>
+        </div>
+        <p className="studio-export-muted">
+          Select a file to inspect its package preview.
+        </p>
+        <div
+          className="studio-export-files"
+          role="group"
+          aria-label="Package files"
         >
-          {files.map(({ name }) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-      </label>
-      <p>{file?.description}</p>
-      {file?.name === "events.ndjson" ? (
-        <>
-          <button type="button" onClick={onReplay}>
-            Step through a round
-          </button>
-          <RoundFile run={run} owner={owner} review={review} />
-        </>
-      ) : (
-        <JsonPreview value={file?.value} />
+          {files.map((item) => {
+            const chosen = item.name === file?.name;
+            return (
+              <button
+                key={item.name}
+                type="button"
+                className={`studio-export-file${chosen ? " chosen" : ""}`}
+                aria-pressed={chosen}
+                onClick={() => onSelect(item.name)}
+              >
+                <span className="studio-export-ext" aria-hidden="true">
+                  {"{ }"}
+                </span>
+                <span className="studio-export-file-info">
+                  <strong>{item.name}</strong>
+                  <small>{item.description}</small>
+                </span>
+                <span className="studio-export-chevron" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      {file && (
+        <section className="studio-preview-card">
+          <div className="studio-export-row">
+            <h3>{file.name}</h3>
+            {file.name === "events.ndjson" ? (
+              <button
+                type="button"
+                className="studio-preview-soft studio-export-small-btn"
+                onClick={onReplay}
+              >
+                Step through →
+              </button>
+            ) : (
+              <small>Preview</small>
+            )}
+          </div>
+          {file.name === "events.ndjson" ? (
+            <RoundFile run={run} owner={owner} review={review} />
+          ) : (
+            <JsonPreview value={file.value} />
+          )}
+        </section>
       )}
-    </section>
+    </>
   );
 }
