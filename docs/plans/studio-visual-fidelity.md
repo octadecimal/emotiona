@@ -1,8 +1,8 @@
 # Studio 1.x visual fidelity
 
-**Status:** proposed
+**Status:** active
 
-Proposed on Dec 16, 2026 from the Studio 1.x visual audit against the 15 approved Studio 1.x HTML mockups (`41b4a86:docs/plans/mockups/`). No slices are authorized yet.
+Proposed on Dec 16, 2026 from the Studio 1.x visual audit against the 15 approved Studio 1.x HTML mockups (`41b4a86:docs/plans/mockups/`). Slice 1 merged in #238; Slices 2–13 remain proposed.
 
 [Planning index](../plans.md) · [Studio navigation](studio-navigation.md) · [Studio shell](studio-shell.md) · [Large-scale Lines generation](generation-scale.md)
 
@@ -28,6 +28,9 @@ A side-by-side audit of the 15 approved Studio 1.x HTML mockups (at commit `41b4
 4. **Compact Draft controls in the header top right:** Remove the full-width `.studio-preview-toolbar` strip below the hero and move Undo, Redo, History, Save, and Named Revisions into compact controls in the header top right without losing any existing functionality (Dec 16, 2026).
 5. **Coordinate with `studio-navigation/4` (PR #230):** Layer Slice 1's header top-right draft controls and single right-rail contract cleanly on top of `studio-navigation/4`'s `>= 1100px` condensed header and `<= 640px` phone top bar/modal sheet with an explicit dependency on `studio-navigation/4`, while keeping non-overlapping stage slices parallelizable after Slice 1 (Dec 16, 2026).
 6. **Approve Slice 1 mockup Revision 1 for header top-right Draft controls:** Use Revision 1 ([1.html](mockups/studio-visual-fidelity/1.html)) as the approved visual specification for Slice 1's header top-right Undo/Redo/Draft controls across 1280px rest (with anchored Draft popover), 1100px condensed (32px icon controls alongside 5 panels and 6 inline stages), and 390px/320px phone top bar (single Draft icon with dirty dot opening the modal Draft bottom sheet), reconciling Decision 4 with `studio-navigation/4` Decision 7 (approved Dec 16, 2026).
+7. **Per-stage persistent `<StageInspector>` portal hosts (Slice 1, #238):** Mount per-stage persistent `<StageInspector>` portal hosts inside `StudioShell`'s single right-hand `<aside>` and phone `PhonePanelsSheet` body whenever `panel === "inspector"`, keeping inactive stages hidden and inert so uncommitted `draft.pending` inspector input survives stage switches and capability rollbacks while only the active stage controls rail title, width (`300px` at `>= 900px`, `218px` at `641px–899px`, `235px` at `>= 1040px` when `width="narrow"`), and fallback visibility; enforce one mounted `<StageInspector>` per stage and scope `LinesInspector` strictly to `game` and `targets` (Dec 16, 2026).
+8. **Single persistent `savedHistory` host inside `DraftMenu` (Slice 1, #238):** Keep `savedHistory` mounted in a single persistent DOM container moved into the open `DraftMenu` popover/sheet (and back to a hidden inert host when closed) so background autosave, conflict reporting, and `PersonalLibrary` disclosure state survive open/close and desktop/phone transitions without unmounting, while surfacing revision conflicts in the workspace banner when the menu is closed (Dec 16, 2026).
+9. **Optional `StudioRegistry.footerSummary` and deterministic Game `Overview` grid (Slice 1, #238):** Read live footer metrics through `StudioRegistry.footerSummary` (omitted cleanly when absent) and keep Game `Overview` grid draws deterministic from live `strips` (or weighted enabled `symbols` for `independent` draw source) with `Shuffle grid` updating ephemeral view state only (Dec 16, 2026).
 
 ## Proposed architecture and shared contracts
 
