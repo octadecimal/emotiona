@@ -149,6 +149,7 @@ pub(super) struct Verified {
     username: String,
     role: Role,
     credential_version: i64,
+    client: String,
 }
 
 pub(super) fn parse_role(role: &str) -> Role {
@@ -309,6 +310,7 @@ impl Auth {
             username: account.username,
             role: account.role,
             credential_version: account.credential_version,
+            client: client.to_owned(),
         })
     }
 
@@ -318,7 +320,11 @@ impl Auth {
     /// `InvalidCredentials`, the same answer as a wrong password.
     pub(super) fn commit_sign_in(&self, verified: Verified) -> Result<NewSession, SignInError> {
         let token = self
-            .start_session(verified.account_id, verified.credential_version)?
+            .start_session(
+                verified.account_id,
+                verified.credential_version,
+                &verified.client,
+            )?
             .ok_or(SignInError::InvalidCredentials)?;
         Ok(NewSession {
             username: verified.username,
@@ -462,30 +468,52 @@ impl Auth {
     /// Deletes ended sessions, then stores a new one and returns its token.
     /// `None` when the account is disabled or its credentials are no longer at
     /// `credential_version`: the check and the insert are one statement.
+    /// Records the login in `account_logins` and keeps only the last 10.
     fn start_session(
         &self,
         account_id: i64,
         credential_version: i64,
+        client: &str,
     ) -> Result<Option<String>, AuthError> {
         let mut bytes = [0_u8; TOKEN_BYTES];
         getrandom::fill(&mut bytes).map_err(|error| AuthError::Storage(error.to_string()))?;
         let token = URL_SAFE_NO_PAD.encode(bytes);
         let hash: [u8; 32] = Sha256::digest(bytes).into();
         let now = self.clock.now_secs();
-        let db = self.db();
-        db.execute(
+        let mut db = self.db();
+        let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
+        transaction.execute(
             "DELETE FROM sessions WHERE last_seen_at <= ?1 OR created_at <= ?2",
             params![
                 now.saturating_sub(IDLE_SECONDS),
                 now.saturating_sub(ABSOLUTE_SECONDS)
             ],
         )?;
-        let inserted = db.execute(
+        let inserted = transaction.execute(
             "INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at) \
              SELECT ?1, id, ?3, ?3 FROM accounts \
              WHERE id = ?2 AND disabled = 0 AND credential_version = ?4",
             params![&hash[..], account_id, now, credential_version],
         )?;
+        if inserted > 0 {
+            transaction.execute(
+                "INSERT INTO account_logins (account_id, logged_in_at, client) \
+                 VALUES (?1, ?2, ?3)",
+                params![account_id, now, client],
+            )?;
+            transaction.execute(
+                "DELETE FROM account_logins \
+                 WHERE account_id = ?1 \
+                   AND id NOT IN ( \
+                     SELECT id FROM account_logins \
+                     WHERE account_id = ?1 \
+                     ORDER BY logged_in_at DESC, id DESC \
+                     LIMIT 10 \
+                   )",
+                params![account_id],
+            )?;
+        }
+        transaction.commit()?;
         Ok((inserted > 0).then_some(token))
     }
 }

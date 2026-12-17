@@ -15,6 +15,7 @@ const bob = {
   disabled: false,
   createdAt: 1700000000,
   sessions: 2,
+  recentLogins: [{ loggedInAt: 1700000100, client: "127.0.0.1" }],
 };
 
 function stubFetch(response: Response | Error) {
@@ -54,6 +55,13 @@ describe("listAccounts", () => {
     { accounts: [{ ...bob, sessions: -1 }] },
     { accounts: [{ ...bob, sessions: 1.5 }] },
     { accounts: [{ ...bob, disabled: "no" }] },
+    { accounts: [{ ...bob, recentLogins: "none" }] },
+    {
+      accounts: [
+        { ...bob, recentLogins: [{ loggedInAt: -1, client: "127.0.0.1" }] },
+      ],
+    },
+    { accounts: [{ ...bob, recentLogins: [{ loggedInAt: 1, client: "" }] }] },
     { accounts: "none" },
     { accounts: [], extra: true },
     [],

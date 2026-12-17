@@ -34,6 +34,14 @@ impl Role {
     }
 }
 
+/// One recorded sign-in for an account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoginRecord {
+    /// Seconds since the Unix epoch.
+    pub logged_in_at: i64,
+    pub client: String,
+}
+
 /// One account as an administrator sees it. `sessions` counts the live ones:
 /// not idle for 12 hours and not older than 7 days.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +52,8 @@ pub struct AccountSummary {
     /// Seconds since the Unix epoch.
     pub created_at: i64,
     pub sessions: i64,
+    /// Up to the last 10 successful logins, newest first.
+    pub recent_logins: Vec<LoginRecord>,
 }
 
 /// The source of the current time, so tests can move it.

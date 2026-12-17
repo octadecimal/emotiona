@@ -1,7 +1,7 @@
 //! Account management for the root account, and changing one's own password.
 
 use super::{
-    AccountSummary, Auth, AuthError, Role,
+    AccountSummary, Auth, AuthError, LoginRecord, Role,
     http::{client_address, no_store, rejection},
     sessions::{ChangePasswordError, CurrentAccount},
 };
@@ -17,6 +17,23 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 const MAX_BODY_BYTES: usize = 4 * 1024;
 
+/// One recorded login as the API shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginBody<'a> {
+    logged_in_at: i64,
+    client: &'a str,
+}
+
+impl<'a> From<&'a LoginRecord> for LoginBody<'a> {
+    fn from(login: &'a LoginRecord) -> Self {
+        Self {
+            logged_in_at: login.logged_in_at,
+            client: &login.client,
+        }
+    }
+}
+
 /// An account as the API shows it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +43,7 @@ struct AccountBody<'a> {
     disabled: bool,
     created_at: i64,
     sessions: i64,
+    recent_logins: Vec<LoginBody<'a>>,
 }
 
 impl<'a> From<&'a AccountSummary> for AccountBody<'a> {
@@ -36,6 +54,7 @@ impl<'a> From<&'a AccountSummary> for AccountBody<'a> {
             disabled: account.disabled,
             created_at: account.created_at,
             sessions: account.sessions,
+            recent_logins: account.recent_logins.iter().map(LoginBody::from).collect(),
         }
     }
 }

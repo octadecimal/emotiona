@@ -65,15 +65,33 @@ async function signIn(page: Page, username: string) {
 }
 
 async function startSearch(page: Page) {
+  const startBtn = button(page, "Start search");
+  if (!(await startBtn.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
   const submitted = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === jobs &&
       response.request().method() === "POST",
   );
-  await button(page, "Start search").click();
+  await startBtn.click();
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(202);
   const { id } = (await response.json()) as { id: string };
+  const runTab = page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Run" });
+  if (await runTab.isVisible().catch(() => false)) {
+    await runTab.click();
+  } else {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
   const result = page
     .getByRole("region", { name: "Saved results" })
     .getByRole("button", { name: "Result " + id.slice(0, 8), exact: true });
@@ -169,8 +187,18 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expectFitsViewport(page);
 
   await button(page, "Continue to Generate").click();
-  await page
-    .getByRole("group", { name: "Budget preset" })
+  await expect(
+    page.getByRole("heading", { name: "Generate", exact: true }),
+  ).toBeVisible();
+  const presetGroup = page.getByRole("group", { name: "Budget preset" });
+  if (isPhoneViewport(page)) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
+  await expect(presetGroup).toBeVisible();
+  await presetGroup
     .getByRole("button", { name: "Preview", exact: true })
     .click();
   const run = await startSearch(page);
@@ -222,8 +250,22 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   });
   await page.reload();
   await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
+  if (!(await run.result.isVisible().catch(() => false))) {
+    const runTab = page
+      .getByRole("group", { name: "Inspector views" })
+      .getByRole("button", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
+  }
   await run.result.click();
   await button(page, "Analyze selected result").click();
+  await closePhonePanelSheet(page);
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
     analyze.getByRole("button", { name: "Overview", exact: true }),
@@ -368,6 +410,12 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   );
 
   await openStage(page, "Generate");
+  if (isPhoneViewport(page)) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
   await button(page, "Custom").click();
   await page.getByLabel("Seed limit", { exact: true }).fill("10");
   await page.getByLabel("Retained seed limit").fill("10");
@@ -405,6 +453,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   }
   await short.result.click();
   await expect(short.result).toHaveAttribute("aria-pressed", "true");
+  await closePhonePanelSheet(page);
   await openStage(page, "Export");
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
   await expect(

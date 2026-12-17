@@ -501,15 +501,13 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   // 3. Generate tour (canonical reset + ephemeral 512/512 Preview job + live simulation)
   await expect(card).toContainText("Frozen snapshots and Preview budgets");
   await expect(
-    sandbox.locator(
-      '[data-tour="generate-budget"] button[aria-pressed="true"]',
-    ),
-  ).toHaveText("Preview");
+    page.locator('[data-tour="generate-budget"] button[aria-pressed="true"]'),
+  ).toHaveAccessibleName("Preview");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Start a deterministic Preview search");
-  await sandbox.locator('[data-tour="generate-start"]').click();
+  await page.locator('[data-tour="generate-start"]').click();
 
   await expect(card).toContainText(
     "Watch and replay the discovery simulation",
@@ -531,13 +529,13 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Select the completed run");
-  await sandbox
+  await page
     .locator('[data-tour="generate-saved-results"] ul.generation-saved button')
     .first()
     .click();
 
   await expect(card).toContainText("Open Pattern Weights", { timeout: 15_000 });
-  await sandbox.locator('[data-tour="generate-weights-toggle"]').click();
+  await page.locator('[data-tour="generate-weights-toggle"]').click();
 
   await expect(card).toContainText(
     "Refine variety without altering payout math",
@@ -738,7 +736,7 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Frozen snapshots and Preview budgets");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Start a deterministic Preview search");
-  await sandbox.locator('[data-tour="generate-start"]').click();
+  await page.locator('[data-tour="generate-start"]').click();
   await expect(card).toContainText(
     "Watch and replay the discovery simulation",
     {
@@ -754,12 +752,12 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Select the completed run");
-  await sandbox
+  await page
     .locator('[data-tour="generate-saved-results"] ul.generation-saved button')
     .first()
     .click();
   await expect(card).toContainText("Open Pattern Weights", { timeout: 15_000 });
-  await sandbox.locator('[data-tour="generate-weights-toggle"]').click();
+  await page.locator('[data-tour="generate-weights-toggle"]').click();
   await expect(card).toContainText(
     "Refine variety without altering payout math",
   );

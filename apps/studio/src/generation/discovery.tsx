@@ -92,7 +92,9 @@ export function buildPlaceholderGroups(
   targets: LinesDraft["targets"] | undefined,
   maxRetained: number,
 ): GenerationReport["groups"] {
-  if (!targets) return [];
+  if (!targets || typeof targets !== "object" || !("ranges" in targets)) {
+    return [];
+  }
   const ledger = buildAllocationLedger(targets);
   const rawGroups: {
     id: string;
@@ -801,6 +803,7 @@ function ExactOutcomes({
 export function BucketInspectorContent({
   group,
   shade = vesselShades[0],
+  isIdle = false,
   weightedPayouts,
   dirtyPayout,
   onInspectPayout,
@@ -808,6 +811,7 @@ export function BucketInspectorContent({
 }: {
   group?: GenerationReport["groups"][number] | undefined;
   shade?: string | undefined;
+  isIdle?: boolean | undefined;
   weightedPayouts?: ReadonlySet<string> | undefined;
   dirtyPayout?: string | null | undefined;
   onInspectPayout?: ((groupId: string, payout: bigint) => void) | undefined;
@@ -826,35 +830,96 @@ export function BucketInspectorContent({
     );
   }
   const rtpContribution = groupRtpContribution(group);
+  const quotaMet =
+    !isIdle &&
+    (group.minimum === 0
+      ? group.covered >= group.buckets.length && group.buckets.length > 0
+      : group.retained >= group.minimum);
+  const statusSub = group.saturated
+    ? "Retention cap saturated"
+    : quotaMet
+      ? "Quota met · filling to cap"
+      : isIdle
+        ? "Waiting for launch"
+        : "Filling diversity quota";
+  const denom = Math.max(
+    1,
+    group.retentionCap ?? Math.max(group.minimum, group.retained),
+  );
+  const satPct = Math.min(100, Math.round((group.retained / denom) * 100));
+  const totalGrids = group.buckets.reduce(
+    (sum, item) => sum + item.diversity.grids,
+    0,
+  );
+  const totalPatterns = group.buckets.reduce(
+    (sum, item) => sum + item.diversity.patterns,
+    0,
+  );
+  const totalExperiences = group.buckets.reduce(
+    (sum, item) => sum + item.diversity.experiences,
+    0,
+  );
+  const gridsPct = Math.min(100, Math.round((totalGrids / denom) * 100));
+  const patternsPct =
+    totalPatterns > 0 ? Math.min(100, Math.max(12, satPct)) : 0;
+  const expPct = Math.min(
+    100,
+    totalExperiences > 0
+      ? Math.max(12, Math.round((totalExperiences / denom) * 100))
+      : 0,
+  );
   return (
     <div className="generation-bucket-inspector generation-wside">
-      <h3 className="generation-bucket-title" style={{ color: shade }}>
-        {group.name}
-      </h3>
-      <div className="generation-inspect-section">
-        <div className="generation-inspect-row">
+      <div className="generation-bucket-head">
+        <h3 className="generation-bucket-title" style={{ color: shade }}>
+          {group.name}
+        </h3>
+        <small className="generation-bucket-sub">{statusSub}</small>
+      </div>
+      <div className="generation-r-rows">
+        <div className="generation-r-row">
           <span>Planned chance</span>
           <b>{percent.format(group.chance)}%</b>
         </div>
-        <div className="generation-inspect-row">
+        <div className="generation-r-row">
           <span>RTP contribution</span>
           <b>{percent.format(rtpContribution)}%</b>
         </div>
-        {group.minimum > 0 && (
-          <div className="generation-inspect-row">
-            <span>Seed quota</span>
-            <b>{group.minimum.toLocaleString()}</b>
+        {group.minimum > 0 && group.retentionCap !== undefined ? (
+          <div className="generation-r-row">
+            <span>Quota / Cap</span>
+            <b>
+              {group.minimum.toLocaleString()} /{" "}
+              {group.retentionCap.toLocaleString()}
+            </b>
           </div>
+        ) : (
+          <>
+            {group.minimum > 0 && (
+              <div className="generation-r-row">
+                <span>Seed quota</span>
+                <b>{group.minimum.toLocaleString()}</b>
+              </div>
+            )}
+            {group.retentionCap !== undefined && (
+              <div className="generation-r-row">
+                <span>Retention cap</span>
+                <b>{group.retentionCap.toLocaleString()}</b>
+              </div>
+            )}
+          </>
         )}
-        {group.retentionCap !== undefined && (
-          <div className="generation-inspect-row">
-            <span>Retention cap</span>
-            <b>{group.retentionCap.toLocaleString()}</b>
-          </div>
-        )}
-        <div className="generation-inspect-row">
+        <div className="generation-r-row">
           <span>Retained</span>
-          <b>
+          <b
+            className={
+              group.saturated
+                ? "generation-gold"
+                : quotaMet
+                  ? "generation-green"
+                  : undefined
+            }
+          >
             {group.retained.toLocaleString()}
             {group.saturated && (
               <>
@@ -865,6 +930,44 @@ export function BucketInspectorContent({
           </b>
         </div>
       </div>
+      <div className="generation-div-grid" aria-label="Bucket diversity">
+        <div className="generation-div-item">
+          <small>
+            <span>Seeds</span>
+            <b>{group.retained.toLocaleString()}</b>
+          </small>
+          <div className="generation-mini" aria-hidden="true">
+            <i style={{ width: `${satPct}%`, background: shade }} />
+          </div>
+        </div>
+        <div className="generation-div-item">
+          <small>
+            <span>Grids</span>
+            <b>{totalGrids.toLocaleString()}</b>
+          </small>
+          <div className="generation-mini" aria-hidden="true">
+            <i style={{ width: `${gridsPct}%`, background: shade }} />
+          </div>
+        </div>
+        <div className="generation-div-item">
+          <small>
+            <span>Patterns</span>
+            <b>{totalPatterns.toLocaleString()}</b>
+          </small>
+          <div className="generation-mini" aria-hidden="true">
+            <i style={{ width: `${patternsPct}%`, background: shade }} />
+          </div>
+        </div>
+        <div className="generation-div-item">
+          <small>
+            <span>Experiences</span>
+            <b>{totalExperiences.toLocaleString()}</b>
+          </small>
+          <div className="generation-mini" aria-hidden="true">
+            <i style={{ width: `${expPct}%`, background: shade }} />
+          </div>
+        </div>
+      </div>
       <ExactOutcomes
         key={group.id}
         group={group}
@@ -873,26 +976,24 @@ export function BucketInspectorContent({
         dirtyPayout={dirtyPayout}
         onInspectPayout={onInspectPayout}
       />
-      <div className="generation-inspect-section">
-        <small>
-          Seed counts control variety. The planned chance stays fixed as the
-          bucket fills.
-        </small>
-        {onViewTarget && (
-          <button
-            type="button"
-            className="studio-preview-outline studio-preview-full"
-            onClick={() => onViewTarget(group)}
-          >
-            View target →
-          </button>
-        )}
-      </div>
+      {onViewTarget && (
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          onClick={() => onViewTarget(group)}
+        >
+          View target →
+        </button>
+      )}
     </div>
   );
 }
 
-function Shortfalls({ items }: { items: GenerationReport["shortfalls"] }) {
+export function Shortfalls({
+  items,
+}: {
+  items: GenerationReport["shortfalls"];
+}) {
   const [page, setPage] = useState(0);
   const count = Math.ceil(items.length / pageSize);
   const position = Math.min(page, Math.max(0, count - 1));
@@ -1586,6 +1687,13 @@ function TelemetryBentoCard({
   );
 }
 
+export type DiscoveryInspectorContext = {
+  group: GenerationReport["groups"][number] | undefined;
+  shade: string;
+  isIdle: boolean;
+  displayReport: GenerationReport | undefined;
+};
+
 export const Discovery = memo(function Discovery({
   frames,
   placeholderGroups,
@@ -1594,11 +1702,14 @@ export const Discovery = memo(function Discovery({
   autoPlay = false,
   liveRunning = false,
   commandBar,
+  beforeRunbox,
+  onSelectBucket,
   onViewTarget,
   weightedPayouts,
   dirtyPayout,
   onInspectPayout,
   inspectorOverride,
+  renderInspector,
 }: {
   frames: readonly Frame[];
   placeholderGroups?: GenerationReport["groups"] | undefined;
@@ -1607,12 +1718,16 @@ export const Discovery = memo(function Discovery({
   autoPlay?: boolean | undefined;
   liveRunning?: boolean;
   commandBar?: Omit<CommandStripProps, "vcr" | "progressPct"> | undefined;
+  beforeRunbox?: ReactNode;
+  onSelectBucket?: (() => void) | undefined;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
   weightedPayouts?: ReadonlySet<string> | undefined;
   dirtyPayout?: string | null | undefined;
   onInspectPayout?: ((groupId: string, payout: bigint) => void) | undefined;
   inspectorOverride?: { title: string; content: ReactNode } | undefined;
+  renderInspector?:
+    ((context: DiscoveryInspectorContext) => ReactNode) | undefined;
 }) {
   const { openInspector } = useStageInspector();
   const first = frames[0];
@@ -1869,12 +1984,9 @@ export const Discovery = memo(function Discovery({
   const groups = displayReport?.groups ?? placeholderGroups ?? [];
   const visibleGroups = groups.slice(page * pageSize, (page + 1) * pageSize);
   const selectedIndex = visibleGroups.findIndex(({ id }) => id === selection);
-  const group = !isIdle
-    ? ((selectedIndex >= 0 ? visibleGroups[selectedIndex] : undefined) ??
-      visibleGroups[0])
-    : selectedIndex >= 0
-      ? visibleGroups[selectedIndex]
-      : undefined;
+  const group =
+    (selectedIndex >= 0 ? visibleGroups[selectedIndex] : undefined) ??
+    visibleGroups[0];
   const groupShade = vesselShade(
     page * pageSize + (selectedIndex >= 0 ? selectedIndex : 0),
   );
@@ -2111,26 +2223,38 @@ export const Discovery = memo(function Discovery({
 
   return (
     <>
-      <StageInspector title={inspectorOverride?.title ?? "Bucket inspector"}>
-        {inspectorOverride ? (
-          inspectorOverride.content
-        ) : (
-          <BucketInspectorContent
-            group={group}
-            shade={groupShade}
-            weightedPayouts={weightedPayouts}
-            dirtyPayout={dirtyPayout}
-            onInspectPayout={onInspectPayout}
-            onViewTarget={onViewTarget}
-          />
-        )}
-      </StageInspector>
+      {renderInspector ? (
+        renderInspector({
+          group,
+          shade: groupShade,
+          isIdle,
+          displayReport,
+        })
+      ) : (
+        <StageInspector title={inspectorOverride?.title ?? "Bucket inspector"}>
+          {inspectorOverride ? (
+            inspectorOverride.content
+          ) : (
+            <BucketInspectorContent
+              group={group}
+              shade={groupShade}
+              isIdle={isIdle}
+              weightedPayouts={weightedPayouts}
+              dirtyPayout={dirtyPayout}
+              onInspectPayout={onInspectPayout}
+              onViewTarget={onViewTarget}
+            />
+          )}
+        </StageInspector>
+      )}
 
       <div
         className="generation-discovery-stage"
         data-tour="generate-discovery"
       >
         <CommandStrip {...effectiveCommandBar} />
+
+        {beforeRunbox}
 
         <section
           id="runbox"
@@ -2242,6 +2366,7 @@ export const Discovery = memo(function Discovery({
                   style={{ "--vessel-color": color } as CSSProperties}
                   onClick={() => {
                     setSelection(item.id);
+                    onSelectBucket?.();
                     openInspector();
                     emitTourEvent({ type: "generate:vessel" });
                   }}
@@ -2423,17 +2548,6 @@ export const Discovery = memo(function Discovery({
           />
         </div>
       </div>
-
-      {!isIdle && displayReport && first && latest && (
-        <section
-          className="studio-preview-card generation-card generation-summary-card"
-          aria-label="Pool summary"
-        >
-          <h3>Pool summary</h3>
-          <PoolSummary report={displayReport} />
-          <Shortfalls items={displayReport.shortfalls} />
-        </section>
-      )}
     </>
   );
 });

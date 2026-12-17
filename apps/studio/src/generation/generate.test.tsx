@@ -128,6 +128,40 @@ function mockTerminalJob({
   });
 }
 
+const noopOpen = () => undefined;
+
+function InspectorShell({
+  openInspector = noopOpen,
+  children,
+}: {
+  openInspector?: () => void;
+  children: ReactNode;
+}) {
+  const { store, metadataByStage, setStageHost } =
+    useStageInspectorHost(openInspector);
+  const title = metadataByStage.generate?.title ?? "Inspector";
+  return (
+    <StageInspectorHostProvider store={store}>
+      <StageInspectorScopeProvider
+        stageId="generate"
+        active={true}
+        openInspector={openInspector}
+      >
+        <main>{children}</main>
+        <aside aria-label={title}>
+          <h2>{title}</h2>
+          <StageInspectorPortalHosts
+            stages={["generate"]}
+            activeStage="generate"
+            available={true}
+            setStageHost={setStageHost}
+          />
+        </aside>
+      </StageInspectorScopeProvider>
+    </StageInspectorHostProvider>
+  );
+}
+
 describe("Generate extension bounds and defaults", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -161,13 +195,15 @@ describe("Generate extension bounds and defaults", () => {
       retentionPolicy: "global-limit",
     });
     render(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     expect(screen.queryByRole("button", { name: "Extend budget" })).toBeNull();
   });
@@ -179,13 +215,15 @@ describe("Generate extension bounds and defaults", () => {
       retentionPolicy: "global-limit",
     });
     render(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Extend budget" }));
     const seedInput = screen.getByLabelText("Seed limit");
@@ -214,13 +252,15 @@ describe("Generate extension bounds and defaults", () => {
       failure: "seed_budget",
     });
     render(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Extend budget" }));
     expect(screen.getByLabelText("Seed limit")).toHaveValue(20_000);
@@ -236,13 +276,15 @@ describe("Generate extension bounds and defaults", () => {
       failure: "retained_outcomes",
     });
     render(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     expect(
       screen.getByText(
@@ -298,13 +340,15 @@ describe("Generate extension bounds and defaults", () => {
     // Default preset is Standard (10,000 seeds / 2,048 retained); verify Exhaustive and Preview explicitly.
     mockState.targets = makeTargets(510);
     const { rerender } = render(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     expect(screen.getByLabelText("Seed limit")).toHaveValue(10_000);
     expect(screen.getByLabelText("Retained seed limit")).toHaveValue(2048);
@@ -322,13 +366,15 @@ describe("Generate extension bounds and defaults", () => {
     // Floor N = 511 + 2 = 513 > Preview maxRetained (512)
     mockState.targets = makeTargets(511);
     rerender(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     expect(screen.getByRole("button", { name: "Start search" })).toBeDisabled();
     expect(
@@ -387,13 +433,15 @@ describe("Generate extension bounds and defaults", () => {
       ],
     };
     render(
-      <Generate
-        draft={draftProp}
-        stage="generate"
-        available={["generate"]}
-        openStage={vi.fn()}
-        inspect={vi.fn()}
-      />,
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Extend budget" }));
     fireEvent.change(screen.getByLabelText("Retained seed limit"), {
@@ -414,37 +462,11 @@ describe("Generate extension bounds and defaults", () => {
     expect(screen.getByRole("button", { name: "Extend search" })).toBeEnabled();
   });
 
-  it("mounts a single right-rail Bucket inspector in idle and live states", () => {
+  it("opens Search console automatically on idle desktop mount and mounts a single StageInspector across Bucket, Run, and Weights", () => {
     const openInspector = vi.fn();
-    function InspectorShell({ children }: { children: ReactNode }) {
-      const { store, metadataByStage, setStageHost } =
-        useStageInspectorHost(openInspector);
-      const title = metadataByStage.generate?.title ?? "Inspector";
-      return (
-        <StageInspectorHostProvider store={store}>
-          <StageInspectorScopeProvider
-            stageId="generate"
-            active={true}
-            openInspector={openInspector}
-          >
-            <main>{children}</main>
-            <aside aria-label={title}>
-              <h2>{title}</h2>
-              <StageInspectorPortalHosts
-                stages={["generate"]}
-                activeStage="generate"
-                available={true}
-                setStageHost={setStageHost}
-              />
-            </aside>
-          </StageInspectorScopeProvider>
-        </StageInspectorHostProvider>
-      );
-    }
-
     vi.mocked(readLiveGeneration).mockReturnValue(null);
     const idleRender = render(
-      <InspectorShell>
+      <InspectorShell openInspector={openInspector}>
         <Generate
           draft={draftProp}
           stage="generate"
@@ -454,10 +476,21 @@ describe("Generate extension bounds and defaults", () => {
         />
       </InspectorShell>,
     );
-    const inspector = screen.getByRole("complementary", {
-      name: "Bucket inspector",
+    expect(openInspector).toHaveBeenCalledTimes(1);
+    const consoleRail = screen.getByRole("complementary", {
+      name: "Search console",
     });
-    expect(within(inspector).getByText("No bucket selected")).toBeVisible();
+    expect(consoleRail).toBeVisible();
+    const switcher = within(consoleRail).getByRole("group", {
+      name: "Inspector views",
+    });
+    expect(
+      within(switcher).getByRole("button", { name: "Run" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(switcher).getByRole("button", { name: "Bucket" }));
+    expect(
+      screen.getByRole("complementary", { name: "Bucket inspector" }),
+    ).toBeVisible();
     idleRender.unmount();
 
     vi.mocked(readLiveGeneration).mockReturnValue({
@@ -473,7 +506,7 @@ describe("Generate extension bounds and defaults", () => {
       failure: null,
     });
     render(
-      <InspectorShell>
+      <InspectorShell openInspector={openInspector}>
         <Generate
           draft={draftProp}
           stage="generate"
@@ -488,34 +521,8 @@ describe("Generate extension bounds and defaults", () => {
     ).toBeVisible();
   });
 
-  it("switches Discovery/Shortfall sub-tabs, status banner, and single StageInspector between Bucket inspector and Pool impact", () => {
+  it("switches single StageInspector between Bucket, Run shortfall, and Weights, supports payoutOnly approval, and expands Weights inline on tablets", () => {
     const openInspector = vi.fn();
-    function InspectorShell({ children }: { children: ReactNode }) {
-      const { store, metadataByStage, setStageHost } =
-        useStageInspectorHost(openInspector);
-      const title = metadataByStage.generate?.title ?? "Inspector";
-      return (
-        <StageInspectorHostProvider store={store}>
-          <StageInspectorScopeProvider
-            stageId="generate"
-            active={true}
-            openInspector={openInspector}
-          >
-            <main>{children}</main>
-            <aside aria-label={title}>
-              <h2>{title}</h2>
-              <StageInspectorPortalHosts
-                stages={["generate"]}
-                activeStage="generate"
-                available={true}
-                setStageHost={setStageHost}
-              />
-            </aside>
-          </StageInspectorScopeProvider>
-        </StageInspectorHostProvider>
-      );
-    }
-
     const reportWithShortfall: GenerationReport = {
       snapshotHash: hash,
       runHash: hash,
@@ -621,8 +628,9 @@ describe("Generate extension bounds and defaults", () => {
       reconnect: vi.fn(),
     });
 
-    render(
-      <InspectorShell>
+    // Desktop view: shortfall badge opens Run & budget rail with inline shortfall breakdown; Weights embeds inside rail.
+    const desktopView = render(
+      <InspectorShell openInspector={openInspector}>
         <Generate
           draft={draftProp}
           stage="generate"
@@ -633,35 +641,91 @@ describe("Generate extension bounds and defaults", () => {
       </InspectorShell>,
     );
 
-    // Command Strip shows shortfall badge & switches to Shortfall tab while keeping one StageInspector
     expect(screen.getByText("Budget reached")).toBeVisible();
     expect(
       screen.getByRole("complementary", { name: "Bucket inspector" }),
     ).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: /shortfall/u }));
-    const shortfall = screen.getByRole("region", { name: "Search shortfall" });
-    expect(
-      within(shortfall).getByRole("heading", {
-        name: "3 more 900× seeds needed",
-      }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("complementary", { name: "Bucket inspector" }),
-    ).toBeVisible();
+    expect(openInspector).toHaveBeenCalled();
+    const runRail = screen.getByRole("complementary", { name: "Run & budget" });
+    const shortfall = within(runRail).getByRole("region", {
+      name: "Search shortfall",
+    });
+    expect(within(shortfall).getByText("900× shortfall")).toBeVisible();
+    expect(within(shortfall).getByText("197 / 200 seeds")).toBeVisible();
 
-    // Clicking Inspect weights in Shortfall right rail switches to Discovery + Pool impact
-    fireEvent.click(screen.getByRole("button", { name: "Inspect weights" }));
-    expect(
-      screen.getByRole("complementary", { name: "Pool impact" }),
-    ).toBeVisible();
+    fireEvent.click(within(runRail).getByRole("button", { name: "Weights" }));
+    const weightsRail = screen.getByRole("complementary", {
+      name: "Pattern weights",
+    });
+    expect(within(weightsRail).getByText("Pool impact")).toBeVisible();
 
-    // Returning to Bucket inspector switches cleanly back without duplicate mount
     fireEvent.click(
-      screen.getByRole("button", { name: "Back to bucket inspector" }),
+      within(weightsRail).getByRole("button", { name: "Bucket" }),
     );
     expect(
       screen.getByRole("complementary", { name: "Bucket inspector" }),
     ).toBeVisible();
+    desktopView.unmount();
+
+    // Tablet viewport (641px–1099px): Weights expands inline in main column while rail keeps Pool impact.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media === "(min-width: 641px) and (max-width: 1099px)",
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const tabletView = render(
+      <InspectorShell openInspector={openInspector}>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Weights" }));
+    expect(
+      screen.getByRole("region", { name: "Pattern weights" }),
+    ).toBeVisible();
+    tabletView.unmount();
+
+    // Idle with roundTargetsRevision requires payout-only approval checkbox inside Search console.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.mocked(readLiveGeneration).mockReturnValue(null);
+    mockState.roundTargetsRevision = 7;
+    mockState.selection = {
+      owner: "test-owner",
+      current: null,
+      report: null,
+      saved: [],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    render(
+      <InspectorShell openInspector={openInspector}>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
+    );
+    const submitBtn = screen.getByRole("button", {
+      name: "Start payout-only search",
+    });
+    expect(submitBtn).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Search payout targets only"));
+    expect(submitBtn).toBeEnabled();
   });
 });

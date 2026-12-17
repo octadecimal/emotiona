@@ -18,7 +18,7 @@ it("opens discovery directly from the unchanged production Targets draft", async
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
-  expect(screen.getByRole("heading", { name: "Search budget" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Search console" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Start search" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
 });

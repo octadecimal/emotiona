@@ -962,16 +962,22 @@ h2[tabindex="-1"]:focus {
 }
 
 .account-row {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-card);
+  padding: 12px 14px;
+}
+
+.account-row-main {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  background: var(--color-card);
-  padding: 12px 14px;
 }
 
 .account-summary {
@@ -1012,8 +1018,39 @@ h2[tabindex="-1"]:focus {
   gap: 8px;
 }
 
+.account-logins {
+  border-top: 1px solid var(--color-line);
+  padding-top: 8px;
+  font-size: 13px;
+  color: var(--color-secondary);
+}
+
+.account-logins-toggle {
+  cursor: pointer;
+  color: var(--color-muted);
+  user-select: none;
+}
+
+.account-login-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.account-login-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.account-login-client {
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
-  .account-row {
+  .account-row-main {
     display: grid;
   }
   .account-actions .button {
