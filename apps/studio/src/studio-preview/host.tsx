@@ -309,6 +309,7 @@ export function StudioPreviewHost<Draft>({
   }, [opened, key, savedId]);
 
   useLayoutEffect(() => {
+    if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);
     if (surface === "chooser") choiceHeading.current?.focus();
     if (surface === "legacy" && returnFocus.current) {
       returnFocus.current = false;

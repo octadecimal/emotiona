@@ -1288,6 +1288,10 @@
   color: #fff;
 }
 
+.studio-preview .studio-preview-sheet-action:disabled {
+  background: #1b2535;
+}
+
 .studio-preview .studio-preview-sheet-action svg {
   width: 17px;
   height: 17px;

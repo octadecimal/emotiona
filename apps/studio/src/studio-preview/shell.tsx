@@ -97,23 +97,15 @@ function DraftHistoryList<Draft>({
         <span className="studio-preview-eyebrow">
           {phone ? "History" : "Draft history"}
         </span>
-        {phone ? (
+        {phone && (dirty || conflict || saved) ? (
           <span
             className={`studio-preview-status-pill${saved && !dirty && !conflict ? " saved" : ""}`}
           >
-            {(dirty || conflict || saved) && (
-              <span
-                className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
-                aria-hidden="true"
-              />
-            )}
-            {conflict
-              ? "Save conflict"
-              : dirty
-                ? "Unsaved"
-                : saved
-                  ? "Saved"
-                  : `${stepCount} ${stepCount === 1 ? "step" : "steps"}`}
+            <span
+              className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
+              aria-hidden="true"
+            />
+            {conflict ? "Save conflict" : dirty ? "Unsaved" : "Saved"}
           </span>
         ) : (
           <span className="studio-preview-muted">

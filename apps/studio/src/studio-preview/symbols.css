@@ -317,7 +317,8 @@
   }
 }
 
-.studio-preview .studio-overview-tile:hover:not(:disabled) {
+.studio-preview
+  .studio-overview-tile:hover:not(:disabled, [aria-pressed="true"]) {
   border-color: #4f6580;
   background: linear-gradient(140deg, #2a3e57, #1d2a3a);
 }

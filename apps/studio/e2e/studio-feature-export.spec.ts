@@ -104,10 +104,10 @@ async function retain(
 async function selectRun(page: Page, id: string) {
   const menu = await openSavedHistory(page);
   const history = menu.getByRole("region", { name: "Run history" });
-  await history
-    .getByText(`Account run · no saved game · ${id.slice(0, 8)}`)
-    .click();
-  const select = history.getByRole("button", { name: "Select verified run" });
+  const label = `Account run · no saved game · ${id.slice(0, 8)}`;
+  const entry = history.locator("details", { hasText: label });
+  await entry.getByText(label).click();
+  const select = entry.getByRole("button", { name: "Select verified run" });
   await select.click();
   await expect(select).toBeEnabled();
   await expect(history.getByRole("alert")).toHaveCount(0);
