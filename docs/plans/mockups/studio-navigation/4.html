@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup R2: compact sticky header and phone toolbar</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #05070b; color: #dfe6f2; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+  /* ---------- Review framing (not part of the product) ---------- */
+  .review { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 10px 18px; background: #1b1530; border-bottom: 1px solid #3b2f63; }
+  .review h1 { margin: 0; font-size: 14px; }
+  .review .rev { padding: 2px 8px; border-radius: 99px; background: #4b3a8a; font-size: 11px; font-weight: 700; }
+  .review a { color: #c9b8ff; font-size: 12px; }
+  .review fieldset { display: flex; gap: 4px; align-items: center; margin: 0; padding: 0; border: 0; }
+  .review legend { float: left; margin-right: 6px; color: #b9aee0; font-size: 12px; }
+  .review label { display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border: 1px solid #4b3a8a; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .review label:has(input:checked) { background: #4b3a8a; }
+  .review label:focus-within { outline: 2px solid #c9b8ff; }
+  .review input[type=radio] { position: absolute; opacity: 0; }
+  .review small { color: #b9aee0; }
+  .question { padding: 12px 18px 0; color: #b9aee0; max-width: 1150px; }
+  .stage-area { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; padding: 18px; }
+  .device-label { margin: 0 0 6px; color: #b9aee0; font-size: 12px; font-weight: 600; }
+  .desktop-scale { width: calc(1280px * .78); height: calc(640px * .78); }
+  .desktop-scale > .device { transform: scale(.78); transform-origin: 0 0; }
+  .notes { max-width: 1150px; padding: 0 18px 40px; color: #c9d2e0; }
+  .notes h2 { font-size: 14px; color: #fff; margin-top: 22px; }
+  .notes li { margin: 4px 0; }
+
+  /* ---------- Device frame ---------- */
+  .device { --bg: #0b0f16; --raised: #111620; --surface: #131923; --border: #2a3545; --hover: #283747; --text: #f1f5fc; --muted: #a5b6cc; --dim: #7d8aa0; --accent: #68e5ca; --accent-soft: #203b3d; --gutter: 22px; --inset: 18px;
+    position: relative; overflow: hidden; border: 1px solid #2f3a4c; border-radius: 14px; background: var(--bg); color: var(--text); font-variant-numeric: tabular-nums; }
+  .device.phone { --gutter: 12px; border-radius: 30px; border-width: 8px; border-color: #1d232e; }
+  .device button { font: inherit; color: inherit; }
+  .device :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .scroll { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---------- Sticky chrome: one set of controls, rearranged by CSS ---------- */
+  .slot { position: sticky; top: 0; z-index: 5; pointer-events: none; }
+  .chrome { pointer-events: auto; overflow-x: clip; background: var(--raised); }
+  [data-condensed=true] .chrome { box-shadow: 0 1px 0 var(--border), 0 6px 16px rgb(0 0 0 / 30%); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-width: 0; padding: 12px var(--gutter) 0; }
+  .brand { display: inline-flex; flex: none; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: -.5px; }
+  .brand svg { width: 28px; height: 28px; }
+  .brand span { display: inline-block; max-width: 8rem; overflow: hidden; }
+  .game { min-width: 0; overflow: hidden; padding-inline-start: 12px; margin-inline-start: 4px; border-inline-start: 1px solid var(--border); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .spacer { flex: 1 1 auto; }
+  .panels, .tools { display: flex; flex: none; gap: 3px; align-items: center; }
+  .tools { padding-inline-start: 8px; border-inline-start: 1px solid var(--border); }
+  .ghost { min-height: 30px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; cursor: pointer; font-size: 12px; font-weight: 550; }
+  .ghost:hover { background: var(--hover); }
+  .ghost[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+  .icon-btn { position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; color: var(--muted); }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn svg { width: 19px; height: 19px; }
+  /* Keyboard-reachable tooltip from the accessible name. */
+  .icon-btn[data-tip]:is(:hover, :focus-visible)::after { content: attr(data-tip); position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; padding: 4px 8px; border-radius: 6px; background: #e8edf5; color: #0b0f16; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+
+  /* Stages: at rest a left-aligned row under the header; condensed (desktop) inline after the game name. */
+  .stages { order: 10; display: flex; flex: 1 0 100%; gap: 2px; margin: 10px calc(-1 * var(--gutter)) 0; padding: 0 var(--gutter); border-top: 1px solid var(--border); }
+  .stages button { position: relative; min-height: 40px; padding: 8px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 550; line-height: 1.15; }
+  .stages button[aria-current] { border-bottom-color: var(--accent); color: var(--accent); }
+  .stages button:disabled { color: var(--dim); cursor: default; }
+  .stages small { display: block; font-size: 10px; font-weight: 500; }
+
+  .desktop[data-condensed=true] .bar { flex-wrap: nowrap; padding-block: 4px; }
+  .desktop[data-condensed=true] .brand { gap: 0; }
+  .desktop[data-condensed=true] .brand svg { width: 22px; height: 22px; }
+  .desktop[data-condensed=true] .brand span { max-width: 0; opacity: 0; }
+  .desktop[data-condensed=true] .stages { order: 0; flex: 0 1 auto; align-self: stretch; margin: 0 0 0 6px; padding: 0; border: 0; }
+  .desktop[data-condensed=true] .stages button { min-height: 36px; padding: 0 9px; font-size: 12px; font-weight: 600; }
+  .desktop[data-condensed=true] .stages small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Help and Return become icons only when condensed on desktop. */
+  .desktop .icon-only { display: none; }
+  .desktop[data-condensed=true] .text-only { display: none; }
+  .desktop[data-condensed=true] .icon-only { display: inline-grid; }
+
+  /* ---------- Phone ---------- */
+  .phone .bar { flex-wrap: nowrap; column-gap: 0; padding: 8px 4px 8px var(--gutter); }
+  .phone .brand { gap: 0; }
+  .phone .brand svg { width: 26px; height: 26px; }
+  .phone .brand span { max-width: 0; opacity: 0; }
+  .phone .game { flex: 1 1 auto; margin-inline-start: 10px; padding-inline-start: 10px; font-size: 15px; }
+  .phone .stages { display: none; }
+  .phone .tools { gap: 0; padding: 0; border: 0; }
+  .phone .icon-btn { width: 44px; height: 44px; }
+  .phone[data-condensed=true] .bar { padding-block: 0; }
+  .phone[data-condensed=true] .brand svg { width: 22px; height: 22px; }
+  .phone[data-condensed=true] .game { font-size: 13px; }
+  .badge { position: absolute; top: 6px; right: 5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #092622; font-size: 10px; font-weight: 800; line-height: 16px; }
+
+  .toolbar { position: absolute; inset: auto 0 0; z-index: 8; display: flex; padding: 0 4px var(--inset); border-top: 1px solid var(--border); background: var(--raised); box-shadow: 0 -6px 18px rgb(0 0 0 / 35%); }
+  .phone[data-toolbar-hidden=true] .toolbar { transform: translateY(100%); }
+  .toolbar button { display: flex; flex: 1 1 0; min-width: 0; height: 52px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 10px; font-weight: 600; line-height: 1.1; }
+  .toolbar button span:not(.sr) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar button svg { box-sizing: content-box; width: 21px; height: 21px; padding: 3px 14px; border-radius: 99px; }
+  .w320 .toolbar button svg { padding: 3px 10px; }
+  .toolbar button[aria-current] { color: var(--accent); }
+  .toolbar button[aria-current] svg { background: var(--accent-soft); }
+  .toolbar button:disabled { color: var(--dim); cursor: default; }
+  .home-indicator { position: absolute; left: 50%; bottom: 6px; z-index: 9; width: 120px; height: 4px; margin-left: -60px; border-radius: 4px; background: #e8edf5; opacity: .55; }
+  .w320 .home-indicator { width: 96px; margin-left: -48px; }
+
+  /* Panels sheet: a modal dialog; list first, then the chosen panel in the same sheet. */
+  .sheet-scrim { position: absolute; inset: 0; z-index: 20; display: none; background: rgb(0 0 0 / 55%); }
+  .sheet { position: absolute; inset: auto 0 0; z-index: 21; display: none; max-height: 72%; overflow: auto; overscroll-behavior: contain; padding: 6px 10px calc(10px + var(--inset)); border-radius: 16px 16px 0 0; border-top: 1px solid var(--border); background: var(--surface); }
+  .open .sheet, .open .sheet-scrim { display: block; }
+  .sheet .grab { width: 36px; height: 4px; margin: 0 auto 6px; border-radius: 4px; background: #3a475a; }
+  .sheet-head { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+  .sheet-head h2 { flex: 1; margin: 0 4px; color: var(--accent); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; }
+  .sheet-head h2:focus { outline: none; }
+  .sheet-head .icon-btn { width: 44px; height: 44px; }
+  .sheet-list button { display: flex; width: 100%; min-height: 48px; align-items: center; gap: 12px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font-size: 15px; text-align: start; }
+  .sheet-list button:hover { background: var(--hover); }
+  .sheet-list button svg { width: 20px; height: 20px; color: var(--muted); }
+  .sheet-list button span { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
+  .sheet-list button[aria-current] { background: var(--accent-soft); color: var(--accent); }
+  .panel-body { display: grid; gap: 8px; padding: 4px 4px 8px; }
+  .panel-body .row { display: flex; justify-content: space-between; min-height: 44px; align-items: center; padding: 0 10px; border-radius: 8px; background: #0f151e; }
+
+  /* ---------- Content ---------- */
+  .hero { position: relative; overflow: hidden; padding: 20px var(--gutter); background: linear-gradient(180deg, #172535, #131e2a); }
+  .hero::after { content: ""; position: absolute; inset: auto 0 0; height: 34px; background: linear-gradient(170deg, transparent 40%, #244150 41%, #244150 60%, #172d3d 61%); opacity: .8; }
+  .hero p { margin: 0; color: var(--muted); font-size: 12px; }
+  .hero h2 { margin: 2px 0 0; font-size: 22px; }
+  .phone .hero h2 { font-size: 19px; }
+  .work { display: grid; gap: 12px; padding: 16px var(--gutter) 24px; }
+  .phone .status { padding-bottom: calc(52px + var(--inset) + 12px); }
+  .desktop .work { grid-template-columns: minmax(0, 1fr) 280px; align-items: start; }
+  .card { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .card h3 { margin: 0; font-size: 13px; }
+  .card p { margin: 0; color: var(--muted); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .kpi { padding: 10px; border-radius: 8px; background: #0f151e; }
+  .kpi b { display: block; font-size: 18px; }
+  .kpi span { color: var(--muted); font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: end; }
+  th:first-child, td:first-child { text-align: start; }
+  th { color: var(--muted); font-weight: 600; }
+  .bar-fill { height: 6px; border-radius: 4px; background: var(--accent-soft); }
+  .bar-fill i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+  .side { position: sticky; top: 56px; }
+  .status { padding: 10px var(--gutter); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .field { display: grid; gap: 4px; }
+  .field input { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #0c111a; color: var(--text); font: inherit; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .bar, .brand, .brand svg, .stages button, .game { transition: padding .16s ease, gap .16s ease, width .16s ease, height .16s ease, min-height .16s ease, font-size .16s ease; }
+    .brand span { transition: max-width .16s ease, opacity .12s ease; }
+    .chrome { transition: box-shadow .16s ease; }
+    .toolbar { transition: transform .2s ease; }
+    .toolbar button svg { transition: background-color .16s ease; }
+  }
+</style>
+</head>
+<body>
+<div class="review" role="region" aria-label="Mockup controls">
+  <h1>Compact sticky header and phone toolbar</h1>
+  <span class="rev">Revision 2</span>
+  <fieldset><legend>State</legend>
+    <label><input type="radio" name="state" value="scroll" checked> Follow scroll</label>
+    <label><input type="radio" name="state" value="rest"> At rest</label>
+    <label><input type="radio" name="state" value="condensed"> Condensed</label>
+  </fieldset>
+  <fieldset><legend>Phone toolbar while scrolling</legend>
+    <label><input type="radio" name="toolbar" value="retract" checked> Hides scrolling down, returns scrolling up <small>(recommended)</small></label>
+    <label><input type="radio" name="toolbar" value="always"> Always shown</label>
+  </fieldset>
+</div>
+<p class="question"><strong>Decision:</strong> the compact desktop header, the phone top bar with icon Help and Return, six stages in a bottom toolbar, panels in a sheet, and whether the toolbar stays on screen while scrolling. Scroll inside any frame. Stage switching, the Panels sheet and its panels work; other buttons only show layout.</p>
+
+<div class="stage-area">
+  <div>
+    <p class="device-label">Desktop 1280 (shown at 78%)</p>
+    <div class="desktop-scale"><div class="device desktop" style="width:1280px;height:640px" data-device></div></div>
+  </div>
+  <div>
+    <p class="device-label">Phone 390</p>
+    <div class="device phone" style="width:406px;height:780px" data-device></div>
+  </div>
+  <div>
+    <p class="device-label">Phone 320</p>
+    <div class="device phone w320" style="width:336px;height:660px" data-device></div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>Revision 2: what changed after the OpenAI review</h2>
+  <ul>
+    <li><b>Toolbar is 52px plus the home-indicator inset</b> (Revision 1 was 82px in total). With "Hides scrolling down" a phone gets more room than today while reading, 44px of header instead of 73px. The toolbar slides back as soon as you scroll up, reach the bottom, or move keyboard focus into it.</li>
+    <li><b>Panels open inside the sheet.</b> Choose a panel and the sheet shows it, with Back to the list and a Close button. It behaves as a modal: focus moves into it and stays there, the page behind is inert, Escape closes it, and focus returns to Panels. The Panels button carries a badge when Issues has something to show.</li>
+    <li><b>One set of stage tabs on desktop.</b> The same buttons move from their own row into the header row, so keyboard focus survives the change. At rest they sit left-aligned instead of spread across the width, so they move about 200px rather than 600px.</li>
+    <li><b>No empty band under the shrunk header.</b> It shrinks only once you've scrolled past the height it loses, and grows back just before that point, so content never shows a gap.</li>
+    <li><b>The phone title shows only the game name.</b> The toolbar and page heading already show the stage, and "Midnight Valley · Targets" didn't fit at 320px. Unavailable stages are brighter and still announced as "Unavailable".</li>
+    <li>Animations respect reduced motion. Help and Return show tooltips on hover and keyboard focus.</li>
+  </ul>
+  <h2>For the plan</h2>
+  <ul>
+    <li>Between 641px and about 1100px the desktop header keeps today's two compact rows. Tablets get the desktop layout, not the toolbar.</li>
+    <li>The toolbar hides while the on-screen keyboard is open. Pages reserve its height at the bottom so the last field and the save status are never covered.</li>
+  </ul>
+</section>
+
+<template id="product">
+  <div class="scroll">
+    <div class="slot">
+      <div class="chrome">
+        <header class="bar">
+          <span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#68e5ca" d="M16 3l2.6 3.4 4.2-.9.9 4.2L27 13.4 25 17l2 3.6-3.3 2.7-.9 4.2-4.2-.9L16 30l-2.6-3.4-4.2.9-.9-4.2L5 20.6 7 17l-2-3.6 3.3-2.7.9-4.2 4.2.9z"/><circle cx="16" cy="16.5" r="5" fill="#0b0f16"/></svg><span>Emotiona</span></span>
+          <span class="game">Midnight Valley</span>
+          <nav class="stages" aria-label="Studio stages"></nav>
+          <span class="spacer"></span>
+          <div class="panels desktop-only" role="group" aria-label="Utility panels">
+            <button class="ghost" type="button">Inspector</button><button class="ghost" type="button">Preview</button><button class="ghost" type="button" aria-pressed="true">Math</button><button class="ghost" type="button">Issues</button><button class="ghost" type="button">Jobs</button>
+          </div>
+          <div class="tools">
+            <button class="icon-btn panels-btn phone-only" type="button" aria-label="Panels, 1 issue" data-tip="Panels" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14 4v16M16.5 8h2M16.5 11h2"/></svg><span class="badge" aria-hidden="true">1</span></button>
+            <button class="ghost text-only desktop-only" type="button">Help</button>
+            <button class="icon-btn icon-only" type="button" aria-label="Help" data-tip="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4"/></svg></button>
+            <button class="ghost text-only desktop-only" type="button">Return to existing Studio</button>
+            <button class="icon-btn icon-only" type="button" aria-label="Return to existing Studio" data-tip="Return to existing Studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+          </div>
+        </header>
+      </div>
+    </div>
+    <div class="hero"><p>Midnight Valley</p><h2 class="stage-title">Targets</h2></div>
+    <div class="work">
+      <div style="display:grid;gap:12px;min-width:0">
+        <div class="card"><h3>Return to player</h3><div class="kpis"><div class="kpi"><b>96.20%</b><span>Target RTP</span></div><div class="kpi"><b>96.18%</b><span>Estimated</span></div><div class="kpi"><b>1 in 3.4</b><span>Hit rate</span></div><div class="kpi"><b>5000×</b><span>Max award</span></div></div></div>
+        <div class="card"><h3>Payout ranges</h3><table><thead><tr><th>Range</th><th>Share</th><th>Target</th></tr></thead><tbody>
+          <tr><td>0×</td><td>70.6%</td><td>70.0%</td></tr><tr><td>0.1–1×</td><td>14.2%</td><td>15.0%</td></tr><tr><td>1–5×</td><td>10.9%</td><td>10.5%</td></tr><tr><td>5–20×</td><td>3.6%</td><td>3.8%</td></tr><tr><td>20–100×</td><td>0.6%</td><td>0.6%</td></tr><tr><td>100×+</td><td>0.1%</td><td>0.1%</td></tr></tbody></table></div>
+        <div class="card"><h3>Contributions</h3><p>Base game 71%, free spins 24%, bonus picks 5%.</p><div class="bar-fill"><i style="width:71%"></i></div><div class="bar-fill"><i style="width:24%"></i></div><div class="bar-fill"><i style="width:5%"></i></div></div>
+        <div class="card"><h3>Feasibility</h3><p>All six range targets can be met within the current reel strips. Locked awards: Amber 1.75×, Lantern 4×.</p></div>
+        <div class="card"><h3>Award ladder</h3><table><tbody><tr><td>Amber</td><td>1.75×</td></tr><tr><td>Lantern</td><td>4×</td></tr><tr><td>Owl</td><td>10×</td></tr><tr><td>Moon</td><td>40×</td></tr><tr><td>Valley</td><td>250×</td></tr></tbody></table></div>
+        <div class="card"><h3>Target RTP</h3><label class="field">Return to player (%)<input inputmode="decimal" value="96.20"></label></div>
+      </div>
+      <aside class="card side desktop-only"><h3 style="color:var(--accent);font-size:10px;letter-spacing:1.5px;text-transform:uppercase">Math</h3><p>Known winning round · 2.75×</p><p>Variance 11.4 · σ 3.38</p></aside>
+    </div>
+    <footer class="status">Session-only draft · Unsaved changes</footer>
+  </div>
+  <nav class="toolbar phone-only" aria-label="Studio stages"></nav>
+  <div class="home-indicator phone-only" aria-hidden="true"></div>
+  <div class="sheet-scrim phone-only"></div>
+  <div class="sheet phone-only" role="dialog" aria-modal="true">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button class="icon-btn sheet-back" type="button" aria-label="Back to panels" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 class="sheet-title" tabindex="-1">Panels</h2>
+      <button class="icon-btn sheet-close" type="button" aria-label="Close panels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="sheet-list"></div>
+    <div class="panel-body" hidden></div>
+  </div>
+</template>
+
+<script>
+const stages = [
+  { id: "Game", ready: true, icon: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15 4v16"/>' },
+  { id: "Targets", ready: true, icon: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>' },
+  { id: "Optimize", ready: false, icon: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>' },
+  { id: "Generate", ready: false, icon: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>' },
+  { id: "Analyze", ready: false, icon: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>' },
+  { id: "Export", ready: false, icon: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/>' },
+];
+const panels = [
+  { id: "Inspector", note: "Amber selected", icon: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>', rows: [["Symbol", "Amber"], ["Award", "1.75×"], ["Lock", "Locked"]] },
+  { id: "Preview", note: "", icon: '<path d="M8 5v14l11-7z"/>', rows: [["Round", "#4812"], ["Total", "2.75×"]] },
+  { id: "Math", note: "2.75×", icon: '<path d="M18 5H7l6 7-6 7h11"/>', rows: [["Known winning round", "2.75×"], ["Variance", "11.4"], ["σ", "3.38"]] },
+  { id: "Issues", note: "1 issue", icon: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>', rows: [["Estimates stale", "Rerun Math"]] },
+  { id: "Jobs", note: "Idle", icon: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>', rows: [["No jobs running", ""]] },
+];
+const svg = (paths, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const devices = [...document.querySelectorAll("[data-device]")];
+let forced = "scroll";
+let toolbarMode = "retract";
+
+devices.forEach((device, index) => {
+  const phone = device.classList.contains("phone");
+  device.append(document.getElementById("product").content.cloneNode(true));
+  device.querySelectorAll(phone ? ".desktop-only" : ".phone-only").forEach((el) => el.remove());
+  const slot = device.querySelector(".slot");
+  const chrome = device.querySelector(".chrome");
+  const scroller = device.querySelector(".scroll");
+  let current = "Targets";
+
+  function render() {
+    const focused = document.activeElement?.dataset?.stage;
+    const nav = device.querySelector(".stages");
+    if (nav) nav.innerHTML = stages.map((s) => `<button type="button" data-stage="${s.id}" ${s.id === current ? 'aria-current="page"' : ""} ${s.ready ? "" : "disabled"}>${s.id}${s.ready ? "" : "<small> Unavailable</small>"}</button>`).join("");
+    const bar = device.querySelector(".toolbar");
+    if (bar) bar.innerHTML = stages.map((s) => `<button type="button" data-stage="${s.id}" ${s.id === current ? 'aria-current="page"' : ""} ${s.ready ? "" : "disabled"}>${svg(s.icon, 21)}<span>${s.id}</span>${s.ready ? "" : '<span class="sr"> Unavailable</span>'}</button>`).join("");
+    device.querySelectorAll(".stage-title").forEach((el) => (el.textContent = current));
+    device.querySelectorAll("button[data-stage]").forEach((b) => b.addEventListener("click", () => { current = b.dataset.stage; render(); }));
+    if (focused) device.querySelector(`button[data-stage="${focused}"]`)?.focus();
+  }
+  render();
+
+  // Condense only past the height the chrome loses, so no empty band shows under it.
+  let condensed = false, expanded = 0, small = 44, lastY = 0, hidden = false;
+  function apply() {
+    device.dataset.condensed = forced === "scroll" ? condensed : forced === "condensed";
+    device.dataset.toolbarHidden = phone && toolbarMode === "retract" && hidden && forced !== "rest";
+  }
+  function measure() {
+    if (device.dataset.condensed !== "true") { expanded = chrome.offsetHeight; slot.style.height = expanded + "px"; }
+  }
+  scroller.addEventListener("scroll", () => {
+    const y = scroller.scrollTop;
+    const lose = Math.max(0, expanded - small);
+    condensed = condensed ? y >= Math.max(4, lose - 12) : y > Math.max(24, lose);
+    const atEnd = y + scroller.clientHeight >= scroller.scrollHeight - 2;
+    if (y > lastY + 4 && y > 80 && !atEnd) hidden = true;
+    else if (y < lastY - 4 || atEnd || y < 80) hidden = false;
+    lastY = y;
+    apply();
+  }, { passive: true });
+  measure();
+  apply();
+  device.apply = apply;
+  chrome.addEventListener("transitionend", measure);
+  device.querySelector(".toolbar")?.addEventListener("focusin", () => { hidden = false; apply(); });
+
+  // Panels sheet as a modal dialog.
+  const panelsBtn = device.querySelector(".panels-btn");
+  if (!panelsBtn) return;
+  const sheet = device.querySelector(".sheet");
+  const title = sheet.querySelector(".sheet-title");
+  title.id = `sheet-title-${index}`;
+  sheet.setAttribute("aria-labelledby", title.id);
+  const list = sheet.querySelector(".sheet-list");
+  const body = sheet.querySelector(".panel-body");
+  const back = sheet.querySelector(".sheet-back");
+  const toolbar = device.querySelector(".toolbar");
+  const chromeBar = device.querySelector(".slot");
+  let active = null;
+  list.innerHTML = panels.map((p) => `<button type="button" data-panel="${p.id}">${svg(p.icon, 20)}${p.id}<span>${p.note}</span></button>`).join("");
+  function showList() {
+    body.hidden = true; list.hidden = false; back.hidden = true; title.textContent = "Panels";
+    list.querySelectorAll("button").forEach((b) => b.toggleAttribute("aria-current", b.dataset.panel === active));
+    (list.querySelector("[aria-current]") || list.querySelector("button")).focus();
+  }
+  function showPanel(id) {
+    active = id;
+    const p = panels.find((x) => x.id === id);
+    body.innerHTML = p.rows.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join("");
+    list.hidden = true; body.hidden = false; back.hidden = false; title.textContent = id;
+    title.focus();
+  }
+  function setInert(value) { [scroller, toolbar, chromeBar].forEach((el) => (el.inert = value)); }
+  function open() { device.classList.add("open"); setInert(true); showList(); }
+  function close() { device.classList.remove("open"); setInert(false); panelsBtn.focus(); }
+  panelsBtn.addEventListener("click", open);
+  list.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) showPanel(b.dataset.panel); });
+  back.addEventListener("click", showList);
+  sheet.querySelector(".sheet-close").addEventListener("click", close);
+  device.querySelector(".sheet-scrim").addEventListener("click", close);
+  sheet.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Tab") {
+      const items = [...sheet.querySelectorAll("button")].filter((b) => !b.hidden && b.offsetParent);
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+});
+
+document.querySelectorAll(".review input").forEach((input) => input.addEventListener("change", () => {
+  if (input.name === "state") forced = input.value;
+  if (input.name === "toolbar") toolbarMode = input.value;
+  devices.forEach((d) => d.apply());
+}));
+</script>
+</body>
+</html>
