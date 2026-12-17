@@ -31,7 +31,7 @@ import {
 
 type Rule = WinRules["rules"][number];
 
-const labels: Record<string, string> = {
+export const winRuleLabels: Record<string, string> = {
   sum: "Sum",
   highest: "Highest",
   priority: "First paying rule by priority",
@@ -53,6 +53,8 @@ const labels: Record<string, string> = {
   substitution: "Used as a substitute",
   grid: "Anywhere on the grid",
 };
+
+const labels = winRuleLabels;
 
 function newRule(id: string, kind: Rule["kind"], symbol = ""): Rule {
   return {
@@ -76,10 +78,51 @@ const buffers = new WeakMap<
   ReturnType<typeof signal<WinRules | undefined>>
 >();
 
-function getBuffer(draft: StudioDraft<LinesDraft>) {
+export function winRulesBuffer(draft: StudioDraft<LinesDraft>) {
   const buffer = buffers.get(draft) ?? signal<WinRules | undefined>(undefined);
   buffers.set(draft, buffer);
   return buffer;
+}
+
+export function editableWinRules(
+  committed: WinRules | undefined,
+  pending: WinRules | undefined,
+): WinRules {
+  if (pending) return pending;
+  if (!committed) return classicWinRules;
+  return {
+    ...committed,
+    rules: committed.rules.map((rule) => ({
+      ...rule,
+      awards: rule.awards.map((award) => ({
+        ...award,
+        amount: formatAmount(BigInt(award.amount)).slice(0, -1),
+      })),
+    })),
+  };
+}
+
+export function commitWinRules(
+  draft: StudioDraft<LinesDraft>,
+  label: string,
+  settings: WinRules,
+) {
+  const winRules = {
+    ...settings,
+    rules: settings.rules.map((rule) => ({
+      ...rule,
+      awards: rule.awards.map((award) => ({
+        ...award,
+        amount: awardUnits([award.amount], "exact"),
+      })),
+    })),
+  };
+  draft.edit(label, (current) => {
+    const next = { ...current, winRules };
+    delete next.autoFreeSpinsWinRules;
+    delete next.autoGridEffectsWinRules;
+    return next;
+  });
 }
 
 function Mode<const T extends string>({
@@ -504,23 +547,10 @@ export function WinRulesEditor({
   draft: StudioDraft<LinesDraft>;
   value: LinesDraft;
 }) {
-  const buffer = getBuffer(draft);
+  const buffer = winRulesBuffer(draft);
   const pending = useStudioValue(buffer);
   const committed = value.winRules;
-  const settings =
-    pending ??
-    (committed
-      ? {
-          ...committed,
-          rules: committed.rules.map((rule) => ({
-            ...rule,
-            awards: rule.awards.map((award) => ({
-              ...award,
-              amount: formatAmount(BigInt(award.amount)).slice(0, -1),
-            })),
-          })),
-        }
-      : classicWinRules);
+  const settings = editableWinRules(committed, pending);
   const [error, setError] = useState("");
   const symbols = value.symbols.filter(({ enabled }) => enabled);
 
@@ -538,22 +568,7 @@ export function WinRulesEditor({
 
   function apply() {
     try {
-      const winRules = {
-        ...settings,
-        rules: settings.rules.map((rule) => ({
-          ...rule,
-          awards: rule.awards.map((award) => ({
-            ...award,
-            amount: awardUnits([award.amount], "exact"),
-          })),
-        })),
-      };
-      draft.edit("Apply win rules", (current) => {
-        const next = { ...current, winRules };
-        delete next.autoFreeSpinsWinRules;
-        delete next.autoGridEffectsWinRules;
-        return next;
-      });
+      commitWinRules(draft, "Apply win rules", settings);
       reset();
     } catch (error) {
       setError(
