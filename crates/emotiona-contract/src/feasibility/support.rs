@@ -203,7 +203,10 @@ pub fn inspect_support(
     seeds: &[Seed],
     search_budget: usize,
 ) -> Result<SupportEvidence, SupportError> {
-    if search_budget > MAX_SEARCH_SEEDS || seeds.len() > search_budget {
+    if seeds.len() > MAX_SEARCH_SEEDS
+        || search_budget > crate::generation::MAX_SEED_BUDGET as usize
+        || seeds.len() > search_budget
+    {
         return Err(SupportError::SearchLimit);
     }
     if seeds.iter().collect::<BTreeSet<_>>().len() != seeds.len() {

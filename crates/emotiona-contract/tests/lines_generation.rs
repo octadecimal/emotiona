@@ -44,6 +44,7 @@ fn settings(seed_budget: u32) -> Settings {
         evidence_seeds: 0,
         enumeration_limit: 72,
         max_retained: seed_budget,
+        retention_policy: Default::default(),
     }
 }
 

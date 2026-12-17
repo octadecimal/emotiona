@@ -3,6 +3,7 @@ mod breakdown;
 mod discovery;
 mod fit;
 mod pool;
+mod retention;
 mod sampling;
 
 pub use breakdown::Breakdown;
@@ -12,8 +13,10 @@ pub use fit::{
     FitPreferences, FitStop,
 };
 pub use pool::{Bucket, DiversityShortfall, PatternPins, Pool};
+pub use retention::RetentionPolicy;
 
 use crate::{
+    Amount,
     feasibility::{
         Blocker, FrozenAllocation, MAX_SEARCH_SEEDS, PlanInput, SupportError, assess,
         inspect_support,
@@ -24,9 +27,11 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 pub const GENERATION_VERSION: u32 = 1;
-pub const MAX_SEED_BUDGET: u32 = MAX_SEARCH_SEEDS as u32;
+pub const MAX_SEED_BUDGET: u32 = 500_000;
+pub const MAX_RETAINED_SEEDS: u32 = 10_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -39,6 +44,8 @@ pub struct Settings {
     pub evidence_seeds: u32,
     pub enumeration_limit: u64,
     pub max_retained: u32,
+    #[serde(default, skip_serializing_if = "RetentionPolicy::is_global_limit")]
+    pub retention_policy: RetentionPolicy,
 }
 
 #[derive(Debug)]
@@ -69,6 +76,7 @@ pub struct Generation<'a> {
     run_hash: String,
     settings: Settings,
     weights: sampling::IntegerWeights,
+    retention: Option<retention::RetentionPlan>,
     pattern_pins: PatternPins,
     diversity_fits: DiversityFits,
 }
@@ -123,6 +131,13 @@ impl<'a> Generation<'a> {
             &(GENERATION_VERSION, &plan_hash, settings),
         )?;
         let weights = sampling::IntegerWeights::new(allocation.exacts())?;
+        let retention = match settings.retention_policy {
+            RetentionPolicy::GlobalLimit => None,
+            RetentionPolicy::PerBucket => Some(retention::RetentionPlan::new(
+                &allocation,
+                settings.max_retained,
+            )),
+        };
         Ok(Self {
             snapshot,
             allocation,
@@ -130,6 +145,7 @@ impl<'a> Generation<'a> {
             run_hash,
             settings,
             weights,
+            retention,
             pattern_pins: PatternPins::new(),
             diversity_fits: DiversityFits::new(),
         })
@@ -153,6 +169,21 @@ impl<'a> Generation<'a> {
 
     pub fn settings(&self) -> Settings {
         self.settings
+    }
+
+    /// Deterministic per-bucket retention caps for per-bucket runs, or `None`
+    /// under the legacy global retention limit.
+    pub fn retention_caps(&self) -> Option<BTreeMap<Amount, u32>> {
+        self.retention
+            .as_ref()
+            .map(retention::RetentionPlan::caps_by_payout)
+    }
+
+    /// True for a per-bucket run once every positive bucket is saturated and
+    /// all exact, remainder, and whole-range diversity minima are satisfied.
+    pub fn is_saturated(&self, discovery: &Discovery) -> Result<bool, Error> {
+        self.check_discovery(discovery)?;
+        Ok(discovery.is_saturated())
     }
 
     /// Refinement changes the pool, while the discovery identity remains
@@ -224,7 +255,9 @@ impl Settings {
         if self.seed_budget == 0
             || self.seed_budget > MAX_SEED_BUDGET
             || self.evidence_seeds > self.seed_budget
+            || self.evidence_seeds as usize > MAX_SEARCH_SEEDS
             || self.max_retained > self.seed_budget
+            || self.max_retained > MAX_RETAINED_SEEDS
         {
             return Err(Error::SeedLimit);
         }

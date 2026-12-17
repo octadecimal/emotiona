@@ -1,4 +1,4 @@
-use super::{Error, Generation, digest_hex, is_zero};
+use super::{Error, Generation, digest_hex, is_zero, retention::RetentionTracker};
 use crate::{
     Amount,
     maximum_return::{MaximumReturnStats, RoundAward},
@@ -36,6 +36,8 @@ pub struct Discovery {
     outcomes: BTreeMap<u32, Outcome>,
     unclassified_attempts: u32,
     maximum_return: Option<MaximumReturnStats>,
+    tracker: Option<RetentionTracker>,
+    saturated: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -74,6 +76,16 @@ impl Discovery {
         self.maximum_return
     }
 
+    /// True for a per-bucket run once every positive bucket is saturated and
+    /// all exact, remainder, and whole-range diversity minima are satisfied.
+    pub fn is_saturated(&self) -> bool {
+        self.saturated
+    }
+
+    pub(super) fn tracker(&self) -> Option<&RetentionTracker> {
+        self.tracker.as_ref()
+    }
+
     /// Version and immutable inputs are bound by the run hash. Retained IDs
     /// and cursor ranges are persisted together by the caller.
     pub fn checkpoint(&self) -> Result<Vec<u8>, Error> {
@@ -96,25 +108,96 @@ impl Generation<'_> {
             outcomes: BTreeMap::new(),
             unclassified_attempts: 0,
             maximum_return: self.maximum_return_stats(),
+            tracker: self.retention.as_ref().map(RetentionTracker::new),
+            saturated: false,
         }
     }
 
     /// Scan a half-open range. A failed scan commits neither outcomes nor
     /// cursor, so a caller can safely retry it. Independently scanned shards
-    /// can be joined in any completion order.
+    /// can be joined in any completion order under the legacy global limit;
+    /// per-bucket runs scan in ascending order and stop early once every
+    /// bucket is saturated and all diversity minima are satisfied.
     pub fn scan(&self, discovery: &mut Discovery, range: Range<u32>) -> Result<(), Error> {
         self.check_run(&discovery.run_hash)?;
         self.check_range(&range)?;
-        let ranges = joined_ranges(&discovery.ranges, std::slice::from_ref(&range))?;
-        let mut retained = BTreeMap::new();
-        let mut unclassified_attempts = 0;
-        let mut maximum_return = self.maximum_return_stats();
+        let full_ranges = joined_ranges(&discovery.ranges, std::slice::from_ref(&range))?;
         let cap = self
             .allocation
             .identity()
             .rules()
             .cap
             .ok_or(Error::StaleIdentity)?;
+        if let Some(plan) = &self.retention {
+            if discovery
+                .ranges
+                .last()
+                .is_some_and(|last| range.start < last.end)
+            {
+                return Err(Error::InvalidRange);
+            }
+            if discovery.saturated {
+                return Ok(());
+            }
+            let mut tracker = discovery
+                .tracker
+                .clone()
+                .unwrap_or_else(|| RetentionTracker::new(plan));
+            let mut retained = BTreeMap::new();
+            let mut unclassified_attempts = 0;
+            let mut maximum_return = self.maximum_return_stats();
+            let mut scanned_end = range.start;
+            for index in range.start..range.end {
+                let round = match self.play(index, None) {
+                    Ok(round) => round,
+                    Err(Error::Replay(error)) if error.is_unclassified_attempt(self.snapshot) => {
+                        unclassified_attempts += 1;
+                        scanned_end = index + 1;
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                scanned_end = index + 1;
+                if let (Some(stats), Some(observation)) =
+                    (&mut maximum_return, round.maximum_return())
+                {
+                    stats.observe(observation, cap);
+                }
+                if let Some((payout, bucket_idx)) = round.allocation_payout().and_then(|key| {
+                    self.weights
+                        .index_of(key)
+                        .map(|bucket_idx| (key, bucket_idx))
+                }) && tracker.can_retain(plan, bucket_idx)
+                {
+                    let outcome = self.describe(index, &round, payout)?;
+                    tracker.record(plan, bucket_idx, &outcome);
+                    retained.insert(index, outcome);
+                    if tracker.is_all_saturated(plan) {
+                        break;
+                    }
+                }
+            }
+            let ranges = if scanned_end == range.end {
+                full_ranges
+            } else {
+                joined_ranges(
+                    &discovery.ranges,
+                    std::slice::from_ref(&(range.start..scanned_end)),
+                )?
+            };
+            discovery.outcomes.append(&mut retained);
+            discovery.ranges = ranges;
+            discovery.unclassified_attempts += unclassified_attempts;
+            if let (Some(stats), Some(shard)) = (&mut discovery.maximum_return, maximum_return) {
+                stats.merge(shard);
+            }
+            discovery.saturated = tracker.is_all_saturated(plan);
+            discovery.tracker = Some(tracker);
+            return Ok(());
+        }
+        let mut retained = BTreeMap::new();
+        let mut unclassified_attempts = 0;
+        let mut maximum_return = self.maximum_return_stats();
         for index in range {
             let round = match self.play(index, None) {
                 Ok(round) => round,
@@ -137,7 +220,7 @@ impl Generation<'_> {
             }
         }
         discovery.outcomes.append(&mut retained);
-        discovery.ranges = ranges;
+        discovery.ranges = full_ranges;
         discovery.unclassified_attempts += unclassified_attempts;
         if let (Some(stats), Some(shard)) = (&mut discovery.maximum_return, maximum_return) {
             stats.merge(shard);
@@ -148,6 +231,16 @@ impl Generation<'_> {
     pub fn merge(&self, discovery: &mut Discovery, shard: Discovery) -> Result<(), Error> {
         self.check_run(&discovery.run_hash)?;
         self.check_run(&shard.run_hash)?;
+        if self.retention.is_some() {
+            if shard.ranges.is_empty() {
+                return Ok(());
+            }
+            if discovery.ranges.is_empty() {
+                *discovery = shard;
+                return Ok(());
+            }
+            return Err(Error::InvalidRange);
+        }
         let ranges = joined_ranges(&discovery.ranges, &shard.ranges)?;
         self.check_retention(discovery.outcomes.len() + shard.outcomes.len())?;
         discovery.outcomes.extend(shard.outcomes);
@@ -180,10 +273,11 @@ impl Generation<'_> {
         }
         self.check_retention(checkpoint.retained_ordinals.len())?;
         let mut discovery = self.start();
-        for range in checkpoint.ranges {
-            self.scan(&mut discovery, range)?;
+        for range in &checkpoint.ranges {
+            self.scan(&mut discovery, range.clone())?;
         }
-        if discovery.unclassified_attempts != checkpoint.unclassified_attempts
+        if discovery.ranges != checkpoint.ranges
+            || discovery.unclassified_attempts != checkpoint.unclassified_attempts
             || discovery.maximum_return != checkpoint.maximum_return
             || !discovery
                 .outcomes
@@ -205,7 +299,15 @@ impl Generation<'_> {
         max_retained: u32,
     ) -> Result<(Self, Discovery), Error> {
         self.check_discovery(&discovery)?;
+        let rescan = self.retention.is_some() && max_retained != self.settings.max_retained;
         let extended = self.with_budget(seed_budget, max_retained)?;
+        if rescan {
+            let mut rescanned = extended.start();
+            for range in discovery.scanned_ranges() {
+                extended.scan(&mut rescanned, range.clone())?;
+            }
+            return Ok((extended, rescanned));
+        }
         discovery.run_hash.clone_from(&extended.run_hash);
         Ok((extended, discovery))
     }

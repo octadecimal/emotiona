@@ -392,6 +392,7 @@ fn mixed_seeds_preserve_wide_observations_without_filling_narrow_allocation_keys
         evidence_seeds: 96,
         enumeration_limit: 72,
         max_retained: 96,
+        retention_policy: Default::default(),
     };
     let seeds: Vec<[u8; 32]> = (0..settings.seed_budget)
         .map(|index| {

@@ -403,6 +403,7 @@ fn freeze<'a>(
         || settings.evidence_seeds > MAX_PROBE
         || settings.enumeration_limit > MAX_ENUMERATION
         || settings.max_retained == 0
+        || !settings.retention_policy.is_global_limit()
     {
         return Err(Error::Invalid);
     }

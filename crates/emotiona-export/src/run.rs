@@ -6,7 +6,9 @@ use std::{
 use emotiona_contract::{
     Amount,
     feasibility::{CoverageScope, FrozenAllocation, Share},
-    generation::{Discovery, DiversityFits, Generation, PatternPins, Pool, Settings},
+    generation::{
+        Discovery, DiversityFits, Generation, PatternPins, Pool, RetentionPolicy, Settings,
+    },
     maximum_return::{MaximumReturnStats, RoundAward},
     resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
@@ -520,12 +522,23 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let checkpoint = serde_json::to_vec(&targets.checkpoint).map_err(invalid)?;
     let discovery = run.restore(&checkpoint).map_err(engine)?;
     let checkpoint = discovery.checkpoint().map_err(engine)?;
+    let expected = run.build_pool(&discovery).map_err(engine)?;
+    let full_budget = matches!(
+        discovery.scanned_ranges(),
+        [range] if *range == (0..targets.settings.seed_budget)
+    );
+    let saturated_prefix = targets.settings.retention_policy == RetentionPolicy::PerBucket
+        && matches!(
+            discovery.scanned_ranges(),
+            [range] if range.start == 0 && range.end > 0 && range.end <= targets.settings.seed_budget
+        )
+        && expected.is_saturated()
+        && expected.is_complete();
     require(
-        matches!(discovery.scanned_ranges(), [range] if *range == (0..targets.settings.seed_budget))
+        (full_budget || saturated_prefix)
             && serde_json::from_slice::<Value>(&checkpoint).map_err(invalid)? == targets.checkpoint,
         "incomplete or noncanonical checkpoint",
     )?;
-    let expected = run.build_pool(&discovery).map_err(engine)?;
     require(
         expected.maximum_return() == manifest.maximum_return,
         "maximum return statistics disagree with replayed discovery",

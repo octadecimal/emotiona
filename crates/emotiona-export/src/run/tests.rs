@@ -62,6 +62,7 @@ fn make_with_supplements(
             evidence_seeds: 0,
             enumeration_limit: 3,
             max_retained: budget,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -262,6 +263,7 @@ fn refined_fixture<T>(
             evidence_seeds: 0,
             enumeration_limit: 2,
             max_retained: 12,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -581,6 +583,7 @@ fn replays_the_versioned_win_rules_fixture_from_packaged_math() {
             evidence_seeds: 0,
             enumeration_limit: 1,
             max_retained: 1,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -636,6 +639,7 @@ fn reads_independent_cells_and_rejects_future_evaluators() {
             evidence_seeds: 0,
             enumeration_limit: 1,
             max_retained: 1,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -746,6 +750,7 @@ fn reads_feature_evaluators_only_in_capability_archives() {
                 evidence_seeds: 1,
                 enumeration_limit: 1,
                 max_retained: 1,
+                retention_policy: Default::default(),
             },
         )
         .unwrap();
@@ -803,6 +808,7 @@ fn feature_archive(
             evidence_seeds: 0,
             enumeration_limit: 1,
             max_retained: budget,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -850,6 +856,7 @@ fn fitted_feature_archive_checks_capabilities_and_distribution_independently() {
             evidence_seeds: 4,
             enumeration_limit: 10,
             max_retained: 8,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -1319,6 +1326,7 @@ fn policy_package_binds_observed_statistics_and_credits_to_seeded_replay() {
                 evidence_seeds: 0,
                 enumeration_limit: 2,
                 max_retained: budget,
+                retention_policy: Default::default(),
             },
         )
         .unwrap();
@@ -1466,6 +1474,7 @@ fn pattern_pins_and_maximum_return_verify_independently_in_version_five() {
                 evidence_seeds: 0,
                 enumeration_limit: 2,
                 max_retained: 12,
+                retention_policy: Default::default(),
             },
         )
         .unwrap();
