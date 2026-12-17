@@ -218,24 +218,17 @@ The slice covers:
 
 ### Slice 9: Generate vessels, separated Discovery history, and right-rail Bucket inspector
 
-- **Status:** in progress
+- **Status:** merged in #250
 - **Merge:** on green
 - **Depends on:** Slice 1, generation-scale/3
 
-Picked for a build by the user on Dec 16, 2026.
+Generate separates `Discovery history` into its own card below `#runbox`, routes `Bucket inspector` (with `.mini` exact-payout progress bars, per-bucket retention cap/saturation metadata, and `View target →`) into the shell's single right `<aside>` and phone `PhonePanelsSheet`, replaces verbose discovery header controls with compact `[↺] [1×] [Pause/Play/Replay]` buttons, scales vessel columns dynamically (`repeat(var(--vessel-cols), minmax(0, 1fr))` capped at 6) so up to six vessels stay single-row on phones, shows `✓ 100%` on full vessels, uses a single `1px` active vessel outline, and freezes droplets with `animation-play-state: paused` when paused while hiding them under `prefers-reduced-motion` and on full or saturated buckets.
 
-Mockup: [Generate vessels, Discovery history, and Bucket inspector](mockups/studio-visual-fidelity/9.html)
+Rules:
 
-**Outcome** The Generate discovery workspace matches `9.html`, separating `Discovery history` into its own card, routing `Bucket inspector` into the shell's single right `<aside>`, fixing phone vessel wrapping for dynamic group counts and droplet pause behavior, and cleanly integrating `generation-scale/3`'s per-bucket retention cap and saturation indicators (Decisions 1, 2, 3).
-
-**Changes for members** Up to six payout vessels stay on one row even on phones (scaling cleanly for fewer or paged larger group sets), show `✓ 100%` when full, pause droplets in place instead of vanishing, use compact `[↺] [1×] [Pause/Play]` header controls, separate `Discovery history` into a dedicated card below `#runbox`, and move the `Bucket inspector` (with `.mini` exact-payout progress bars) into the right-hand Inspector rail.
-
-The slice covers:
-
-- **Separated `#runbox` and `Discovery history` cards plus compact controls** in [generate.tsx](../../apps/studio/src/generation/generate.tsx), [discovery.tsx](../../apps/studio/src/generation/discovery.tsx), and [generation.css](../../apps/studio/src/generation/generation.css): move `Discovery history` into its own `.card.chart` below `#runbox` (keeping `PoolSummary`, `Shortfalls`, and budget/extension controls cleanly structured without cramming everything inside the glowing `#runbox`); replace the 4 verbose header buttons with compact `[↺] [1×] [Pause/Play]` controls; show `✓ 100%` on full vessels; set `.plot` columns dynamically via `--vessel-cols: Math.min(visibleGroups.length, 6)` with `repeat(var(--vessel-cols), minmax(0, 1fr))` so 6 vessels stay on one row on phones without wrapping 3+3, 2–5 groups fill evenly with no empty columns, and 7–12 paged groups wrap cleanly in rows of 6; pause droplets with `animation-play-state: paused` instead of `display: none` (still hidden under `prefers-reduced-motion`); use a single `1px` active vessel outline instead of a doubled `2px` border + box-shadow; and display `generation-scale/3`'s per-bucket retention cap and saturation state cleanly within the vessel/inspector copy (Decisions 2, 3).
-- **Right-rail `Bucket inspector`** via `<StageInspector title="Bucket inspector">` in [generate.tsx](../../apps/studio/src/generation/generate.tsx) / [discovery.tsx](../../apps/studio/src/generation/discovery.tsx): always mount one `<StageInspector>` for Generate showing the selected bucket summary (or prompt state before a run exists) and `ExactOutcomes` list with `.mini` progress bars for each exact payout and the `View target →` outline button, calling `openInspector()` when a vessel is tapped (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [discovery.test.tsx](../../apps/studio/src/generation/discovery.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts`, verifying phone vessel layouts with 4, 6, 9, and 12 payout groups at `390px` and `320px`, pause droplet freeze, `✓ 100%` state, bucket saturation display from `generation-scale/3`, separated Discovery history card, and right-rail Bucket inspector on desktop and phone. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/9.html` at `1280px` and `390px` in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Always mount exactly one `<StageInspector title="Bucket inspector">` for the Generate stage across idle, connecting, and live discovery states (calling `openInspector()` on explicit vessel taps, never on seek/playback ticks) so `Bucket inspector` portals into `StudioShell`'s single right rail on desktop and `PhonePanelsSheet` on phones.
+- Keep `#runbox` dedicated to live vessels, compact `[↺] [1×] [Pause/Play/Replay]` controls, chimes, and seek/timebar, with `Discovery history` and `Pool summary` in separate sibling cards below it, and drive `.generation-buckets` column count via `--vessel-cols: Math.max(1, Math.min(visibleGroups.length, 6))`.
+- Keep droplet elements mounted while paused and freeze them with `animation-play-state: paused` on `.generation-stopped`, hiding droplets only on filled/saturated vessels and under `prefers-reduced-motion: reduce`.
 
 ### Slice 10: Generate Pattern Weight Inspector and Discovery/Shortfall tabs
 

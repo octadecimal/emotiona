@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   closeDraftMenu,
+  closePhonePanelSheet,
   expectUndoDisabled,
   openSavedHistory,
   openStage,
   saveDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
@@ -524,13 +526,49 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   }
 
   const discovery = page.getByRole("region", { name: "Recorded discovery" });
-  await expect(discovery.getByText("Retained limit")).toBeVisible();
-  await expect(discovery.getByText("2,048").first()).toBeVisible();
+  const historyCard = page.getByRole("region", { name: "Discovery history" });
+  const summary = page.getByRole("region", { name: "Pool summary" });
+  await expect(historyCard).toBeVisible();
+  await expect(
+    historyCard.getByRole("heading", { name: "Discovery history" }),
+  ).toBeVisible();
+  const metricToggle = historyCard.getByRole("button", {
+    name: "Show remaining",
+  });
+  await metricToggle.click();
+  await expect(
+    historyCard.getByRole("button", { name: "Show retained" }),
+  ).toBeVisible();
+  await historyCard.getByRole("button", { name: "Show retained" }).click();
+
+  await expect(summary.getByText("Retained limit")).toBeVisible();
+  await expect(summary.getByText("2,048").first()).toBeVisible();
+
+  // Up to 6 vessels stay on a single row on desktop and 320px narrow-phone.
+  const vesselButtons = discovery.locator(".generation-buckets button");
+  const vesselCount = await vesselButtons.count();
+  expect(vesselCount).toBeGreaterThanOrEqual(2);
+  expect(vesselCount).toBeLessThanOrEqual(6);
+  const vesselTops = await vesselButtons.evaluateAll((buttons) =>
+    buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+  );
+  expect(new Set(vesselTops).size).toBe(1);
+
   await expect(
     discovery.getByRole("button", { name: /No win.*Saturated/u }),
   ).toBeVisible();
   await discovery.getByRole("button", { name: /No win/u }).click();
-  await expect(discovery.getByText(/\/ [\d,]+ cap seeds/u)).toBeVisible();
+  const bucketInspector = utilityPanel(page, "Bucket inspector");
+  await expect(bucketInspector).toBeVisible();
+  await expect(bucketInspector.getByText(/\/ [\d,]+ cap/u)).toBeVisible();
+  await expect(
+    bucketInspector.locator(".generation-mini i").first(),
+  ).toBeVisible();
+  await expect(
+    bucketInspector.getByRole("button", { name: "View target →" }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);

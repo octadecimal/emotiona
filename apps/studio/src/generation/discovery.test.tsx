@@ -1,9 +1,16 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateSuccessChime,
   playBucketChime,
 } from "../playback/success-chime";
+import {
+  StageInspectorHostProvider,
+  StageInspectorPortalHosts,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "../studio-preview/inspector-slot";
 import { Discovery } from "./discovery";
 import type { Frame } from "./live-run";
 import type { GenerationReport } from "./report";
@@ -15,6 +22,52 @@ vi.mock("../playback/success-chime", () => ({
 
 const hash = "a".repeat(64);
 
+function makeGroup(
+  index: number,
+  {
+    retained,
+    minimum,
+    retentionCap,
+    saturated = false,
+    name,
+    payout,
+  }: {
+    retained: number;
+    minimum: number;
+    retentionCap?: number;
+    saturated?: boolean;
+    name?: string;
+    payout?: bigint;
+  },
+): GenerationReport["groups"][number] {
+  const exactPayout = payout ?? BigInt(index + 1) * 1_000_000n;
+  return {
+    id: exactPayout.toString(),
+    name: name ?? `${index + 1}×`,
+    retained,
+    minimum,
+    covered: retained > 0 ? 1 : 0,
+    chance: 10,
+    retentionCap,
+    saturatedCount: saturated ? 1 : 0,
+    saturated,
+    buckets: [
+      {
+        payout: exactPayout,
+        probability: 10,
+        retentionCap,
+        saturated,
+        diversity: {
+          distinctSeeds: retained,
+          grids: retained,
+          patterns: retained,
+          experiences: retained,
+        },
+      },
+    ],
+  };
+}
+
 function makeReport({
   retained,
   minimum,
@@ -24,6 +77,7 @@ function makeReport({
   retentionCap,
   saturated = false,
   maxRetained = 100,
+  groups,
 }: {
   retained: number;
   minimum: number;
@@ -33,6 +87,7 @@ function makeReport({
   retentionCap?: number;
   saturated?: boolean;
   maxRetained?: number;
+  groups?: GenerationReport["groups"];
 }): GenerationReport {
   return {
     snapshotHash: hash,
@@ -50,7 +105,7 @@ function makeReport({
     missingProbability: 0,
     assignedRtp: 96,
     shortfalls,
-    groups: [
+    groups: groups ?? [
       {
         id: "exact:1000000",
         name: "1×",
@@ -80,6 +135,40 @@ function makeReport({
   };
 }
 
+function InspectorHarness({
+  openInspector,
+  children,
+}: {
+  openInspector: () => void;
+  children: ReactNode;
+}) {
+  const { store, metadataByStage, setStageHost } =
+    useStageInspectorHost(openInspector);
+  const title = metadataByStage.generate?.title ?? "Inspector";
+  return (
+    <StageInspectorHostProvider store={store}>
+      <StageInspectorScopeProvider
+        stageId="generate"
+        active={true}
+        openInspector={openInspector}
+      >
+        <div className="studio-preview">
+          <main>{children}</main>
+          <aside aria-label={title}>
+            <h2>{title}</h2>
+            <StageInspectorPortalHosts
+              stages={["generate"]}
+              activeStage="generate"
+              available={true}
+              setStageHost={setStageHost}
+            />
+          </aside>
+        </div>
+      </StageInspectorScopeProvider>
+    </StageInspectorHostProvider>
+  );
+}
+
 describe("Discovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -104,7 +193,9 @@ describe("Discovery", () => {
     };
 
     const { rerender } = render(
-      <Discovery frames={[startFrame]} liveRunning={true} />,
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery frames={[startFrame]} liveRunning={true} />
+      </InspectorHarness>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
@@ -113,7 +204,9 @@ describe("Discovery", () => {
 
     // Live search fills the bucket while following live -> chimes once.
     rerender(
-      <Discovery frames={[startFrame, filledFrame]} liveRunning={true} />,
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery frames={[startFrame, filledFrame]} liveRunning={true} />
+      </InspectorHarness>,
     );
     expect(playBucketChime).toHaveBeenCalledTimes(1);
 
@@ -129,7 +222,7 @@ describe("Discovery", () => {
     expect(playBucketChime).toHaveBeenCalledTimes(1);
   });
 
-  it("chimes during automatic playback advancement", async () => {
+  it("chimes during automatic playback advancement and cycles compact speed/restart controls", async () => {
     vi.useFakeTimers();
     try {
       const frames: Frame[] = [
@@ -144,13 +237,28 @@ describe("Discovery", () => {
           report: makeReport({ retained: 5, minimum: 5 }),
         },
       ];
-      render(<Discovery frames={frames} liveRunning={false} />);
+      render(
+        <InspectorHarness openInspector={vi.fn()}>
+          <Discovery frames={frames} liveRunning={false} />
+        </InspectorHarness>,
+      );
+
+      const speedButton = screen.getByRole("button", {
+        name: "Playback speed",
+      });
+      expect(speedButton).toHaveTextContent("1×");
+      fireEvent.click(speedButton);
+      expect(speedButton).toHaveTextContent("2×");
+      fireEvent.click(speedButton);
+      expect(speedButton).toHaveTextContent("4×");
+      fireEvent.click(speedButton);
+      expect(speedButton).toHaveTextContent("1×");
 
       fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
       expect(playBucketChime).not.toHaveBeenCalled();
 
-      // Clicking Play resets to t=0 silently, then timer ticks advance into t=200 and chime once.
-      fireEvent.click(screen.getByRole("button", { name: "Play recording" }));
+      // Clicking Replay resets to t=0 silently, then timer ticks advance into t=200 and chime once.
+      fireEvent.click(screen.getByRole("button", { name: "Replay" }));
       expect(playBucketChime).not.toHaveBeenCalled();
 
       await act(() => vi.advanceTimersByTimeAsync(350));
@@ -160,19 +268,25 @@ describe("Discovery", () => {
     }
   });
 
-  it("does not show Quotas filled when payouts are still missing and toggles reduced motion", () => {
+  it("shows ✓ 100% on full vessels, freezes droplets when paused, and hides them under reduced motion", () => {
     const incomplete: Frame[] = [
       {
         time: 0,
         segment: 0,
-        report: makeReport({ retained: 5, minimum: 5, missingKeys: 1 }),
+        report: makeReport({ retained: 2, minimum: 5, missingKeys: 1 }),
       },
     ];
     const { container, rerender } = render(
-      <Discovery frames={incomplete} liveRunning={false} />,
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery frames={incomplete} liveRunning={false} />
+      </InspectorHarness>,
     );
+    const runbox = container.querySelector(".generation-runbox");
     expect(screen.queryByText("Quotas filled")).toBeNull();
-    expect(screen.getByText("Discovery replay")).toBeTruthy();
+    expect(screen.getByText("Discovery paused")).toBeTruthy();
+    expect(runbox?.classList.contains("generation-stopped")).toBe(true);
+    // Droplets stay mounted in paused state so CSS animation-play-state: paused freezes them.
+    expect(container.querySelectorAll(".generation-vessel em")).toHaveLength(8);
 
     const complete: Frame[] = [
       {
@@ -181,16 +295,39 @@ describe("Discovery", () => {
         report: makeReport({ retained: 5, minimum: 5, missingKeys: 0 }),
       },
     ];
-    rerender(<Discovery frames={complete} liveRunning={false} />);
+    rerender(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery frames={complete} liveRunning={false} />
+      </InspectorHarness>,
+    );
     expect(screen.getByText("Quotas filled")).toBeTruthy();
+    expect(screen.getByText("✓ 100%")).toBeTruthy();
+    expect(container.querySelectorAll(".generation-vessel em")).toHaveLength(0);
 
-    const section = container.querySelector(".generation-runbox");
-    expect(section?.classList.contains("generation-reduced")).toBe(false);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Reduced motion" }));
-    expect(section?.classList.contains("generation-reduced")).toBe(true);
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media === "(prefers-reduced-motion: reduce)",
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const reducedRender = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery frames={incomplete} liveRunning={true} />
+      </InspectorHarness>,
+    );
+    expect(
+      reducedRender.container
+        .querySelector(".generation-runbox")
+        ?.classList.contains("generation-reduced"),
+    ).toBe(true);
+    expect(
+      reducedRender.container.querySelectorAll(".generation-vessel em"),
+    ).toHaveLength(0);
   });
 
-  it("displays per-bucket retention caps and saturation status", () => {
+  it("separates Discovery history card, portals Bucket inspector to the right rail, and displays saturation", () => {
+    const openInspector = vi.fn();
+    const onViewTarget = vi.fn();
     const frames: Frame[] = [
       {
         time: 0,
@@ -205,11 +342,88 @@ describe("Discovery", () => {
         }),
       },
     ];
-    render(<Discovery frames={frames} liveRunning={false} />);
-    expect(screen.getByText("All buckets saturated")).toBeTruthy();
-    expect(screen.getByText("Retained limit")).toBeTruthy();
-    expect(screen.getByText("Saturated buckets")).toBeTruthy();
-    expect(screen.getAllByText("Saturated").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/250 \/ 250 cap seeds/u)).toBeTruthy();
+    render(
+      <InspectorHarness openInspector={openInspector}>
+        <Discovery
+          frames={frames}
+          liveRunning={false}
+          onViewTarget={onViewTarget}
+        />
+      </InspectorHarness>,
+    );
+
+    const runbox = screen.getByRole("region", { name: "Recorded discovery" });
+    const historyCard = screen.getByRole("region", {
+      name: "Discovery history",
+    });
+    const summaryCard = screen.getByRole("region", { name: "Pool summary" });
+    const inspector = screen.getByRole("complementary", {
+      name: "Bucket inspector",
+    });
+
+    // Discovery history and Pool summary are siblings outside #runbox.
+    expect(runbox.contains(historyCard)).toBe(false);
+    expect(runbox.contains(summaryCard)).toBe(false);
+
+    expect(within(runbox).getByText("All buckets saturated")).toBeTruthy();
+    expect(within(summaryCard).getByText("Retained limit")).toBeTruthy();
+    expect(within(summaryCard).getByText("Saturated buckets")).toBeTruthy();
+
+    // Toggle history metric via the compact soft button.
+    const metricToggle = within(historyCard).getByRole("button", {
+      name: "Show remaining",
+    });
+    fireEvent.click(metricToggle);
+    expect(metricToggle).toHaveTextContent("Show retained");
+    expect(within(historyCard).getByText(/0 missing payouts/u)).toBeTruthy();
+
+    // Clicking a vessel calls openInspector and updates Bucket inspector in the right rail.
+    fireEvent.click(within(runbox).getByRole("button", { name: /1×/u }));
+    expect(openInspector).toHaveBeenCalledTimes(1);
+    expect(within(inspector).getByText("Planned chance")).toBeTruthy();
+    expect(within(inspector).getByText("RTP contribution")).toBeTruthy();
+    expect(within(inspector).getByText("Retention cap")).toBeTruthy();
+    expect(within(inspector).getByText("250 / 250 cap")).toBeTruthy();
+    expect(inspector.querySelector(".generation-mini i")).not.toBeNull();
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "View target →" }),
+    );
+    expect(onViewTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets dynamic --vessel-cols for 4, 6, 9, and 12 payout groups", () => {
+    for (const [count, expectedCols] of [
+      [4, "4"],
+      [6, "6"],
+      [9, "6"],
+      [12, "6"],
+    ] as const) {
+      const groups = Array.from({ length: count }, (_, index) =>
+        makeGroup(index, { retained: 3, minimum: 5 }),
+      );
+      const { container, unmount } = render(
+        <InspectorHarness openInspector={vi.fn()}>
+          <Discovery
+            frames={[
+              {
+                time: 0,
+                segment: 0,
+                report: makeReport({ retained: 3 * count, minimum: 5, groups }),
+              },
+            ]}
+            liveRunning={false}
+          />
+        </InspectorHarness>,
+      );
+      const buckets = container.querySelector<HTMLElement>(
+        ".generation-buckets",
+      );
+      expect(buckets?.style.getPropertyValue("--vessel-cols")).toBe(
+        expectedCols,
+      );
+      expect(buckets?.querySelectorAll("button")).toHaveLength(count);
+      unmount();
+    }
   });
 });
