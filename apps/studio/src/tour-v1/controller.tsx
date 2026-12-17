@@ -9,7 +9,11 @@ import {
   useRef,
   useState,
 } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  RefObject,
+  SVGAttributes,
+} from "react";
 import { createPortal } from "react-dom";
 import { EVENTS, Joyride } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
@@ -280,6 +284,12 @@ function TourCard({
             Completed ✓
           </span>
         )}
+        {isAction && !isCompleted && !isOffTrack && (
+          <span className="tour-v1-badge tour-v1-badge-action">
+            <span className="tour-v1-badge-dot" aria-hidden="true" />
+            Your turn
+          </span>
+        )}
       </div>
 
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className="tour-v1-title">
@@ -335,7 +345,7 @@ function TourCard({
               )}
               <button
                 type="button"
-                className="tour-v1-btn tour-v1-btn-primary"
+                className="tour-v1-btn tour-v1-btn-quiet"
                 onClick={onSkipStep}
               >
                 Skip step
@@ -895,6 +905,61 @@ function TourSession<Draft>({
     };
   }, [joyrideActive, sandboxRootRef]);
 
+  // Highlight active interactive targets rendered inside an open phone sheet
+  // where Joyride's overlay is intentionally unmounted.
+  const dockedActionActive =
+    isReady &&
+    sheetDock !== null &&
+    !isOffTrack &&
+    current !== undefined &&
+    current.step.kind === "action" &&
+    !isStepCompleted;
+
+  useEffect(() => {
+    if (!dockedActionActive || !current || !sheetDock) return;
+    const sheetDialog =
+      sheetDock.closest<HTMLElement>('[role="dialog"]') ?? sheetDock;
+    const target = resolveTourTarget(
+      sandboxRootRef.current,
+      current.step.target,
+      sheetDock,
+    );
+    if (!target || target === document.body || !sheetDialog.contains(target)) {
+      return;
+    }
+    target.setAttribute("data-tour-target-active", "action");
+    return () => {
+      target.removeAttribute("data-tour-target-active");
+    };
+  }, [current, dockedActionActive, sandboxRootRef, sheetDock]);
+
+  const spotlightStyle = useMemo<
+    SVGAttributes<SVGPathElement> | undefined
+  >(() => {
+    if (!current || current.step.kind === "intro") return undefined;
+    if (current.step.kind === "action" && !isStepCompleted) {
+      return {
+        className: reduceMotion
+          ? "tour-v1-spotlight-ring tour-v1-spotlight-action tour-v1-spotlight-static"
+          : "tour-v1-spotlight-ring tour-v1-spotlight-action",
+        stroke: "#ffc384",
+        strokeWidth: 2.5,
+      };
+    }
+    if (current.step.kind === "action" && isStepCompleted) {
+      return {
+        className: "tour-v1-spotlight-ring tour-v1-spotlight-completed",
+        stroke: "rgba(104, 229, 202, 0.65)",
+        strokeWidth: 1.75,
+      };
+    }
+    return {
+      className: "tour-v1-spotlight-ring tour-v1-spotlight-explain",
+      stroke: "rgba(165, 182, 204, 0.42)",
+      strokeWidth: 1.5,
+    };
+  }, [current, isStepCompleted, reduceMotion]);
+
   const joyrideSteps = useMemo<Step[]>(
     () =>
       compiledSteps.map((compiled) => ({
@@ -1170,6 +1235,7 @@ function TourSession<Draft>({
             },
           }}
           styles={{
+            ...(spotlightStyle ? { spotlight: spotlightStyle } : {}),
             tooltip: {
               width: "min(380px, calc(100vw - 24px))",
               padding: 0,

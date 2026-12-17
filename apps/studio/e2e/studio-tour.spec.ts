@@ -148,13 +148,25 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
     await expect(dockedCard).toBeVisible();
     await expect(dockedCard).toContainText("Edit or lock an award");
+    await expect(dockedCard).toContainText("Your turn");
+    await expect(
+      dockedCard.getByRole("button", { name: "Skip step" }),
+    ).toHaveClass(/tour-v1-btn-quiet/);
     await assertNoHorizontalOverflow(page, 320);
     const sheetInspector = page.locator('[data-tour="paytable-inspector"]');
+    await expect(sheetInspector).toHaveAttribute(
+      "data-tour-target-active",
+      "action",
+    );
     await sheetInspector
       .getByRole("button", { name: "Enter exact award" })
       .click();
     await sheetInspector.getByRole("button", { name: "Apply & lock" }).click();
     await expect(dockedCard).toContainText("Completed ✓");
+    await expect(sheetInspector).not.toHaveAttribute(
+      "data-tour-target-active",
+      "action",
+    );
     await dockedCard.getByRole("button", { name: "Done" }).click();
     await expect(sandbox).toHaveCount(0);
 
@@ -198,9 +210,22 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   // 1. Overview
   await expect(card).toContainText("Meet the live 5×3 Game overview");
+  await expect(
+    page.locator(".react-joyride__spotlight path.tour-v1-spotlight-explain"),
+  ).toHaveCount(1);
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Inspect a symbol from the grid");
+  await expect(card).toContainText("Your turn");
+  await expect(card.getByRole("button", { name: "Skip step" })).toHaveClass(
+    /tour-v1-btn-quiet/,
+  );
+  await expect(card.locator(".tour-v1-btn-primary")).toHaveCount(0);
+  const actionRing = page.locator(
+    ".react-joyride__spotlight path.tour-v1-spotlight-action",
+  );
+  await expect(actionRing).toHaveCount(1);
+  await expect(actionRing).toHaveAttribute("stroke", "#ffc384");
   await expect(
     card.getByRole("button", { name: "Go to control" }),
   ).toBeVisible();
@@ -210,6 +235,9 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await card.getByRole("button", { name: "Back" }).click();
   await expect(card).toContainText("Inspect a symbol from the grid");
   await expect(card).toContainText("Completed ✓");
+  await expect(
+    page.locator(".react-joyride__spotlight path.tour-v1-spotlight-completed"),
+  ).toHaveCount(1);
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Shuffle the preview draw");
   await sandbox.locator('[data-tour="overview-shuffle"]').click();

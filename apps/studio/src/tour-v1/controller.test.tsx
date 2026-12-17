@@ -59,20 +59,29 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       within(introCard).getByRole("button", { name: "Start tour" }),
     );
 
-    // Step 1: Overview explain
+    // Step 1: Overview explain — Next is primary, no "Your turn" badge
     const step1 = await screen.findByRole("dialog", {
       name: /Meet the live 5×3 Game overview/u,
     });
     expect(step1).toBeVisible();
+    expect(within(step1).queryByText("Your turn")).toBeNull();
+    expect(within(step1).getByRole("button", { name: "Next" })).toHaveClass(
+      "tour-v1-btn-primary",
+    );
     await user.click(within(step1).getByRole("button", { name: "Next" }));
 
-    // Step 2: Action — click a real symbol tile inside the sandbox
+    // Step 2: Action — "Your turn" badge is shown and Skip step is quiet (no competing primary CTA)
     const step2 = await screen.findByRole("dialog", {
       name: /Inspect a symbol from the grid/u,
     });
+    expect(within(step2).getByText("Your turn")).toBeVisible();
     expect(
       within(step2).getByRole("button", { name: "Go to control" }),
     ).toBeVisible();
+    const skipButton = within(step2).getByRole("button", { name: "Skip step" });
+    expect(skipButton).toHaveClass("tour-v1-btn-quiet");
+    expect(skipButton).not.toHaveClass("tour-v1-btn-primary");
+    expect(step2.querySelector(".tour-v1-btn-primary")).toBeNull();
 
     const sandbox = document.querySelector('[data-tour-sandbox="true"]');
     expect(sandbox).not.toBeNull();
@@ -88,12 +97,16 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
     expect(step3).toBeVisible();
 
-    // Press Back — must NOT auto-bounce forward; shows Completed ✓ and Try again
+    // Press Back — must NOT auto-bounce forward; shows Completed ✓, Next primary, and Try again
     await user.click(within(step3).getByRole("button", { name: "Back" }));
     const step2Completed = await screen.findByRole("dialog", {
       name: /Inspect a symbol from the grid/u,
     });
     expect(within(step2Completed).getByText("Completed ✓")).toBeVisible();
+    expect(within(step2Completed).queryByText("Your turn")).toBeNull();
+    expect(
+      within(step2Completed).getByRole("button", { name: "Next" }),
+    ).toHaveClass("tour-v1-btn-primary");
     expect(
       within(step2Completed).getByRole("button", { name: "Try again" }),
     ).toBeVisible();
