@@ -4,7 +4,13 @@ import { randomBytes } from "node:crypto";
 import study from "../../../crates/emotiona-contract/tests/fixtures/free-spins-export-v7.json" with { type: "json" };
 import { generationRecord } from "../src/generation/client";
 import { readSeededRound } from "../src/round-contract/seeded";
-import { closeDraftMenu, openSavedHistory, saveDraft } from "./studio-panels";
+import {
+  closeDraftMenu,
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openSavedHistory,
+  saveDraft,
+} from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 const gridStudy = {
@@ -101,7 +107,31 @@ async function retain(
   return id;
 }
 
+async function openExportSettings(page: Page) {
+  if (isPhoneViewport(page)) {
+    const dialog = page.getByRole("dialog", { name: "Export settings" });
+    if (await dialog.isVisible()) return dialog;
+    await closePhonePanelSheet(page);
+    await closeDraftMenu(page);
+    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    await page
+      .getByRole("dialog", { name: "Panels" })
+      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .click();
+    await dialog.waitFor({ state: "visible" });
+    return dialog;
+  }
+  const toggle = page
+    .getByRole("group", { name: "Utility panels" })
+    .getByRole("button", { name: "Inspector", exact: true });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") {
+    await toggle.click();
+  }
+  return page.getByRole("complementary", { name: "Export settings" });
+}
+
 async function selectRun(page: Page, id: string) {
+  await closePhonePanelSheet(page);
   const menu = await openSavedHistory(page);
   const history = menu.getByRole("region", { name: "Run history" });
   const label = `Account run · no saved game · ${id.slice(0, 8)}`;
@@ -116,26 +146,35 @@ async function selectRun(page: Page, id: string) {
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Export", exact: true })
     .click();
-  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Verification" }),
+  ).toBeVisible();
   await expect(page.getByLabel("Generation run")).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
 }
 
 async function event(page: Page, label: RegExp, occurrence = 0) {
-  const stream = page.getByLabel("Event stream");
-  const option = stream
-    .locator("option")
-    .filter({ hasText: label })
-    .nth(occurrence);
-  const value = await option.getAttribute("value");
-  if (value === null) throw new Error(`No event for ${label.source}`);
-  await stream.selectOption(value);
+  await closePhonePanelSheet(page);
+  await page
+    .getByRole("group", { name: "Event stream" })
+    .getByRole("button", { name: label })
+    .nth(occurrence)
+    .click();
 }
 
 async function download(page: Page, info: TestInfo, id: string, rtp: number) {
+  await closePhonePanelSheet(page);
+  const packageTab = button(page, "Package");
+  if ((await packageTab.getAttribute("aria-pressed")) !== "true") {
+    await packageTab.click();
+  }
+  const settings = await openExportSettings(page);
   const [file] = await Promise.all([
     page.waitForEvent("download"),
-    button(page, "Verify and download").click(),
+    settings
+      .getByRole("button", { name: "Verify and download", exact: true })
+      .click(),
   ]);
   expect(file.suggestedFilename()).toBe("emotiona-rounds.tar");
   const path = info.outputPath(`${id}.tar`);
@@ -188,7 +227,13 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await saveDraft(page);
 
   await selectRun(page, free);
+  if (!isPhoneViewport(page)) {
+    await expect(page.getByRole("complementary")).toHaveCount(1);
+  }
   await button(page, "Package").click();
+  await expect(
+    page.getByRole("group", { name: "Package files" }),
+  ).toBeVisible();
   const summary = page
     .getByRole("region", { name: "Export", exact: true })
     .locator("pre");
@@ -196,18 +241,36 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(summary).toContainText('"feature-transitions"');
   await expect(summary).toContainText('"scoped-variables"');
   await button(page, "Round replay").click();
+  // Next -> steps smoothly without opening a modal sheet on phones.
+  await button(page, "Next →").click();
+  if (isPhoneViewport(page)) {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
   for (const [occurrence, total] of [2, 3, 5].entries()) {
     await event(page, /Award applied/u, occurrence);
+    await closePhonePanelSheet(page);
     await expect(
       page.getByText(`Running total ${total}×`, { exact: false }),
     ).toBeVisible();
   }
   await event(page, /Variable set · current-multiplier/u, 1);
+  if (isPhoneViewport(page)) {
+    const eventSheet = page.getByRole("dialog", { name: "Event inspector" });
+    await expect(eventSheet.locator(".studio-export-code")).toContainText(
+      '"scope": "spin"',
+    );
+    await closePhonePanelSheet(page);
+  } else {
+    await expect(page.locator(".studio-export-code")).toContainText(
+      '"scope": "spin"',
+    );
+  }
   await expect(page.getByText("Mode base / free-spins")).toBeVisible();
-  await expect(page.locator(".studio-export-code")).toContainText(
-    '"scope": "spin"',
-  );
-  await page.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
+  await button(page, "Package").click();
+  const freeSettings = await openExportSettings(page);
+  await freeSettings
+    .getByRole("checkbox", { name: "Replay evidence" })
+    .uncheck();
   const freeRound = await download(page, info, free, 5);
   expect(
     freeRound.events
@@ -232,6 +295,7 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await selectRun(page, cascade);
   await button(page, "Round replay").click();
   await event(page, /Grid transformed · cascade/u);
+  await closePhonePanelSheet(page);
   const grid = page.getByRole("table", { name: "Revealed grid" });
   await expect(grid.getByRole("cell", { name: "a", exact: true })).toHaveCount(
     15,
@@ -258,6 +322,7 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await selectRun(page, advanced);
   await button(page, "Round replay").click();
   await event(page, /Grid transformed · collect/u);
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText("Running total 0×", { exact: false }),
   ).toBeVisible();

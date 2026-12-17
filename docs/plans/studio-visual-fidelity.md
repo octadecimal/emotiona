@@ -95,45 +95,29 @@ Rules:
 
 ### Slice 4: Paytable matrix, pending banner, progression curve, and inspector
 
-- **Status:** in progress
+- **Status:** merged in #257
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Paytable card uses an `18px` heading with right-aligned `× base wager`, `10px` vertical cell padding with text-color-only proposed highlights, a `#162b31` pending-proposal banner, and a full-width progression curve SVG with `#354253` dashed gridlines, while portaling `PaytableStageInspector` (with `16px` numeric multiplier inputs, compact `.tiny` preset chips, full-width stacked actions including `Unlock award` / `Find on reels →` / `Fit this paytable row`, and `Default increment ×` inside a `Paytable settings` disclosure) via `<StageInspector title="Inspector">`.
 
-Mockup: [Paytable matrix, curve, and inspector](mockups/studio-visual-fidelity/4.html)
+Rules:
 
-**Outcome** The Paytable tab and its portaled inspector match `4.html`'s typography, header alignment, `#162b31` pending-change banner, matrix cell geometry, full-width progression curve, and `16px` inspector controls without touching `symbol-inspector.tsx` or `lines-inspector.tsx` (Decisions 1, 2, 3).
-
-**Changes for members** The Paytable card shows an `18px` heading with right-aligned `× base wager`, cleaner cell spacing without dashed proposed-cell boxes, a styled `#162b31` banner around Apply/Cancel for pending proposals, a full-width progression curve with subtle gridlines, and larger `16px` inspector multiplier inputs with full-width stacked buttons.
-
-The slice covers:
-
-- **Paytable card header, matrix, pending banner, and curve** in [paytable.tsx](../../apps/studio/src/studio-preview/paytable.tsx) and [paytable.css](../../apps/studio/src/studio-preview/paytable.css): raise card `h2` to `18px` with right-aligned `× base wager`; remove the multi-line intro paragraph, standalone `Fit this paytable row` header button, and bottom `Default increment ×` form from the primary matrix surface (keeping row fitting and increment preference cleanly reachable in the inspector/disclosure); wrap Apply/Cancel pending actions in the `#162b31` `.pending` banner; increase cell vertical padding to `10px`; style proposed cells by text color only (removing dashed cell borders); and widen the progression curve SVG to full card width (removing the `30rem` cap) with `#354253` dashed gridlines (Decisions 2, 3).
-- **Paytable Inspector** portaled via `<StageInspector>` in [paytable.tsx](../../apps/studio/src/studio-preview/paytable.tsx), [paytable-inspector.tsx](../../apps/studio/src/studio-preview/paytable-inspector.tsx), and [paytable.css](../../apps/studio/src/studio-preview/paytable.css): increase numeric multiplier input size to `16px`, arrange primary `Apply & lock` / outline lock toggle / `Find on reels →` as full-width stacked buttons, and style preferred award chips as compact `.tiny` buttons (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [paytable.test.tsx](../../apps/studio/src/studio-preview/paytable.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-symbols-preview.spec.ts studio-lines-journey.spec.ts`, verifying direct cell editing, pending proposal Apply/Cancel banner (including survival across stage switches), lock toggling, row fit, and undo/redo. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/4.html` at `1280px` and `390px` (default and pending-proposal states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Portal the Paytable inspector via `<StageInspector title="Inspector">` from `Paytable` and have `PaytableInspector` yield (`null`) whenever `gameView` is `"Paytable"` so `LinesInspector`'s hidden fallback never duplicates inspector accessible labels while keeping uncommitted `draft.pending` edits alive across stage switches and capability rollbacks.
+- Keep `Fit this paytable row` and the `Paytable settings` disclosure (`Default increment ×`) inside the portaled Paytable inspector rather than on the primary matrix card.
 
 ### Slice 5: Paylines overlay, thumbnails, and interactive Win Rules
 
-- **Status:** in progress
+- **Status:** merged in #259
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Paylines renders muted `#86b1c177` inactive paths underneath a bright `#78f3d6` active `.studio-path-trace` line (honoring `prefers-reduced-motion`) in `"All"` overlay mode, shows an inline `● Enabled` / `Off` header badge, formats thumbnails as zero-padded `01`–`20` without a scroll cap, highlights duplicate lines in amber `#fcba71`, displays `18px` coverage counts, and portals `PathInspector` (`Line coverage`, `Used by` / `Line wins ↗`, `Generate a set`, and bottom `Remove line N`) via `<StageInspector>`. Win Rules places the `"Test grid"` eyebrow, 5×3 test grid, borderless paint controls, clickable `.ruleset` rule cards, and `Across rules` above secondary `Configure win rules` and `Evaluation trace` disclosures while portaling interactive rule controls (`Direction`, `Minimum matches`, quick `Award ×`, `Edit N active lines →`, `Open paytable →`, and live `Test result`) inside `ScenarioInspector` via `<StageInspector>`.
 
-Mockup: [Paylines overlay and interactive Win Rules](mockups/studio-visual-fidelity/5.html)
+Rules:
 
-**Outcome** Paylines and Win Rules match `5.html`, fixing the unreadable `"All"` paylines stroke tangle, restoring Payline header/inspector/thumbnail details, and replacing the static Win Rules trace list and readout with interactive `.ruleset` rule cards and an interactive `ScenarioInspector` portaled via `<StageInspector>` (Decisions 1, 2, 3).
-
-**Changes for members** Overlaying all paylines dims inactive lines so the active payline stands out with a draw-in trace; payline headers show an inline `● Enabled` badge; thumbnails use zero-padded `01`–`20` numbers without an artificial scroll box; duplicate lines highlight in amber; and Win Rules puts the `"Test grid"` above clickable rule cards backed by interactive rule controls in the right-hand Inspector.
-
-The slice covers:
-
-- **Paylines board, `"All"` overlay, thumbnails, and inspector** in [paylines.tsx](../../apps/studio/src/studio-preview/paylines.tsx), [path-board.tsx](../../apps/studio/src/studio-preview/path-board.tsx), and [paths.css](../../apps/studio/src/studio-preview/paths.css): fix `"All"` overlay styling so inactive `<polyline>` paths render muted `#86b1c177` without drop-shadow while the active payline uses bright `#78f3d6` with a `.trace` draw-in animation (disabled under `prefers-reduced-motion`); add the inline `● Enabled` mint/gold status badge in the payline header; format thumbnail numbers as zero-padded `01`–`20`, remove the `17rem` scroll cap, highlight duplicate paylines in amber `#fcba71`, increase coverage heatmap counts to `18px`, and remove borders on the `36×36` paint buttons; portal `PathInspector` via `<StageInspector>` and add `Used by` / `Line wins ↗` navigation and bottom `Remove line` action (Decisions 1, 2, 3).
-- **Win Rules interactive `.ruleset` cards and `ScenarioInspector`** in [lines-scenario.tsx](../../apps/studio/src/studio-preview/lines-scenario.tsx), [win-rules-editor.tsx](../../apps/studio/src/studio-preview/win-rules-editor.tsx), and [paths.css](../../apps/studio/src/studio-preview/paths.css): reorder Win Rules so `"Test grid"` (with `.eyebrow` label instead of `<small>`) and the interactive 5×3 test grid sit above clickable `.ruleset` rule cards rather than stacking `<WinRulesEditor>` forms above the grid; portal interactive rule controls inside `ScenarioInspector` via `<StageInspector>` instead of a static two-paragraph readout (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-paths-preview.spec.ts studio-lines-journey.spec.ts`, checking `"All"` overlay contrast, duplicate detection, paint/reshape/remove line + undo/redo, and interactive Win Rules rule editing + scenario grid evaluation. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/5.html` at `1280px` and `390px` (Paylines single, Paylines `"All"`, and Win Rules states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Portal `PathInspector` from `Paylines` and `ScenarioInspector` from `LinesScenario` via `<StageInspector title="Inspector">` while having the fallback `PathInspector` and `ScenarioInspector` exports yield `null` when their respective Game sub-view is active so `LinesInspector` never duplicates inspector accessible labels.
+- Keep `"Configure win rules"` (`WinRulesEditor`) and `"Evaluation trace"` (`Rule match details` / `Line match details`) collapsed below `.ruleset` and `Across rules` in the Win Rules card so advanced topology, wild/multiplier, and trace-isolation workflows remain reachable on desktop and phone without pushing the Test grid below the fold.
 
 ### Slice 6: Features SVG flow diagram, option pills, numbered Rules, and Test replay
 
@@ -150,46 +134,31 @@ Rules:
 
 ### Slice 7: Targets flush payout mix, sub-tabs, KPI strip, and dimmed-lock inspector
 
-- **Status:** in progress
+- **Status:** merged in #258
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Targets matches the approved `7.html` layout with `Payout mix` / `Feature contributions` sub-tabs above the 3-column KPI strip, flush `1px`-divided payout rows without vertical grid gaps, `13px` card padding (`10px` on phones), `#283747` row hover, right-aligned `Whole round` and `Undo` (`aria-label="Undo target edit"`) card-header controls, Chance-only amber edit highlights, a bottom mint/amber `.studio-mix-feedback` banner, `MaximumReturnControl` moved below the primary mix card, a stable dimmed-lock Target Inspector (`Chance | RTP share` and `16px` numeric input kept mounted at `opacity: 0.5` when locked, `◆` outline Lock styling, mint `#a6e4d7` change readouts with inline `Undo last edit`), and Studio 1.x preview tokens in [round-partition-view.css](../../apps/studio/src/targets/round-partition-view.css).
 
-Mockup: [Targets payout mix and inspector](mockups/studio-visual-fidelity/7.html)
+Rules:
 
-**Outcome** The Targets stage matches `7.html`, removing the `8px` gap breaking flush payout rows, restoring sub-tabs and KPI hierarchy, fixing the locked Target Inspector layout jump, and aligning all Targets tokens and styling (Decisions 2, 3).
-
-**Changes for members** Payout range rows sit flush with `1px` dividers; `Payout mix` and `Feature contributions` tabs appear above the KPI strip; the card header includes right-aligned `Whole round` and `Undo` controls with a mint/amber feedback banner at the bottom; and locking a bucket dims its inspector controls in place instead of collapsing them.
-
-The slice covers:
-
-- **Flush payout rows, sub-tabs, KPI strip, and feedback banner** in [live-mix-view.tsx](../../apps/studio/src/targets/live-mix-view.tsx), [live-mix.css](../../apps/studio/src/targets/live-mix.css), and [maximum-return-control.tsx](../../apps/studio/src/targets/maximum-return-control.tsx): remove the `8px` vertical grid gap separating bucket rows inside `.studio-preview-card` so rows sit flush with `1px` dividers; add `Payout mix` / `Feature contributions` sub-tabs; move `MaximumReturnControl` out from above the KPI strip (placing it cleanly below the primary mix card or inside a compact win-cap control so KPIs sit at the top as in `7.html`); add right-aligned `Whole round` / `Undo` controls on the card header (giving the card-header undo button `aria-label="Undo target edit"` so it displays `"Undo"` visually, satisfies WCAG Label in Name, and never collides with strict-mode queries for the header's exact `"Undo"` button); add the bottom `.feedback` mint/amber banner; align card padding (`13px`), hover background (`#283747`), and Chance-only column highlight on edits (Decisions 2, 3).
-- **Stable dimmed-lock Target Inspector and round-partition tokens** in [live-mix-inspector.tsx](../../apps/studio/src/targets/live-mix-inspector.tsx), [live-mix.css](../../apps/studio/src/targets/live-mix.css), [round-partition-view.tsx](../../apps/studio/src/targets/round-partition-view.tsx), and [round-partition-view.css](../../apps/studio/src/targets/round-partition-view.css): keep the `Chance | RTP share` segmented toggle and `16px` numeric input mounted and dimmed (`opacity: 0.5`) when locked instead of unmounting them; remove the extra 3–4 row `<dl>` summary above controls; render change readouts in mint `#a6e4d7` with a `.line` divider and inline undo; style Lock with the `◆` glyph instead of a filled teal pill; and migrate [round-partition-view.css](../../apps/studio/src/targets/round-partition-view.css) from legacy `--color-line`/`rem` tokens to Studio 1.x preview tokens (Decisions 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [live-mix-preview.test.tsx](../../apps/studio/src/targets/live-mix-preview.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-targets-preview.spec.ts studio-round-targets.spec.ts studio-round-targets-active.spec.ts`, verifying exact target edits, locked dimming without layout shift, `Payout mix` / `Feature contributions` switching, maximum-return policy editing, and both header `"Undo"` and card `"Undo target edit"` without strict-mode collisions. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/7.html` at `1280px` and `390px` (unlocked, locked, and expanded exact payouts states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Wrap `.studio-mix-labels`, bucket rows, exact payout sub-rows, and `.studio-mix-totals` inside a zero-gap `.studio-mix-table` container with explicit `.studio-preview .studio-mix .studio-mix-row[aria-expanded="true"]:not([aria-current="true"])` reset so rows sit flush with `1px` dividers without `shell.css` `[aria-expanded="true"]` bleed.
+- Give the card-header undo button `aria-label="Undo target edit"` (displaying `"Undo"` visually) and keep the inspector undo button labeled `"Undo last edit"` so neither collides with strict-mode queries for the shell header's exact `"Undo"` button.
+- Keep `Chance | RTP share` and the `16px` numeric allocation input mounted and dimmed (`opacity: 0.5`) when locked, and keep `Payout mix` / `Feature contributions` tab state synchronized via `targetView(draft)` (disabled while `draft.pending` is true so invalid input stays mounted).
 
 ### Slice 8: Optimize convergence chart, ranked candidates, and right-rail priorities inspector
 
-- **Status:** in progress
+- **Status:** merged in #261
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Optimize matches the approved `8.html` layout by portaling `Priorities` (full-width 50/50 `Basic | Advanced` switch and four per-objective colored range sliders: `#68e5ca` RTP, `#77c5fa` Hit rate, `#c1a3ff` Fewer edits, `#ffc17b` Diversity), `Allowed changes`, `◆ Protected values`, and `Candidate changes` (`white → teal` diffs) into the shell's single right `<aside>` via `<StageInspector>`, rebuilding the convergence chart with multi-candidate traces, aspect-preserving circular `<circle>` markers, a `Start X%` status row, and a `4px` progress meter, removing the unintended `td:nth-child(3)` bold-teal `Hit rate` bug, making full candidate rows clickable with rounded `#193337` active highlights (`openInspector()` on explicit selection), and restoring `Compare candidates` section order and aligned priority fit score bars/legends.
 
-Mockup: [Optimize convergence, candidates, and priorities](mockups/studio-visual-fidelity/8.html)
+Rules:
 
-**Outcome** The Optimize stage matches `8.html` (`studio-optimize/3.html`, superseding `studio-optimize/2.html`), moving `Priorities`, `Allowed changes`, `◆ Protected values`, and `Candidate changes` into the shell's right `<aside>`, fixing the convergence chart and `td:nth-child(3)` CSS bugs, and making full candidate rows selectable (Decisions 1, 2, 3).
-
-**Changes for members** Optimize puts priority tuning and candidate diffs in the right-hand Inspector, draws multi-candidate convergence curves with circular markers and a `4px` progress meter, stops unintentionally highlighting every `Hit rate` cell in bold teal, makes entire candidate rows clickable with rounded selection highlights, and color-codes the four priority sliders and score bars.
-
-The slice covers:
-
-- **Right-rail Optimize Inspector** via `<StageInspector>` in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): move `Priorities` (full-width 50/50 `Basic | Advanced` segmented switch and four per-objective colored range sliders: `#68e5ca` RTP, `#77c5fa` Hit rate, `#c1a3ff` Fewer edits, `#ffc17b` Diversity), `Allowed changes`, `◆ Protected values`, and `Candidate changes` (`white → teal` diffs instead of tinting both old and new values teal) out of the main column into the shell's single right `<aside>` (always mounted with tuning controls as default when no candidate is inspected) (Decisions 1, 2, 3).
-- **Convergence chart rebuild and SVG dot fix** in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): plot multi-candidate comparison traces alongside the target reference line, add the `4px` `.meter` progress bar and `Start X%` row, and eliminate `preserveAspectRatio="none"` vertical oval distortion on `<circle>` markers (using aspect-preserving coordinates or non-stretched marker rendering) (Decision 3).
-- **Ranked candidates table and CSS bug fixes** in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): remove the unintended `td:nth-child(3)` bold-teal highlight on `Hit rate`, make full candidate rows clickable with the rounded `#193337` active box (calling `openInspector()` on explicit row selection), restore `Compare candidates` section order matching `8.html`, and align priority score bars and legends (Decisions 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-optimize-preview.spec.ts studio-full-workflow.spec.ts`, testing Basic/Advanced priority weight changes, candidate selection, convergence chart marker geometry, `◆ Protected values`, candidate apply + `Undo fit`, and phone modal Panels sheet inspector access. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/8.html` at `1280px` and `390px` (tuning and candidate inspection states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Always mount Optimize's single `<StageInspector>` (`Search settings` by default and `Candidate <rank>` when inspecting a candidate, switching automatically when a new comparison report finishes without calling `openInspector()` passively) so `Priorities`, `Allowed changes`, `◆ Protected values`, and `Candidate changes` share the shell's single right rail on desktop and modal `Panels` sheet on phones without colliding with the `"Search scope"` `<select>` label.
+- Keep `"Run comparison"` and `"Undo fit"` accessible in the main `Fit natural odds` card (with `"Compare fits"` as the full-width primary CTA inside `Search settings`) so Optimize controls remain directly reachable on phones and never duplicate accessible button names across the main column and right rail.
+- Measure the convergence chart frame and set the `<svg viewBox>` to container pixel dimensions without `preserveAspectRatio="none"` so `<circle>` endpoint markers stay geometrically circular at every viewport width.
 
 ### Slice 9: Generate vessels, separated Discovery history, and right-rail Bucket inspector
 
@@ -207,46 +176,29 @@ Rules:
 
 ### Slice 10: Generate Pattern Weight Inspector and Discovery/Shortfall tabs
 
-- **Status:** in progress
+- **Status:** merged in #256
 - **Merge:** on green
 - **Depends on:** Slice 9
 
-Picked for a build by the user on Dec 16, 2026.
+Generate adds `Discovery` and `Shortfall` sub-tabs with a top status banner (`Budget reached` / `Quotas filled`), renames the discovery history card to `Original discovery run`, and rebuilds the Pattern Weight Inspector with clickable `.generation-wpayout` cards (`4px` share bars and `Weighted` / `Unsaved mix` tags), `‹ All payouts` + inline payout `<select>`, a stacked `.generation-wband` color share bar, colored-dot `.generation-wslider` range sliders synced to exact rational pattern pins, `Balance` / `Reset to automatic`, primary `.studio-preview-primary` styling on `Save as new result`, and single right-rail switching between `Bucket inspector` and `Pool impact`.
 
-Mockup: [Generate Pattern Weight Inspector](mockups/studio-visual-fidelity/10.html)
+Rules:
 
-**Outcome** The Generate stage completes visual parity with `10.html`, adding `Discovery` / `Shortfall` sub-tabs, the top status banner, updating the history card heading to `"Original discovery run"`, and rebuilding `WeightInspector` around stacked `.wband` color bars, colored-dot `.wslider` range sliders, clickable `.wpayout` cards, and a primary `Save as new result` CTA (Decisions 1, 2, 3).
-
-**Changes for members** Generate separates `Discovery` and `Shortfall` into clean sub-tabs with a top status banner, and the Pattern Weight Inspector replaces checkboxes and raw number inputs with a stacked color share bar, colored-dot range sliders, clickable payout cards with `4px` bars and `Weighted`/`Unsaved mix` tags, `‹ All payouts` + inline payout selector, and a primary `Save as new result` button.
-
-The slice covers:
-
-- **Sub-tabs, status banner, and single Generate `<StageInspector>` coordination** in [generate.tsx](../../apps/studio/src/generation/generate.tsx), [discovery.tsx](../../apps/studio/src/generation/discovery.tsx), and [generation.css](../../apps/studio/src/generation/generation.css): add `Discovery` / `Shortfall` (and Pattern Weights / Pool impact) sub-tabs plus the `.statusG` / `.fullG` status banner matching `10.html`, update the history card heading to `"Original discovery run"` per `10.html`, and switch Generate's single `<StageInspector>` cleanly between `Bucket inspector` (Discovery/Shortfall) and `Pool impact` (Pattern Weights) so two `<StageInspector>` instances are never mounted simultaneously (Decisions 1, 2, 3).
-- **Pattern Weight Inspector visual rebuild** in [weight-inspector.tsx](../../apps/studio/src/generation/weight-inspector.tsx), [diversity-panel.tsx](../../apps/studio/src/generation/diversity-panel.tsx), and [generation.css](../../apps/studio/src/generation/generation.css): render clickable `.wpayout` cards with `4px` share bars and `Weighted` / `Unsaved mix` tags; on payout detail, render `‹ All payouts` back button + inline payout `<select>`, the `.wband` stacked color bar, colored-dot `.wslider` range sliders synced to exact rational pattern pins (preserving exact verification and diversity-fit controls), right-rail `Pool impact` content inside Generate's single `<StageInspector>`, and primary `.studio-preview-primary` styling on `Save as new result` (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [weight-inspector.test.tsx](../../apps/studio/src/generation/weight-inspector.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-diversity-fitting.spec.ts studio-generation-service.spec.ts`, verifying pattern slider adjustments, pin/unpin, exact mix verification, `Save as new result`, Discovery/Shortfall sub-tabs, and single-inspector switching without double-portaling. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/10.html` at `1280px` and `390px` (All payouts, Pattern detail, and Shortfall views) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Coordinate Generate's single `<StageInspector>` cleanly across idle, connecting, live discovery, shortfall, and pattern weights states—switching its title and body between `Bucket inspector` (Discovery/Shortfall) and `Pool impact` (Pattern Weights) without ever mounting two `<StageInspector>` instances concurrently.
+- Keep Generate's `Discovery` / `Shortfall` sub-tabs as compact inline buttons at phone widths (overriding `.studio-preview-tabs`'s 3-column Game grid) and keep Pattern Weight Inspector sliders synced to exact basis-point rational pins with exact verification and `DiversityPanel` controls intact.
 
 ### Slice 11: Analyze single right-rail inspector, Overview, Distribution, and Sessions
 
-- **Status:** in progress
+- **Status:** merged in #251
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Analyze mounts a single contextual right-rail `<StageInspector>` (`Range inspector` / `Session replay`), opens KPIs directly beneath a compact header row with an expandable `Run details` disclosure, and aligns Overview (`133px` bar pairs, unified `#ab97f8`/`#ffcb82`/`#68e5ca` series colors, mint `.call` insight box, `Natural to final` card), Distribution (`Exact payouts` expandable rows), Range Inspector (clickable `.exact` payout cards with `.mini` share bars and `All payouts →`), and Sessions (borderless trace, animated path draw, gold `r=5` replay dot, live `.call` readout, and right-rail `Session replay` inspector) with the approved mockup.
 
-Mockup: [Analyze Overview, Distribution, and Sessions](mockups/studio-visual-fidelity/11.html)
+Rules:
 
-**Outcome** The Analyze stage eliminates its double right-hand sidebar, replaces the tall provenance block with a compact header, and aligns Overview, Distribution, Range Inspector, and Sessions with `11.html` using the standard `300px` desktop right rail (Decisions 1, 2, 3).
-
-**Changes for members** Analyze renders one contextual right-hand Inspector rail (`Range inspector` / `Session replay`) instead of two sidebars, opens KPIs directly beneath a compact header row, adds mint `.call` insight boxes, the `Natural to final` table, clickable Range Inspector payout cards with `.mini` bars and `All payouts →`, consistent bar-chart colors at `133px` height, and a borderless Sessions chart with a gold `r=5` replay dot.
-
-The slice covers:
-
-- **Single right-rail inspector and compact header** in [view.tsx](../../apps/studio/src/analysis/view.tsx), [analyze.tsx](../../apps/studio/src/analysis/analyze.tsx), and [analysis.css](../../apps/studio/src/analysis/analysis.css): remove the internal duplicate `<aside>` from `AnalysisReport` and always mount Analyze's single `<StageInspector>` (using the standard `300px` desktop rail matching `11.html`, displaying an empty/prompt state before a run loads, `Range inspector` on Overview/Distribution, and `Session replay` on Sessions); replace the tall multi-paragraph `.analysis-evidence` provenance card above KPIs with the compact single-row header (placing extended run digest / provenance metadata in a clean expandable disclosure so nothing is lost while KPIs rise to the top) (Decisions 1, 2, 3).
-- **Overview, Distribution, and Range Inspector fidelity** in [view.tsx](../../apps/studio/src/analysis/view.tsx) and [analysis.css](../../apps/studio/src/analysis/analysis.css): add the mint `.call` insight callout boxes, the `Natural to final` summary card, and clickable `.exact` payout cards with `.mini` bars and `All payouts →` in the Range Inspector; unify series hex colors between distribution bars and tables; restore `133px` bar pair height; and call `openInspector()` when a payout range bar or row is tapped (Decisions 2, 3).
-- **Sessions visual alignment** in [sampling-view.tsx](../../apps/studio/src/analysis/sampling-view.tsx) and [analysis.css](../../apps/studio/src/analysis/analysis.css): remove the outer chart border box on the Sessions trace, style the active replay cursor dot as gold `#ffc172` with `r=5` and `#0a161c` stroke, add the path draw animation (honoring `prefers-reduced-motion`), and render Session replay details inside Analyze's `<StageInspector title="Session replay">` (scrubbing the session slider updates state without opening the phone modal sheet) (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [evidence.test.tsx](../../apps/studio/src/analysis/evidence.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-lines-journey.spec.ts`, verifying zero duplicate sidebars at `1280px`, `900px`, `768px`, and `390px`, Range Inspector click-through, and Sessions scrubbing/resampling on desktop and phone. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/11.html` at `1280px`, `768px`, and `390px` (Overview, Distribution, and Sessions views) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Always mount Analyze's single `<StageInspector>` in `AnalysisReport` (and the `!selection` fallback in `Analyze`) so `Range inspector` and `Session replay` share `StudioShell`'s single right-hand `<aside>` and phone `PhonePanelsSheet` without duplicate sidebars; explicit range and payout taps call `openInspector()`, while Sessions slider scrubbing and rank changes update lifted `SessionReplayState` in place without calling `openInspector()`.
+- Keep `.analysis-plot-session` borderless with `stroke-dasharray: 1` scoped strictly to `@keyframes analysis-stroke` (omitting `vector-effect: non-scaling-stroke` on the animated `<path>`) so Chromium renders continuous trace lines after the draw animation finishes, and keep Range Inspector's compact `Natural to final` matrix non-wrapping so `218px` (`768px` tablet) rails stay single-line.
 
 ### Slice 12: Analyze grouped navigation, Convergence, Breakdowns, and Experiments visuals
 
@@ -273,25 +225,17 @@ The slice covers:
 
 ### Slice 13: Export single right-rail settings, Readiness split, `{ }` Package cards, and SVG Round Replay
 
-- **Status:** in progress
+- **Status:** merged in #252
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Export stage renders one right-hand `<StageInspector>` rail (`Export settings` on Readiness/Package and `Event inspector` + JSON payload on Round Replay), opens with a borderless run/tab top row, splits Readiness status (`Verified` / `Incomplete` / `Invalid`) from the expandable `Verification` card, lists package files as clickable purple `{ }` cards preserving `"version": 8` manifests, replays rounds on a 5×3 SVG `SymbolGlyph` grid with numbered `01`/`02` event stream buttons, and keeps `Verify and download` full-width when disabled.
 
-Mockup: [Export Readiness, Package cards, and Round Replay](mockups/studio-visual-fidelity/13.html)
+Rules:
 
-**Outcome** The Export stage matches `13.html`, eliminating its double right-hand sidebar, removing the two stacked toolbar cards, splitting Readiness from Verification, replacing `<select>` dropdowns with clickable `{ }` file cards and numbered replay events, rendering an SVG 5×3 Round Replay grid, and fixing the disabled download button width bug (Decisions 1, 2, 3).
-
-**Changes for members** Export uses one right-hand rail for `Export settings` and Round Replay's `Event inspector` (including the JSON payload), starts with a lightweight borderless run/tab top row, displays status headings (`Verified` / `Incomplete` / `Invalid`) in a dedicated Readiness card separate from Verification, lists package files as clickable purple `{ }` cards, replays rounds on an SVG symbol 5×3 grid with numbered `01`/`02` event buttons and a primary `Next →` button, and keeps the download button full-width even when disabled.
-
-The slice covers:
-
-- **Single right-rail Export settings & Event inspector plus lightweight top row** in [export.tsx](../../apps/studio/src/export/export.tsx) and [export.css](../../apps/studio/src/export/export.css): remove the internal duplicate `<aside>` and always mount Export's single `<StageInspector>` (showing a select-run prompt when no run is selected, `Export settings` on Readiness/Package, and `Event inspector` + JSON payload on Round replay); keep `kind`, `options`, and selected file/event state in `Export` above `<StageInspector>` so closing the rail or phone sheet preserves selections; replace the two heavy stacked toolbar cards with the lightweight borderless `.top` row for run selector, view tabs, and compact digests; hide native radio circles inside `.studio-export-choice` cards (retaining full keyboard and screen-reader radio semantics), add `.line` dividers and `.note`/`.warn` callouts, and fix [export.css](../../apps/studio/src/export/export.css) so `width: 100%` applies to the download button whether enabled or disabled (Decisions 1, 2, 3).
-- **Split Readiness and Verification cards** in [export.tsx](../../apps/studio/src/export/export.tsx) and [export.css](../../apps/studio/src/export/export.css): replace the hardcoded `<h2>Readiness</h2>` merged card with a dedicated status card displaying `Verified`, `Incomplete`, or `Invalid` plus the bottom `Inspect package →` / `Review missing seeds →` action, followed by a separate `Verification` card for expandable evidence checks (Decisions 2, 3).
-- **Clickable `{ }` Package file cards and SVG Round Replay** in [export.tsx](../../apps/studio/src/export/export.tsx), [round.tsx](../../apps/studio/src/export/round.tsx), and [export.css](../../apps/studio/src/export/export.css): replace the Package `<select>` with clickable file cards featuring purple `{ }` JSON badges; rebuild Round Replay with a 5×3 SVG `SymbolGlyph` grid highlighting winning cells (instead of raw strings + `"Win"` text), numbered `01`/`02` event stream buttons (instead of a `<select>`), primary `.studio-preview-primary` `Next →` button (updating the active event without opening the phone modal sheet so phone users can step smoothly, while tapping an explicit `"Inspect event"` / event button opens the phone sheet to inspect JSON), and right-rail JSON payload inspection (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-lines-journey.spec.ts studio-feature-export.spec.ts`, verifying single right-rail settings/event inspector on desktop and phone, disabled download button width stability, Readiness/Verification split, Package `{ }` file inspection, Round Replay `Next →` stepping on phones without modal lockup, SVG symbol rendering, and verified archive download/reopen checks. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/13.html` at `1280px` and `390px` (Readiness, Package, and Round Replay views) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Mount exactly one `<StageInspector>` for Export (showing a select-run prompt before a run is selected, `Export settings` on Readiness/Package, and `Event inspector` + JSON payload on Round Replay) and keep `kind`, `options`, selected file, retained round ordinal, replay state, and active event index owned above `<StageInspector>` so closing the rail or phone sheet preserves selections.
+- Keep native `<input type="radio">` semantics (visually hidden via `.studio-preview-sr-only`) inside `.studio-export-choice` cards and keep `width: 100%` on `.studio-export-download` whether enabled or disabled.
+- Update Round Replay event index without calling `openInspector()` from `← Back`, `Restart`, `Next →`, and the `Event position` slider so phone users can step smoothly, while calling `openInspector()` on explicit event row taps or the phone `Inspect event` button.
 
 ## Considered and set aside
 

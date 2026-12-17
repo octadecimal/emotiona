@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../studio-preview/draft";
+import { useStageInspector } from "../studio-preview/inspector-slot";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
@@ -18,12 +19,14 @@ import type { TargetRequest } from "./round-target-intent";
 import { one, zero } from "./live-mix-starter";
 import {
   decimalText,
+  featureContributionSummary,
   multiplier,
   percent,
   rangeColor,
   rangeLabel,
   selectedTarget,
   targetSelection,
+  targetView,
 } from "./live-mix-display";
 import "./live-mix.css";
 
@@ -38,6 +41,22 @@ function changed(before: Prior | undefined, after: Prior) {
       ? !sameValue(before.contribution, after.contribution)
       : before.contribution !== after.contribution)
   );
+}
+
+function chanceChanged(before: Prior | undefined, after: Prior) {
+  if (!before) return true;
+  return !sameValue(before.probability, after.probability);
+}
+
+function fractionRatioPercent(
+  part: AllocationFraction | null,
+  whole: AllocationFraction | null,
+) {
+  if (!part || !whole || whole.numerator <= 0n) return 0;
+  const scaled =
+    (part.numerator * whole.denominator * 10_000n) /
+    (part.denominator * whole.numerator);
+  return Math.max(0, Math.min(100, Number(scaled) / 100));
 }
 
 function describe(
@@ -101,23 +120,21 @@ function MetricValues({
   probability,
   contribution,
   seeds,
-  moved,
+  chanceMoved,
   seedsChanged,
 }: {
   probability: AllocationFraction;
   contribution: AllocationFraction | null;
   seeds: number | undefined;
-  moved: boolean;
+  chanceMoved: boolean;
   seedsChanged?: boolean;
 }) {
   return (
     <>
-      <span className={moved ? "studio-mix-moved" : undefined}>
+      <span className={chanceMoved ? "studio-mix-moved" : undefined}>
         {percent(probability)}
       </span>
-      <span className={moved ? "studio-mix-moved" : undefined}>
-        {decimalText(contribution, 100n)}
-      </span>
+      <span>{decimalText(contribution, 100n)}</span>
       <span className={seedsChanged ? "studio-mix-moved" : undefined}>
         {seeds?.toLocaleString() ?? "—"}
       </span>
@@ -132,6 +149,11 @@ export function LiveMix({
   openStage,
 }: EditorProps<LinesDraft>) {
   const revision = useStudioValue(draft.revision);
+  const history = useStudioValue(draft.history);
+  const pending = useStudioValue(draft.pending);
+  const viewSignal = targetView(draft);
+  const view = useStudioValue(viewSignal);
+  const { openInspector } = useStageInspector();
   const selection = selectedTarget(useStudioValue(draft.selection));
   const ledger = useMemo(
     () => buildAllocationLedger(revision.value.targets),
@@ -147,6 +169,7 @@ export function LiveMix({
     [revision.value],
   );
   const title = useId();
+  const featuresTitle = useId();
   const seedTotal = [ledger.zero, ...ledger.ranges].reduce(
     (total, bucket) => total + (bucket.minima.distinctSeeds ?? 0),
     0,
@@ -155,6 +178,28 @@ export function LiveMix({
     (total, bucket) => sum(total, bucket.probability),
     zero,
   );
+  const canUndo = history.position > 0;
+  const pendingTargets = pending && draft.pendingEditor() === "targets";
+  const balanced =
+    !pendingTargets &&
+    ledger.unresolved.numerator === 0n &&
+    Boolean(ledger.contribution);
+  const defaultRange =
+    ledger.ranges.length > 1 ? 1 : ledger.ranges.length > 0 ? 0 : -1;
+  const activeRange = selection ? selection.range : defaultRange;
+  const features = useMemo(
+    () =>
+      featureContributionSummary(revision.value.targets, ledger.contribution),
+    [revision.value.targets, ledger.contribution],
+  );
+  const freePct = fractionRatioPercent(features.freeSpins, ledger.contribution);
+  const basePct = fractionRatioPercent(features.base, ledger.contribution);
+  const freeSymbolName = revision.value.freeSpins
+    ? (revision.value.symbols.find(
+        (s) => s.id === revision.value.freeSpins?.symbolId,
+      )?.name ?? revision.value.freeSpins.symbolId)
+    : undefined;
+
   function changeRoundTargets(requests: readonly TargetRequest[]) {
     draft.edit("Edit complete-round targets", (value) => {
       const { roundTargets: previous, ...targets } = value.targets;
@@ -169,167 +214,331 @@ export function LiveMix({
   }
   return (
     <div className="studio-mix">
-      <MaximumReturnControl draft={draft} />
-      <dl className="studio-mix-kpis" aria-label="Planned totals">
-        <div>
-          <dt>Planned RTP</dt>
-          <dd>{percent(ledger.contribution)}</dd>
-        </div>
-        <div>
-          <dt>Hit share</dt>
-          <dd>{percent(mixHitRate(ledger))}</dd>
-        </div>
-        <div>
-          <dt>Minimum seeds</dt>
-          <dd>{seedTotal.toLocaleString()}</dd>
-        </div>
-      </dl>
-      <section
-        className="studio-preview-card studio-mix-card"
-        aria-labelledby={title}
+      <div
+        className="studio-preview-actions studio-preview-ghost studio-mix-tabs"
+        role="group"
+        aria-label="Target views"
       >
-        <h2 id={title}>Planned payout mix</h2>
-        <MixBar
-          label="Round probability"
-          ledger={ledger}
-          quantity="probability"
-        />
-        <MixBar
-          label="RTP contribution"
-          ledger={ledger}
-          quantity="contribution"
-        />
-        <div className="studio-mix-row studio-mix-labels" aria-hidden="true">
-          <span>Total payout</span>
-          <span>Chance</span>
-          <span>RTP pts</span>
-          <span>Seeds</span>
-        </div>
-        {[ledger.zero, ...ledger.ranges].map((bucket, position) => {
-          const range = position - 1;
-          const label = rangeLabel(ledger, range);
-          const definition =
-            range < 0
-              ? revision.value.targets.zero
-              : revision.value.targets.ranges[range];
-          const prior = range < 0 ? before.zero : before.ranges[range];
-          const moved = changed(prior, bucket);
-          const seedsChanged =
-            (prior?.minima.distinctSeeds ?? 0) !==
-            (bucket.minima.distinctSeeds ?? 0);
-          const locked = definition?.share.kind === "locked";
-          const children = "exacts" in bucket ? bucket.exacts : [];
-          const expanded = open === range;
-          return (
-            <div key={label}>
+        <button
+          type="button"
+          aria-pressed={view === "mix"}
+          disabled={pending}
+          onClick={() => viewSignal.set("mix")}
+        >
+          Payout mix
+        </button>
+        <button
+          type="button"
+          aria-pressed={view === "features"}
+          disabled={pending}
+          onClick={() => viewSignal.set("features")}
+        >
+          Feature contributions
+        </button>
+      </div>
+      {view === "features" ? (
+        <>
+          <dl
+            className="studio-mix-kpis"
+            aria-label="Feature contribution totals"
+          >
+            <div>
+              <dt>Overall RTP</dt>
+              <dd>{percent(ledger.contribution)}</dd>
+            </div>
+            <div>
+              <dt>Free spins</dt>
+              <dd>{percent(features.freeSpins)}</dd>
+            </div>
+            <div>
+              <dt>Base game</dt>
+              <dd>{percent(features.base)}</dd>
+            </div>
+          </dl>
+          <section
+            className="studio-preview-card studio-mix-card"
+            aria-labelledby={featuresTitle}
+          >
+            <div className="studio-mix-card-head">
+              <h2 id={featuresTitle}>Feature contributions</h2>
+              {canUndo && (
+                <div className="studio-mix-card-tools">
+                  <button
+                    type="button"
+                    className="studio-preview-outline"
+                    aria-label="Undo target edit"
+                    disabled={pending}
+                    onClick={draft.undo}
+                  >
+                    <span aria-hidden="true">↶ </span>Undo
+                  </button>
+                </div>
+              )}
+            </div>
+            <p className="studio-mix-subtitle">
+              Award each return to the mode that earned it.
+            </p>
+            <div className="studio-mix-table">
               <button
                 type="button"
-                className="studio-mix-row"
-                aria-label={label}
-                aria-description={describe(
-                  bucket,
-                  locked,
-                  moved || seedsChanged,
-                )}
-                aria-expanded={range < 0 ? undefined : expanded}
-                aria-current={
-                  selection?.range === range && selection.payout === undefined
-                    ? "true"
-                    : undefined
-                }
-                onClick={() => {
-                  if (range >= 0)
-                    setOpen(
-                      expanded &&
-                        selection?.range === range &&
-                        selection.payout === undefined
-                        ? null
-                        : range,
-                    );
-                  inspect(targetSelection({ range }));
-                }}
+                className="studio-mix-fbox"
+                onClick={() => openInspector()}
               >
-                <span>
-                  <i style={{ backgroundColor: rangeColor(range) }} />
-                  {range >= 0 && (
-                    <b aria-hidden="true">{expanded ? "−" : "+"}</b>
-                  )}
-                  {label}
-                  {locked && <small title="Chance locked">◆</small>}
+                <span className="studio-mix-fbox-row">
+                  <span>Base game</span>
+                  <strong>{percent(features.base)}</strong>
                 </span>
-                <MetricValues
-                  {...bucket}
-                  seeds={bucket.minima.distinctSeeds}
-                  moved={moved}
-                  seedsChanged={seedsChanged}
-                />
+                <span className="studio-mix-mini" aria-hidden="true">
+                  <i
+                    style={{
+                      width: `${basePct}%`,
+                      backgroundColor: rangeColor(1),
+                    }}
+                  />
+                </span>
+                <small>Residual after features</small>
               </button>
-              {expanded &&
-                children.map((leaf) => {
-                  const childLabel = multiplier(leaf.payout);
-                  const priorLeaf = before.ranges[range]?.exacts.find(
-                    (item) => item.payout === leaf.payout,
-                  );
-                  const locked =
-                    revision.value.targets.ranges[range]?.exacts.find(
-                      (item) => item.payout === leaf.payout,
-                    )?.share.kind === "locked";
-                  const moved = changed(priorLeaf, leaf);
-                  return (
+              <button
+                type="button"
+                className="studio-mix-fbox"
+                onClick={() => openInspector()}
+              >
+                <span className="studio-mix-fbox-row">
+                  <span>Free spins</span>
+                  <strong>{percent(features.freeSpins)}</strong>
+                </span>
+                <span className="studio-mix-mini" aria-hidden="true">
+                  <i
+                    style={{
+                      width: `${freePct}%`,
+                      backgroundColor: rangeColor(2),
+                    }}
+                  />
+                </span>
+                <small>
+                  {features.targeted
+                    ? `${
+                        features.frequency
+                          ? `1 in ${Number(features.frequency.toFixed(2))} rounds`
+                          : "Targeted"
+                      } · ${
+                        features.meanAward
+                          ? `${decimalText(features.meanAward)}× average`
+                          : `${percent(features.freeSpins)} RTP`
+                      }`
+                    : revision.value.freeSpins
+                      ? `${revision.value.freeSpins.entryThreshold}+ ${freeSymbolName ?? "trigger"} · set a round target in the inspector`
+                      : "No round target set · plan in the inspector or Game → Features"}
+                </small>
+              </button>
+            </div>
+            <div className="studio-mix-feedback">
+              Each feature includes its own retriggers. The base game absorbs
+              changes.
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          <dl className="studio-mix-kpis" aria-label="Planned totals">
+            <div>
+              <dt>Planned RTP</dt>
+              <dd>{percent(ledger.contribution)}</dd>
+            </div>
+            <div>
+              <dt>Hit share</dt>
+              <dd>{percent(mixHitRate(ledger))}</dd>
+            </div>
+            <div>
+              <dt>Minimum seeds</dt>
+              <dd>{seedTotal.toLocaleString()}</dd>
+            </div>
+          </dl>
+          <section
+            className="studio-preview-card studio-mix-card"
+            aria-labelledby={title}
+          >
+            <div className="studio-mix-card-head">
+              <h2 id={title}>Planned payout mix</h2>
+              <div className="studio-mix-card-tools">
+                <small>Whole round</small>
+                {canUndo && (
+                  <button
+                    type="button"
+                    className="studio-preview-outline"
+                    aria-label="Undo target edit"
+                    disabled={pending}
+                    onClick={draft.undo}
+                  >
+                    <span aria-hidden="true">↶ </span>Undo
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="studio-mix-bars">
+              <MixBar
+                label="Round probability"
+                ledger={ledger}
+                quantity="probability"
+              />
+              <MixBar
+                label="RTP contribution"
+                ledger={ledger}
+                quantity="contribution"
+              />
+            </div>
+            <div className="studio-mix-table">
+              <div
+                className="studio-mix-row studio-mix-labels"
+                aria-hidden="true"
+              >
+                <span>Total payout</span>
+                <span>Chance</span>
+                <span>RTP</span>
+                <span>Seeds</span>
+              </div>
+              {[ledger.zero, ...ledger.ranges].map((bucket, position) => {
+                const range = position - 1;
+                const label = rangeLabel(ledger, range);
+                const definition =
+                  range < 0
+                    ? revision.value.targets.zero
+                    : revision.value.targets.ranges[range];
+                const prior = range < 0 ? before.zero : before.ranges[range];
+                const moved = changed(prior, bucket);
+                const chanceMoved = chanceChanged(prior, bucket);
+                const seedsChanged =
+                  (prior?.minima.distinctSeeds ?? 0) !==
+                  (bucket.minima.distinctSeeds ?? 0);
+                const locked = definition?.share.kind === "locked";
+                const children = "exacts" in bucket ? bucket.exacts : [];
+                const expanded = open === range;
+                return (
+                  <div className="studio-mix-group" key={label}>
                     <button
                       type="button"
-                      className="studio-mix-row studio-mix-exact"
-                      key={String(leaf.payout)}
-                      aria-label={childLabel + " payout"}
-                      aria-description={describe(leaf, locked, moved)}
+                      className="studio-mix-row"
+                      aria-label={label}
+                      aria-description={describe(
+                        bucket,
+                        locked,
+                        moved || seedsChanged,
+                      )}
+                      aria-expanded={range < 0 ? undefined : expanded}
                       aria-current={
-                        selection?.range === range &&
-                        selection.payout === leaf.payout
+                        activeRange === range && selection?.payout === undefined
                           ? "true"
                           : undefined
                       }
-                      onClick={() =>
-                        inspect(targetSelection({ range, payout: leaf.payout }))
-                      }
+                      onClick={() => {
+                        if (range >= 0)
+                          setOpen(
+                            expanded &&
+                              selection?.range === range &&
+                              selection.payout === undefined
+                              ? null
+                              : range,
+                          );
+                        inspect(targetSelection({ range }));
+                      }}
                     >
                       <span>
-                        <b aria-hidden="true">↳</b>
-                        {childLabel}
-                        {locked && (
-                          <small title="Conditional chance locked">◆</small>
+                        <i style={{ backgroundColor: rangeColor(range) }} />
+                        {range >= 0 && (
+                          <b aria-hidden="true">{expanded ? "−" : "+"}</b>
                         )}
+                        {label}
+                        {locked && <small title="Chance locked">◆</small>}
                       </span>
                       <MetricValues
-                        {...leaf}
-                        seeds={leaf.minima.distinctSeeds}
-                        moved={moved}
+                        {...bucket}
+                        seeds={bucket.minima.distinctSeeds}
+                        chanceMoved={chanceMoved}
+                        seedsChanged={seedsChanged}
                       />
                     </button>
-                  );
-                })}
+                    {expanded &&
+                      children.map((leaf) => {
+                        const childLabel = multiplier(leaf.payout);
+                        const priorLeaf = before.ranges[range]?.exacts.find(
+                          (item) => item.payout === leaf.payout,
+                        );
+                        const locked =
+                          revision.value.targets.ranges[range]?.exacts.find(
+                            (item) => item.payout === leaf.payout,
+                          )?.share.kind === "locked";
+                        const moved = changed(priorLeaf, leaf);
+                        const leafChanceMoved = chanceChanged(priorLeaf, leaf);
+                        return (
+                          <button
+                            type="button"
+                            className="studio-mix-row studio-mix-exact"
+                            key={String(leaf.payout)}
+                            aria-label={childLabel + " payout"}
+                            aria-description={describe(leaf, locked, moved)}
+                            aria-current={
+                              selection?.range === range &&
+                              selection.payout === leaf.payout
+                                ? "true"
+                                : undefined
+                            }
+                            onClick={() =>
+                              inspect(
+                                targetSelection({ range, payout: leaf.payout }),
+                              )
+                            }
+                          >
+                            <span>
+                              <b aria-hidden="true">↳</b>
+                              {childLabel}
+                              {locked && (
+                                <small title="Conditional chance locked">
+                                  ◆
+                                </small>
+                              )}
+                            </span>
+                            <MetricValues
+                              {...leaf}
+                              seeds={leaf.minima.distinctSeeds}
+                              chanceMoved={leafChanceMoved}
+                            />
+                          </button>
+                        );
+                      })}
+                  </div>
+                );
+              })}
+              <div className="studio-mix-totals">
+                <span>◆ Locked · Rounded display</span>
+                <strong>{percent(probability)} allocated</strong>
+              </div>
             </div>
-          );
-        })}
-        <div className="studio-mix-totals">
-          <span>◆ Locked · Rounded display</span>
-          <strong>{percent(probability)} allocated</strong>
-        </div>
-      </section>
-      <LinesFeasibility
-        authoring={authoring}
-        independent={revision.value.source === "independent"}
-        ledger={ledger}
-        payoutOnly={Boolean(revision.value.targets.roundTargets?.length)}
-      />
-      <RoundPartitionView
-        authoring={authoring}
-        applied={{
-          ledger,
-          requests: revision.value.targets.roundTargets ?? [],
-          change: changeRoundTargets,
-        }}
-        revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
-      />
+            <div className={`studio-mix-feedback${balanced ? "" : " bad"}`}>
+              {pendingTargets
+                ? "Showing the last valid mix. Check the inspector."
+                : balanced
+                  ? `Balanced · ${percent(ledger.contribution)} RTP and ${percent(mixHitRate(ledger))} hits`
+                  : "Mix needs balancing. Check the inspector."}
+            </div>
+          </section>
+          <MaximumReturnControl draft={draft} />
+          <LinesFeasibility
+            authoring={authoring}
+            independent={revision.value.source === "independent"}
+            ledger={ledger}
+            payoutOnly={Boolean(revision.value.targets.roundTargets?.length)}
+          />
+          <RoundPartitionView
+            authoring={authoring}
+            applied={{
+              ledger,
+              requests: revision.value.targets.roundTargets ?? [],
+              change: changeRoundTargets,
+            }}
+            revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
+          />
+        </>
+      )}
       {(available.includes("optimize") || available.includes("generate")) && (
         <div className="studio-preview-actions studio-preview-next">
           {available.includes("optimize") && (

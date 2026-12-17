@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { decodeGenerationReport } from "./report";
 import { verifyGenerationArtifacts } from "./selection";
 import { WeightInspector } from "./weight-inspector";
+import type { WeightInspectorSnapshot } from "./weight-inspector";
 
 vi.mock("./selection", () => ({ verifyGenerationArtifacts: vi.fn() }));
 
-it("returns to the selected payout on page two of the chosen range", async () => {
+it("returns to the selected payout on page two of the chosen range and supports inline payout select", async () => {
   const snapshotHash = "a".repeat(64);
   const runHash = "b".repeat(64);
   const run = {
@@ -79,7 +80,11 @@ it("returns to the selected payout on page two of the chosen range", async () =>
   await user.selectOptions(range, "1000000");
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "14× payout" }));
-  await user.click(screen.getByRole("button", { name: "Back to payouts" }));
+
+  const payoutSelect = screen.getByLabelText("Choose exact payout");
+  expect(payoutSelect).toHaveValue("14000000");
+
+  await user.click(screen.getByRole("button", { name: "‹ All payouts" }));
   expect(screen.getByLabelText("Payout range")).toHaveValue("1000000");
   expect(screen.getByText("2 / 2")).toBeVisible();
   const selected = screen.getByRole("button", { name: "14× payout" });
@@ -88,4 +93,161 @@ it("returns to the selected payout on page two of the chosen range", async () =>
   expect(
     screen.queryByRole("button", { name: /^1× payout$/u }),
   ).not.toBeInTheDocument();
+});
+
+it("renders stacked color bar, colored-dot sliders, Balance/Reset, primary Save CTA, and Pool impact snapshots", async () => {
+  const snapshotHash = "a".repeat(64);
+  const runHash = "b".repeat(64);
+  const p1 = "1".repeat(64);
+  const p2 = "2".repeat(64);
+  const p3 = "3".repeat(64);
+  const run = {
+    id: "2".repeat(32),
+    inputDigest: "c".repeat(64),
+    resultDigest: "d".repeat(64),
+  };
+  const zero = { numerator: "0", denominator: "1" };
+  const result = {
+    version: 1,
+    driver: "lines-generation-v1",
+    sourceJob: null,
+    snapshotHash,
+    settings: { seedBudget: 10, maxRetained: 10 },
+    weightPins: { "5000000": { [p1]: 6000 } },
+    pool: {
+      buckets: [
+        {
+          payout: "5000000",
+          probability: { numerator: "1", denominator: "1" },
+          conditionalShare: null,
+          patternSharePerSeed: {
+            [p1]: { numerator: "3", denominator: "5" },
+            [p2]: { numerator: "1", denominator: "5" },
+            [p3]: { numerator: "1", denominator: "5" },
+          },
+          diversity: {
+            distinctSeeds: 3,
+            grids: 3,
+            patterns: 3,
+            experiences: 3,
+          },
+          outcomes: [
+            {
+              ordinal: 0,
+              patternHash: p1,
+              gridHash: p1,
+              experienceHash: p1,
+            },
+            {
+              ordinal: 1,
+              patternHash: p2,
+              gridHash: p2,
+              experienceHash: p2,
+            },
+            {
+              ordinal: 2,
+              patternHash: p3,
+              gridHash: p3,
+              experienceHash: p3,
+            },
+          ],
+        },
+      ],
+      runHash,
+      searched: 10,
+      seedBudget: 10,
+      missingProbability: zero,
+      assignedRtp: { numerator: "5", denominator: "1" },
+      shortfalls: [],
+    },
+    allocation: {
+      exacts: [
+        {
+          payout: "5000000",
+          minima: {
+            distinctSeeds: 3,
+            grids: 1,
+            patterns: 1,
+            experiences: 1,
+          },
+        },
+      ],
+      ranges: [],
+    },
+  };
+  vi.mocked(verifyGenerationArtifacts).mockResolvedValue({
+    job: {
+      id: run.id,
+      state: "succeeded",
+      cursor: 10,
+      seedCount: 10,
+      inputDigest: run.inputDigest,
+      snapshotHash,
+      expiresAt: 1,
+      failure: null,
+    },
+    input: {
+      data: { weightPins: { "5000000": { [p1]: 6000 } } },
+      digest: run.inputDigest,
+    },
+    result: { data: result, digest: run.resultDigest },
+    report: decodeGenerationReport(result),
+  });
+
+  const snapshotRef: { current: WeightInspectorSnapshot | null } = {
+    current: null,
+  };
+  const { container } = render(
+    <WeightInspector
+      run={run}
+      owner="test"
+      onSaved={vi.fn()}
+      onInspectChange={(snapshot) => {
+        snapshotRef.current = snapshot;
+      }}
+    />,
+  );
+  const user = userEvent.setup();
+  const payoutBtn = await screen.findByRole("button", { name: "5× payout" });
+  expect(payoutBtn).toHaveTextContent("Weighted");
+  expect(payoutBtn.querySelector(".generation-wpayout-bar i")).not.toBeNull();
+
+  await user.click(payoutBtn);
+
+  // Stacked color band reflects 60% / 20% / 20%
+  const bandSegments = container.querySelectorAll<HTMLElement>(
+    ".generation-wband i",
+  );
+  expect(bandSegments).toHaveLength(3);
+  expect(bandSegments[0]?.style.width).toBe("60%");
+  expect(bandSegments[1]?.style.width).toBe("20%");
+  expect(bandSegments[2]?.style.width).toBe("20%");
+
+  // Save as new result has primary styling and starts disabled when clean
+  const saveButton = screen.getByRole("button", { name: "Save as new result" });
+  expect(saveButton.classList.contains("studio-preview-primary")).toBe(true);
+  expect(saveButton).toBeDisabled();
+
+  // Dragging slider pins and updates stacked band + Pool impact snapshot
+  const slider1 = screen.getByRole("slider", {
+    name: "Pattern 1 share slider",
+  });
+  fireEvent.change(slider1, { target: { value: "5000" } });
+  expect(bandSegments[0]?.style.width).toBe("50%");
+  expect(bandSegments[1]?.style.width).toBe("25%");
+  expect(bandSegments[2]?.style.width).toBe("25%");
+  expect(saveButton).toBeEnabled();
+  expect(screen.getByText(/Unsaved mix · 100% allocated/u)).toBeVisible();
+  expect(snapshotRef.current?.activePayout?.dirty).toBe(true);
+
+  // Balance sets equal shares summing to 100%
+  await user.click(screen.getByRole("button", { name: "Balance" }));
+  expect(bandSegments[0]?.style.width).toBe("33.34%");
+  expect(bandSegments[1]?.style.width).toBe("33.33%");
+  expect(bandSegments[2]?.style.width).toBe("33.33%");
+
+  // Reset to automatic clears pins
+  await user.click(screen.getByRole("button", { name: "Reset to automatic" }));
+  expect(saveButton).toBeEnabled();
+  expect(snapshotRef.current?.activePayout?.pinnedCount).toBe(0);
 });

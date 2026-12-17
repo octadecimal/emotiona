@@ -87,7 +87,7 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   ).toBeVisible();
 });
 
-it("recovers or discards the default increment with the Inspector closed", async () => {
+it("recovers or discards the default increment across stage switch and capability rollback", async () => {
   const user = userEvent.setup();
   const host = (gameAvailable: boolean) => (
     <StudioPreviewHost
@@ -104,21 +104,29 @@ it("recovers or discards the default increment with the Inspector closed", async
   );
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
-  await user.click(screen.getByRole("button", { name: "Close Inspector" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  await user.click(inspector.getByText("Paytable settings"));
   const increment = () =>
-    screen.getByRole("textbox", { name: "Default increment ×" });
+    inspector.getByRole("textbox", { name: "Default increment ×" });
   const undo = screen.getByRole("button", { name: "Undo" });
-  await user.clear(increment());
-  await user.type(increment(), "0.05");
+  const incrementInput = increment();
+  await user.clear(incrementInput);
+  await user.type(incrementInput, "0.05");
 
   await user.click(screen.getByRole("button", { name: "Targets" }));
   expect(screen.getByText(/Return to Game to finish/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Game" }));
   expect(increment()).toHaveValue("0.05");
 
-  rerender(host(false));
-  expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+  await act(async () => {
+    rerender(host(false));
+    await Promise.resolve();
+  });
+  expect(incrementInput).not.toBeVisible();
+  expect(incrementInput).toHaveValue("0.05");
   await user.click(
     screen.getByRole("button", { name: "Discard unapplied Game input" }),
   );
@@ -126,17 +134,26 @@ it("recovers or discards the default increment with the Inspector closed", async
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   expect(screen.getByRole("heading", { name: "2× payout" })).toBeVisible();
 
-  rerender(host(true));
+  await act(async () => {
+    rerender(host(true));
+    await Promise.resolve();
+  });
   await user.click(screen.getByRole("button", { name: "Game" }));
   expect(increment()).toHaveValue("0.1");
-  expect(screen.queryByRole("button", { name: "Set increment" })).toBeNull();
+  expect(inspector.queryByRole("button", { name: "Set increment" })).toBeNull();
 
   await user.clear(increment());
   await user.type(increment(), "0.05");
-  rerender(host(false));
-  rerender(host(true));
+  await act(async () => {
+    rerender(host(false));
+    await Promise.resolve();
+  });
+  await act(async () => {
+    rerender(host(true));
+    await Promise.resolve();
+  });
   expect(increment()).toHaveValue("0.05");
-  await user.click(screen.getByRole("button", { name: "Set increment" }));
+  await user.click(inspector.getByRole("button", { name: "Set increment" }));
   expect(increment()).toHaveValue("0.05");
   await user.click(undo);
   expect(increment()).toHaveValue("0.1");
@@ -233,4 +250,61 @@ it("previews an exact moved bound, rejects tier conflicts and identifies an unse
   await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
   await user.click(screen.getByRole("button", { name: /^Cherry, 4 matches/ }));
   expect(screen.getByText(/Diamond has no feasible progression/)).toBeVisible();
+});
+
+it("portals the paytable inspector without duplicating labels and supports unlock, reel navigation, and row fit", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="paytable-portal"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+
+  const game = within(screen.getByRole("region", { name: "Game" }));
+  expect(
+    game.queryByRole("button", { name: "Fit this paytable row" }),
+  ).toBeNull();
+  expect(
+    game.queryByRole("textbox", { name: "Default increment ×" }),
+  ).toBeNull();
+
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  // Active cell defaults to Cherry · 5 matches without duplicating LinesInspector labels.
+  expect(screen.getAllByLabelText("Optimizer control")).toHaveLength(1);
+  expect(inspector.getByRole("heading", { name: "Cherry" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: /^Diamond, 5 matches/ }));
+  expect(screen.getAllByLabelText("Optimizer control")).toHaveLength(1);
+  await user.click(
+    inspector.getByRole("button", { name: "Enter exact award" }),
+  );
+  await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
+  expect(
+    screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Locked" }),
+  ).toBeVisible();
+
+  await user.click(inspector.getByRole("button", { name: "Unlock award" }));
+  expect(
+    screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(
+    screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Locked" }),
+  ).toBeVisible();
+
+  await user.click(
+    inspector.getByRole("button", { name: "Fit this paytable row" }),
+  );
+  expect(screen.getByRole("heading", { name: "Optimize" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Game" }));
+  await user.click(inspector.getByRole("button", { name: "Find on reels →" }));
+  expect(screen.getByRole("group", { name: "Reel bank" })).toBeVisible();
 });

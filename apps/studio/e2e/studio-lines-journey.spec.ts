@@ -8,6 +8,7 @@ import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "j
 import {
   closeDraftMenu,
   closePhonePanelSheet,
+  isPhoneViewport,
   openSavedHistory,
   openStage,
   openUtilityPanel,
@@ -24,6 +25,29 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const inspector = (page: Page) => utilityPanel(page, "Inspector");
 const downloadButton = (page: Page) => button(page, "Verify and download");
+
+async function openExportSettings(page: Page) {
+  if (isPhoneViewport(page)) {
+    const dialog = page.getByRole("dialog", { name: "Export settings" });
+    if (await dialog.isVisible()) return dialog;
+    await closePhonePanelSheet(page);
+    await closeDraftMenu(page);
+    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    await page
+      .getByRole("dialog", { name: "Panels" })
+      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .click();
+    await dialog.waitFor({ state: "visible" });
+    return dialog;
+  }
+  const toggle = page
+    .getByRole("group", { name: "Utility panels" })
+    .getByRole("button", { name: "Inspector", exact: true });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") {
+    await toggle.click();
+  }
+  return page.getByRole("complementary", { name: "Export settings" });
+}
 const expectSaved = (page: Page) =>
   expect(page.getByText("All changes saved", { exact: true })).toBeVisible({
     timeout: 20_000,
@@ -208,9 +232,16 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();
   await expect(totals.getByText("96%", { exact: true })).toBeVisible();
   await expect(totals.getByText("35%", { exact: true })).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(
     analyze.getByText(/Exact enumeration of 1,024 possibilities/u),
   ).toBeVisible();
+  await expect(
+    analyze
+      .locator("code:visible")
+      .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
+  ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await analyze
     .locator("summary")
     .filter({ hasText: "Round statistics and limits" })
@@ -218,11 +249,6 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   // The 1,024 equally likely stop combinations pay 960 wagers in total.
   await expect(
     analyze.getByText("0.9375×", { exact: true }).filter({ visible: true }),
-  ).toBeVisible();
-  await expect(
-    analyze
-      .locator("code:visible")
-      .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
   ).toBeVisible();
   await expectFitsViewport(page);
 
@@ -257,7 +283,14 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
         "Studio could not confirm whether this run matches the current draft.",
       ),
     ).toBeVisible();
-    await expect(downloadButton(page)).toBeEnabled();
+    const fallbackSettings = await openExportSettings(page);
+    await expect(
+      fallbackSettings.getByRole("button", {
+        name: "Verify and download",
+        exact: true,
+      }),
+    ).toBeEnabled();
+    await closePhonePanelSheet(page);
   } finally {
     await page.unroute(inputPath);
   }
@@ -265,7 +298,11 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await openStage(page, "Export");
   await expect(exportView.getByText(earlier)).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Verified" })).toBeChecked();
+  const exportSettings = await openExportSettings(page);
+  await expect(
+    exportSettings.getByRole("radio", { name: "Verified" }),
+  ).toBeChecked();
+  await closePhonePanelSheet(page);
   await page.locator("summary").filter({ hasText: "Exact payout mix" }).click();
   await expect(page.getByText(/100% of required probability/u)).toBeVisible();
   await button(page, "Round replay").click();
@@ -283,10 +320,15 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(page.getByText(/Running total 3×/u)).toBeVisible();
   await expectFitsViewport(page);
 
+  await button(page, "Readiness").click();
+  const readySettings = await openExportSettings(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    downloadButton(page).click(),
+    readySettings
+      .getByRole("button", { name: "Verify and download", exact: true })
+      .click(),
   ]);
+  await closePhonePanelSheet(page);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
   const archive = info.outputPath("pocket-lines.tar");
   await download.saveAs(archive);
@@ -368,7 +410,18 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(
     page.getByText("Uncovered payout", { exact: true }),
   ).toBeVisible();
-  await expect(downloadButton(page)).toBeDisabled();
+  const blockedSettings = await openExportSettings(page);
+  const disabledDownload = blockedSettings.getByRole("button", {
+    name: "Verify and download",
+    exact: true,
+  });
+  await expect(disabledDownload).toBeDisabled();
+  const buttonBox = await disabledDownload.boundingBox();
+  const containerBox = await blockedSettings.boundingBox();
+  expect(buttonBox?.width ?? 0).toBeGreaterThan(
+    (containerBox?.width ?? 0) * 0.7,
+  );
+  await closePhonePanelSheet(page);
   await expect(exportView.getByText(matching)).toBeVisible();
 
   await page.getByLabel("Generation run").selectOption(run.id);
@@ -391,9 +444,13 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
       "UPDATE generation_artifacts SET bytes = ?, digest = ? WHERE " + kind,
     );
     expect(update.run(bytes, otherDigest, run.id).changes).toBe(1);
-    await expectBlocked(page, run.id, "/packages", 409, () =>
-      downloadButton(page).click(),
-    );
+    const tamperedSettings = await openExportSettings(page);
+    await expectBlocked(page, run.id, "/packages", 409, async () => {
+      await tamperedSettings
+        .getByRole("button", { name: "Verify and download", exact: true })
+        .click();
+      await closePhonePanelSheet(page);
+    });
 
     expect(update.run(bytes, original.digest, run.id).changes).toBe(1);
     await expectBlocked(page, run.id, "/package-readiness", 422, () =>

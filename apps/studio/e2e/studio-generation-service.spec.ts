@@ -4,7 +4,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openStage } from "./studio-panels";
+import {
+  closeDraftMenu,
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openStage,
+} from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 
@@ -213,12 +218,16 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   );
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Export");
-  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(
     page.getByText(/Checks apply to this run’s frozen payout plan/u),
   ).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Development" })).toBeEnabled();
+  const exportSettings = await openExportSettings(page);
+  await expect(
+    exportSettings.getByRole("radio", { name: "Development" }),
+  ).toBeEnabled();
+  await closePhonePanelSheet(page);
   await page
     .locator("summary")
     .filter({ hasText: "Exact payout mix" })
@@ -227,14 +236,14 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await page
     .getByRole("button", { name: "Package", exact: true })
     .press("Enter");
-  const file = page.getByLabel("Package file");
-  await file.selectOption("events.ndjson");
+  await page
+    .getByRole("group", { name: "Package files" })
+    .getByRole("button", { name: /events\.ndjson/u })
+    .click();
   await expect(page.locator(".studio-export-code")).toContainText(
     "round-completed",
   );
-  await page
-    .getByRole("button", { name: "Step through a round" })
-    .press("Enter");
+  await page.getByRole("button", { name: "Step through →" }).press("Enter");
   const position = page.getByRole("slider", { name: "Event position" });
   await expect(position).toHaveAttribute("aria-valuetext", /Event 1 of/u);
   await position.press("End");
@@ -245,13 +254,27 @@ test("reviews live runs, replays a round and downloads eligible packages", async
       .getByRole("table", { name: "Revealed grid" })
       .getByText("Win", { exact: true }),
   ).toHaveCount(5);
-  await expect(page.locator(".studio-export-code")).toContainText(
-    '"id": "middle"',
-  );
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: "Inspect event" }).click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Event inspector" })
+        .locator(".studio-export-code"),
+    ).toContainText('"id": "middle"');
+    await closePhonePanelSheet(page);
+  } else {
+    await expect(page.locator(".studio-export-code")).toContainText(
+      '"id": "middle"',
+    );
+  }
 
   const readyArchive = testInfo.outputPath("verified-core.tar");
-  await page.getByRole("checkbox", { name: "Math report" }).uncheck();
-  await page.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
+  await page.getByRole("button", { name: "Package", exact: true }).click();
+  const readySettings = await openExportSettings(page);
+  await readySettings.getByRole("checkbox", { name: "Math report" }).uncheck();
+  await readySettings
+    .getByRole("checkbox", { name: "Replay evidence" })
+    .uncheck();
   const verified = await downloadInStudio(page, readyArchive);
   expect([...verified.keys()]).toEqual([
     "manifest.json",
@@ -274,19 +297,25 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     '"runningTotal":"2000000"',
   );
 
+  await closePhonePanelSheet(page);
   const selector = page.getByLabel("Generation run");
   await selector.selectOption(id);
-  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Incomplete" })).toBeVisible();
   await expect(
     page.getByText("Development only. Distinct seeds fall short."),
   ).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Verified" })).toBeDisabled();
+  const devSettings = await openExportSettings(page);
+  await expect(
+    devSettings.getByRole("radio", { name: "Verified" }),
+  ).toBeDisabled();
+  await closePhonePanelSheet(page);
   await page
     .locator("summary")
     .filter({ hasText: "Mandatory diversity" })
     .press("Enter");
   await expect(page.getByText(/1 of 2 required distinct seeds/u)).toBeVisible();
-  await page.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
+  const devOptions = await openExportSettings(page);
+  await devOptions.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
   const dev = await downloadInStudio(
     page,
     testInfo.outputPath("development-math.tar"),
@@ -301,14 +330,17 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     ],
   });
 
+  await closePhonePanelSheet(page);
   await selector.selectOption(uncovered);
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
   await expect(
     page.getByText("Uncovered payout", { exact: true }),
   ).toBeVisible();
+  const uncoveredSettings = await openExportSettings(page);
   await expect(
-    page.getByRole("button", { name: "Verify and download" }),
+    uncoveredSettings.getByRole("button", { name: "Verify and download" }),
   ).toBeDisabled();
+  await closePhonePanelSheet(page);
   expect(
     (await requestPackage(page, owner, uncovered, "development")).status,
   ).toBe(422);
@@ -328,9 +360,11 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await selector.selectOption(extended);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   changeRetainedPayout(extended);
-  await page
+  const tamperedSettings = await openExportSettings(page);
+  await tamperedSettings
     .getByRole("button", { name: "Verify and download" })
     .press("Enter");
+  await closePhonePanelSheet(page);
   await expect(
     page.getByRole("alert").filter({ hasText: "Export blocked." }),
   ).toBeVisible();
@@ -435,10 +469,36 @@ function inspectArchive(
   expect(replay.stdout).toContain("Total probability 1/1");
 }
 
+async function openExportSettings(page: Page) {
+  if (isPhoneViewport(page)) {
+    const dialog = page.getByRole("dialog", { name: "Export settings" });
+    if (await dialog.isVisible()) return dialog;
+    await closePhonePanelSheet(page);
+    await closeDraftMenu(page);
+    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    await page
+      .getByRole("dialog", { name: "Panels" })
+      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .click();
+    await dialog.waitFor({ state: "visible" });
+    return dialog;
+  }
+  const toggle = page
+    .getByRole("group", { name: "Utility panels" })
+    .getByRole("button", { name: "Inspector", exact: true });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") {
+    await toggle.click();
+  }
+  return page.getByRole("complementary", { name: "Export settings" });
+}
+
 async function downloadInStudio(page: Page, saveTo: string) {
+  const settings = await openExportSettings(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Verify and download" }).press("Enter"),
+    settings
+      .getByRole("button", { name: "Verify and download" })
+      .press("Enter"),
   ]);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
   await download.saveAs(saveTo);
@@ -650,7 +710,10 @@ test("keeps excluded natural observations out of generation and package weights"
     ]),
   });
   await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
-  await sessions.getByLabel("Sample source").selectOption("final");
+  await sessions
+    .getByRole("group", { name: "Sample source" })
+    .getByRole("button", { name: "Final", exact: true })
+    .click();
   const finalSample = runSample();
   await sessions.getByRole("button", { name: "Run sample" }).click();
   const finalResponse = await finalSample;
@@ -669,10 +732,12 @@ test("keeps excluded natural observations out of generation and package weights"
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const code = page.locator(".studio-export-code");
-  const math = page.getByRole("checkbox", { name: "Math report" });
-  const replay = page.getByRole("checkbox", { name: "Replay evidence" });
-  await math.uncheck();
-  await replay.uncheck();
+  const policySettings = await openExportSettings(page);
+  await policySettings.getByRole("checkbox", { name: "Math report" }).uncheck();
+  await policySettings
+    .getByRole("checkbox", { name: "Replay evidence" })
+    .uncheck();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText("Manifest field summary", { exact: true }),
   ).toBeVisible();
@@ -694,19 +759,25 @@ test("keeps excluded natural observations out of generation and package weights"
     },
   });
 
-  await math.check();
-  await replay.check();
+  const supplementedSettings = await openExportSettings(page);
+  await supplementedSettings
+    .getByRole("checkbox", { name: "Math report" })
+    .check();
+  await supplementedSettings
+    .getByRole("checkbox", { name: "Replay evidence" })
+    .check();
+  await closePhonePanelSheet(page);
   await expect(code).toContainText('"version": 4');
-  const file = page.getByLabel("Package file");
-  await file.selectOption("math-report.json");
+  const files = page.getByRole("group", { name: "Package files" });
+  await files.getByRole("button", { name: /math-report\.json/u }).click();
   await expect(
     page.getByText("Math report field summary", { exact: true }),
   ).toBeVisible();
-  await file.selectOption("replay-evidence.json");
+  await files.getByRole("button", { name: /replay-evidence\.json/u }).click();
   await expect(
     page.getByText("Replay evidence field summary", { exact: true }),
   ).toBeVisible();
-  await file.selectOption("events.ndjson");
+  await files.getByRole("button", { name: /events\.ndjson/u }).click();
   await expect(
     page.getByText("Sample retained round", { exact: true }),
   ).toBeVisible();
@@ -716,6 +787,7 @@ test("keeps excluded natural observations out of generation and package weights"
     page,
     testInfo.outputPath("policy-supplements.tar"),
   );
+  await closePhonePanelSheet(page);
   expect(supplemented.has("math-report.json")).toBe(true);
   expect(supplemented.has("replay-evidence.json")).toBe(true);
   expect(manifest(supplemented)).toMatchObject({
@@ -846,11 +918,15 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     inspector.getByText("197 / 200 required seeds · Diversity shortfall"),
   ).toBeVisible();
-  await inspector.getByRole("button", { name: "Back to payouts" }).click();
+  await inspector.getByRole("button", { name: "‹ All payouts" }).click();
   await expect(
     inspector.getByRole("button", { name: "900× payout" }),
   ).toBeFocused();
   await inspector.getByRole("button", { name: "900× payout" }).click();
+  await expect(inspector.getByLabel("Choose exact payout")).toHaveValue(
+    "900000000",
+  );
+  await expect(inspector.locator(".generation-wband i")).toHaveCount(2);
 
   const bucket = (
     old.data as {
@@ -971,8 +1047,18 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     library.getByText("Saved a new result. Verify it before export."),
   ).toBeVisible();
-  await expect(inspector.getByText("Pattern 1 · 60%")).toBeVisible();
-  await expect(inspector.getByText("Pattern 2 · 40%")).toBeVisible();
+  await expect(
+    inspector
+      .getByRole("listitem")
+      .filter({ hasText: "Pattern 1" })
+      .getByText("60%", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    inspector
+      .getByRole("listitem")
+      .filter({ hasText: "Pattern 2" })
+      .getByText("40%", { exact: true }),
+  ).toBeVisible();
   const newResult = await request(page, `${jobs}/${refined}/result`);
   expect(newResult.etag).not.toBe(old.etag);
   expect(newResult.data).toMatchObject({
@@ -1039,11 +1125,14 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     analyze.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(analyze.getByRole("code")).toHaveText([refined]);
   await openStage(page, "Export");
+  const refinedSettings = await openExportSettings(page);
   await expect(
-    page.getByRole("radio", { name: "Verified", exact: true }),
+    refinedSettings.getByRole("radio", { name: "Verified", exact: true }),
   ).toBeDisabled();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const fieldSummary = page.locator(".studio-export-code");
   await expect(fieldSummary).toContainText('"version": 5');

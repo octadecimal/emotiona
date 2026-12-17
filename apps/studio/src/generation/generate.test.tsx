@@ -18,6 +18,22 @@ import type { GenerationReport } from "./report";
 const mockState = vi.hoisted(() => ({
   targets: undefined as LinesDraft["targets"] | undefined,
   roundTargetsRevision: undefined as number | undefined,
+  selection: {
+    owner: "test-owner",
+    current: null as {
+      id: string;
+      inputDigest: string;
+      resultDigest: string;
+    } | null,
+    report: null as GenerationReport | null,
+    saved: [] as Array<{
+      id: string;
+      inputDigest: string;
+      resultDigest: string;
+    }>,
+    select: vi.fn(),
+    remember: vi.fn(),
+  },
 }));
 
 vi.mock("../studio-preview/draft", () => ({
@@ -34,15 +50,9 @@ vi.mock("../studio-preview/draft", () => ({
 }));
 
 vi.mock("./selection", () => ({
-  useGenerationSelection: () => ({
-    owner: "test-owner",
-    current: null,
-    report: null,
-    saved: [],
-    select: vi.fn(),
-    remember: vi.fn(),
-  }),
+  useGenerationSelection: () => mockState.selection,
   verifyGenerationSelection: vi.fn(),
+  verifyGenerationArtifacts: vi.fn().mockRejectedValue(new Error("unloaded")),
 }));
 
 vi.mock("./live-state", () => ({
@@ -123,6 +133,14 @@ describe("Generate extension bounds and defaults", () => {
     vi.clearAllMocks();
     mockState.targets = undefined;
     mockState.roundTargetsRevision = undefined;
+    mockState.selection = {
+      owner: "test-owner",
+      current: null,
+      report: null,
+      saved: [],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
     vi.mocked(readLiveGeneration).mockReturnValue({
       id: "1".repeat(32),
       seconds: 60,
@@ -456,6 +474,185 @@ describe("Generate extension bounds and defaults", () => {
           inspect={vi.fn()}
         />
       </InspectorShell>,
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Bucket inspector" }),
+    ).toBeVisible();
+  });
+
+  it("switches Discovery/Shortfall sub-tabs, status banner, and single StageInspector between Bucket inspector and Pool impact", () => {
+    const openInspector = vi.fn();
+    function InspectorShell({ children }: { children: ReactNode }) {
+      const { store, metadataByStage, setStageHost } =
+        useStageInspectorHost(openInspector);
+      const title = metadataByStage.generate?.title ?? "Inspector";
+      return (
+        <StageInspectorHostProvider store={store}>
+          <StageInspectorScopeProvider
+            stageId="generate"
+            active={true}
+            openInspector={openInspector}
+          >
+            <main>{children}</main>
+            <aside aria-label={title}>
+              <h2>{title}</h2>
+              <StageInspectorPortalHosts
+                stages={["generate"]}
+                activeStage="generate"
+                available={true}
+                setStageHost={setStageHost}
+              />
+            </aside>
+          </StageInspectorScopeProvider>
+        </StageInspectorHostProvider>
+      );
+    }
+
+    const reportWithShortfall: GenerationReport = {
+      snapshotHash: hash,
+      runHash: hash,
+      sourceJob: null,
+      retentionPolicy: "per-bucket",
+      saturated: false,
+      searched: 300,
+      unclassifiedAttempts: 0,
+      maximumReturn: undefined,
+      seedBudget: 300,
+      maxRetained: 300,
+      retained: 297,
+      missingKeys: 0,
+      missingProbability: 0,
+      assignedRtp: 96,
+      shortfalls: [
+        {
+          scope: "exact",
+          lower: 900_000_000n,
+          upper: 900_000_000n,
+          required: {
+            distinctSeeds: 200,
+            grids: 1,
+            patterns: 1,
+            experiences: 1,
+          },
+          actual: {
+            distinctSeeds: 197,
+            grids: 1,
+            patterns: 1,
+            experiences: 1,
+          },
+        },
+      ],
+      groups: [
+        {
+          id: "900000000",
+          name: "900×",
+          retained: 197,
+          minimum: 200,
+          covered: 1,
+          chance: 0.01,
+          retentionCap: 300,
+          saturatedCount: 0,
+          saturated: false,
+          buckets: [
+            {
+              payout: 900_000_000n,
+              probability: 0.01,
+              retentionCap: 300,
+              saturated: false,
+              diversity: {
+                distinctSeeds: 197,
+                grids: 1,
+                patterns: 2,
+                experiences: 2,
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const runRef = {
+      id: "1".repeat(32),
+      inputDigest: hash,
+      resultDigest: hash,
+    };
+    mockState.selection = {
+      owner: "test-owner",
+      current: runRef,
+      report: reportWithShortfall,
+      saved: [runRef],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    vi.mocked(readLiveGeneration).mockReturnValue({
+      id: runRef.id,
+      seconds: 60,
+      inputDigest: hash,
+    });
+    vi.mocked(useLiveGeneration).mockReturnValue({
+      job: {
+        id: runRef.id,
+        state: "failed",
+        cursor: 300,
+        seedCount: 300,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: 1_000_000,
+        failure: "seed_budget",
+      },
+      frames: [{ time: 0, segment: 0, report: reportWithShortfall }],
+      saved: runRef,
+      connection: "connected",
+      ownerVerified: true,
+      segment: 0,
+      pressure: false,
+      settled: true,
+      issue: "",
+      busy: false,
+      control: vi.fn(),
+      reconnect: vi.fn(),
+    });
+
+    render(
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
+    );
+
+    // Status banner shows shortfall summary & Review gap CTA
+    expect(screen.getByText("Budget reached")).toBeVisible();
+    expect(screen.getByText(/3 short at 900×/u)).toBeVisible();
+    expect(
+      screen.getByRole("complementary", { name: "Bucket inspector" }),
+    ).toBeVisible();
+
+    // Clicking Review gap switches to Shortfall tab while keeping one StageInspector
+    fireEvent.click(screen.getByRole("button", { name: "Review gap →" }));
+    const shortfall = screen.getByRole("region", { name: "Search shortfall" });
+    expect(
+      within(shortfall).getByRole("heading", {
+        name: "3 more 900× seeds needed",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("complementary", { name: "Bucket inspector" }),
+    ).toBeVisible();
+
+    // Clicking Inspect weights in Shortfall right rail switches to Discovery + Pool impact
+    fireEvent.click(screen.getByRole("button", { name: "Inspect weights" }));
+    expect(
+      screen.getByRole("complementary", { name: "Pool impact" }),
+    ).toBeVisible();
+
+    // Returning to Bucket inspector switches cleanly back without duplicate mount
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to bucket inspector" }),
     );
     expect(
       screen.getByRole("complementary", { name: "Bucket inspector" }),

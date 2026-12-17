@@ -325,9 +325,10 @@ describe("Discovery", () => {
     ).toHaveLength(0);
   });
 
-  it("separates Discovery history card, portals Bucket inspector to the right rail, and displays saturation", () => {
+  it("separates Original discovery run card, portals Bucket inspector to the right rail, and displays saturation and clickable payout cards", () => {
     const openInspector = vi.fn();
     const onViewTarget = vi.fn();
+    const onInspectPayout = vi.fn();
     const frames: Frame[] = [
       {
         time: 0,
@@ -347,6 +348,8 @@ describe("Discovery", () => {
         <Discovery
           frames={frames}
           liveRunning={false}
+          weightedPayouts={new Set(["1000000"])}
+          onInspectPayout={onInspectPayout}
           onViewTarget={onViewTarget}
         />
       </InspectorHarness>,
@@ -354,14 +357,14 @@ describe("Discovery", () => {
 
     const runbox = screen.getByRole("region", { name: "Recorded discovery" });
     const historyCard = screen.getByRole("region", {
-      name: "Discovery history",
+      name: "Original discovery run",
     });
     const summaryCard = screen.getByRole("region", { name: "Pool summary" });
     const inspector = screen.getByRole("complementary", {
       name: "Bucket inspector",
     });
 
-    // Discovery history and Pool summary are siblings outside #runbox.
+    // Original discovery run and Pool summary are siblings outside #runbox.
     expect(runbox.contains(historyCard)).toBe(false);
     expect(runbox.contains(summaryCard)).toBe(false);
 
@@ -384,7 +387,14 @@ describe("Discovery", () => {
     expect(within(inspector).getByText("RTP contribution")).toBeTruthy();
     expect(within(inspector).getByText("Retention cap")).toBeTruthy();
     expect(within(inspector).getByText("250 / 250 cap")).toBeTruthy();
-    expect(inspector.querySelector(".generation-mini i")).not.toBeNull();
+    expect(within(inspector).getByText("Weighted")).toBeTruthy();
+    expect(inspector.querySelector(".generation-wpayout-bar i")).not.toBeNull();
+
+    // Clicking the clickable .wpayout card invokes onInspectPayout.
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: /1×.*250 \/ 250 cap/u }),
+    );
+    expect(onInspectPayout).toHaveBeenCalledWith("exact:1000000", 1_000_000n);
 
     fireEvent.click(
       within(inspector).getByRole("button", { name: "View target →" }),

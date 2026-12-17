@@ -1,15 +1,20 @@
 import { useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
+import { useStudioSelector, useStudioValue } from "./draft";
+import { fitSession } from "./fit-session";
+import { fitBlockReason } from "./fit-settings";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { gameView } from "./lines-game-view";
 import {
   defaultIncrement,
   editPay,
   payPolicies,
   readPayCell,
+  setDefaultIncrement,
 } from "./paytable-model";
 import type { PayPolicy } from "./paytable-model";
+import { findOnReel } from "./reel-viewing";
 import type { EditorProps } from "./registry";
-import { useStudioValue } from "./draft";
 import { SymbolGlyph } from "./symbol-glyph";
 
 const policyHelp: Record<PayPolicy, string> = {
@@ -36,18 +41,105 @@ function field(form: FormData, key: string) {
   return typeof value === "string" ? value : "";
 }
 
+function DefaultIncrement({
+  draft,
+  initial,
+  restoreFocus,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  initial: string;
+  restoreFocus: RefObject<boolean>;
+}) {
+  const pending = useStudioValue(draft.pending);
+  const [input, setInput] = useState(initial);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  function resetInput() {
+    setInput(initial);
+    setEditing(false);
+    setError("");
+  }
+  function reset() {
+    restoreFocus.current = true;
+    resetInput();
+    draft.setPending(false);
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      draft.edit("Set default pay increment", (value) =>
+        setDefaultIncrement(value, input),
+      );
+      reset();
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      setError(error.message);
+    }
+  }
+  return (
+    <form className="studio-pay-default studio-symbol-form" onSubmit={submit}>
+      <label>
+        Default increment ×
+        <input
+          ref={(element) => {
+            if (element && restoreFocus.current) {
+              element.focus();
+              restoreFocus.current = false;
+            }
+          }}
+          inputMode="decimal"
+          value={input}
+          disabled={pending && !editing}
+          onChange={(event) => {
+            setInput(event.currentTarget.value);
+            setEditing(true);
+            draft.setPending(true, "game", resetInput);
+          }}
+        />
+      </label>
+      {editing && (
+        <div className="studio-preview-actions">
+          <button type="submit" className="studio-preview-primary">
+            Set increment
+          </button>
+          <button
+            type="button"
+            className="studio-preview-outline"
+            onClick={reset}
+          >
+            Cancel increment
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="studio-pay-error">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function PayFields({
   draft,
+  openStage,
+  available,
+  revisionId,
   value,
   symbol,
   count,
   restoreFocus,
+  showFooter,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
+  openStage?: EditorProps<LinesDraft>["openStage"];
+  available?: EditorProps<LinesDraft>["available"];
+  revisionId: number;
   value: LinesDraft;
   symbol: LinesSymbol;
   count: number;
   restoreFocus: RefObject<boolean>;
+  showFooter: boolean;
 }) {
   const cell = { symbolId: symbol.id, count };
   const current = readPayCell(value, cell);
@@ -60,7 +152,14 @@ function PayFields({
   const [error, setError] = useState("");
   const [resetKey, setResetKey] = useState(0);
   const pending = useStudioValue(draft.pending);
+  const fit = fitSession(draft);
+  const searching = useStudioSelector(
+    fit.state,
+    (state) => state.kind === "running",
+  );
   const amountInput = useRef<HTMLInputElement>(null);
+  const focusAmountOnMount = useRef(false);
+  const restoreIncrementFocus = useRef(false);
   const editable = !pending || editing;
   const inherited = value.paytable?.increment ?? defaultIncrement;
   const initialOverride =
@@ -88,14 +187,13 @@ function PayFields({
     }
   }
 
-  function touch() {
-    setEditing(true);
-    draft.setPending(true, "game");
-    setError("");
-  }
+  const fitBlocked = fitBlockReason(value);
+  const showFit =
+    Boolean(openStage) &&
+    Boolean(available?.includes("optimize")) &&
+    (value.source !== "independent" || value.winRules !== undefined);
 
-  function reset() {
-    restoreFocus.current = true;
+  function resetState() {
     setPolicy(current.policy);
     setIncrement(initialOverride);
     setMin(initialMin);
@@ -105,6 +203,17 @@ function PayFields({
     setEditing(false);
     setError("");
     setResetKey((previous) => previous + 1);
+  }
+
+  function touch() {
+    setEditing(true);
+    draft.setPending(true, "game", resetState);
+    setError("");
+  }
+
+  function reset() {
+    restoreFocus.current = true;
+    resetState();
     draft.setPending(false);
   }
 
@@ -112,8 +221,8 @@ function PayFields({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      draft.edit(`Edit ${symbol.name} · ${count} matches`, (current) =>
-        editPay(current, cell, {
+      draft.edit(`Edit ${symbol.name} · ${count} matches`, (currentDraft) =>
+        editPay(currentDraft, cell, {
           ...input,
           amount: field(form, "amount"),
         }),
@@ -125,15 +234,39 @@ function PayFields({
     }
   }
 
+  function unlock() {
+    if (draft.pending.get()) return;
+    try {
+      draft.edit(`Unlock ${symbol.name} · ${count} matches`, (currentDraft) =>
+        editPay(currentDraft, cell, {
+          ...input,
+          policy: "Auto",
+          amount: "",
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      setError(error.message);
+    }
+  }
+
   return (
-    <>
-      <h3 className="studio-symbol-heading">
-        <SymbolGlyph symbol={symbol} /> {symbol.name}
-      </h3>
-      <p className="studio-symbol-note">
-        {symbol.tier} · {count} matches ·{" "}
-        {current.amount ? `${current.amount}× total wager` : "No award"}
-      </p>
+    <div className="studio-pay-inspector">
+      <div className="studio-pay-key">
+        <SymbolGlyph symbol={symbol} />
+        <div>
+          <h3>{symbol.name}</h3>
+          <small>
+            {symbol.tier} · {symbol.enabled ? "Enabled" : "Disabled"}
+          </small>
+        </div>
+      </div>
+      <div className="studio-preview-line">
+        <div className="studio-pay-summary">
+          <span>{count} matches</span>
+          <b>{current.amount === undefined ? "—" : `${current.amount}×`}</b>
+        </div>
+      </div>
       <form
         className="studio-symbol-form studio-pay-form"
         key={resetKey}
@@ -144,6 +277,7 @@ function PayFields({
           <label>
             Optimizer control
             <select
+              className="studio-pay-state"
               ref={(element) => {
                 if (element && restoreFocus.current) {
                   element.focus();
@@ -163,12 +297,13 @@ function PayFields({
               ))}
             </select>
           </label>
-          <p className="studio-symbol-note">{policyHelp[policy]}</p>
+          <p className="studio-pay-help">{policyHelp[policy]}</p>
           {policy === "Bounded" && (
-            <div className="studio-symbol-fit-inputs">
+            <div className="studio-pay-bound">
               <label>
                 Minimum ×
                 <input
+                  className="studio-pay-multiplier"
                   name="min"
                   inputMode="decimal"
                   value={min}
@@ -178,6 +313,7 @@ function PayFields({
               <label>
                 Maximum ×
                 <input
+                  className="studio-pay-multiplier"
                   name="max"
                   inputMode="decimal"
                   value={max}
@@ -211,7 +347,14 @@ function PayFields({
                   : "Preferred award ×"}
               <input
                 key={`${policy}:${preference}`}
-                ref={amountInput}
+                ref={(element) => {
+                  amountInput.current = element;
+                  if (element && focusAmountOnMount.current) {
+                    focusAmountOnMount.current = false;
+                    element.focus();
+                  }
+                }}
+                className="studio-pay-multiplier"
                 name="amount"
                 inputMode="decimal"
                 defaultValue={
@@ -245,29 +388,6 @@ function PayFields({
               ))}
             </div>
           )}
-          <label>
-            Cell increment ×
-            <input
-              name="increment"
-              inputMode="decimal"
-              placeholder={inherited}
-              value={increment}
-              onChange={(event) => setIncrement(event.currentTarget.value)}
-            />
-          </label>
-          <small>Leave empty to use the default increment.</small>
-          {policy !== "Disabled" && (
-            <label className="studio-pay-tie">
-              <input
-                type="checkbox"
-                checked={!independent}
-                onChange={(event) =>
-                  setIndependent(!event.currentTarget.checked)
-                }
-              />
-              Keep equal awards tied
-            </label>
-          )}
           {movedAward && (
             <p role="status">
               Award changes from{" "}
@@ -275,38 +395,170 @@ function PayFields({
               {movedAward}×.
             </p>
           )}
-          {(boundsError || error) && <p role="alert">{boundsError || error}</p>}
-          <div className="studio-preview-actions">
-            {editing && (
+          {(boundsError || error) && (
+            <p role="alert" className="studio-pay-error">
+              {boundsError || error}
+            </p>
+          )}
+          {!editing && (
+            <div className="studio-pay-actions">
+              {policy !== "Locked" ? (
+                <button
+                  type="button"
+                  className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
+                  onClick={() => {
+                    focusAmountOnMount.current = true;
+                    setPolicy("Locked");
+                    touch();
+                  }}
+                >
+                  Enter exact award
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="studio-preview-outline studio-preview-full"
+                  onClick={unlock}
+                >
+                  Unlock award
+                </button>
+              )}
+            </div>
+          )}
+          <div className="studio-pay-cell-options">
+            <label>
+              Cell increment ×
+              <input
+                name="increment"
+                inputMode="decimal"
+                placeholder={inherited}
+                value={increment}
+                onChange={(event) => setIncrement(event.currentTarget.value)}
+              />
+            </label>
+            <small>Leave empty to use the default increment.</small>
+            {policy !== "Disabled" && (
+              <label className="studio-pay-tie">
+                <input
+                  type="checkbox"
+                  checked={!independent}
+                  onChange={(event) =>
+                    setIndependent(!event.currentTarget.checked)
+                  }
+                />
+                Keep equal awards tied
+              </label>
+            )}
+          </div>
+          {editing && (
+            <div className="studio-pay-actions">
               <button
                 type="submit"
-                className="studio-symbol-primary"
+                className="studio-preview-primary studio-preview-full"
                 disabled={Boolean(boundsError)}
               >
                 {actions[policy]}
               </button>
-            )}
-            {policy !== "Locked" && !editing && (
               <button
                 type="button"
-                className="studio-symbol-primary"
-                onClick={() => {
-                  setPolicy("Locked");
-                  touch();
-                }}
+                className="studio-preview-outline studio-preview-full"
+                onClick={reset}
               >
-                Enter exact award
-              </button>
-            )}
-            {editing && (
-              <button type="button" onClick={reset}>
                 Cancel edit
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </fieldset>
       </form>
-    </>
+      <div className="studio-pay-actions">
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          disabled={pending}
+          onClick={() => {
+            if (draft.pending.get()) return;
+            draft.select(
+              findOnReel(draft, symbol.id) ?? {
+                kind: "symbol",
+                id: symbol.id,
+              },
+            );
+            gameView(draft).set("Reels");
+          }}
+        >
+          Find on reels →
+        </button>
+        {showFit && openStage && (
+          <>
+            <button
+              type="button"
+              className="studio-preview-outline studio-preview-full"
+              disabled={pending || Boolean(fitBlocked)}
+              onClick={() => {
+                fit.setScope({
+                  kind: "paytable",
+                  symbolId: symbol.id,
+                });
+                openStage("optimize");
+              }}
+            >
+              {searching ? "View active search" : "Fit this paytable row"}
+            </button>
+            {fitBlocked && <p className="studio-pay-help">{fitBlocked}</p>}
+          </>
+        )}
+      </div>
+      {showFooter && (
+        <>
+          <details className="studio-pay-disclosure">
+            <summary>Paytable settings</summary>
+            <DefaultIncrement
+              key={revisionId}
+              draft={draft}
+              initial={inherited}
+              restoreFocus={restoreIncrementFocus}
+            />
+          </details>
+          <div className="studio-preview-line studio-pay-footnote">
+            <small>Increment · {current.increment}×</small>
+            <p className="studio-pay-help">
+              Applies to this cell only. Row suggestions are previews until you
+              apply them.
+            </p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function PaytableStageInspector({
+  draft,
+  openStage,
+  available,
+  symbol,
+  count,
+}: Pick<EditorProps<LinesDraft>, "draft" | "openStage" | "available"> & {
+  symbol: LinesSymbol | undefined;
+  count: number;
+}) {
+  const { id, value } = useStudioValue(draft.revision);
+  const restoreFocus = useRef(false);
+  return symbol ? (
+    <PayFields
+      key={`${id}:${symbol.id}:${count}`}
+      draft={draft}
+      openStage={openStage}
+      available={available}
+      revisionId={id}
+      value={value}
+      symbol={symbol}
+      count={count}
+      restoreFocus={restoreFocus}
+      showFooter
+    />
+  ) : (
+    <p>Select an enabled symbol’s award to inspect it.</p>
   );
 }
 
@@ -318,8 +570,10 @@ export function PaytableInspector({
   symbolId: string;
   count: number;
 }) {
+  const view = useStudioValue(gameView(draft));
   const { id, value } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
+  if (view === "Paytable") return null;
   const symbol = value.symbols.find(
     (item) => item.id === symbolId && item.enabled,
   );
@@ -327,10 +581,12 @@ export function PaytableInspector({
     <PayFields
       key={`${id}:${symbolId}:${count}`}
       draft={draft}
+      revisionId={id}
       value={value}
       symbol={symbol}
       count={count}
       restoreFocus={restoreFocus}
+      showFooter={false}
     />
   ) : (
     <p>Select an enabled symbol’s award to inspect it.</p>
