@@ -223,7 +223,9 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await card.getByRole("button", { name: "Skip step" }).click();
 
   await expect(card).toContainText("Run an ephemeral comparison");
-  const runButton = page.locator('[data-tour="optimize-run"]').first();
+  const runButton = isMobile
+    ? page.getByRole("button", { name: "Compare fits" })
+    : page.locator('[data-tour="optimize-run"]').first();
   await expect(runButton).toBeVisible();
   await runButton.click();
 

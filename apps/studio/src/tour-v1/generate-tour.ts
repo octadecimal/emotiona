@@ -326,8 +326,12 @@ export const generateSteps: readonly TourStepDef[] = [
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);
-      if (!ctx.resolveTarget('[data-tour="generate-weight-inspector"]')) {
-        ctx.resolveTarget('[data-tour="generate-weights-toggle"]')?.click();
+      const toggle = ctx.resolveTarget('[data-tour="generate-weights-toggle"]');
+      if (
+        !ctx.resolveTarget('[data-tour="generate-weight-inspector"]') &&
+        toggle?.getAttribute("aria-expanded") !== "true"
+      ) {
+        toggle?.click();
       }
       await waitForSelector(
         ctx,
