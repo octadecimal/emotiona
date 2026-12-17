@@ -6,7 +6,7 @@ use emotiona_contract::{
     generation::{
         Comparison, Discovery, DiversityFits, DiversityShortfall, Error as EngineError,
         FitPreferences, Generation, MAX_RETAINED_SEEDS, MAX_SEED_BUDGET, PatternPins, Pool,
-        RetentionPolicy, Settings,
+        RetentionPolicy, SeedDecision, Settings,
     },
     maximum_return::MaximumReturnStats,
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
@@ -35,6 +35,7 @@ use super::{
 
 pub(super) const DRIVER: &str = "lines-generation-v1";
 pub(super) const GENERATION_BATCH: u32 = 4096;
+const RECENT_SEED_LIMIT: usize = 48;
 const MAX_ENUMERATION: u64 = 10_000;
 const MAX_PROBE: u32 = 64;
 
@@ -148,6 +149,8 @@ pub(super) struct VerifiedProgress {
     snapshot: Arc<ResolvedSnapshot>,
     allocation: FrozenAllocation,
     discovery: Discovery,
+    scan_seeds: u32,
+    scan_micros: u64,
 }
 
 impl VerifiedProgress {
@@ -166,7 +169,19 @@ impl VerifiedProgress {
             snapshot: Arc::new(snapshot),
             allocation,
             discovery,
+            scan_seeds: 0,
+            scan_micros: 0,
         })
+    }
+
+    pub(super) fn rounds_per_second(&self) -> Option<u64> {
+        if self.scan_seeds == 0 || self.scan_micros == 0 {
+            return None;
+        }
+        Some(
+            u64::try_from((u128::from(self.scan_seeds) * 1_000_000) / u128::from(self.scan_micros))
+                .unwrap_or(u64::MAX),
+        )
     }
 
     pub(super) fn evidence(&self, ordinal: Option<u32>) -> Result<Vec<u8>> {
@@ -180,10 +195,14 @@ impl VerifiedProgress {
         let run = self.frozen_run()?;
         if self.input.initial_settings.retention_policy == RetentionPolicy::PerBucket {
             let pool = run.build_pool(&self.discovery).map_err(weight_error)?;
+            let recent_seeds = run
+                .recent_seed_decisions(&self.discovery, RECENT_SEED_LIMIT)
+                .map_err(|_| Error::Corrupt)?;
             return Ok(serde_json::to_vec(&self.input.progress_report(
                 &run,
                 &self.discovery,
                 &pool,
+                recent_seeds,
             ))?);
         }
         Ok(serde_json::to_vec(
@@ -410,6 +429,23 @@ struct ProgressPool<'a> {
     saturated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     maximum_return: Option<MaximumReturnStats>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    recent_seeds: Vec<SeedDecision>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResultPool {
+    #[serde(flatten)]
+    pool: Pool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    recent_seeds: Vec<SeedDecision>,
+}
+
+impl ResultPool {
+    fn is_complete(&self) -> bool {
+        self.pool.is_complete()
+    }
 }
 
 #[derive(Serialize)]
@@ -437,7 +473,7 @@ pub(super) struct Report<'a> {
     revision: Option<&'a Revision>,
     settings: Settings,
     allocation: &'a FrozenAllocation,
-    pool: Pool,
+    pool: ResultPool,
     #[serde(skip_serializing_if = "Option::is_none")]
     weight_pins: Option<&'a PatternPins>,
     #[serde(skip_serializing_if = "DiversityFits::is_empty")]
@@ -634,6 +670,9 @@ impl Input {
 
     fn report<'a>(&'a self, run: &'a Generation<'_>, discovery: &Discovery) -> Result<Report<'a>> {
         let pool = run.build_pool(discovery).map_err(weight_error)?;
+        let recent_seeds = run
+            .recent_seed_decisions(discovery, RECENT_SEED_LIMIT)
+            .map_err(|_| Error::Corrupt)?;
         Ok(Report {
             version: 1,
             driver: DRIVER,
@@ -643,7 +682,7 @@ impl Input {
             revision: self.revision.as_ref(),
             settings: run.settings(),
             allocation: run.allocation(),
-            pool,
+            pool: ResultPool { pool, recent_seeds },
             weight_pins: self.weight_pins.as_ref(),
             diversity_fits: &self.diversity_fits,
         })
@@ -654,6 +693,7 @@ impl Input {
         run: &'a Generation<'_>,
         discovery: &Discovery,
         pool: &'a Pool,
+        recent_seeds: Vec<SeedDecision>,
     ) -> ProgressReport<'a> {
         let buckets = pool
             .buckets()
@@ -690,6 +730,7 @@ impl Input {
                 shortfalls: pool.shortfalls(),
                 saturated: pool.is_saturated(),
                 maximum_return: pool.maximum_return(),
+                recent_seeds,
             },
         }
     }
@@ -745,6 +786,8 @@ pub(super) fn evaluate(
         snapshot,
         allocation,
         mut discovery,
+        scan_seeds,
+        scan_micros,
     } = match verified {
         Some(verified) => verified,
         None => VerifiedProgress::restore(bytes, snapshot_hash, cursor, checkpoint)?,
@@ -755,11 +798,16 @@ pub(super) fn evaluate(
     let run = Generation::from_allocation(&snapshot, allocation, input.settings())
         .map_err(|_| Error::Corrupt)?;
     let batch = batch_size(input.initial_settings.retention_policy);
+    let started = std::time::Instant::now();
     let failure = match run.scan(&mut discovery, cursor..(cursor + batch).min(seed_count)) {
         Ok(()) => None,
         Err(EngineError::RetentionLimit) => Some("retention_limit"),
         Err(_) => Some("replay_failed"),
     };
+    let elapsed_micros = u64::try_from(started.elapsed().as_micros())
+        .unwrap_or(u64::MAX)
+        .max(1);
+    let scanned_now = discovery.searched().saturating_sub(cursor);
     let progress = input.progress(&run, &discovery, failure)?;
     let allocation = run.into_allocation();
     Ok((
@@ -769,6 +817,8 @@ pub(super) fn evaluate(
             snapshot,
             allocation,
             discovery,
+            scan_seeds: scan_seeds.saturating_add(scanned_now),
+            scan_micros: scan_micros.saturating_add(elapsed_micros),
         },
     ))
 }

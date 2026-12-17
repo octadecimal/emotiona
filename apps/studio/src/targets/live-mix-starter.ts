@@ -73,7 +73,7 @@ export const starterMix: LinesAllocationInput = {
       ],
       36,
     ),
-    plannedRange(20n * wagerUnits, 100n, [[25n * wagerUnits, 150n]], 14),
+    plannedRange(20n * wagerUnits, 100n, [[25n * wagerUnits, 150n]], 6),
     plannedRange(100n * wagerUnits, 5000n, [[100n * wagerUnits, 5n]], 2, true),
   ],
 };

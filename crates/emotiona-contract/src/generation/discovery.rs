@@ -29,6 +29,25 @@ pub struct Outcome {
     pub raw_award: Option<RoundAward>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SeedDecisionReason {
+    Kept,
+    Saturated,
+    Unweighted,
+    Unclassified,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeedDecision {
+    pub ordinal: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payout: Option<Amount>,
+    pub kept: bool,
+    pub reason: SeedDecisionReason,
+}
+
 #[derive(Clone, Debug)]
 pub struct Discovery {
     run_hash: String,
@@ -66,6 +85,10 @@ impl Discovery {
 
     pub fn outcomes(&self) -> impl ExactSizeIterator<Item = &Outcome> {
         self.outcomes.values()
+    }
+
+    pub fn outcome_by_ordinal(&self, ordinal: u32) -> Option<&Outcome> {
+        self.outcomes.get(&ordinal)
     }
 
     pub fn unclassified_attempts(&self) -> u32 {
@@ -673,5 +696,74 @@ fn joined_ranges(left: &[Range<u32>], right: &[Range<u32>]) -> Result<Vec<Range<
 impl Generation<'_> {
     pub(super) fn check_discovery(&self, discovery: &Discovery) -> Result<(), Error> {
         self.check_run(&discovery.run_hash)
+    }
+
+    /// Deterministic decisions for the last `limit` scanned ordinals, used by
+    /// both slim progress and terminal result responses.
+    pub fn recent_seed_decisions(
+        &self,
+        discovery: &Discovery,
+        limit: usize,
+    ) -> Result<Vec<SeedDecision>, Error> {
+        self.check_discovery(discovery)?;
+        if limit == 0 || discovery.ranges.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ordinals = Vec::with_capacity(limit);
+        let mut remaining = limit;
+        for range in discovery.ranges.iter().rev() {
+            if remaining == 0 {
+                break;
+            }
+            let count = (range.end - range.start) as usize;
+            let take = count.min(remaining);
+            let start = range.end - take as u32;
+            ordinals.extend(start..range.end);
+            remaining -= take;
+        }
+        ordinals.sort_unstable();
+        let caps = self.retention_caps();
+        let mut decisions = Vec::with_capacity(ordinals.len());
+        for ordinal in ordinals {
+            if let Some(outcome) = discovery.outcome_by_ordinal(ordinal) {
+                decisions.push(SeedDecision {
+                    ordinal,
+                    payout: Some(outcome.payout),
+                    kept: true,
+                    reason: SeedDecisionReason::Kept,
+                });
+                continue;
+            }
+            let round = match self.play(ordinal, None) {
+                Ok(round) => round,
+                Err(Error::Replay(error)) if error.is_unclassified_attempt(self.snapshot) => {
+                    decisions.push(SeedDecision {
+                        ordinal,
+                        payout: None,
+                        kept: false,
+                        reason: SeedDecisionReason::Unclassified,
+                    });
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let payout = round.allocation_payout();
+            let has_quota = payout.is_some_and(|key| {
+                caps.as_ref()
+                    .map_or_else(|| self.weights.contains(key), |map| map.contains_key(&key))
+            });
+            let reason = if has_quota {
+                SeedDecisionReason::Saturated
+            } else {
+                SeedDecisionReason::Unweighted
+            };
+            decisions.push(SeedDecision {
+                ordinal,
+                payout,
+                kept: false,
+                reason,
+            });
+        }
+        Ok(decisions)
     }
 }

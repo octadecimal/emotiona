@@ -28,24 +28,44 @@ const WARM_CHECKPOINTS: usize = 8;
 type CachedProgress = (String, Arc<generation::VerifiedProgress>);
 
 #[derive(Default)]
-pub(crate) struct Checkpoints(Mutex<VecDeque<CachedProgress>>);
+struct CheckpointCache {
+    entries: VecDeque<CachedProgress>,
+    rates: VecDeque<(String, u64)>,
+}
+
+#[derive(Default)]
+pub(crate) struct Checkpoints(Mutex<CheckpointCache>);
 
 impl Checkpoints {
     #[cfg(test)]
     pub(super) fn is_warm(&self, digest: &str) -> bool {
-        self.0.lock().unwrap().iter().any(|(key, _)| key == digest)
+        self.0
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|(key, _)| key == digest)
     }
 
     pub(super) fn get_warm(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
         self.get(digest)
     }
 
+    pub(super) fn rounds_per_second(&self, job_id: &str) -> Option<u64> {
+        self.0
+            .lock()
+            .unwrap()
+            .rates
+            .iter()
+            .find_map(|(id, rate)| (id == job_id).then_some(*rate))
+    }
+
     fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
-        let mut entries = self.0.lock().unwrap();
-        let index = entries.iter().position(|(key, _)| key == digest)?;
-        let entry = entries.remove(index)?;
+        let mut cache = self.0.lock().unwrap();
+        let index = cache.entries.iter().position(|(key, _)| key == digest)?;
+        let entry = cache.entries.remove(index)?;
         let checkpoint = entry.1.clone();
-        entries.push_front(entry);
+        cache.entries.push_front(entry);
         Some(checkpoint)
     }
 
@@ -53,6 +73,12 @@ impl Checkpoints {
         entries.retain(|(key, _)| key != &entry.0);
         entries.push_front(entry);
         entries.truncate(WARM_CHECKPOINTS);
+    }
+
+    fn remember_rate(rates: &mut VecDeque<(String, u64)>, job_id: String, rate: u64) {
+        rates.retain(|(id, _)| id != &job_id);
+        rates.push_front((job_id, rate));
+        rates.truncate(64);
     }
 
     pub(super) fn evidence(
@@ -83,9 +109,12 @@ impl Checkpoints {
             )?);
             // A reader can finish restoring an old snapshot after a publish.
             // Check the persisted digest under the same lock used to publish.
-            let mut entries = self.0.lock().unwrap();
+            let mut cache = self.0.lock().unwrap();
             if evidence_is_current(auth, account, &evidence)? {
-                Self::remember(&mut entries, (evidence.checkpoint_digest, verified.clone()));
+                Self::remember(
+                    &mut cache.entries,
+                    (evidence.checkpoint_digest, verified.clone()),
+                );
             }
             verified
         };
@@ -512,11 +541,16 @@ pub(super) fn publish_cached(
     let Some((digest, checkpoint)) = verified else {
         return publish(auth, lease, progress);
     };
-    let mut entries = checkpoints.0.lock().unwrap();
+    let mut cache = checkpoints.0.lock().unwrap();
     let published = publish(auth, lease, progress)?;
     if published {
-        entries.retain(|(key, _)| key != &lease.checkpoint_digest);
-        Checkpoints::remember(&mut entries, (digest, Arc::new(checkpoint)));
+        if let Some(rate) = checkpoint.rounds_per_second() {
+            Checkpoints::remember_rate(&mut cache.rates, lease.id.clone(), rate);
+        }
+        cache
+            .entries
+            .retain(|(key, _)| key != &lease.checkpoint_digest);
+        Checkpoints::remember(&mut cache.entries, (digest, Arc::new(checkpoint)));
     }
     Ok(published)
 }

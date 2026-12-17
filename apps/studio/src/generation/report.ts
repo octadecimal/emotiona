@@ -12,6 +12,21 @@ import {
 } from "./client";
 import type { GenerationJob, RetentionPolicy } from "./client";
 
+export type SeedDecisionReason =
+  "kept" | "saturated" | "unweighted" | "unclassified";
+
+export type SeedDecision = {
+  ordinal: number;
+  payout: bigint | null;
+  kept: boolean;
+  reason: SeedDecisionReason;
+};
+
+export type RetainedMatch = {
+  ordinal: number;
+  seedTag: string;
+};
+
 type Variety = {
   distinctSeeds: number;
   grids: number;
@@ -64,13 +79,59 @@ function hash(value: unknown) {
   return value;
 }
 
+function seedDecision(value: unknown, searched: number): SeedDecision {
+  const { ordinal, payout, kept, reason } = generationRecord(value);
+  if (
+    !isCount(ordinal, Math.max(0, searched - 1)) ||
+    typeof kept !== "boolean" ||
+    (reason !== "kept" &&
+      reason !== "saturated" &&
+      reason !== "unweighted" &&
+      reason !== "unclassified")
+  )
+    invalidGeneration();
+  return {
+    ordinal,
+    payout: payout === undefined ? null : amount(payout),
+    kept,
+    reason,
+  };
+}
+
+function retainedMatch(
+  entry: unknown,
+  seedBudget: number,
+): RetainedMatch | null {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry))
+    return null;
+  const { ordinal, seed } = entry as Record<string, unknown>;
+  if (!isCount(ordinal, Math.max(0, seedBudget - 1))) return null;
+  let seedTag = ordinal.toString();
+  if (
+    Array.isArray(seed) &&
+    seed.length >= 4 &&
+    seed.slice(0, 4).every((byte) => isCount(byte, 255))
+  ) {
+    seedTag = (seed.slice(0, 4) as number[])
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return { ordinal, seedTag };
+}
+
 function bucket(
   value: unknown,
   {
     perBucket,
     maxRetained,
     requireOutcomes,
-  }: { perBucket: boolean; maxRetained: number; requireOutcomes: boolean },
+    seedBudget,
+  }: {
+    perBucket: boolean;
+    maxRetained: number;
+    requireOutcomes: boolean;
+    seedBudget: number;
+  },
 ) {
   const raw = generationRecord(value);
   const payout = amount(raw.payout);
@@ -93,13 +154,24 @@ function bucket(
   } else if (raw.retentionCap !== undefined || raw.saturated !== undefined) {
     invalidGeneration();
   }
-  // Studio displays counts only. Consumers needing fingerprints read the artifact.
+  let outcomes: RetainedMatch[] | undefined;
   if (requireOutcomes || !perBucket) {
     if (
       !Array.isArray(raw.outcomes) ||
       raw.outcomes.length !== diversity.distinctSeeds
     )
       invalidGeneration();
+    const parsed: RetainedMatch[] = [];
+    let valid = true;
+    for (const item of raw.outcomes) {
+      const match = retainedMatch(item, seedBudget);
+      if (!match) {
+        valid = false;
+        break;
+      }
+      parsed.push(match);
+    }
+    if (valid) outcomes = parsed;
   } else if (
     raw.outcomes !== undefined ||
     raw.patternSharePerSeed !== undefined ||
@@ -107,7 +179,14 @@ function bucket(
   ) {
     invalidGeneration();
   }
-  return { payout, probability, diversity, retentionCap, saturated };
+  return {
+    payout,
+    probability,
+    diversity,
+    retentionCap,
+    saturated,
+    ...(outcomes ? { outcomes } : {}),
+  };
 }
 
 function shortfall(value: unknown) {
@@ -174,6 +253,12 @@ function groupBuckets(
       retentionCap !== undefined &&
       buckets.length > 0 &&
       saturatedCount === buckets.length;
+    const retainedOutcomes =
+      buckets.length > 0 && buckets.every((item) => item.outcomes !== undefined)
+        ? buckets
+            .flatMap((item) => item.outcomes ?? [])
+            .sort((left, right) => left.ordinal - right.ordinal)
+        : undefined;
     return {
       id: lower.toString(),
       name: payoutRange(lower, upper),
@@ -185,6 +270,7 @@ function groupBuckets(
       saturatedCount,
       saturated,
       buckets,
+      ...(retainedOutcomes ? { retainedOutcomes } : {}),
     };
   });
 }
@@ -235,6 +321,7 @@ function decodeReport(
     runHash,
     saturated: poolSaturated,
     maximumReturn: maximumReturnWire,
+    recentSeeds: recentSeedsWire,
   } = generationRecord(pool);
   const {
     maxRetained,
@@ -275,8 +362,12 @@ function decodeReport(
     invalidGeneration();
   }
   const exacts = list(buckets, 1024).map((item) =>
-    bucket(item, { perBucket, maxRetained, requireOutcomes }),
+    bucket(item, { perBucket, maxRetained, requireOutcomes, seedBudget }),
   );
+  const recentSeeds =
+    recentSeedsWire === undefined
+      ? undefined
+      : list(recentSeedsWire, 48).map((entry) => seedDecision(entry, searched));
   const saturated = poolSaturated === true;
   if (
     perBucket &&
@@ -330,6 +421,7 @@ function decodeReport(
       list(frozen.ranges, 256).map(allocationRange),
       minima,
     ),
+    ...(recentSeeds ? { recentSeeds } : {}),
   };
 }
 

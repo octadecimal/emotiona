@@ -1929,13 +1929,19 @@ fn per_bucket_runs_use_4096_batches_early_saturate_and_warm_cache_holds_eight_en
     let (cursor, _, state, failure) = checkpoint(auth, owner, 1);
     assert_eq!((cursor, state.as_str(), failure), (4096, "running", None));
 
-    // Mid-search /progress is slim (omits bucket.outcomes) while exposing cap and diversity.
+    // Mid-search /progress is slim (omits bucket.outcomes) while exposing cap, diversity, and recentSeeds.
     let evidence = store::evidence(auth, &account, &id(1)).unwrap();
     let mid: Value =
         serde_json::from_slice(&cache.evidence(auth, &account, evidence, None).unwrap()).unwrap();
     assert_eq!(mid["pool"]["searched"], 4096);
     assert_eq!(mid["pool"]["seedBudget"], 10_000);
     assert!(mid["pool"].get("saturated").is_none());
+    let mid_recent = mid["pool"]["recentSeeds"].as_array().unwrap();
+    assert_eq!(mid_recent.len(), 48);
+    assert_eq!(mid_recent.first().unwrap()["ordinal"], 4048);
+    assert_eq!(mid_recent.last().unwrap()["ordinal"], 4095);
+    assert_eq!(mid_recent.last().unwrap()["reason"], "kept");
+    assert!(cache.rounds_per_second(&id(1)).is_some_and(|rate| rate > 0));
     let bucket = &mid["pool"]["buckets"][0];
     assert_eq!(bucket["retentionCap"], 5_000);
     assert_eq!(bucket["diversity"]["distinctSeeds"], 4096);
@@ -1953,6 +1959,11 @@ fn per_bucket_runs_use_4096_batches_early_saturate_and_warm_cache_holds_eight_en
     let full = report(auth, owner, 1);
     assert_eq!(full["pool"]["searched"], 5_000);
     assert_eq!(full["pool"]["saturated"], true);
+    let full_recent = full["pool"]["recentSeeds"].as_array().unwrap();
+    assert_eq!(full_recent.len(), 48);
+    assert_eq!(full_recent.first().unwrap()["ordinal"], 4952);
+    assert_eq!(full_recent.last().unwrap()["ordinal"], 4999);
+    assert!(cache.rounds_per_second(&id(1)).is_some_and(|rate| rate > 0));
     assert_eq!(full["pool"]["buckets"][0]["saturated"], true);
     assert_eq!(
         full["pool"]["buckets"][0]["outcomes"]

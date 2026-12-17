@@ -327,7 +327,12 @@ async fn status(
     if !valid_id(&id) {
         return Err(Error::Missing);
     }
-    blocking(move || store::get(&state.auth, &account, &id, state.generation_stub).map(Json)).await
+    blocking(move || {
+        let mut job = store::get(&state.auth, &account, &id, state.generation_stub)?;
+        job.rounds_per_second = state.generation_checkpoints.rounds_per_second(&job.id);
+        Ok(Json(job))
+    })
+    .await
 }
 
 #[derive(Deserialize)]

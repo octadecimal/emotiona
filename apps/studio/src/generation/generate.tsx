@@ -61,6 +61,7 @@ const presets = {
   Preview: { seedBudget: 512, maxRetained: 512, seconds: 15 },
   Standard: { seedBudget: 10_000, maxRetained: 2048, seconds: 60 },
   Thorough: { seedBudget: 100_000, maxRetained: 10_000, seconds: 180 },
+  Exhaustive: { seedBudget: 500_000, maxRetained: 10_000, seconds: 600 },
 };
 
 type Budget = (typeof presets)["Preview"];
@@ -114,13 +115,13 @@ function BudgetForm({
   const payoutOnly = roundTargetsRevision !== undefined;
   const payoutOnlyApproved =
     payoutOnly && approvedRevision === roundTargetsRevision;
-  const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Preview");
+  const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Standard");
   const isLegacy = source?.retentionPolicy === "global-limit";
   const seedCeiling = isLegacy ? legacyMaxSeedBudget : maxSeedBudget;
   const retainedCeiling = isLegacy ? legacyMaxRetainedSeeds : maxRetainedSeeds;
   const retainedOnly = source?.failure === "retained_outcomes";
   const [custom, setCustom] = useState<Budget>(() => {
-    if (!source) return presets.Preview;
+    if (!source) return presets.Standard;
     if (source.retentionPolicy === "global-limit") {
       return {
         seedBudget: Math.min(legacyMaxSeedBudget, source.seedCount * 2),
@@ -188,21 +189,21 @@ function BudgetForm({
           role="group"
           aria-label="Budget preset"
         >
-          {(["Preview", "Standard", "Thorough", "Custom"] as const).map(
-            (option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={option === preset}
-                onClick={() => {
-                  if (option === "Custom") setCustom(budget);
-                  setPreset(option);
-                }}
-              >
-                {option}
-              </button>
-            ),
-          )}
+          {(
+            ["Preview", "Standard", "Thorough", "Exhaustive", "Custom"] as const
+          ).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={option === preset}
+              onClick={() => {
+                if (option === "Custom") setCustom(budget);
+                setPreset(option);
+              }}
+            >
+              {option}
+            </button>
+          ))}
         </div>
       )}
       <div className="generation-limits">

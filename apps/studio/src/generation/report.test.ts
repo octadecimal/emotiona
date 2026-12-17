@@ -139,3 +139,94 @@ it("decodes slim per-bucket progress without outcomes while requiring outcomes o
     }),
   ).toThrow("Studio received invalid generation evidence.");
 });
+
+it("decodes recentSeeds on both slim progress and terminal result and preserves retainedOutcomes", () => {
+  const one = { numerator: "1", denominator: "1" };
+  const recentSeeds = [
+    { ordinal: 0, payout: "0", kept: true, reason: "kept" },
+    { ordinal: 2, payout: "0", kept: false, reason: "saturated" },
+    { ordinal: 3, kept: false, reason: "unclassified" },
+  ];
+  const progressWithTail = {
+    version: 1,
+    driver: "lines-generation-v1",
+    snapshotHash: "a".repeat(64),
+    sourceJob: null,
+    settings: {
+      seedBudget: 100,
+      maxRetained: 10,
+      retentionPolicy: "per-bucket",
+    },
+    allocation: { exacts: [], ranges: [] },
+    pool: {
+      searched: 4,
+      seedBudget: 100,
+      runHash: "b".repeat(64),
+      saturated: true,
+      buckets: [
+        {
+          payout: "0",
+          probability: one,
+          retentionCap: 2,
+          saturated: true,
+          diversity: {
+            distinctSeeds: 2,
+            grids: 1,
+            patterns: 1,
+            experiences: 1,
+          },
+        },
+      ],
+      shortfalls: [],
+      missingProbability: zero,
+      assignedRtp: zero,
+      recentSeeds,
+    },
+  };
+  const decodedProgress = decodeGenerationProgress(progressWithTail);
+  expect(decodedProgress.recentSeeds).toEqual([
+    { ordinal: 0, payout: 0n, kept: true, reason: "kept" },
+    { ordinal: 2, payout: 0n, kept: false, reason: "saturated" },
+    { ordinal: 3, payout: null, kept: false, reason: "unclassified" },
+  ]);
+
+  const decodedResult = decodeGenerationReport({
+    ...progressWithTail,
+    pool: {
+      ...progressWithTail.pool,
+      buckets: [
+        {
+          ...progressWithTail.pool.buckets[0],
+          outcomes: [
+            { ordinal: 0, seed: [0x12, 0x34, 0x56, 0x78] },
+            { ordinal: 1, seed: [0xab, 0xcd, 0xef, 0x01] },
+          ],
+        },
+      ],
+    },
+  });
+  expect(decodedResult.recentSeeds).toEqual(decodedProgress.recentSeeds);
+  expect(decodedResult.groups[0]?.retainedOutcomes).toEqual([
+    { ordinal: 0, seedTag: "12345678" },
+    { ordinal: 1, seedTag: "abcdef01" },
+  ]);
+
+  // Legacy saved result without recentSeeds remains valid.
+  const legacyResult = decodeGenerationReport({
+    ...progressWithTail,
+    pool: {
+      ...progressWithTail.pool,
+      recentSeeds: undefined,
+      buckets: [
+        {
+          ...progressWithTail.pool.buckets[0],
+          outcomes: [
+            { ordinal: 0, seed: [0x12, 0x34, 0x56, 0x78] },
+            { ordinal: 1, seed: [0xab, 0xcd, 0xef, 0x01] },
+          ],
+        },
+      ],
+    },
+  });
+  expect(legacyResult.recentSeeds).toBeUndefined();
+});

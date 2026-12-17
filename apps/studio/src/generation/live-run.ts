@@ -108,7 +108,10 @@ export function useLiveGeneration(
     let timer: number | undefined;
     let knownOwner = false;
     let reading = false;
-    let readAfter = 0;
+    let throttleAfter = 0;
+    let retryAfter = 0;
+    let queuedTicks = 0;
+    let pendingTerminal: GenerationJob | null = null;
     let finished = false;
 
     function stop(state: Connection, message: string) {
@@ -159,7 +162,6 @@ export function useLiveGeneration(
 
     async function observe(next: GenerationJob) {
       reading = true;
-      readAfter = performance.now() + progressInterval;
       try {
         if (!inputIdentity.current) {
           const input = await readGenerationInput(live.id, signal);
@@ -170,7 +172,8 @@ export function useLiveGeneration(
           };
         }
         const identity = inputIdentity.current;
-        let result;
+        let result:
+          Awaited<ReturnType<typeof readGenerationResult>> | undefined;
         if (next.expiresAt !== null) {
           try {
             result = await readGenerationResult(live.id, signal);
@@ -178,21 +181,45 @@ export function useLiveGeneration(
             if (!missingGeneration(error)) throw error;
           }
         }
-        const progress =
-          result || (latest.current && latest.current.searched >= next.cursor)
-            ? null
-            : await readGenerationProgress(live.id, signal);
-        if (signal.aborted) return;
-        const report = result
+        const resultReport = result
           ? jobReport(result.data, next, identity.hash)
-          : progress
-            ? jobProgressReport(progress.data, next, identity.hash)
-            : null;
+          : null;
+        const needTail =
+          resultReport !== null &&
+          resultReport.recentSeeds === undefined &&
+          latest.current?.recentSeeds === undefined;
+        const progress =
+          (result && !needTail) ||
+          (!result && latest.current && latest.current.searched >= next.cursor)
+            ? null
+            : await readGenerationProgress(live.id, signal).catch((error) => {
+                // Best-effort tail metadata when /result already arrived; surface
+                // progress errors normally when /result is still absent.
+                if (result) return null;
+                throw error;
+              });
+        if (signal.aborted) return;
+        const progressReport = progress
+          ? jobProgressReport(progress.data, next, identity.hash)
+          : null;
+        const recentSeeds =
+          resultReport?.recentSeeds ??
+          progressReport?.recentSeeds ??
+          latest.current?.recentSeeds;
+        const report = resultReport
+          ? recentSeeds && resultReport.recentSeeds === undefined
+            ? { ...resultReport, recentSeeds }
+            : resultReport
+          : progressReport;
         if (report) {
           const previous = latest.current;
           if (previous && previous.searched > report.searched)
             invalidGeneration();
-          if (!previous || previous.searched < report.searched) {
+          if (
+            !previous ||
+            previous.searched < report.searched ||
+            (resultReport !== null && !previous.recentSeeds && recentSeeds)
+          ) {
             const { elapsed, segment } = clock.current;
             setFrames((frames) => [
               ...frames.slice(-(maxFrames - 1)),
@@ -207,6 +234,9 @@ export function useLiveGeneration(
             ]);
           }
           latest.current = report;
+          if (next.expiresAt === null && report.searched > 0) {
+            throttleAfter = performance.now() + progressInterval;
+          }
         }
         if (result) {
           const ref = {
@@ -218,14 +248,16 @@ export function useLiveGeneration(
           archive(ref);
         }
         setPressure(false);
+        retryAfter = 0;
         if (next.expiresAt !== null) {
           finished = true;
+          pendingTerminal = null;
           setSettled(true);
           window.clearTimeout(timer);
         }
       } catch (error) {
         if (signal.aborted) return;
-        readAfter = performance.now() + retryInterval;
+        retryAfter = performance.now() + retryInterval;
         if (
           error instanceof GenerationRequestError &&
           error.status === 429 &&
@@ -235,6 +267,11 @@ export function useLiveGeneration(
         } else await handleFailure(error);
       } finally {
         reading = false;
+        const queuedTerminal = pendingTerminal;
+        if (queuedTerminal && !finished && !signal.aborted && !reading) {
+          pendingTerminal = null;
+          void observe(queuedTerminal);
+        }
       }
     }
 
@@ -310,14 +347,29 @@ export function useLiveGeneration(
         setJob(next);
         setConnection("connected");
         if (next.state === "paused") delay = pausedInterval;
+        else if (
+          isWorking(next) &&
+          next.cursor === 0 &&
+          !pressure &&
+          queuedTicks++ < 4
+        ) {
+          delay = 75;
+        }
         const newEvidence =
           !latest.current || latest.current.searched < next.cursor;
-        if (
+        const now = performance.now();
+        const readyToRead =
+          now >= retryAfter &&
+          (next.expiresAt !== null || !latest.current || now >= throttleAfter);
+        if (next.expiresAt !== null && reading && now >= retryAfter) {
+          pendingTerminal = next;
+        } else if (
           !reading &&
           (next.expiresAt !== null || newEvidence) &&
-          performance.now() >= readAfter
-        )
+          readyToRead
+        ) {
           void observe(next);
+        }
       } catch (error) {
         await handleFailure(error);
         delay = retryInterval;

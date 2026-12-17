@@ -295,7 +295,7 @@ describe("Generate extension bounds and defaults", () => {
         },
       ],
     });
-    // Floor N = 510 + max(2 exacts, 1 range minimum) = 512 === Preview maxRetained (512)
+    // Default preset is Standard (10,000 seeds / 2,048 retained); verify Exhaustive and Preview explicitly.
     mockState.targets = makeTargets(510);
     const { rerender } = render(
       <Generate
@@ -306,6 +306,14 @@ describe("Generate extension bounds and defaults", () => {
         inspect={vi.fn()}
       />,
     );
+    expect(screen.getByLabelText("Seed limit")).toHaveValue(10_000);
+    expect(screen.getByLabelText("Retained seed limit")).toHaveValue(2048);
+    expect(screen.getByLabelText("Pause after (seconds)")).toHaveValue(60);
+    fireEvent.click(screen.getByRole("button", { name: "Exhaustive" }));
+    expect(screen.getByLabelText("Seed limit")).toHaveValue(500_000);
+    expect(screen.getByLabelText("Retained seed limit")).toHaveValue(10_000);
+    expect(screen.getByLabelText("Pause after (seconds)")).toHaveValue(600);
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(screen.getByRole("button", { name: "Start search" })).toBeEnabled();
     expect(
       screen.queryByText(/These diversity minima need at least/u),
