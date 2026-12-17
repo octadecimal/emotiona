@@ -299,8 +299,12 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     if (
       new URL(request.url()).pathname.startsWith("/api/games") &&
       request.method() !== "GET"
-    )
-      writes.push(request.method());
+    ) {
+      const body = request.postDataJSON() as {
+        operation?: { type?: string };
+      } | null;
+      if (body?.operation?.type !== "list") writes.push(request.method());
+    }
   });
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });

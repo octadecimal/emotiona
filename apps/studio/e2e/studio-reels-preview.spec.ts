@@ -128,8 +128,12 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
     if (
       new URL(request.url()).pathname.startsWith("/api/games") &&
       request.method() !== "GET"
-    )
-      writes.push(request.method());
+    ) {
+      const body = request.postDataJSON() as {
+        operation?: { type?: string };
+      } | null;
+      if (body?.operation?.type !== "list") writes.push(request.method());
+    }
   });
 
   await bank.getByRole("button", { name: /^Reel 1, stop 3, Diamond/u }).click();
