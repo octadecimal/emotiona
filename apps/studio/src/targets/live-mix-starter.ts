@@ -43,7 +43,7 @@ function plannedRange(
 // These are authoring goals. They do not estimate the underlying reel game.
 export const starterMix: LinesAllocationInput = {
   cap: 5000n * wagerUnits,
-  zero: { share: share(noWin, "locked"), minima: { distinctSeeds: 45_000 } },
+  zero: { share: share(noWin, "locked"), minima: { distinctSeeds: 180 } },
   ranges: [
     plannedRange(
       1n,
@@ -52,7 +52,7 @@ export const starterMix: LinesAllocationInput = {
         [200_000n, 500n],
         [500_000n, 1000n],
       ],
-      24_000,
+      96,
     ),
     plannedRange(
       wagerUnits,
@@ -62,7 +62,7 @@ export const starterMix: LinesAllocationInput = {
         [2n * wagerUnits, 700n],
         [3n * wagerUnits, 500n],
       ],
-      18_000,
+      72,
     ),
     plannedRange(
       5n * wagerUnits,
@@ -71,15 +71,9 @@ export const starterMix: LinesAllocationInput = {
         [5n * wagerUnits, 20n],
         [10n * wagerUnits, 125n],
       ],
-      9_000,
+      36,
     ),
-    plannedRange(20n * wagerUnits, 100n, [[25n * wagerUnits, 150n]], 3_600),
-    plannedRange(
-      100n * wagerUnits,
-      5000n,
-      [[100n * wagerUnits, 5n]],
-      400,
-      true,
-    ),
+    plannedRange(20n * wagerUnits, 100n, [[25n * wagerUnits, 150n]], 14),
+    plannedRange(100n * wagerUnits, 5000n, [[100n * wagerUnits, 5n]], 2, true),
   ],
 };

@@ -31,7 +31,7 @@ it("solves chance from RTP points and leaves seed minima independent", () => {
   );
   const ledger = buildAllocationLedger(edited);
   expect(ledger.ranges[1]?.exacts[1]?.probability).toEqual(fraction(8n, 100n));
-  expect(ledger.ranges[1]?.minima.distinctSeeds).toBe(18_000);
+  expect(ledger.ranges[1]?.minima.distinctSeeds).toBe(72);
 });
 
 it("rejects changes that would require moving pinned ranges", () => {

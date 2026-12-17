@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
+import { maxArtifactBytes } from "../generation/client";
 import { readRecord } from "../games/client";
 import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "./lines-draft";
@@ -133,7 +134,7 @@ async function verifyArtifact(
   if (!response.ok || response.headers.get("etag") !== `"${expected}"`)
     throw new Error("Run evidence has changed or expired. Refresh history.");
   const body = await response.arrayBuffer();
-  if (body.byteLength > 2 * 1024 * 1024)
+  if (body.byteLength > maxArtifactBytes)
     throw new Error("Run evidence exceeds the storage quota.");
   const hash = await crypto.subtle.digest("SHA-256", body);
   const actual = Array.from(new Uint8Array(hash), (value) =>

@@ -1,3 +1,4 @@
+import { maxRetainedSeeds, maxSeedBudget } from "../generation/client";
 import { readDiversityFits, verifyFittedMix } from "../generation/diversity";
 import { readWeightPins, verifyPatternMix } from "../generation/weights";
 import {
@@ -249,8 +250,11 @@ export function decodeAnalysis(
   )
     return invalid();
 
-  const seedBudget = count(input.seedBudget, 10_000);
-  const maxRetained = count(input.maxRetained, seedBudget);
+  const seedBudget = count(input.seedBudget, maxSeedBudget);
+  const maxRetained = count(
+    input.maxRetained,
+    Math.min(maxRetainedSeeds, seedBudget),
+  );
   const searched = count(pool.searched, seedBudget);
   const unclassifiedAttempts = count(
     pool.unclassifiedAttempts === undefined ? 0 : pool.unclassifiedAttempts,

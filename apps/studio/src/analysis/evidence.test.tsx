@@ -585,4 +585,66 @@ describe("analysis evidence", () => {
     expect(inspector).toHaveTextContent("4× per paid round");
     expect(screen.queryByRole("combobox")).toBeNull();
   });
+
+  it("decodes 500k-budget analysis and breakdown references at ordinal 499,999", () => {
+    const scaledInput = {
+      ...input,
+      data: { ...input.data, seedBudget: 500_000, maxRetained: 10_000 },
+    };
+    const scaledResult = {
+      ...result,
+      data: {
+        ...result.data,
+        pool: {
+          ...result.data.pool,
+          searched: 500_000,
+          seedBudget: 500_000,
+          buckets: [
+            {
+              ...target,
+              conditionalShare: one,
+              missingStatus: null,
+              outcomes: [{ payout: cap, ordinal: 499_999 }],
+            },
+          ],
+        },
+      },
+    };
+    const scaled = decodeAnalysis(identity, scaledInput, scaledResult, natural);
+    expect(scaled.searched).toBe(500_000);
+    expect(scaled.outcomesByOrdinal.has(499_999)).toBe(true);
+    const largeEvent = { ordinal: 499_999, sequence: 8 };
+    const decodedBreakdown = readBreakdown(
+      {
+        version: 1,
+        ...identity,
+        payout: cap,
+        breakdown: {
+          coverage: one,
+          missing: zero,
+          unexamined: zero,
+          unexaminedRtp: zero,
+          creditedRtp: four,
+          seeds: 1,
+          grids: 1,
+          patterns: 1,
+          awards: [
+            [
+              { mode: ["base"], rule: null, line: "middle", symbol: "A" },
+              { rtp: four, events: [largeEvent] },
+            ],
+          ],
+          tags: [],
+          features: [],
+          experiences: [
+            { fingerprint: "f".repeat(64), chance: one, events: [largeEvent] },
+          ],
+        },
+      },
+      { owner: "test", run: { id: "f".repeat(32), ...identity } },
+      scaled,
+      cap,
+    );
+    expect(decodedBreakdown.seeds).toBe(1);
+  });
 });

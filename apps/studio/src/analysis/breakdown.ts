@@ -3,6 +3,7 @@ import {
   generationRecord,
   invalidGeneration,
   isCount,
+  maxOrdinal,
   readGenerationJson,
   requestGeneration,
   requireGenerationOwner,
@@ -120,7 +121,7 @@ export function readBreakdown(
   const references = (value: unknown) =>
     array(value, 3).map((candidate) => {
       const reference = generationRecord(candidate);
-      const ordinal = integer(reference.ordinal, 4095);
+      const ordinal = integer(reference.ordinal, maxOrdinal);
       if (!selectedOutcomes.has(ordinal)) invalidGeneration();
       return { ordinal, sequence: eventSequence(reference.sequence) };
     });
@@ -193,7 +194,7 @@ export function readBreakdown(
     let weight = zero;
     const events = array(row.events, seeds).map((candidate) => {
       const reference = generationRecord(candidate);
-      const ordinal = integer(reference.ordinal, 4095);
+      const ordinal = integer(reference.ordinal, maxOrdinal);
       const outcome = selectedOutcomes.get(ordinal);
       if (!outcome || seen.has(ordinal)) invalidGeneration();
       seen.add(ordinal);

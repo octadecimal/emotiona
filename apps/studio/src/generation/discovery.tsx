@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   activateSuccessChime,
@@ -34,12 +34,35 @@ function vesselShade(index: number): string {
 
 export function PoolSummary({ report }: { report: GenerationReport }) {
   const evidence = report.maximumReturn;
+  const totalBuckets = report.groups.reduce(
+    (sum, group) => sum + group.buckets.length,
+    0,
+  );
+  const saturatedBuckets = report.groups.reduce(
+    (sum, group) => sum + group.saturatedCount,
+    0,
+  );
   return (
     <dl className="studio-mix-kpis generation-metrics">
       <div>
         <dt>Retained seeds</dt>
         <dd>{report.retained.toLocaleString()}</dd>
       </div>
+      {report.retentionPolicy === "per-bucket" && (
+        <>
+          <div>
+            <dt>Retained limit</dt>
+            <dd>{report.maxRetained.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Saturated buckets</dt>
+            <dd>
+              {saturatedBuckets.toLocaleString()} /{" "}
+              {totalBuckets.toLocaleString()}
+            </dd>
+          </div>
+        </>
+      )}
       {report.unclassifiedAttempts > 0 && (
         <div>
           <dt>Unclassified attempts</dt>
@@ -149,27 +172,45 @@ function ExactOutcomes({
       <h3 style={{ color: shade }}>{group.name}</h3>
       <p>
         {percent.format(group.chance)}% planned chance ·{" "}
-        {group.retained.toLocaleString()} retained
+        {group.retained.toLocaleString()}
+        {group.retentionCap !== undefined
+          ? ` / ${group.retentionCap.toLocaleString()} retention cap`
+          : " retained"}
         {group.minimum > 0
           ? ` / ${group.minimum.toLocaleString()} minimum seeds`
           : ""}
+        {group.saturated ? " · Saturated" : ""}
       </p>
       <ul className="generation-details">
         {group.buckets
           .slice(start, start + pageSize)
-          .map(({ payout, probability, diversity }) => (
-            <li key={payout.toString()}>
-              <div className="generation-detail-row">
-                <strong>{multiplier(payout)}</strong>
-                <span>{percent.format(probability)}% chance</span>
-              </div>
-              <small>
-                {diversity.distinctSeeds} seeds · {diversity.grids} grids ·{" "}
-                {diversity.patterns} patterns · {diversity.experiences}{" "}
-                experiences
-              </small>
-            </li>
-          ))}
+          .map(
+            ({ payout, probability, diversity, retentionCap, saturated }) => (
+              <li key={payout.toString()}>
+                <div className="generation-detail-row">
+                  <strong>{multiplier(payout)}</strong>
+                  <span>
+                    {saturated && (
+                      <span className="generation-saturated-badge">
+                        Saturated
+                      </span>
+                    )}
+                    {saturated ? " · " : ""}
+                    {percent.format(probability)}% chance
+                  </span>
+                </div>
+                <small>
+                  {diversity.distinctSeeds.toLocaleString()}
+                  {retentionCap !== undefined
+                    ? ` / ${retentionCap.toLocaleString()} cap`
+                    : ""}{" "}
+                  seeds · {diversity.grids.toLocaleString()} grids ·{" "}
+                  {diversity.patterns.toLocaleString()} patterns ·{" "}
+                  {diversity.experiences.toLocaleString()} experiences
+                </small>
+              </li>
+            ),
+          )}
       </ul>
       <Pages
         page={page}
@@ -290,7 +331,7 @@ function HistoryChart({
   );
 }
 
-export function Discovery({
+export const Discovery = memo(function Discovery({
   frames,
   liveRunning = false,
 }: {
@@ -392,12 +433,17 @@ export function Discovery({
     fullBucketCount === shown.report.groups.length &&
     shown.report.missingKeys === 0 &&
     shown.report.shortfalls.length === 0;
+  const saturatedGroups = shown.report.groups.filter(
+    (item) => item.saturated,
+  ).length;
   const activeMotion = followingLive || advancing;
   const statusEyebrow = allFilled
     ? "Quotas filled"
-    : activeMotion
-      ? "● Discovering outcomes"
-      : "Discovery replay";
+    : shown.report.saturated
+      ? "All buckets saturated"
+      : activeMotion
+        ? "● Discovering outcomes"
+        : "Discovery replay";
 
   function toggleChimes() {
     if (!sound) activateSuccessChime();
@@ -416,8 +462,11 @@ export function Discovery({
           <div className="generation-hero-count">
             <strong>{shown.report.retained.toLocaleString()}</strong>{" "}
             <small>
-              retained · {fullBucketCount} of {shown.report.groups.length}{" "}
-              buckets full
+              {shown.report.retentionPolicy === "per-bucket"
+                ? `of ${shown.report.maxRetained.toLocaleString()} retained`
+                : "retained"}{" "}
+              · {fullBucketCount} of {shown.report.groups.length} buckets full
+              {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
             </small>
           </div>
         </div>
@@ -489,11 +538,12 @@ export function Discovery({
                 {fill > 0 && fill < 0.01 ? "<1" : pct}%
               </span>
               <span
-                className={`generation-vessel${isDone ? " generation-vessel-done" : ""}`}
+                className={`generation-vessel${isDone ? " generation-vessel-done" : ""}${item.saturated ? " generation-vessel-saturated" : ""}`}
                 aria-hidden="true"
               >
                 {!reduced &&
                   !isDone &&
+                  !item.saturated &&
                   particleIndices.map((j) => (
                     <em
                       key={j}
@@ -511,6 +561,17 @@ export function Discovery({
                 />
               </span>
               <small>{item.name}</small>
+              {item.retentionCap !== undefined && (
+                <span
+                  className={`generation-bucket-cap${item.saturated ? " is-saturated" : ""}`}
+                >
+                  {item.saturated
+                    ? "Saturated"
+                    : item.saturatedCount > 0
+                      ? `${item.saturatedCount}/${item.buckets.length} sat.`
+                      : `Cap ${item.retentionCap.toLocaleString()}`}
+                </span>
+              )}
             </button>
           );
         })}
@@ -520,6 +581,8 @@ export function Discovery({
         <p>
           Fill shows minimum seeds or exact payout coverage when a bucket has no
           seed minimum.
+          {shown.report.retentionPolicy === "per-bucket" &&
+            " Saturated buckets keep their earliest matches up to their retention cap while the search continues."}
         </p>
         <button
           type="button"
@@ -609,4 +672,4 @@ export function Discovery({
       </div>
     </section>
   );
-}
+});

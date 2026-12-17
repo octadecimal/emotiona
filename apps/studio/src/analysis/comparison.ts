@@ -3,6 +3,7 @@ import {
   generationRecord,
   invalidGeneration,
   isCount,
+  maxSeedBudget,
 } from "../generation/client";
 import type { Analysis } from "./evidence";
 
@@ -89,7 +90,7 @@ export function comparisonIdentity(input: unknown) {
     !digestPattern.test(planHash) ||
     typeof runHash !== "string" ||
     !digestPattern.test(runHash) ||
-    !isCount(seedBudget, 4096) ||
+    !isCount(seedBudget, maxSeedBudget) ||
     !Array.isArray(seedPrefix) ||
     seedPrefix.length !== 24 ||
     !seedPrefix.every((byte: unknown) => isCount(byte, 255))

@@ -67,18 +67,18 @@ Rules:
 
 ### Slice 3: Studio 500k/10k budgets, validators, and bucket saturation UI
 
-- **Status:** in progress
+- **Status:** merged in #237
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-16.
+Merge condition (user, 2026-12-16): "All slices approved for merge on-green after adversarial review".
 
-**Outcome** Designers can configure, monitor, extend, inspect, analyze, and export Lines generation runs up to 500,000 searched seeds and 10,000 retained outcomes across desktop and mobile Studio (Decisions 1, 2, 4).
+Updated Studio's Generation, Targets, Analysis, Export, and Run History flows in [`apps/studio/src`](../../apps/studio/src) to configure, monitor, extend, inspect, analyze, and export `per-bucket` Lines generation runs up to 500,000 searched seeds and 10,000 retained outcomes across desktop and narrow-phone viewports while preserving legacy `global-limit` job bounds.
 
-**Changes for members** Search budget presets and custom inputs allow up to 500,000 seeds and 10,000 retained outcomes, live discovery clearly shows when common buckets saturate while the search continues for rare payouts, and downstream Weight Inspector, Analysis, and Export flows accept the larger ordinals and pools.
+Rules:
 
-- Update presets, form bounds, and extension defaults in `apps/studio/src/generation/generate.tsx` to `500,000` searched / `10,000` retained and submit the per-bucket retention policy.
-- Lift hardcoded `4096` / `4095` / `2048` / `10_000` validation ceilings across Generation (`client.ts`, `report.ts`, `weights.ts`, `diversity.ts`), Analysis (`evidence.ts`, `comparison.ts`), and Export (`export/client.ts`), and decode slim `/progress` summaries without requiring `bucket.outcomes`.
-- Display per-bucket retention cap and saturation state in `apps/studio/src/generation/discovery.tsx` so it is clear why retained count plateaus while searched seeds continue climbing.
-
-**Verify** Run Studio unit tests and Playwright E2E specs on desktop and narrow phone widths covering >4,096-seed submission, live progress with bucket saturation, search extension, weight inspection, analysis comparison, and export readiness.
+- Configure Studio presets in [`generate.tsx`](../../apps/studio/src/generation/generate.tsx) as Preview (`512` searched / `512` retained), Standard (`10,000` / `2,048`), Thorough (`100,000` / `10,000`), and Custom up to `500,000` / `10,000`, submitting `retentionPolicy: "per-bucket"`. Key extension defaults and caps on the source job's `retentionPolicy`: `global-limit` keeps `4,096` / `2,048` ceilings (`canExtend` below either bound, doubling both up to `4,096` / `2,048`); `per-bucket` keeps `maxRetained` unchanged by default when extending `seed_budget` or non-`retained_outcomes` failures, raises both by default on `retained_outcomes` below `10,000`, and omits extend actions/copy when `retained_outcomes` fails at `maxRetained = 10,000`.
+- Scale `starterMix` in [`live-mix-starter.ts`](../../apps/studio/src/targets/live-mix-starter.ts) to `180, 96, 72, 36, 14, 2` (total `400`) so `Quick start` runs succeed under the Preview preset (`512` / `512`), and enforce `BudgetForm`'s diversity-floor lower bound `N` (`zeroFloor + sum(max(exactFloor, rangeFloor))`) on per-bucket Start and Extend submissions before hitting the API.
+- Validate `/progress` and `/result` with separate trust-boundary decoders (`decodeGenerationProgress` / `jobProgressReport` vs `decodeGenerationReport` / `jobReport`) in [`report.ts`](../../apps/studio/src/generation/report.ts) so slim `per-bucket` `/progress` omits `outcomes`, `weightPins`, `diversityFits`, `patternSharePerSeed`, and `seedShares` while `/result` continues to require `outcomes`.
+- Display pool retained limit, saturated bucket count, `All buckets saturated` completion state, and per-bucket `Cap N` / `Saturated` badges in [`discovery.tsx`](../../apps/studio/src/generation/discovery.tsx) while keeping vessel updates scoped and halting rain animation on saturated groups.
+- Lift hardcoded ordinal, budget, and payload limits (`maxSeedBudget = 500_000`, `maxRetainedSeeds = 10_000`, `maxOrdinal = 499_999`, `maxArtifactBytes = 64 MiB`) across Generation, Targets, Analysis, Export, and Run History; strictly validate `targets.settings.retentionPolicy` in [`export/client.ts`](../../apps/studio/src/export/client.ts); and preview `"version": 8` in [`export.tsx`](../../apps/studio/src/export/export.tsx) for `per-bucket` packages.

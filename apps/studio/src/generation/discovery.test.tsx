@@ -20,21 +20,31 @@ function makeReport({
   minimum,
   missingKeys = 0,
   shortfalls = [],
+  retentionPolicy = "global-limit",
+  retentionCap,
+  saturated = false,
+  maxRetained = 100,
 }: {
   retained: number;
   minimum: number;
   missingKeys?: number;
   shortfalls?: GenerationReport["shortfalls"];
+  retentionPolicy?: GenerationReport["retentionPolicy"];
+  retentionCap?: number;
+  saturated?: boolean;
+  maxRetained?: number;
 }): GenerationReport {
   return {
     snapshotHash: hash,
     runHash: hash,
     sourceJob: null,
+    retentionPolicy,
+    saturated,
     searched: Math.max(10, retained),
     unclassifiedAttempts: 0,
     maximumReturn: undefined,
     seedBudget: 100,
-    maxRetained: 100,
+    maxRetained,
     retained,
     missingKeys,
     missingProbability: 0,
@@ -48,10 +58,15 @@ function makeReport({
         minimum,
         covered: retained > 0 ? 1 : 0,
         chance: 100,
+        retentionCap,
+        saturatedCount: saturated ? 1 : 0,
+        saturated,
         buckets: [
           {
             payout: 1_000_000n,
             probability: 100,
+            retentionCap,
+            saturated,
             diversity: {
               distinctSeeds: retained,
               grids: retained,
@@ -173,5 +188,28 @@ describe("Discovery", () => {
     expect(section?.classList.contains("generation-reduced")).toBe(false);
     fireEvent.click(screen.getByRole("checkbox", { name: "Reduced motion" }));
     expect(section?.classList.contains("generation-reduced")).toBe(true);
+  });
+
+  it("displays per-bucket retention caps and saturation status", () => {
+    const frames: Frame[] = [
+      {
+        time: 0,
+        segment: 0,
+        report: makeReport({
+          retained: 250,
+          minimum: 500,
+          retentionPolicy: "per-bucket",
+          retentionCap: 250,
+          saturated: true,
+          maxRetained: 250,
+        }),
+      },
+    ];
+    render(<Discovery frames={frames} liveRunning={false} />);
+    expect(screen.getByText("All buckets saturated")).toBeTruthy();
+    expect(screen.getByText("Retained limit")).toBeTruthy();
+    expect(screen.getByText("Saturated buckets")).toBeTruthy();
+    expect(screen.getAllByText("Saturated").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/250 \/ 250 cap seeds/u)).toBeTruthy();
   });
 });

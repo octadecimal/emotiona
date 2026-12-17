@@ -64,7 +64,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
   await user.click(screen.getByRole("button", { name: "Custom" }));
   const seedLimit = screen.getByRole("spinbutton", { name: "Seed limit" });
   await user.clear(seedLimit);
-  await user.type(seedLimit, "150");
+  await user.type(seedLimit, "600");
   await user.click(
     screen.getByRole("checkbox", { name: "Search payout targets only" }),
   );
@@ -90,7 +90,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
     screen.getByRole("button", { name: "Start payout-only search" }),
   ).toBeDisabled();
   expect(screen.getByRole("spinbutton", { name: "Seed limit" })).toHaveValue(
-    150,
+    600,
   );
 });
 
@@ -255,11 +255,11 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
 
   const seeds = screen.getByRole("textbox", { name: "Minimum unique seeds" });
   await user.clear(seeds);
-  await user.type(seeds, "19000");
+  await user.type(seeds, "100");
   await user.keyboard("{Enter}");
   expect(range).toHaveAccessibleDescription(
-    /19,000 minimum seeds.*Changed in this edit/u,
+    /100 minimum seeds.*Changed in this edit/u,
   );
-  expect(range.querySelector(".studio-mix-moved")).toHaveTextContent("19,000");
-  expect(screen.getByText("18,000 → 19,000")).toBeVisible();
+  expect(range.querySelector(".studio-mix-moved")).toHaveTextContent("100");
+  expect(screen.getByText("72 → 100")).toBeVisible();
 });

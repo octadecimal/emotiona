@@ -4,11 +4,14 @@ import {
   invalidGeneration,
   isCount,
   jobIdPattern,
+  maxOrdinal,
+  maxRetainedSeeds,
   newGenerationId,
   readGenerationJson,
   requestGeneration,
   requireGenerationOwner,
 } from "../generation/client";
+import type { RetentionPolicy } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
 import { freeSpinsVersion } from "../round-contract/free-spins";
 import { gridEffectsVersion } from "../round-contract/grid-effects";
@@ -36,8 +39,8 @@ function list(value: unknown, limit: number): unknown[] {
   return value;
 }
 
-function count(value: unknown) {
-  if (!isCount(value, 4096)) invalidGeneration();
+function count(value: unknown, limit = maxOrdinal) {
+  if (!isCount(value, limit)) invalidGeneration();
   return value;
 }
 
@@ -101,11 +104,12 @@ export function readReadiness(value: unknown) {
   const nullableText = (value: unknown) =>
     value === null ? null : text(value);
   if (typeof data.coverageComplete !== "boolean") invalidGeneration();
-  const rounds = list(data.rounds, 4096).map((value) => {
+  const rounds = list(data.rounds, maxRetainedSeeds).map((value) => {
     const [ordinal, payout] = list(value, 2);
-    return { ordinal: count(ordinal), payout: quantity(payout) };
+    return { ordinal: count(ordinal, maxOrdinal), payout: quantity(payout) };
   });
-  if (count(data.roundCount) !== rounds.length) invalidGeneration();
+  if (count(data.roundCount, maxRetainedSeeds) !== rounds.length)
+    invalidGeneration();
   const missing = share(data.missingProbability);
   const retainedMass = {
     numerator: (
@@ -116,6 +120,18 @@ export function readReadiness(value: unknown) {
   const definition = list(data.definition, 10);
   const maximumReturnPolicy = readFrozenMaximumReturnPolicy(definition);
   const targets = generationRecord(data.targets);
+  let retentionPolicy: RetentionPolicy = "global-limit";
+  if (targets.settings !== undefined) {
+    const settings = generationRecord(targets.settings);
+    if (settings.retentionPolicy !== undefined) {
+      if (
+        settings.retentionPolicy !== "per-bucket" &&
+        settings.retentionPolicy !== "global-limit"
+      )
+        invalidGeneration();
+      retentionPolicy = settings.retentionPolicy;
+    }
+  }
   const evaluatorVersion = count(data.evaluatorVersion);
   const expected = capabilitiesByEvaluator.get(evaluatorVersion);
   const delivered = data.requiredEventCapabilities;
@@ -172,6 +188,7 @@ export function readReadiness(value: unknown) {
     baseDefinition: maximumReturnPolicy ? list(definition[1], 10) : definition,
     maximumReturnPolicy,
     targets,
+    retentionPolicy,
     samplePool: list(data.samplePool, 5),
     payoutWeights: list(data.payoutWeights, 1024),
     developmentGaps:

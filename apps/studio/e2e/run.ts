@@ -23,6 +23,8 @@ const accounts = [
     "pause-retry",
     "slots",
     "reconnect",
+    "scale",
+    "saturation",
   ].flatMap((scenario) =>
     ["desktop", "phone"].map(
       (device) =>
