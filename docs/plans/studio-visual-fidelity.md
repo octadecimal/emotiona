@@ -69,24 +69,17 @@ Rules:
 
 ### Slice 2: Symbols library and slider-driven inspector
 
-- **Status:** in progress
+- **Status:** merged in #249
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Symbols library renders `1.3fr 1fr 1fr .68fr` grid row buttons with `15px` distribution bars, `4px` meters, and rounded `#192e36` active selection, while `SymbolDetails` provides live `Weight` and `Clustering` range sliders with `Auto`/`◆ Locked` toggle pills, a `Five matches` summary, and `Find on reels →` / `Edit awards` navigation.
 
-Mockup: [Symbols library and slider-driven inspector](mockups/studio-visual-fidelity/2.html)
+Rules:
 
-**Outcome** The Symbols view and its right-rail inspector match `2.html`'s compact visual hierarchy—replacing the multi-field inspector form with live `Weight` and `Clustering` range sliders, lock pills, and rounded selected rows while keeping advanced symbol properties reachable (Decisions 2, 3).
-
-**Changes for members** Selecting a symbol opens a compact inspector with a `38px` symbol glyph header, direct `Weight` and `Clustering` range sliders with green readouts and `Auto`/`◆ Locked` pills, a `Five matches` summary, and full-width `Find on reels →` and `Edit awards` actions; symbol rows gain rounded selection highlights and balanced column widths.
-
-The slice covers:
-
-- **Symbol library list** in [symbols-library.tsx](../../apps/studio/src/studio-preview/symbols-library.tsx) and [symbols.css](../../apps/studio/src/studio-preview/symbols.css): convert the symbol rows from `<table>` cells to semantic `1.3fr 1fr 1fr .68fr` grid row buttons matching `2.html`, applying `border-radius: 5px` and `#192e36` / `inset 2px 0 #68e5ca` to the selected row, `4px` meters, and the `15px` top weight distribution bar (Decisions 2, 3).
-- **Slider-driven Symbol Inspector** in [symbol-inspector.tsx](../../apps/studio/src/studio-preview/symbol-inspector.tsx) and [symbols.css](../../apps/studio/src/studio-preview/symbols.css): rebuild `SymbolDetails` with the `.key` header (`38px` `SymbolGlyph` + tier/status subtitle), live `Weight` and `Clustering` `<input type="range">` sliders with green readouts, share/description sub-labels, and `Auto` (`.soft`) / `◆ Locked` (`.tick`) toggle pills (committing cleanly as one undoable gesture via `draft.beginEdit`), `Five matches` award row, and full-width primary `Find on reels →` and outline `Edit awards` buttons. Keep symbol rename, tier, enabled toggle, Bounded min/max fit bounds, and delete/remap references inside a collapsible secondary `"Symbol settings"` disclosure below the primary actions so default visual parity is exact and all existing authoring flows remain intact (Decisions 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-symbols-preview.spec.ts studio-lines-journey.spec.ts`, testing slider drag + single undo/redo step, lock pill toggling, `Find on reels →` / `Edit awards` navigation, and advanced settings disclosure (rename, bounded fit bounds, delete/remap). Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/2.html` at `1280px` and `390px` in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Commit live `Weight` and `Clustering` slider drags as single undoable revisions via `draft.beginEdit` (locking the adjusted setting while keeping the `Auto`/`◆ Locked` pill toggleable) and keep slider inputs keyed by `symbol.id` rather than `revision.id` so live drags never remount mid-gesture.
+- Keep symbol rename, icon/color, tier, groups, Bounded min/max fit bounds, and disable/delete/remap reference impact inside the collapsible `"Symbol settings"` disclosure below the primary actions so default visual parity stays exact while preserving all authoring flows.
+- Keep `aria-label={symbol.name}` on Symbol library row buttons and `role="group" aria-label="Symbol library"` on the grid row list so screen readers and tests address rows directly without table layout constraints.
 
 ### Slice 3: Reels mixed-length bank and right-rail strip inspector
 

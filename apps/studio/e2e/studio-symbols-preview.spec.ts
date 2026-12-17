@@ -114,7 +114,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     inspector.getByRole("heading", { name: "Sapphire", exact: true }),
   ).toBeVisible();
   await closePhonePanelSheet(page);
-  await expect(page.getByText("25×", { exact: true })).toBeVisible();
+  await expect(library.getByText("25×", { exact: true })).toBeVisible();
   await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Groups", { exact: true })).toHaveValue(
@@ -396,6 +396,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   ).toHaveCount(0);
   await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Diamond",
   );
