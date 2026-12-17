@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { openStage } from "./studio-panels";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openStage,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -156,30 +162,50 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     navigation.getByRole("button", { name: "Sessions" }),
   ).toBeEnabled();
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
-  await expect(analyze.getByText("400%", { exact: true })).toBeVisible();
+  await expect(page.locator("aside:visible")).toHaveCount(
+    isPhoneViewport(page) ? 0 : 1,
+  );
+  await expect(
+    analyze.locator(".analysis-kpis").getByText("400%", { exact: true }),
+  ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(
     analyze.getByRole("code").filter({ hasText: run.id }),
   ).toBeVisible();
   await expect(
     page.getByText(/Exact enumeration of 4 possibilities/u),
   ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await page.getByText("Round statistics and limits", { exact: true }).click();
   await expect(page.getByText("6×", { exact: true })).toBeVisible();
   await navigation.getByRole("button", { name: "Distribution" }).click();
   await page.getByRole("button", { name: "Payout range 1–5×" }).click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Inspect 4× return" }).click();
-  const inspector = page.getByRole("complementary", {
-    name: "Range inspector",
-  });
+  const inspector = utilityPanel(page, "Range inspector");
   await expect(inspector).toContainText("4× per paid round");
   await expect(inspector.getByText("25%", { exact: true })).toBeVisible();
-  await page
-    .getByRole("button", { name: "Variance share", exact: true })
-    .click();
-  await expect(inspector.getByText("75%", { exact: true })).toBeVisible();
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Variance", exact: true }).click();
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(
+    utilityPanel(page, "Range inspector").getByText("75%", { exact: true }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
 
   const first = page.viewportSize();
   if (!first) throw new Error("Expected an explicit test viewport.");
+  for (const width of [1280, 900, 768, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator("aside:visible")).toHaveCount(
+      width > 640 ? 1 : 0,
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
   const second =
     first.width === 320
       ? { width: 1400, height: 900 }
@@ -187,7 +213,6 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   for (const viewport of [second, first]) {
     await page.setViewportSize(viewport);
     await expect(navigation).toHaveCount(1);
-    await expect(inspector).toContainText("4× per paid round");
     const exact = page
       .getByRole("group", { name: "Exact returns in 1–5×" })
       .getByRole("button", { name: "Inspect 4× return" });
@@ -195,12 +220,25 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     await expect(exact).toHaveAccessibleDescription(
       /Natural Variance share,\s*75%.*Planned.*Final/u,
     );
+    if (viewport.width <= 640) {
+      await openUtilityPanel(page, "Inspector");
+    }
+    await expect(utilityPanel(page, "Range inspector")).toContainText(
+      "4× per paid round",
+    );
+    await closePhonePanelSheet(page);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(viewport.width);
   }
   await navigation.getByRole("button", { name: "Overview" }).click();
-  await expect(inspector).toContainText("4× per paid round");
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(utilityPanel(page, "Range inspector")).toContainText(
+    "4× per paid round",
+  );
+  await closePhonePanelSheet(page);
 
   await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
   const symbols = analyze.getByRole("region", { name: "Symbols & Lines" });
@@ -254,7 +292,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   });
   await navigation.getByRole("button", { name: "Sessions" }).click();
   const sessions = analyze.getByRole("region", { name: "Sessions" });
-  await expect(sessions.getByText("Ending net return")).toHaveCount(0);
+  await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
   expect(samples).toBe(0);
   const seed = "1".repeat(64);
   await sessions.getByLabel("Sample seed").fill(seed);
@@ -266,20 +304,40 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await ranks.getByRole("button", { name: /Lowest/u }).click();
   const replay = sessions.getByRole("slider", { name: "Replay round" });
   await replay.press("Home");
-  await expect(sessions.getByText("1 of 10", { exact: true })).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await expect(sessions.getByText(/Round 1 of 10/u)).toBeVisible();
   await replay.press("End");
-  await expect(sessions.getByText("10 of 10", { exact: true })).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(
+    utilityPanel(page, "Session replay").getByText("10 of 10", { exact: true }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
   expect(samples).toBe(1);
 
   await sessions.getByRole("button", { name: "Run sample" }).click();
   await expect.poll(() => ranks.innerText()).toBe(naturalRanks);
   expect(samples).toBe(2);
-  await sessions.getByLabel("Sample source").selectOption("final");
+  await sessions
+    .getByRole("group", { name: "Sample source" })
+    .getByRole("button", { name: "Final", exact: true })
+    .click();
   await sessions.getByRole("button", { name: "Run sample" }).click();
   await expect(
     sessions.getByText(/Simulated · Final weighted pool/u),
   ).toBeVisible();
-  await expect(sessions.getByText("400%", { exact: true })).toHaveCount(2);
+  await expect(sessions.getByText("400%", { exact: true })).toHaveCount(1);
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(
+    utilityPanel(page, "Session replay").getByText("400%", { exact: true }),
+  ).toHaveCount(2);
+  await closePhonePanelSheet(page);
   await expect(
     ranks.getByRole("button", { name: "Highest 30×" }),
   ).toBeVisible();
@@ -392,14 +450,24 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await replacement.click();
   await expect(replacement).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Analyze");
-  await expect(analyze.getByText("200%", { exact: true })).toBeVisible();
+  await expect(
+    analyze.locator(".analysis-kpis").getByText("200%", { exact: true }),
+  ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(
     analyze.getByRole("code").filter({ hasText: secondRun.id }),
   ).toBeVisible();
-  await expect(inspector).toContainText("0× per paid round");
+  await analyze.getByRole("button", { name: "Run details" }).click();
+  if (isPhoneViewport(page)) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await expect(utilityPanel(page, "Range inspector")).toContainText(
+    "0× per paid round",
+  );
+  await closePhonePanelSheet(page);
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
-  await expect(sessions.getByText("Ending net return")).toHaveCount(0);
+  await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
   await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("");
   await expect(

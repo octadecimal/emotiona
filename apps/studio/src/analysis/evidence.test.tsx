@@ -1,6 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  StageInspectorHostProvider,
+  StageInspectorPortalHosts,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "../studio-preview/inspector-slot";
 import { readBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
 import { AnalysisReport } from "./view";
@@ -539,27 +546,61 @@ describe("analysis evidence", () => {
     ).toThrow(/selected run evidence is invalid/u);
   });
 
-  it("displays unknown natural limits for an unsupported evaluator", () => {
+  it("displays unknown natural limits for an unsupported evaluator inside Run details", async () => {
+    const user = userEvent.setup();
     const analysis = decodeAnalysis(identity, input, result, {
       ...natural,
       distribution: { method: "unsupported", evaluatorVersion: 5 },
     });
     render(<AnalysisReport analysis={analysis} runId="selected-id" />);
     expect(
+      screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Run details" }));
+    expect(
       screen.getByText(/complete-round enumeration is unavailable/iu),
     ).toBeVisible();
     expect(screen.queryByText(/exact enumeration of/iu)).toBeNull();
-    expect(screen.getByText("400%", { exact: true })).toBeVisible();
   });
 
-  it("keeps the inspector and selected exact payout across views and metrics", async () => {
+  it("portals a single Range inspector, opens it on range/payout taps, and preserves selection across views", async () => {
     const user = userEvent.setup();
+    const openInspector = vi.fn();
+
+    function InspectorHost({ children }: { children: ReactNode }) {
+      const { store, metadataByStage, setStageHost } =
+        useStageInspectorHost(openInspector);
+      const title = metadataByStage.analyze?.title ?? "Inspector";
+      return (
+        <StageInspectorHostProvider store={store}>
+          <StageInspectorScopeProvider
+            stageId="analyze"
+            active
+            openInspector={openInspector}
+          >
+            {children}
+            <aside aria-label={title}>
+              <StageInspectorPortalHosts
+                stages={["analyze"]}
+                activeStage="analyze"
+                available
+                setStageHost={setStageHost}
+              />
+            </aside>
+          </StageInspectorScopeProvider>
+        </StageInspectorHostProvider>
+      );
+    }
+
     render(
-      <AnalysisReport
-        analysis={decodeAnalysis(identity, input, result, natural)}
-        runId="selected-id"
-      />,
+      <InspectorHost>
+        <AnalysisReport
+          analysis={decodeAnalysis(identity, input, result, natural)}
+          runId="selected-id"
+        />
+      </InspectorHost>,
     );
+    expect(screen.getAllByRole("complementary")).toHaveLength(1);
     const nav = screen.getByRole("navigation", { name: "Analysis views" });
     expect(
       within(nav).getByRole("button", { name: "Sessions" }),
@@ -567,23 +608,68 @@ describe("analysis evidence", () => {
     const inspector = screen.getByRole("complementary", {
       name: "Range inspector",
     });
-    await user.click(within(nav).getByRole("button", { name: "Distribution" }));
+    expect(inspector).toHaveTextContent("0× per paid round");
+
+    await user.click(screen.getByRole("button", { name: "Payout range 1–5×" }));
+    expect(openInspector).toHaveBeenCalledTimes(1);
+    expect(inspector).toHaveTextContent("1–5× per paid round");
+
+    await user.click(
+      within(inspector).getByRole("button", { name: "All payouts →" }),
+    );
     const range = screen.getByRole("button", { name: "Payout range 1–5×" });
     expect(range).toHaveAccessibleDescription(
       "Natural RTP contribution, 100 pp Planned RTP contribution, 400 pp Final RTP contribution, 400 pp",
     );
-    await user.click(range);
     const exacts = screen.getByRole("group", { name: "Exact returns in 1–5×" });
     await user.click(
       within(exacts).getByRole("button", { name: "Inspect 4× return" }),
     );
+    expect(openInspector).toHaveBeenCalledTimes(2);
     expect(inspector).toHaveTextContent("4× per paid round");
     expect(within(inspector).getByText("25%")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Variance share$/u }));
+    await user.click(screen.getByRole("button", { name: /^Variance$/u }));
     expect(within(inspector).getByText("75%")).toBeInTheDocument();
-    await user.click(within(nav).getByRole("button", { name: "Overview" }));
+    await user.click(
+      within(inspector).getByRole("button", { name: "Overview" }),
+    );
     expect(inspector).toHaveTextContent("4× per paid round");
     expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("mounts the empty Range inspector prompt before a run loads", () => {
+    const openInspector = vi.fn();
+
+    function EmptyHost() {
+      const { store, metadataByStage, setStageHost } =
+        useStageInspectorHost(openInspector);
+      const title = metadataByStage.analyze?.title ?? "Inspector";
+      return (
+        <StageInspectorHostProvider store={store}>
+          <StageInspectorScopeProvider
+            stageId="analyze"
+            active
+            openInspector={openInspector}
+          >
+            <AnalysisReport empty={<p>Choose a run</p>} />
+            <aside aria-label={title}>
+              <StageInspectorPortalHosts
+                stages={["analyze"]}
+                activeStage="analyze"
+                available
+                setStageHost={setStageHost}
+              />
+            </aside>
+          </StageInspectorScopeProvider>
+        </StageInspectorHostProvider>
+      );
+    }
+
+    render(<EmptyHost />);
+    const inspector = screen.getByRole("complementary", {
+      name: "Range inspector",
+    });
+    expect(inspector).toHaveTextContent(/choose a generation result/iu);
   });
 
   it("decodes 500k-budget analysis and breakdown references at ordinal 499,999", () => {

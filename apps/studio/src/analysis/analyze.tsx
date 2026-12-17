@@ -8,6 +8,7 @@ import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
+import { StageInspector } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { CompareRuns } from "./compare-runs";
@@ -75,7 +76,11 @@ function SelectedAnalysis({
     (state && "issue" in state ? (
       <div className="studio-preview-card">
         <p role="alert">{state.issue}</p>
-        <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+        <button
+          type="button"
+          className="studio-preview-outline"
+          onClick={() => setAttempt((value) => value + 1)}
+        >
           Retry analysis
         </button>
       </div>
@@ -117,13 +122,29 @@ export function Analyze({
         weighted returns.
       </p>
       {available.includes("generate") && (
-        <button type="button" onClick={() => openStage("generate")}>
+        <button
+          type="button"
+          className="studio-preview-soft"
+          onClick={() => openStage("generate")}
+        >
           Open Generate
         </button>
       )}
     </section>
   );
-  if (!selection) return empty;
+  if (!selection) {
+    return (
+      <>
+        {empty}
+        <StageInspector title="Range inspector">
+          <p className="analysis-inspector-empty">
+            Choose a generation result to inspect its payout ranges and session
+            replays.
+          </p>
+        </StageInspector>
+      </>
+    );
+  }
   const run = selection.current;
   return (
     <>
