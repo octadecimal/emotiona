@@ -69,8 +69,11 @@ Rules:
 
 ### Slice 2: Symbols library and slider-driven inspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Symbols library and slider-driven inspector](mockups/studio-visual-fidelity/2.html)
 
@@ -87,8 +90,11 @@ The slice covers:
 
 ### Slice 3: Reels mixed-length bank and right-rail strip inspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Reels mixed-length bank and inspector](mockups/studio-visual-fidelity/3.html)
 
@@ -105,8 +111,11 @@ The slice covers:
 
 ### Slice 4: Paytable matrix, pending banner, progression curve, and inspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Paytable matrix, curve, and inspector](mockups/studio-visual-fidelity/4.html)
 
@@ -123,8 +132,11 @@ The slice covers:
 
 ### Slice 5: Paylines overlay, thumbnails, and interactive Win Rules
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Paylines overlay and interactive Win Rules](mockups/studio-visual-fidelity/5.html)
 
@@ -141,8 +153,11 @@ The slice covers:
 
 ### Slice 6: Features SVG flow diagram, option pills, numbered Rules, and Test replay
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Features flow diagram, Rules, and Test replay](mockups/studio-visual-fidelity/6.html)
 
@@ -160,8 +175,11 @@ The slice covers:
 
 ### Slice 7: Targets flush payout mix, sub-tabs, KPI strip, and dimmed-lock inspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Targets payout mix and inspector](mockups/studio-visual-fidelity/7.html)
 
@@ -178,8 +196,11 @@ The slice covers:
 
 ### Slice 8: Optimize convergence chart, ranked candidates, and right-rail priorities inspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Optimize convergence, candidates, and priorities](mockups/studio-visual-fidelity/8.html)
 
@@ -197,8 +218,11 @@ The slice covers:
 
 ### Slice 9: Generate vessels, separated Discovery history, and right-rail Bucket inspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1, generation-scale/3
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Generate vessels, Discovery history, and Bucket inspector](mockups/studio-visual-fidelity/9.html)
 
@@ -215,8 +239,11 @@ The slice covers:
 
 ### Slice 10: Generate Pattern Weight Inspector and Discovery/Shortfall tabs
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 9
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Generate Pattern Weight Inspector](mockups/studio-visual-fidelity/10.html)
 
@@ -233,8 +260,11 @@ The slice covers:
 
 ### Slice 11: Analyze single right-rail inspector, Overview, Distribution, and Sessions
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Analyze Overview, Distribution, and Sessions](mockups/studio-visual-fidelity/11.html)
 
@@ -252,8 +282,11 @@ The slice covers:
 
 ### Slice 12: Analyze grouped navigation, Convergence, Breakdowns, and Experiments visuals
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 11
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Analyze grouped navigation, Convergence, Breakdowns, and Experiments](mockups/studio-visual-fidelity/12.html)
 
@@ -272,8 +305,11 @@ The slice covers:
 
 ### Slice 13: Export single right-rail settings, Readiness split, `{ }` Package cards, and SVG Round Replay
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Export Readiness, Package cards, and Round Replay](mockups/studio-visual-fidelity/13.html)
 
