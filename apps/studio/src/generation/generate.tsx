@@ -109,6 +109,7 @@ function BudgetForm({
   clear,
   roundTargetsRevision,
   retainedFloor = 0,
+  defaultPreset = "Standard",
 }: {
   source?: Extension;
   busy: boolean;
@@ -121,18 +122,21 @@ function BudgetForm({
   clear?: () => void;
   roundTargetsRevision?: number | undefined;
   retainedFloor?: number;
+  defaultPreset?: Exclude<Preset, "Custom">;
 }) {
   const [approvedRevision, setApprovedRevision] = useState<number>();
   const payoutOnly = roundTargetsRevision !== undefined;
   const payoutOnlyApproved =
     payoutOnly && approvedRevision === roundTargetsRevision;
-  const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Standard");
+  const [preset, setPreset] = useState<Preset>(
+    source ? "Custom" : defaultPreset,
+  );
   const isLegacy = source?.retentionPolicy === "global-limit";
   const seedCeiling = isLegacy ? legacyMaxSeedBudget : maxSeedBudget;
   const retainedCeiling = isLegacy ? legacyMaxRetainedSeeds : maxRetainedSeeds;
   const retainedOnly = source?.failure === "retained_outcomes";
   const [custom, setCustom] = useState<Budget>(() => {
-    if (!source) return presets.Standard;
+    if (!source) return presets[defaultPreset];
     if (source.retentionPolicy === "global-limit") {
       return {
         seedBudget: Math.min(legacyMaxSeedBudget, source.seedCount * 2),
@@ -439,6 +443,7 @@ function LiveJob({
   onViewTarget,
   onAnalyze,
   onOpenBudget,
+  defaultPreset = "Standard",
 }: {
   live: LiveGeneration;
   owner: string;
@@ -466,6 +471,7 @@ function LiveJob({
     ((group: GenerationReport["groups"][number]) => void) | undefined;
   onAnalyze?: (() => void) | undefined;
   onOpenBudget: () => void;
+  defaultPreset?: Exclude<Preset, "Custom">;
 }) {
   const selection = useGenerationSelection();
   const run = useLiveGeneration(live, owner, (ref) => {
@@ -759,6 +765,7 @@ function LiveJob({
               extend={extend}
               roundTargetsRevision={roundTargetsRevision}
               retainedFloor={retainedFloor}
+              defaultPreset={defaultPreset}
             />
           )}
           {run.ownerVerified && (
@@ -921,9 +928,13 @@ function GenerateWorkspace({
   const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
+  const defaultPreset: Exclude<Preset, "Custom"> = tourHost?.active
+    ? "Preview"
+    : "Standard";
+  const defaultBudget = presets[defaultPreset];
   const placeholderGroups = useMemo(
-    () => buildPlaceholderGroups(targets, presets.Standard.maxRetained),
-    [targets],
+    () => buildPlaceholderGroups(targets, defaultBudget.maxRetained),
+    [defaultBudget.maxRetained, targets],
   );
   const [live, setLive] = useState(() =>
     storage === "memory"
@@ -1149,7 +1160,7 @@ function GenerateWorkspace({
     cursor: null,
     idleSummary: savedReport
       ? `${savedReport.searched.toLocaleString()} / ${savedReport.seedBudget.toLocaleString()} seeds`
-      : `0 / ${presets.Standard.seedBudget.toLocaleString()} seeds · Standard`,
+      : `0 / ${defaultBudget.seedBudget.toLocaleString()} seeds · ${defaultPreset}`,
     jobIdShort: selection?.current
       ? selection.current.id.slice(0, 8)
       : undefined,
@@ -1159,9 +1170,9 @@ function GenerateWorkspace({
       savedGapCount > 0 ? () => handleSelectTab("shortfall") : undefined,
     onStartDefault:
       !savedReport && roundTargetsRevision === undefined
-        ? () => start(presets.Standard)
+        ? () => start(defaultBudget)
         : undefined,
-    startDisabled: busy || retainedFloor > presets.Standard.maxRetained,
+    startDisabled: busy || retainedFloor > defaultBudget.maxRetained,
     onAnalyze:
       savedReport && !savedStatus.hasGap && onAnalyze ? onAnalyze : undefined,
     onOpenBudget: scrollToBudget,
@@ -1216,6 +1227,7 @@ function GenerateWorkspace({
           onViewTarget={onViewTarget}
           onAnalyze={onAnalyze}
           onOpenBudget={scrollToBudget}
+          defaultPreset={defaultPreset}
           forget={() => publish(null)}
         />
       ) : (
@@ -1270,7 +1282,7 @@ function GenerateWorkspace({
               <Discovery
                 frames={savedFrames}
                 placeholderGroups={placeholderGroups}
-                placeholderMaxRetained={presets.Standard.maxRetained}
+                placeholderMaxRetained={defaultBudget.maxRetained}
                 runId={selection?.current?.id}
                 commandBar={idleCommandBar}
                 onViewTarget={onViewTarget}
@@ -1287,6 +1299,7 @@ function GenerateWorkspace({
                 extend={extend}
                 roundTargetsRevision={roundTargetsRevision}
                 retainedFloor={retainedFloor}
+                defaultPreset={defaultPreset}
               />
               <SavedResults
                 inspecting={inspectingWeights}

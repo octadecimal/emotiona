@@ -42,6 +42,7 @@ export type TourEvent =
   | { readonly type: "generate:vessel" }
   | { readonly type: "generate:weights" }
   | { readonly type: "generate:saved-select"; readonly runId: string }
+  | { readonly type: "generate:replay" }
   | { readonly type: "analyze:metric" }
   | { readonly type: "analyze:session-scrub" }
   | { readonly type: "export:check-expand" }
@@ -108,6 +109,18 @@ export interface TourStepDef {
   readonly placement?: Placement | "auto" | "center" | undefined;
   readonly isFixed?: boolean | undefined;
   readonly pinToolbar?: boolean | undefined;
+  /**
+   * For action steps: whether satisfying the action advances automatically to
+   * the next step. Defaults to `true`. Set `false` on repeatable or continuous
+   * controls (sliders, scrubbers, toggles, multi-item inspectors) so the user
+   * sees `Completed ✓` + `Next` and can keep interacting until ready.
+   */
+  readonly autoAdvance?: boolean | undefined;
+  /**
+   * Allows pointer interaction inside the spotlighted target even on explain
+   * steps (action steps always allow target interaction).
+   */
+  readonly allowTargetInteraction?: boolean | undefined;
   readonly entry?: TourStepEntry | undefined;
   readonly before?:
     | ((ctx: TourStepContext, signal: AbortSignal) => Promise<void> | void)

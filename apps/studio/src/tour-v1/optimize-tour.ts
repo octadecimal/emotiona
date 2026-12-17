@@ -197,7 +197,8 @@ export const optimizeSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="optimize-priority"]',
     title: "Choose a ranking priority",
-    body: "Pick another priority preset (such as Hit rate accuracy or Fewer edits) or switch to Advanced weights in Search settings to tell Optimize how to rank candidates.",
+    body: "Pick another priority preset (such as Prioritize hit rate or Prioritize fewer edits) or switch to Advanced weights in Search settings to tell Optimize how to rank candidates.",
+    autoAdvance: false,
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       ensureValidOptimizeScope(asLinesDraft(ctx));
@@ -230,13 +231,11 @@ export const optimizeSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="optimize-run"]',
     title: "Run an ephemeral comparison",
-    body: "Click Compare fits (or Run comparison) to evaluate candidate cell weights on the server. Tour searches are ephemeral and never clutter your saved history.",
+    body: "Click Run comparison to evaluate candidate cell weights on the server. Tour searches are ephemeral and never clutter your saved history.",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       ensureValidOptimizeScope(asLinesDraft(ctx));
-      if (!ctx.resolveTarget('[data-tour="optimize-run"]')) {
-        await ctx.closeSheet?.(signal);
-      }
+      await ctx.closeSheet?.(signal);
       await waitForSelector(ctx, '[data-tour="optimize-run"]', signal);
     },
     captureBaseline: (ctx) => {
@@ -269,6 +268,7 @@ export const optimizeSteps: readonly TourStepDef[] = [
     target: '[data-tour="optimize-candidates"]',
     title: "Inspect a ranked candidate",
     body: "Click any ranked candidate row to trace its convergence curve above and inspect its exact before → after diffs in the right-rail Inspector.",
+    autoAdvance: false,
     preparingMessage: "Running ephemeral candidate comparison…",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
@@ -340,6 +340,7 @@ export const optimizeSteps: readonly TourStepDef[] = [
     target: '[data-tour="optimize-apply"]',
     title: "Apply the candidate to the draft",
     body: "Click Apply candidate to adopt these diffs in your sandbox draft. Notice the Undo fit button stays available in the card footer whenever you want to revert in one click.",
+    autoAdvance: false,
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       const linesDraft = asLinesDraft(ctx);

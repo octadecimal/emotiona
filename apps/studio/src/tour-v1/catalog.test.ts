@@ -181,11 +181,11 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
 describe("compileTour on default Slice 5 catalog", () => {
   it("compiles full tour with welcome intro, all 6 stages, sub-tab & stage bridges, and wrap-up card", () => {
     const compiled = compileTour("full");
-    // 45 (intro + Game + Targets + Optimize + Generate)
+    // 46 (intro + Game + Targets + Optimize + Generate with discovery simulation)
     // + 1 stage bridge (Analyze) + 5 results + 1 subtab + 3 breakdowns + 1 subtab + 3 experiments
     // + 1 stage bridge (Export) + 2 readiness + 1 subtab + 1 package + 1 subtab + 1 replay
-    // + 1 wrap-up card = 67
-    expect(compiled).toHaveLength(67);
+    // + 1 wrap-up card = 68
+    expect(compiled).toHaveLength(68);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");
@@ -624,8 +624,13 @@ describe("TourController interactive flows", () => {
       await user.click(screen.getByRole("button", { name: "Go to control" }));
       expect(document.activeElement).toBe(tile);
 
-      // Clicking the symbol tile satisfies Step 2 and advances to Step 3.
+      // Clicking the symbol tile marks Step 2 Completed ✓ while staying on the step so users can keep exploring.
       await user.click(tile);
+      expect(await screen.findByText("Completed ✓")).toBeVisible();
+      expect(
+        screen.getByText(/Keep exploring this control, or click Next/u),
+      ).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Next" }));
       expect(
         await screen.findByRole("heading", {
           name: "Shuffle the preview draw",
@@ -647,7 +652,7 @@ describe("TourController interactive flows", () => {
         }),
       ).toBeVisible();
       expect(screen.getByText("Completed ✓")).toBeVisible();
-      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
 
       // Navigate forward again to Step 3.
       await user.click(screen.getByRole("button", { name: "Next" }));
@@ -752,6 +757,65 @@ describe("TourController interactive flows", () => {
       gameView(draft as unknown as Parameters<typeof gameView>[0]).set(
         "Overview",
       );
+    }
+  });
+
+  it("renders wrap-up destination choices for demo sandbox, personal game, and welcome screen", async () => {
+    const draft = createMockDraft();
+    const onEnd = vi.fn();
+    const onKeepSandbox = vi.fn();
+    const onReturnToWelcome = vi.fn();
+    const sandbox = document.createElement("div");
+    document.body.append(sandbox);
+
+    try {
+      const { rerender } = render(
+        createElement(TourController, {
+          launchId: "full",
+          draft,
+          stage: "game",
+          setStage: vi.fn(),
+          sandboxRootRef: { current: sandbox },
+          sheetDock: null,
+          stickyHeight: 56,
+          setPinToolbar: vi.fn(),
+          onLaunchChange: vi.fn(),
+          onEnd,
+          hasPersonalGame: true,
+          onKeepSandbox,
+          onReturnToWelcome,
+        }),
+      );
+
+      // Intro renders Start tour normally (wrap-up choices only appear on the wrap-up step).
+      expect(
+        await screen.findByRole("button", { name: "Start tour" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Explore demo sandbox" }),
+      ).toBeNull();
+
+      rerender(
+        createElement(TourController, {
+          launchId: "game:overview",
+          draft,
+          stage: "game",
+          setStage: vi.fn(),
+          sandboxRootRef: { current: sandbox },
+          sheetDock: null,
+          stickyHeight: 56,
+          setPinToolbar: vi.fn(),
+          onLaunchChange: vi.fn(),
+          onEnd,
+          hasPersonalGame: true,
+          onKeepSandbox,
+          onReturnToWelcome,
+        }),
+      );
+      expect(onKeepSandbox).not.toHaveBeenCalled();
+      expect(onReturnToWelcome).not.toHaveBeenCalled();
+    } finally {
+      sandbox.remove();
     }
   });
 });

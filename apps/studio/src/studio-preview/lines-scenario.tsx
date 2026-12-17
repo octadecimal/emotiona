@@ -551,6 +551,7 @@ export function LinesScenario({
     <>
       <section
         className="studio-preview-card studio-paths"
+        data-tour="win-rules-workspace"
         aria-label="Painted scenario"
       >
         <header className="studio-path-heading">
@@ -615,6 +616,7 @@ export function LinesScenario({
                   )
                 }
                 onClick={() => {
+                  emitTourEvent({ type: "win-rules:interact" });
                   if (columns[reel]?.[row] === brush) return;
                   views.columns.set(
                     columns.map((column, index) =>
@@ -625,7 +627,6 @@ export function LinesScenario({
                         : column,
                     ),
                   );
-                  emitTourEvent({ type: "win-rules:interact" });
                 }}
               >
                 {symbol && <SymbolGlyph symbol={symbol} />}

@@ -252,6 +252,7 @@ export function Paylines({
     <>
       <section
         className="studio-preview-card studio-paths"
+        data-tour="paylines-editor"
         aria-label="Payline editor"
       >
         <header className="studio-path-heading">

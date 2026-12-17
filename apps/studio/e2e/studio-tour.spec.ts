@@ -114,20 +114,27 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
       '[data-tour-card="active"][data-tour-docked="true"]',
     );
     await expect(dockedCard).toBeVisible();
-    await expect(dockedCard).toContainText("Shuffle the preview draw");
-    await assertNoHorizontalOverflow(page, 320);
-
-    await dockedCard.getByRole("button", { name: "Back" }).click();
     await expect(dockedCard).toContainText("Inspect a symbol from the grid");
     await expect(dockedCard).toContainText("Completed ✓");
+    await assertNoHorizontalOverflow(page, 320);
 
+    // Clicking Next from the docked sheet automatically closes the sheet so Shuffle grid is clickable.
     await dockedCard.getByRole("button", { name: "Next" }).click();
-    await expect(dockedCard).toContainText("Shuffle the preview draw");
+    await expect(card).toContainText("Shuffle the preview draw");
+    await sandbox.locator('[data-tour="overview-shuffle"]').click();
+    await expect(card).toContainText("Completed ✓");
 
-    await dockedCard.getByRole("button", { name: "Skip step" }).click();
-    await expect(dockedCard).toContainText("Open Symbols");
+    await card.getByRole("button", { name: "Back" }).click();
+    await expect(card).toContainText("Inspect a symbol from the grid");
+    await expect(card).toContainText("Completed ✓");
 
-    await dockedCard.getByRole("button", { name: "End tour" }).click();
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("Shuffle the preview draw");
+
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("Open Symbols");
+
+    await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Take the tour", exact: true }),
@@ -231,16 +238,24 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   ).toBeVisible();
   await sandbox.locator('[data-tour="overview-grid"] button').first().click();
 
-  await expect(card).toContainText("Shuffle the preview draw");
-  await card.getByRole("button", { name: "Back" }).click();
   await expect(card).toContainText("Inspect a symbol from the grid");
   await expect(card).toContainText("Completed ✓");
   await expect(
     page.locator(".react-joyride__spotlight path.tour-v1-spotlight-completed"),
   ).toHaveCount(1);
+  // User can keep clicking another tile before clicking Next.
+  await sandbox.locator('[data-tour="overview-grid"] button').nth(3).click();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Shuffle the preview draw");
+  await card.getByRole("button", { name: "Back" }).click();
+  await expect(card).toContainText("Inspect a symbol from the grid");
+  await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Shuffle the preview draw");
   await sandbox.locator('[data-tour="overview-shuffle"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Symbols
   await expect(card).toContainText("Open Symbols");
@@ -258,6 +273,8 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await expect(weightSlider).toBeVisible();
   const currentWeight = Number(await weightSlider.inputValue());
   await weightSlider.fill(String(currentWeight + 1));
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Reels
   await expect(card).toContainText("Open Reels");
@@ -273,9 +290,13 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
       '[data-tour="reels-scrubber"] button[aria-label="Next center stop"]',
     )
     .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Inspect a stop or reel header");
   await sandbox.locator('[data-tour="reels-stop"]').first().click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Paytable
   await expect(card).toContainText("Open Paytable");
@@ -292,6 +313,8 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   const payInspector = sandbox.locator('[data-tour="paytable-inspector"]');
   await payInspector.getByRole("button", { name: "Enter exact award" }).click();
   await payInspector.getByRole("button", { name: "Apply & lock" }).click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Paylines
   await expect(card).toContainText("Open Paylines");
@@ -302,7 +325,13 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Toggle the All overlay or a payline");
+  await sandbox
+    .locator('[data-tour="paylines-editor"]')
+    .getByRole("button", { name: "Coverage" })
+    .click();
+  await expect(card).toContainText("Completed ✓");
   await sandbox.locator('[data-tour="paylines-overlay-toggle"]').click();
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Win Rules
   await expect(card).toContainText("Open Win Rules");
@@ -313,7 +342,14 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Click a rule card or paint a cell");
+  await sandbox
+    .locator('[data-tour="win-rules-workspace"]')
+    .getByRole("button", { name: "Paint Cherry" })
+    .click();
+  await sandbox.locator('[data-tour="win-rules-grid"] button').first().click();
+  await expect(card).toContainText("Completed ✓");
   await sandbox.locator('[data-tour="win-rules-cards"] button').first().click();
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Features
   await expect(card).toContainText("Open Features");
@@ -328,6 +364,8 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   await expect(card).toContainText("Step through a Free Spins round");
   await sandbox.locator('[data-tour="features-test-step"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Move to Targets");
   await card.getByRole("button", { name: "End tour" }).click();
 
@@ -414,6 +452,8 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   const lockButton = page.locator('[data-tour="targets-lock-button"]');
   await expect(lockButton).toBeVisible();
   await lockButton.click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Switch to Feature contributions");
   await sandbox.locator('[data-tour="targets-feature-tab"]').click();
@@ -429,12 +469,14 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Choose a ranking priority");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await page
+    .locator('[data-tour="optimize-priority"] select')
+    .selectOption("edits");
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Run an ephemeral comparison");
-  const runButton = isMobile
-    ? page.getByRole("button", { name: "Compare fits" })
-    : page.locator('[data-tour="optimize-run"]').first();
+  const runButton = sandbox.locator('[data-tour="optimize-run"]');
   await expect(runButton).toBeVisible();
   await runButton.click();
 
@@ -445,6 +487,8 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first()
     .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Apply the candidate to the draft");
   const applyButton = page.locator('[data-tour="optimize-apply"]');
@@ -454,21 +498,37 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Continue to Generate" }).click();
 
-  // 3. Generate tour (canonical reset + ephemeral 512/512 Preview job)
+  // 3. Generate tour (canonical reset + ephemeral 512/512 Preview job + live simulation)
   await expect(card).toContainText("Frozen snapshots and Preview budgets");
+  await expect(
+    sandbox.locator(
+      '[data-tour="generate-budget"] button[aria-pressed="true"]',
+    ),
+  ).toHaveText("Preview");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Start a deterministic Preview search");
   await sandbox.locator('[data-tour="generate-start"]').click();
 
-  await expect(card).toContainText("Inspect a filled payout vessel", {
-    timeout: 45_000,
-  });
+  await expect(card).toContainText(
+    "Watch and replay the discovery simulation",
+    {
+      timeout: 45_000,
+    },
+  );
+  await expect(
+    sandbox.locator('[data-tour="generate-discovery"] .generation-vcr'),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Inspect a filled payout vessel");
   await sandbox
     .locator('[data-tour="generate-vessels"] button')
     .first()
     .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Select the completed run");
   await sandbox
@@ -522,17 +582,20 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
 
   await expect(card).toContainText("Inspect a symbol from the grid");
   await sandbox.locator('[data-tour="overview-grid"] button').first().click();
-
-  await expect(card).toContainText("Shuffle the preview draw");
+  await expect(card).toContainText("Completed ✓");
   if (isMobile) {
     // Docked card inside PhonePanelsSheet on 320px phone
     await expect(
       page.locator('[data-tour-card="active"][data-tour-docked="true"]'),
     ).toBeVisible();
     await assertNoHorizontalOverflow(page, width);
-    await page.getByRole("button", { name: "Close panels" }).click();
   }
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Shuffle the preview draw");
   await sandbox.locator('[data-tour="overview-shuffle"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Symbols");
   await sandbox.locator('[data-tour="game-tab-symbols"]').click();
@@ -540,13 +603,14 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Review the symbol library");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Inspect a featured symbol");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await sandbox.locator('[data-tour="symbol-row-star"]').click();
   await expect(card).toContainText("Nudge Weight or Clustering");
-  await card.getByRole("button", { name: "Skip step" }).click();
-  if (isMobile) {
-    const closePanels = page.getByRole("button", { name: "Close panels" });
-    if (await closePanels.isVisible()) await closePanels.click();
-  }
+  await page
+    .locator('[data-tour="symbol-inspector-sliders"] button')
+    .first()
+    .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Reels");
   await sandbox.locator('[data-tour="game-tab-reels"]').click();
@@ -554,13 +618,17 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Read cyclic reel strips and seams");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Scrub or step a reel strip");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await sandbox
+    .locator(
+      '[data-tour="reels-scrubber"] button[aria-label="Next center stop"]',
+    )
+    .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Inspect a stop or reel header");
-  await card.getByRole("button", { name: "Skip step" }).click();
-  if (isMobile) {
-    const closePanels = page.getByRole("button", { name: "Close panels" });
-    if (await closePanels.isVisible()) await closePanels.click();
-  }
+  await sandbox.locator('[data-tour="reels-stop"]').first().click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Paytable");
   await sandbox.locator('[data-tour="game-tab-paytable"]').click();
@@ -568,13 +636,15 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Explore the paytable matrix");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Select an award cell");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await sandbox.locator('[data-tour="paytable-cell"]').first().click();
   await expect(card).toContainText("Edit or lock an award");
-  await card.getByRole("button", { name: "Skip step" }).click();
-  if (isMobile) {
-    const closePanels = page.getByRole("button", { name: "Close panels" });
-    if (await closePanels.isVisible()) await closePanels.click();
-  }
+  const fullPayInspector = page.locator('[data-tour="paytable-inspector"]');
+  await fullPayInspector
+    .getByRole("button", { name: "Enter exact award" })
+    .click();
+  await fullPayInspector.getByRole("button", { name: "Apply & lock" }).click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Paylines");
   await sandbox.locator('[data-tour="game-tab-paylines"]').click();
@@ -583,6 +653,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Toggle the All overlay or a payline");
   await sandbox.locator('[data-tour="paylines-overlay-toggle"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Win Rules");
   await sandbox.locator('[data-tour="game-tab-win-rules"]').click();
@@ -591,10 +663,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Click a rule card or paint a cell");
   await sandbox.locator('[data-tour="win-rules-cards"] button').first().click();
-  if (isMobile) {
-    const closePanels = page.getByRole("button", { name: "Close panels" });
-    if (await closePanels.isVisible()) await closePanels.click();
-  }
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Features");
   await sandbox.locator('[data-tour="game-tab-features"]').click();
@@ -605,6 +675,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await sandbox.locator('[data-tour="features-test-tab"]').click();
   await expect(card).toContainText("Step through a Free Spins round");
   await sandbox.locator('[data-tour="features-test-step"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Stage bridge: Game -> Targets (pinned bottom toolbar on 320px phone)
   await expect(card).toContainText("Move to Targets");
@@ -618,6 +690,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await sandbox.locator('[data-tour="targets-row-1"]').click();
   await expect(card).toContainText("Adjust share or lock a range");
   await page.locator('[data-tour="targets-lock-button"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Switch to Feature contributions");
   await sandbox.locator('[data-tour="targets-feature-tab"]').click();
   await expect(card).toContainText(
@@ -633,15 +707,28 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Optional parameter fitting");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Choose a ranking priority");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await page
+    .locator('[data-tour="optimize-priority"] select')
+    .selectOption("edits");
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Run an ephemeral comparison");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await sandbox.locator('[data-tour="optimize-run"]').click();
   await expect(card).toContainText("Inspect a ranked candidate", {
     timeout: 45_000,
   });
-  await card.getByRole("button", { name: "Skip step" }).click();
+  await sandbox
+    .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
+    .first()
+    .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Apply the candidate to the draft");
-  await card.getByRole("button", { name: "Skip step" }).click();
+  const fullApply = page.locator('[data-tour="optimize-apply"]');
+  await expect(fullApply).toBeEnabled({ timeout: 15_000 });
+  await fullApply.click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Stage bridge: Optimize -> Generate
   await expect(card).toContainText("Move to Generate");
@@ -652,13 +739,20 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Start a deterministic Preview search");
   await sandbox.locator('[data-tour="generate-start"]').click();
-  await expect(card).toContainText("Inspect a filled payout vessel", {
-    timeout: 45_000,
-  });
+  await expect(card).toContainText(
+    "Watch and replay the discovery simulation",
+    {
+      timeout: 45_000,
+    },
+  );
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect(card).toContainText("Inspect a filled payout vessel");
   await sandbox
     .locator('[data-tour="generate-vessels"] button')
     .first()
     .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Select the completed run");
   await sandbox
     .locator('[data-tour="generate-saved-results"] ul.generation-saved button')
@@ -700,6 +794,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
     .locator('[data-tour="analyze-metric-switch"] button[aria-pressed="false"]')
     .first()
     .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Open Sessions");
   await sandbox.locator('[data-tour="analyze-nav-sessions"]').click();
@@ -707,7 +803,12 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Scrub through a simulated session", {
     timeout: 20_000,
   });
-  await card.getByRole("button", { name: "Skip step" }).click();
+  const sessionSlider = sandbox.locator(
+    '[data-tour="analyze-sessions-controls"] input[type="range"]',
+  );
+  await sessionSlider.fill("10");
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Analyze › Breakdowns
   await expect(card).toContainText("Open Breakdowns");
@@ -755,6 +856,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
 
   await expect(card).toContainText("Expand a verification check");
   await sandbox.locator('[data-tour="export-checks"] summary').first().click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Export › Package
   await expect(card).toContainText("Open Package");
@@ -765,6 +868,8 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
     .locator('[data-tour="export-package-files"] button[aria-pressed="false"]')
     .first()
     .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Export › Round replay
   await expect(card).toContainText("Open Round replay");
@@ -774,14 +879,30 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
     timeout: 20_000,
   });
   await sandbox.locator('[data-tour="export-replay-next"]').click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
 
-  // Full tour wrap-up card
+  // Full tour wrap-up card offers destination choices
   await expect(card).toContainText("You’ve completed the Studio guided tour");
+  await expect(
+    card.getByRole("button", { name: "Explore demo sandbox" }),
+  ).toBeVisible();
+  await expect(
+    card.getByRole("button", { name: "Back to welcome" }),
+  ).toBeVisible();
+  await expect(
+    card.getByRole("button", { name: "Return to my game" }),
+  ).toHaveCount(0);
   await expect(card.getByRole("button", { name: /^Continue to/u })).toHaveCount(
     0,
   );
   await assertNoHorizontalOverflow(page, width);
-  await card.getByRole("button", { name: "Done" }).click();
+  await card.getByRole("button", { name: "Explore demo sandbox" }).click();
+
+  // Choosing "Explore demo sandbox" dismisses the tour card while keeping the sandbox open.
+  await expect(card).toHaveCount(0);
+  await expect(sandbox).toHaveCount(1);
+  await sandbox.getByRole("button", { name: "Exit sandbox" }).click();
 
   // Clean exit back to Welcome with zero leaks
   await expect(sandbox).toHaveCount(0);

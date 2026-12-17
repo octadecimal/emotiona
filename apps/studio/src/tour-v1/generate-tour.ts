@@ -186,11 +186,40 @@ export const generateSteps: readonly TourStepDef[] = [
     },
   },
   {
+    id: "generate-simulation",
+    kind: "explain",
+    target: '[data-tour="generate-discovery"]',
+    title: "Watch and replay the discovery simulation",
+    body: "Watch the simulation fill each payout vessel and stream seed decisions live. Use the playback bar to pause, change speed, scrub, or click ↺ Replay anytime.",
+    allowTargetInteraction: true,
+    preparingMessage: "Running 512-seed Preview search…",
+    entry: { stage: "generate" },
+    before: async (ctx, signal) => {
+      if ((ctx.generation?.()?.saved.length ?? 0) === 0) {
+        const startButton = ctx.resolveTarget('[data-tour="generate-start"]');
+        if (startButton && !(startButton as HTMLButtonElement).disabled) {
+          startButton.click();
+        }
+      }
+      await waitForSavedGeneration(ctx, signal);
+      if (signal.aborted) return;
+      await ctx.closeSheet?.(signal);
+      await waitForSelector(ctx, '[data-tour="generate-discovery"]', signal);
+      if (signal.aborted) return;
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+      if (signal.aborted) return;
+      emitTourEvent({ type: "generate:replay" });
+    },
+  },
+  {
     id: "generate-vessels",
     kind: "action",
     target: '[data-tour="generate-vessels"]',
     title: "Inspect a filled payout vessel",
-    body: "Every payout vessel reached its seed quota. Click any filled vessel to open the Bucket inspector and review retained seeds, exact payouts, and saturation caps.",
+    body: "Click any payout vessel to open the Bucket inspector and review retained seeds, exact payouts, and saturation caps.",
+    autoAdvance: false,
     preparingMessage: "Running 512-seed Preview search…",
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
@@ -323,6 +352,7 @@ export const generateSteps: readonly TourStepDef[] = [
     target: '[data-tour="generate-weight-inspector"]',
     title: "Refine variety without altering payout math",
     body: "Pattern Weights let you shape which visual win patterns appear when an exact payout lands while keeping its total probability and RTP locked. Your selected run is now ready for Analyze and Export.",
+    allowTargetInteraction: true,
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);

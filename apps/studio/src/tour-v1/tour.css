@@ -16,7 +16,7 @@
 
 .tour-v1-card {
   box-sizing: border-box;
-  width: min(380px, calc(100vw - 24px));
+  width: min(352px, calc(100vw - 24px));
   padding: 16px 18px;
   border: 1px solid var(--preview-border, #2a3545);
   border-radius: var(--preview-radius, 10px);
@@ -226,6 +226,29 @@
   color: var(--preview-secondary, #bcc7d8);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.tour-v1-keep-exploring {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(104, 229, 202, 0.28);
+  border-radius: 7px;
+  background: rgba(104, 229, 202, 0.08);
+  color: var(--preview-accent, #68e5ca);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tour-v1-wrapup-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.tour-v1-wrapup-btn {
+  width: 100%;
+  justify-content: center;
 }
 
 .tour-v1-offtrack {

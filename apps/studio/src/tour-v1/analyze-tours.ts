@@ -61,6 +61,7 @@ export const analyzeResultsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-overview"]',
     title: "Inspect Overview KPIs and the Range Inspector",
     body: "Analyze evaluates your verified run’s exact rational math—comparing Natural odds, Planned targets, and Final weighted pools. Click any payout range bar to inspect exact awards in the right-rail Range inspector.",
+    allowTargetInteraction: true,
     entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);
@@ -104,6 +105,7 @@ export const analyzeResultsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-metric-switch"]',
     title: "Switch between Chance, RTP, and Variance",
     body: "Toggle Chance, RTP, or Variance in the metric switcher to compare how each payout band contributes to hit frequency, return points, and volatility.",
+    autoAdvance: false,
     entry: { stage: "analyze", analyzeView: "Distribution", requiresRun: true },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);
@@ -161,6 +163,7 @@ export const analyzeResultsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-sessions-controls"]',
     title: "Scrub through a simulated session",
     body: "Drag the replay slider to scrub round by round through the simulated session and watch the net return curve and Session replay inspector update.",
+    autoAdvance: false,
     preparingMessage: "Running simulated sessions…",
     entry: { stage: "analyze", analyzeView: "Sessions", requiresRun: true },
     before: async (ctx, signal) => {
@@ -216,6 +219,7 @@ export const analyzeBreakdownsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-breakdown-symbols"]',
     title: "Explore Symbols & Lines attribution",
     body: "Symbols & Lines assigns every credit exclusively to its paying symbol and payline. Toggle between Symbols for stacked RTP bars and Paylines for the 5×3 contribution heatmap, or filter to a single exact payout.",
+    allowTargetInteraction: true,
     preparingMessage: "Reconciling recorded rounds…",
     entry: {
       stage: "analyze",
@@ -265,6 +269,7 @@ export const analyzeBreakdownsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-breakdown-features"]',
     title: "Inspect Features and Pool Diversity",
     body: "Features breaks down Base game vs. Free Spins RTP and entry rates across your final weighted pool. Right below it in navigation, Pool Diversity measures distinct grids, win patterns, and player experiences inside each payout range.",
+    allowTargetInteraction: true,
     entry: { stage: "analyze", analyzeView: "Features", requiresRun: true },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);
@@ -284,6 +289,7 @@ export const analyzeExperimentsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-convergence"]',
     title: "Track RTP convergence and confidence intervals",
     body: "Convergence plots cumulative RTP across seeded round checkpoints alongside a shaded 95% confidence band and the known target reference—showing how quickly observed play stabilizes.",
+    allowTargetInteraction: true,
     preparingMessage: "Running convergence sample…",
     entry: { stage: "analyze", analyzeView: "Convergence", requiresRun: true },
     before: async (ctx, signal) => {
@@ -339,6 +345,7 @@ export const analyzeExperimentsSteps: readonly TourStepDef[] = [
     target: '[data-tour="analyze-parameter-sweep"]',
     title: "Test unlocked awards with Parameter Sweep",
     body: "Parameter Sweep evaluates any unlocked paytable award at lower, current, and upper values on a shared seed stream so you can test draft edits before committing to a new frozen run. Use Compare Runs right above it whenever you want to diff two retained runs side by side.",
+    allowTargetInteraction: true,
     entry: {
       stage: "analyze",
       analyzeView: "Parameter Sweep",

@@ -52,6 +52,9 @@ export interface TourControllerProps<Draft> {
   readonly setPinToolbar: (pinned: boolean) => void;
   readonly onLaunchChange: (nextLaunchId: TourLaunchId) => void;
   readonly onEnd: () => void;
+  readonly hasPersonalGame?: boolean | undefined;
+  readonly onKeepSandbox?: (() => void) | undefined;
+  readonly onReturnToWelcome?: (() => void) | undefined;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -209,6 +212,9 @@ interface TourCardContextValue {
   readonly onReturnToStep: () => void;
   readonly onContinue: () => void;
   readonly onEnd: () => void;
+  readonly hasPersonalGame: boolean;
+  readonly onKeepSandbox?: (() => void) | undefined;
+  readonly onReturnToWelcome?: (() => void) | undefined;
 }
 
 const TourCardContext = createContext<TourCardContextValue | null>(null);
@@ -235,12 +241,19 @@ function TourCard({
   onReturnToStep,
   onContinue,
   onEnd,
+  hasPersonalGame,
+  onKeepSandbox,
+  onReturnToWelcome,
 }: TourCardProps) {
   const titleId = useId();
   const bodyId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { step } = compiled;
   const isAction = step.kind === "action";
+  const isStayAction = isAction && step.autoAdvance === false;
+  const isWrapup =
+    step.id === "tour-complete-wrapup" &&
+    Boolean(onKeepSandbox || onReturnToWelcome);
   const showContinue =
     isAtEnd &&
     compiled.isLeafEnd &&
@@ -299,6 +312,54 @@ function TourCard({
         {step.body}
       </p>
 
+      {isStayAction && isCompleted && !isOffTrack && (
+        <p className="tour-v1-keep-exploring" role="status">
+          Keep exploring this control, or click{" "}
+          {isAtEnd
+            ? showContinue
+              ? `Continue to ${compiled.nextLabel}`
+              : "Done"
+            : "Next"}{" "}
+          when you’re ready.
+        </p>
+      )}
+
+      {isWrapup && (
+        <div
+          className="tour-v1-wrapup-choices"
+          role="group"
+          aria-label="Choose where to go next"
+        >
+          {onKeepSandbox && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
+              onClick={onKeepSandbox}
+            >
+              Explore demo sandbox
+            </button>
+          )}
+          {hasPersonalGame && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-secondary tour-v1-wrapup-btn"
+              onClick={onEnd}
+            >
+              Return to my game
+            </button>
+          )}
+          {onReturnToWelcome && (
+            <button
+              type="button"
+              className={`tour-v1-btn ${hasPersonalGame ? "tour-v1-btn-quiet" : "tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
+              onClick={onReturnToWelcome}
+            >
+              Back to welcome
+            </button>
+          )}
+        </div>
+      )}
+
       {isOffTrack && (
         <div className="tour-v1-offtrack" role="status">
           <span>You navigated away from this step.</span>
@@ -313,13 +374,15 @@ function TourCard({
       )}
 
       <div className="tour-v1-actions">
-        <button
-          type="button"
-          className="tour-v1-btn tour-v1-btn-quiet"
-          onClick={onEnd}
-        >
-          End tour
-        </button>
+        {!isWrapup && (
+          <button
+            type="button"
+            className="tour-v1-btn tour-v1-btn-quiet"
+            onClick={onEnd}
+          >
+            End tour
+          </button>
+        )}
 
         <div className="tour-v1-actions-end">
           {canGoBack && (
@@ -353,7 +416,7 @@ function TourCard({
             </>
           )}
 
-          {isAction && isCompleted && (
+          {isAction && isCompleted && !isStayAction && (
             <button
               type="button"
               className="tour-v1-btn tour-v1-btn-secondary"
@@ -363,7 +426,7 @@ function TourCard({
             </button>
           )}
 
-          {(!isAction || isCompleted) && (
+          {!isWrapup && (!isAction || isCompleted) && (
             <button
               type="button"
               className={
@@ -525,6 +588,9 @@ function TourSession<Draft>({
   setPinToolbar,
   onLaunchChange,
   onEnd,
+  hasPersonalGame = false,
+  onKeepSandbox,
+  onReturnToWelcome,
 }: TourControllerProps<Draft>) {
   const generationSelection = useGenerationSelection();
   const compiledSteps = useMemo(() => compileTour(launchId), [launchId]);
@@ -811,15 +877,19 @@ function TourSession<Draft>({
         stage === "export" &&
         activeExportView !== expectedEntry.exportView));
 
+  const markCompleted = useEffectEvent((stepKey: string) => {
+    setCompletedSteps((previous) => {
+      if (previous.has(stepKey)) return previous;
+      const next = new Set(previous);
+      next.add(stepKey);
+      return next;
+    });
+    setAnnouncement("Step completed.");
+  });
+
   const completeAndAdvance = useEffectEvent(
     (stepKey: string, index: number) => {
-      setCompletedSteps((previous) => {
-        if (previous.has(stepKey)) return previous;
-        const next = new Set(previous);
-        next.add(stepKey);
-        return next;
-      });
-      setAnnouncement("Step completed.");
+      markCompleted(stepKey);
       if (index + 1 < compiledSteps.length) {
         setVisit({ index: index + 1, attempt: 0 });
       }
@@ -843,7 +913,11 @@ function TourSession<Draft>({
       if (settled || skipInFlightRef.current || !current) return;
       if (!current.step.isSatisfied?.(ctx, baseline, event ?? null)) return;
       settled = true;
-      completeAndAdvance(current.key, visit.index);
+      if (current.step.autoAdvance === false) {
+        markCompleted(current.key);
+      } else {
+        completeAndAdvance(current.key, visit.index);
+      }
     }
 
     const unsubscribe = current.step.subscribe?.(ctx, handleChange);
@@ -894,14 +968,29 @@ function TourSession<Draft>({
 
     window.addEventListener("resize", syncViewport);
     const root = sandboxRootRef.current;
+    let resizeObserver: ResizeObserver | null = null;
+    let lastHeight = root?.scrollHeight ?? 0;
     if (joyrideActive && root) {
       root.addEventListener("transitionend", handleTransitionEnd, true);
+      if (typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(() => {
+          const nextHeight = root.scrollHeight;
+          if (nextHeight === lastHeight) return;
+          lastHeight = nextHeight;
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => {
+            window.dispatchEvent(new Event("resize"));
+          });
+        });
+        resizeObserver.observe(root);
+      }
     }
 
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", syncViewport);
       root?.removeEventListener("transitionend", handleTransitionEnd, true);
+      resizeObserver?.disconnect();
     };
   }, [joyrideActive, sandboxRootRef]);
 
@@ -974,14 +1063,14 @@ function TourSession<Draft>({
         content: compiled.step.body,
         placement:
           compiled.step.placement ??
-          (compiled.step.kind === "intro"
-            ? "center"
-            : phone
-              ? "bottom"
-              : "auto"),
+          (compiled.step.kind === "intro" ? "center" : "bottom"),
         isFixed: Boolean(compiled.step.isFixed),
-        blockTargetInteraction: compiled.step.kind !== "action",
-        disableFocusTrap: compiled.step.kind === "action",
+        blockTargetInteraction:
+          compiled.step.kind !== "action" &&
+          !compiled.step.allowTargetInteraction,
+        disableFocusTrap:
+          compiled.step.kind === "action" ||
+          Boolean(compiled.step.allowTargetInteraction),
       })),
     [compiledSteps, phone, sandboxRootRef],
   );
@@ -1054,11 +1143,28 @@ function TourSession<Draft>({
 
   function handleGoToControl() {
     if (!current) return;
-    focusSpotlightTarget(
+    const dock = sheetDockRef.current;
+    const target = resolveTourTarget(
       sandboxRootRef.current,
       current.step.target,
-      sheetDockRef.current,
+      dock,
     );
+    if (dock) {
+      const sheetDialog = dock.closest<HTMLElement>('[role="dialog"]') ?? dock;
+      if (!target || !sheetDialog.contains(target)) {
+        void closeSheet().then(() => {
+          requestAnimationFrame(() => {
+            focusSpotlightTarget(
+              sandboxRootRef.current,
+              current.step.target,
+              sheetDockRef.current,
+            );
+          });
+        });
+        return;
+      }
+    }
+    focusSpotlightTarget(sandboxRootRef.current, current.step.target, dock);
   }
 
   function handleReturnToStep() {
@@ -1114,6 +1220,23 @@ function TourSession<Draft>({
     onReturnToStep: handleReturnToStep,
     onContinue: handleContinue,
     onEnd: handleEnd,
+    hasPersonalGame,
+    onKeepSandbox: onKeepSandbox
+      ? () => {
+          abortRef.current?.abort();
+          discardPendingIfNeeded();
+          setPinToolbar(false);
+          onKeepSandbox();
+        }
+      : undefined,
+    onReturnToWelcome: onReturnToWelcome
+      ? () => {
+          abortRef.current?.abort();
+          discardPendingIfNeeded();
+          setPinToolbar(false);
+          onReturnToWelcome();
+        }
+      : undefined,
   };
 
   if (prepState.visitKey !== visitKey || prepState.status === "preparing") {
@@ -1224,6 +1347,19 @@ function TourSession<Draft>({
           }}
           floatingOptions={{
             strategy: "fixed",
+            flipOptions: {
+              crossAxis: true,
+              fallbackStrategy: "bestFit",
+              fallbackPlacements: phone
+                ? ["top", "bottom"]
+                : ["right", "left", "top", "bottom"],
+              padding: {
+                top: stickyHeight + 16,
+                right: 16,
+                bottom: 16,
+                left: 16,
+              },
+            },
             shiftOptions: {
               padding: {
                 top: stickyHeight + 16,
@@ -1237,7 +1373,7 @@ function TourSession<Draft>({
           styles={{
             ...(spotlightStyle ? { spotlight: spotlightStyle } : {}),
             tooltip: {
-              width: "min(380px, calc(100vw - 24px))",
+              width: "min(352px, calc(100vw - 24px))",
               padding: 0,
               backgroundColor: "transparent",
               ...(reduceMotion ? { transition: "none" } : {}),

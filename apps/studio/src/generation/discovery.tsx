@@ -12,7 +12,7 @@ import {
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { multiplier } from "../targets/live-mix-display";
-import { emitTourEvent } from "../tour-v1/signals";
+import { emitTourEvent, subscribeTourEvent } from "../tour-v1/signals";
 import {
   buildSeedTimeline,
   recentSeedActivity,
@@ -1691,7 +1691,8 @@ export const Discovery = memo(function Discovery({
     autoPlayedRef.current = key;
     if (
       !streamedMidRunRef.current &&
-      performance.now() - startedAtRef.current <= fastGraceMs
+      (frames.length <= 2 ||
+        performance.now() - startedAtRef.current <= fastGraceMs)
     ) {
       holdUntilRef.current = 0;
       setStreakIds(new Set());
@@ -1700,12 +1701,28 @@ export const Discovery = memo(function Discovery({
     }
   }, [
     autoPlay,
+    frames.length,
     latest?.report.runHash,
     reduced,
     runId,
     speed.durationMs,
     timeline,
   ]);
+
+  // Allow the guided tour to start or restart the choreographed discovery replay.
+  useEffect(() => {
+    if (!timeline || reduced || timeline.searched <= 0) return;
+    return subscribeTourEvent((event) => {
+      if (event.type !== "generate:replay") return;
+      holdUntilRef.current = 0;
+      setStreakIds(new Set());
+      if (speed.durationMs === 0) {
+        setSpeedIdx(1);
+      }
+      setTimelineDraw(0);
+      setPlaying(true);
+    });
+  }, [reduced, speed.durationMs, timeline]);
 
   // Snap to end immediately if reduced motion turns on during playback.
   useEffect(() => {
@@ -2109,293 +2126,302 @@ export const Discovery = memo(function Discovery({
         )}
       </StageInspector>
 
-      <CommandStrip {...effectiveCommandBar} />
-
-      <section
-        id="runbox"
-        className={runboxClasses}
-        aria-label="Recorded discovery"
+      <div
+        className="generation-discovery-stage"
+        data-tour="generate-discovery"
       >
-        <div className="generation-runbox-top">
-          <div className="generation-hero-count">
-            <strong>{(displayReport?.retained ?? 0).toLocaleString()}</strong>
-            <small>
-              {isIdle
-                ? `of ${placeholderMaxRetained.toLocaleString()} cap · ${groups.length} payout ${groups.length === 1 ? "bucket" : "buckets"} configured`
-                : `/ ${(displayReport?.maxRetained ?? 0).toLocaleString()} retained · ${quotasMetCount} of ${groups.length} quotas · ${saturatedGroups} saturated${heroPhaseTag ? ` · ${heroPhaseTag}` : ""}`}
-            </small>
-          </div>
-          <div className="generation-vessel-legend" aria-hidden="true">
-            <span className="generation-swatch generation-swatch-quota">
-              <i />
-              Quota (1/4 backdrop)
-            </span>
-            <span className="generation-swatch generation-swatch-sat">
-              <i />
-              Saturation (cap)
-            </span>
-          </div>
-        </div>
+        <CommandStrip {...effectiveCommandBar} />
 
-        <div
-          className="generation-buckets"
-          data-tour="generate-vessels"
-          aria-label="Payout buckets"
-          style={{ "--vessel-cols": vesselCols } as CSSProperties}
+        <section
+          id="runbox"
+          className={runboxClasses}
+          aria-label="Recorded discovery"
         >
-          {visibleGroups.map((item, index) => {
-            const globalIndex = page * pageSize + index;
-            const hasCap =
-              item.retentionCap !== undefined && item.retentionCap > 0;
-            const quotaFill =
-              item.minimum === 0
-                ? item.covered / Math.max(1, item.buckets.length)
-                : Math.min(1, item.retained / item.minimum);
-            const satFill = hasCap
-              ? Math.min(1, item.retained / (item.retentionCap ?? 1))
-              : quotaFill;
-            const isQuotaMet = !isIdle && quotaFill >= 1;
-            const isSaturated =
-              !isIdle && (hasCap ? item.saturated : isQuotaMet);
-            const isStreak = !reduced && streakIds.has(item.id);
-            const displayFill = hasCap ? satFill : quotaFill;
-            const pctNum = Math.floor(displayFill * 100);
-            const pctLabel = isSaturated
-              ? "✓ 100%"
-              : displayFill > 0 && pctNum < 1
-                ? "<1%"
-                : `${pctNum}%`;
-            const quotaLinePct =
-              hasCap && item.minimum > 0
-                ? Math.min(
-                    96,
-                    Math.max(
-                      4,
-                      Math.round(
-                        (item.minimum / (item.retentionCap ?? 1)) * 100,
-                      ),
-                    ),
-                  )
-                : null;
-            const color = vesselShade(globalIndex);
-            const label = shortVesselLabel(
-              item.name,
-              globalIndex === groups.length - 1,
-            );
-            const capDesktop = isIdle
-              ? hasCap
-                ? `Min ${item.minimum.toLocaleString()} · Cap ${(item.retentionCap ?? 0).toLocaleString()}`
-                : `Min ${item.minimum.toLocaleString()}`
-              : isSaturated
-                ? "Saturated"
-                : isQuotaMet && hasCap
-                  ? `✓ Quota · ${item.retained.toLocaleString()}/${(item.retentionCap ?? 0).toLocaleString()}`
-                  : hasCap
-                    ? `${item.retained.toLocaleString()} / ${(item.retentionCap ?? 0).toLocaleString()}`
-                    : item.minimum > 0
-                      ? `${item.retained.toLocaleString()} / ${item.minimum.toLocaleString()}`
-                      : `${item.retained.toLocaleString()} retained`;
-            const capPhone = isIdle
-              ? hasCap
-                ? `Cap ${(item.retentionCap ?? 0).toLocaleString()}`
-                : `Min ${item.minimum.toLocaleString()}`
-              : isSaturated
-                ? "SAT"
-                : isQuotaMet
-                  ? `✓ ${item.retained.toLocaleString()}`
-                  : item.retained.toLocaleString();
-            const capStateClass = isSaturated
-              ? " is-saturated"
-              : isQuotaMet
-                ? " is-quota"
-                : "";
-            const showDroplets =
-              !reduced && !isIdle && !isSaturated && !isTerminalVisual;
+          <div className="generation-runbox-top">
+            <div className="generation-hero-count">
+              <strong>{(displayReport?.retained ?? 0).toLocaleString()}</strong>
+              <small>
+                {isIdle
+                  ? `of ${placeholderMaxRetained.toLocaleString()} cap · ${groups.length} payout ${groups.length === 1 ? "bucket" : "buckets"} configured`
+                  : `/ ${(displayReport?.maxRetained ?? 0).toLocaleString()} retained · ${quotasMetCount} of ${groups.length} quotas · ${saturatedGroups} saturated${heroPhaseTag ? ` · ${heroPhaseTag}` : ""}`}
+              </small>
+            </div>
+            <div className="generation-vessel-legend" aria-hidden="true">
+              <span className="generation-swatch generation-swatch-quota">
+                <i />
+                Quota (1/4 backdrop)
+              </span>
+              <span className="generation-swatch generation-swatch-sat">
+                <i />
+                Saturation (cap)
+              </span>
+            </div>
+          </div>
 
-            return (
-              <button
-                type="button"
-                key={item.id}
-                title={item.name}
-                aria-pressed={item.id === group?.id}
-                style={{ "--vessel-color": color } as CSSProperties}
-                onClick={() => {
-                  setSelection(item.id);
-                  openInspector();
-                  emitTourEvent({ type: "generate:vessel" });
-                }}
-              >
-                <span className="generation-bucket-pct">{pctLabel}</span>
-                <span
-                  className={`generation-vessel${isQuotaMet ? " generation-vessel-done" : ""}${isSaturated ? " generation-vessel-saturated" : ""}${isStreak ? " generation-vessel-streak" : ""}`}
-                  aria-hidden="true"
+          <div
+            className="generation-buckets"
+            data-tour="generate-vessels"
+            aria-label="Payout buckets"
+            style={{ "--vessel-cols": vesselCols } as CSSProperties}
+          >
+            {visibleGroups.map((item, index) => {
+              const globalIndex = page * pageSize + index;
+              const hasCap =
+                item.retentionCap !== undefined && item.retentionCap > 0;
+              const quotaFill =
+                item.minimum === 0
+                  ? item.covered / Math.max(1, item.buckets.length)
+                  : Math.min(1, item.retained / item.minimum);
+              const satFill = hasCap
+                ? Math.min(1, item.retained / (item.retentionCap ?? 1))
+                : quotaFill;
+              const isQuotaMet = !isIdle && quotaFill >= 1;
+              const isSaturated =
+                !isIdle && (hasCap ? item.saturated : isQuotaMet);
+              const isStreak = !reduced && streakIds.has(item.id);
+              const displayFill = hasCap ? satFill : quotaFill;
+              const pctNum = Math.floor(displayFill * 100);
+              const pctLabel = isSaturated
+                ? "✓ 100%"
+                : displayFill > 0 && pctNum < 1
+                  ? "<1%"
+                  : `${pctNum}%`;
+              const quotaLinePct =
+                hasCap && item.minimum > 0
+                  ? Math.min(
+                      96,
+                      Math.max(
+                        4,
+                        Math.round(
+                          (item.minimum / (item.retentionCap ?? 1)) * 100,
+                        ),
+                      ),
+                    )
+                  : null;
+              const color = vesselShade(globalIndex);
+              const label = shortVesselLabel(
+                item.name,
+                globalIndex === groups.length - 1,
+              );
+              const capDesktop = isIdle
+                ? hasCap
+                  ? `Min ${item.minimum.toLocaleString()} · Cap ${(item.retentionCap ?? 0).toLocaleString()}`
+                  : `Min ${item.minimum.toLocaleString()}`
+                : isSaturated
+                  ? "Saturated"
+                  : isQuotaMet && hasCap
+                    ? `✓ Quota · ${item.retained.toLocaleString()}/${(item.retentionCap ?? 0).toLocaleString()}`
+                    : hasCap
+                      ? `${item.retained.toLocaleString()} / ${(item.retentionCap ?? 0).toLocaleString()}`
+                      : item.minimum > 0
+                        ? `${item.retained.toLocaleString()} / ${item.minimum.toLocaleString()}`
+                        : `${item.retained.toLocaleString()} retained`;
+              const capPhone = isIdle
+                ? hasCap
+                  ? `Cap ${(item.retentionCap ?? 0).toLocaleString()}`
+                  : `Min ${item.minimum.toLocaleString()}`
+                : isSaturated
+                  ? "SAT"
+                  : isQuotaMet
+                    ? `✓ ${item.retained.toLocaleString()}`
+                    : item.retained.toLocaleString();
+              const capStateClass = isSaturated
+                ? " is-saturated"
+                : isQuotaMet
+                  ? " is-quota"
+                  : "";
+              const showDroplets =
+                !reduced && !isIdle && !isSaturated && !isTerminalVisual;
+
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  title={item.name}
+                  aria-pressed={item.id === group?.id}
+                  style={{ "--vessel-color": color } as CSSProperties}
+                  onClick={() => {
+                    setSelection(item.id);
+                    openInspector();
+                    emitTourEvent({ type: "generate:vessel" });
+                  }}
                 >
-                  <span className="generation-v-pop">
-                    {isSaturated ? "SATURATED" : "✓ QUOTA"}
-                  </span>
-                  {quotaLinePct !== null && (
-                    <span
-                      className="generation-quota-line"
-                      style={{ bottom: `${quotaLinePct}%` }}
-                    />
-                  )}
-                  {hasCap && (
+                  <span className="generation-bucket-pct">{pctLabel}</span>
+                  <span
+                    className={`generation-vessel${isQuotaMet ? " generation-vessel-done" : ""}${isSaturated ? " generation-vessel-saturated" : ""}${isStreak ? " generation-vessel-streak" : ""}`}
+                    aria-hidden="true"
+                  >
+                    <span className="generation-v-pop">
+                      {isSaturated ? "SATURATED" : "✓ QUOTA"}
+                    </span>
+                    {quotaLinePct !== null && (
+                      <span
+                        className="generation-quota-line"
+                        style={{ bottom: `${quotaLinePct}%` }}
+                      />
+                    )}
+                    {hasCap && (
+                      <i
+                        className="generation-quota-fill"
+                        style={{
+                          height:
+                            quotaFill > 0
+                              ? `max(2px, ${Math.min(1, quotaFill) * 100}%)`
+                              : "0",
+                        }}
+                      />
+                    )}
+                    {showDroplets &&
+                      particleIndices.map((j) => (
+                        <em
+                          key={j}
+                          style={{
+                            left: `${9 + ((j * 37) % 82)}%`,
+                            top: `${8 + ((j * 19) % 58)}%`,
+                            animationDelay: `-${((j * 41 + index * 17) % 155) / 100}s`,
+                          }}
+                        />
+                      ))}
                     <i
-                      className="generation-quota-fill"
+                      className="generation-sat-fill"
                       style={{
                         height:
-                          quotaFill > 0
-                            ? `max(2px, ${Math.min(1, quotaFill) * 100}%)`
+                          displayFill > 0
+                            ? `max(2px, ${Math.min(1, displayFill) * 100}%)`
                             : "0",
                       }}
                     />
-                  )}
-                  {showDroplets &&
-                    particleIndices.map((j) => (
-                      <em
-                        key={j}
-                        style={{
-                          left: `${9 + ((j * 37) % 82)}%`,
-                          top: `${8 + ((j * 19) % 58)}%`,
-                          animationDelay: `-${((j * 41 + index * 17) % 155) / 100}s`,
-                        }}
-                      />
-                    ))}
-                  <i
-                    className="generation-sat-fill"
-                    style={{
-                      height:
-                        displayFill > 0
-                          ? `max(2px, ${Math.min(1, displayFill) * 100}%)`
-                          : "0",
-                    }}
-                  />
-                </span>
-                {label !== item.name ? (
-                  <>
-                    <span className="studio-preview-sr-only">{item.name}</span>
-                    <small className="generation-v-name" aria-hidden="true">
-                      {label}
-                    </small>
-                  </>
-                ) : (
-                  <small className="generation-v-name">{item.name}</small>
-                )}
-                <span className="studio-preview-sr-only"> {capDesktop}</span>
-                <span
-                  className={`generation-bucket-cap generation-cap-desktop${capStateClass}`}
-                  aria-hidden="true"
-                >
-                  {capDesktop}
-                </span>
-                <span
-                  className={`generation-bucket-cap generation-cap-phone${capStateClass}`}
-                  aria-hidden="true"
-                >
-                  {capPhone}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <Pages
-          page={page}
-          count={Math.ceil(groups.length / pageSize)}
-          onPage={(next) => {
-            setSelection(undefined);
-            setPage(next);
-          }}
-        />
-
-        <div className="generation-scrubber-wrap">
-          <div className="generation-scrubber-track">
-            {milestoneTicks.length > 0 && (
-              <div className="generation-milestones" aria-hidden="true">
-                {milestoneTicks.map((tick) => (
-                  <i
-                    key={`${tick.draw}-${tick.color}`}
-                    className="generation-m-tick"
-                    style={{ left: `${tick.pct}%`, background: tick.color }}
-                    title={tick.title}
-                  />
-                ))}
-              </div>
-            )}
-            <input
-              type="range"
-              className="generation-seek-slider"
-              aria-label="Discovery position"
-              min={timeline ? 0 : (first?.time ?? 0)}
-              max={timeline ? Math.max(1, timeline.searched) : Math.max(0, end)}
-              step={timeline ? 1 : "any"}
-              value={
-                timeline
-                  ? Math.floor(activeTimelineDraw ?? timeline.searched)
-                  : time
-              }
-              disabled={isIdle || !canPlayback}
-              aria-valuetext={
-                isIdle
-                  ? "Idle"
-                  : `${formatTime(elapsedMs)}, ${displayReport?.searched ?? 0} seeds searched`
-              }
-              onChange={(event) => {
-                const value = Number(event.currentTarget.value);
-                setPlaying(false);
-                holdUntilRef.current = 0;
-                setStreakIds(new Set());
-                setScrubReset((count) => count + 1);
-                if (timeline) {
-                  setTimelineDraw(value);
-                } else {
-                  setFrameCursor(value);
-                }
-              }}
-            />
-          </div>
-          <div className="generation-scrubber-meta">
-            <span>
-              {isIdle ? (
-                "Click Start search to launch 15s choreographed discovery"
-              ) : (
-                <>
-                  <span data-testid="recorded-cursor">
-                    {(displayReport?.searched ?? 0).toLocaleString()} seeds
-                    searched
                   </span>
-                  {" · "}
-                  {formatTime(elapsedMs)} / {formatTime(totalDurationMs)}
-                </>
-              )}
-            </span>
-            <span>Click any vessel to inspect exact payouts</span>
+                  {label !== item.name ? (
+                    <>
+                      <span className="studio-preview-sr-only">
+                        {item.name}
+                      </span>
+                      <small className="generation-v-name" aria-hidden="true">
+                        {label}
+                      </small>
+                    </>
+                  ) : (
+                    <small className="generation-v-name">{item.name}</small>
+                  )}
+                  <span className="studio-preview-sr-only"> {capDesktop}</span>
+                  <span
+                    className={`generation-bucket-cap generation-cap-desktop${capStateClass}`}
+                    aria-hidden="true"
+                  >
+                    {capDesktop}
+                  </span>
+                  <span
+                    className={`generation-bucket-cap generation-cap-phone${capStateClass}`}
+                    aria-hidden="true"
+                  >
+                    {capPhone}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        </div>
-      </section>
 
-      <div className="generation-bento">
-        <SeedDecisionMatrix
-          isIdle={isIdle}
-          displayReport={displayReport}
-          timeline={timeline}
-          activeTimelineDraw={activeTimelineDraw}
-          groups={groups}
-          runKey={`${runId ?? "idle"}-${scrubReset}`}
-          reduced={reduced}
-        />
-        <TelemetryBentoCard
-          isIdle={isIdle}
-          displayReport={displayReport}
-          latestReport={latest?.report}
-          timeline={timeline}
-          activeTimelineDraw={activeTimelineDraw}
-          frames={frames}
-          time={time}
-          groups={groups}
-          workerRate={commandBar?.roundsPerSecond}
-          milestoneTicks={milestoneTicks}
-        />
+          <Pages
+            page={page}
+            count={Math.ceil(groups.length / pageSize)}
+            onPage={(next) => {
+              setSelection(undefined);
+              setPage(next);
+            }}
+          />
+
+          <div className="generation-scrubber-wrap">
+            <div className="generation-scrubber-track">
+              {milestoneTicks.length > 0 && (
+                <div className="generation-milestones" aria-hidden="true">
+                  {milestoneTicks.map((tick) => (
+                    <i
+                      key={`${tick.draw}-${tick.color}`}
+                      className="generation-m-tick"
+                      style={{ left: `${tick.pct}%`, background: tick.color }}
+                      title={tick.title}
+                    />
+                  ))}
+                </div>
+              )}
+              <input
+                type="range"
+                className="generation-seek-slider"
+                aria-label="Discovery position"
+                min={timeline ? 0 : (first?.time ?? 0)}
+                max={
+                  timeline ? Math.max(1, timeline.searched) : Math.max(0, end)
+                }
+                step={timeline ? 1 : "any"}
+                value={
+                  timeline
+                    ? Math.floor(activeTimelineDraw ?? timeline.searched)
+                    : time
+                }
+                disabled={isIdle || !canPlayback}
+                aria-valuetext={
+                  isIdle
+                    ? "Idle"
+                    : `${formatTime(elapsedMs)}, ${displayReport?.searched ?? 0} seeds searched`
+                }
+                onChange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  setPlaying(false);
+                  holdUntilRef.current = 0;
+                  setStreakIds(new Set());
+                  setScrubReset((count) => count + 1);
+                  if (timeline) {
+                    setTimelineDraw(value);
+                  } else {
+                    setFrameCursor(value);
+                  }
+                }}
+              />
+            </div>
+            <div className="generation-scrubber-meta">
+              <span>
+                {isIdle ? (
+                  "Click Start search to launch 15s choreographed discovery"
+                ) : (
+                  <>
+                    <span data-testid="recorded-cursor">
+                      {(displayReport?.searched ?? 0).toLocaleString()} seeds
+                      searched
+                    </span>
+                    {" · "}
+                    {formatTime(elapsedMs)} / {formatTime(totalDurationMs)}
+                  </>
+                )}
+              </span>
+              <span>Click any vessel to inspect exact payouts</span>
+            </div>
+          </div>
+        </section>
+
+        <div className="generation-bento">
+          <SeedDecisionMatrix
+            isIdle={isIdle}
+            displayReport={displayReport}
+            timeline={timeline}
+            activeTimelineDraw={activeTimelineDraw}
+            groups={groups}
+            runKey={`${runId ?? "idle"}-${scrubReset}`}
+            reduced={reduced}
+          />
+          <TelemetryBentoCard
+            isIdle={isIdle}
+            displayReport={displayReport}
+            latestReport={latest?.report}
+            timeline={timeline}
+            activeTimelineDraw={activeTimelineDraw}
+            frames={frames}
+            time={time}
+            groups={groups}
+            workerRate={commandBar?.roundsPerSecond}
+            milestoneTicks={milestoneTicks}
+          />
+        </div>
       </div>
 
       {!isIdle && displayReport && first && latest && (

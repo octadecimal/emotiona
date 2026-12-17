@@ -52,9 +52,14 @@ const TOUR_PREVIEW_SEED_BUDGET = 512;
 const TOUR_PREVIEW_MAX_RETAINED = 512;
 
 let cachedRun: CachedTourSandboxRun | null = null;
+let verifiedActiveRun: {
+  readonly owner: string;
+  readonly runId: string;
+} | null = null;
 
 export function clearTourSandboxRunCache(): void {
   cachedRun = null;
+  verifiedActiveRun = null;
 }
 
 function isExpiredOrStaleRunError(error: unknown): boolean {
@@ -135,10 +140,18 @@ export async function ensureTourSandboxRun(
   // 1. Reuse the currently active generation selection if it is still live.
   const activeRun = generationSelection.current;
   if (activeRun && generationSelection.report) {
+    if (
+      verifiedActiveRun?.owner === owner &&
+      verifiedActiveRun.runId === activeRun.id
+    ) {
+      cachedRun = { owner, run: activeRun, report: generationSelection.report };
+      return { run: activeRun, report: generationSelection.report };
+    }
     const verified = await tryVerifyLive(activeRun, owner, signal);
     if (signal.aborted) throw abortError();
     if (verified) {
       cachedRun = { owner, run: activeRun, report: verified };
+      verifiedActiveRun = { owner, runId: activeRun.id };
       return { run: activeRun, report: verified };
     }
     if (cachedRun?.owner === owner && cachedRun.run.id === activeRun.id) {
@@ -153,6 +166,7 @@ export async function ensureTourSandboxRun(
     if (signal.aborted) throw abortError();
     if (verified) {
       cachedRun = { owner, run: candidate, report: verified };
+      verifiedActiveRun = { owner, runId: candidate.id };
       generationSelection.select(candidate, verified);
       return { run: candidate, report: verified };
     }
@@ -235,6 +249,7 @@ export async function ensureTourSandboxRun(
     unregister();
     unregisterTourEphemeralJob(id);
     cachedRun = { owner, run, report };
+    verifiedActiveRun = { owner, runId: run.id };
     generationSelection.select(run, report);
     return { run, report };
   } catch (error) {
