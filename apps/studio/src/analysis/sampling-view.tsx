@@ -187,7 +187,6 @@ export function CheckpointLinePlot({
       <polyline
         key={traceKey}
         className="analysis-plot-trajectory"
-        pathLength={1}
         points={polyPoints}
         fill="none"
         stroke="#68e5ca"

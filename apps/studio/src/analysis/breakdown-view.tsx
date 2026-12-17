@@ -396,20 +396,10 @@ function PaylineHeatmap({
             points={polylinePoints}
             fill="none"
             stroke="#78f3d6"
-            strokeWidth="5"
+            strokeWidth="3.5"
             strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
           />
-          {selectedRows.map((row, col) => (
-            <circle
-              key={col}
-              cx={50 + 100 * col}
-              cy={50 + row * 100}
-              r="7"
-              stroke="#103734"
-              strokeWidth="2"
-              fill="#baffe8"
-            />
-          ))}
         </svg>
       )}
     </div>

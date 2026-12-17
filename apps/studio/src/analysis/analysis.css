@@ -94,7 +94,9 @@
   color: #91a5bf;
 }
 
-.studio-preview .analysis-nav-group button:hover:not(:disabled) {
+.studio-preview
+  .analysis-nav-group
+  button:hover:not(:disabled, [aria-current="page"]) {
   background: #202c3d;
   color: #fff;
 }
@@ -896,10 +898,14 @@
 
 .analysis-heat-val {
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #0b111cc2;
 }
 
 .analysis-heat-zero {
+  background: transparent;
   color: var(--preview-dim);
 }
 
@@ -909,7 +915,7 @@
   inset: 6px;
   width: calc(100% - 12px);
   height: calc(100% - 12px);
-  z-index: 2;
+  z-index: 1;
   overflow: visible;
 }
 
@@ -946,10 +952,6 @@
   width: 100%;
   height: auto;
   margin: 6px 0 2px;
-}
-
-.analysis-plot-trajectory {
-  animation: analysis-stroke 0.55s ease-out;
 }
 
 .analysis-chooser {

@@ -202,26 +202,16 @@ Rules:
 
 ### Slice 12: Analyze grouped navigation, Convergence, Breakdowns, and Experiments visuals
 
-- **Status:** in progress
+- **Status:** merged in #263
 - **Merge:** on green
 - **Depends on:** Slice 11
 
-Picked for a build by the user on Dec 16, 2026.
+Analyze adopts the `180px` grouped 9-view left rail paired with `<StageInspector width="narrow">` (`235px` at `>= 1040px`, collapsing to a 3-column horizontal nav grid below `1040px` and iconless compact cells at `<= 600px`), aligns `experiments.css` to `@media (min-width: 1040px)` so Experiments span the full content track across `1024px–1199px`, rebuilds Convergence with `CheckpointLinePlot` (shaded `#ab97f82c` confidence polygon, Y/X axis labels, dashed `#ffca81` reference line, and checkpoint dots synced to the slider and right-rail inspector), rebuilds Breakdowns (`Symbols & Lines` stacked bars, `SymbolGlyph` icons, and 5×3 payline contribution heatmap; `Features` 3-KPI summary + balanced 4-KPI feature grids + stacked bars; `Pool Diversity` 4-KPI grid + `.analysis-formula` box + concentration bars) while routing all Breakdown and recorded-event inspection through Analyze's single `<StageInspector>`, and adds `Where return changed` paired comparison bars, signed delta coloring, and an interactive sweep line chart + parameter slider to Experiments.
 
-Mockup: [Analyze grouped navigation, Convergence, Breakdowns, and Experiments](mockups/studio-visual-fidelity/12.html)
+Rules:
 
-**Outcome** Analyze adopts `12.html`'s grouped 9-view navigation (`180px` left rail + `235px` narrow right rail at `>= 1040px`, 3-column horizontal nav grid below `1040px`, phone nav adjustments at `<= 600px`) and rebuilds `Convergence`, `Symbols & lines`, `Features`, `Pool diversity`, `Compare runs`, and `Parameter sweep` with their approved SVG charts, stacked bars, payline heatmap, and fixed Experiments breakpoint (Decisions 1, 2, 3).
-
-**Changes for members** Wide desktops (`>= 1040px`) display Analyze's 9 views in a `180px` grouped left rail paired with a `235px` contextual Inspector rail, collapsing cleanly to a 3-column horizontal nav grid on tablets; Convergence draws a shaded lavender confidence polygon with labeled axes and checkpoint dots; Breakdowns replace plain bullet lists with stacked bars, symbol glyphs, a 5×3 payline heatmap, a 4-KPI Features grid, and a Pool diversity `.formula` box; Compare runs and Parameter sweep show paired delta bars and an interactive sweep line chart; and Experiments span full content width cleanly across `1024px–1199px`.
-
-The slice covers:
-
-- **Grouped navigation layout and `1040px` / `600px` responsive breakpoints** in [view.tsx](../../apps/studio/src/analysis/view.tsx), [analysis.css](../../apps/studio/src/analysis/analysis.css), and [experiments.css](../../apps/studio/src/analysis/experiments.css): switch Analyze's `<StageInspector>` to `width="narrow"` (`235px` at `@media (min-width: 1040px)`) paired with the `180px` grouped left rail (`.anav.grouped`), copying `12.html`'s exact `@media (min-width: 1040px)` desktop breakpoint, 3-column horizontal `.anav` grid below `1040px`, and `@media (max-width: 600px)` phone nav rules; align `experiments.css` to the same `1040px` breakpoint (eliminating the `64rem` vs `75rem` mismatch that squeezed Experiments between `1024px` and `1199px`) (Decisions 1, 2, 3).
-- **Convergence chart rebuild** in [sampling-view.tsx](../../apps/studio/src/analysis/sampling-view.tsx) and [analysis.css](../../apps/studio/src/analysis/analysis.css): replace vertical error bars with the shaded `#ab97f82c` confidence polygon, Y/X axis labels, target line, and checkpoint dots synced to the sample-size slider and right-rail inspector (Decision 3).
-- **Breakdowns visual rebuild** in [breakdown-view.tsx](../../apps/studio/src/analysis/breakdown-view.tsx) and [analysis.css](../../apps/studio/src/analysis/analysis.css): replace plain `<ul>` lists with `Symbols & lines` stacked bars, `SymbolGlyph` icons, and a 5×3 payline contribution heatmap; fix `Features` to render its 4 KPIs in a balanced grid (not 4 items in 3 columns) with visual contribution bars and right-rail feature breakdown; and add visual bars plus the `.formula` box to `Pool diversity` (Decisions 1, 2, 3).
-- **Experiments visual rebuild** in [compare-runs.tsx](../../apps/studio/src/analysis/compare-runs.tsx), [parameter-sweep.tsx](../../apps/studio/src/analysis/parameter-sweep.tsx), and [experiments.css](../../apps/studio/src/analysis/experiments.css): add `Where return changed` paired comparison bars and signed delta coloring to `Compare runs` and add the interactive sweep line chart and parameter slider to `Parameter sweep` (Decisions 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-sweep.spec.ts`, adding explicit viewport assertions at `1030px` (horizontal 3-column nav), `1040px` and `1100px` (`180px` left rail + `235px` right rail, Experiments spanning full content track without squeeze), and `390px`/`600px`, plus checks for Convergence confidence polygon, Breakdowns reconciliation totals, Compare runs, and Parameter sweep. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/12.html` at `1280px`, `1040px`, `1030px`, and `390px` (Convergence, Breakdowns, Compare runs, Parameter sweep) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Keep Analyze's single `<StageInspector width="narrow">` as the sole right-hand inspector across all 9 Analyze views (including Breakdowns' recorded-event inspection, Convergence, Compare Runs, and Parameter Sweep) without rendering any sibling `<aside>` inside `BreakdownView`, and keep `analysis.css` and `experiments.css` aligned on `@media (min-width: 1040px)`.
+- Keep `CheckpointLinePlot` (`analysis-plot-deep`) free of `preserveAspectRatio="none"` and free of `stroke-dasharray` draw animations on `<polyline>` so Convergence confidence polygons, circular checkpoint dots, and Parameter Sweep trajectories render complete and undistorted on every frame.
 
 ### Slice 13: Export single right-rail settings, Readiness split, `{ }` Package cards, and SVG Round Replay
 

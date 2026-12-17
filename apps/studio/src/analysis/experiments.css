@@ -181,4 +181,8 @@
   .experiment-table tbody td {
     padding: 8px 2px;
   }
+
+  .experiment-points {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
