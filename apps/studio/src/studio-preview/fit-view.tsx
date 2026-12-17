@@ -487,19 +487,37 @@ function Convergence({
       <div className="studio-fit-meter" aria-hidden="true">
         <i style={{ width: `${(progressRatio * 100).toFixed(1)}%` }} />
       </div>
-      {convergencePoints.length > 0 && (
-        <details className="studio-fit-trials">
-          <summary>Leading results by trial</summary>
-          <ol>
-            {convergencePoints.map(({ trial, value }) => (
-              <li key={trial}>
-                Trial {trial} · {percent(value)}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
     </div>
+  );
+}
+
+function TrialHistory({
+  report,
+  metric,
+}: {
+  report: FitReport;
+  metric: FitMetric;
+}) {
+  const measure = metric === "rtp" ? rtp : hit;
+  const points = report.convergence.map((row) => ({
+    trial: row.iteration + 1,
+    value: measure(row.metrics),
+  }));
+  if (report.baseline && points[0]?.trial !== 1) {
+    points.unshift({ trial: 1, value: measure(report.baseline) });
+  }
+  if (points.length === 0) return null;
+  return (
+    <details className="studio-fit-trials">
+      <summary>Leading results by trial</summary>
+      <ol>
+        {points.map(({ trial, value }) => (
+          <li key={trial}>
+            Trial {trial} · {percent(value)}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 
@@ -862,203 +880,204 @@ function ScopeControls({
       ? scope
       : undefined;
   return (
-    <fieldset
-      className="studio-fit-fieldset studio-fit-scope"
-      disabled={disabled}
-    >
-      <legend className="studio-fit-scope-legend">Allowed changes</legend>
-      <label className="studio-fit-select-field">
-        <span>Search scope</span>
-        <select
-          value={
-            scope.kind === "distribution"
-              ? scope.feature
-                ? "feature"
-                : "base"
-              : scope.kind === "arrangement"
-                ? "arrangement"
-                : "classic"
-          }
-          onChange={(event) => {
-            const choice = event.currentTarget.value;
-            const constraint =
-              variantScope?.requiredPayout !== undefined
-                ? { requiredPayout: variantScope.requiredPayout }
-                : {};
-            if (choice === "arrangement") {
-              session.setScope({
-                kind: "arrangement",
-                reel: scope.kind === "reel" ? scope.reel : 0,
-                ...constraint,
-              });
-            } else if (choice === "feature" || choice === "base") {
-              const feature = choice === "feature";
-              const symbolId = distributionSymbols(draft, feature)[0]?.id ?? "";
-              session.setScope({
-                kind: "distribution",
-                feature,
-                symbolId,
-                ...constraint,
-              });
-            } else {
-              session.setScope({ kind: "all", awards: true, reels: false });
+    <div className="studio-fit-scope">
+      <h3>Allowed changes</h3>
+      <fieldset className="studio-fit-fieldset" disabled={disabled}>
+        <legend className="studio-preview-sr-only">Allowed changes</legend>
+        <label className="studio-fit-select-field">
+          <span>Search scope</span>
+          <select
+            value={
+              scope.kind === "distribution"
+                ? scope.feature
+                  ? "feature"
+                  : "base"
+                : scope.kind === "arrangement"
+                  ? "arrangement"
+                  : "classic"
             }
-          }}
-        >
-          <option value="classic">Awards and reel counts</option>
-          <option value="arrangement">Reel arrangement</option>
-          <option value="base">Base cell weights</option>
-          <option value="feature">Free Spins cell weights</option>
-        </select>
-      </label>
-      {scope.kind === "arrangement" && (
-        <>
-          <label className="studio-fit-select-field">
-            <span>Reel</span>
-            <select
-              value={scope.reel}
-              onChange={(event) =>
+            onChange={(event) => {
+              const choice = event.currentTarget.value;
+              const constraint =
+                variantScope?.requiredPayout !== undefined
+                  ? { requiredPayout: variantScope.requiredPayout }
+                  : {};
+              if (choice === "arrangement") {
                 session.setScope({
-                  ...scope,
-                  reel: Number(event.currentTarget.value),
-                })
+                  kind: "arrangement",
+                  reel: scope.kind === "reel" ? scope.reel : 0,
+                  ...constraint,
+                });
+              } else if (choice === "feature" || choice === "base") {
+                const feature = choice === "feature";
+                const symbolId =
+                  distributionSymbols(draft, feature)[0]?.id ?? "";
+                session.setScope({
+                  kind: "distribution",
+                  feature,
+                  symbolId,
+                  ...constraint,
+                });
+              } else {
+                session.setScope({ kind: "all", awards: true, reels: false });
               }
-            >
-              {draft.strips.map((_, reel) => (
-                <option key={reel} value={reel}>
-                  Reel {reel + 1}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="studio-fit-fine">
-            Tries changes to order and clustering. Length varies within the
-            bounds set in Reels.
-          </p>
-        </>
-      )}
-      {scope.kind === "distribution" && distribution.length > 0 && (
-        <label className="studio-fit-select-field">
-          <span>Symbol weight</span>
-          <select
-            value={symbolSelected ? scope.symbolId : ""}
-            onChange={(event) =>
-              session.setScope({
-                ...scope,
-                symbolId: event.currentTarget.value,
-              })
-            }
+            }}
           >
-            {!symbolSelected && <option value="">Choose a symbol</option>}
-            {distribution.map(({ id, name: symbolName }) => (
-              <option key={id} value={id}>
-                {symbolName}
-              </option>
-            ))}
+            <option value="classic">Awards and reel counts</option>
+            <option value="arrangement">Reel arrangement</option>
+            <option value="base">Base cell weights</option>
+            <option value="feature">Free Spins cell weights</option>
           </select>
         </label>
-      )}
-      {variantScope && (
-        <label className="studio-fit-select-field">
-          <span>Required exact payout</span>
-          <select
-            title="A trial must observe this payout in its sample."
-            value={variantScope.requiredPayout ?? ""}
-            onChange={(event) =>
-              session.setScope({
-                ...variantScope,
-                requiredPayout: event.currentTarget.value,
-              })
-            }
-          >
-            <option value="">None</option>
-            {plannedExactPayouts(draft).map((payout) => (
-              <option key={payout} value={payout}>
-                {multiplier(BigInt(payout))}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {scope.kind === "all" ? (
-        <div className="studio-fit-checkboxes">
-          <label className="studio-fit-field">
-            <input
-              type="checkbox"
-              checked={scope.awards}
-              onChange={(event) => {
-                const reel = preferredReel;
-                session.setScope({
-                  ...scope,
-                  awards: event.currentTarget.checked,
-                  ...(event.currentTarget.checked &&
-                    scope.reels &&
-                    reel !== undefined && { reel }),
-                });
-              }}
-            />
-            <span>Paytable awards</span>
-          </label>
-          <label className="studio-fit-field">
-            <input
-              type="checkbox"
-              checked={scope.reels}
-              onChange={(event) => {
-                const reel = preferredReel;
-                session.setScope({
-                  ...scope,
-                  reels: event.currentTarget.checked,
-                  ...(event.currentTarget.checked &&
-                    scope.awards &&
-                    reel !== undefined && { reel }),
-                });
-              }}
-            />
-            <span>Reel counts</span>
-          </label>
-          {scope.reels && (
+        {scope.kind === "arrangement" && (
+          <>
             <label className="studio-fit-select-field">
-              <span>Reels</span>
+              <span>Reel</span>
               <select
-                value={scope.reel ?? ""}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
+                value={scope.reel}
+                onChange={(event) =>
                   session.setScope({
-                    kind: "all",
-                    awards: scope.awards,
-                    reels: true,
-                    ...(value !== "" && { reel: Number(value) }),
-                  });
-                }}
+                    ...scope,
+                    reel: Number(event.currentTarget.value),
+                  })
+                }
               >
-                <option value="">All reels</option>
                 {draft.strips.map((_, reel) => (
-                  <option
-                    key={reel}
-                    value={reel}
-                    disabled={!eligible.includes(reel)}
-                  >
+                  <option key={reel} value={reel}>
                     Reel {reel + 1}
                   </option>
                 ))}
               </select>
             </label>
-          )}
-        </div>
-      ) : (
-        !variantScope && (
-          <button
-            type="button"
-            className="studio-preview-outline studio-fit-sm studio-preview-full"
-            onClick={() =>
-              session.setScope({ kind: "all", awards: true, reels: false })
-            }
-          >
-            Change scope
-          </button>
-        )
-      )}
-    </fieldset>
+            <p className="studio-fit-fine">
+              Tries changes to order and clustering. Length varies within the
+              bounds set in Reels.
+            </p>
+          </>
+        )}
+        {scope.kind === "distribution" && distribution.length > 0 && (
+          <label className="studio-fit-select-field">
+            <span>Symbol weight</span>
+            <select
+              value={symbolSelected ? scope.symbolId : ""}
+              onChange={(event) =>
+                session.setScope({
+                  ...scope,
+                  symbolId: event.currentTarget.value,
+                })
+              }
+            >
+              {!symbolSelected && <option value="">Choose a symbol</option>}
+              {distribution.map(({ id, name: symbolName }) => (
+                <option key={id} value={id}>
+                  {symbolName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {variantScope && (
+          <label className="studio-fit-select-field">
+            <span>Required exact payout</span>
+            <select
+              title="A trial must observe this payout in its sample."
+              value={variantScope.requiredPayout ?? ""}
+              onChange={(event) =>
+                session.setScope({
+                  ...variantScope,
+                  requiredPayout: event.currentTarget.value,
+                })
+              }
+            >
+              <option value="">None</option>
+              {plannedExactPayouts(draft).map((payout) => (
+                <option key={payout} value={payout}>
+                  {multiplier(BigInt(payout))}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {scope.kind === "all" ? (
+          <div className="studio-fit-checkboxes">
+            <label className="studio-fit-field">
+              <input
+                type="checkbox"
+                checked={scope.awards}
+                onChange={(event) => {
+                  const reel = preferredReel;
+                  session.setScope({
+                    ...scope,
+                    awards: event.currentTarget.checked,
+                    ...(event.currentTarget.checked &&
+                      scope.reels &&
+                      reel !== undefined && { reel }),
+                  });
+                }}
+              />
+              <span>Paytable awards</span>
+            </label>
+            <label className="studio-fit-field">
+              <input
+                type="checkbox"
+                checked={scope.reels}
+                onChange={(event) => {
+                  const reel = preferredReel;
+                  session.setScope({
+                    ...scope,
+                    reels: event.currentTarget.checked,
+                    ...(event.currentTarget.checked &&
+                      scope.awards &&
+                      reel !== undefined && { reel }),
+                  });
+                }}
+              />
+              <span>Reel counts</span>
+            </label>
+            {scope.reels && (
+              <label className="studio-fit-select-field">
+                <span>Reels</span>
+                <select
+                  value={scope.reel ?? ""}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    session.setScope({
+                      kind: "all",
+                      awards: scope.awards,
+                      reels: true,
+                      ...(value !== "" && { reel: Number(value) }),
+                    });
+                  }}
+                >
+                  <option value="">All reels</option>
+                  {draft.strips.map((_, reel) => (
+                    <option
+                      key={reel}
+                      value={reel}
+                      disabled={!eligible.includes(reel)}
+                    >
+                      Reel {reel + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        ) : (
+          !variantScope && (
+            <button
+              type="button"
+              className="studio-preview-outline studio-fit-sm studio-preview-full"
+              onClick={() =>
+                session.setScope({ kind: "all", awards: true, reels: false })
+              }
+            >
+              Change scope
+            </button>
+          )
+        )}
+      </fieldset>
+    </div>
   );
 }
 
@@ -1461,7 +1480,7 @@ export function FitView({
     ? selectedRankIndex >= 0
       ? `Candidate ${rankCode(selectedRankIndex)}`
       : "Candidate"
-    : "Search scope";
+    : "Search settings";
 
   const statusText = activeReport
     ? activeReport.comparison.settings.variants &&
@@ -1697,6 +1716,14 @@ export function FitView({
           Fitting changes the draft only when you apply a candidate. The planned
           payout mix stays fixed.
         </p>
+        {activeReport &&
+          (!activeReport.comparison.settings.variants ||
+            activeReport.comparison.report.baseline) && (
+            <TrialHistory
+              report={activeReport.comparison.report}
+              metric={metric}
+            />
+          )}
       </section>
 
       {activeReport && (

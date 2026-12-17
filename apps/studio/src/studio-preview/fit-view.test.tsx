@@ -244,7 +244,7 @@ describe("FitView (Slice 8 Optimize visual fidelity)", () => {
 
     renderOptimize(lockedDraft);
 
-    const rail = screen.getByRole("complementary", { name: "Search scope" });
+    const rail = screen.getByRole("complementary", { name: "Search settings" });
     expect(rail).toBeInTheDocument();
     expect(screen.getByText("Fallback inspector")).not.toBeVisible();
 
@@ -331,7 +331,7 @@ describe("FitView (Slice 8 Optimize visual fidelity)", () => {
     // Edit search scope returns rail to tuning mode
     await user.click(screen.getByRole("button", { name: "Edit search scope" }));
     expect(
-      screen.getByRole("complementary", { name: "Search scope" }),
+      screen.getByRole("complementary", { name: "Search settings" }),
     ).toBeInTheDocument();
   });
 

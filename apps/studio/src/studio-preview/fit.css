@@ -396,12 +396,12 @@
   margin: 5px 0;
 }
 
-.studio-fit-scope-legend {
-  padding: 0;
-  margin-bottom: 6px;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--preview-text);
+.studio-fit-rail .studio-preview-full {
+  margin-top: 10px;
+}
+
+.studio-fit-inspector > h2 {
+  margin-bottom: 2px;
 }
 
 .studio-fit-select-field {
@@ -567,7 +567,8 @@
   }
 
   .studio-fit-pick {
-    grid-template-columns: minmax(0, 1fr) 18% 17% 10% 15%;
+    grid-template-columns: minmax(0, 1fr) 17% 16% 9% 19%;
+    gap: 5px;
     padding: 9px 2px;
     font-size: 11px;
   }

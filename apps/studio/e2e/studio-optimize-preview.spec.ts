@@ -10,7 +10,7 @@ import {
 } from "./studio-panels";
 
 async function openOptimizeScope(page: Page) {
-  const scope = page.getByLabel("Search scope");
+  const scope = page.getByRole("combobox", { name: "Search scope" });
   if (await scope.isVisible()) return;
   const editScope = page.getByRole("button", {
     name: "Edit search scope",
@@ -269,11 +269,14 @@ test("reranks real eligible fits without another job or draft edit", async ({
     "Give at least one objective a weight.",
   );
   await expect(button("Compare fits")).toBeDisabled();
-  await expect(button("Run comparison")).toBeDisabled();
+  if (!isPhoneViewport(page)) {
+    await expect(button("Run comparison")).toBeDisabled();
+  }
   await page.getByLabel("Outcome diversity", { exact: true }).fill("73");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(button("Compare fits")).toBeEnabled();
   await closePhonePanelSheet(page);
+  await expect(button("Run comparison")).toBeEnabled();
   expect(await evidence()).toEqual(original);
   await button("Candidate 49").click();
   await expect(button("Apply candidate")).toBeEnabled();

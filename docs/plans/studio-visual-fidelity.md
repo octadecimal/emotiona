@@ -148,25 +148,17 @@ Rules:
 
 ### Slice 8: Optimize convergence chart, ranked candidates, and right-rail priorities inspector
 
-- **Status:** in progress
+- **Status:** merged in #261
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Optimize matches the approved `8.html` layout by portaling `Priorities` (full-width 50/50 `Basic | Advanced` switch and four per-objective colored range sliders: `#68e5ca` RTP, `#77c5fa` Hit rate, `#c1a3ff` Fewer edits, `#ffc17b` Diversity), `Allowed changes`, `◆ Protected values`, and `Candidate changes` (`white → teal` diffs) into the shell's single right `<aside>` via `<StageInspector>`, rebuilding the convergence chart with multi-candidate traces, aspect-preserving circular `<circle>` markers, a `Start X%` status row, and a `4px` progress meter, removing the unintended `td:nth-child(3)` bold-teal `Hit rate` bug, making full candidate rows clickable with rounded `#193337` active highlights (`openInspector()` on explicit selection), and restoring `Compare candidates` section order and aligned priority fit score bars/legends.
 
-Mockup: [Optimize convergence, candidates, and priorities](mockups/studio-visual-fidelity/8.html)
+Rules:
 
-**Outcome** The Optimize stage matches `8.html` (`studio-optimize/3.html`, superseding `studio-optimize/2.html`), moving `Priorities`, `Allowed changes`, `◆ Protected values`, and `Candidate changes` into the shell's right `<aside>`, fixing the convergence chart and `td:nth-child(3)` CSS bugs, and making full candidate rows selectable (Decisions 1, 2, 3).
-
-**Changes for members** Optimize puts priority tuning and candidate diffs in the right-hand Inspector, draws multi-candidate convergence curves with circular markers and a `4px` progress meter, stops unintentionally highlighting every `Hit rate` cell in bold teal, makes entire candidate rows clickable with rounded selection highlights, and color-codes the four priority sliders and score bars.
-
-The slice covers:
-
-- **Right-rail Optimize Inspector** via `<StageInspector>` in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): move `Priorities` (full-width 50/50 `Basic | Advanced` segmented switch and four per-objective colored range sliders: `#68e5ca` RTP, `#77c5fa` Hit rate, `#c1a3ff` Fewer edits, `#ffc17b` Diversity), `Allowed changes`, `◆ Protected values`, and `Candidate changes` (`white → teal` diffs instead of tinting both old and new values teal) out of the main column into the shell's single right `<aside>` (always mounted with tuning controls as default when no candidate is inspected) (Decisions 1, 2, 3).
-- **Convergence chart rebuild and SVG dot fix** in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): plot multi-candidate comparison traces alongside the target reference line, add the `4px` `.meter` progress bar and `Start X%` row, and eliminate `preserveAspectRatio="none"` vertical oval distortion on `<circle>` markers (using aspect-preserving coordinates or non-stretched marker rendering) (Decision 3).
-- **Ranked candidates table and CSS bug fixes** in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): remove the unintended `td:nth-child(3)` bold-teal highlight on `Hit rate`, make full candidate rows clickable with the rounded `#193337` active box (calling `openInspector()` on explicit row selection), restore `Compare candidates` section order matching `8.html`, and align priority score bars and legends (Decisions 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-optimize-preview.spec.ts studio-full-workflow.spec.ts`, testing Basic/Advanced priority weight changes, candidate selection, convergence chart marker geometry, `◆ Protected values`, candidate apply + `Undo fit`, and phone modal Panels sheet inspector access. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/8.html` at `1280px` and `390px` (tuning and candidate inspection states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Always mount Optimize's single `<StageInspector>` (`Search settings` by default and `Candidate <rank>` when inspecting a candidate, switching automatically when a new comparison report finishes without calling `openInspector()` passively) so `Priorities`, `Allowed changes`, `◆ Protected values`, and `Candidate changes` share the shell's single right rail on desktop and modal `Panels` sheet on phones without colliding with the `"Search scope"` `<select>` label.
+- Keep `"Run comparison"` and `"Undo fit"` accessible in the main `Fit natural odds` card (with `"Compare fits"` as the full-width primary CTA inside `Search settings`) so Optimize controls remain directly reachable on phones and never duplicate accessible button names across the main column and right rail.
+- Measure the convergence chart frame and set the `<svg viewBox>` to container pixel dimensions without `preserveAspectRatio="none"` so `<circle>` endpoint markers stay geometrically circular at every viewport width.
 
 ### Slice 9: Generate vessels, separated Discovery history, and right-rail Bucket inspector
 
