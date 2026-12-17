@@ -4,7 +4,7 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "packageManager": "pnpm@12.29.0",
   "scripts": {
-    "upshot": "npx --yes github:octadecimal/upshot#19797bf9952fabcbf38aa78ef928c9511de2a7dc",
+    "upshot": "npx --yes github:octadecimal/upshot#4ebc93954aeeed7d5aa56ed29c561e26a1e7d3c0",
     "check": "node scripts/ci/remote-cache-client.mjs run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {
