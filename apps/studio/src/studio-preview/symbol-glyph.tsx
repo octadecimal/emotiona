@@ -72,6 +72,30 @@ const vectorIcons: Record<string, ReactNode> = {
   ),
 };
 
+// Decorative sample only. Opening Welcome never needs to load a player's game.
+const welcomeRows = [
+  ["🍋", "⭐", "🍒", "🔔", "7️⃣"],
+  ["💎", "💎", "💎", "🍋", "🍒"],
+  ["🔔", "7️⃣", "⭐", "🍒", "🔔"],
+];
+
+export function WelcomeReels() {
+  return (
+    <div className="studio-welcome-reels" aria-hidden="true">
+      {welcomeRows.map((row, y) =>
+        row.map((icon, x) => (
+          <span
+            key={`${x}-${y}`}
+            className={y === 1 && x < 3 ? "win" : undefined}
+          >
+            <svg viewBox="0 0 48 48">{vectorIcons[icon]}</svg>
+          </span>
+        )),
+      )}
+    </div>
+  );
+}
+
 export function SymbolGlyph({ symbol }: { symbol: LinesSymbol }) {
   const vector = vectorIcons[symbol.icon];
   if (vector) {

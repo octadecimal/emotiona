@@ -14,10 +14,11 @@ import { GenerationSelectionProvider } from "../generation/selection";
 import { Landscape } from "../landscape";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
-import { ReturnIcon } from "./icons";
+import { ReturnIcon, StrokeIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
+import { WelcomeReels } from "./symbol-glyph";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
@@ -579,95 +580,119 @@ export function StudioPreviewHost<Draft>({
       )}
 
       {surface === "chooser" && (
-        <main className="studio-preview studio-preview-start">
-          <header className="studio-preview-welcome-header">
-            <Brand />
-            {chooserAccount && (
-              <div className="studio-preview-welcome-account">
-                {chooserAccount}
+        <>
+          <header className="studio-header">
+            <div className="studio-container header-content">
+              <Brand />
+              {chooserAccount && (
+                <nav className="account-nav" aria-label="Account">
+                  {chooserAccount}
+                </nav>
+              )}
+            </div>
+          </header>
+          <main className="studio-preview studio-container studio-preview-start">
+            <section className="landscape-frame welcome-frame">
+              <Landscape animated />
+              <WelcomeReels />
+              <div className="welcome-copy">
+                {directEntry && (
+                  <p className="studio-welcome-lead">Welcome to</p>
+                )}
+                <h1 ref={choiceHeading} tabIndex={-1}>
+                  {directEntry ? "Emotiona Studio" : "Studio preview"}
+                </h1>
+                <p className="welcome-purpose">
+                  {persistence
+                    ? "Design a reel game, balance its payouts, and verify every round."
+                    : "Draft changes are session-only."}
+                </p>
+                {(primarySource || recent) && (
+                  <div className="welcome-actions">
+                    {primarySource && (
+                      <button
+                        type="button"
+                        className="button studio-preview-primary"
+                        onClick={() => start(primarySource)}
+                      >
+                        <StrokeIcon size={17}>
+                          <path d="M6 4 19 12 6 20Z" fill="currentColor" />
+                        </StrokeIcon>
+                        {primarySource.label}
+                      </button>
+                    )}
+                    {recent && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => start(recent, true)}
+                      >
+                        <ReturnIcon />
+                        Reopen draft
+                      </button>
+                    )}
+                  </div>
+                )}
+                {recent && (
+                  <p className="session-note">
+                    Reopen {recent.name} at your last stage. Unsaved edits won’t
+                    carry over.
+                  </p>
+                )}
+                {sourceError && <p role="alert">{sourceError}</p>}
+              </div>
+            </section>
+            {SavedChooser && (
+              <section
+                className="studio-welcome-saved"
+                aria-label="Saved games"
+              >
+                <SavedChooser open={openSaved} />
+              </section>
+            )}
+            {templateSources.length > 0 && (
+              <section
+                className="studio-preview-welcome-section"
+                aria-label="Templates"
+              >
+                <h2>Start from a template</h2>
+                <p>
+                  {persistence
+                    ? "Each template opens a new draft. Save it to keep your changes."
+                    : "Draft changes are session-only."}
+                </p>
+                <div className="studio-preview-sources">
+                  {templateSources.map((source) => (
+                    <button
+                      key={source.id}
+                      type="button"
+                      aria-label={source.label}
+                      aria-description={source.description}
+                      onClick={() => start(source)}
+                    >
+                      <span>
+                        {source.label}
+                        <StrokeIcon>
+                          <path d="M4 12h16m-7-7 7 7-7 7" />
+                        </StrokeIcon>
+                      </span>
+                      {source.description && (
+                        <small>{source.description}</small>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            {(!directEntry || legacyHref) && (
+              <div className="studio-preview-start-footer">
+                <button type="button" onClick={exit}>
+                  Return to existing Studio
+                </button>
               </div>
             )}
-          </header>
-          <section className="landscape-frame welcome-frame studio-preview-hero">
-            <Landscape animated />
-            <div className="welcome-copy">
-              <h1 ref={choiceHeading} tabIndex={-1}>
-                {directEntry ? "Emotiona Studio" : "Studio preview"}
-              </h1>
-              <p className="welcome-purpose">
-                {persistence
-                  ? "Design reel games, balance payout targets, generate pools, and verify every round."
-                  : "Draft changes are session-only."}
-              </p>
-              {(primarySource || recent) && (
-                <div className="welcome-actions">
-                  {primarySource && (
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      onClick={() => start(primarySource)}
-                    >
-                      {primarySource.label}
-                    </button>
-                  )}
-                  {recent && (
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => start(recent, true)}
-                    >
-                      Reopen draft
-                    </button>
-                  )}
-                </div>
-              )}
-              {recent && (
-                <p className="session-note">
-                  Reopening restores the last stage using the starting draft.
-                </p>
-              )}
-              {sourceError && <p role="alert">{sourceError}</p>}
-            </div>
-          </section>
-          {SavedChooser && (
-            <section
-              className="studio-preview-welcome-section"
-              aria-label="Saved games"
-            >
-              <SavedChooser open={openSaved} />
-            </section>
-          )}
-          {templateSources.length > 0 && (
-            <section
-              className="studio-preview-welcome-section"
-              aria-label="Templates"
-            >
-              <h2>Start from a template</h2>
-              <p>
-                {persistence
-                  ? "Templates open as separate drafts. Save one to reopen your changes after refresh."
-                  : "Draft changes are session-only."}
-              </p>
-              <div className="studio-preview-sources">
-                {templateSources.map((source) => (
-                  <div key={source.id}>
-                    <button type="button" onClick={() => start(source)}>
-                      {source.label}
-                    </button>
-                    {source.description && <p>{source.description}</p>}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-          {(!directEntry || legacyHref) && (
-            <div className="studio-preview-start-footer">
-              <button type="button" onClick={exit}>
-                Return to existing Studio
-              </button>
-            </div>
-          )}
-        </main>
+          </main>
+        </>
       )}
     </>
   );

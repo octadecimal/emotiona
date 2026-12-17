@@ -458,6 +458,15 @@ for (const viewport of [
             document.documentElement.style.scrollPaddingBottom,
         };
       });
+    // Both heights determine the scroll thresholds. The expanded header can
+    // still be transitioning immediately after leaving Welcome.
+    const waitForChrome = () =>
+      expect
+        .poll(() =>
+          chrome.evaluate((el) => el.getAnimations({ subtree: true }).length),
+        )
+        .toBe(0);
+    await waitForChrome();
     const rest = await measure();
     expect(rest.fits).toBe(true);
     expect(rest.animating).toBe(0);
@@ -471,17 +480,7 @@ for (const viewport of [
 
     await page.evaluate(() => scrollTo(0, 400));
     await expect(chrome).toHaveAttribute("data-condensed", "true");
-    await expect
-      .poll(async () =>
-        page.evaluate(() => {
-          const el = document.querySelector(".studio-preview-chrome");
-          return {
-            height: el?.getBoundingClientRect().height ?? NaN,
-            animating: el?.getAnimations?.({ subtree: true }).length ?? 0,
-          };
-        }),
-      )
-      .toEqual({ height: expect.any(Number), animating: 0 });
+    await waitForChrome();
     const condensed = await measure();
     expect(condensed.top).toBe(0);
     expect(condensed.height).toBeLessThanOrEqual(48);
