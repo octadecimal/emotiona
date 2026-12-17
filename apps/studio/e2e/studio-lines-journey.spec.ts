@@ -232,9 +232,16 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();
   await expect(totals.getByText("96%", { exact: true })).toBeVisible();
   await expect(totals.getByText("35%", { exact: true })).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await expect(
     analyze.getByText(/Exact enumeration of 1,024 possibilities/u),
   ).toBeVisible();
+  await expect(
+    analyze
+      .locator("code:visible")
+      .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
+  ).toBeVisible();
+  await analyze.getByRole("button", { name: "Run details" }).click();
   await analyze
     .locator("summary")
     .filter({ hasText: "Round statistics and limits" })
@@ -242,11 +249,6 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   // The 1,024 equally likely stop combinations pay 960 wagers in total.
   await expect(
     analyze.getByText("0.9375×", { exact: true }).filter({ visible: true }),
-  ).toBeVisible();
-  await expect(
-    analyze
-      .locator("code:visible")
-      .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
   ).toBeVisible();
   await expectFitsViewport(page);
 

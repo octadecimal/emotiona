@@ -18,9 +18,9 @@ const sessionLengths = [10, 25, 50, 100];
 const sampleSizes = [100, 250, 500, 1000, 2500, 5000, 10000];
 const percentiles = [
   ["Lowest", 0.01],
-  ["5th percentile", 0.05],
+  ["5th", 0.05],
   ["Median", 0.5],
-  ["95th percentile", 0.95],
+  ["95th", 0.95],
   ["Highest", 1],
 ] as const;
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
@@ -37,11 +37,24 @@ const sourceLabel = (source: SampleSource) =>
   source === "natural" ? "Natural rules" : "Final weighted pool";
 
 type RecordedSample = {
-  source: SampleSource;
-  seed: string;
-  size: number;
-  draws: readonly Draw[];
+  readonly source: SampleSource;
+  readonly seed: string;
+  readonly size: number;
+  readonly draws: readonly Draw[];
 };
+
+export type SessionReplayState = {
+  readonly sample: RecordedSample;
+  readonly described: ReturnType<typeof describeSessions>;
+  readonly rank: number;
+  readonly round: number;
+};
+
+function selectedRankedSession(state: SessionReplayState) {
+  const percentile = percentiles[state.rank]?.[1] ?? 0.5;
+  const { ranked } = state.described;
+  return ranked[Math.ceil(ranked.length * percentile) - 1] ?? null;
+}
 
 function Stats({
   rows,
@@ -60,6 +73,23 @@ function Stats({
   );
 }
 
+function KeyValueRows({
+  rows,
+}: {
+  rows: readonly (readonly [string, string | number])[];
+}) {
+  return (
+    <div className="analysis-kv-list">
+      {rows.map(([label, value]) => (
+        <div key={label} className="analysis-kv-row">
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 type Point = { x: number; y: number; lower?: number; upper?: number };
 
 function Plot({
@@ -67,47 +97,79 @@ function Plot({
   points,
   reference,
   cursor,
+  variant = "convergence",
+  traceKey,
 }: {
   label: string;
   points: readonly Point[];
   reference: number | null;
   cursor: number;
+  variant?: "session" | "convergence";
+  traceKey?: string;
 }) {
+  const isSession = variant === "session";
   const values = points.flatMap(({ y, lower = y, upper = y }) => [
     y,
     lower,
     upper,
   ]);
   if (reference !== null) values.push(reference);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+  const min = isSession ? Math.min(-1, rawMin) : rawMin;
+  const max = isSession ? Math.max(1, rawMax) : rawMax;
   const first = points[0]?.x ?? 0;
   const length = (points.at(-1)?.x ?? 0) - first || 1;
-  const x = (value: number) => 10 + (400 * (value - first)) / length;
+  const padX = isSession ? 8 : 10;
+  const spanX = isSession ? 404 : 400;
+  const height = isSession ? 165 : 160;
+  const padTop = isSession ? 16 : 10;
+  const spanY = isSession ? 130 : 140;
+  const x = (value: number) => padX + (spanX * (value - first)) / length;
   const y = (value: number) =>
-    min === max ? 80 : 10 + (140 * (max - value)) / (max - min);
+    min === max ? height / 2 : padTop + (spanY * (max - value)) / (max - min);
   const selected = points[cursor];
+  const pathData = points
+    .map((point, index) => `${index ? "L" : "M"}${x(point.x)} ${y(point.y)}`)
+    .join(" ");
   return (
     <svg
-      className="analysis-plot"
+      className={
+        isSession ? "analysis-plot analysis-plot-session" : "analysis-plot"
+      }
       role="img"
       aria-label={label}
-      viewBox="0 0 420 160"
+      viewBox={`0 0 420 ${height}`}
       preserveAspectRatio="none"
     >
       {reference !== null && (
         <line
-          className="analysis-plot-reference"
-          x1="10"
-          x2="410"
+          className={
+            isSession
+              ? "analysis-plot-reference analysis-plot-zero"
+              : "analysis-plot-reference"
+          }
+          x1={padX}
+          x2={padX + spanX}
           y1={y(reference)}
           y2={y(reference)}
         />
       )}
-      <polyline
-        className="analysis-plot-estimate"
-        points={points.map((point) => `${x(point.x)},${y(point.y)}`).join(" ")}
-      />
+      {isSession ? (
+        <path
+          key={traceKey}
+          className="analysis-plot-estimate analysis-plot-draw"
+          d={pathData}
+          pathLength={1}
+        />
+      ) : (
+        <polyline
+          className="analysis-plot-estimate"
+          points={points
+            .map((point) => `${x(point.x)},${y(point.y)}`)
+            .join(" ")}
+        />
+      )}
       {points.map(
         (point) =>
           point.lower !== undefined &&
@@ -124,32 +186,105 @@ function Plot({
       )}
       {selected && (
         <circle
-          className="analysis-plot-cursor"
+          className={
+            isSession
+              ? "analysis-plot-cursor analysis-plot-cursor-session"
+              : "analysis-plot-cursor"
+          }
           cx={x(selected.x)}
           cy={y(selected.y)}
-          r="4"
+          r={isSession ? 5 : 4}
         />
       )}
     </svg>
   );
 }
 
-function SessionResults({ sample }: { sample: RecordedSample }) {
-  const [rank, setRank] = useState(2);
-  const [round, setRound] = useState(sample.size);
-  const { ranked, total, ahead, withLargeAward, withFeature } =
-    describeSessions(sample.draws, sample.size);
-  const percentile = percentiles[rank]?.[1] ?? 0.5;
-  const selected = ranked[Math.ceil(ranked.length * percentile) - 1];
+export function SessionReplayInspector({
+  state,
+}: {
+  state: SessionReplayState | null;
+}) {
+  if (!state) {
+    return (
+      <div className="analysis-inspector-body">
+        <h2>Session replay</h2>
+        <p>
+          Run a session sample to replay individual rounds and inspect
+          drawdowns, streaks, and largest awards.
+        </p>
+      </div>
+    );
+  }
+  const selected = selectedRankedSession(state);
   if (!selected) return null;
+  const { sample, round } = state;
+  const draw = selected.draws[round - 1];
+  const net = selected.path[round] ?? 0n;
+  const realizedSoFar =
+    (Number(net) + round * Number(wager)) / (round * Number(wager));
+  return (
+    <div className="analysis-inspector-body">
+      <h2>Session #{selected.id}</h2>
+      <p>Drag the chart slider to replay.</p>
+      <KeyValueRows
+        rows={[
+          ["Round", `${round} of ${sample.size}`],
+          ["Last award", units(draw?.payout ?? 0n)],
+          ["Net so far", units(net)],
+          ["Realized RTP", percent(realizedSoFar)],
+          ["Feature entries", draw?.featureEntries ?? 0],
+        ]}
+      />
+      <div className="studio-preview-line">
+        <h3>Full session</h3>
+        <p>All {sample.size} rounds</p>
+        <KeyValueRows
+          rows={[
+            [
+              "Realized RTP",
+              percent(Number(selected.total) / (sample.size * Number(wager))),
+            ],
+            ["Largest win", units(selected.largest)],
+            ["Max drawdown", units(selected.drawdown)],
+            ["Longest loss run", selected.longestLoss],
+            ["Longest profit streak", selected.longestWin],
+            ["Rounds with features", selected.featureRounds],
+            ["Feature entries", selected.featureEntries],
+          ]}
+        />
+      </div>
+      <p className="analysis-hint">
+        Drawdown measures the largest drop from a prior peak, starting at zero.
+        A loss returns less than 1× and a profit returns more than 1×. Each
+        round is drawn independently from the selected distribution.
+      </p>
+    </div>
+  );
+}
+
+function SessionResultsBody({
+  state,
+  onRankChange,
+  onRoundChange,
+}: {
+  state: SessionReplayState;
+  onRankChange: (rank: number) => void;
+  onRoundChange: (round: number) => void;
+}) {
+  const selected = selectedRankedSession(state);
+  if (!selected) return null;
+  const { sample, described, rank, round } = state;
+  const { ranked } = described;
   const draw = selected.draws[round - 1];
   const net = selected.path[round] ?? 0n;
   return (
     <>
-      <section className="studio-preview-card analysis-sample-card">
-        <h3>Ending net return</h3>
+      <div className="studio-preview-line">
+        <h3>Net return by percentile</h3>
+        <p>Choose a session ranked by its ending balance.</p>
         <div
-          className="analysis-sample-options"
+          className="analysis-session-ranks"
           role="group"
           aria-label="Session rank"
         >
@@ -160,17 +295,27 @@ function SessionResults({ sample }: { sample: RecordedSample }) {
                 <button
                   key={label}
                   type="button"
+                  className={
+                    rank === index
+                      ? "studio-preview-soft"
+                      : "studio-preview-outline"
+                  }
                   aria-pressed={rank === index}
-                  onClick={() => setRank(index)}
+                  onClick={() => onRankChange(index)}
                 >
-                  {label} <strong>{units(session.net)}</strong>
+                  <span>{label}</span>
+                  <strong>{units(session.net)}</strong>
                 </button>
               )
             );
           })}
         </div>
-        <h3>Session #{selected.id}</h3>
-        <p>Cumulative net return in wagers</p>
+      </div>
+      <div className="studio-preview-line">
+        <div className="analysis-toolbar">
+          <strong>Session #{selected.id}</strong>
+          <span className="analysis-run-tag">Net change · wager units</span>
+        </div>
         <Plot
           label="Cumulative net return by paid round"
           points={selected.path.map((value, x) => ({
@@ -179,65 +324,50 @@ function SessionResults({ sample }: { sample: RecordedSample }) {
           }))}
           reference={0}
           cursor={round}
+          variant="session"
+          traceKey={`${sample.seed}-${sample.source}-${sample.size}-${selected.id}`}
         />
-        <label className="analysis-slider">
-          Replay round
-          <input
-            type="range"
-            min={1}
-            max={sample.size}
-            value={round}
-            onChange={(event) => setRound(event.currentTarget.valueAsNumber)}
-          />
-        </label>
-        <Stats
-          rows={[
-            ["Round", `${round} of ${sample.size}`],
-            ["Round award", units(draw?.payout ?? 0n)],
-            ["Cumulative net return", units(net)],
-            ["Feature entries this round", draw?.featureEntries ?? 0],
-          ]}
+        <input
+          className="analysis-replay-slider"
+          aria-label="Replay round"
+          type="range"
+          min={1}
+          max={sample.size}
+          value={round}
+          onChange={(event) => onRoundChange(event.currentTarget.valueAsNumber)}
         />
-      </section>
-      <section className="studio-preview-card analysis-sample-card">
-        <h3>Full session #{selected.id}</h3>
-        <Stats
-          rows={[
-            [
-              "Realized RTP",
-              percent(Number(selected.total) / (sample.size * Number(wager))),
-            ],
-            ["Largest award", units(selected.largest)],
-            ["Maximum drawdown", units(selected.drawdown)],
-            ["Longest loss streak", selected.longestLoss],
-            ["Longest profit streak", selected.longestWin],
-            ["Rounds with features", selected.featureRounds],
-            ["Feature entries", selected.featureEntries],
-          ]}
-        />
-        <p>
-          Drawdown measures the largest drop from a prior peak, starting at
-          zero. A loss returns less than 1× and a profit returns more than 1×.
-        </p>
-      </section>
-      <section className="studio-preview-card analysis-sample-card">
-        <h3>Across {ranked.length} simulated sessions</h3>
-        <Stats
-          rows={[
-            [
-              "Realized RTP",
-              percent(Number(total) / (sample.draws.length * Number(wager))),
-            ],
-            ["Ended ahead", percent(ahead / ranked.length)],
-            [
-              "Included a 100× or higher award",
-              percent(withLargeAward / ranked.length),
-            ],
-            ["Included a feature entry", percent(withFeature / ranked.length)],
-          ]}
-        />
-      </section>
+        <div className="analysis-scale" aria-hidden="true">
+          <span>Round 1</span>
+          <span>Round {sample.size}</span>
+        </div>
+        <div className="analysis-call" aria-live="polite">
+          Round {round} of {sample.size} · Award {units(draw?.payout ?? 0n)} ·
+          Net {units(net)}
+        </div>
+      </div>
     </>
+  );
+}
+
+function SessionAggregateCard({ state }: { state: SessionReplayState }) {
+  const { sample, described } = state;
+  const { ranked, total, ahead, withLargeAward, withFeature } = described;
+  return (
+    <section className="studio-preview-card analysis-sample-card analysis-subcard">
+      <h2>Across {ranked.length} simulated sessions</h2>
+      <p>Simulated sample · results vary</p>
+      <KeyValueRows
+        rows={[
+          [
+            "Realized RTP",
+            percent(Number(total) / (sample.draws.length * Number(wager))),
+          ],
+          ["Ended ahead", percent(ahead / ranked.length)],
+          ["Included a 100×+ award", percent(withLargeAward / ranked.length)],
+          ["Included a feature entry", percent(withFeature / ranked.length)],
+        ]}
+      />
+    </section>
   );
 }
 
@@ -335,29 +465,39 @@ export function SamplingView({
   analysis,
   view,
   hidden,
+  sessionState,
+  onSessionStateChange,
 }: {
   selection: SampleSelection;
   analysis: Analysis;
   view: "Sessions" | "Convergence";
   hidden: boolean;
+  sessionState?: SessionReplayState | null;
+  onSessionStateChange?: (state: SessionReplayState | null) => void;
 }) {
   const heading = useId();
   const sessions = view === "Sessions";
   const [source, setSource] = useState<SampleSource>("natural");
   const [size, setSize] = useState(sessions ? 25 : 5000);
   const [seed, setSeed] = useState("");
-  const [sample, setSample] = useState<RecordedSample | null>(null);
+  const [localSample, setLocalSample] = useState<RecordedSample | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
+
+  const sample = sessions ? (sessionState?.sample ?? null) : localSample;
 
   async function run(nextSeed: string) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setSeed(nextSeed);
-    setSample(null);
+    if (sessions) {
+      onSessionStateChange?.(null);
+    } else {
+      setLocalSample(null);
+    }
     setError(null);
     setPending(true);
     try {
@@ -369,8 +509,24 @@ export function SamplingView({
         controller.signal,
         { cap: analysis.cap, policy: analysis.maximumReturn?.policy },
       );
-      if (!controller.signal.aborted)
-        setSample({ source, size, seed: nextSeed, draws });
+      if (!controller.signal.aborted) {
+        const recorded: RecordedSample = {
+          source,
+          size,
+          seed: nextSeed,
+          draws,
+        };
+        if (sessions) {
+          onSessionStateChange?.({
+            sample: recorded,
+            described: describeSessions(draws, size),
+            rank: 2,
+            round: size,
+          });
+        } else {
+          setLocalSample(recorded);
+        }
+      }
     } catch (issue) {
       if (!controller.signal.aborted)
         setError(issue instanceof Error ? issue.message : "Sampling failed.");
@@ -387,6 +543,137 @@ export function SamplingView({
 
   const incomplete = analysis.final.missing.numerator > 0n;
   const ready = !pending && (source !== "final" || !incomplete);
+
+  if (sessions) {
+    return (
+      <section
+        className="analysis-sampling"
+        hidden={hidden}
+        aria-label="Sessions"
+      >
+        <div className="analysis-header">
+          <h2 id={heading} className="analysis-header-title">
+            Sessions
+          </h2>
+          <span className="analysis-run-tag">
+            {incomplete ? "Provisional pool" : "Completed pool"} · Run{" "}
+            {selection.run.id.slice(0, 8)}
+          </span>
+        </div>
+        <div className="studio-preview-card analysis-sample-card">
+          <div className="analysis-toolbar">
+            <h2>Session simulator</h2>
+            <div
+              className="analysis-metric-switch"
+              role="group"
+              aria-label="Sample source"
+            >
+              <button
+                type="button"
+                aria-pressed={source === "natural"}
+                disabled={pending}
+                onClick={() => setSource("natural")}
+              >
+                Natural
+              </button>
+              <button
+                type="button"
+                aria-pressed={source === "final"}
+                disabled={pending || incomplete}
+                onClick={() => setSource("final")}
+              >
+                Final
+              </button>
+            </div>
+          </div>
+          <p>{sessionCount} independent sessions · 1× per paid round</p>
+          <form className="analysis-sampling-form" onSubmit={submit}>
+            <div className="analysis-session-controls">
+              <select
+                aria-label="Rounds per session"
+                value={size}
+                disabled={pending}
+                onChange={(event) => setSize(Number(event.currentTarget.value))}
+              >
+                {sessionLengths.map((rounds) => (
+                  <option key={rounds} value={rounds}>
+                    {format.format(rounds)} rounds
+                  </option>
+                ))}
+              </select>
+              <div className="analysis-sample-options">
+                <button
+                  type="submit"
+                  className={
+                    sample ? "studio-preview-outline" : "studio-preview-soft"
+                  }
+                  disabled={!ready || (seed !== "" && !seedPattern.test(seed))}
+                >
+                  Run sample
+                </button>
+                <button
+                  type="button"
+                  className="studio-preview-soft"
+                  disabled={!ready || !sample}
+                  onClick={() => void run(freshSeed())}
+                >
+                  Resample
+                </button>
+              </div>
+            </div>
+            <label className="analysis-sampling-seed analysis-sampling-seed-inline">
+              <span>Sample seed</span>
+              <input
+                value={seed}
+                disabled={pending}
+                onChange={(event) => setSeed(event.currentTarget.value)}
+                spellCheck={false}
+                maxLength={64}
+                placeholder="Generated when blank"
+              />
+            </label>
+          </form>
+          {seed && !seedPattern.test(seed) && (
+            <p>Enter 64 hexadecimal characters or clear the seed.</p>
+          )}
+          {incomplete && (
+            <p>
+              Final sampling needs a pool with complete probability coverage.
+            </p>
+          )}
+          {pending && <p role="status">Drawing independent rounds…</p>}
+          {error && <p role="alert">{error}</p>}
+          {sessionState && (
+            <SessionResultsBody
+              state={sessionState}
+              onRankChange={(nextRank) =>
+                onSessionStateChange?.({
+                  ...sessionState,
+                  rank: nextRank,
+                  round: sessionState.sample.size,
+                })
+              }
+              onRoundChange={(nextRound) =>
+                onSessionStateChange?.({
+                  ...sessionState,
+                  round: nextRound,
+                })
+              }
+            />
+          )}
+          {sample && (
+            <p className="analysis-hint analysis-sample-provenance">
+              Simulated · {sourceLabel(sample.source)} ·{" "}
+              {format.format(sample.draws.length)} paid rounds · Seed{" "}
+              <code>{sample.seed}</code>
+            </p>
+          )}
+        </div>
+        {sessionState && <SessionAggregateCard state={sessionState} />}
+      </section>
+    );
+  }
+
   return (
     <section
       className="analysis-sampling"
@@ -398,12 +685,7 @@ export function SamplingView({
         <p className="analysis-run-id">
           Run <code>{selection.run.id}</code>
         </p>
-        <p>
-          {sessions
-            ? `${sessionCount} independent sessions per sample`
-            : "One cumulative sample of independent rounds"}{" "}
-          · 1× per paid round
-        </p>
+        <p>One cumulative sample of independent rounds · 1× per paid round</p>
         <form className="analysis-sampling-form" onSubmit={submit}>
           <fieldset disabled={pending}>
             <label>
@@ -423,18 +705,16 @@ export function SamplingView({
               </select>
             </label>
             <label>
-              {sessions ? "Rounds per session" : "Maximum sample size"}
+              Maximum sample size
               <select
                 value={size}
                 onChange={(event) => setSize(Number(event.currentTarget.value))}
               >
-                {(sessions ? sessionLengths : sampleSizes.slice(3)).map(
-                  (rounds) => (
-                    <option key={rounds} value={rounds}>
-                      {format.format(rounds)} rounds
-                    </option>
-                  ),
-                )}
+                {sampleSizes.slice(3).map((rounds) => (
+                  <option key={rounds} value={rounds}>
+                    {format.format(rounds)} rounds
+                  </option>
+                ))}
               </select>
             </label>
             <label className="analysis-sampling-seed">
@@ -451,12 +731,14 @@ export function SamplingView({
           <div className="analysis-sample-options">
             <button
               type="submit"
+              className="studio-preview-soft"
               disabled={!ready || (seed !== "" && !seedPattern.test(seed))}
             >
               Run sample
             </button>
             <button
               type="button"
+              className="studio-preview-outline"
               disabled={!ready || !sample}
               onClick={() => void run(freshSeed())}
             >
@@ -476,17 +758,12 @@ export function SamplingView({
       {sample && (
         <>
           <p className="analysis-sample-provenance">
-            {sessions ? "Simulated" : "Estimated"} ·{" "}
-            {sourceLabel(sample.source)} · {format.format(sample.draws.length)}{" "}
-            paid rounds
+            Estimated · {sourceLabel(sample.source)} ·{" "}
+            {format.format(sample.draws.length)} paid rounds
             <br />
             Seed <code>{sample.seed}</code>
           </p>
-          {sessions ? (
-            <SessionResults sample={sample} />
-          ) : (
-            <ConvergenceResults sample={sample} analysis={analysis} />
-          )}
+          <ConvergenceResults sample={sample} analysis={analysis} />
         </>
       )}
     </section>
