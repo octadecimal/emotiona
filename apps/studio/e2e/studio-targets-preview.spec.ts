@@ -138,6 +138,7 @@ test("game-first and Targets share a session-only draft without writing a save",
   const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
   await inspector.getByRole("button", { name: "Apply changes" }).click();
   await closePhonePanelSheet(page);
