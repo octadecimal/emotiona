@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 import { readSeededLedger } from "../src/round-contract/seeded";
 import {
   closeDraftMenu,
+  closePhonePanelSheet,
+  isPhoneViewport,
   openSavedHistory,
+  openUtilityPanel,
   redoDraft,
   saveDraft,
   undoDraft,
@@ -18,28 +21,68 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const original = await hash.textContent();
 
+  const flow = page.getByRole("group", { name: "Feature flow" });
+  await expect(flow.locator("> svg")).toBeVisible();
+  const freeNode = flow.getByRole("button", { name: /^Free Spins/ });
+  const beforeHoverBg = await freeNode.evaluate(
+    (element) => getComputedStyle(element).backgroundImage,
+  );
+  expect(beforeHoverBg).toContain("linear-gradient");
+  await freeNode.hover();
+  const afterHoverBg = await freeNode.evaluate(
+    (element) => getComputedStyle(element).backgroundImage,
+  );
+  expect(afterHoverBg).toContain("linear-gradient");
+
   await page.getByRole("button", { name: "Rules", exact: true }).click();
   const rules = page.getByRole("list", { name: "Ordered feature rules" });
-  await expect(rules.getByRole("heading", { level: 3 })).toHaveText([
-    "After paid spin",
-    "Start free spin",
-    "After free-spin evaluation",
-    "After multiplier advances",
-    "After retrigger check",
-  ]);
-  await rules.getByLabel("Entry threshold").fill("15");
-  await rules.getByLabel("Extra spins").fill("4");
-  await rules.getByLabel("Increase per spin").fill("2");
-  await page.getByRole("button", { name: "Apply feature rules" }).click();
+  const ruleCards = rules.getByRole("button");
+  await expect(ruleCards).toHaveCount(5);
+  await expect(ruleCards.nth(0)).toContainText("Entry trigger");
+  await expect(ruleCards.nth(1)).toContainText("Free Spins");
+  await expect(ruleCards.nth(2)).toContainText("Win multiplier");
+  await expect(ruleCards.nth(3)).toContainText("Retrigger");
+  await expect(ruleCards.nth(4)).toContainText("Round end");
+
+  await ruleCards.nth(0).click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Custom values", { exact: true }).click();
+  await inspector.getByLabel("Entry threshold").fill("15");
+  await inspector.getByRole("button", { name: "Apply custom values" }).click();
+  await closePhonePanelSheet(page);
+
+  await ruleCards.nth(3).click();
+  const retriggerInspector = await openUtilityPanel(page, "Inspector");
+  await retriggerInspector.getByText("Custom values", { exact: true }).click();
+  await retriggerInspector.getByLabel("Extra spins", { exact: true }).fill("4");
+  await retriggerInspector
+    .getByRole("button", { name: "Apply custom values" })
+    .click();
+  await closePhonePanelSheet(page);
+
+  await ruleCards.nth(2).click();
+  const multiplierInspector = await openUtilityPanel(page, "Inspector");
+  await multiplierInspector
+    .getByRole("group", { name: "Increase by presets" })
+    .getByRole("button", { name: "2×", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+
   await page.getByRole("button", { name: "Flow", exact: true }).click();
-  const flow = page.getByRole("group", { name: "Feature flow" });
   await expect(flow).toContainText("15+ Star");
   await flow.getByRole("button", { name: /Entry trigger/ }).click();
-  await expect(page.getByLabel("Entry threshold")).toHaveValue("15");
+  const entryInspector = await openUtilityPanel(page, "Inspector");
+  await expect(entryInspector.getByLabel("Entry threshold")).toHaveValue("15");
+  await closePhonePanelSheet(page);
   await expect(hash).not.toHaveText(original ?? "");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const changed = await hash.textContent();
   await page.getByRole("button", { name: "Test", exact: true }).click();
+  const replay = page.getByRole("region", {
+    name: "Free Spins sample replay",
+  });
+  await expect(replay).toBeVisible();
+  await expect(replay).toContainText("Paid spin");
   await expect(page.getByText(/Entry needs 15 Star/)).toBeVisible();
 
   const natural = page.waitForResponse((response) =>
@@ -97,7 +140,11 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
 
   await undoDraft(page);
   await expect(player).toHaveCount(0);
+  await undoDraft(page);
+  await undoDraft(page);
   await expect(hash).toHaveText(original ?? "");
+  await redoDraft(page);
+  await redoDraft(page);
   await redoDraft(page);
   await expect(hash).toHaveText(changed ?? "");
 
@@ -106,16 +153,18 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
     .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Free Spins/ })
     .click();
-  await page
+  const featureInspector = await openUtilityPanel(page, "Inspector");
+  await featureInspector
     .getByRole("button", { name: "Override with cell weights" })
     .click();
   await expect(
-    page.getByText("Feature override · Independent cell weights"),
+    featureInspector.getByText("Feature override · Independent cell weights"),
   ).toBeVisible();
+  await featureInspector.getByLabel("Star", { exact: true }).fill("0");
+  await featureInspector.getByRole("button", { name: "Apply weights" }).click();
+  await closePhonePanelSheet(page);
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   await expect(hash).not.toHaveText(changed ?? "");
-  await page.getByLabel("Star", { exact: true }).fill("0");
-  await page.getByRole("button", { name: "Apply weights" }).click();
   await page.getByRole("button", { name: "Test", exact: true }).click();
   const weighted = page.waitForResponse((response) =>
     response.url().endsWith("/api/studio/feature-test"),
@@ -138,7 +187,15 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
     ]),
   });
   await page.getByRole("button", { name: "Flow", exact: true }).click();
-  await page.getByRole("button", { name: "Restore inheritance" }).click();
+  await page
+    .getByRole("group", { name: "Feature flow" })
+    .getByRole("button", { name: /^Free Spins/ })
+    .click();
+  const restoreInspector = await openUtilityPanel(page, "Inspector");
+  await restoreInspector
+    .getByRole("button", { name: "Restore inheritance" })
+    .click();
+  await closePhonePanelSheet(page);
   await expect(hash).toHaveText(changed ?? "");
 
   expect(
@@ -153,6 +210,50 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await expect(
     page.getByText(/Optimization is unavailable with Free Spins/),
   ).toBeVisible();
+});
+
+test("replays Free Spins immediately and steps without opening the phone modal sheet", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=game");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  await page.getByRole("button", { name: "Enable Free Spins" }).click();
+
+  await page.getByRole("button", { name: "Test round →" }).click();
+  const replay = page.getByRole("region", {
+    name: "Free Spins sample replay",
+  });
+  await expect(replay).toBeVisible();
+  await expect(replay).toContainText("Paid spin");
+  await expect(replay).toContainText("Spin award");
+  await expect(replay).toContainText("Multiplier");
+  await expect(replay).toContainText("Round total");
+
+  await replay.getByRole("button", { name: "Step →" }).click();
+  await expect(replay).toContainText("Free spin 1");
+  if (isPhoneViewport(page)) {
+    await expect(page.getByRole("dialog", { name: "Inspector" })).toHaveCount(
+      0,
+    );
+  }
+  await replay.getByRole("button", { name: "← Back" }).click();
+  await expect(replay).toContainText("Paid spin");
+
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "Test scenario" }),
+  ).toBeVisible();
+  await inspector
+    .getByRole("group", { name: "Stars on paid spin presets" })
+    .getByRole("button", { name: "2", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+  await expect(replay).toContainText("Trigger needs 3 Stars");
+  await expect(replay.getByRole("button", { name: "Step →" })).toBeDisabled();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
 });
 
 test("disabling Free Spins preserves explicitly authored classic Win Rules", async ({
