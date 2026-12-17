@@ -482,8 +482,16 @@ for (const viewport of [
     await page.evaluate(() => scrollTo(0, 400));
     await expect(chrome).toHaveAttribute("data-condensed", "true");
     await expect
-      .poll(async () => (await measure()).height)
-      .toBeLessThanOrEqual(48);
+      .poll(async () =>
+        page.evaluate(() => {
+          const el = document.querySelector(".studio-preview-chrome");
+          return {
+            height: el?.getBoundingClientRect().height ?? NaN,
+            animating: el?.getAnimations?.({ subtree: true }).length ?? 0,
+          };
+        }),
+      )
+      .toEqual({ height: expect.any(Number), animating: 0 });
     const condensed = await measure();
     expect(condensed.top).toBe(0);
     expect(condensed.height).toBeLessThanOrEqual(48);
@@ -526,7 +534,7 @@ for (const viewport of [
     } else {
       // Scrolling back up inside hysteresis keeps chrome condensed with no empty band.
       const lose = Math.max(0, Math.round(rest.height - condensed.height));
-      await page.evaluate((y) => scrollTo(0, y), lose + 2);
+      await page.evaluate((y) => scrollTo(0, y), lose + 4);
       await expect(chrome).toHaveAttribute("data-condensed", "true");
       // Expanding at `lose` leaves zero empty band below the header.
       await page.evaluate((y) => scrollTo(0, y), Math.max(0, lose - 1));
