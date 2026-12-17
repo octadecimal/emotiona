@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import { useStudioValue } from "../studio-preview/draft";
 import type { StudioDraft } from "../studio-preview/draft";
-import type { EditorProps } from "../studio-preview/registry";
-import { fraction, quotient } from "./allocation-fraction";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import { gameView } from "../studio-preview/lines-game-view";
+import type { EditorProps, Stage } from "../studio-preview/registry";
+import { fraction, lessThan, product, quotient } from "./allocation-fraction";
 import { buildAllocationLedger } from "./lines-allocation";
 import type { LinesAllocationInput } from "./lines-allocation";
 import {
@@ -17,14 +19,17 @@ import type { MixQuantity, MixSelection } from "./live-mix";
 import {
   decimalInput,
   decimalText,
+  featureContributionSummary,
   multiplier,
   percent,
   rangeColor,
   rangeLabel,
   selectedTarget,
+  targetView,
 } from "./live-mix-display";
 import type { TargetDraft } from "./live-mix-display";
 import { wagerUnits } from "./live-mix-starter";
+import { decodeRoundTargets } from "./round-target-intent";
 
 type InputName = "allocation" | "seeds";
 type Invalid = { field: InputName; message: string };
@@ -183,15 +188,23 @@ function TargetControls<Draft extends TargetDraft>({
     if (!invalid) setRaw(undefined);
   }
 
+  const history = useStudioValue(draft.history);
+  const canUndo = history.position > 0;
   const exact = payout !== undefined;
   const numericLabel =
     quantity === "chance" ? "Chance (% of paid rounds)" : "RTP points";
-  const showAllocation = range >= 0 && !locked;
+  const controlsLocked = range < 0 || locked;
+  const showSlider = range >= 0 && !locked;
   const editableMean =
-    showAllocation && !exact && parent
-      ? mixRangeMean(input, parent, range)
-      : null;
+    showSlider && !exact && parent ? mixRangeMean(input, parent, range) : null;
   const unavailableContribution = !exact && !editableMean?.numerator;
+  const subtitle = exact
+    ? `${
+        parent?.probability.numerator && parent.probability.numerator > 0n
+          ? percent(quotient(bucket.probability, parent.probability))
+          : "—"
+      } of ${rangeLabel(ledger, range)}`
+    : `Mean return ${bucket.mean ? decimalText(bucket.mean) + "×" : "—"}`;
   return (
     <div
       className="studio-mix-inspector"
@@ -202,122 +215,111 @@ function TargetControls<Draft extends TargetDraft>({
         }
       }}
     >
-      <h3>
+      <div className="studio-mix-heading">
         <i style={{ backgroundColor: rangeColor(range) }} />
-        {name}
-      </h3>
-      <dl className="studio-mix-details">
-        <div>
-          <dt>Round chance</dt>
-          <dd>{percent(bucket.probability)}</dd>
-        </div>
-        <div>
-          <dt>Mean return</dt>
-          <dd>{bucket.mean ? decimalText(bucket.mean) + "×" : "—"}</dd>
-        </div>
-        <div>
-          <dt>RTP points</dt>
-          <dd>{decimalText(bucket.contribution, 100n)}</dd>
-        </div>
-        {exact && (
-          <div>
-            <dt>Share of range</dt>
-            <dd>
-              {parent?.probability.numerator &&
-              parent.probability.numerator > 0n
-                ? percent(quotient(bucket.probability, parent.probability))
-                : "—"}
-            </dd>
-          </div>
-        )}
-      </dl>
-      {showAllocation && (
-        <>
-          <div
-            className="studio-preview-actions"
-            role="group"
-            aria-label="Edit quantity"
+        <h3>{name}</h3>
+      </div>
+      <p className="studio-mix-expl">{subtitle}</p>
+      <div
+        className="studio-mix-mode"
+        role="group"
+        aria-label="Edit quantity"
+        data-locked={controlsLocked ? "true" : undefined}
+      >
+        <button
+          type="button"
+          className={
+            quantity === "chance"
+              ? "studio-preview-soft"
+              : "studio-preview-outline"
+          }
+          aria-pressed={quantity === "chance"}
+          disabled={controlsLocked || !!invalid}
+          onClick={() => {
+            restore();
+            setQuantity("chance");
+          }}
+        >
+          Chance
+        </button>
+        {range >= 0 && (
+          <button
+            type="button"
+            className={
+              quantity === "contribution"
+                ? "studio-preview-soft"
+                : "studio-preview-outline"
+            }
+            aria-pressed={quantity === "contribution"}
+            disabled={controlsLocked || !!invalid || unavailableContribution}
+            onClick={() => {
+              restore();
+              setQuantity("contribution");
+            }}
           >
-            {(["chance", "contribution"] as const).map((unit) => (
-              <button
-                key={unit}
-                type="button"
-                aria-pressed={quantity === unit}
-                disabled={
-                  !!invalid ||
-                  (unit === "contribution" && unavailableContribution)
-                }
-                onClick={() => {
-                  restore();
-                  setQuantity(unit);
-                }}
-              >
-                {unit === "chance" ? "Chance" : "RTP share"}
-              </button>
-            ))}
-          </div>
-          <label>
-            {numericLabel}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={
-                raw?.field === "allocation"
-                  ? raw.text
-                  : displayed.replace(/^</u, "")
-              }
-              aria-invalid={invalid?.field === "allocation"}
-              disabled={invalid?.field === "seeds"}
-              onChange={(event) =>
-                update("allocation", event.currentTarget.value)
-              }
-              onBlur={blur}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-            />
-          </label>
-          <input
-            type="range"
-            aria-label={
-              "Adjust " + (quantity === "chance" ? "chance" : "RTP share")
-            }
-            min="0"
-            max={quantity === "chance" ? 35 : 96}
-            step="0.01"
-            value={displayed.replace(/^</u, "")}
-            disabled={invalid?.field === "seeds"}
-            onPointerDown={(event) => {
-              if (event.button !== 0 || slide.current) return;
-              // A pointer drag starts after any focused text edit is committed.
-              finish();
-              slide.current = {
-                pointerId: event.pointerId,
-                raw: invalid ? raw : undefined,
-                invalid,
-              };
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerUp={(event) => completeSlide(event.pointerId, false)}
-            onPointerCancel={(event) => completeSlide(event.pointerId, true)}
-            onLostPointerCapture={(event) =>
-              completeSlide(event.pointerId, true)
-            }
-            onBlur={() => {
-              if (!slide.current) blur();
-            }}
-            onChange={(event) => {
-              update("allocation", event.currentTarget.value);
-              if (!slide.current) finish();
-            }}
-          />
-        </>
+            RTP share
+          </button>
+        )}
+      </div>
+      <label>
+        {numericLabel}
+        <input
+          type="text"
+          inputMode="decimal"
+          value={
+            raw?.field === "allocation"
+              ? raw.text
+              : displayed.replace(/^</u, "")
+          }
+          aria-invalid={invalid?.field === "allocation"}
+          disabled={controlsLocked || invalid?.field === "seeds"}
+          onChange={(event) => update("allocation", event.currentTarget.value)}
+          onBlur={blur}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      </label>
+      {showSlider && (
+        <input
+          type="range"
+          aria-label={
+            "Adjust " + (quantity === "chance" ? "chance" : "RTP share")
+          }
+          min="0"
+          max={quantity === "chance" ? 35 : 96}
+          step="0.01"
+          value={displayed.replace(/^</u, "")}
+          disabled={invalid?.field === "seeds"}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || slide.current) return;
+            // A pointer drag starts after any focused text edit is committed.
+            finish();
+            slide.current = {
+              pointerId: event.pointerId,
+              raw: invalid ? raw : undefined,
+              invalid,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerUp={(event) => completeSlide(event.pointerId, false)}
+          onPointerCancel={(event) => completeSlide(event.pointerId, true)}
+          onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
+          onBlur={() => {
+            if (!slide.current) blur();
+          }}
+          onChange={(event) => {
+            update("allocation", event.currentTarget.value);
+            if (!slide.current) finish();
+          }}
+        />
       )}
       {range < 0 ? (
-        <p>Fixed by the 35% hit target.</p>
+        <p className="studio-mix-expl">Fixed by the 35% hit target.</p>
       ) : (
         <button
           type="button"
+          className="studio-preview-outline studio-preview-full studio-mix-lock"
           disabled={!!invalid}
           aria-pressed={locked}
           onClick={() => {
@@ -328,11 +330,12 @@ function TargetControls<Draft extends TargetDraft>({
             }));
           }}
         >
+          {locked && <span aria-hidden="true">◆ </span>}
           {(locked ? "Unlock " : "Lock ") +
             (exact ? "conditional chance" : "range chance")}
         </button>
       )}
-      {!exact && (
+      {!exact ? (
         <label>
           Minimum unique seeds
           <input
@@ -348,74 +351,297 @@ function TargetControls<Draft extends TargetDraft>({
             }}
           />
         </label>
+      ) : (
+        <p className="studio-mix-expl">
+          Other exact payouts in this range stay fixed.
+        </p>
       )}
-      {invalid && (
-        <div className="studio-mix-error" role="alert">
-          <p>{invalid.message} Showing the last valid mix.</p>
-          <button type="button" onClick={restore}>
-            Restore valid values
-          </button>
-        </div>
-      )}
-      <p>
+      <p className="studio-mix-expl">
         Auto-balance keeps 96% RTP and 35% hits.{" "}
         {exact
           ? "Exact locks reserve a share within the range."
           : "Amber shows changed values."}
       </p>
-      {changes.length > 0 && (
-        <dl
-          className="studio-mix-details studio-mix-changes"
-          aria-label="Changes to mix"
-        >
-          {changes.map((change) => (
-            <div key={change.label}>
-              <dt>{change.label}</dt>
-              <dd>
-                {change.before} → {change.after}
-              </dd>
+      <div className="studio-preview-line studio-mix-delta" aria-live="polite">
+        {invalid ? (
+          <>
+            <div className="studio-mix-feedback bad" role="alert">
+              <p>{invalid.message} Showing the last valid mix.</p>
             </div>
-          ))}
-        </dl>
-      )}
+            <button
+              type="button"
+              className="studio-preview-outline studio-preview-full"
+              onClick={restore}
+            >
+              Restore valid values
+            </button>
+          </>
+        ) : changes.length > 0 ? (
+          <>
+            <dl className="studio-mix-changes" aria-label="Changes to mix">
+              {changes.map((change) => (
+                <div key={change.label}>
+                  <dt>{change.label}</dt>
+                  <dd>
+                    {change.before} → {change.after}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {canUndo && (
+              <button
+                type="button"
+                className="studio-preview-outline studio-preview-full"
+                onClick={() => {
+                  restore();
+                  draft.undo();
+                }}
+              >
+                <span aria-hidden="true">↶ </span>Undo last edit
+              </button>
+            )}
+          </>
+        ) : (
+          <small>
+            Valid edits apply immediately. Undo restores the whole edit.
+          </small>
+        )}
+      </div>
       {!exact && range >= 0 && (
-        <form
-          className="studio-mix-add"
-          onSubmit={(event) => {
-            event.preventDefault();
-            try {
-              const amount = decimalInput(newPayout);
-              const key = (amount.numerator * wagerUnits) / amount.denominator;
-              draft.edit("Add " + multiplier(key) + " payout", (value) => ({
-                ...value,
-                targets: addExact(value.targets, range, key),
-              }));
-              setNewPayout("");
-              setAddError("");
-            } catch (error) {
-              if (!(error instanceof RangeError)) throw error;
-              setAddError(error.message);
-            }
+        <details className="studio-mix-add-disclosure">
+          <summary>Add exact payout</summary>
+          <form
+            className="studio-mix-add"
+            onSubmit={(event) => {
+              event.preventDefault();
+              try {
+                const amount = decimalInput(newPayout);
+                const key =
+                  (amount.numerator * wagerUnits) / amount.denominator;
+                draft.edit("Add " + multiplier(key) + " payout", (value) => ({
+                  ...value,
+                  targets: addExact(value.targets, range, key),
+                }));
+                setNewPayout("");
+                setAddError("");
+              } catch (error) {
+                if (!(error instanceof RangeError)) throw error;
+                setAddError(error.message);
+              }
+            }}
+          >
+            <label>
+              New exact payout (×)
+              <input
+                type="text"
+                inputMode="decimal"
+                value={newPayout}
+                onChange={(event) => {
+                  setNewPayout(event.currentTarget.value);
+                  setAddError("");
+                }}
+                disabled={!!invalid}
+              />
+            </label>
+            <button
+              type="submit"
+              className="studio-preview-outline"
+              disabled={!newPayout || !!invalid}
+            >
+              Add exact payout
+            </button>
+            {addError && <p role="alert">{addError}</p>}
+          </form>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function isFeatureMixRequest(request: {
+  constraints: readonly { scope?: unknown; metric: string; relation: string }[];
+}) {
+  return (
+    request.constraints.length > 0 &&
+    request.constraints.every(
+      (c) =>
+        !c.scope &&
+        c.relation === "=" &&
+        (c.metric === "visits" || c.metric === "bonus"),
+    )
+  );
+}
+
+function FeatureTargetControls<Draft extends TargetDraft>({
+  draft,
+  available,
+  openStage,
+}: {
+  draft: StudioDraft<Draft>;
+  available: readonly Stage[];
+  openStage: (stage: Stage) => void;
+}) {
+  const revision = useStudioValue(draft.revision);
+  const ledger = buildAllocationLedger(revision.value.targets);
+  const summary = featureContributionSummary(
+    revision.value.targets,
+    ledger.contribution,
+  );
+  const [frequencyText, setFrequencyText] = useState(() =>
+    summary.frequency !== undefined
+      ? String(Number(summary.frequency.toFixed(4)))
+      : "150",
+  );
+  const [meanText, setMeanText] = useState(() =>
+    summary.meanAward !== undefined ? decimalText(summary.meanAward) : "37.5",
+  );
+
+  const calculation = (() => {
+    try {
+      const freq = decimalInput(frequencyText);
+      const mean = decimalInput(meanText);
+      if (freq.numerator < freq.denominator) {
+        return {
+          ok: false as const,
+          message: "Entry cadence must be at least 1 round.",
+        };
+      }
+      const visits = fraction(freq.denominator, freq.numerator);
+      const bonus = product(visits, mean);
+      const total = ledger.contribution;
+      if (total && lessThan(total, bonus)) {
+        return {
+          ok: false as const,
+          message: `Use valid inputs. Free spins cannot consume more than ${decimalText(total, 100n)} RTP points.`,
+        };
+      }
+      const base = total
+        ? fraction(
+            total.numerator * bonus.denominator -
+              bonus.numerator * total.denominator,
+            total.denominator * bonus.denominator,
+          )
+        : null;
+      return {
+        ok: true as const,
+        visits,
+        bonus,
+        label: `Free spins ${percent(bonus)} · Base game ${percent(base)}`,
+      };
+    } catch {
+      return {
+        ok: false as const,
+        message: "Enter positive numbers for entry cadence and mean award.",
+      };
+    }
+  })();
+
+  function applyFeatureTarget() {
+    if (!calculation.ok) return;
+    const [request] = decodeRoundTargets([
+      {
+        label: `1/${frequencyText.trim()} entry chance · ${meanText.trim()}× average`,
+        constraints: [
+          { metric: "visits", relation: "=", value: calculation.visits },
+          { metric: "bonus", relation: "=", value: calculation.bonus },
+        ],
+      },
+    ]);
+    if (!request) return;
+    draft.edit("Set Free Spins contribution", (value) => {
+      const remaining = (value.targets.roundTargets ?? []).filter(
+        (entry) => !isFeatureMixRequest(entry),
+      );
+      return {
+        ...value,
+        targets: {
+          ...value.targets,
+          roundTargets: [...remaining, request],
+        },
+      };
+    });
+  }
+
+  function clearFeatureTarget() {
+    draft.edit("Clear Free Spins contribution", (value) => {
+      const remaining = (value.targets.roundTargets ?? []).filter(
+        (entry) => !isFeatureMixRequest(entry),
+      );
+      const { cap, zero, ranges } = value.targets;
+      return {
+        ...value,
+        targets: {
+          cap,
+          zero,
+          ranges,
+          ...(remaining.length ? { roundTargets: remaining } : {}),
+        },
+      };
+    });
+  }
+
+  return (
+    <div className="studio-mix-inspector">
+      <h3>Free spins</h3>
+      <p className="studio-mix-expl">
+        Change one input and see the required base game contribution.
+      </p>
+      <label>
+        One entry per N rounds
+        <input
+          type="number"
+          min="1"
+          step="1"
+          value={frequencyText}
+          onChange={(event) => setFrequencyText(event.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Mean feature award ×
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={meanText}
+          onChange={(event) => setMeanText(event.currentTarget.value)}
+        />
+      </label>
+      <div
+        className={`studio-mix-feedback${calculation.ok ? "" : " bad"}`}
+        role="status"
+      >
+        {calculation.ok ? calculation.label : calculation.message}
+      </div>
+      <button
+        type="button"
+        className="studio-preview-outline studio-preview-full"
+        disabled={!calculation.ok}
+        onClick={applyFeatureTarget}
+      >
+        Apply feature target
+      </button>
+      {summary.targeted && (
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          onClick={clearFeatureTarget}
+        >
+          Clear feature target
+        </button>
+      )}
+      {available.includes("game") && (
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          onClick={() => {
+            gameView(draft as unknown as StudioDraft<LinesDraft>).set(
+              "Features",
+            );
+            openStage("game");
           }}
         >
-          <label>
-            New exact payout (×)
-            <input
-              type="text"
-              inputMode="decimal"
-              value={newPayout}
-              onChange={(event) => {
-                setNewPayout(event.currentTarget.value);
-                setAddError("");
-              }}
-              disabled={!!invalid}
-            />
-          </label>
-          <button type="submit" disabled={!newPayout || !!invalid}>
-            Add exact payout
-          </button>
-          {addError && <p role="alert">{addError}</p>}
-        </form>
+          Edit feature rules
+        </button>
       )}
     </div>
   );
@@ -423,9 +649,25 @@ function TargetControls<Draft extends TargetDraft>({
 
 export function TargetInspector<Draft extends TargetDraft>({
   draft,
+  available,
+  openStage,
 }: EditorProps<Draft>) {
+  const view = useStudioValue(targetView(draft));
   const selection = useStudioValue(draft.selection);
-  const target = selectedTarget(selection) ?? { range: 1 };
+  const revision = useStudioValue(draft.revision);
+  const ledger = buildAllocationLedger(revision.value.targets);
+  const defaultRange =
+    ledger.ranges.length > 1 ? 1 : ledger.ranges.length > 0 ? 0 : -1;
+  const target = selectedTarget(selection) ?? { range: defaultRange };
+  if (view === "features") {
+    return (
+      <FeatureTargetControls
+        draft={draft}
+        available={available}
+        openStage={openStage}
+      />
+    );
+  }
   return (
     <TargetControls
       key={selection?.kind === "target" ? selection.id : "initial"}
