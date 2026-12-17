@@ -11,6 +11,7 @@ import {
   GenerationEvidenceError,
   generationMessage,
   GenerationRequestError,
+  legacyMaxSeedBudget,
   maxRetainedSeeds,
   maxSeedBudget,
   missingGeneration,
@@ -19,7 +20,11 @@ import {
   requireGenerationOwner,
   submitGeneration,
 } from "./client";
-import type { GenerationJob, GenerationSettings } from "./client";
+import type {
+  GenerationJob,
+  GenerationSettings,
+  RetentionPolicy,
+} from "./client";
 import { Discovery, PoolSummary } from "./discovery";
 import { isWorking, useLiveGeneration } from "./live-run";
 import {
@@ -33,6 +38,8 @@ import type { SavedGenerationRun } from "./selection";
 import { WeightInspector } from "./weight-inspector";
 import "./generation.css";
 
+const legacyMaxRetainedSeeds = 2048;
+
 const presets = {
   Preview: { seedBudget: 512, maxRetained: 512, seconds: 15 },
   Standard: { seedBudget: 10_000, maxRetained: 2048, seconds: 60 },
@@ -43,7 +50,27 @@ type Budget = (typeof presets)["Preview"];
 type Preset = keyof typeof presets | "Custom";
 type Extension = Pick<GenerationJob, "id" | "seedCount" | "failure"> & {
   maxRetained: number;
+  retentionPolicy: RetentionPolicy;
 };
+
+export function retainedOutcomesFloor(targets: LinesDraft["targets"]): number {
+  const ledger = buildAllocationLedger(targets);
+  const zeroFloor =
+    ledger.zero.probability.numerator > 0n
+      ? Math.max(1, ledger.zero.minima.distinctSeeds ?? 0)
+      : 0;
+  const rangesFloor = ledger.ranges.reduce((total, range) => {
+    const exactFloor = range.exacts.reduce(
+      (sum, exact) =>
+        exact.probability.numerator > 0n
+          ? sum + Math.max(1, exact.minima.distinctSeeds ?? 0)
+          : sum,
+      0,
+    );
+    return total + Math.max(exactFloor, range.minima.distinctSeeds ?? 0);
+  }, 0);
+  return zeroFloor + rangesFloor;
+}
 
 function BudgetForm({
   source,
@@ -52,6 +79,7 @@ function BudgetForm({
   extend,
   clear,
   roundTargetsRevision,
+  retainedFloor = 0,
 }: {
   source?: Extension;
   busy: boolean;
@@ -63,23 +91,46 @@ function BudgetForm({
   ) => void;
   clear?: () => void;
   roundTargetsRevision?: number | undefined;
+  retainedFloor?: number;
 }) {
   const [approvedRevision, setApprovedRevision] = useState<number>();
   const payoutOnly = roundTargetsRevision !== undefined;
   const payoutOnlyApproved =
     payoutOnly && approvedRevision === roundTargetsRevision;
   const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Preview");
+  const isLegacy = source?.retentionPolicy === "global-limit";
+  const seedCeiling = isLegacy ? legacyMaxSeedBudget : maxSeedBudget;
+  const retainedCeiling = isLegacy ? legacyMaxRetainedSeeds : maxRetainedSeeds;
   const retainedOnly = source?.failure === "retained_outcomes";
   const [custom, setCustom] = useState<Budget>(() => {
     if (!source) return presets.Preview;
-    const nextRetained = Math.min(
-      maxRetainedSeeds,
-      Math.max(source.maxRetained + 1, source.maxRetained * 2),
-    );
-    const nextBudget =
-      source.failure === "retained_outcomes"
-        ? Math.min(maxSeedBudget, Math.max(source.seedCount, nextRetained))
-        : Math.min(maxSeedBudget, source.seedCount * 2);
+    if (source.retentionPolicy === "global-limit") {
+      return {
+        seedBudget: Math.min(legacyMaxSeedBudget, source.seedCount * 2),
+        maxRetained: Math.min(legacyMaxRetainedSeeds, source.maxRetained * 2),
+        seconds: presets.Standard.seconds,
+      };
+    }
+    if (source.failure === "retained_outcomes") {
+      const nextRetained = Math.min(
+        maxRetainedSeeds,
+        Math.max(source.maxRetained + 1, source.maxRetained * 2),
+      );
+      const nextBudget = Math.min(
+        maxSeedBudget,
+        Math.max(source.seedCount, nextRetained),
+      );
+      return {
+        seedBudget: nextBudget,
+        maxRetained: Math.min(nextRetained, nextBudget),
+        seconds: presets.Standard.seconds,
+      };
+    }
+    const nextBudget = Math.min(maxSeedBudget, source.seedCount * 2);
+    const nextRetained =
+      nextBudget > source.seedCount
+        ? source.maxRetained
+        : Math.min(maxRetainedSeeds, source.maxRetained * 2);
     return {
       seedBudget: nextBudget,
       maxRetained: Math.min(nextRetained, nextBudget),
@@ -89,11 +140,13 @@ function BudgetForm({
   const budget = preset === "Custom" ? custom : presets[preset];
   const seedMinimum = source?.seedCount ?? 1;
   const retainedMinimum = source?.maxRetained ?? 1;
+  const floorBlocked = !isLegacy && retainedFloor > budget.maxRetained;
   const canSubmit =
+    !floorBlocked &&
     budget.seedBudget >= seedMinimum &&
-    budget.seedBudget <= maxSeedBudget &&
+    budget.seedBudget <= seedCeiling &&
     budget.maxRetained >= retainedMinimum &&
-    budget.maxRetained <= Math.min(maxRetainedSeeds, budget.seedBudget) &&
+    budget.maxRetained <= Math.min(retainedCeiling, budget.seedBudget) &&
     budget.seconds >= 1 &&
     budget.seconds <= 900 &&
     (!source ||
@@ -143,7 +196,7 @@ function BudgetForm({
             value={budget.seedBudget || ""}
             readOnly={preset !== "Custom"}
             min={seedMinimum}
-            max={maxSeedBudget}
+            max={seedCeiling}
             required
             onChange={(event) =>
               setCustom({
@@ -161,8 +214,8 @@ function BudgetForm({
             readOnly={preset !== "Custom"}
             min={retainedMinimum}
             max={Math.min(
-              maxRetainedSeeds,
-              budget.seedBudget || maxRetainedSeeds,
+              retainedCeiling,
+              budget.seedBudget || retainedCeiling,
             )}
             required
             onChange={(event) =>
@@ -224,6 +277,12 @@ function BudgetForm({
             : "Search payout targets only"}
         </label>
       )}
+      {floorBlocked && (
+        <p role="alert">
+          These diversity minima need at least {retainedFloor.toLocaleString()}{" "}
+          retained outcomes. Raise retained outcomes or lower the minima.
+        </p>
+      )}
       <div className="studio-preview-actions generation-actions">
         <button
           type="submit"
@@ -275,6 +334,7 @@ function LiveJob({
   extend,
   busy,
   roundTargetsRevision,
+  retainedFloor,
 }: {
   live: LiveGeneration;
   owner: string;
@@ -287,6 +347,7 @@ function LiveJob({
   ) => void;
   busy: boolean;
   roundTargetsRevision: number | undefined;
+  retainedFloor: number;
 }) {
   const selection = useGenerationSelection();
   const run = useLiveGeneration(live, owner, (ref) => selection?.remember(ref));
@@ -313,13 +374,25 @@ function LiveJob({
     run.connection === "wrong-owner" ||
     run.connection === "stopped" ||
     run.connection === "unavailable";
+  const isLegacy = last?.report.retentionPolicy === "global-limit";
   const canExtend =
     terminal &&
     last &&
-    (job.failure === "retained_outcomes"
-      ? last.report.maxRetained < maxRetainedSeeds
-      : job.seedCount < maxSeedBudget ||
-        last.report.maxRetained < maxRetainedSeeds);
+    (isLegacy
+      ? job.seedCount < legacyMaxSeedBudget ||
+        last.report.maxRetained < legacyMaxRetainedSeeds
+      : job.failure === "retained_outcomes"
+        ? last.report.maxRetained < maxRetainedSeeds
+        : job.seedCount < maxSeedBudget ||
+          last.report.maxRetained < maxRetainedSeeds);
+  const failureMessage =
+    job?.failure === "retained_outcomes" &&
+    last &&
+    last.report.maxRetained >= maxRetainedSeeds
+      ? "All positive payout buckets reached their retention caps at the maximum retained seed limit before diversity minima were met."
+      : job?.failure
+        ? (failures[job.failure] ?? "The worker stopped before completion.")
+        : null;
   return (
     <>
       <section
@@ -355,12 +428,7 @@ function LiveJob({
             <p>
               Job <code>{job.id.slice(0, 8)}</code> · Frozen game and targets
             </p>
-            {job.failure && (
-              <p>
-                {failures[job.failure] ??
-                  "The worker stopped before completion."}
-              </p>
-            )}
+            {failureMessage && <p>{failureMessage}</p>}
             <div className="studio-preview-actions generation-actions">
               {isWorking(job) && (
                 <button
@@ -421,12 +489,14 @@ function LiveJob({
             seedCount: job.seedCount,
             maxRetained: last.report.maxRetained,
             failure: job.failure,
+            retentionPolicy: last.report.retentionPolicy,
           }}
           busy={busy}
           start={start}
           extend={extend}
           clear={() => setExtension(false)}
           roundTargetsRevision={roundTargetsRevision}
+          retainedFloor={retainedFloor}
         />
       )}
       {run.ownerVerified && (
@@ -441,6 +511,7 @@ function LiveJob({
           start={start}
           extend={extend}
           roundTargetsRevision={roundTargetsRevision}
+          retainedFloor={retainedFloor}
         />
       )}
       {run.ownerVerified && <SavedResults />}
@@ -553,6 +624,9 @@ function GenerateWorkspace({
   const roundTargetsRevision = useStudioSelector(
     draft.revision,
     ({ value, id }) => (value.targets.roundTargets?.length ? id : undefined),
+  );
+  const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
+    value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
   const [live, setLive] = useState(() => readLiveGeneration(owner));
   const [busy, setBusy] = useState(false);
@@ -693,6 +767,7 @@ function GenerateWorkspace({
           extend={extend}
           busy={busy}
           roundTargetsRevision={roundTargetsRevision}
+          retainedFloor={retainedFloor}
           forget={() => publish(null)}
         />
       ) : (
@@ -702,6 +777,7 @@ function GenerateWorkspace({
             start={start}
             extend={extend}
             roundTargetsRevision={roundTargetsRevision}
+            retainedFloor={retainedFloor}
           />
           <SavedResults />
         </>

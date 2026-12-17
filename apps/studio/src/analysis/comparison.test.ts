@@ -66,3 +66,27 @@ it("tracks feature execution independently of the outer maximum return policy", 
   expect(a.execution).not.toEqual(b.execution);
   expect(identity(wrapped(["unknown-feature"])).execution).toBeNull();
 });
+
+it("accepts 500,000-seed per-bucket budgets and rejects larger budgets", () => {
+  const scaled = comparisonIdentity({
+    snapshot: math(1, cyclic),
+    snapshotHash: hash,
+    planHash: hash,
+    runHash: hash,
+    revision: null,
+    initialSettings: { seedPrefix: Array<number>(24).fill(0) },
+    seedBudget: 500_000,
+  });
+  expect(scaled.budget).toBe(500_000);
+  expect(() =>
+    comparisonIdentity({
+      snapshot: math(1, cyclic),
+      snapshotHash: hash,
+      planHash: hash,
+      runHash: hash,
+      revision: null,
+      initialSettings: { seedPrefix: Array<number>(24).fill(0) },
+      seedBudget: 500_001,
+    }),
+  ).toThrow("Studio received invalid generation evidence.");
+});
