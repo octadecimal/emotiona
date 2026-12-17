@@ -47,7 +47,27 @@ async function openGenerate(page: Page, owner?: string) {
   await expectUndoDisabled(page);
 }
 
+async function openRunRail(page: Page) {
+  const saved = page.getByRole("region", { name: "Saved results" });
+  if (await saved.isVisible().catch(() => false)) return;
+  const runTab = page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Run" });
+  if (await runTab.isVisible().catch(() => false)) {
+    await runTab.click();
+    await expect(saved).toBeVisible();
+    return;
+  }
+  const budgetBtn = page
+    .getByRole("region", { name: "Live search" })
+    .getByRole("button", { name: "Budget", exact: true });
+  await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
+  await budgetBtn.click();
+  await expect(saved).toBeVisible();
+}
+
 async function start(page: Page) {
+  await openRunRail(page);
   const response = page.waitForResponse(
     (res) =>
       new URL(res.url()).pathname === jobs && res.request().method() === "POST",
@@ -66,9 +86,11 @@ test("reopens a verified terminal result from History for its owner", async ({
   const owner = generationOwner("history", info.project.name);
   await openGenerate(page, owner);
   const job = await start(page);
+  await openRunRail(page);
   const library = page.getByRole("region", { name: "Saved results" });
   const resultName = `Result ${job.id.slice(0, 8)}`;
   await expect(library.getByRole("button", { name: resultName })).toBeVisible();
+  await closePhonePanelSheet(page);
 
   await saveDraft(page);
   // Simulate a browser with no remembered generation results or live job.
@@ -77,9 +99,11 @@ test("reopens a verified terminal result from History for its owner", async ({
     sessionStorage.removeItem(`emotiona:generation-live:${owner}`);
   }, owner);
   await page.reload();
+  await openRunRail(page);
   await expect(library.getByRole("button", { name: resultName })).toHaveCount(
     0,
   );
+  await closePhonePanelSheet(page);
   const draftMenu = await openSavedHistory(page);
   const history = draftMenu.getByRole("region", { name: "Run history" });
   await history
@@ -103,15 +127,14 @@ test("reopens a verified terminal result from History for its owner", async ({
   await expect(history.getByRole("alert")).toHaveText(
     "Run evidence failed verification.",
   );
-  await expect(library.getByRole("button", { name: resultName })).toHaveCount(
-    0,
-  );
   await select.click();
   await closeDraftMenu(page);
+  await openRunRail(page);
   await expect(
     library.getByRole("button", { name: resultName }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(library.getByText("Retained seeds")).toBeVisible();
+  await expect(page.getByText("Retained / limit")).toBeVisible();
+  await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
@@ -126,6 +149,7 @@ test("reopens a verified terminal result from History for its owner", async ({
   await signIn(page, "studio-guest");
   expect((await page.request.get(resultPath)).status()).toBe(404);
   await openGenerate(page);
+  await openRunRail(page);
   await expect(library).toContainText("Completed and short searches");
   await expect(library.getByRole("button", { name: resultName })).toHaveCount(
     0,
@@ -139,11 +163,13 @@ test("opens and extends a real short result with independently verified artifact
   const owner = generationOwner("artifacts", info.project.name);
   const storageKey = `emotiona:generation-results:${owner}`;
   await openGenerate(page, owner);
+  await openRunRail(page);
   await page
     .getByRole("group", { name: "Budget preset" })
     .getByRole("button", { name: "Preview", exact: true })
     .click();
   const job = await start(page);
+  await openRunRail(page);
   const library = page.getByRole("region", { name: "Saved results" });
   const saved = library.getByRole("button", {
     name: `Result ${job.id.slice(0, 8)}`,
@@ -170,9 +196,11 @@ test("opens and extends a real short result with independently verified artifact
   });
 
   await page.reload();
-  await expect(saved).toHaveAttribute("aria-pressed", "true");
-  await expect(library.getByText("Retained seeds")).toBeVisible();
   await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
+  await openRunRail(page);
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Retained / limit")).toBeVisible();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Extend budget" }).click();
   const extension = page.waitForResponse(
     (res) => new URL(res.url()).pathname === `${jobs}/${job.id}/extend`,
@@ -186,7 +214,9 @@ test("opens and extends a real short result with independently verified artifact
   await expect(page.getByTestId("live-cursor")).toHaveText("1,024 / 1,024", {
     timeout: 15_000,
   });
+  await openRunRail(page);
   await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await closePhonePanelSheet(page);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -213,6 +243,7 @@ test("opens and extends a real short result with independently verified artifact
     { ...job, key: storageKey },
   );
   await page.reload();
+  await openRunRail(page);
   await expect(saved).toHaveAttribute("aria-pressed", "false");
   await saved.click();
   await expect(library.getByRole("alert")).toHaveText(
@@ -304,6 +335,7 @@ test("seeks while discovery continues and pauses the owner job without publishin
     );
 
     const job = await start(page);
+    await closePhonePanelSheet(page);
     expect(gatedJob).toBe(job.id);
     const nextBatch = () => {
       const released = db
@@ -345,6 +377,7 @@ test("seeks while discovery continues and pauses the owner job without publishin
     });
     await expect(recorded).toHaveText(earlier);
     await page.getByRole("button", { name: "End search" }).click();
+    await openRunRail(page);
     await expect(
       page.getByRole("button", { name: "Start search", exact: true }),
     ).toBeVisible();
@@ -354,6 +387,7 @@ test("seeks while discovery continues and pauses the owner job without publishin
       .getByRole("button", { name: "Preview", exact: true })
       .click();
     const next = await start(page);
+    await closePhonePanelSheet(page);
     expect(next.id).not.toBe(job.id);
     await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
     release();
@@ -424,6 +458,7 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
   test.setTimeout(60_000);
   const owner = generationOwner("reconnect", info.project.name);
   await openGenerate(page, owner);
+  await openRunRail(page);
   await page
     .getByRole("group", { name: "Budget preset" })
     .getByRole("button", { name: "Preview", exact: true })
@@ -434,11 +469,13 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
     (key) => sessionStorage.getItem(key),
     slot,
   );
+  await openRunRail(page);
   await expect(
     page
       .getByRole("region", { name: "Saved results" })
       .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
   ).toBeVisible({ timeout: 15_000 });
+  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
 
   await page.route(
@@ -493,7 +530,43 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   test.setTimeout(90_000);
   const owner = generationOwner("scale", info.project.name);
   await openGenerate(page, owner);
-  await page.getByRole("button", { name: "Standard" }).click();
+  // Check idle phone launch touch targets (>= 44px) or desktop zero-scroll before launching.
+  if (isPhoneViewport(page)) {
+    const phoneLaunch = page.locator(".generation-phone-launch");
+    await expect(phoneLaunch).toBeVisible();
+    const launchBtnBoxes = await phoneLaunch
+      .locator("button")
+      .evaluateAll((buttons) =>
+        buttons.map((button) =>
+          Math.round(button.getBoundingClientRect().height),
+        ),
+      );
+    for (const h of launchBtnBoxes) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+    await openRunRail(page);
+  } else {
+    const originalViewport = page.viewportSize();
+    for (const size of [
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(size);
+      const idleScroll = await page.evaluate(() => ({
+        scrollH: document.documentElement.scrollHeight,
+        viewH: window.innerHeight,
+        scrollW: document.documentElement.scrollWidth,
+        viewW: window.innerWidth,
+      }));
+      expect(idleScroll.scrollH).toBeLessThanOrEqual(idleScroll.viewH);
+      expect(idleScroll.scrollW).toBeLessThanOrEqual(idleScroll.viewW);
+    }
+    if (originalViewport) await page.setViewportSize(originalViewport);
+  }
+  await page
+    .getByRole("group", { name: "Budget preset" })
+    .getByRole("button", { name: "Standard", exact: true })
+    .click();
   await expect(page.getByLabel("Seed limit", { exact: true })).toHaveValue(
     "10000",
   );
@@ -524,12 +597,19 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   });
 
   const job = await start(page);
+  await closePhonePanelSheet(page);
+  await expect(page.getByTestId("live-cursor")).toHaveText("10,000 / 10,000", {
+    timeout: 30_000,
+  });
+  await openRunRail(page);
   const library = page.getByRole("region", { name: "Saved results" });
   const saved = library.getByRole("button", {
     name: `Result ${job.id.slice(0, 8)}`,
   });
   await expect(saved).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("live-cursor")).toHaveText("10,000 / 10,000");
+  await expect(page.getByText("Retained / limit")).toBeVisible();
+  await expect(page.getByText(/\/ 2,048/u).first()).toBeVisible();
+  await closePhonePanelSheet(page);
 
   expect(slimReports.length).toBeGreaterThan(0);
   for (const progress of slimReports) {
@@ -578,7 +658,6 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   const telemetryCard = page.getByRole("region", {
     name: "Telemetry and discovery curve",
   });
-  const summary = page.getByRole("region", { name: "Pool summary" });
   await expect(matrixCard).toBeVisible();
   await expect(telemetryCard).toBeVisible();
   await expect(
@@ -603,9 +682,6 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(
     telemetryCard.getByRole("button", { name: "Retained" }),
   ).toHaveAttribute("aria-pressed", "true");
-
-  await expect(summary.getByText("Retained limit")).toBeVisible();
-  await expect(summary.getByText("2,048").first()).toBeVisible();
 
   // Up to 6 vessels stay on a single row on desktop and 320px narrow-phone.
   const vesselButtons = discovery.locator(".generation-buckets button");
@@ -637,6 +713,33 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
         548,
       );
     }
+    // Zero vertical scroll on completed desktop dashboard at 1280×800 and 1440×900.
+    for (const size of [
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(size);
+      const dims = await page.evaluate(() => ({
+        scrollH: document.documentElement.scrollHeight,
+        viewH: window.innerHeight,
+        scrollW: document.documentElement.scrollWidth,
+        viewW: window.innerWidth,
+      }));
+      expect(dims.scrollH).toBeLessThanOrEqual(dims.viewH);
+      expect(dims.scrollW).toBeLessThanOrEqual(dims.viewW);
+    }
+    if (viewport) await page.setViewportSize(viewport);
+  } else {
+    const vcrHeights = await page
+      .locator(".generation-vcr button")
+      .evaluateAll((buttons) =>
+        buttons.map((button) =>
+          Math.round(button.getBoundingClientRect().height),
+        ),
+      );
+    for (const h of vcrHeights) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
   }
   await expect(discovery.locator(".generation-m-tick").first()).toBeVisible();
   await discovery.getByRole("button", { name: /No win/u }).click();
@@ -644,7 +747,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(bucketInspector).toBeVisible();
   await expect(bucketInspector.getByText(/\/ [\d,]+ cap/u)).toBeVisible();
   await expect(
-    bucketInspector.locator(".generation-mini i").first(),
+    bucketInspector.locator(".generation-div-grid .generation-mini i").first(),
   ).toBeVisible();
   await expect(
     bucketInspector.getByRole("button", { name: "View target →" }),
@@ -655,10 +758,16 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
 
+  await openRunRail(page);
   await saved.click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
-  await library.getByRole("button", { name: "Inspect payout weights" }).click();
-  const inspector = library.getByRole("region", {
+  await page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Weights" })
+    .click();
+  const weightsPanel = utilityPanel(page, "Pattern weights");
+  await expect(weightsPanel).toBeVisible();
+  const inspector = page.getByRole("region", {
     name: "Payout weight inspector",
   });
   await expect(
@@ -668,22 +777,15 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(
     inspector.getByRole("heading", { name: "Pattern weights" }),
   ).toBeVisible();
-  if (isPhoneViewport(page)) {
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
-    await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
-      .click();
-  }
-  const poolImpact = utilityPanel(page, "Pool impact");
-  await expect(poolImpact).toBeVisible();
+  await expect(weightsPanel.getByText("Pool impact")).toBeVisible();
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Shortfall", exact: true }).click();
-  await expect(
-    page.getByRole("region", { name: "Search shortfall" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "View discovery replay" }).click();
-  await expect(discovery).toBeVisible();
+
+  // Verify stage-switch non-bleed: leaving Generate restores Targets data-stage attribute.
+  await openStage(page, "Targets");
+  await expect(page.locator("main.studio-preview")).toHaveAttribute(
+    "data-stage",
+    "targets",
+  );
 
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });

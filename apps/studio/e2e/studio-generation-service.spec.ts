@@ -9,6 +9,7 @@ import {
   closePhonePanelSheet,
   isPhoneViewport,
   openStage,
+  utilityPanel,
 } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
@@ -659,16 +660,28 @@ test("keeps excluded natural observations out of generation and package weights"
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   const saved = page.getByRole("region", { name: "Saved results" });
+  if (!(await saved.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
   await saved
     .getByRole("button", { name: `Result ${full.id.slice(0, 8)}` })
     .click();
+  const runPanel = utilityPanel(page, "Run & budget");
+  await runPanel
+    .getByText("Maximum return & pool details", { exact: true })
+    .click();
   await expect(
-    saved.getByText("Pool exclusion", { exact: true }),
+    runPanel.getByText("Pool exclusion", { exact: true }),
   ).toBeVisible();
   await expect(
-    saved.getByText("Excluded rounds", { exact: true }),
+    runPanel.getByText("Excluded rounds", { exact: true }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
 
+  await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await analyze
@@ -902,13 +915,18 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await page.reload();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Generate");
-  const library = page.getByRole("region", { name: "Saved results" });
-  const inspect = library.getByRole("button", {
-    name: "Inspect payout weights",
-  });
-  await expect(inspect).toBeVisible();
-  await inspect.click();
-  const inspector = library.getByRole("region", {
+  const weightsTab = page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Weights" });
+  if (!(await weightsTab.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
+  await expect(weightsTab).toBeVisible();
+  await weightsTab.click();
+  const inspector = page.getByRole("region", {
     name: "Payout weight inspector",
   });
   await inspector.getByLabel("Payout range").selectOption("900000000");
@@ -1022,8 +1040,11 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   );
   await save.click();
   await expect(inspector.getByRole("alert")).toHaveText("Test response lost");
-  await library.getByRole("button", { name: "Hide payout weights" }).click();
-  await inspect.click();
+  await page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Bucket" })
+    .click();
+  await weightsTab.click();
   await inspector.getByLabel("Payout range").selectOption("900000000");
   await inspector.getByRole("button", { name: "900× payout" }).click();
   await inspector.getByLabel("Pin pattern 1").check();
@@ -1045,7 +1066,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     }),
   ).toMatchObject({ status: 409 });
   await expect(
-    library.getByText("Saved a new result. Verify it before export."),
+    page.getByText("Saved a new result. Verify it before export."),
   ).toBeVisible();
   await expect(
     inspector
@@ -1120,6 +1141,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
       resultDigest: source.resultDigest,
     }),
   ).toMatchObject({ status: 409 });
+  await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
@@ -1196,9 +1218,25 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   expect([pinnedCount, automaticCount]).toEqual([94, 103]);
 
   await openStage(page, "Generate");
+  const runTabAfter = page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Run" });
+  if (!(await runTabAfter.isVisible().catch(() => false))) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  } else {
+    await runTabAfter.click();
+  }
   await expect(
-    library.getByRole("button", { name: `Result ${refined.slice(0, 8)}` }),
+    page
+      .getByRole("region", { name: "Saved results" })
+      .getByRole("button", { name: `Result ${refined.slice(0, 8)}` }),
   ).toHaveAttribute("aria-pressed", "true");
+  await weightsTab.click();
+  await inspector.getByLabel("Payout range").selectOption("900000000");
+  await inspector.getByRole("button", { name: "900× payout" }).click();
   await expect(
     inspector.getByRole("heading", { name: "900× payout" }),
   ).toBeVisible();

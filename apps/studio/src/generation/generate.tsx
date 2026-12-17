@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent } from "react";
 import { useStudioSelector } from "../studio-preview/draft";
 import {
   StageInspector,
@@ -11,7 +11,7 @@ import { orchardFreeSpinsTourSeedPrefix } from "../studio-preview/orchard-free-s
 import type { EditorProps } from "../studio-preview/registry";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
-import { targetSelection } from "../targets/live-mix-display";
+import { multiplier, targetSelection } from "../targets/live-mix-display";
 import {
   registerTourEphemeralJob,
   unregisterTourEphemeralJob,
@@ -43,12 +43,11 @@ import {
   CommandStrip,
   Discovery,
   PoolSummary,
-  ShortfallCard,
-  ShortfallInspectorContent,
+  Shortfalls,
   shortfallCount,
   vesselShade,
 } from "./discovery";
-import type { CommandStripProps } from "./discovery";
+import type { CommandStripProps, DiscoveryInspectorContext } from "./discovery";
 import { isWorking, useLiveGeneration } from "./live-run";
 import {
   readLiveGeneration,
@@ -56,6 +55,7 @@ import {
   writeLiveGeneration,
 } from "./live-state";
 import type { LiveGeneration } from "./live-state";
+import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
 import { useGenerationSelection, verifyGenerationSelection } from "./selection";
 import type { SavedGenerationRun } from "./selection";
@@ -69,18 +69,50 @@ import "./generation.css";
 const legacyMaxRetainedSeeds = 2048;
 
 const presets = {
-  Preview: { seedBudget: 512, maxRetained: 512, seconds: 15 },
-  Standard: { seedBudget: 10_000, maxRetained: 2048, seconds: 60 },
-  Thorough: { seedBudget: 100_000, maxRetained: 10_000, seconds: 180 },
-  Exhaustive: { seedBudget: 500_000, maxRetained: 10_000, seconds: 600 },
-};
+  Preview: {
+    seedBudget: 512,
+    maxRetained: 512,
+    seconds: 15,
+    shortSeeds: "512",
+  },
+  Standard: {
+    seedBudget: 10_000,
+    maxRetained: 2048,
+    seconds: 60,
+    shortSeeds: "10k",
+  },
+  Thorough: {
+    seedBudget: 100_000,
+    maxRetained: 10_000,
+    seconds: 180,
+    shortSeeds: "100k",
+  },
+  Exhaustive: {
+    seedBudget: 500_000,
+    maxRetained: 10_000,
+    seconds: 600,
+    shortSeeds: "500k",
+  },
+} as const;
 
-type Budget = (typeof presets)["Preview"];
-type Preset = keyof typeof presets | "Custom";
+type PresetName = keyof typeof presets;
+type Budget = { seedBudget: number; maxRetained: number; seconds: number };
+type Preset = PresetName | "Custom";
+type RailMode = "bucket" | "run" | "weights";
 type Extension = Pick<GenerationJob, "id" | "seedCount" | "failure"> & {
   maxRetained: number;
   retentionPolicy: RetentionPolicy;
 };
+
+const presetOrder: readonly PresetName[] = [
+  "Preview",
+  "Standard",
+  "Thorough",
+  "Exhaustive",
+];
+const percentFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 4,
+});
 
 export function retainedOutcomesFloor(targets: LinesDraft["targets"]): number {
   const ledger = buildAllocationLedger(targets);
@@ -101,24 +133,168 @@ export function retainedOutcomesFloor(targets: LinesDraft["targets"]): number {
   return zeroFloor + rangesFloor;
 }
 
-function BudgetForm({
+function useIsTabletViewport(): boolean {
+  const [tablet, setTablet] = useState(
+    () =>
+      window.matchMedia("(min-width: 641px) and (max-width: 1099px)").matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia(
+      "(min-width: 641px) and (max-width: 1099px)",
+    );
+    const update = () => setTablet(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return tablet;
+}
+
+function RailSegmentedSwitcher({
+  railMode,
+  hasGap,
+  onSelectMode,
+}: {
+  railMode: RailMode;
+  hasGap: boolean;
+  onSelectMode: (mode: RailMode) => void;
+}) {
+  return (
+    <div
+      className="generation-rail-seg"
+      role="group"
+      aria-label="Inspector views"
+    >
+      <button
+        type="button"
+        className={railMode === "bucket" ? "is-on" : undefined}
+        aria-pressed={railMode === "bucket"}
+        onClick={() => onSelectMode("bucket")}
+      >
+        Bucket
+      </button>
+      <button
+        type="button"
+        className={railMode === "run" ? "is-on" : undefined}
+        aria-pressed={railMode === "run"}
+        data-tour="generate-run-tab"
+        onClick={() => onSelectMode("run")}
+      >
+        Run
+        {hasGap && <span className="generation-r-dot" aria-hidden="true" />}
+      </button>
+      <button
+        type="button"
+        className={railMode === "weights" ? "is-on" : undefined}
+        aria-pressed={railMode === "weights"}
+        aria-expanded={railMode === "weights"}
+        data-tour="generate-weights-toggle"
+        onClick={() => onSelectMode("weights")}
+      >
+        Weights
+      </button>
+    </div>
+  );
+}
+
+function RunShortfallBreakdown({
+  report,
+  failureMessage,
+}: {
+  report: GenerationReport;
+  failureMessage?: string | null | undefined;
+}) {
+  const missingPayouts = report.groups.flatMap((group) =>
+    group.buckets
+      .filter((item) => item.diversity.distinctSeeds === 0)
+      .map((item) => item.payout),
+  );
+  if (
+    report.shortfalls.length === 0 &&
+    missingPayouts.length === 0 &&
+    !failureMessage
+  ) {
+    return null;
+  }
+  return (
+    <div
+      className="generation-rail-gap"
+      role="region"
+      aria-label="Search shortfall"
+    >
+      {report.shortfalls
+        .slice(0, 4)
+        .map(({ scope, lower, upper, required, actual }) => {
+          const pct =
+            required.distinctSeeds > 0
+              ? Math.min(
+                  100,
+                  Math.round(
+                    (actual.distinctSeeds / required.distinctSeeds) * 100,
+                  ),
+                )
+              : 0;
+          return (
+            <div
+              key={`${scope}-${lower}-${upper}`}
+              className="generation-rail-gap-item"
+            >
+              <div className="generation-rail-gap-head">
+                <b className="generation-gold">
+                  {payoutRange(lower, upper)} shortfall
+                </b>
+                <b className="generation-gold">
+                  {actual.distinctSeeds.toLocaleString()} /{" "}
+                  {required.distinctSeeds.toLocaleString()} seeds
+                </b>
+              </div>
+              <div className="generation-mini" aria-hidden="true">
+                <i style={{ width: `${pct}%`, background: "#ff869f" }} />
+              </div>
+            </div>
+          );
+        })}
+      {missingPayouts.length > 0 && (
+        <small className="generation-rail-gap-note">
+          Missing payouts:{" "}
+          {missingPayouts
+            .slice(0, 6)
+            .map((payout) => multiplier(payout))
+            .join(", ")}
+          {missingPayouts.length > 6
+            ? ` +${missingPayouts.length - 6} more`
+            : ""}
+        </small>
+      )}
+      <small className="generation-rail-gap-note">
+        {failureMessage ??
+          "Raise seed budget from checkpoint to finish rare bucket diversity."}
+      </small>
+    </div>
+  );
+}
+
+function RailBudgetForm({
   source,
   busy,
+  selectedPreset,
+  onSelectPreset,
   start,
   extend,
   clear,
   roundTargetsRevision,
   retainedFloor = 0,
 }: {
-  source?: Extension;
+  source?: Extension | undefined;
   busy: boolean;
+  selectedPreset: PresetName;
+  onSelectPreset: (preset: PresetName) => void;
   start: (budget: Budget, approvedRevision?: number) => void;
   extend: (
     source: Extension,
     budget: Budget,
     approvedRevision?: number,
   ) => void;
-  clear?: () => void;
+  clear?: (() => void) | undefined;
   roundTargetsRevision?: number | undefined;
   retainedFloor?: number;
 }) {
@@ -126,13 +302,21 @@ function BudgetForm({
   const payoutOnly = roundTargetsRevision !== undefined;
   const payoutOnlyApproved =
     payoutOnly && approvedRevision === roundTargetsRevision;
-  const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Standard");
+  const [customMode, setCustomMode] = useState<boolean>(Boolean(source));
+  const preset: Preset = source || customMode ? "Custom" : selectedPreset;
   const isLegacy = source?.retentionPolicy === "global-limit";
   const seedCeiling = isLegacy ? legacyMaxSeedBudget : maxSeedBudget;
   const retainedCeiling = isLegacy ? legacyMaxRetainedSeeds : maxRetainedSeeds;
   const retainedOnly = source?.failure === "retained_outcomes";
   const [custom, setCustom] = useState<Budget>(() => {
-    if (!source) return presets.Standard;
+    if (!source) {
+      const p = presets[selectedPreset];
+      return {
+        seedBudget: p.seedBudget,
+        maxRetained: p.maxRetained,
+        seconds: p.seconds,
+      };
+    }
     if (source.retentionPolicy === "global-limit") {
       return {
         seedBudget: Math.min(legacyMaxSeedBudget, source.seedCount * 2),
@@ -166,7 +350,15 @@ function BudgetForm({
       seconds: presets.Standard.seconds,
     };
   });
-  const budget = preset === "Custom" ? custom : presets[preset];
+
+  const budget: Budget =
+    preset === "Custom"
+      ? custom
+      : {
+          seedBudget: presets[preset].seedBudget,
+          maxRetained: presets[preset].maxRetained,
+          seconds: presets[preset].seconds,
+        };
   const seedMinimum = source?.seedCount ?? 1;
   const retainedMinimum = source?.maxRetained ?? 1;
   const floorBlocked = !isLegacy && retainedFloor > budget.maxRetained;
@@ -194,39 +386,57 @@ function BudgetForm({
   return (
     <form
       id="generation-budget-form"
-      className="studio-preview-card generation-card"
+      className="generation-rail-form"
       data-tour={source ? undefined : "generate-budget"}
       onSubmit={submit}
     >
-      <h2>{source ? "Extend search budget" : "Search budget"}</h2>
-      {!source && (
+      {source ? (
+        <div className="generation-rail-ext-head">
+          <h4>Extend search budget</h4>
+          <small>
+            {retainedOnly
+              ? "This checkpoint saturated all positive payout buckets before meeting diversity minima. Raise the retained seed limit to continue."
+              : "Increase a limit to continue discovery using this checkpoint’s frozen payout plan."}
+          </small>
+        </div>
+      ) : (
         <div
-          className="studio-preview-actions generation-actions"
+          className="generation-preset-grid"
           role="group"
           aria-label="Budget preset"
         >
-          {(
-            ["Preview", "Standard", "Thorough", "Exhaustive", "Custom"] as const
-          ).map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={option === preset}
-              onClick={() => {
-                if (option === "Custom") setCustom(budget);
-                setPreset(option);
-              }}
-            >
-              {option}
-            </button>
-          ))}
+          {presetOrder.map((option) => {
+            const p = presets[option];
+            const active = preset === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                className={`generation-p-card${active ? " is-on" : ""}`}
+                aria-pressed={active}
+                aria-label={option}
+                onClick={() => {
+                  setCustomMode(false);
+                  onSelectPreset(option);
+                }}
+              >
+                <b>{option}</b>
+                <small aria-hidden="true">
+                  {p.seedBudget.toLocaleString()} ·{" "}
+                  {p.maxRetained.toLocaleString()} cap
+                </small>
+              </button>
+            );
+          })}
         </div>
       )}
-      <div className="generation-limits">
+
+      <div className="generation-limits-3">
         <label>
-          Seed limit{" "}
+          <span aria-hidden="true">Seeds</span>
           <input
             type="number"
+            aria-label="Seed limit"
             value={budget.seedBudget || ""}
             readOnly={preset !== "Custom"}
             min={seedMinimum}
@@ -241,9 +451,10 @@ function BudgetForm({
           />
         </label>
         <label>
-          Retained seed limit{" "}
+          <span aria-hidden="true">Retained</span>
           <input
             type="number"
+            aria-label="Retained seed limit"
             value={budget.maxRetained || ""}
             readOnly={preset !== "Custom"}
             min={retainedMinimum}
@@ -261,9 +472,10 @@ function BudgetForm({
           />
         </label>
         <label>
-          Pause after (seconds){" "}
+          <span aria-hidden="true">Timeout</span>
           <input
             type="number"
+            aria-label="Pause after (seconds)"
             value={budget.seconds || ""}
             readOnly={preset !== "Custom"}
             min={1}
@@ -278,25 +490,9 @@ function BudgetForm({
           />
         </label>
       </div>
-      <p>
-        Retained seeds are apportioned across payout buckets and bound
-        checkpoint storage. The time limit counts from submission or resume,
-        including time in the queue. A connected Generate tab requests the
-        pause, or requests it when you return.
-      </p>
-      <p>
-        A complete payout pool requires every positive payout and all diversity
-        minima. A search that reaches its limits can return partial evidence.
-      </p>
-      {source && (
-        <p>
-          {retainedOnly
-            ? "This checkpoint saturated all positive payout buckets before meeting diversity minima. Raise the retained seed limit to continue."
-            : "Increase a limit to continue discovery using this checkpoint’s frozen payout plan."}
-        </p>
-      )}
+
       {payoutOnly && (
-        <label>
+        <label className="generation-payout-only-check">
           <input
             type="checkbox"
             checked={payoutOnlyApproved}
@@ -311,16 +507,35 @@ function BudgetForm({
             : "Search payout targets only"}
         </label>
       )}
+
       {floorBlocked && (
-        <p role="alert">
+        <p role="alert" className="generation-rail-alert">
           These diversity minima need at least {retainedFloor.toLocaleString()}{" "}
           retained outcomes. Raise retained outcomes or lower the minima.
         </p>
       )}
-      <div className="studio-preview-actions generation-actions">
+
+      <div className="generation-rail-submit-row">
+        {!source && (
+          <button
+            type="button"
+            className="studio-preview-outline"
+            aria-pressed={customMode}
+            onClick={() => {
+              if (!customMode) {
+                setCustom(budget);
+                setCustomMode(true);
+              } else {
+                setCustomMode(false);
+              }
+            }}
+          >
+            {customMode ? "Preset" : "Custom"}
+          </button>
+        )}
         <button
           type="submit"
-          className="studio-preview-primary"
+          className="studio-preview-primary generation-rail-submit"
           data-tour={source ? undefined : "generate-start"}
           disabled={!canSubmit || busy || (payoutOnly && !payoutOnlyApproved)}
         >
@@ -331,6 +546,7 @@ function BudgetForm({
             : payoutOnly
               ? "Start payout-only search"
               : "Start search"}
+          <span aria-hidden="true"> ▶</span>
         </button>
         {clear && (
           <button
@@ -343,6 +559,299 @@ function BudgetForm({
         )}
       </div>
     </form>
+  );
+}
+
+function RailSavedResults({
+  refinedId,
+  onSelected,
+}: {
+  refinedId?: string | undefined;
+  onSelected?: (() => void) | undefined;
+}) {
+  const selection = useGenerationSelection();
+  const [issue, setIssue] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function select(run: SavedGenerationRun) {
+    if (!selection) return;
+    request.current?.abort();
+    const next = new AbortController();
+    request.current = next;
+    setIssue("");
+    setPending(run.id);
+    try {
+      const report = await verifyGenerationSelection(
+        run,
+        selection.owner,
+        next.signal,
+      );
+      if (next.signal.aborted) return;
+      selection.select(run, report);
+      onSelected?.();
+      emitTourEvent({ type: "generate:saved-select", runId: run.id });
+    } catch (error) {
+      if (!next.signal.aborted)
+        setIssue(
+          missingGeneration(error)
+            ? "This saved result has expired or is unavailable."
+            : generationMessage(error),
+        );
+    } finally {
+      if (!next.signal.aborted) setPending(null);
+    }
+  }
+
+  const active = selection?.current;
+  return (
+    <section
+      className="generation-rail-saved"
+      data-tour="generate-saved-results"
+      aria-label="Saved results"
+    >
+      <div className="generation-b-head">
+        <h3>Saved results</h3>
+        <small>24h retention</small>
+      </div>
+      {selection?.saved.length ? (
+        <ul className="generation-saved generation-saved-chips">
+          {selection.saved.map((run) => (
+            <li key={run.id}>
+              <button
+                type="button"
+                className={run.id === active?.id ? "is-on" : undefined}
+                aria-pressed={run.id === active?.id}
+                disabled={pending === run.id}
+                onClick={() => void select(run)}
+              >
+                {pending === run.id ? "Opening" : "Result"} {run.id.slice(0, 8)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="generation-rail-empty">
+          Completed and short searches with results appear here for 24 hours.
+        </p>
+      )}
+      {refinedId && active?.id === refinedId && (
+        <p role="status" className="generation-rail-note">
+          Saved a new result. Verify it before export.
+        </p>
+      )}
+      {issue && (
+        <p role="alert" className="generation-rail-alert">
+          {issue}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function RunConsoleContent({
+  isIdle,
+  activeReport,
+  hasGap,
+  failureMessage,
+  extensionSource,
+  onCloseExtension,
+  busy,
+  selectedPreset,
+  onSelectPreset,
+  start,
+  extend,
+  roundTargetsRevision,
+  retainedFloor,
+  showSavedResults,
+  refinedId,
+  onAnalyze,
+}: {
+  isIdle: boolean;
+  activeReport: GenerationReport | null;
+  hasGap: boolean;
+  failureMessage?: string | null | undefined;
+  extensionSource?: Extension | undefined;
+  onCloseExtension?: (() => void) | undefined;
+  busy: boolean;
+  selectedPreset: PresetName;
+  onSelectPreset: (preset: PresetName) => void;
+  start: (budget: Budget, approvedRevision?: number) => void;
+  extend: (
+    source: Extension,
+    budget: Budget,
+    approvedRevision?: number,
+  ) => void;
+  roundTargetsRevision?: number | undefined;
+  retainedFloor: number;
+  showSavedResults: boolean;
+  refinedId?: string | undefined;
+  onAnalyze?: (() => void) | undefined;
+}) {
+  const totalBuckets = activeReport
+    ? activeReport.groups.reduce((sum, group) => sum + group.buckets.length, 0)
+    : 0;
+  const saturatedBuckets = activeReport
+    ? activeReport.groups.reduce((sum, group) => sum + group.saturatedCount, 0)
+    : 0;
+  const hasPoolDetails = Boolean(
+    activeReport &&
+    (activeReport.maximumReturn ||
+      activeReport.unclassifiedAttempts > 0 ||
+      activeReport.shortfalls.length > 0),
+  );
+
+  return (
+    <div className="generation-rail-body">
+      {activeReport && hasGap && (
+        <RunShortfallBreakdown
+          report={activeReport}
+          failureMessage={failureMessage}
+        />
+      )}
+
+      <RailBudgetForm
+        key={extensionSource ? `ext-${extensionSource.id}` : "new-search"}
+        source={extensionSource}
+        busy={busy}
+        selectedPreset={selectedPreset}
+        onSelectPreset={onSelectPreset}
+        start={start}
+        extend={extend}
+        clear={onCloseExtension}
+        roundTargetsRevision={roundTargetsRevision}
+        retainedFloor={retainedFloor}
+      />
+
+      <div className="generation-r-rows">
+        <div className="generation-r-row">
+          <span>Assigned RTP</span>
+          <b>
+            {activeReport
+              ? `${percentFormat.format(activeReport.assignedRtp)}%`
+              : "—"}
+          </b>
+        </div>
+        <div className="generation-r-row">
+          <span>Missing payouts</span>
+          <b
+            className={
+              activeReport
+                ? activeReport.missingKeys > 0
+                  ? "generation-gold"
+                  : "generation-green"
+                : undefined
+            }
+          >
+            {activeReport ? activeReport.missingKeys.toLocaleString() : "0"}
+          </b>
+        </div>
+        {activeReport ? (
+          <>
+            <div className="generation-r-row">
+              <span>Retained / limit</span>
+              <b>
+                {activeReport.retained.toLocaleString()} /{" "}
+                {activeReport.maxRetained.toLocaleString()}
+              </b>
+            </div>
+            {activeReport.retentionPolicy === "per-bucket" && (
+              <div className="generation-r-row">
+                <span>Saturated buckets</span>
+                <b>
+                  {saturatedBuckets.toLocaleString()} /{" "}
+                  {totalBuckets.toLocaleString()}
+                </b>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="generation-r-row">
+            <span>Diversity floor</span>
+            <b>{(retainedFloor ?? 0).toLocaleString()} retained min</b>
+          </div>
+        )}
+      </div>
+
+      {activeReport && hasPoolDetails && (
+        <details className="generation-rail-details">
+          <summary>
+            {activeReport.maximumReturn
+              ? "Maximum return & pool details"
+              : "Pool details"}
+          </summary>
+          <div className="generation-rail-details-body">
+            <PoolSummary report={activeReport} />
+            <Shortfalls items={activeReport.shortfalls} />
+          </div>
+        </details>
+      )}
+
+      {showSavedResults && <RailSavedResults refinedId={refinedId} />}
+
+      {!isIdle && activeReport && !hasGap && onAnalyze && (
+        <button
+          type="button"
+          className="studio-preview-soft studio-preview-full"
+          onClick={onAnalyze}
+        >
+          Analyze selected result<span aria-hidden="true"> →</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PhoneLaunchStrip({
+  selectedPreset,
+  onSelectPreset,
+  disabled,
+  payoutOnly,
+  onLaunch,
+}: {
+  selectedPreset: PresetName;
+  onSelectPreset: (preset: PresetName) => void;
+  disabled: boolean;
+  payoutOnly: boolean;
+  onLaunch: () => void;
+}) {
+  const chosen = presets[selectedPreset];
+  return (
+    <div className="generation-phone-launch" aria-label="Quick launch">
+      <div
+        className="generation-p-pills"
+        role="group"
+        aria-label="Phone budget preset"
+      >
+        {presetOrder.map((option) => {
+          const p = presets[option];
+          const active = selectedPreset === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              className={active ? "is-on" : undefined}
+              aria-pressed={active}
+              onClick={() => onSelectPreset(option)}
+            >
+              <span>{option === "Exhaustive" ? "Max" : option}</span>
+              <small>{p.shortSeeds}</small>
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className="studio-preview-primary generation-phone-start"
+        disabled={disabled}
+        onClick={onLaunch}
+      >
+        {payoutOnly
+          ? "Review payout-only launch"
+          : `▶ Start search (${chosen.seedBudget.toLocaleString()} seeds)`}
+      </button>
+    </div>
   );
 }
 
@@ -364,39 +873,6 @@ const failures: Record<string, string> = {
   replay_failed: "The worker could not replay an outcome.",
   invalid_checkpoint: "The worker could not verify the checkpoint.",
 };
-
-type GenerateTab = "discovery" | "shortfall";
-
-function GenerateSubTabs({
-  activeTab,
-  onSelect,
-}: {
-  activeTab: GenerateTab;
-  onSelect: (tab: GenerateTab) => void;
-}) {
-  return (
-    <div
-      className="studio-preview-tabs generation-tabs"
-      role="group"
-      aria-label="Generate views"
-    >
-      <button
-        type="button"
-        aria-pressed={activeTab === "discovery"}
-        onClick={() => onSelect("discovery")}
-      >
-        Discovery
-      </button>
-      <button
-        type="button"
-        aria-pressed={activeTab === "shortfall"}
-        onClick={() => onSelect("shortfall")}
-      >
-        Shortfall
-      </button>
-    </div>
-  );
-}
 
 function summarizeStatus(report: GenerationReport, job?: GenerationJob | null) {
   const hasGap =
@@ -422,28 +898,32 @@ function LiveJob({
   owner,
   autoPlay,
   placeholderGroups,
+  selectedPreset,
+  onSelectPreset,
   forget,
   start,
   extend,
   busy,
   roundTargetsRevision,
   retainedFloor,
-  activeTab,
-  onSelectTab,
-  inspectingWeights,
+  railMode,
+  onSelectRailMode,
   weightTarget,
   weightSnapshot,
-  onToggleWeights,
   onOpenWeightPayout,
   onInspectChange,
+  onSavedWeights,
+  refinedId,
+  isTablet,
   onViewTarget,
   onAnalyze,
-  onOpenBudget,
 }: {
   live: LiveGeneration;
   owner: string;
   autoPlay: boolean;
   placeholderGroups: GenerationReport["groups"];
+  selectedPreset: PresetName;
+  onSelectPreset: (preset: PresetName) => void;
   forget: () => void;
   start: (budget: Budget, approvedRevision?: number) => void;
   extend: (
@@ -452,22 +932,23 @@ function LiveJob({
     approvedRevision?: number,
   ) => void;
   busy: boolean;
-  roundTargetsRevision: number | undefined;
+  roundTargetsRevision?: number | undefined;
   retainedFloor: number;
-  activeTab: GenerateTab;
-  onSelectTab: (tab: GenerateTab) => void;
-  inspectingWeights: boolean;
+  railMode: RailMode;
+  onSelectRailMode: (mode: RailMode) => void;
   weightTarget: WeightInspectorTarget | undefined;
   weightSnapshot: WeightInspectorSnapshot | null;
-  onToggleWeights: (open: boolean) => void;
   onOpenWeightPayout: (groupId: string, payout: bigint) => void;
   onInspectChange: (snapshot: WeightInspectorSnapshot | null) => void;
+  onSavedWeights: (run: SavedGenerationRun, report: GenerationReport) => void;
+  refinedId?: string | undefined;
+  isTablet: boolean;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
   onAnalyze?: (() => void) | undefined;
-  onOpenBudget: () => void;
 }) {
   const selection = useGenerationSelection();
+  const { openInspector } = useStageInspector();
   const run = useLiveGeneration(live, owner, (ref) => {
     selection?.remember(ref);
     unregisterTourEphemeralJob(ref.id);
@@ -524,7 +1005,7 @@ function LiveJob({
   const hasDiscovery = run.ownerVerified && frames.length > 0;
   const activeReport =
     (run.ownerVerified ? last?.report : undefined) ?? selection?.report ?? null;
-  const fallbackGroup = activeReport?.groups[0];
+  const fallbackGroup = activeReport?.groups[0] ?? placeholderGroups[0];
   const canInspectWeights = Boolean(selection?.current && selection.report);
   const statusInfo = activeReport
     ? summarizeStatus(activeReport, job)
@@ -562,6 +1043,15 @@ function LiveJob({
         )
       : 0;
 
+  const openRunRail = useCallback(
+    (withExtension = false) => {
+      if (withExtension) setExtension(true);
+      onSelectRailMode("run");
+      openInspector();
+    },
+    [onSelectRailMode, openInspector],
+  );
+
   const commandBar: Omit<CommandStripProps, "vcr" | "progressPct"> = {
     statusText,
     beaconState,
@@ -574,8 +1064,7 @@ function LiveJob({
     warnProgress:
       beaconState === "warn" || Boolean(job?.failure) || statusInfo.hasGap,
     shortfallBadge: gapCount > 0 ? gapCount : undefined,
-    onReviewShortfall:
-      gapCount > 0 ? () => onSelectTab("shortfall") : undefined,
+    onReviewShortfall: gapCount > 0 ? () => openRunRail(false) : undefined,
     onPauseJob:
       job && run.ownerVerified && isWorking(job)
         ? () => void run.control("pause")
@@ -590,17 +1079,12 @@ function LiveJob({
         : undefined,
     jobActionsDisabled: run.busy || canReconnect,
     onExtendBudget:
-      canExtend && !extension
-        ? () => {
-            setExtension(true);
-            onOpenBudget();
-          }
-        : undefined,
+      canExtend && !extension ? () => openRunRail(true) : undefined,
     onAnalyze:
       terminal && !statusInfo.hasGap && saved && onAnalyze
         ? onAnalyze
         : undefined,
-    onOpenBudget: terminal ? onOpenBudget : undefined,
+    onOpenBudget: terminal ? () => openRunRail(false) : undefined,
     failureMessage: job && run.ownerVerified ? failureMessage : undefined,
     issue: run.issue || undefined,
     canReconnect,
@@ -609,288 +1093,174 @@ function LiveJob({
     onForget: run.connection === "unavailable" ? forget : undefined,
   };
 
-  const poolImpactOverride: { title: string; content: ReactNode } | undefined =
-    inspectingWeights && canInspectWeights
-      ? {
-          title: "Pool impact",
-          content: (
-            <PoolImpactContent
-              snapshot={weightSnapshot}
-              report={selection?.report ?? activeReport}
-              hasGap={statusInfo.hasGap}
-              onReviewShortfall={() => {
-                onToggleWeights(false);
-                onSelectTab("shortfall");
-              }}
-              onCloseWeights={() => onToggleWeights(false)}
-            />
-          ),
-        }
-      : undefined;
-
   const progressPct =
     job && job.seedCount > 0 ? (job.cursor / job.seedCount) * 100 : 0;
 
-  return (
-    <>
-      {activeTab === "shortfall" ? (
-        <>
-          <StageInspector
-            title={poolImpactOverride?.title ?? "Bucket inspector"}
-          >
-            {poolImpactOverride ? (
-              poolImpactOverride.content
-            ) : (
-              <ShortfallInspectorContent
-                report={activeReport}
-                statusLabel={statusInfo.label}
-                hasGap={statusInfo.hasGap}
-                canInspectWeights={canInspectWeights}
-                onInspectWeights={
-                  canInspectWeights
-                    ? () => {
-                        onSelectTab("discovery");
-                        onToggleWeights(true);
-                      }
-                    : undefined
-                }
-                onViewDiscovery={() => onSelectTab("discovery")}
-              />
-            )}
-          </StageInspector>
-          <CommandStrip {...commandBar} progressPct={progressPct} />
-          <ShortfallCard
-            report={activeReport}
-            statusLabel={statusInfo.label}
-            failureMessage={failureMessage}
-            canExtend={Boolean(canExtend)}
-            canInspectWeights={canInspectWeights}
-            onExtend={canExtend ? () => setExtension(true) : undefined}
-            onInspectWeights={
-              canInspectWeights
-                ? () => {
-                    onSelectTab("discovery");
-                    onToggleWeights(true);
-                  }
-                : undefined
-            }
-            onViewDiscovery={() => onSelectTab("discovery")}
+  const extensionSource: Extension | undefined =
+    canExtend && extension && job && last
+      ? {
+          id: job.id,
+          seedCount: job.seedCount,
+          maxRetained: last.report.maxRetained,
+          failure: job.failure,
+          retentionPolicy: last.report.retentionPolicy,
+        }
+      : undefined;
+
+  const railTitle =
+    railMode === "bucket"
+      ? "Bucket inspector"
+      : railMode === "weights"
+        ? "Pattern weights"
+        : "Run & budget";
+
+  function renderRail({ group, shade, isIdle }: DiscoveryInspectorContext) {
+    return (
+      <StageInspector title={railTitle}>
+        <div className="generation-rail-console">
+          <RailSegmentedSwitcher
+            railMode={railMode}
+            hasGap={gapCount > 0}
+            onSelectMode={onSelectRailMode}
           />
-          {canExtend && extension && (
-            <BudgetForm
-              source={{
-                id: job.id,
-                seedCount: job.seedCount,
-                maxRetained: last.report.maxRetained,
-                failure: job.failure,
-                retentionPolicy: last.report.retentionPolicy,
-              }}
-              busy={busy}
-              start={start}
-              extend={extend}
-              clear={() => setExtension(false)}
-              roundTargetsRevision={roundTargetsRevision}
-              retainedFloor={retainedFloor}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          {hasDiscovery ? (
-            <Discovery
-              frames={frames}
-              placeholderGroups={placeholderGroups}
-              runId={live.id}
-              autoPlay={autoPlay}
-              liveRunning={working}
-              commandBar={commandBar}
-              onViewTarget={onViewTarget}
+          {railMode === "bucket" ? (
+            <BucketInspectorContent
+              group={group}
+              shade={shade}
+              isIdle={isIdle}
               weightedPayouts={weightSnapshot?.weightedPayouts}
               dirtyPayout={weightSnapshot?.dirtyPayout}
               onInspectPayout={
                 canInspectWeights ? onOpenWeightPayout : undefined
               }
-              inspectorOverride={poolImpactOverride}
+              onViewTarget={onViewTarget}
             />
-          ) : (
-            <>
-              <StageInspector
-                title={poolImpactOverride?.title ?? "Bucket inspector"}
-              >
-                {poolImpactOverride ? (
-                  poolImpactOverride.content
-                ) : (
-                  <BucketInspectorContent
-                    group={fallbackGroup}
-                    shade={fallbackGroup ? vesselShade(0) : undefined}
-                    weightedPayouts={weightSnapshot?.weightedPayouts}
-                    dirtyPayout={weightSnapshot?.dirtyPayout}
-                    onInspectPayout={
-                      canInspectWeights ? onOpenWeightPayout : undefined
-                    }
-                    onViewTarget={onViewTarget}
-                  />
+          ) : railMode === "run" ? (
+            <RunConsoleContent
+              isIdle={false}
+              activeReport={activeReport}
+              hasGap={statusInfo.hasGap}
+              failureMessage={failureMessage}
+              extensionSource={extensionSource}
+              onCloseExtension={
+                extensionSource ? () => setExtension(false) : undefined
+              }
+              busy={busy}
+              selectedPreset={selectedPreset}
+              onSelectPreset={onSelectPreset}
+              start={start}
+              extend={extend}
+              roundTargetsRevision={roundTargetsRevision}
+              retainedFloor={retainedFloor}
+              showSavedResults={run.ownerVerified}
+              refinedId={refinedId}
+              onAnalyze={saved && onAnalyze ? onAnalyze : undefined}
+            />
+          ) : canInspectWeights && selection?.current ? (
+            isTablet ? (
+              <PoolImpactContent
+                snapshot={weightSnapshot}
+                report={selection.report ?? activeReport}
+                hasGap={statusInfo.hasGap}
+                onReviewShortfall={() => onSelectRailMode("run")}
+                onCloseWeights={() => onSelectRailMode("bucket")}
+              />
+            ) : (
+              <div className="generation-rail-weights">
+                {refinedId && selection.current.id === refinedId && (
+                  <p role="status" className="generation-rail-note">
+                    Saved a new result. Verify it before export.
+                  </p>
                 )}
-              </StageInspector>
-              <CommandStrip {...commandBar} progressPct={progressPct} />
-            </>
-          )}
-          {canExtend && extension && (
-            <BudgetForm
-              source={{
-                id: job.id,
-                seedCount: job.seedCount,
-                maxRetained: last.report.maxRetained,
-                failure: job.failure,
-                retentionPolicy: last.report.retentionPolicy,
-              }}
-              busy={busy}
-              start={start}
-              extend={extend}
-              clear={() => setExtension(false)}
-              roundTargetsRevision={roundTargetsRevision}
-              retainedFloor={retainedFloor}
-            />
-          )}
-          {terminal && !extension && (
-            <BudgetForm
-              busy={busy}
-              start={start}
-              extend={extend}
-              roundTargetsRevision={roundTargetsRevision}
-              retainedFloor={retainedFloor}
-            />
-          )}
-          {run.ownerVerified && (
-            <SavedResults
-              inspecting={inspectingWeights}
-              weightTarget={weightTarget}
-              onToggleInspect={onToggleWeights}
-              onInspectChange={onInspectChange}
-            />
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-function SavedResults({
-  inspecting,
-  weightTarget,
-  onToggleInspect,
-  onInspectChange,
-}: {
-  inspecting: boolean;
-  weightTarget: WeightInspectorTarget | undefined;
-  onToggleInspect: (open: boolean) => void;
-  onInspectChange: (snapshot: WeightInspectorSnapshot | null) => void;
-}) {
-  const selection = useGenerationSelection();
-  const [issue, setIssue] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
-  const [refined, setRefined] = useState<string>();
-  const request = useRef<AbortController | null>(null);
-  const weightContainerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => () => request.current?.abort(), []);
-
-  useEffect(() => {
-    if (inspecting && weightTarget && weightContainerRef.current) {
-      weightContainerRef.current.scrollIntoView({ block: "nearest" });
-    }
-  }, [inspecting, weightTarget]);
-
-  async function select(run: SavedGenerationRun) {
-    if (!selection) return;
-    request.current?.abort();
-    const next = new AbortController();
-    request.current = next;
-    setIssue("");
-    setPending(run.id);
-    try {
-      const report = await verifyGenerationSelection(
-        run,
-        selection.owner,
-        next.signal,
-      );
-      if (next.signal.aborted) return;
-      selection.select(run, report);
-      onToggleInspect(false);
-      emitTourEvent({ type: "generate:saved-select", runId: run.id });
-    } catch (error) {
-      if (!next.signal.aborted)
-        setIssue(
-          missingGeneration(error)
-            ? "This saved result has expired or is unavailable."
-            : generationMessage(error),
-        );
-    } finally {
-      if (!next.signal.aborted) setPending(null);
-    }
-  }
-  const active = selection?.current;
-  return (
-    <section
-      className="studio-preview-card generation-card"
-      data-tour="generate-saved-results"
-      aria-label="Saved results"
-    >
-      <h2>Saved results</h2>
-      {selection?.saved.length ? (
-        <ul className="generation-saved">
-          {selection.saved.map((run) => (
-            <li key={run.id}>
+                <details className="generation-rail-details">
+                  <summary>Pool impact</summary>
+                  <div className="generation-rail-details-body">
+                    <PoolImpactContent
+                      snapshot={weightSnapshot}
+                      report={selection.report ?? activeReport}
+                      hasGap={statusInfo.hasGap}
+                      onReviewShortfall={() => onSelectRailMode("run")}
+                      onCloseWeights={() => onSelectRailMode("bucket")}
+                    />
+                  </div>
+                </details>
+                <WeightInspector
+                  run={selection.current}
+                  owner={selection.owner}
+                  initialTarget={weightTarget}
+                  onInspectChange={onInspectChange}
+                  onSaved={onSavedWeights}
+                />
+              </div>
+            )
+          ) : (
+            <div className="generation-bucket-empty">
+              <h3>No saved result selected</h3>
+              <p>
+                Select a completed result in Run to adjust pattern weights while
+                keeping exact payout math locked.
+              </p>
               <button
                 type="button"
-                aria-pressed={run.id === active?.id}
-                disabled={pending === run.id}
-                onClick={() => void select(run)}
+                className="studio-preview-soft studio-preview-full"
+                onClick={() => onSelectRailMode("run")}
               >
-                {pending === run.id ? "Opening" : "Result"} {run.id.slice(0, 8)}
+                Open Run console
               </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>
-          Completed and short searches with results appear here for 24 hours.
-        </p>
-      )}
-      {selection?.report && <PoolSummary report={selection.report} />}
-      {selection && active && selection.report && (
-        <>
-          {refined === active.id && (
-            <p role="status">Saved a new result. Verify it before export.</p>
-          )}
-          <div className="studio-preview-actions generation-actions">
-            <button
-              type="button"
-              className="studio-preview-soft"
-              data-tour="generate-weights-toggle"
-              aria-expanded={inspecting}
-              onClick={() => onToggleInspect(!inspecting)}
-            >
-              {inspecting ? "Hide payout weights" : "Inspect payout weights"}
-            </button>
-          </div>
-          {inspecting && (
-            <div ref={weightContainerRef}>
-              <WeightInspector
-                run={active}
-                owner={selection.owner}
-                initialTarget={weightTarget}
-                onInspectChange={onInspectChange}
-                onSaved={(run, report) => {
-                  selection.select(run, report);
-                  setRefined(run.id);
-                }}
-              />
             </div>
           )}
+        </div>
+      </StageInspector>
+    );
+  }
+
+  return (
+    <>
+      {hasDiscovery ? (
+        <Discovery
+          frames={frames}
+          placeholderGroups={placeholderGroups}
+          runId={live.id}
+          autoPlay={autoPlay}
+          liveRunning={working}
+          commandBar={commandBar}
+          onSelectBucket={() => onSelectRailMode("bucket")}
+          onViewTarget={onViewTarget}
+          weightedPayouts={weightSnapshot?.weightedPayouts}
+          dirtyPayout={weightSnapshot?.dirtyPayout}
+          onInspectPayout={canInspectWeights ? onOpenWeightPayout : undefined}
+          renderInspector={renderRail}
+        />
+      ) : (
+        <>
+          {renderRail({
+            group: fallbackGroup,
+            shade: vesselShade(0),
+            isIdle: !activeReport,
+            displayReport: activeReport ?? undefined,
+          })}
+          <CommandStrip {...commandBar} progressPct={progressPct} />
         </>
       )}
-      {issue && <p role="alert">{issue}</p>}
-    </section>
+
+      {isTablet &&
+        railMode === "weights" &&
+        canInspectWeights &&
+        selection?.current && (
+          <section
+            className="studio-preview-card generation-card generation-tablet-weights"
+            aria-label="Pattern weights"
+          >
+            <WeightInspector
+              run={selection.current}
+              owner={selection.owner}
+              initialTarget={weightTarget}
+              onInspectChange={onInspectChange}
+              onSaved={onSavedWeights}
+            />
+          </section>
+        )}
+    </>
   );
 }
 
@@ -909,7 +1279,8 @@ function GenerateWorkspace({
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const storage = selection?.storage ?? "persistent";
-  const { openInspector } = useStageInspector();
+  const { active: stageActive, openInspector } = useStageInspector();
+  const isTablet = useIsTabletViewport();
   const targets = useStudioSelector(
     draft.revision,
     ({ value }) => value.targets,
@@ -921,9 +1292,10 @@ function GenerateWorkspace({
   const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
+  const [selectedPreset, setSelectedPreset] = useState<PresetName>("Standard");
   const placeholderGroups = useMemo(
-    () => buildPlaceholderGroups(targets, presets.Standard.maxRetained),
-    [targets],
+    () => buildPlaceholderGroups(targets, presets[selectedPreset].maxRetained),
+    [selectedPreset, targets],
   );
   const [live, setLive] = useState(() =>
     storage === "memory"
@@ -931,12 +1303,15 @@ function GenerateWorkspace({
       : readLiveGeneration(owner),
   );
   const [launchedJobId, setLaunchedJobId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<GenerateTab>("discovery");
-  const [inspectingWeights, setInspectingWeights] = useState(false);
+  const [railMode, setRailMode] = useState<RailMode>(() =>
+    live ? "bucket" : "run",
+  );
   const [weightTarget, setWeightTarget] = useState<WeightInspectorTarget>();
   const [weightSnapshot, setWeightSnapshot] =
     useState<WeightInspectorSnapshot | null>(null);
+  const [refinedId, setRefinedId] = useState<string>();
   const targetToken = useRef(0);
+  const autoOpenedIdleRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const action = useRef<AbortController | null>(null);
@@ -951,9 +1326,24 @@ function GenerateWorkspace({
     [],
   );
 
-  const handleToggleWeights = useCallback((open: boolean) => {
-    setInspectingWeights(open);
-    if (open) {
+  // Auto-open the right rail to Search console on idle desktop mount.
+  useEffect(() => {
+    if (
+      !stageActive ||
+      autoOpenedIdleRef.current ||
+      live ||
+      window.matchMedia("(max-width: 640px)").matches
+    ) {
+      return;
+    }
+    autoOpenedIdleRef.current = true;
+    setRailMode("run");
+    openInspector();
+  }, [live, openInspector, stageActive]);
+
+  const handleSelectRailMode = useCallback((mode: RailMode) => {
+    setRailMode(mode);
+    if (mode === "weights") {
       emitTourEvent({ type: "generate:weights" });
     } else {
       setWeightTarget(undefined);
@@ -963,21 +1353,21 @@ function GenerateWorkspace({
   const handleOpenWeightPayout = useCallback(
     (groupId: string, payout: bigint) => {
       targetToken.current += 1;
-      setActiveTab("discovery");
-      setInspectingWeights(true);
       setWeightTarget({ groupId, payout, token: targetToken.current });
+      setRailMode("weights");
       emitTourEvent({ type: "generate:weights" });
       openInspector();
     },
     [openInspector],
   );
 
-  const handleSelectTab = useCallback((tab: GenerateTab) => {
-    setActiveTab(tab);
-    if (tab === "shortfall") {
-      setInspectingWeights(false);
-    }
-  }, []);
+  const handleSavedWeights = useCallback(
+    (run: SavedGenerationRun, report: GenerationReport) => {
+      selection?.select(run, report);
+      setRefinedId(run.id);
+    },
+    [selection],
+  );
 
   function publish(next: LiveGeneration | null) {
     setLive(next);
@@ -1001,8 +1391,6 @@ function GenerateWorkspace({
       try {
         job = await send(signal);
       } catch (error) {
-        // Preserve the generated ID across a lost response. A definitive 4xx
-        // rejection is reported directly.
         if (
           signal.aborted ||
           error instanceof GenerationEvidenceError ||
@@ -1026,6 +1414,7 @@ function GenerateWorkspace({
       if (storage === "memory") renewGenerationDeadline(owner, next, "memory");
       else renewGenerationDeadline(owner, next);
       setLaunchedJobId(id);
+      setRailMode("bucket");
       publish(next);
       emitTourEvent({ type: "generate:started", jobId: id });
     } catch (error) {
@@ -1116,12 +1505,10 @@ function GenerateWorkspace({
     );
   }
 
-  const scrollToBudget = useCallback(() => {
-    const el = document.getElementById("generation-budget-form");
-    if (el && typeof el.scrollIntoView === "function") {
-      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-  }, []);
+  const openRunRail = useCallback(() => {
+    setRailMode("run");
+    openInspector();
+  }, [openInspector]);
 
   const savedReport = selection?.report ?? null;
   const canInspectWeights = Boolean(selection?.current && savedReport);
@@ -1139,6 +1526,8 @@ function GenerateWorkspace({
           shortfallCount(savedReport) > 0 ? 1 : 0,
         )
       : 0;
+  const isWorkspaceIdle = !live && !savedReport;
+  const activePresetBudget = presets[selectedPreset];
   const idleCommandBar: Omit<CommandStripProps, "vcr" | "progressPct"> = {
     statusText: savedReport
       ? savedStatus.hasGap
@@ -1149,50 +1538,147 @@ function GenerateWorkspace({
     cursor: null,
     idleSummary: savedReport
       ? `${savedReport.searched.toLocaleString()} / ${savedReport.seedBudget.toLocaleString()} seeds`
-      : `0 / ${presets.Standard.seedBudget.toLocaleString()} seeds · Standard`,
+      : `0 / ${activePresetBudget.seedBudget.toLocaleString()} seeds · ${selectedPreset}`,
     jobIdShort: selection?.current
       ? selection.current.id.slice(0, 8)
       : undefined,
     warnProgress: Boolean(savedReport && savedStatus.hasGap),
     shortfallBadge: savedGapCount > 0 ? savedGapCount : undefined,
-    onReviewShortfall:
-      savedGapCount > 0 ? () => handleSelectTab("shortfall") : undefined,
+    onReviewShortfall: savedGapCount > 0 ? openRunRail : undefined,
     onStartDefault:
       !savedReport && roundTargetsRevision === undefined
-        ? () => start(presets.Standard)
+        ? () =>
+            start({
+              seedBudget: activePresetBudget.seedBudget,
+              maxRetained: activePresetBudget.maxRetained,
+              seconds: activePresetBudget.seconds,
+            })
         : undefined,
-    startDisabled: busy || retainedFloor > presets.Standard.maxRetained,
+    startDisabled: busy || retainedFloor > activePresetBudget.maxRetained,
     onAnalyze:
       savedReport && !savedStatus.hasGap && onAnalyze ? onAnalyze : undefined,
-    onOpenBudget: scrollToBudget,
+    onOpenBudget: openRunRail,
   };
-  const idlePoolImpactOverride:
-    { title: string; content: ReactNode } | undefined =
-    inspectingWeights && canInspectWeights
-      ? {
-          title: "Pool impact",
-          content: (
-            <PoolImpactContent
-              snapshot={weightSnapshot}
-              report={savedReport}
-              hasGap={savedStatus.hasGap}
-              onReviewShortfall={() => handleSelectTab("shortfall")}
-              onCloseWeights={() => handleToggleWeights(false)}
+
+  const idleRailTitle =
+    railMode === "bucket"
+      ? "Bucket inspector"
+      : railMode === "weights"
+        ? "Pattern weights"
+        : savedReport
+          ? "Run & budget"
+          : "Search console";
+
+  function renderIdleRail({ group, shade, isIdle }: DiscoveryInspectorContext) {
+    return (
+      <StageInspector title={idleRailTitle}>
+        <div className="generation-rail-console">
+          <RailSegmentedSwitcher
+            railMode={railMode}
+            hasGap={savedGapCount > 0}
+            onSelectMode={handleSelectRailMode}
+          />
+          {railMode === "bucket" ? (
+            <BucketInspectorContent
+              group={group}
+              shade={shade}
+              isIdle={isIdle}
+              weightedPayouts={weightSnapshot?.weightedPayouts}
+              dirtyPayout={weightSnapshot?.dirtyPayout}
+              onInspectPayout={
+                canInspectWeights ? handleOpenWeightPayout : undefined
+              }
+              onViewTarget={onViewTarget}
             />
-          ),
-        }
-      : undefined;
+          ) : railMode === "run" ? (
+            <RunConsoleContent
+              isIdle={!savedReport}
+              activeReport={savedReport}
+              hasGap={savedStatus.hasGap}
+              busy={busy}
+              selectedPreset={selectedPreset}
+              onSelectPreset={setSelectedPreset}
+              start={start}
+              extend={extend}
+              roundTargetsRevision={roundTargetsRevision}
+              retainedFloor={retainedFloor}
+              showSavedResults={true}
+              refinedId={refinedId}
+              onAnalyze={savedReport && onAnalyze ? onAnalyze : undefined}
+            />
+          ) : canInspectWeights && selection?.current ? (
+            isTablet ? (
+              <PoolImpactContent
+                snapshot={weightSnapshot}
+                report={savedReport}
+                hasGap={savedStatus.hasGap}
+                onReviewShortfall={() => handleSelectRailMode("run")}
+                onCloseWeights={() => handleSelectRailMode("bucket")}
+              />
+            ) : (
+              <div className="generation-rail-weights">
+                {refinedId && selection.current.id === refinedId && (
+                  <p role="status" className="generation-rail-note">
+                    Saved a new result. Verify it before export.
+                  </p>
+                )}
+                <details className="generation-rail-details">
+                  <summary>Pool impact</summary>
+                  <div className="generation-rail-details-body">
+                    <PoolImpactContent
+                      snapshot={weightSnapshot}
+                      report={savedReport}
+                      hasGap={savedStatus.hasGap}
+                      onReviewShortfall={() => handleSelectRailMode("run")}
+                      onCloseWeights={() => handleSelectRailMode("bucket")}
+                    />
+                  </div>
+                </details>
+                <WeightInspector
+                  run={selection.current}
+                  owner={selection.owner}
+                  initialTarget={weightTarget}
+                  onInspectChange={setWeightSnapshot}
+                  onSaved={handleSavedWeights}
+                />
+              </div>
+            )
+          ) : (
+            <div className="generation-bucket-empty">
+              <h3>No saved result selected</h3>
+              <p>
+                Start a search or select a saved result in Run to adjust pattern
+                weights while keeping exact payout math locked.
+              </p>
+              <button
+                type="button"
+                className="studio-preview-soft studio-preview-full"
+                onClick={() => handleSelectRailMode("run")}
+              >
+                Open Search console
+              </button>
+            </div>
+          )}
+        </div>
+      </StageInspector>
+    );
+  }
 
   return (
-    <div className="generation-workspace">
-      <GenerateSubTabs activeTab={activeTab} onSelect={handleSelectTab} />
+    <div
+      className={`generation-workspace${isWorkspaceIdle ? " generation-is-idle" : ""}`}
+    >
       {roundTargetsRevision !== undefined && (
-        <p role="status">
+        <p role="status" className="generation-inline-notice">
           Searches and saved results cover payout targets only. Check
           complete-round targets in Targets.
         </p>
       )}
-      {issue && <p role="alert">{issue}</p>}
+      {issue && (
+        <p role="alert" className="generation-inline-alert">
+          {issue}
+        </p>
+      )}
       {live ? (
         <LiveJob
           key={live.id}
@@ -1200,102 +1686,83 @@ function GenerateWorkspace({
           owner={owner}
           autoPlay={launchedJobId === live.id}
           placeholderGroups={placeholderGroups}
+          selectedPreset={selectedPreset}
+          onSelectPreset={setSelectedPreset}
           start={start}
           extend={extend}
           busy={busy}
           roundTargetsRevision={roundTargetsRevision}
           retainedFloor={retainedFloor}
-          activeTab={activeTab}
-          onSelectTab={handleSelectTab}
-          inspectingWeights={inspectingWeights}
+          railMode={railMode}
+          onSelectRailMode={handleSelectRailMode}
           weightTarget={weightTarget}
           weightSnapshot={weightSnapshot}
-          onToggleWeights={handleToggleWeights}
           onOpenWeightPayout={handleOpenWeightPayout}
           onInspectChange={setWeightSnapshot}
+          onSavedWeights={handleSavedWeights}
+          refinedId={refinedId}
+          isTablet={isTablet}
           onViewTarget={onViewTarget}
           onAnalyze={onAnalyze}
-          onOpenBudget={scrollToBudget}
           forget={() => publish(null)}
         />
       ) : (
         <>
-          {activeTab === "shortfall" ? (
-            <>
-              <StageInspector
-                title={idlePoolImpactOverride?.title ?? "Bucket inspector"}
-              >
-                {idlePoolImpactOverride ? (
-                  idlePoolImpactOverride.content
-                ) : (
-                  <ShortfallInspectorContent
-                    report={savedReport}
-                    statusLabel={savedStatus.label}
-                    hasGap={savedStatus.hasGap}
-                    canInspectWeights={canInspectWeights}
-                    onInspectWeights={
-                      canInspectWeights
-                        ? () => {
-                            setActiveTab("discovery");
-                            handleToggleWeights(true);
-                          }
-                        : undefined
+          <Discovery
+            frames={savedFrames}
+            placeholderGroups={placeholderGroups}
+            placeholderMaxRetained={activePresetBudget.maxRetained}
+            runId={selection?.current?.id}
+            commandBar={idleCommandBar}
+            beforeRunbox={
+              isWorkspaceIdle ? (
+                <PhoneLaunchStrip
+                  selectedPreset={selectedPreset}
+                  onSelectPreset={setSelectedPreset}
+                  disabled={
+                    busy || retainedFloor > activePresetBudget.maxRetained
+                  }
+                  payoutOnly={roundTargetsRevision !== undefined}
+                  onLaunch={() => {
+                    if (roundTargetsRevision !== undefined) {
+                      openRunRail();
+                    } else {
+                      start({
+                        seedBudget: activePresetBudget.seedBudget,
+                        maxRetained: activePresetBudget.maxRetained,
+                        seconds: activePresetBudget.seconds,
+                      });
                     }
-                    onViewDiscovery={() => handleSelectTab("discovery")}
-                  />
-                )}
-              </StageInspector>
-              <CommandStrip
-                {...idleCommandBar}
-                progressPct={savedReport ? 100 : 0}
-              />
-              <ShortfallCard
-                report={savedReport}
-                statusLabel={savedStatus.label}
-                canExtend={false}
-                canInspectWeights={canInspectWeights}
-                onInspectWeights={
-                  canInspectWeights
-                    ? () => {
-                        setActiveTab("discovery");
-                        handleToggleWeights(true);
-                      }
-                    : undefined
-                }
-                onViewDiscovery={() => handleSelectTab("discovery")}
-              />
-            </>
-          ) : (
-            <>
-              <Discovery
-                frames={savedFrames}
-                placeholderGroups={placeholderGroups}
-                placeholderMaxRetained={presets.Standard.maxRetained}
-                runId={selection?.current?.id}
-                commandBar={idleCommandBar}
-                onViewTarget={onViewTarget}
-                weightedPayouts={weightSnapshot?.weightedPayouts}
-                dirtyPayout={weightSnapshot?.dirtyPayout}
-                onInspectPayout={
-                  canInspectWeights ? handleOpenWeightPayout : undefined
-                }
-                inspectorOverride={idlePoolImpactOverride}
-              />
-              <BudgetForm
-                busy={busy}
-                start={start}
-                extend={extend}
-                roundTargetsRevision={roundTargetsRevision}
-                retainedFloor={retainedFloor}
-              />
-              <SavedResults
-                inspecting={inspectingWeights}
-                weightTarget={weightTarget}
-                onToggleInspect={handleToggleWeights}
-                onInspectChange={setWeightSnapshot}
-              />
-            </>
-          )}
+                  }}
+                />
+              ) : undefined
+            }
+            onSelectBucket={() => handleSelectRailMode("bucket")}
+            onViewTarget={onViewTarget}
+            weightedPayouts={weightSnapshot?.weightedPayouts}
+            dirtyPayout={weightSnapshot?.dirtyPayout}
+            onInspectPayout={
+              canInspectWeights ? handleOpenWeightPayout : undefined
+            }
+            renderInspector={renderIdleRail}
+          />
+          {isTablet &&
+            railMode === "weights" &&
+            canInspectWeights &&
+            selection?.current && (
+              <section
+                className="studio-preview-card generation-card generation-tablet-weights"
+                aria-label="Pattern weights"
+              >
+                <WeightInspector
+                  run={selection.current}
+                  owner={selection.owner}
+                  initialTarget={weightTarget}
+                  onInspectChange={setWeightSnapshot}
+                  onSaved={handleSavedWeights}
+                />
+              </section>
+            )}
         </>
       )}
     </div>
@@ -1330,26 +1797,21 @@ export function Generate({
     <>
       <GenerateWorkspace
         key={selection.owner}
-        owner={selection.owner}
         draft={draft}
+        owner={selection.owner}
         onViewTarget={onViewTarget}
         onAnalyze={
           available.includes("analyze") ? () => openStage("analyze") : undefined
         }
       />
-      {stage === "generate" &&
-        selection.report &&
-        available.includes("analyze") && (
-          <div className="studio-preview-actions studio-preview-next">
-            <button
-              type="button"
-              className="studio-preview-primary"
-              onClick={() => openStage("analyze")}
-            >
-              Analyze selected result
-            </button>
-          </div>
-        )}
     </>
-  ) : null;
+  ) : (
+    <section
+      className="studio-preview-card generation-card"
+      aria-label={`Stage ${stage}`}
+    >
+      <h2>Generation</h2>
+      <p>Sign in to run searches for this draft.</p>
+    </section>
+  );
 }
