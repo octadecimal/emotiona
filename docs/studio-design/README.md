@@ -19,7 +19,7 @@ Separate editing, game optimization, generation and pool optimization. Give ever
 
 ## Evidence and review sequence
 
-Open the linked HTML studies in a browser. Use **Reset sample** or reload to restore the fixture. They contain sample math and partial interactions. Later studies build on earlier ones. For retired studies, follow the linked slice summary. A chart, label, slider limit, sample count or sample algorithm alone does not establish a requirement.
+Open the linked HTML studies in a browser. Use **Reset sample** or reload to restore the fixture. They contain sample math and partial interactions. Later studies build on earlier ones. For retired studies, follow the linked slice summary. Their sample data, counts and algorithms alone do not establish a requirement. An approved mockup does set the visual design; follow [approved mockups](../../AGENTS.md#approved-mockups).
 
 | Study | What to try | Decision carried forward |
 | --- | --- | --- |

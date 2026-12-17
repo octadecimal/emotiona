@@ -16,6 +16,15 @@
 - Identify the constraints the change must satisfy. Choose the simplest design that makes the required behavior easy to predict. Within the scope of the change, keep or add complexity only when you can explain which constraint it serves.
 - Clean as you go. When you touch a file and spot a small improvement to readability, correctness, or maintainability, make it if it fits the scope of the task and you can verify it alongside the main change.
 
+## Approved mockups
+
+An approved mockup is the visual specification for the change it covers.
+
+- Match the approved revision's layout, spacing, sizes, colors, typography, icons, copy and interaction states at every width it shows. Copy its CSS values rather than reinterpreting them. Only its sample data and math are illustrative.
+- Commit the approved revision with its plan as `docs/plans/mockups/<plan>/<slice-id>.html` and link it from the slice. It stays until the slice's own pull request, which the owner tests, replaces the slice with its summary.
+- Before opening the pull request, capture the implementation and the mockup at the same widths and states, and include the pairs in the pull request. Fix every difference, or list each remaining one with its reason. Any visible deviation needs the owner's approval before merge.
+- When a mockup conflicts with existing code or another plan, ask the owner instead of choosing silently.
+
 ## Verification
 
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
