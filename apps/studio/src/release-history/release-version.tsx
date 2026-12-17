@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { useEffect } from "react";
 import { ReleaseList } from "./release-list";
 import { runningBuildKind, runningRelease } from "./running-release";
 
@@ -38,6 +39,8 @@ export function ReleaseChangelog({
 export function ReleaseVersion({
   onOpenChange,
 }: { onOpenChange?: (open: boolean) => void } = {}) {
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
+
   if (!releaseVersion) {
     return <span className="release-version">Development</span>;
   }

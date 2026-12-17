@@ -51,6 +51,7 @@ export function AuthGate() {
   const [accountView, setAccountView] = useState<"account" | "accounts" | null>(
     null,
   );
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const viewer = state.kind === "signed-in" ? state.account.username : null;
   const persistence = useMemo(
     () =>
@@ -159,10 +160,16 @@ export function AuthGate() {
             window.location.search,
           )}
           directPath={linesStudioPath}
+          releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}
+          renderReleaseUpdate={(safe) => (
+            <ReleaseUpdate
+              safe={
+                safe && !recovering && accountView === null && !changelogOpen
+              }
+            />
+          )}
           chooserAccount={
             <>
-              <ReleaseVersion />
-              <ReleaseUpdate safe={!recovering && accountView === null} />
               {state.account.role === "root" && (
                 <AccountsButton onClick={() => setAccountView("accounts")} />
               )}

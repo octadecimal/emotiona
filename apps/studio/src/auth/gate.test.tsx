@@ -105,6 +105,26 @@ describe("AuthGate", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("shows the release version on both 1.x Welcome and the 1.x workspace", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/");
+    stubApi(emptyWorkspace);
+    const gate = render(<AuthGate />);
+    try {
+      await screen.findByRole("heading", { name: /^Emotiona Studio$/u });
+      expect(
+        screen.getByRole("navigation", { name: "Account" }),
+      ).toHaveTextContent("Development");
+      await user.click(screen.getByRole("button", { name: "From template" }));
+      await screen.findByRole("heading", { name: "Game configuration" });
+      expect(screen.getByRole("banner")).toHaveTextContent("Development");
+    } finally {
+      gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
   it("shows a connection error when the check cannot reach the service", async () => {
     const { replace } = stubLocation("/");
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));

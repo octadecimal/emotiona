@@ -434,6 +434,7 @@ export function StudioShell<Draft>({
   visible,
   onStage,
   exitButton,
+  releaseVersion,
   savedHistory,
   saved = false,
 }: {
@@ -446,6 +447,7 @@ export function StudioShell<Draft>({
   visible: boolean;
   onStage: (stage: Stage) => void;
   exitButton: ReactNode;
+  releaseVersion?: ReactNode;
   savedHistory?: ReactNode;
   saved?: boolean;
 }) {
@@ -697,6 +699,7 @@ export function StudioShell<Draft>({
                     }}
                   />
                 )}
+                {releaseVersion}
                 {stage && registry.contextualHelp && (
                   <WorkflowHelp stage={stage} />
                 )}

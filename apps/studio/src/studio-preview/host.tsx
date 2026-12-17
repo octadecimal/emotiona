@@ -145,6 +145,8 @@ export function StudioPreviewHost<Draft>({
   directPath,
   legacyHref,
   chooserAccount,
+  releaseVersion,
+  renderReleaseUpdate,
   persistence,
   children,
 }: {
@@ -155,6 +157,8 @@ export function StudioPreviewHost<Draft>({
   directPath?: string;
   legacyHref?: string;
   chooserAccount?: ReactNode;
+  releaseVersion?: ReactNode;
+  renderReleaseUpdate?: (safe: boolean) => ReactNode;
   persistence?: PreviewPersistence<Draft>;
   children: ReactNode;
 }) {
@@ -207,6 +211,7 @@ export function StudioPreviewHost<Draft>({
   const [confirmExit, setConfirmExit] = useState(false);
   const [sourceError, setSourceError] = useState("");
   const [leavingForLegacy, setLeavingForLegacy] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(false);
   const entryButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const exitButton = useRef<HTMLButtonElement>(null);
@@ -271,12 +276,17 @@ export function StudioPreviewHost<Draft>({
     const requested = readStage(search.get(routeKey));
     if (!id) return;
     const abort = new AbortController();
+    setLoadingSaved(true);
     void persistence.load(id, abort.signal).then(
       (saved) => {
-        if (!abort.signal.aborted) restoreSaved(saved, requested);
+        if (!abort.signal.aborted) {
+          setLoadingSaved(false);
+          restoreSaved(saved, requested);
+        }
       },
       (error: unknown) => {
         if (abort.signal.aborted) return;
+        setLoadingSaved(false);
         if (persistence.accessDenied(error)) {
           routeSaved(undefined);
           writeRoute();
@@ -292,7 +302,10 @@ export function StudioPreviewHost<Draft>({
         );
       },
     );
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      setLoadingSaved(false);
+    };
   }, [persistence, entryPath, directEntry, optedInKey, surface]);
 
   useEffect(() => {
@@ -431,9 +444,11 @@ export function StudioPreviewHost<Draft>({
   const showDraft = surface === "draft";
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
+  const previewRefreshSafe = surface === "chooser" && !opened && !loadingSaved;
 
   return (
     <>
+      {surface !== "legacy" && renderReleaseUpdate?.(previewRefreshSafe)}
       <PreviewEntry.Provider
         value={
           (canEnter || opened) && (
@@ -535,6 +550,7 @@ export function StudioPreviewHost<Draft>({
                     </span>
                   </button>
                 }
+                {...(releaseVersion !== undefined && { releaseVersion })}
                 saved={savedId !== undefined}
               />
             </PreviewViewer.Provider>
@@ -584,8 +600,9 @@ export function StudioPreviewHost<Draft>({
           <header className="studio-header">
             <div className="studio-container header-content">
               <Brand />
-              {chooserAccount && (
+              {(releaseVersion || chooserAccount) && (
                 <nav className="account-nav" aria-label="Account">
+                  {releaseVersion}
                   {chooserAccount}
                 </nav>
               )}
