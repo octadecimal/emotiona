@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validGameId } from "../src/targets/service";
+import { openStage } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 const button = (page: Page, name: string) =>
@@ -226,10 +227,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   expect(validGameId(fork)).toBe(true);
   expect(fork).not.toBe(originalGame);
 
-  await page
-    .getByRole("navigation", { name: "Studio stages" })
-    .getByRole("button", { name: "Analyze", exact: true })
-    .click();
+  await openStage(page, "Analyze");
   await analysis.getByRole("button", { name: "Parameter Sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
   await sweep

@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import "../help/studio-help.css";
+import { HelpIcon } from "./icons";
 import { stages, type Stage } from "./registry";
 
 const help: Record<Stage, readonly string[]> = {
@@ -33,7 +34,15 @@ export function WorkflowHelp({ stage }: { stage: Stage }) {
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
-        <button type="button">Help</button>
+        <button
+          type="button"
+          className="studio-preview-tool-button"
+          aria-label="Help"
+          data-tooltip="Help"
+        >
+          <HelpIcon className="studio-preview-tool-icon" />
+          <span className="studio-preview-tool-label">Help</span>
+        </button>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />

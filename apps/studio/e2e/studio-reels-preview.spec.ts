@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openStage,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 async function openReels(page: Page) {
   await page.goto("/studio/0");
@@ -99,7 +106,9 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
   ).toBeVisible();
   await bank.getByRole("button", { name: /^Reel 1, stop 9, Seven/u }).click();
   await page.getByRole("button", { name: "Swap this stop" }).click();
+  await closePhonePanelSheet(page);
   await bank.getByRole("button", { name: /^Reel 1, stop 10, Cherry/u }).click();
+  await closePhonePanelSheet(page);
   await expect(
     bank.getByRole("button", {
       name: "Reel 1, stop 10, Seven, visible middle",
@@ -138,8 +147,10 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   await expect(
     page.getByRole("button", { name: "Swap this stop" }),
   ).toBeDisabled();
+  await closePhonePanelSheet(page);
   await bank.getByRole("button", { name: /^Reel 2, stop 3, Cherry/u }).click();
   await page.getByRole("button", { name: "Copy this stop" }).click();
+  await closePhonePanelSheet(page);
   await bank
     .getByRole("button", { name: /^Reel 1, stop 3, Diamond.*locked$/u })
     .click();
@@ -149,7 +160,9 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
     .getByRole("button", { name: /^Reel 1, stop 3, Diamond.*locked$/u })
     .click();
   await page.getByRole("button", { name: "Copy this stop" }).click();
+  await closePhonePanelSheet(page);
   await bank.getByRole("button", { name: /^Reel 2, stop 3, Cherry/u }).click();
+  await closePhonePanelSheet(page);
   await expect(
     bank.getByRole("button", { name: /^Reel 2, stop 3, Diamond/u }),
   ).toBeVisible();
@@ -171,6 +184,7 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   page,
 }) => {
   const bank = await openReels(page);
+  const phone = isPhoneViewport(page);
   await page.getByText("Configure lengths").click();
   await page.getByLabel("Resize scope").selectOption("all");
   const lengths = [6, 72, 100, 48, 120];
@@ -208,6 +222,7 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
     .getByRole("button", { name: "Reel 1, stop 6, Star, visible middle" })
     .click();
   await page.getByRole("button", { name: "Lock stop", exact: true }).click();
+  await closePhonePanelSheet(page);
   await page.getByLabel("Reel 1 length", { exact: true }).fill("5");
   await page.getByLabel("Reel 2 length", { exact: true }).fill("71");
   await apply.click();
@@ -215,7 +230,9 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   await expect(
     bank.getByRole("button", { name: "Reel 2, 72 stops", exact: true }),
   ).toBeVisible();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Unlock stop", exact: true }).click();
+  await closePhonePanelSheet(page);
 
   await page.getByRole("button", { name: "Link reels" }).click();
   const center = page.getByRole("slider", { name: "Center stop" });
@@ -231,6 +248,7 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
     page.getByText("Diamond share on reel 1 · 1/6 (16.67%)"),
   ).toBeVisible();
   await page.getByRole("button", { name: "Lock count", exact: true }).click();
+  await closePhonePanelSheet(page);
 
   await page.getByLabel("Resize scope").selectOption("one");
   const first = page.getByLabel("Reel 1 length", { exact: true });
@@ -239,7 +257,9 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   await expect(page.getByRole("alert")).toContainText(
     "Unlock the Diamond count on reel 1",
   );
+  if (phone) await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Unlock count", exact: true }).click();
+  await closePhonePanelSheet(page);
   await page.getByLabel("Minimum length", { exact: true }).fill("2");
   await page.getByLabel("Maximum length", { exact: true }).fill("6");
   await page.getByLabel("Fix length at 6 stops").check();
@@ -290,6 +310,7 @@ test("regenerates a reel atomically and switches live feasibility to independent
   });
   await cherryStop.click();
   await page.getByRole("button", { name: "Lock stop", exact: true }).click();
+  await closePhonePanelSheet(page);
   await page.getByText("Weights and arrangement", { exact: true }).click();
   const reel = page.getByRole("group", { name: "Reel 1 frequencies" });
   const regenerate = reel.getByRole("button", {
@@ -325,7 +346,7 @@ test("regenerates a reel atomically and switches live feasibility to independent
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   const feasibility = page.getByRole("region", { name: "Feasibility" });
   const check = feasibility.getByRole("button", { name: "Check feasibility" });
   const reply = page.waitForResponse(
@@ -338,12 +359,12 @@ test("regenerates a reel atomically and switches live feasibility to independent
     "Checked weighted cell combinations.",
   );
 
-  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await openStage(page, "Game");
   await source.selectOption("cyclic");
   await expect(cherryStop).toHaveAccessibleName(/locked/u);
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await expect(feasibility.getByRole("status")).toBeEmpty();
-  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await openStage(page, "Game");
   await undo.click();
   await expect(source).toHaveValue("independent");
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
@@ -359,9 +380,10 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   page,
 }) => {
   const bank = await openReels(page);
+  const phone = isPhoneViewport(page);
   const source = page.getByLabel("Draw source");
   const undo = page.getByRole("button", { name: "Undo", exact: true });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const view = (name: string) =>
     page.getByRole("button", { name, exact: true });
 
@@ -381,16 +403,22 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await expect(position).toHaveText("·");
   await view("Symbols").click();
   await view("Cherry").click();
+  await closePhonePanelSheet(page);
   await view("Reels").click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Cherry",
   );
+  await closePhonePanelSheet(page);
   await source.selectOption("cyclic");
   await bank.getByRole("button", { name: /^Reel 1, stop 1, Cherry/u }).click();
   await expect(inspector.getByText(/Cherry share on reel/)).toBeVisible();
+  await closePhonePanelSheet(page);
   await undo.click();
   await expect(source).toHaveValue("independent");
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText(/Cherry share on reel/)).toHaveCount(0);
+  await closePhonePanelSheet(page);
 
   await source.selectOption("cyclic");
   await view("Symbols").click();
@@ -403,6 +431,7 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await expect(
     inspector.getByRole("button", { name: "Enable", exact: true }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await view("Reels").click();
   const remapped = bank.getByRole("button", { name: /^Reel 1, stop 1, Bell/u });
   await expect(remapped).toBeVisible();

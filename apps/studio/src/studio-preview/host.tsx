@@ -12,6 +12,7 @@ import type { ComponentType, ReactNode } from "react";
 import { GenerationSelectionProvider } from "../generation/selection";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
+import { ReturnIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
@@ -505,8 +506,18 @@ export function StudioPreviewHost<Draft>({
                   )
                 }
                 exitButton={
-                  <button ref={exitButton} type="button" onClick={requestExit}>
-                    Return to existing Studio
+                  <button
+                    ref={exitButton}
+                    type="button"
+                    className="studio-preview-tool-button"
+                    aria-label="Return to existing Studio"
+                    data-tooltip="Return to existing Studio"
+                    onClick={requestExit}
+                  >
+                    <ReturnIcon className="studio-preview-tool-icon" />
+                    <span className="studio-preview-tool-label">
+                      Return to existing Studio
+                    </span>
                   </button>
                 }
                 saved={savedId !== undefined}

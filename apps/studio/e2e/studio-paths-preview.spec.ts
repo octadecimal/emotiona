@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openUtilityPanel,
+} from "./studio-panels";
 
 async function openPaths(page: Page) {
   await page.goto("/?studio-preview=paylines");
@@ -58,25 +63,23 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   await expect(
     cells.getByRole("button", { name: "Reel 1, row 1, 2 enabled paths" }),
   ).toBeVisible();
-  const inspectorButton = page
-    .getByRole("group", { name: "Utility panels" })
-    .getByRole("button", { name: "Inspector", exact: true });
-  if ((await inspectorButton.getAttribute("aria-expanded")) === "false")
-    await inspectorButton.click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = await openUtilityPanel(page, "Inspector");
   const count = inspector.getByRole("spinbutton", { name: "Unique lines" });
   await count.fill("244");
   await inspector.getByRole("button", { name: "Generate lines" }).click();
+  await closePhonePanelSheet(page);
   await expect(lines.getByRole("button")).toHaveCount(5);
+  if (isPhoneViewport(page)) await openUtilityPanel(page, "Inspector");
   await count.fill("243");
   await inspector.getByRole("button", { name: "Generate lines" }).click();
+  await expect(inspector.getByText("Min 81 · Max 81")).toBeVisible();
+  await closePhonePanelSheet(page);
   await expect(lines.getByRole("button", { name: /enabled$/u })).toHaveCount(
     243,
   );
   await expect(
     cells.getByRole("button", { name: /81 enabled paths$/u }),
   ).toHaveCount(15);
-  await expect(inspector.getByText("Min 81 · Max 81")).toBeVisible();
   await undo.click();
   await expect(lines.getByRole("button")).toHaveCount(5);
   await redo.click();
