@@ -354,6 +354,7 @@ test("replays a selected trace offline with keyboard and playback controls", asy
 for (const viewport of [
   { width: 1280, height: 720 },
   { width: 390, height: 800 },
+  { width: 320, height: 640 },
 ]) {
   const phone = viewport.width < 640;
   test(`keeps a shrinking sticky header at ${viewport.width}px`, async ({
@@ -362,7 +363,9 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto("/e2e/studio-shell.html");
     await page.addStyleTag({
-      content: ".studio-preview-work::after { content: ''; height: 2400px; }",
+      // A wide font stands in for CI's fallback fonts, which overflow sooner.
+      content: `.studio-preview-work::after { content: ''; height: 2400px; }
+        .studio-preview * { font-family: Verdana, sans-serif !important; }`,
     });
     await page.getByRole("button", { name: "Try Studio preview" }).click();
     await page.getByRole("button", { name: "Quick start" }).click();

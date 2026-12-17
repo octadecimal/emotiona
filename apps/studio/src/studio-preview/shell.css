@@ -333,7 +333,9 @@
   pointer-events: none;
 }
 
+/* Clip only sideways: rows that stop wrapping mid-transition never widen the page. */
 .studio-preview-chrome {
+  overflow-x: clip;
   background: var(--preview-raised);
   pointer-events: auto;
 }
@@ -476,7 +478,14 @@
   font-size: 12px;
 }
 
-/* Hidden visually only: "Unavailable" stays in the stage's accessible name. */
+/*
+ * Hidden visually only: "Unavailable" stays in the stage's accessible name.
+ * The button anchors it inside the scrolling row, not the sticky slot.
+ */
+.studio-preview-stages button {
+  position: relative;
+}
+
 .studio-preview-chrome[data-condensed="true"] .studio-preview-stages small {
   position: absolute;
   width: 1px;
