@@ -240,6 +240,7 @@ function Fixture() {
       issues: Issues,
       jobs: Jobs,
     },
+    issueCount: () => 1,
   };
   return (
     <>
