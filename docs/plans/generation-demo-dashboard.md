@@ -66,21 +66,16 @@ Inside the `548px` desktop cockpit (`1280×800`): Command Strip (`42px`) + gap (
 
 ### Slice 1: Backend telemetry, seed decisions, and choreographed discovery timeline engine
 
-- **Status:** proposed
+- **Status:** merged in #270
 - **Merge:** on green
 - **Depends on:** studio-visual-fidelity/10, generation-scale/3
 
-**Outcome** Build fresh on `main` (`2697e9e`): the Rust generation engine, HTTP API, and Studio TypeScript data layer emit deterministic `recentSeeds` (last 48 scanned ordinals) on both `/progress` and `/result`, real worker `roundsPerSecond` throughput, per-outcome timeline ordinals, the `orchardQuick` Quick Start fixture, the 4 presets (`Preview`, `Standard`, `Thorough`, `Exhaustive`) + `Custom` with `Standard` (`10,000` / `2,048` / `60s`) as default, harmonic staggered chimes, and the unified `discovery-timeline.ts` playback engine.
+The Rust generation engine, HTTP API, and Studio TypeScript data layer emit deterministic `recentSeeds` (last 48 scanned ordinals) on both slim `/progress` (`ProgressPool`, keeping `bucket.outcomes` omitted) and terminal `/result` (`ResultPool`) payloads, publish server-measured `roundsPerSecond` on job status, decode `RetainedMatch` outcomes and `recentSeeds` across `/progress` → `/result` transitions, provide `discovery-timeline.ts` (`buildSeedTimeline`, `reportAtDraw`, `recentSeedActivity` with legacy fallback, quota/saturation milestones, and `sampleDiscoveryCurve`), add optional `offsetSeconds` to `playBucketChime`, tune `orchardQuick` / `starterMix`, and default to `Standard` alongside `Preview`, `Thorough`, `Exhaustive` (`500,000` / `10,000` / `600s`), and `Custom`.
 
-**Changes for members** Generation jobs report server-measured `roundsPerSecond`, expose the latest 48 seed keep/discard decisions with exact reasons on both live progress and saved results, add the `Exhaustive` (`500,000` / `10,000` / `600s`) preset with `Standard` as the demo-ready default, tune Quick Start (`orchardQuick`) so `Standard` hits all 6 payout buckets reliably, and support scheduled harmonic chimes in `success-chime.ts`.
+Rules:
 
-The slice covers:
-
-- **Rust deterministic seed decisions and throughput** in [discovery.rs](../../crates/emotiona-contract/src/generation/discovery.rs), [generation.rs](../../crates/emotiona-contract/src/generation.rs), [jobs/generation.rs](../../crates/emotiona-api/src/jobs/generation.rs), [jobs/mod.rs](../../crates/emotiona-api/src/jobs/mod.rs), [jobs/store.rs](../../crates/emotiona-api/src/jobs/store.rs), and [jobs/worker.rs](../../crates/emotiona-api/src/jobs/worker.rs): add `SeedDecision` / `SeedDecisionReason`, `Discovery::outcome_by_ordinal`, `Generation::recent_seed_decisions(&discovery, 48)`, `recent_seeds` on both slim `ProgressPool` (keeping `bucket.outcomes` omitted on `/progress`) and terminal `ResultPool`, and worker `rounds_per_second()` published on job status responses.
-- **Studio report decoding and live-run tail retention** in [client.ts](../../apps/studio/src/generation/client.ts), [report.ts](../../apps/studio/src/generation/report.ts), and [live-run.ts](../../apps/studio/src/generation/live-run.ts): validate and decode `roundsPerSecond`, `recentSeeds`, and per-bucket `outcomes` (`RetainedMatch`), preserving `recentSeeds` across `/progress` → `/result` hydration and supporting legacy saved results without `recentSeeds`.
-- **Timeline engine, chimes, Quick Start demo fixture, and presets** in [discovery-timeline.ts](../../apps/studio/src/generation/discovery-timeline.ts), [success-chime.ts](../../apps/studio/src/playback/success-chime.ts), [lines-starter.ts](../../apps/studio/src/studio-preview/lines-starter.ts), [live-mix-starter.ts](../../apps/studio/src/targets/live-mix-starter.ts), [production.ts](../../apps/studio/src/studio-preview/production.ts), and [generate.tsx](../../apps/studio/src/generation/generate.tsx): implement `buildSeedTimeline`, `reportAtDraw`, `recentSeedActivity` (including legacy fallback), quota & saturation milestones, `keepRate` curve series sampling, optional `offsetSeconds` parameter on `playBucketChime` (backward-compatible for Playback), `orchardQuick`, and `Exhaustive` / default `Standard` preset. Update unit tests in `generate.test.tsx` (selecting `Preview` where asserting the 512 floor) and E2E tests in `studio-live-generation.spec.ts` (selecting `Preview` where testing 512-seed fast paths).
-
-**Verify** Run `corepack pnpm check`, Rust unit tests for `recent_seed_decisions` (kept, saturated, unweighted, unclassified) and `rounds_per_second`, TypeScript unit tests in `report.test.ts`, `discovery-timeline.test.ts`, `generate.test.tsx`, and `playback` chime tests, plus `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts`.
+- Emit `recentSeeds` (last 48 scanned ordinals via `Generation::recent_seed_decisions`) on both slim `/progress` (keeping `bucket.outcomes` omitted) and terminal `/result` (`ResultPool`) payloads, and treat absent `recentSeeds` on legacy saved artifacts as `"Discarded · reason unavailable"` in `discovery-timeline.ts`.
+- Keep `playBucketChime(frequency, offsetSeconds = 0)` backward-compatible for Playback while supporting scheduled harmonic offsets.
 
 ### Slice 2: Zero-scroll Command Strip, layered Quota/Saturation vessels, and choreographed scrubber
 
