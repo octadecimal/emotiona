@@ -21,7 +21,7 @@
 An approved mockup is the visual specification for the change it covers.
 
 - Match the approved revision's layout, spacing, sizes, colors, typography, icons, copy and interaction states at every width it shows. Copy its CSS values rather than reinterpreting them. Only its sample data and math are illustrative.
-- Commit the approved revision with its plan under `docs/studio-design/mockups/` and link it from the slice. Keep it until the slice merges and the owner has tested it.
+- Commit the approved revision with its plan as `docs/plans/mockups/<plan>/<slice-id>.html` and link it from the slice. It stays until the slice's own pull request, which the owner tests, replaces the slice with its summary.
 - Before opening the pull request, capture the implementation and the mockup at the same widths and states, and include the pairs in the pull request. Fix every difference, or list each remaining one with its reason. Any visible deviation needs the owner's approval before merge.
 - When a mockup conflicts with existing code or another plan, ask the owner instead of choosing silently.
 
