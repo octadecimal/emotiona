@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openStage } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 
@@ -211,7 +212,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     { owner, extended, runs },
   );
   await page.getByRole("button", { name: /Quick start/u }).click();
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(
@@ -608,10 +609,7 @@ test("keeps excluded natural observations out of generation and package weights"
     saved.getByText("Excluded rounds", { exact: true }),
   ).toBeVisible();
 
-  await page
-    .getByRole("navigation", { name: "Studio stages" })
-    .getByRole("button", { name: "Analyze", exact: true })
-    .click();
+  await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await analyze
     .getByText("Round statistics and limits", { exact: true })
@@ -667,7 +665,7 @@ test("keeps excluded natural observations out of generation and package weights"
   await expect(
     sessions.getByText(/Simulated · Final weighted pool/u),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await openStage(page, "Export");
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const code = page.locator(".studio-export-code");
@@ -831,7 +829,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   );
   await page.reload();
   await page.getByRole("button", { name: /Quick start/u }).click();
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await openStage(page, "Generate");
   const library = page.getByRole("region", { name: "Saved results" });
   const inspect = library.getByRole("button", {
     name: "Inspect payout weights",
@@ -1036,14 +1034,13 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
       resultDigest: source.resultDigest,
     }),
   ).toMatchObject({ status: 409 });
-  const stages = page.getByRole("navigation", { name: "Studio stages" });
-  await stages.getByRole("button", { name: "Analyze", exact: true }).click();
+  await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
     analyze.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
   await expect(analyze.getByRole("code")).toHaveText([refined]);
-  await stages.getByRole("button", { name: "Export", exact: true }).click();
+  await openStage(page, "Export");
   await expect(
     page.getByRole("radio", { name: "Verified", exact: true }),
   ).toBeDisabled();
@@ -1109,7 +1106,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   }
   expect([pinnedCount, automaticCount]).toEqual([94, 103]);
 
-  await stages.getByRole("button", { name: "Generate", exact: true }).click();
+  await openStage(page, "Generate");
   await expect(
     library.getByRole("button", { name: `Result ${refined.slice(0, 8)}` }),
   ).toHaveAttribute("aria-pressed", "true");

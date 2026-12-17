@@ -40,10 +40,14 @@ impl IntegerWeights {
         })
     }
 
-    pub(super) fn contains(&self, payout: Amount) -> bool {
+    pub(super) fn index_of(&self, payout: Amount) -> Option<usize> {
         self.cumulative
             .binary_search_by_key(&payout, |(key, _)| *key)
-            .is_ok()
+            .ok()
+    }
+
+    pub(super) fn contains(&self, payout: Amount) -> bool {
+        self.index_of(payout).is_some()
     }
 
     pub(super) fn pick_key(&self, seed: Seed) -> Result<usize, Error> {

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openStage } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 
@@ -101,10 +102,7 @@ test("reopens a verified terminal result from History for its owner", async ({
     library.getByRole("button", { name: resultName }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(library.getByText("Retained seeds")).toBeVisible();
-  await page
-    .getByRole("navigation", { name: "Studio stages" })
-    .getByRole("button", { name: "Analyze", exact: true })
-    .click();
+  await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
     analyze.getByRole("heading", { name: "Overview", exact: true }),
@@ -418,7 +416,7 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
       .getByRole("region", { name: "Saved results" })
       .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
   ).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
 
   await page.route(
     `**${jobs}/${job.id}`,
@@ -450,7 +448,7 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
   await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128", {
     timeout: 15_000,
   });
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await page.route(
     `**${jobs}/${job.id}`,
     (route) => route.fulfill({ json: { id: job.id, state: "unrecognized" } }),

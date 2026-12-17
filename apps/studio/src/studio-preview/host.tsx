@@ -14,6 +14,7 @@ import { GenerationSelectionProvider } from "../generation/selection";
 import { Landscape } from "../landscape";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
+import { ReturnIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
@@ -509,10 +510,28 @@ export function StudioPreviewHost<Draft>({
                   )
                 }
                 exitButton={
-                  <button ref={exitButton} type="button" onClick={requestExit}>
-                    {directEntry && !legacyHref
-                      ? "Studio home"
-                      : "Return to existing Studio"}
+                  <button
+                    ref={exitButton}
+                    type="button"
+                    className="studio-preview-tool-button"
+                    aria-label={
+                      directEntry && !legacyHref
+                        ? "Studio home"
+                        : "Return to existing Studio"
+                    }
+                    data-tooltip={
+                      directEntry && !legacyHref
+                        ? "Studio home"
+                        : "Return to existing Studio"
+                    }
+                    onClick={requestExit}
+                  >
+                    <ReturnIcon className="studio-preview-tool-icon" />
+                    <span className="studio-preview-tool-label">
+                      {directEntry && !legacyHref
+                        ? "Studio home"
+                        : "Return to existing Studio"}
+                    </span>
                   </button>
                 }
                 saved={savedId !== undefined}

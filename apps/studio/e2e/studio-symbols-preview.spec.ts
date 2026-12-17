@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 async function openSymbols(page: Page) {
   await page.goto("/?studio-preview=paytable");
@@ -26,15 +32,17 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(
     page.getByRole("button", { name: "Reels", exact: true }),
   ).toBeEnabled();
+  const phone = isPhoneViewport(page);
   const library = page.getByRole("table", { name: "Symbol library" });
   const diamond = library.getByRole("button", { name: "Diamond", exact: true });
   await diamond.focus();
   await diamond.press("Enter");
-  await expect(diamond).toHaveAttribute("aria-pressed", "true");
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   await expect(
     inspector.getByRole("heading", { name: "Diamond", exact: true }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(diamond).toHaveAttribute("aria-pressed", "true");
   await expect(library.getByRole("textbox")).toHaveCount(0);
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   await expect(
@@ -42,9 +50,11 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
       name: "Reel 1, stop 3, Diamond, visible middle",
     }),
   ).toHaveAttribute("aria-pressed", "true");
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Diamond stops per reel")).toContainText(
     "1 / 10",
   );
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
@@ -52,6 +62,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(page.getByLabel("Game mode")).toHaveValue("base");
 
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
   await inspector
     .getByLabel("Groups", { exact: true })
@@ -71,8 +82,10 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(
     inspector.getByRole("heading", { name: "Sapphire", exact: true }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await expect(page.getByText("25×", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Groups", { exact: true })).toHaveValue(
     "Classic, Top pays",
   );
@@ -82,6 +95,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Diamond",
   );
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
   await expect(diamond).toHaveAttribute("aria-pressed", "true");
   expect(
@@ -95,9 +109,10 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   page,
 }) => {
   await openSymbols(page);
+  const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   const table = page.getByRole("table", { name: "Paytable" });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const diamond4 = table.getByRole("button", { name: /^Diamond, 4 matches/ });
   const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
   const undo = page.getByRole("button", { name: "Undo", exact: true });
@@ -106,9 +121,16 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await inspector.getByLabel("Award ×").fill("25.05");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(inspector.getByRole("alert")).toContainText("multiple of 0.1×");
-  await expect(undo).toBeDisabled();
+  if (phone) {
+    await expect(
+      inspector.getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+  } else {
+    await expect(undo).toBeDisabled();
+  }
   await inspector.getByLabel("Cell increment ×").fill("0.01");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await closePhonePanelSheet(page);
   await expect(diamond5).toHaveAccessibleName(
     "Diamond, 5 matches, 25.05×, Locked",
   );
@@ -118,6 +140,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await inspector.getByLabel("Minimum ×").fill("4");
   await inspector.getByLabel("Maximum ×").fill("8");
   await inspector.getByRole("button", { name: "Apply bounds" }).click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Gentle" }).click();
   await expect(diamond4).toHaveAccessibleName(
     "Diamond, 4 matches, 5×, Bounded, proposed 8×",
@@ -142,6 +165,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   const cherry4 = table.getByRole("button", { name: /^Cherry, 4 matches/ });
   const cherry5 = table.getByRole("button", { name: /^Cherry, 5 matches/ });
   await cherry5.click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Steep" }).click();
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
   await expect(cherry5).toHaveAccessibleName(
@@ -155,6 +179,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await cherry4.click();
   await inspector.getByLabel("Optimizer control").selectOption("Disabled");
   await inspector.getByRole("button", { name: "Disable award" }).click();
+  await closePhonePanelSheet(page);
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, —, Disabled");
   await undo.click();
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
@@ -169,11 +194,12 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   page,
 }) => {
   await openSymbols(page);
+  const phone = isPhoneViewport(page);
   const views = page.getByRole("group", { name: "Game views" });
   const reels = views.getByRole("button", { name: "Reels", exact: true });
   const paytable = views.getByRole("button", { name: "Paytable", exact: true });
   const bank = page.getByRole("group", { name: "Reel bank" });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   const diamondStop = bank.getByRole("button", {
     name: /^Reel 1, stop 3, Diamond/u,
@@ -187,15 +213,19 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   await inspector
     .getByRole("button", { name: "Lock stop", exact: true })
     .click();
+  await closePhonePanelSheet(page);
   await paytable.click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Diamond",
   );
+  await closePhonePanelSheet(page);
   await diamondAward.click();
   await inspector.getByRole("button", { name: "Enter exact award" }).click();
   await inspector.getByLabel("Award ×").fill("5.05");
   await inspector.getByLabel("Cell increment ×").fill("0.05");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await closePhonePanelSheet(page);
   await expect(diamondAward).toHaveAccessibleName(
     "Diamond, 4 matches, 5.05×, Locked",
   );
@@ -203,24 +233,31 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   await reels.click();
   await expect(diamondStop).toHaveAttribute("aria-pressed", "true");
   await expect(diamondStop).toHaveAccessibleName(/locked$/u);
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(
     inspector.getByRole("button", { name: "Swap this stop" }),
   ).toBeDisabled();
+  await closePhonePanelSheet(page);
   await bank.getByRole("button", { name: /^Reel 1, stop 2, Bell/u }).click();
   await inspector.getByRole("button", { name: "Swap this stop" }).click();
+  await closePhonePanelSheet(page);
   await bank.getByRole("button", { name: /^Reel 1, stop 4, Lemon/u }).click();
+  await closePhonePanelSheet(page);
   await expect(
     bank.getByRole("button", { name: /^Reel 1, stop 4, Bell/u }),
   ).toHaveAttribute("aria-pressed", "true");
 
   await paytable.click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Bell",
   );
+  await closePhonePanelSheet(page);
   await expect(diamondAward).toHaveAccessibleName(
     "Diamond, 4 matches, 5.05×, Locked",
   );
   await diamondAward.click();
+  await closePhonePanelSheet(page);
   await undo.click();
   await expect(diamondAward).toHaveAccessibleName(
     "Diamond, 4 matches, 5.05×, Locked",
@@ -255,7 +292,7 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   const award = page.getByRole("button", { name: /^Diamond, 4 matches/u });
   const payout = page.getByRole("button", { name: "2× payout", exact: true });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const chance = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
@@ -265,23 +302,27 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
   await inspector.getByRole("button", { name: "Enter exact award" }).click();
   await inspector.getByLabel("Award ×").fill("5.1");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await closePhonePanelSheet(page);
   await targets.click();
   await payout.click();
   await chance.fill("8");
   await chance.press("Enter");
+  await closePhonePanelSheet(page);
   await expect(payout).toContainText("8%");
 
   await game.click();
-  await award.click();
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
+  await award.click();
   await inspector.getByLabel("Optimizer control").selectOption("Disabled");
   await inspector.getByRole("button", { name: "Disable award" }).click();
+  await closePhonePanelSheet(page);
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, —, Disabled");
   await targets.click();
   await expect(payout).toContainText("8%");
   await game.click();
-  await award.click();
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, —, Disabled");
+  await award.click();
+  await closePhonePanelSheet(page);
   await undo.click();
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
   await undo.click();
@@ -294,6 +335,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   page,
 }) => {
   await openSymbols(page);
+  const phone = isPhoneViewport(page);
   const writes: string[] = [];
   page.on("request", (request) => {
     if (
@@ -307,7 +349,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     }
   });
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   await inspector.getByRole("button", { name: "Delete symbol" }).click();
   const remove = inspector.getByRole("button", {
     name: "Remap and delete Diamond",
@@ -318,28 +360,41 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     inspector.getByText(/Star keeps its existing awards/),
   ).toBeVisible();
   await remove.click();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByRole("button", { name: "Diamond", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Diamond",
   );
   await inspector.getByLabel("Name", { exact: true }).fill("Unapplied name");
+  if (phone) {
+    await expect(
+      inspector.getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+    await inspector.getByRole("button", { name: "Apply changes" }).click();
+    await closePhonePanelSheet(page);
+  }
   await page.goBack();
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await page.goForward();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Unapplied name",
   );
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Studio home" }).click();
   const discard = page.getByRole("alertdialog");
   await discard.getByRole("button", { name: "Cancel" }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Unapplied name",
   );
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Studio home" }).click();
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
@@ -376,19 +431,22 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   page,
 }) => {
   await openSymbols(page);
+  const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   const table = page.getByRole("table", { name: "Paytable" });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const lemon = table.getByRole("button", { name: /^Lemon, 4 matches/ });
   const steep = page.getByRole("button", { name: "Steep" });
   const undo = page.getByRole("button", { name: "Undo", exact: true });
 
   await lemon.click();
+  await closePhonePanelSheet(page);
   await steep.press("Enter");
   await expect(page.getByText(/equal awards are kept tied/i)).toBeVisible();
   await expect(lemon).toHaveText("0.5×");
   await page.getByRole("button", { name: "Cancel preview" }).press("Enter");
   await expect(steep).toBeFocused();
+  if (phone) await openUtilityPanel(page, "Inspector");
   const ties = inspector.getByRole("checkbox", {
     name: "Keep equal awards tied",
   });
@@ -396,16 +454,21 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await ties.uncheck();
   await inspector.getByRole("button", { name: "Set automatic" }).press("Enter");
   await expect(policy).toBeFocused();
+  await closePhonePanelSheet(page);
   await steep.press("Enter");
   await expect(lemon).toHaveAccessibleName(/proposed 1×/u);
   await page.getByRole("button", { name: "Apply row" }).press("Enter");
   await expect(steep).toBeFocused();
   await expect(lemon).toHaveText("1×");
   await undo.click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(ties).not.toBeChecked();
+  await closePhonePanelSheet(page);
   await undo.click();
-  await expect(ties).toBeChecked();
   await expect(lemon).toHaveText("0.5×");
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(ties).toBeChecked();
+  await closePhonePanelSheet(page);
 
   const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
   await diamond5.click();
@@ -416,10 +479,17 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await expect(inspector.getByRole("status")).toHaveText(
     "Award changes from 25× to 26.05×.",
   );
-  await expect(diamond5).toHaveText("25×");
+  if (phone) {
+    await expect(
+      inspector.getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+  } else {
+    await expect(diamond5).toHaveText("25×");
+  }
   const apply = inspector.getByRole("button", { name: "Apply bounds" });
   await apply.press("Enter");
   await expect(policy).toBeFocused();
+  await closePhonePanelSheet(page);
   await expect(diamond5).toHaveAccessibleName(
     "Diamond, 5 matches, 26.05×, Bounded",
   );
@@ -433,11 +503,15 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await expect(apply).toBeDisabled();
   await inspector.getByRole("button", { name: "Cancel edit" }).press("Enter");
   await expect(policy).toBeFocused();
+  await closePhonePanelSheet(page);
   await expect(diamond4).toHaveText("5×");
+  if (phone) await openUtilityPanel(page, "Inspector");
   await inspector.getByRole("button", { name: "Enter exact award" }).click();
   await inspector.getByLabel("Award ×").fill("2");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await closePhonePanelSheet(page);
   await lemon.click();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText(/Diamond has no feasible progression/u),
   ).toBeVisible();

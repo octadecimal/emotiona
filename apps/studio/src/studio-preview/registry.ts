@@ -75,6 +75,7 @@ export interface StudioRegistry<Draft> {
   readonly panelCapabilities?: Readonly<
     Partial<Record<Panel, readonly string[]>>
   >;
+  readonly issueCount?: (draft: StudioDraft<Draft>) => number;
 }
 
 export function readStage(input: string | null): Stage | undefined {

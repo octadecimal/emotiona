@@ -497,6 +497,7 @@ mod tests {
                 evidence_seeds: 0,
                 enumeration_limit: 72,
                 max_retained: 128,
+                retention_policy: Default::default(),
             },
         )
         .unwrap();

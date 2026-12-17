@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import symbols from "../src/legacy-conversion/fixtures/symbols.json" with { type: "json" };
+import { closePhonePanelSheet, utilityPanel } from "./studio-panels";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -127,9 +128,10 @@ test("previews a private legacy result before making an independent Lines copy",
   ).toBeVisible();
   const symbols = page.getByRole("table", { name: "Symbol library" });
   await symbols.getByRole("button", { name: "Cherry", exact: true }).click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   await inspector.getByLabel("Name", { exact: true }).fill("Copy Cherry");
   await inspector.getByRole("button", { name: "Apply changes" }).click();
+  await closePhonePanelSheet(page);
   await button(page, "Save draft").click();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
   const edited = await operation(page, {

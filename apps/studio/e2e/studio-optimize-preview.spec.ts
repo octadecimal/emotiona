@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  openStage,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 async function openDraft(page: Page) {
   await page.goto("/");
@@ -19,6 +25,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     .first()
     .click();
   await button("Lock stop").click();
+  await closePhonePanelSheet(page);
   await page.getByText("Configure lengths", { exact: true }).click();
   await page.getByLabel("Reel 1 length", { exact: true }).fill("4");
   await button("Apply lengths").click();
@@ -33,6 +40,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     bank.getByRole("button", { name: "Reel 1, 4 stops" }),
   ).toBeVisible();
 
+  await openUtilityPanel(page, "Inspector");
   await button("Fit arrangement").click();
   await page.getByLabel("Required exact payout").selectOption("0");
   await button("Run comparison").click();
@@ -50,7 +58,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     page.getByText("Required payout · 0× must appear in the sample."),
   ).toBeVisible();
   await button("Apply candidate").click();
-  await button("Game").click();
+  await openStage(page, "Game");
   await expect(
     bank.getByRole("button", { name: "Reel 1, 5 stops" }),
   ).toBeVisible();
@@ -60,9 +68,9 @@ test("fits a short locked reel within its length and stack constraints", async (
   await expect(
     bank.getByRole("button", { name: /Reel 1, stop 1, Cherry/u }).first(),
   ).toBeVisible();
-  await button("Optimize").click();
+  await openStage(page, "Optimize");
   await button("Undo fit").click();
-  await button("Game").click();
+  await openStage(page, "Game");
   await expect(
     bank.getByRole("button", { name: "Reel 1, 4 stops" }),
   ).toBeVisible();
@@ -77,7 +85,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   const featureNode = page
     .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Free Spins/ });
-  await button("Optimize").click();
+  await openStage(page, "Optimize");
   const scope = page.getByLabel("Search scope");
   await scope.selectOption("feature");
   await expect(
@@ -85,7 +93,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   ).toBeVisible();
   await expect(button("Run comparison")).toBeDisabled();
   await expect(button("Apply candidate")).toHaveCount(0);
-  await button("Game").click();
+  await openStage(page, "Game");
   await button("Features").click();
   await button("Enable Free Spins").click();
   await button("Rules").click();
@@ -96,7 +104,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   await button("Override with cell weights").click();
   const weight = page.getByLabel("Cherry", { exact: true });
   const initial = await weight.inputValue();
-  await button("Optimize").click();
+  await openStage(page, "Optimize");
   await page.getByLabel("Symbol weight").selectOption("cherry");
   await button("Run comparison").click();
   await expect(
@@ -104,12 +112,12 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   ).toBeVisible();
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
   await button("Apply candidate").click();
-  await button("Game").click();
+  await openStage(page, "Game");
   await featureNode.click();
   await expect(weight).not.toHaveValue(initial);
-  await button("Optimize").click();
+  await openStage(page, "Optimize");
   await button("Undo fit").click();
-  await button("Game").click();
+  await openStage(page, "Game");
   await featureNode.click();
   await expect(weight).toHaveValue(initial);
   expect(
@@ -144,7 +152,7 @@ test("reranks real eligible fits without another job or draft edit", async ({
   await openDraft(page);
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  await button("Optimize").click();
+  await openStage(page, "Optimize");
   await button("Run comparison").click();
   const ranked = page.getByRole("region", { name: "Ranked candidates" });
   const rows = ranked
@@ -218,11 +226,13 @@ test("checks a real reel fit and restores the original strip with one undo", asy
     .getByRole("button", { name: /Reel 1, stop 1,.*wrap/u })
     .first()
     .click();
+  await closePhonePanelSheet(page);
   const original = await bank
     .getByRole("button")
     .evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute("aria-label")),
     );
+  await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Fit this reel" }).click();
   await expect(
     page.getByRole("heading", { name: "Fit natural odds" }),
@@ -238,7 +248,7 @@ test("checks a real reel fit and restores the original strip with one undo", asy
   await expect(page.getByText("Candidate applied to the draft.")).toBeVisible();
   await page.getByRole("button", { name: "Change scope" }).click();
   await page.getByRole("button", { name: "Undo fit" }).click();
-  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await openStage(page, "Game");
   await expect(bank).toBeVisible();
   expect(
     await bank
@@ -280,7 +290,7 @@ test("returns to the active search from a local scope and requires explicit canc
     await page.getByRole("button", { name: "Run comparison" }).click();
     await submitted;
 
-    await page.getByRole("button", { name: "Game", exact: true }).click();
+    await openStage(page, "Game");
     await page.getByRole("button", { name: "Reels", exact: true }).click();
     await page
       .getByRole("group", { name: "Reel bank" })
@@ -329,7 +339,7 @@ test("scopes a comparison to the paytable row and can return to the same targets
   ).toBeVisible();
   await expect(changes.getByText(/will be rebuilt/u)).toHaveCount(0);
   await page.getByRole("button", { name: "Apply candidate" }).click();
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await expect(page.getByText("96%", { exact: true }).first()).toBeVisible();
   expect(
     await page.evaluate(
@@ -351,7 +361,7 @@ test("protects applied reel limits and explains the cyclic source requirement", 
     .first()
     .click();
   await stage("Fit this reel").click();
-  await stage("Game").click();
+  await openStage(page, "Game");
   await stage("Reels").click();
   await page.getByText("Weights and arrangement", { exact: true }).click();
   const frequencies = page.getByRole("group", { name: "Reel 1 frequencies" });
@@ -360,12 +370,14 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await frequencies
     .getByRole("button", { name: "Regenerate unlocked stops" })
     .click();
+  await openUtilityPanel(page, "Inspector");
   await expect(stage("Fit this reel")).toBeDisabled();
   await expect(
     page.getByText(/This reel has applied arrangement limits/u),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
 
-  await stage("Optimize").click();
+  await openStage(page, "Optimize");
   await expect(stage("Run comparison")).toBeDisabled();
   await expect(
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),
@@ -381,16 +393,18 @@ test("protects applied reel limits and explains the cyclic source requirement", 
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),
   ).toBeVisible();
 
-  await stage("Game").click();
+  await openStage(page, "Game");
   await stage("Reels").click();
   if (!(await frequencies.isVisible()))
     await page.getByText("Weights and arrangement", { exact: true }).click();
   await frequencies
     .getByRole("button", { name: "Clear arrangement limits" })
     .click();
+  await openUtilityPanel(page, "Inspector");
   await expect(stage("Fit this reel")).toBeEnabled();
+  await closePhonePanelSheet(page);
   await page.getByLabel("Draw source").selectOption("independent");
-  await stage("Optimize").click();
+  await openStage(page, "Optimize");
   await expect(stage("Run comparison")).toBeDisabled();
   await expect(
     page.getByText(/switch Draw source to Cyclic reel strips/u),
@@ -428,7 +442,7 @@ test("discards an active search when win rules are applied and restores fitting 
     await run.click();
     await submitted;
 
-    await button("Game").click();
+    await openStage(page, "Game");
     await button("Win Rules").click();
     await page.getByText("Configure win rules", { exact: true }).click();
     await button("Apply win rules").click();
@@ -439,7 +453,7 @@ test("discards an active search when win rules are applied and restores fitting 
     release();
     await cancellation;
 
-    await button("Optimize").click();
+    await openStage(page, "Optimize");
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toBeVisible();
     await expect(
@@ -447,7 +461,7 @@ test("discards an active search when win rules are applied and restores fitting 
     ).toBeVisible();
     await expect(button("Apply candidate")).toHaveCount(0);
 
-    await button("Game").click();
+    await openStage(page, "Game");
     await button("Reels").click();
     await page
       .getByRole("group", { name: "Reel bank" })
@@ -456,10 +470,9 @@ test("discards an active search when win rules are applied and restores fitting 
       .click();
     await expect(button("Fit this reel")).toBeDisabled();
     await expect(
-      page
-        .getByRole("complementary", { name: "Inspector" })
-        .getByText(rulesText),
+      utilityPanel(page, "Inspector").getByText(rulesText),
     ).toBeVisible();
+    await closePhonePanelSheet(page);
     await button("Paytable").click();
     await expect(button("Fit this paytable row")).toBeDisabled();
     await expect(game.getByText(rulesText)).toBeVisible();
@@ -475,7 +488,7 @@ test("discards an active search when win rules are applied and restores fitting 
     await button("Paytable").click();
     await expect(button("Fit this paytable row")).toBeDisabled();
     await expect(game.getByText(rulesText)).toBeVisible();
-    await button("Optimize").click();
+    await openStage(page, "Optimize");
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toBeVisible();
     await expect(rulesHelp).toContainText(/switch Draw source/u);
@@ -485,24 +498,24 @@ test("discards an active search when win rules are applied and restores fitting 
       ),
     ).toBe(true);
 
-    await button("Game").click();
+    await openStage(page, "Game");
     await button("Win Rules").click();
     const restore = button("Restore classic line wins");
     if (!(await restore.isVisible()))
       await page.getByText("Configure win rules", { exact: true }).click();
     await restore.click();
-    await button("Optimize").click();
+    await openStage(page, "Optimize");
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toHaveCount(0);
     await expect(
       page.getByText(/switch Draw source to Cyclic reel strips/u),
     ).toBeVisible();
 
-    await button("Game").click();
+    await openStage(page, "Game");
     await button("Reels").click();
     await expect(weight).toHaveValue("17");
     await source.selectOption("cyclic");
-    await button("Optimize").click();
+    await openStage(page, "Optimize");
     await expect(run).toBeEnabled();
   } finally {
     release();

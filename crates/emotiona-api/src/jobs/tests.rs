@@ -144,6 +144,7 @@ fn real(
         evidence_seeds: 0,
         enumeration_limit: 1,
         max_retained: seeds,
+        retention_policy: Default::default(),
     };
     let prepared = generation::prepare(Some(&draft), None, plan, settings, None)?;
     store::enqueue_run(auth, account, &id(job), prepared, None)
@@ -189,6 +190,7 @@ fn prepare_sweep(
             evidence_seeds: 0,
             enumeration_limit: 1,
             max_retained: 64,
+            retention_policy: Default::default(),
         },
         sweep.map(serde_json::from_value).transpose()?,
     )
@@ -434,6 +436,7 @@ fn production_recovers_weighted_evidence_byte_for_byte_after_a_hard_kill() {
             evidence_seeds: 0,
             enumeration_limit: 100,
             max_retained: 130,
+            retention_policy: Default::default(),
         };
         let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
         store::enqueue_run(auth, &account, &id(job), prepared, None).unwrap()
@@ -503,6 +506,7 @@ fn alternating_generation_owners_keep_their_checkpoints_warm() {
                 evidence_seeds: 0,
                 enumeration_limit: 100,
                 max_retained: if index == 0 { 64 } else { 1024 },
+                retention_policy: Default::default(),
             };
             let prepared = generation::prepare(
                 Some(&draft),
@@ -812,6 +816,7 @@ fn wide_generation_recovery_timing() {
         evidence_seeds: 0,
         enumeration_limit: 10000,
         max_retained: 3000,
+        retention_policy: Default::default(),
     };
     let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
     let bytes = &prepared.job.bytes;
@@ -943,6 +948,7 @@ fn reclassifying_completed_positions_can_retain_a_previously_unweighted_seed() {
         evidence_seeds: 0,
         enumeration_limit: 72,
         max_retained: 1,
+        retention_policy: Default::default(),
     };
     let prepared = generation::prepare(Some(&draft), None, plan("0"), settings, None).unwrap();
     let source = store::enqueue_run(auth, &account, &id(1), prepared, None).unwrap();

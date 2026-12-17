@@ -169,6 +169,7 @@ fn inactive_symbols_do_not_create_seeded_diversity() {
             evidence_seeds: 1,
             enumeration_limit: 4,
             max_retained: 32,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
