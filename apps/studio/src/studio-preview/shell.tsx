@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -242,7 +243,7 @@ function PhonePanelsSheet<Draft>({
   );
   const wasOpenRef = useRef(false);
 
-  const focusList = useCallback(() => {
+  const focusList = useEffectEvent(() => {
     const preferred = lastPanel ? listButtons.current[lastPanel] : null;
     const target =
       (preferred && !preferred.disabled ? preferred : null) ??
@@ -251,7 +252,7 @@ function PhonePanelsSheet<Draft>({
         .find((button) => button && !button.disabled) ??
       sheetTitleRef.current;
     target?.focus();
-  }, [lastPanel, registeredPanels]);
+  });
 
   useLayoutEffect(() => {
     if (!open) {
@@ -267,7 +268,7 @@ function PhonePanelsSheet<Draft>({
     } else {
       focusList();
     }
-  }, [focusList, open, panel]);
+  }, [open, panel]);
 
   const PanelView = panel && registry.panels[panel];
   const dismissalLocked = panel !== null && pending;

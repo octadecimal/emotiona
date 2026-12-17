@@ -50,3 +50,13 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
     await closeButton.waitFor({ state: "hidden" });
   }
 }
+
+export async function openStage(page: Page, name: string): Promise<void> {
+  const button = page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name, exact: true });
+  if (isPhoneViewport(page)) {
+    await button.focus();
+  }
+  await button.click();
+}

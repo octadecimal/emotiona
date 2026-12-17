@@ -258,7 +258,11 @@ function Fixture() {
           <StudioPreviewEntry />
         </main>
       </StudioPreviewHost>
-      <div className="studio-preview-actions" aria-label="Test capabilities">
+      <div
+        className="studio-preview-actions"
+        aria-label="Test capabilities"
+        style={{ paddingBottom: "4.5rem" }}
+      >
         <button type="button" onClick={() => setGame(!game)}>
           {game ? "Withdraw Game capability" : "Restore Game capability"}
         </button>

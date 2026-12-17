@@ -978,6 +978,56 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
   });
 
+  it("keeps focus inside an open phone sheet panel when draft pending state changes", async () => {
+    const user = userEvent.setup();
+    createMediaController(true);
+    const draft = createStudioDraft(1, Number, "base");
+    function FocusableInspector({ draft: d }: EditorProps<number>) {
+      return (
+        <div>
+          <select aria-label="Optimizer control" defaultValue="Auto">
+            <option>Auto</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              d.setPending(false);
+              document
+                .querySelector<HTMLSelectElement>(
+                  'select[aria-label="Optimizer control"]',
+                )
+                ?.focus();
+            }}
+          >
+            Set automatic
+          </button>
+        </div>
+      );
+    }
+    const focusRegistry: StudioRegistry<number> = {
+      ...registry,
+      panels: { inspector: FocusableInspector },
+    };
+    render(
+      <StudioShell
+        available={[]}
+        draft={draft}
+        registry={focusRegistry}
+        source={source}
+        modes={[]}
+        stage={undefined}
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Panels" }));
+    await user.click(screen.getByRole("button", { name: "Inspector" }));
+    act(() => draft.setPending(true, "game"));
+    await user.click(screen.getByRole("button", { name: "Set automatic" }));
+    expect(screen.getByLabelText("Optimizer control")).toHaveFocus();
+  });
+
   it("shows the Issues badge only when the Issues panel is registered and issueCount > 0", () => {
     createMediaController(true);
     const draft = createStudioDraft(1, Number, "base");

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openStage } from "./studio-panels";
 
 test("authors ordered grid actions, replays a real round and reopens the same math", async ({
   page,
@@ -79,12 +80,11 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 
-  const stages = page.getByRole("navigation", { name: "Studio stages" });
-  await stages.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await page
     .getByLabel("Maximum return policy")
     .selectOption("capped-continuation");
-  await stages.getByRole("button", { name: "Game", exact: true }).click();
+  await openStage(page, "Game");
   await open("Features");
   await open("Test");
   const scenario = page.getByRole("region", { name: "Test scenario" });

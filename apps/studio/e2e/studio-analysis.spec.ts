@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import { openStage } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -117,8 +118,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await page.reload();
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
-  const stages = page.getByRole("navigation", { name: "Studio stages" });
-  await stages.getByRole("button", { name: "Analyze" }).click();
+  await openStage(page, "Analyze");
   await expect(
     page.getByRole("heading", { name: "Choose a generation result" }),
   ).toBeVisible();
@@ -150,7 +150,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   expect(active).toMatchObject({ id: expect.any(String), state: "queued" });
   expect(active).not.toMatchObject({ id: run.id });
   await expect(saved).toHaveAttribute("aria-pressed", "true");
-  await stages.getByRole("button", { name: "Analyze" }).click();
+  await openStage(page, "Analyze");
 
   await expect(navigation).toHaveCount(1);
   await expect(
@@ -385,14 +385,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .first()
     .click();
   await expect(event).toContainText("Credited 4×");
-  await stages.getByRole("button", { name: "Generate" }).click();
+  await openStage(page, "Generate");
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   const replacement = page
     .getByRole("region", { name: "Saved results" })
     .getByRole("button", { name: `Result ${secondRun.id.slice(0, 8)}` });
   await replacement.click();
   await expect(replacement).toHaveAttribute("aria-pressed", "true");
-  await stages.getByRole("button", { name: "Analyze" }).click();
+  await openStage(page, "Analyze");
   await expect(analyze.getByText("200%", { exact: true })).toBeVisible();
   await expect(
     analyze.getByRole("code").filter({ hasText: secondRun.id }),

@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
   isPhoneViewport,
+  openStage,
   openUtilityPanel,
   utilityPanel,
 } from "./studio-panels";
@@ -345,7 +346,7 @@ test("regenerates a reel atomically and switches live feasibility to independent
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   const feasibility = page.getByRole("region", { name: "Feasibility" });
   const check = feasibility.getByRole("button", { name: "Check feasibility" });
   const reply = page.waitForResponse(
@@ -358,12 +359,12 @@ test("regenerates a reel atomically and switches live feasibility to independent
     "Checked weighted cell combinations.",
   );
 
-  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await openStage(page, "Game");
   await source.selectOption("cyclic");
   await expect(cherryStop).toHaveAccessibleName(/locked/u);
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await expect(feasibility.getByRole("status")).toBeEmpty();
-  await page.getByRole("button", { name: "Game", exact: true }).click();
+  await openStage(page, "Game");
   await undo.click();
   await expect(source).toHaveValue("independent");
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();

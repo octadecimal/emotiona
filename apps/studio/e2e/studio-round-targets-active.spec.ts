@@ -9,6 +9,7 @@ import {
 } from "../src/studio-preview/revision-client";
 import { fraction } from "../src/targets/allocation-fraction";
 import { share } from "../src/targets/live-mix-starter";
+import { openStage } from "./studio-panels";
 
 function scatter(id: string, symbol: string, count: number, amount: string) {
   return {
@@ -115,7 +116,7 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
   await page.goto("/");
   const gameId = await saveAttainableGame(page, "12000000");
   await page.goto("/?studio-preview=game&studio-draft=" + gameId);
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   const policy = page.getByLabel("Maximum return policy");
   await policy.selectOption("pool-exclusion");
   const panel = page.getByRole("region", { name: "Complete-round partitions" });
@@ -189,7 +190,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .click();
   await page.getByLabel("Retrigger threshold", { exact: true }).fill("4");
   await page.getByRole("button", { name: "Apply rule" }).click();
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
 
   const panel = page.getByRole("region", { name: "Complete-round partitions" });
   await panel
@@ -231,7 +232,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .getByRole("button", { name: "Result " + id.slice(0, 8) });
   await saved.click({ timeout: 30_000 });
   await expect(saved).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await panel
     .getByRole("button", { name: "Replay selected run seeds" })
     .click();
@@ -253,7 +254,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   });
   await consent.check();
   await expect(extend).toBeEnabled();
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   if (!(await panel.getByLabel("Target value", { exact: true }).isVisible()))
     await joint.click();
   await panel.getByLabel("Target metric").selectOption("extensions");
@@ -272,7 +273,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   const extended = await extension;
   expect(extended.status(), await extended.text()).toBe(202);
 
-  await page.getByRole("button", { name: "Targets", exact: true }).click();
+  await openStage(page, "Targets");
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
   await page.reload();
   await panel
