@@ -846,11 +846,15 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     inspector.getByText("197 / 200 required seeds · Diversity shortfall"),
   ).toBeVisible();
-  await inspector.getByRole("button", { name: "Back to payouts" }).click();
+  await inspector.getByRole("button", { name: "‹ All payouts" }).click();
   await expect(
     inspector.getByRole("button", { name: "900× payout" }),
   ).toBeFocused();
   await inspector.getByRole("button", { name: "900× payout" }).click();
+  await expect(inspector.getByLabel("Choose exact payout")).toHaveValue(
+    "900000000",
+  );
+  await expect(inspector.locator(".generation-wband i")).toHaveCount(2);
 
   const bucket = (
     old.data as {
@@ -971,8 +975,18 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(
     library.getByText("Saved a new result. Verify it before export."),
   ).toBeVisible();
-  await expect(inspector.getByText("Pattern 1 · 60%")).toBeVisible();
-  await expect(inspector.getByText("Pattern 2 · 40%")).toBeVisible();
+  await expect(
+    inspector
+      .getByRole("listitem")
+      .filter({ hasText: "Pattern 1" })
+      .getByText("60%", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    inspector
+      .getByRole("listitem")
+      .filter({ hasText: "Pattern 2" })
+      .getByText("40%", { exact: true }),
+  ).toBeVisible();
   const newResult = await request(page, `${jobs}/${refined}/result`);
   expect(newResult.etag).not.toBe(old.etag);
   expect(newResult.data).toMatchObject({
