@@ -42,6 +42,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
             evidence_seeds: 1,
             enumeration_limit: 1,
             max_retained: 1,
+            retention_policy: Default::default(),
         },
         None,
     )
@@ -148,6 +149,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                     evidence_seeds: 1,
                     enumeration_limit: 1,
                     max_retained: 1,
+                    retention_policy: Default::default(),
                 },
             )
             .unwrap();

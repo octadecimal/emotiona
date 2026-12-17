@@ -43,6 +43,7 @@ fn discovery_resumes_replays_and_checks_diversity_for_weighted_cells() {
         evidence_seeds: 1,
         enumeration_limit: 100,
         max_retained: 128,
+        retention_policy: Default::default(),
     };
     let run = Generation::prepare(&snapshot, &plan, settings).unwrap();
     let mut partial = run.start();

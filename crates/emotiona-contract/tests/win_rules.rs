@@ -203,6 +203,7 @@ fn seeded_discovery_replays_the_same_identity_and_credited_pattern() {
             evidence_seeds: 1,
             enumeration_limit: 1,
             max_retained: 2,
+            retention_policy: Default::default(),
         },
     )
     .unwrap();
@@ -383,6 +384,7 @@ fn both_sources_credit_the_same_oracle_grid_and_keep_source_identity() {
         evidence_seeds: 1,
         enumeration_limit: 0,
         max_retained: 1,
+        retention_policy: Default::default(),
     };
     let evaluate = |draft: Value, cells: bool| {
         let resolved = resolve_lines(&draft.to_string()).unwrap();

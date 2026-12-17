@@ -26,6 +26,10 @@ pub struct Bucket {
     pub missing_status: Option<PayoutStatus>,
     pub diversity: DiversityMinima,
     pub outcomes: Vec<Outcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention_cap: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub saturated: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pattern_share_per_seed: BTreeMap<String, Share>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -148,6 +152,8 @@ pub struct Pool {
     assigned_hit_rate: Share,
     assigned_rtp: Share,
     shortfalls: Vec<DiversityShortfall>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saturated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     maximum_return: Option<MaximumReturnStats>,
 }
@@ -184,6 +190,12 @@ impl Pool {
     pub fn is_complete(&self) -> bool {
         self.missing_probability.is_zero() && self.shortfalls.is_empty()
     }
+
+    /// True for a per-bucket run once every positive bucket has reached its
+    /// retention cap.
+    pub fn is_saturated(&self) -> bool {
+        self.saturated
+    }
 }
 
 impl Generation<'_> {
@@ -214,8 +226,10 @@ impl Generation<'_> {
             assigned_hit_rate: share(0, 1),
             assigned_rtp: share(0, 1),
             shortfalls: Vec::new(),
+            saturated: false,
             maximum_return: discovery.maximum_return(),
         };
+        let mut positive_index = 0usize;
         for key in self.allocation.exacts() {
             let outcomes = by_payout.remove(&key.payout).unwrap_or_default();
             let diversity = count_diversity(outcomes.iter());
@@ -228,6 +242,14 @@ impl Generation<'_> {
             if key.probability.is_zero() {
                 continue;
             }
+            let (retention_cap, saturated) = match (&self.retention, discovery.tracker()) {
+                (Some(plan), Some(tracker)) => (
+                    Some(plan.cap(positive_index)),
+                    tracker.is_bucket_saturated(plan, positive_index),
+                ),
+                _ => (None, false),
+            };
+            positive_index += 1;
             let (conditional_share, missing_status) = if outcomes.is_empty() {
                 pool.missing_probability = &pool.missing_probability + &key.probability;
                 (None, Some(missing))
@@ -246,6 +268,8 @@ impl Generation<'_> {
                 missing_status,
                 diversity,
                 outcomes,
+                retention_cap,
+                saturated,
                 pattern_share_per_seed: BTreeMap::new(),
                 seed_shares: BTreeMap::new(),
                 conditional_weights: None,
@@ -316,6 +340,10 @@ impl Generation<'_> {
                 whole,
             );
         }
+        pool.saturated = self.retention.is_some()
+            && !pool.buckets.is_empty()
+            && pool.buckets.iter().all(|bucket| bucket.saturated);
+        debug_assert_eq!(pool.saturated, discovery.is_saturated());
         Ok(pool)
     }
 

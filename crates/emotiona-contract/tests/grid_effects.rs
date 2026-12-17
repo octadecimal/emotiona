@@ -193,6 +193,7 @@ fn generation(
             evidence_seeds: 2,
             enumeration_limit: 100,
             max_retained: 2,
+            retention_policy: Default::default(),
         },
     )
     .unwrap()

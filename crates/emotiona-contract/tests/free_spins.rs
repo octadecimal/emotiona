@@ -334,6 +334,7 @@ fn settings() -> Settings {
         evidence_seeds: 4,
         enumeration_limit: 100,
         max_retained: 4,
+        retention_policy: Default::default(),
     }
 }
 

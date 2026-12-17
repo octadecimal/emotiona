@@ -31,22 +31,20 @@ The real bottlenecks are uncapped retention of common payouts, 64-seed batching 
 
 ### Slice 1: Per-bucket retention and 500k discovery contract
 
-- **Status:** in progress
+- **Status:** merged in #229
 - **Depends on:** studio-generation/6, studio-export/4
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-16.
+Merge condition (user, 2026-12-16): "All slices approved for merge on-green after adversarial review".
 
-**Outcome** The deterministic Lines discovery engine and export verifier can scan up to 500,000 seeds and retain up to 10,000 well-distributed outcomes without common payouts aborting rare discovery (Decisions 1, 2, 3).
+Added [deterministic per-bucket retention](../../crates/emotiona-contract/src/generation/retention.rs) and decoupled the `lines-generation-v1` ceilings (`MAX_SEED_BUDGET = 500,000`, `MAX_RETAINED_SEEDS = 10,000`) from the feasibility probe limit (`MAX_SEARCH_SEEDS = 10,000`). Updated `emotiona-export` with archive version 8 for per-bucket runs so saturated early-stop ranges verify cleanly while historical v2–v7 archives remain byte-identical.
 
-**Changes for members** Deep searches keep scanning past common-payout saturation until rare payouts and diversity minima fill or the seed budget is exhausted, while keeping every bucket an unbiased earliest-match sample for weighting, fitting, and verified export.
+Rules:
 
-- Decouple `MAX_SEED_BUDGET` (`500,000`) and `MAX_RETAINED_SEEDS` (`10,000`) in `crates/emotiona-contract/src/generation.rs` from feasibility probe `MAX_SEARCH_SEEDS` (`10,000`).
-- Add a backward-compatible retention policy to generation `Settings` (`#[serde(default)]` legacy global limit for historical inputs; deterministic per-bucket caps for new runs) bound into `run_hash`.
-- Skip `describe()` and SHA-256 fingerprinting when a round hits a bucket that has already reached its cap and satisfied its mandatory diversity minima; expose per-bucket cap and saturation state on `Pool`/`Bucket` and allow early completion when all buckets are saturated and all exact, remainder, and whole-range minima are satisfied.
-- Update `emotiona-export` verification to accept saturated early-stop ranges for per-bucket runs while preserving historical v2–v7 archive verification unchanged.
-
-**Verify** Run contract and export tests covering 100k+ discovery, rare payout recovery under heavy 0× hit rates, early saturation stop, budget extension across caps, natural conditional unbiasedness for diversity fitting, and full export round-trip verification.
+- Bind `RetentionPolicy` into `Settings` and `run_hash`. Historical v1 inputs and v2–v7 archives that omit `retentionPolicy` decode as `GlobalLimit`, omit the field on re-serialization, and keep legacy uncapped global-limit semantics.
+- Derive per-bucket retention caps deterministically from the frozen allocation and `max_retained` using exact integer arithmetic: reject per-bucket runs with `Error::RetentionLimit` whenever `max_retained` cannot fund every positive bucket's mandatory exact, remainder and whole-range floor; allocate surplus sublinearly by square-root probability using house-monotone Sainte-Laguë apportionment so common payouts cannot starve rare tiers and increasing `max_retained` never reduces any bucket cap.
+- Require per-bucket discovery scans and checkpoints to form a single contiguous prefix starting at ordinal 0 (`Error::InvalidRange` on non-zero starts or gaps). Per-bucket retention caps are hard: each bucket keeps exactly its earliest `cap` matches; unmet diversity minima are reported as shortfalls; per-bucket runs stop once every positive bucket reaches its cap. Skip `describe()` and SHA-256 fingerprinting for hits to full buckets without aborting, expose per-bucket `retentionCap` and `saturated` state on `Bucket` and `is_saturated()` on `Pool`/`Discovery`/`Generation`, and rescan previously scanned ranges on `extend()` when `max_retained` changes caps.
+- Reserve archive version 8 for per-bucket runs, composing with optional supplements, maximum-return policies, pattern pins, diversity fits and v7 feature event capabilities. Keep v2–v7 archive labels, bytes and full-budget verification unchanged; accept saturated early-stop prefixes only under v8 once every positive bucket reaches its cap while replaying the full `0..searched` prefix deterministically.
 
 ### Slice 2: Durable queue scaling, SQLite migration, and slim progress
 

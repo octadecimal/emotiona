@@ -6,7 +6,9 @@ use std::{
 use emotiona_contract::{
     Amount,
     feasibility::{CoverageScope, FrozenAllocation, Share},
-    generation::{Discovery, DiversityFits, Generation, PatternPins, Pool, Settings},
+    generation::{
+        Discovery, DiversityFits, Generation, PatternPins, Pool, RetentionPolicy, Settings,
+    },
     maximum_return::{MaximumReturnStats, RoundAward},
     resolution::{ResolvedSnapshot, read_canonical_lines},
     stream::Seed,
@@ -32,6 +34,7 @@ const MAXIMUM_RETURN_VERSION: u32 = 4;
 const REFINED_VERSION: u32 = 5;
 const FITTED_VERSION: u32 = 6;
 const FEATURE_VERSION: u32 = 7;
+const PER_BUCKET_VERSION: u32 = 8;
 const MANIFEST: File = File {
     path: "manifest.json",
     limit: 256 * 1024,
@@ -70,6 +73,23 @@ impl Supplements {
         } else {
             CORE_VERSION
         }
+    }
+}
+
+fn archive_version(
+    supplements: Supplements,
+    pins: &PatternPins,
+    fits: &DiversityFits,
+    policy_present: bool,
+    feature_events: bool,
+    retention_policy: RetentionPolicy,
+) -> u32 {
+    if retention_policy == RetentionPolicy::PerBucket {
+        PER_BUCKET_VERSION
+    } else if feature_events {
+        FEATURE_VERSION
+    } else {
+        supplements.archive_version(pins, fits, policy_present)
     }
 }
 
@@ -316,15 +336,14 @@ pub fn encode_run_package_with_supplements(
     }
     let maximum_return = pool.maximum_return();
     let manifest = encode(&Manifest {
-        version: if event_capabilities.is_empty() {
-            supplements.archive_version(
-                run.pattern_pins(),
-                run.diversity_fits(),
-                maximum_return.is_some(),
-            )
-        } else {
-            FEATURE_VERSION
-        },
+        version: archive_version(
+            supplements,
+            run.pattern_pins(),
+            run.diversity_fits(),
+            maximum_return.is_some(),
+            !event_capabilities.is_empty(),
+            run.settings().retention_policy,
+        ),
         required_event_capabilities: (!event_capabilities.is_empty())
             .then(|| event_capabilities.to_vec()),
         maximum_return,
@@ -402,6 +421,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
                 | REFINED_VERSION
                 | FITTED_VERSION
                 | FEATURE_VERSION
+                | PER_BUCKET_VERSION
         ),
         "unsupported run archive version",
     )?;
@@ -456,7 +476,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         if event_capabilities.is_empty() {
             manifest.version != FEATURE_VERSION && manifest.required_event_capabilities.is_none()
         } else {
-            manifest.version == FEATURE_VERSION
+            matches!(manifest.version, FEATURE_VERSION | PER_BUCKET_VERSION)
                 && manifest.required_event_capabilities.as_deref() == Some(event_capabilities)
         },
         "archive version or required event capabilities disagree with the definition",
@@ -482,10 +502,16 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         fits => fits.unwrap_or_default(),
     };
     require(
-        manifest.version == FEATURE_VERSION
-            || manifest.version
-                == supplements.archive_version(&pins, &fits, manifest.maximum_return.is_some()),
-        "archive version disagrees with optional files, conditional weights or maximum return policy",
+        manifest.version
+            == archive_version(
+                supplements,
+                &pins,
+                &fits,
+                manifest.maximum_return.is_some(),
+                !event_capabilities.is_empty(),
+                targets.settings.retention_policy,
+            ),
+        "archive version disagrees with optional files, conditional weights, maximum return policy or retention policy",
     )?;
     require(
         targets.allocation.exacts().len() <= 1024
@@ -520,12 +546,23 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let checkpoint = serde_json::to_vec(&targets.checkpoint).map_err(invalid)?;
     let discovery = run.restore(&checkpoint).map_err(engine)?;
     let checkpoint = discovery.checkpoint().map_err(engine)?;
+    let expected = run.build_pool(&discovery).map_err(engine)?;
+    let full_budget = matches!(
+        discovery.scanned_ranges(),
+        [range] if *range == (0..targets.settings.seed_budget)
+    );
+    let saturated_prefix = manifest.version == PER_BUCKET_VERSION
+        && targets.settings.retention_policy == RetentionPolicy::PerBucket
+        && matches!(
+            discovery.scanned_ranges(),
+            [range] if range.start == 0 && range.end > 0 && range.end <= targets.settings.seed_budget
+        )
+        && expected.is_saturated();
     require(
-        matches!(discovery.scanned_ranges(), [range] if *range == (0..targets.settings.seed_budget))
+        (full_budget || saturated_prefix)
             && serde_json::from_slice::<Value>(&checkpoint).map_err(invalid)? == targets.checkpoint,
         "incomplete or noncanonical checkpoint",
     )?;
-    let expected = run.build_pool(&discovery).map_err(engine)?;
     require(
         expected.maximum_return() == manifest.maximum_return,
         "maximum return statistics disagree with replayed discovery",
