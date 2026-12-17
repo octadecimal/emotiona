@@ -273,11 +273,21 @@ function RunShortfallBreakdown({
   );
 }
 
+interface BudgetDraftState {
+  readonly customMode: boolean;
+  readonly customBudget: Budget;
+  readonly approvedRevision: number | undefined;
+  readonly setCustomMode: (next: boolean) => void;
+  readonly setCustomBudget: (next: Budget) => void;
+  readonly setApprovedRevision: (next: number | undefined) => void;
+}
+
 function RailBudgetForm({
   source,
   busy,
   selectedPreset,
   onSelectPreset,
+  budgetDraft,
   start,
   extend,
   clear,
@@ -288,6 +298,7 @@ function RailBudgetForm({
   busy: boolean;
   selectedPreset: PresetName;
   onSelectPreset: (preset: PresetName) => void;
+  budgetDraft?: BudgetDraftState | undefined;
   start: (budget: Budget, approvedRevision?: number) => void;
   extend: (
     source: Extension,
@@ -298,17 +309,31 @@ function RailBudgetForm({
   roundTargetsRevision?: number | undefined;
   retainedFloor?: number;
 }) {
-  const [approvedRevision, setApprovedRevision] = useState<number>();
+  const [localApprovedRevision, setLocalApprovedRevision] = useState<number>();
+  const approvedRevision =
+    !source && budgetDraft
+      ? budgetDraft.approvedRevision
+      : localApprovedRevision;
+  const setApprovedRevision =
+    !source && budgetDraft
+      ? budgetDraft.setApprovedRevision
+      : setLocalApprovedRevision;
   const payoutOnly = roundTargetsRevision !== undefined;
   const payoutOnlyApproved =
     payoutOnly && approvedRevision === roundTargetsRevision;
-  const [customMode, setCustomMode] = useState<boolean>(Boolean(source));
+  const [localCustomMode, setLocalCustomMode] = useState<boolean>(
+    Boolean(source),
+  );
+  const customMode =
+    !source && budgetDraft ? budgetDraft.customMode : localCustomMode;
+  const setCustomMode =
+    !source && budgetDraft ? budgetDraft.setCustomMode : setLocalCustomMode;
   const preset: Preset = source || customMode ? "Custom" : selectedPreset;
   const isLegacy = source?.retentionPolicy === "global-limit";
   const seedCeiling = isLegacy ? legacyMaxSeedBudget : maxSeedBudget;
   const retainedCeiling = isLegacy ? legacyMaxRetainedSeeds : maxRetainedSeeds;
   const retainedOnly = source?.failure === "retained_outcomes";
-  const [custom, setCustom] = useState<Budget>(() => {
+  const [localCustom, setLocalCustom] = useState<Budget>(() => {
     if (!source) {
       const p = presets[selectedPreset];
       return {
@@ -350,6 +375,10 @@ function RailBudgetForm({
       seconds: presets.Standard.seconds,
     };
   });
+  const custom =
+    !source && budgetDraft ? budgetDraft.customBudget : localCustom;
+  const setCustom =
+    !source && budgetDraft ? budgetDraft.setCustomBudget : setLocalCustom;
 
   const budget: Budget =
     preset === "Custom"
@@ -660,6 +689,7 @@ function RunConsoleContent({
   busy,
   selectedPreset,
   onSelectPreset,
+  budgetDraft,
   start,
   extend,
   roundTargetsRevision,
@@ -677,6 +707,7 @@ function RunConsoleContent({
   busy: boolean;
   selectedPreset: PresetName;
   onSelectPreset: (preset: PresetName) => void;
+  budgetDraft?: BudgetDraftState | undefined;
   start: (budget: Budget, approvedRevision?: number) => void;
   extend: (
     source: Extension,
@@ -717,6 +748,7 @@ function RunConsoleContent({
         busy={busy}
         selectedPreset={selectedPreset}
         onSelectPreset={onSelectPreset}
+        budgetDraft={budgetDraft}
         start={start}
         extend={extend}
         clear={onCloseExtension}
@@ -900,6 +932,7 @@ function LiveJob({
   placeholderGroups,
   selectedPreset,
   onSelectPreset,
+  budgetDraft,
   forget,
   start,
   extend,
@@ -924,6 +957,7 @@ function LiveJob({
   placeholderGroups: GenerationReport["groups"];
   selectedPreset: PresetName;
   onSelectPreset: (preset: PresetName) => void;
+  budgetDraft: BudgetDraftState;
   forget: () => void;
   start: (budget: Budget, approvedRevision?: number) => void;
   extend: (
@@ -948,7 +982,7 @@ function LiveJob({
   onAnalyze?: (() => void) | undefined;
 }) {
   const selection = useGenerationSelection();
-  const { openInspector } = useStageInspector();
+  const { active: stageActive, openInspector } = useStageInspector();
   const run = useLiveGeneration(live, owner, (ref) => {
     selection?.remember(ref);
     unregisterTourEphemeralJob(ref.id);
@@ -1115,6 +1149,7 @@ function LiveJob({
         : "Run & budget";
 
   function renderRail({ group, shade, isIdle }: DiscoveryInspectorContext) {
+    if (!stageActive) return null;
     return (
       <StageInspector title={railTitle}>
         <div className="generation-rail-console">
@@ -1148,6 +1183,7 @@ function LiveJob({
               busy={busy}
               selectedPreset={selectedPreset}
               onSelectPreset={onSelectPreset}
+              budgetDraft={budgetDraft}
               start={start}
               extend={extend}
               roundTargetsRevision={roundTargetsRevision}
@@ -1293,6 +1329,21 @@ function GenerateWorkspace({
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
   const [selectedPreset, setSelectedPreset] = useState<PresetName>("Standard");
+  const [customMode, setCustomMode] = useState(false);
+  const [customBudget, setCustomBudget] = useState<Budget>(() => ({
+    seedBudget: presets.Standard.seedBudget,
+    maxRetained: presets.Standard.maxRetained,
+    seconds: presets.Standard.seconds,
+  }));
+  const [approvedRevision, setApprovedRevision] = useState<number>();
+  const budgetDraft: BudgetDraftState = {
+    customMode,
+    customBudget,
+    approvedRevision,
+    setCustomMode,
+    setCustomBudget,
+    setApprovedRevision,
+  };
   const placeholderGroups = useMemo(
     () => buildPlaceholderGroups(targets, presets[selectedPreset].maxRetained),
     [selectedPreset, targets],
@@ -1570,6 +1621,7 @@ function GenerateWorkspace({
           : "Search console";
 
   function renderIdleRail({ group, shade, isIdle }: DiscoveryInspectorContext) {
+    if (!stageActive) return null;
     return (
       <StageInspector title={idleRailTitle}>
         <div className="generation-rail-console">
@@ -1598,6 +1650,7 @@ function GenerateWorkspace({
               busy={busy}
               selectedPreset={selectedPreset}
               onSelectPreset={setSelectedPreset}
+              budgetDraft={budgetDraft}
               start={start}
               extend={extend}
               roundTargetsRevision={roundTargetsRevision}
@@ -1688,6 +1741,7 @@ function GenerateWorkspace({
           placeholderGroups={placeholderGroups}
           selectedPreset={selectedPreset}
           onSelectPreset={setSelectedPreset}
+          budgetDraft={budgetDraft}
           start={start}
           extend={extend}
           busy={busy}
