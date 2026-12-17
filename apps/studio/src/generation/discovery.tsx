@@ -13,7 +13,18 @@ import type { LinesDraft } from "../studio-preview/lines-draft";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { multiplier } from "../targets/live-mix-display";
 import { emitTourEvent } from "../tour-v1/signals";
-import { buildSeedTimeline, reportAtDraw } from "./discovery-timeline";
+import {
+  buildSeedTimeline,
+  recentSeedActivity,
+  reportAtDraw,
+  sampleDiscoveryCurve,
+} from "./discovery-timeline";
+import type {
+  DiscoveryCurveMetric,
+  DiscoveryCurvePoint,
+  SeedActivityEntry,
+  SeedTimeline,
+} from "./discovery-timeline";
 import type { Frame } from "./live-run";
 import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
@@ -920,74 +931,658 @@ function Shortfalls({ items }: { items: GenerationReport["shortfalls"] }) {
   );
 }
 
-function HistoryChart({
-  frames,
-  metric,
-  time,
-  firstTime,
-  endTime,
-}: {
-  frames: readonly Frame[];
-  metric: "retained" | "missingKeys";
-  time: number;
-  firstTime: number;
-  endTime: number;
-}) {
-  const max = Math.max(1, ...frames.map(({ report }) => report[metric]));
-  const span = Math.max(1, endTime - firstTime);
-  const visible = frames.filter((frame) => frame.time <= time);
-  const points = (visible.length > 0 ? visible : frames.slice(0, 1)).map(
-    (frame) => {
-      const ratioX = frames.length <= 1 ? 1 : (frame.time - firstTime) / span;
-      const x = 4 + Math.max(0, Math.min(1, ratioX)) * 492;
-      const y = 95 - (frame.report[metric] / max) * 90;
-      return { x, y };
-    },
+const matrixSlots = Array.from({ length: 48 }, (_, index) => index);
+
+function payoutGroupColor(
+  payout: bigint | null,
+  groups: GenerationReport["groups"],
+): string {
+  if (payout === null) return vesselShades[0];
+  const groupIndex = groups.findIndex((group) =>
+    group.buckets.some((bucket) => bucket.payout === payout),
   );
-  const firstPoint = points[0] ?? { x: 4, y: 95 };
-  const lastPoint = points.at(-1) ?? firstPoint;
-  const line =
-    points.length === 1
-      ? `M4 ${lastPoint.y.toFixed(1)} L${lastPoint.x.toFixed(1)} ${lastPoint.y.toFixed(1)}`
-      : points
+  return groupIndex >= 0 ? vesselShade(groupIndex) : vesselShades[0];
+}
+
+function SeedDecisionMatrix({
+  isIdle,
+  displayReport,
+  timeline,
+  activeTimelineDraw,
+  groups,
+  runKey,
+  reduced,
+}: {
+  isIdle: boolean;
+  displayReport: GenerationReport | undefined;
+  timeline: SeedTimeline | null;
+  activeTimelineDraw: number | null;
+  groups: GenerationReport["groups"];
+  runKey: string | number;
+  reduced: boolean;
+}) {
+  const [lockedIndex, setLockedIndex] = useState<number | null>(null);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [announcedText, setAnnouncedText] = useState("");
+  const cellRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    setLockedIndex(null);
+    setHoveredIndex(null);
+    setFocusedIndex(0);
+    setAnnouncedText("");
+  }, [runKey]);
+
+  const entries = useMemo<readonly SeedActivityEntry[]>(() => {
+    if (isIdle || !displayReport || displayReport.searched <= 0) return [];
+    return recentSeedActivity(displayReport, timeline, activeTimelineDraw, 48);
+  }, [activeTimelineDraw, displayReport, isIdle, timeline]);
+
+  const activeEntries = entries.length > 0;
+  const keptWindow = entries.filter((entry) => entry.kept).length;
+  const discWindow = entries.length - keptWindow;
+  const safeFocusIndex = activeEntries
+    ? Math.min(focusedIndex, entries.length - 1)
+    : 0;
+  const rovingIndex =
+    lockedIndex !== null && lockedIndex < entries.length
+      ? lockedIndex
+      : safeFocusIndex;
+  const shownIndex =
+    lockedIndex !== null && lockedIndex < entries.length
+      ? lockedIndex
+      : hoveredIndex !== null && hoveredIndex < entries.length
+        ? hoveredIndex
+        : 0;
+  const shownEntry = activeEntries ? entries[shownIndex] : undefined;
+  const shownColor = shownEntry
+    ? payoutGroupColor(shownEntry.payout, groups)
+    : vesselShades[0];
+
+  const searched = !isIdle && displayReport ? displayReport.searched : 0;
+  const keptPct =
+    searched > 0 && displayReport
+      ? Math.min(100, Math.max(0, (displayReport.retained / searched) * 100))
+      : 0;
+  const discPct = searched > 0 ? Math.max(0, 100 - keptPct) : 0;
+  const windowSat = entries.filter((entry) => entry.kind === "sat").length;
+  const windowOther = entries.filter((entry) => entry.kind === "other").length;
+  const windowDisc = windowSat + windowOther;
+  const satPct =
+    searched <= 0
+      ? 0
+      : windowDisc > 0
+        ? discPct * (windowSat / windowDisc)
+        : displayReport?.groups.some((group) => group.saturated)
+          ? discPct
+          : 0;
+  const otherPct = searched <= 0 ? 0 : Math.max(0, discPct - satPct);
+
+  function moveFocus(nextIndex: number) {
+    if (!activeEntries) return;
+    const clamped = Math.max(0, Math.min(entries.length - 1, nextIndex));
+    setFocusedIndex(clamped);
+    setHoveredIndex(clamped);
+    cellRefs.current[clamped]?.focus();
+  }
+
+  return (
+    <section
+      className={`studio-preview-card generation-card generation-bento-card${isIdle || !activeEntries ? " generation-idle-stage" : ""}${reduced ? " generation-reduced" : ""}`}
+      aria-label="Live seed decision matrix"
+    >
+      <div className="generation-b-head">
+        <h3>Seed decision matrix</h3>
+        <small>
+          {activeEntries
+            ? `48-draw window · ${keptWindow} kept · ${discWindow} disc.`
+            : "48-draw window · Standby"}
+        </small>
+      </div>
+
+      <div
+        className="generation-matrix-grid"
+        role="group"
+        aria-label="Latest 48 seed decisions"
+      >
+        {!activeEntries
+          ? matrixSlots.map((slot) => (
+              <button
+                key={slot}
+                type="button"
+                className="generation-s-cell"
+                style={{ animationDelay: `${(slot % 12) * 90}ms` }}
+                disabled
+                aria-label="Standby cell"
+              />
+            ))
+          : matrixSlots.map((slot) => {
+              const entry = entries[slot];
+              if (!entry) {
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    className="generation-s-cell"
+                    disabled
+                    aria-label="Empty decision cell"
+                  />
+                );
+              }
+              const pipColor = payoutGroupColor(entry.payout, groups);
+              const isSelected = lockedIndex === slot;
+              const isNewest = slot === 0;
+              const cellTitle = `Draw #${entry.draw.toLocaleString()}${entry.seedTag ? ` · ${entry.seedTag}` : ""} · ${entry.payoutLabel} · ${entry.reasonLabel}`;
+              return (
+                <button
+                  key={slot}
+                  ref={(node) => {
+                    cellRefs.current[slot] = node;
+                  }}
+                  type="button"
+                  className={`generation-s-cell is-${entry.kind}${isNewest ? " is-newest" : ""}${isSelected ? " is-sel" : ""}`}
+                  style={{ "--pip": pipColor } as CSSProperties}
+                  tabIndex={slot === rovingIndex ? 0 : -1}
+                  aria-pressed={isSelected}
+                  aria-label={cellTitle}
+                  title={cellTitle}
+                  onMouseEnter={() => setHoveredIndex(slot)}
+                  onMouseLeave={() =>
+                    setHoveredIndex((prev) => (prev === slot ? null : prev))
+                  }
+                  onFocus={() => {
+                    setFocusedIndex(slot);
+                    setHoveredIndex(slot);
+                  }}
+                  onClick={() => {
+                    const nextLock = lockedIndex === slot ? null : slot;
+                    setLockedIndex(nextLock);
+                    setFocusedIndex(slot);
+                    setAnnouncedText(cellTitle);
+                  }}
+                  onKeyDown={(event) => {
+                    const cols = window.matchMedia("(max-width: 640px)").matches
+                      ? 8
+                      : 12;
+                    if (event.key === "ArrowRight") {
+                      event.preventDefault();
+                      moveFocus(slot + 1);
+                    } else if (event.key === "ArrowLeft") {
+                      event.preventDefault();
+                      moveFocus(slot - 1);
+                    } else if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      moveFocus(slot + cols);
+                    } else if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      moveFocus(slot - cols);
+                    } else if (event.key === "Home") {
+                      event.preventDefault();
+                      moveFocus(0);
+                    } else if (event.key === "End") {
+                      event.preventDefault();
+                      moveFocus(entries.length - 1);
+                    }
+                  }}
+                >
+                  {entry.kept && (
+                    <span className="generation-pip" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+      </div>
+
+      <div className="generation-seed-ticker">
+        {shownEntry ? (
+          <>
+            <span className="generation-s-meta">
+              Draw <b>#{shownEntry.draw.toLocaleString()}</b>
+              {shownEntry.seedTag && (
+                <>
+                  {" · "}
+                  <code>{shownEntry.seedTag}</code>
+                </>
+              )}
+              {" · "}
+              <b style={{ color: shownColor }}>{shownEntry.payoutLabel}</b>
+            </span>
+            <span
+              className={`generation-s-badge ${shownEntry.kept ? "is-kept" : "is-disc"}`}
+            >
+              {shownEntry.reasonLabel}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="generation-s-meta">
+              Ready to stream live seed evaluations — <b>Mint = Kept</b>,{" "}
+              <b>Amber = Discarded</b>
+            </span>
+            <span className="generation-s-badge is-kept">Standby</span>
+          </>
+        )}
+      </div>
+      <span className="studio-preview-sr-only" aria-live="polite">
+        {announcedText}
+      </span>
+
+      <div className="generation-split-wrap">
+        <div className="generation-split-bar" aria-hidden="true">
+          <i
+            style={{
+              flex: searched > 0 ? Math.max(0, keptPct) : 1,
+              background: "#68e5ca",
+            }}
+          />
+          <i
+            style={{
+              flex: searched > 0 ? Math.max(0, satPct) : 1,
+              background: "#ffbd75",
+            }}
+          />
+          <i
+            style={{
+              flex: searched > 0 ? Math.max(0, otherPct) : 1,
+              background: "#4e5c72",
+            }}
+          />
+        </div>
+        <div className="generation-split-labels">
+          <span>
+            <b className="generation-green">
+              {searched > 0 ? `${keptPct.toFixed(1)}%` : "—"}
+            </b>{" "}
+            kept
+          </span>
+          <span>
+            <b className="generation-gold">
+              {searched > 0 ? `${satPct.toFixed(1)}%` : "—"}
+            </b>{" "}
+            saturated
+          </span>
+          <span>
+            <b>{searched > 0 ? `${otherPct.toFixed(1)}%` : "—"}</b> outside
+            quota
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TelemetryBentoCard({
+  isIdle,
+  displayReport,
+  latestReport,
+  timeline,
+  activeTimelineDraw,
+  frames,
+  time,
+  groups,
+  workerRate,
+  milestoneTicks,
+}: {
+  isIdle: boolean;
+  displayReport: GenerationReport | undefined;
+  latestReport: GenerationReport | undefined;
+  timeline: SeedTimeline | null;
+  activeTimelineDraw: number | null;
+  frames: readonly Frame[];
+  time: number;
+  groups: GenerationReport["groups"];
+  workerRate: number | null | undefined;
+  milestoneTicks: readonly { draw: number; color: string }[];
+}) {
+  const [metric, setMetric] = useState<DiscoveryCurveMetric>("retained");
+  const washId = useId();
+
+  const targetRtp = useMemo(
+    () => groups.reduce((sum, group) => sum + groupRtpContribution(group), 0),
+    [groups],
+  );
+  const hitRate = useMemo(
+    () =>
+      groups.reduce(
+        (sum, group) =>
+          sum +
+          group.buckets
+            .filter((bucket) => bucket.payout > 0n)
+            .reduce((bSum, bucket) => bSum + bucket.probability, 0),
+        0,
+      ),
+    [groups],
+  );
+  const minFloor = useMemo(
+    () =>
+      groups.reduce(
+        (sum, group) =>
+          sum +
+          Math.max(
+            group.minimum,
+            group.buckets.reduce(
+              (bSum, bucket) => bSum + (bucket.probability > 0 ? 1 : 0),
+              0,
+            ),
+          ),
+        0,
+      ),
+    [groups],
+  );
+  const maxTargetLabel = useMemo(() => {
+    let best: bigint | null = null;
+    for (const group of groups) {
+      for (const bucket of group.buckets) {
+        if (best === null || bucket.payout > best) best = bucket.payout;
+      }
+    }
+    return best === null ? "—" : multiplier(best);
+  }, [groups]);
+
+  const keepRate =
+    !isIdle && displayReport && displayReport.searched > 0
+      ? (displayReport.retained / displayReport.searched) * 100
+      : 0;
+  const totalGrids = useMemo(() => {
+    if (isIdle || !displayReport) return 0;
+    return displayReport.groups.reduce(
+      (sum, group) =>
+        sum +
+        group.buckets.reduce(
+          (bSum, bucket) => bSum + bucket.diversity.grids,
+          0,
+        ),
+      0,
+    );
+  }, [displayReport, isIdle]);
+  const bestHitLabel = useMemo(() => {
+    if (isIdle || !displayReport) return "—";
+    let best: bigint | null = null;
+    for (const group of displayReport.groups) {
+      for (const bucket of group.buckets) {
+        if (
+          bucket.diversity.distinctSeeds > 0 &&
+          (best === null || bucket.payout > best)
+        ) {
+          best = bucket.payout;
+        }
+      }
+    }
+    return best === null ? "—" : multiplier(best);
+  }, [displayReport, isIdle]);
+
+  const currentDraw = !isIdle
+    ? timeline
+      ? Math.floor(activeTimelineDraw ?? timeline.searched)
+      : (displayReport?.searched ?? 0)
+    : 0;
+
+  const curvePoints = useMemo<readonly DiscoveryCurvePoint[]>(() => {
+    if (isIdle || !displayReport) return [];
+    if (timeline && latestReport) {
+      return sampleDiscoveryCurve(
+        latestReport,
+        timeline,
+        activeTimelineDraw ?? timeline.searched,
+        28,
+      );
+    }
+    const visible = frames.filter((frame) => frame.time <= time);
+    const source = visible.length > 0 ? visible : frames.slice(0, 1);
+    return source.map(({ report }) => ({
+      draw: report.searched,
+      retained: report.retained,
+      missingKeys: report.missingKeys,
+      keepRate:
+        report.searched > 0 ? (report.retained / report.searched) * 100 : 0,
+    }));
+  }, [
+    activeTimelineDraw,
+    displayReport,
+    frames,
+    isIdle,
+    latestReport,
+    time,
+    timeline,
+  ]);
+
+  const totalBucketCount = Math.max(
+    1,
+    groups.reduce((sum, group) => sum + group.buckets.length, 0),
+  );
+  const maxDraw = Math.max(1, currentDraw, curvePoints.at(-1)?.draw ?? 1);
+  const maxRetainedScale = Math.max(
+    1,
+    displayReport?.maxRetained ?? 0,
+    ...curvePoints.map((point) => point.retained),
+  );
+  const maxMissingScale = Math.max(
+    1,
+    totalBucketCount,
+    ...curvePoints.map((point) => point.missingKeys),
+  );
+  const maxKeepScale = Math.max(
+    65,
+    ...curvePoints.map((point) => point.keepRate),
+  );
+
+  const svgPoints = curvePoints.map((point, index) => {
+    const ratioX =
+      curvePoints.length <= 1 ? 1 : index / (curvePoints.length - 1);
+    const normalized =
+      metric === "retained"
+        ? point.retained / maxRetainedScale
+        : metric === "missingKeys"
+          ? point.missingKeys / maxMissingScale
+          : Math.min(1, point.keepRate / maxKeepScale);
+    return {
+      x: 4 + ratioX * 352,
+      y: 80 - Math.max(0, Math.min(1, normalized)) * 72,
+    };
+  });
+  const firstSvg = svgPoints[0] ?? { x: 4, y: 80 };
+  const lastSvg = svgPoints.at(-1) ?? firstSvg;
+  const linePath =
+    svgPoints.length <= 1
+      ? `M4 ${lastSvg.y.toFixed(1)} L${lastSvg.x.toFixed(1)} ${lastSvg.y.toFixed(1)}`
+      : svgPoints
           .map(
             (point, index) =>
               `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`,
           )
           .join(" ");
-  const area = `${line} L${lastPoint.x.toFixed(1)} 96 L4 96 Z`;
-  const midpoint = firstTime + (endTime - firstTime) / 2;
-  const washId = useId();
+  const areaPath = `${linePath} L${lastSvg.x.toFixed(1)} 82 L4 82 Z`;
+  const stroke = metric === "missingKeys" ? "#ffbd75" : "#68e5ca";
+
+  const visibleHairlines = useMemo(() => {
+    if (isIdle || currentDraw <= 0) return [];
+    return milestoneTicks
+      .filter((tick) => tick.draw <= currentDraw)
+      .map((tick) => ({
+        x: 4 + Math.min(1, tick.draw / maxDraw) * 352,
+        color: tick.color,
+        draw: tick.draw,
+      }));
+  }, [currentDraw, isIdle, maxDraw, milestoneTicks]);
+
   return (
-    <>
-      <svg
-        className="generation-history-svg"
-        viewBox="0 0 500 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={washId} x2="0" y2="1">
-            <stop offset="0%" stopColor="#68e5ca" stopOpacity="0.39" />
-            <stop offset="100%" stopColor="#68e5ca" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M4 5H496M4 50H496M4 95H496"
-          stroke="#394759"
-          strokeDasharray="4 5"
-          fill="none"
-        />
-        <path d={area} fill={`url(#${washId})`} />
-        <path d={line} fill="none" stroke="#68e5ca" strokeWidth="2.5" />
-        <circle cx={lastPoint.x} cy={lastPoint.y} r="4" fill="#b1ffee" />
-      </svg>
-      <div className="generation-time" aria-hidden="true">
-        <span>{formatTime(firstTime)}</span>
-        <span>{formatTime(midpoint)}</span>
-        <span>{formatTime(endTime)}</span>
+    <section
+      className="studio-preview-card generation-card generation-bento-card"
+      aria-label="Telemetry and discovery curve"
+    >
+      <div className="generation-kpi-strip">
+        <div className="generation-kpi is-mint">
+          <small>{isIdle ? "Target RTP" : "Speed"}</small>
+          <strong>
+            {isIdle
+              ? `${targetRtp.toFixed(1)}%`
+              : workerRate && workerRate > 0
+                ? formatRate(workerRate)
+                : "—"}
+          </strong>
+        </div>
+        <div className="generation-kpi">
+          <small>{isIdle ? "Hit rate" : "Keep rate"}</small>
+          <strong>
+            {isIdle ? `${hitRate.toFixed(1)}%` : `${keepRate.toFixed(1)}%`}
+          </strong>
+        </div>
+        <div className="generation-kpi">
+          <small>{isIdle ? "Min floor" : "Grids"}</small>
+          <strong>
+            {isIdle ? minFloor.toLocaleString() : totalGrids.toLocaleString()}
+          </strong>
+        </div>
+        <div className="generation-kpi is-hot">
+          <small>{isIdle ? "Max target" : "Best hit"}</small>
+          <strong>{isIdle ? maxTargetLabel : bestHitLabel}</strong>
+        </div>
       </div>
-    </>
+
+      {isIdle ? (
+        <div className="generation-preflight-block">
+          <div className="generation-b-head">
+            <h3>Planned payout mix</h3>
+            <small>Frozen target allocation</small>
+          </div>
+          <div className="generation-preflight-bar">
+            <div className="generation-split-labels">
+              <span>Round probability</span>
+              <b>100.0%</b>
+            </div>
+            <div
+              className="generation-split-bar generation-split-bar-tall"
+              aria-hidden="true"
+            >
+              {groups.map((item, index) => (
+                <i
+                  key={item.id}
+                  style={{
+                    flex: Math.max(1.5, item.chance),
+                    background: vesselShade(index),
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="generation-preflight-bar">
+            <div className="generation-split-labels">
+              <span>RTP contribution</span>
+              <b className="generation-green">{targetRtp.toFixed(1)}%</b>
+            </div>
+            <div
+              className="generation-split-bar generation-split-bar-tall"
+              aria-hidden="true"
+            >
+              {groups
+                .map((item, index) => ({
+                  id: item.id,
+                  rtp: groupRtpContribution(item),
+                  color: vesselShade(index),
+                }))
+                .filter((item) => item.rtp > 0)
+                .map((item) => (
+                  <i
+                    key={item.id}
+                    style={{ flex: item.rtp, background: item.color }}
+                  />
+                ))}
+            </div>
+          </div>
+          <div className="generation-split-labels generation-preflight-foot">
+            <span>
+              {groups.length} payout{" "}
+              {groups.length === 1 ? "bucket" : "buckets"} · per-bucket
+              retention caps
+            </span>
+            <span>~15s choreographed demo</span>
+          </div>
+        </div>
+      ) : (
+        <div className="generation-curve-block">
+          <div className="generation-b-head generation-curve-head">
+            <h3>Discovery curve</h3>
+            <div
+              className="generation-chart-pills"
+              role="group"
+              aria-label="Chart metric"
+            >
+              <button
+                type="button"
+                className={metric === "retained" ? "is-on" : undefined}
+                aria-pressed={metric === "retained"}
+                onClick={() => setMetric("retained")}
+              >
+                Retained
+              </button>
+              <button
+                type="button"
+                className={metric === "missingKeys" ? "is-on" : undefined}
+                aria-pressed={metric === "missingKeys"}
+                onClick={() => setMetric("missingKeys")}
+              >
+                Missing
+              </button>
+              <button
+                type="button"
+                className={metric === "keepRate" ? "is-on" : undefined}
+                aria-pressed={metric === "keepRate"}
+                onClick={() => setMetric("keepRate")}
+              >
+                Keep %
+              </button>
+            </div>
+          </div>
+          <svg
+            className="generation-curve-svg"
+            viewBox="0 0 360 86"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={washId} x2="0" y2="1">
+                <stop offset="0%" stopColor={stroke} stopOpacity="0.34" />
+                <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M4 8H356M4 44H356M4 80H356"
+              stroke="#2c3a4d"
+              strokeDasharray="3 5"
+              fill="none"
+            />
+            {visibleHairlines.map((line) => (
+              <line
+                key={`${line.draw}-${line.color}`}
+                x1={line.x.toFixed(1)}
+                y1="6"
+                x2={line.x.toFixed(1)}
+                y2="80"
+                stroke={line.color}
+                strokeOpacity="0.4"
+                strokeDasharray="2 3"
+              />
+            ))}
+            <path d={areaPath} fill={`url(#${washId})`} />
+            <path d={linePath} fill="none" stroke={stroke} strokeWidth="2.2" />
+            <circle
+              cx={lastSvg.x.toFixed(1)}
+              cy={lastSvg.y.toFixed(1)}
+              r="3.6"
+              fill="#e5fff9"
+              stroke={stroke}
+              strokeWidth="1.5"
+            />
+          </svg>
+          <div className="generation-curve-axis">
+            <span>0</span>
+            <span>{Math.round(currentDraw / 2).toLocaleString()} draws</span>
+            <span>{Math.round(currentDraw).toLocaleString()} draws</span>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1047,7 +1642,7 @@ export const Discovery = memo(function Discovery({
   );
   const [selection, setSelection] = useState<string>();
   const [page, setPage] = useState(0);
-  const [metric, setMetric] = useState<"retained" | "missingKeys">("retained");
+  const [scrubReset, setScrubReset] = useState(0);
 
   const speed = playbackSpeeds[speedIdx] ?? playbackSpeeds[1];
   const end = latest?.time ?? 0;
@@ -1750,6 +2345,7 @@ export const Discovery = memo(function Discovery({
                 setPlaying(false);
                 holdUntilRef.current = 0;
                 setStreakIds(new Set());
+                setScrubReset((count) => count + 1);
                 if (timeline) {
                   setTimelineDraw(value);
                 } else {
@@ -1778,51 +2374,39 @@ export const Discovery = memo(function Discovery({
         </div>
       </section>
 
-      {!isIdle && displayReport && first && latest && (
-        <>
-          <section
-            className="studio-preview-card generation-card generation-history-card"
-            aria-label="Original discovery run"
-          >
-            <div className="generation-history-head">
-              <h2>Original discovery run</h2>
-              <button
-                type="button"
-                className="studio-preview-soft"
-                onClick={() =>
-                  setMetric((current) =>
-                    current === "retained" ? "missingKeys" : "retained",
-                  )
-                }
-              >
-                {metric === "retained" ? "Show remaining" : "Show retained"}
-              </button>
-            </div>
-            <small className="generation-history-caption">
-              {metric === "retained"
-                ? `${displayReport.retained.toLocaleString()} retained seeds`
-                : `${displayReport.missingKeys.toLocaleString()} missing payouts`}{" "}
-              · {quotasMetCount} of {displayReport.groups.length} buckets full
-              {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
-            </small>
-            <HistoryChart
-              frames={frames}
-              metric={metric}
-              time={time}
-              firstTime={first.time}
-              endTime={end}
-            />
-          </section>
+      <div className="generation-bento">
+        <SeedDecisionMatrix
+          isIdle={isIdle}
+          displayReport={displayReport}
+          timeline={timeline}
+          activeTimelineDraw={activeTimelineDraw}
+          groups={groups}
+          runKey={`${runId ?? "idle"}-${scrubReset}`}
+          reduced={reduced}
+        />
+        <TelemetryBentoCard
+          isIdle={isIdle}
+          displayReport={displayReport}
+          latestReport={latest?.report}
+          timeline={timeline}
+          activeTimelineDraw={activeTimelineDraw}
+          frames={frames}
+          time={time}
+          groups={groups}
+          workerRate={commandBar?.roundsPerSecond}
+          milestoneTicks={milestoneTicks}
+        />
+      </div>
 
-          <section
-            className="studio-preview-card generation-card generation-summary-card"
-            aria-label="Pool summary"
-          >
-            <h3>Pool summary</h3>
-            <PoolSummary report={displayReport} />
-            <Shortfalls items={displayReport.shortfalls} />
-          </section>
-        </>
+      {!isIdle && displayReport && first && latest && (
+        <section
+          className="studio-preview-card generation-card generation-summary-card"
+          aria-label="Pool summary"
+        >
+          <h3>Pool summary</h3>
+          <PoolSummary report={displayReport} />
+          <Shortfalls items={displayReport.shortfalls} />
+        </section>
       )}
     </>
   );

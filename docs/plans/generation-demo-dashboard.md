@@ -92,22 +92,15 @@ Rules:
 
 ### Slice 3: 48-cell Seed Decision Matrix and Quantitative Telemetry Bento Deck
 
-- **Status:** proposed
+- **Status:** merged in #273
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Mockup: [Seed Decision Matrix and Quantitative Telemetry Bento](mockups/generation-demo-dashboard/3.html)
+Replaced the standalone `Original discovery run` (`HistoryChart`) card with the 2-column Telemetry Bento Deck (`1.18fr 1fr` desktop, stacked tablet/phone, Command Strip + Vessels + Bento `525px <= 548px` at `1280×800`): a `12×4` desktop (`19px` / `23px` tall) / `8×6` phone (`24px`) 48-cell Seed Decision Matrix with roving `tabindex`, arrow/Home/End keyboard navigation, bucket-color corner pips on kept cells, hover/click lock updating `.generation-seed-ticker` (without `role="status"` tick spam; polite live announcement only on explicit cell inspection), 3-segment split bar (`kept`, `saturated`, `outside quota`), standby pulse when idle, and legacy saved-result fallback (`"Discarded · reason unavailable"`); paired with the Quantitative Telemetry & Discovery Curve card (`Speed / Keep rate / Grids / Best hit` live and `Target RTP / Hit rate / Min floor / Max target` idle KPI strip, `Retained | Missing | Keep %` metric pills, synchronized SVG area curve with vertical milestone hairlines, and Idle **Planned payout mix** stacked probability + RTP bars).
 
-**Outcome** Replace the separated `Original discovery run` (`HistoryChart`) card with the compact 2-column Telemetry Bento Deck (`1.18fr 1fr`) directly beneath the vessels stage—featuring the prominent `12×4` (`8×6` on phones) 48-cell Seed Decision Matrix with roving `tabindex`, single-line hover/click Active Seed Readout, 3-segment Decision Ratio Split Bar, 4-tile live showcase KPI strip, synchronized `Retained | Missing | Keep %` Discovery Curve SVG, and Idle Planned Payout Mix preview matching `3.html`'s Bento Deck surface.
+Rules:
 
-**Changes for members** Every recent seed evaluation is immediately legible as a luminous mint (kept + bucket-hue corner pip), warm amber (bucket saturated), or muted slate-amber (outside quota) cell with single-tab-stop keyboard arrow navigation and click/hover inspection; the separate `Original discovery run` card is replaced by the paired telemetry card that switches seamlessly from Idle **Planned payout mix** bars to live `Speed / Keep rate / Grids / Best hit` KPIs and a milestone-ticked Discovery Curve synchronized to the playhead.
-
-The slice covers:
-
-- **48-cell Seed Decision Matrix** in [discovery.tsx](../../apps/studio/src/generation/discovery.tsx) and [generation.css](../../apps/studio/src/generation/generation.css): render a `12×4` desktop (`19px` cells; `23px` at `min-height: 880px`) and `8×6` phone (`24px` cells) grid of interactive `.s-cell` buttons with roving `tabindex` + arrow-key navigation, newest-cell ring highlight, bucket-color `.pip` dots on kept cells, hover/click lock updating `.seed-ticker` (without `role="status"` tick spam; polite announcement only on explicit cell inspection), a 3-segment `.split-bar` (`kept %`, `saturated %`, `outside quota %`), standby pulse when idle, and clean fallback messaging for legacy saved results lacking `recentSeeds`.
-- **Quantitative Telemetry & Discovery Curve card** in [discovery.tsx](../../apps/studio/src/generation/discovery.tsx) and [generation.css](../../apps/studio/src/generation/generation.css): replace the standalone `Original discovery run` card with the paired Bento card containing the 4-tile `.kpi-strip` (`Speed`, `Keep rate`, `Grids`, `Best hit` when active; `Target RTP`, `Hit rate`, `Min floor`, `Max target` when idle), `Retained | Missing | Keep %` pill switcher (`min-height: 36px` on phones), `84px` (`98px` at `min-height: 880px`) synchronized SVG area curve with vertical colored milestone hairlines, and Idle **Planned payout mix** stacked probability + RTP bars. Update `studio-live-generation.spec.ts` assertions that previously targeted the old `Original discovery run` / `Show remaining` card to verify the new `Discovery curve` metric pills.
-
-**Verify** Run `corepack pnpm check`, unit tests in `discovery.test.tsx` (48-cell rendering, roving tabindex & keyboard nav, click/hover readout without live-region tick spam, legacy saved-result fallback, split percentages, chart metric switching, and idle planned mix), and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts` (including bounding-box height verification for Command Strip + Vessels + Bento Deck `<= 548px` at `1280×800`). Include side-by-side captures vs `docs/plans/mockups/generation-demo-dashboard/3.html` for the Command Strip, Vessels, and Bento Deck surfaces at `1280px`, `1440px`, and `390px` (noting legacy cards below as a documented temporary deviation until Slice 4).
+- Keep `.generation-seed-ticker` free of `role="status"` so automatic playback ticks never spam screen readers; announce cell inspection politely only on explicit user click/inspect.
 
 ### Slice 4: Active Right-Rail Console (`Bucket | Run | Weights`), zero-scroll completion, and phone polish
 
