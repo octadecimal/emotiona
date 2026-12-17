@@ -1,5 +1,5 @@
 use super::{
-    AccountSummary, Auth, AuthError, Clock, Role, Shared,
+    AccountSummary, Auth, AuthError, Clock, LoginRecord, Role, Shared,
     limits::AttemptLimiter,
     normalize_username,
     sessions::{ABSOLUTE_SECONDS, IDLE_SECONDS, parse_role},
@@ -17,7 +17,7 @@ use std::{
 };
 
 const DATABASE_FILE: &str = "accounts.sqlite3";
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PASSWORD_BYTES: usize = 1024;
 const SALT_BYTES: usize = 16;
@@ -49,6 +49,17 @@ CREATE INDEX sessions_account ON sessions(account_id);
 const SCHEMA_2: &str = "
 ALTER TABLE accounts ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 0;
 DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts WHERE disabled = 1);
+";
+
+/// Migration 3. Stores up to the last 10 successful logins per account.
+const SCHEMA_3: &str = "
+CREATE TABLE account_logins (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    logged_in_at INTEGER NOT NULL,
+    client TEXT NOT NULL
+);
+CREATE INDEX account_logins_account ON account_logins(account_id, logged_in_at DESC, id DESC);
 ";
 
 impl Auth {
@@ -83,15 +94,21 @@ impl Auth {
     }
 
     /// Every account, the root account first and then by username, with its
-    /// live session count.
+    /// live session count and recent logins.
     pub fn list_accounts(&self) -> Result<Vec<AccountSummary>, AuthError> {
         let now = self.clock.now_secs();
         let db = self.db();
         let mut statement = db.prepare(&format!(
             "{SUMMARY_SELECT} ORDER BY (a.role = 'root') DESC, a.username ASC"
         ))?;
-        let rows = statement.query_map(live_bounds(now), read_summary)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows: Vec<(i64, AccountSummary)> = statement
+            .query_map(live_bounds(now), read_summary)?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(statement);
+        for (account_id, account) in &mut rows {
+            account.recent_logins = recent_logins(&db, *account_id)?;
+        }
+        Ok(rows.into_iter().map(|(_, account)| account).collect())
     }
 
     /// One account by username. An invalid or unknown name is `NoSuchAccount`.
@@ -209,7 +226,7 @@ pub(super) fn valid_password(password: &str) -> bool {
 
 /// The columns of an `AccountSummary`. The two parameters bound a live session:
 /// `last_seen_at` after `?1` and `created_at` after `?2`.
-const SUMMARY_SELECT: &str = "SELECT a.username, a.role, a.disabled, a.created_at, \
+const SUMMARY_SELECT: &str = "SELECT a.id, a.username, a.role, a.disabled, a.created_at, \
     (SELECT count(*) FROM sessions s WHERE s.account_id = a.id \
      AND s.last_seen_at > ?1 AND s.created_at > ?2) \
     FROM accounts a";
@@ -222,27 +239,50 @@ fn live_bounds(now: i64) -> (i64, i64) {
     )
 }
 
-fn read_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<AccountSummary> {
-    Ok(AccountSummary {
-        username: row.get(0)?,
-        role: parse_role(&row.get::<_, String>(1)?),
-        disabled: row.get::<_, i64>(2)? != 0,
-        created_at: row.get(3)?,
-        sessions: row.get(4)?,
-    })
+fn read_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, AccountSummary)> {
+    Ok((
+        row.get(0)?,
+        AccountSummary {
+            username: row.get(1)?,
+            role: parse_role(&row.get::<_, String>(2)?),
+            disabled: row.get::<_, i64>(3)? != 0,
+            created_at: row.get(4)?,
+            sessions: row.get(5)?,
+            recent_logins: Vec::new(),
+        },
+    ))
+}
+
+fn recent_logins(connection: &Connection, account_id: i64) -> rusqlite::Result<Vec<LoginRecord>> {
+    let mut statement = connection.prepare(
+        "SELECT logged_in_at, client \
+         FROM account_logins \
+         WHERE account_id = ?1 \
+         ORDER BY logged_in_at DESC, id DESC \
+         LIMIT 10",
+    )?;
+    let rows = statement.query_map([account_id], |row| {
+        Ok(LoginRecord {
+            logged_in_at: row.get(0)?,
+            client: row.get(1)?,
+        })
+    })?;
+    rows.collect()
 }
 
 /// The summary of the account named `username`, which must be normalized.
 fn summary(connection: &Connection, username: &str, now: i64) -> Result<AccountSummary, AuthError> {
     let (idle, absolute) = live_bounds(now);
-    connection
+    let (account_id, mut account) = connection
         .query_row(
             &format!("{SUMMARY_SELECT} WHERE a.username = ?3"),
             (idle, absolute, username),
             read_summary,
         )
         .optional()?
-        .ok_or(AuthError::NoSuchAccount)
+        .ok_or(AuthError::NoSuchAccount)?;
+    account.recent_logins = recent_logins(connection, account_id)?;
+    Ok(account)
 }
 
 /// The id of the account named `username`, which must be normalized, for an
@@ -326,6 +366,9 @@ fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
     if version < 2 {
         transaction.execute_batch(SCHEMA_2)?;
     }
+    if version < 3 {
+        transaction.execute_batch(SCHEMA_3)?;
+    }
     if version < SCHEMA_VERSION {
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
@@ -369,7 +412,7 @@ mod tests {
     #[test]
     fn creates_schema_and_reopens() {
         let (dir, auth) = auth();
-        assert_eq!(user_version(dir.path()), 2);
+        assert_eq!(user_version(dir.path()), 3);
         let tables: Vec<String> = {
             let connection = raw(dir.path());
             let mut statement = connection
@@ -383,11 +426,12 @@ mod tests {
         };
         assert!(tables.contains(&"accounts".to_owned()), "{tables:?}");
         assert!(tables.contains(&"sessions".to_owned()), "{tables:?}");
+        assert!(tables.contains(&"account_logins".to_owned()), "{tables:?}");
 
         auth.create_member("alice", "secret").unwrap();
         drop(auth);
         let reopened = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 2);
+        assert_eq!(user_version(dir.path()), 3);
         assert_eq!(
             reopened.create_member("alice", "secret"),
             Err(AuthError::UsernameTaken)
@@ -398,14 +442,52 @@ mod tests {
     fn refuses_newer_database_version() {
         let dir = tempfile::tempdir().unwrap();
         raw(dir.path())
-            .execute_batch("PRAGMA user_version = 3")
+            .execute_batch("PRAGMA user_version = 4")
             .unwrap();
         assert_eq!(
             Auth::open(dir.path()).err(),
             Some(AuthError::Storage(
-                "database version 3 is newer than this release".into()
+                "database version 4 is newer than this release".into()
             ))
         );
+    }
+
+    #[test]
+    fn records_last_10_logins_newest_first() {
+        let now = Arc::new(AtomicU64::new(1_700_000_000));
+        let now_clock = Arc::clone(&now);
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Auth::open(dir.path())
+            .unwrap()
+            .with_clock(Clock::new(move || {
+                SystemTime::UNIX_EPOCH + Duration::from_secs(now_clock.load(Ordering::Relaxed))
+            }));
+        auth.create_member("alice", "secret").unwrap();
+        assert!(auth.account("alice").unwrap().recent_logins.is_empty());
+
+        // Failed login should not be recorded.
+        assert!(matches!(
+            auth.sign_in("alice", "wrong", "10.0.0.1"),
+            Err(SignInError::InvalidCredentials)
+        ));
+        assert!(auth.account("alice").unwrap().recent_logins.is_empty());
+
+        for i in 1..=12_u64 {
+            now.store(1_700_000_000 + i * 10, Ordering::Relaxed);
+            auth.sign_in("alice", "secret", &format!("10.0.0.{i}"))
+                .unwrap();
+        }
+
+        let summary = auth.account("alice").unwrap();
+        assert_eq!(summary.recent_logins.len(), 10);
+        let expected: Vec<LoginRecord> = (3..=12_u64)
+            .rev()
+            .map(|i| LoginRecord {
+                logged_in_at: (1_700_000_000 + i * 10) as i64,
+                client: format!("10.0.0.{i}"),
+            })
+            .collect();
+        assert_eq!(summary.recent_logins, expected);
     }
 
     #[test]
@@ -780,7 +862,7 @@ mod tests {
                 .unwrap();
         }
         let auth = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 2);
+        assert_eq!(user_version(dir.path()), 3);
         let version: i64 = raw(dir.path())
             .query_row(
                 "SELECT credential_version FROM accounts WHERE username = 'old'",
@@ -838,7 +920,7 @@ mod tests {
         // Opening twice is harmless: the second run finds version 2.
         drop(Auth::open(dir.path()).unwrap());
         let auth = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 2);
+        assert_eq!(user_version(dir.path()), 3);
         assert_eq!(session_rows(dir.path(), "sleeper"), 0);
         assert_eq!(session_rows(dir.path(), "active"), 1);
 

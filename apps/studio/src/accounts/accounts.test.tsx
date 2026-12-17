@@ -11,6 +11,7 @@ const root: ManagedAccount = {
   disabled: false,
   createdAt: 1,
   sessions: 1,
+  recentLogins: [],
 };
 const bob: ManagedAccount = {
   username: "bob",
@@ -18,6 +19,10 @@ const bob: ManagedAccount = {
   disabled: false,
   createdAt: 2,
   sessions: 2,
+  recentLogins: [
+    { loggedInAt: 1700000200, client: "10.0.0.2" },
+    { loggedInAt: 1700000100, client: "10.0.0.1" },
+  ],
 };
 
 type Handler = (path: string, init: RequestInit) => Response | undefined;
@@ -78,6 +83,12 @@ describe("AccountsPage", () => {
     expect(within(bobRow).getByText("Member")).toBeVisible();
     expect(within(bobRow).getByText("Active")).toBeVisible();
     expect(within(bobRow).getByText("Signed in on 2 devices")).toBeVisible();
+    expect(within(rootRow).getByText("No logins recorded")).toBeVisible();
+    const bobLoginsToggle = within(bobRow).getByText("Last 2 logins");
+    expect(bobLoginsToggle).toBeVisible();
+    await userEvent.click(bobLoginsToggle);
+    expect(within(bobRow).getByText("10.0.0.2")).toBeVisible();
+    expect(within(bobRow).getByText("10.0.0.1")).toBeVisible();
   });
 
   it("shows only an alert and does not fetch for members", () => {

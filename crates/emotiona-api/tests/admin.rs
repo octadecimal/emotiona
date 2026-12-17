@@ -291,15 +291,39 @@ async fn root_lists_accounts() {
     let created = common::START;
     assert_eq!(
         accounts[0],
-        json!({"username": ROOT, "role": "root", "disabled": false, "createdAt": created, "sessions": 1})
+        json!({
+            "username": ROOT,
+            "role": "root",
+            "disabled": false,
+            "createdAt": created,
+            "sessions": 1,
+            "recentLogins": [{"loggedInAt": created, "client": "unknown"}]
+        })
     );
     assert_eq!(
         accounts[1],
-        json!({"username": "alice", "role": "member", "disabled": true, "createdAt": created, "sessions": 0})
+        json!({
+            "username": "alice",
+            "role": "member",
+            "disabled": true,
+            "createdAt": created,
+            "sessions": 0,
+            "recentLogins": []
+        })
     );
     assert_eq!(
         accounts[2],
-        json!({"username": "tester", "role": "member", "disabled": false, "createdAt": created, "sessions": 2})
+        json!({
+            "username": "tester",
+            "role": "member",
+            "disabled": false,
+            "createdAt": created,
+            "sessions": 2,
+            "recentLogins": [
+                {"loggedInAt": created, "client": "unknown"},
+                {"loggedInAt": created, "client": "unknown"}
+            ]
+        })
     );
 }
 
@@ -322,7 +346,7 @@ async fn root_creates_a_member_who_can_sign_in() {
     assert_eq!(
         reply.json(),
         json!({"username": "new.member", "role": "member", "disabled": false,
-               "createdAt": common::START, "sessions": 0})
+               "createdAt": common::START, "sessions": 0, "recentLogins": []})
     );
     let reply = login(&router, "new.member", "fresh").await;
     assert_eq!(reply.status, StatusCode::OK);
@@ -439,8 +463,17 @@ async fn disabling_signs_the_member_out_on_their_next_request_and_enable_restore
     assert!(reply.no_store());
     assert_eq!(
         reply.json(),
-        json!({"username": "tester", "role": "member", "disabled": true,
-               "createdAt": common::START, "sessions": 0})
+        json!({
+            "username": "tester",
+            "role": "member",
+            "disabled": true,
+            "createdAt": common::START,
+            "sessions": 0,
+            "recentLogins": [
+                {"loggedInAt": common::START, "client": "unknown"},
+                {"loggedInAt": common::START, "client": "unknown"}
+            ]
+        })
     );
     assert_eq!(session_rows(&site), 1, "only the root session remains");
     for cookie in [&member, &other] {

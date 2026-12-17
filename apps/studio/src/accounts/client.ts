@@ -1,12 +1,18 @@
 import { reportUnauthenticated, retryAfter } from "../auth/client";
 import type { Role } from "../auth/client";
 
+export interface LoginRecord {
+  readonly loggedInAt: number;
+  readonly client: string;
+}
+
 export interface ManagedAccount {
   readonly username: string;
   readonly role: Role;
   readonly disabled: boolean;
   readonly createdAt: number;
   readonly sessions: number;
+  readonly recentLogins: readonly LoginRecord[];
 }
 
 export type AdminError =
@@ -31,7 +37,15 @@ export type ChangePasswordResult =
   | { readonly kind: "failed" };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
-const ACCOUNT_KEYS = ["createdAt", "disabled", "role", "sessions", "username"];
+const ACCOUNT_KEYS = [
+  "createdAt",
+  "disabled",
+  "recentLogins",
+  "role",
+  "sessions",
+  "username",
+];
+const LOGIN_KEYS = ["client", "loggedInAt"];
 const KNOWN_ERRORS: readonly AdminError[] = [
   "invalid_username",
   "invalid_password",
@@ -49,10 +63,26 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function decodeLoginRecord(value: unknown): LoginRecord {
+  if (!isRecord(value)) throw new Error("Expected a login record object.");
+  const keys = Object.keys(value).sort();
+  const { loggedInAt, client } = value;
+  if (
+    keys.length !== LOGIN_KEYS.length ||
+    keys.some((key, index) => key !== LOGIN_KEYS[index]) ||
+    !isCount(loggedInAt) ||
+    typeof client !== "string" ||
+    client === ""
+  ) {
+    throw new Error("The login record is invalid.");
+  }
+  return { loggedInAt, client };
+}
+
 function decodeManagedAccount(value: unknown): ManagedAccount {
   if (!isRecord(value)) throw new Error("Expected an account object.");
   const keys = Object.keys(value).sort();
-  const { username, role, disabled, createdAt, sessions } = value;
+  const { username, role, disabled, createdAt, sessions, recentLogins } = value;
   if (
     keys.length !== ACCOUNT_KEYS.length ||
     keys.some((key, index) => key !== ACCOUNT_KEYS[index]) ||
@@ -61,11 +91,20 @@ function decodeManagedAccount(value: unknown): ManagedAccount {
     (role !== "root" && role !== "member") ||
     typeof disabled !== "boolean" ||
     !isCount(createdAt) ||
-    !isCount(sessions)
+    !isCount(sessions) ||
+    !Array.isArray(recentLogins) ||
+    recentLogins.length > 10
   ) {
     throw new Error("The account response is invalid.");
   }
-  return { username, role, disabled, createdAt, sessions };
+  return {
+    username,
+    role,
+    disabled,
+    createdAt,
+    sessions,
+    recentLogins: recentLogins.map(decodeLoginRecord),
+  };
 }
 
 function decodeList(value: unknown): readonly ManagedAccount[] {
