@@ -1694,4 +1694,59 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("scopes data-stage strictly to the active stage without leaking after visiting Generate", () => {
+    createMediaController(false);
+    const draft = createStudioDraft(1, Number, "base");
+    const stageRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["game", "targets", "generate", "analyze"]),
+      editors: {
+        game: { requires: ["game"], View: () => <p>Game view</p> },
+        targets: { requires: ["targets"], View: () => <p>Targets view</p> },
+        generate: {
+          requires: ["generate"],
+          View: () => <div className="generation-workspace">Generate view</div>,
+        },
+        analyze: { requires: ["analyze"], View: () => <p>Analyze view</p> },
+      },
+    };
+    const { container, rerender } = render(
+      <StudioShell
+        available={["game", "targets", "generate", "analyze"]}
+        draft={draft}
+        registry={stageRegistry}
+        source={source}
+        modes={[]}
+        stage="generate"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    const main = container.querySelector("main.studio-preview");
+    const work = container.querySelector(".studio-preview-work");
+    expect(main).toHaveAttribute("data-stage", "generate");
+    expect(work).toHaveAttribute("data-stage", "generate");
+
+    for (const nextStage of ["game", "targets", "analyze"] as const) {
+      rerender(
+        <StudioShell
+          available={["game", "targets", "generate", "analyze"]}
+          draft={draft}
+          registry={stageRegistry}
+          source={source}
+          modes={[]}
+          stage={nextStage}
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />,
+      );
+      expect(main).toHaveAttribute("data-stage", nextStage);
+      expect(work).toHaveAttribute("data-stage", nextStage);
+      // Hidden visited Generate stage stays mounted inside Activity without affecting data-stage.
+      expect(container.querySelector(".generation-workspace")).not.toBeNull();
+    }
+  });
 });

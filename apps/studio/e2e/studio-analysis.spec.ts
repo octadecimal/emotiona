@@ -148,7 +148,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       new URL(response.url()).pathname === "/api/generation/jobs" &&
       response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Start search" }).click();
+  await page.getByRole("button", { name: "Start search", exact: true }).click();
   const submission = await started;
   expect(submission.status(), await submission.text()).toBe(202);
   const active: unknown = await submission.json();

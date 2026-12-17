@@ -633,15 +633,13 @@ describe("Generate extension bounds and defaults", () => {
       </InspectorShell>,
     );
 
-    // Status banner shows shortfall summary & Review gap CTA
+    // Command Strip shows shortfall badge & switches to Shortfall tab while keeping one StageInspector
     expect(screen.getByText("Budget reached")).toBeVisible();
-    expect(screen.getByText(/3 short at 900×/u)).toBeVisible();
     expect(
       screen.getByRole("complementary", { name: "Bucket inspector" }),
     ).toBeVisible();
 
-    // Clicking Review gap switches to Shortfall tab while keeping one StageInspector
-    fireEvent.click(screen.getByRole("button", { name: "Review gap →" }));
+    fireEvent.click(screen.getByRole("button", { name: /shortfall/u }));
     const shortfall = screen.getByRole("region", { name: "Search shortfall" });
     expect(
       within(shortfall).getByRole("heading", {

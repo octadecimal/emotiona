@@ -1050,6 +1050,7 @@ export function StudioShell<Draft>({
     <StageInspectorHostProvider store={inspectorHostStore}>
       <main
         className="studio-preview"
+        data-stage={stage ?? undefined}
         inert={phone && (phoneSheetOpen || draftMenuOpen)}
       >
         <div className="studio-preview-chrome-slot" ref={sticky.slot}>
@@ -1248,7 +1249,7 @@ export function StudioShell<Draft>({
             <h1 ref={heading} tabIndex={-1}>
               {title}
             </h1>
-            {registry.contextualHelp && <SelectedRun />}
+            {registry.contextualHelp && stage !== "generate" && <SelectedRun />}
           </div>
           {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
         </div>
@@ -1295,6 +1296,7 @@ export function StudioShell<Draft>({
         )}
         <div
           className="studio-preview-work"
+          data-stage={stage ?? undefined}
           data-panel-open={!phone && panel !== null}
           data-inspector-width={
             !phone && isNarrowInspector ? "narrow" : undefined

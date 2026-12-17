@@ -15,7 +15,10 @@ import {
 
 const jobs = "/api/generation/jobs";
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({
+  storageState: { cookies: [], origins: [] },
+  reducedMotion: "reduce",
+});
 
 function generationOwner(scenario: string, project: string) {
   return `generation-${scenario}-${project === "desktop" ? "desktop" : "phone"}`;
@@ -49,7 +52,7 @@ async function start(page: Page) {
     (res) =>
       new URL(res.url()).pathname === jobs && res.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Start search" }).click();
+  await page.getByRole("button", { name: "Start search", exact: true }).click();
   const submitted = await response;
   expect(submitted.status(), await submitted.text()).toBe(202);
   const job = (await submitted.json()) as { id: string; inputDigest: string };
@@ -343,7 +346,7 @@ test("seeks while discovery continues and pauses the owner job without publishin
     await expect(recorded).toHaveText(earlier);
     await page.getByRole("button", { name: "End search" }).click();
     await expect(
-      page.getByRole("button", { name: "Start search" }),
+      page.getByRole("button", { name: "Start search", exact: true }),
     ).toBeVisible();
     ended = true;
     await page
@@ -602,6 +605,17 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(
     discovery.getByRole("button", { name: /No win.*Saturated/u }),
   ).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    const cmdBox = await page
+      .getByRole("region", { name: "Live search" })
+      .boundingBox();
+    const runBox = await discovery.boundingBox();
+    expect(cmdBox).not.toBeNull();
+    expect(runBox).not.toBeNull();
+    expect(cmdBox!.height).toBeLessThanOrEqual(52);
+    expect(runBox!.y + runBox!.height - cmdBox!.y).toBeLessThanOrEqual(340);
+  }
+  await expect(discovery.locator(".generation-m-tick").first()).toBeVisible();
   await discovery.getByRole("button", { name: /No win/u }).click();
   const bucketInspector = utilityPanel(page, "Bucket inspector");
   await expect(bucketInspector).toBeVisible();
