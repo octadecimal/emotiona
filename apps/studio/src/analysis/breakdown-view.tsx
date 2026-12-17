@@ -1458,7 +1458,7 @@ function EventInspector({
       <p>
         Seed {ordinal} · event {index + 1} of {data.length}
       </p>
-      <div className="analysis-event-name">{name}</div>
+      <h4 className="analysis-event-name">{name}</h4>
       <p>{event.modePath.join(" / ")}</p>
       {grid && (
         <table className="analysis-event-grid">
