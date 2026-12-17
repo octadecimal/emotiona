@@ -108,24 +108,16 @@ Rules:
 
 ### Slice 5: Paylines overlay, thumbnails, and interactive Win Rules
 
-- **Status:** in progress
+- **Status:** merged in #259
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+Paylines renders muted `#86b1c177` inactive paths underneath a bright `#78f3d6` active `.studio-path-trace` line (honoring `prefers-reduced-motion`) in `"All"` overlay mode, shows an inline `● Enabled` / `Off` header badge, formats thumbnails as zero-padded `01`–`20` without a scroll cap, highlights duplicate lines in amber `#fcba71`, displays `18px` coverage counts, and portals `PathInspector` (`Line coverage`, `Used by` / `Line wins ↗`, `Generate a set`, and bottom `Remove line N`) via `<StageInspector>`. Win Rules places the `"Test grid"` eyebrow, 5×3 test grid, borderless paint controls, clickable `.ruleset` rule cards, and `Across rules` above secondary `Configure win rules` and `Evaluation trace` disclosures while portaling interactive rule controls (`Direction`, `Minimum matches`, quick `Award ×`, `Edit N active lines →`, `Open paytable →`, and live `Test result`) inside `ScenarioInspector` via `<StageInspector>`.
 
-Mockup: [Paylines overlay and interactive Win Rules](mockups/studio-visual-fidelity/5.html)
+Rules:
 
-**Outcome** Paylines and Win Rules match `5.html`, fixing the unreadable `"All"` paylines stroke tangle, restoring Payline header/inspector/thumbnail details, and replacing the static Win Rules trace list and readout with interactive `.ruleset` rule cards and an interactive `ScenarioInspector` portaled via `<StageInspector>` (Decisions 1, 2, 3).
-
-**Changes for members** Overlaying all paylines dims inactive lines so the active payline stands out with a draw-in trace; payline headers show an inline `● Enabled` badge; thumbnails use zero-padded `01`–`20` numbers without an artificial scroll box; duplicate lines highlight in amber; and Win Rules puts the `"Test grid"` above clickable rule cards backed by interactive rule controls in the right-hand Inspector.
-
-The slice covers:
-
-- **Paylines board, `"All"` overlay, thumbnails, and inspector** in [paylines.tsx](../../apps/studio/src/studio-preview/paylines.tsx), [path-board.tsx](../../apps/studio/src/studio-preview/path-board.tsx), and [paths.css](../../apps/studio/src/studio-preview/paths.css): fix `"All"` overlay styling so inactive `<polyline>` paths render muted `#86b1c177` without drop-shadow while the active payline uses bright `#78f3d6` with a `.trace` draw-in animation (disabled under `prefers-reduced-motion`); add the inline `● Enabled` mint/gold status badge in the payline header; format thumbnail numbers as zero-padded `01`–`20`, remove the `17rem` scroll cap, highlight duplicate paylines in amber `#fcba71`, increase coverage heatmap counts to `18px`, and remove borders on the `36×36` paint buttons; portal `PathInspector` via `<StageInspector>` and add `Used by` / `Line wins ↗` navigation and bottom `Remove line` action (Decisions 1, 2, 3).
-- **Win Rules interactive `.ruleset` cards and `ScenarioInspector`** in [lines-scenario.tsx](../../apps/studio/src/studio-preview/lines-scenario.tsx), [win-rules-editor.tsx](../../apps/studio/src/studio-preview/win-rules-editor.tsx), and [paths.css](../../apps/studio/src/studio-preview/paths.css): reorder Win Rules so `"Test grid"` (with `.eyebrow` label instead of `<small>`) and the interactive 5×3 test grid sit above clickable `.ruleset` rule cards rather than stacking `<WinRulesEditor>` forms above the grid; portal interactive rule controls inside `ScenarioInspector` via `<StageInspector>` instead of a static two-paragraph readout (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-paths-preview.spec.ts studio-lines-journey.spec.ts`, checking `"All"` overlay contrast, duplicate detection, paint/reshape/remove line + undo/redo, and interactive Win Rules rule editing + scenario grid evaluation. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/5.html` at `1280px` and `390px` (Paylines single, Paylines `"All"`, and Win Rules states) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Portal `PathInspector` from `Paylines` and `ScenarioInspector` from `LinesScenario` via `<StageInspector title="Inspector">` while having the fallback `PathInspector` and `ScenarioInspector` exports yield `null` when their respective Game sub-view is active so `LinesInspector` never duplicates inspector accessible labels.
+- Keep `"Configure win rules"` (`WinRulesEditor`) and `"Evaluation trace"` (`Rule match details` / `Line match details`) collapsed below `.ruleset` and `Across rules` in the Win Rules card so advanced topology, wild/multiplier, and trace-isolation workflows remain reachable on desktop and phone without pushing the Test grid below the fold.
 
 ### Slice 6: Features SVG flow diagram, option pills, numbered Rules, and Test replay
 

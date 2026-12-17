@@ -12,17 +12,20 @@ export function PathOverlay({
   selected,
   mini = false,
   connectSelected = true,
+  traceKey,
 }: {
   lines: readonly (readonly Position[])[];
   selected?: readonly Position[];
   mini?: boolean;
   connectSelected?: boolean;
+  traceKey?: string;
 }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 500 300" preserveAspectRatio="none">
       {lines.map((positions, index) => (
         <polyline
           key={index}
+          className="studio-path-muted"
           points={positions
             .map(([reel, row]) => `${50 + 100 * reel},${50 + 100 * row}`)
             .join(" ")}
@@ -32,6 +35,9 @@ export function PathOverlay({
         <g data-selected="true">
           {connectSelected && (
             <polyline
+              key={traceKey}
+              className={mini ? "studio-path-mini-line" : "studio-path-trace"}
+              pathLength={mini ? undefined : 1}
               points={selected
                 .map(([reel, row]) => `${50 + 100 * reel},${50 + 100 * row}`)
                 .join(" ")}
