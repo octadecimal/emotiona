@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Panel, Stage } from "./registry";
 
-function StrokeIcon({
+export function StrokeIcon({
   size = 19,
   className,
   children,
