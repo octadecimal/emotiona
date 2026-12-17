@@ -716,6 +716,30 @@
   white-space: nowrap;
 }
 
+/*
+ * Desktop (>= 900px): keep inline padding off the header itself so 100% in
+ * --preview-gutter resolves against the full chrome width for both row edges
+ * and the full-bleed stages bar.
+ */
+@media (min-width: 900px) {
+  .studio-preview-header {
+    padding-inline: 0;
+  }
+
+  .studio-preview-header > .brand {
+    margin-inline-start: var(--preview-gutter);
+  }
+
+  .studio-preview-header > .studio-preview-tools {
+    margin-inline-end: var(--preview-gutter);
+  }
+
+  .studio-preview-stages {
+    margin-inline: 0;
+    padding-inline: var(--preview-gutter);
+  }
+}
+
 /* Wide desktop (>= 1100px): single ~44px condensed row with inline stages and icon tools */
 @media (min-width: 1100px) {
   .studio-preview-chrome[data-condensed="true"] .studio-preview-header {

@@ -494,6 +494,7 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await closePhonePanelSheet(page);
   await view("Reels").click();
   if (phone) await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").locator("visible=true").click();
   await expect(
     inspector.getByRole("textbox", { name: "Name", exact: true }),
   ).toHaveValue("Cherry");
