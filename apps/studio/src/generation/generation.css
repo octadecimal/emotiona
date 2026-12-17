@@ -89,6 +89,10 @@
   min-width: 74px;
 }
 
+.studio-preview .generation-controls .generation-play-toggle:disabled {
+  border: 1px solid #263140;
+}
+
 .generation-limits,
 .generation-metrics {
   display: grid;
@@ -454,10 +458,11 @@
 
 .generation-exact-meta {
   display: block;
-  margin-top: -6px;
-  margin-bottom: 6px;
+  margin-top: -4px;
+  margin-bottom: 8px;
   color: var(--preview-dim);
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 1.35;
 }
 
 .generation-inspect-section .studio-preview-full {
@@ -581,7 +586,7 @@
   }
 
   .generation-controls {
-    margin-top: 6px;
+    margin-top: 0;
   }
 
   .generation-inspect-row {

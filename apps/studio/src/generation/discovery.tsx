@@ -618,10 +618,7 @@ export const Discovery = memo(function Discovery({
             <div className="studio-preview-eyebrow">{statusEyebrow}</div>
             <div className="generation-hero-count">
               <strong>{shown.report.retained.toLocaleString()}</strong>{" "}
-              <small>
-                / {shown.report.maxRetained.toLocaleString()} seeds
-                {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
-              </small>
+              <small>/ {shown.report.maxRetained.toLocaleString()} seeds</small>
             </div>
           </div>
           <div className="generation-controls">
@@ -779,12 +776,7 @@ export const Discovery = memo(function Discovery({
         </div>
 
         <div className="generation-vessel-foot">
-          <small>
-            Share of seed quota filled
-            {shown.report.retentionPolicy === "per-bucket" &&
-              saturatedGroups > 0 &&
-              " · Saturated buckets keep earliest matches up to cap"}
-          </small>
+          <small>Share of seed quota filled</small>
           <button
             type="button"
             className="studio-preview-soft generation-chimes"
@@ -851,6 +843,7 @@ export const Discovery = memo(function Discovery({
             ? `${shown.report.retained.toLocaleString()} retained seeds`
             : `${shown.report.missingKeys.toLocaleString()} missing payouts`}{" "}
           · {fullBucketCount} of {shown.report.groups.length} buckets full
+          {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
         </small>
         <HistoryChart
           frames={frames}
