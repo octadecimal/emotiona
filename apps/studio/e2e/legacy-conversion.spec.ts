@@ -8,7 +8,7 @@ test("verifies original legacy bundles through the signed-in services before dra
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
 
   const cases = [

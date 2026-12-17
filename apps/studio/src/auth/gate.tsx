@@ -13,6 +13,7 @@ import { studioPreviewRegistry } from "../studio-preview/production";
 import { RunHistory } from "../studio-preview/run-history";
 import type { RunHistoryProps } from "../studio-preview/run-history";
 import { createPreviewPersistence } from "../studio-preview/saved-history";
+import { ReleaseUpdate } from "../release-history/release-update";
 import { ReleaseVersion } from "../release-history/release-version";
 import { AccountButton, AccountsButton, SignOutButton } from "../views";
 
@@ -161,6 +162,7 @@ export function AuthGate() {
           chooserAccount={
             <>
               <ReleaseVersion />
+              <ReleaseUpdate safe={!recovering && accountView === null} />
               {state.account.role === "root" && (
                 <AccountsButton onClick={() => setAccountView("accounts")} />
               )}

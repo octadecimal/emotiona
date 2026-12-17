@@ -469,7 +469,7 @@ function StudioLayout() {
           </div>
         </header>
       )}
-      {account && <ReleaseUpdate safe={refreshSafe} />}
+      {account && legacyVisible && <ReleaseUpdate safe={refreshSafe} />}
       {showExitRecovery && (
         <div className="studio-container">
           <div className="saved-work-notice">

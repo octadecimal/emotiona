@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 
 const jobs = "/api/generation/jobs";
 const welcome = (page: Page) =>
@@ -375,7 +376,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   await expect(welcome(page)).toBeVisible();
   const title = "Public Shell " + info.project.name;
   const publicLink = await page.evaluate(
-    async ({ title, createId, runId, selectId }) => {
+    async ({ title, createId, runId, selectId, spec }) => {
       const { context } = (await (await fetch("/api/games")).json()) as {
         context: string;
       };
@@ -399,9 +400,9 @@ test("reopens an Orchard draft and keeps an existing public game on its original
         type: "appendRun",
         gameId: created.gameId,
         runId,
-        model: "solar-ridge",
+        model: "reels",
         origin: "generated",
-        spec: { seed: 1, candidateBudget: 18, poolSize: 10 },
+        spec,
         operationId: runId,
         expectedContentRevision: created.contentRevision,
         expectedAudience: {
@@ -414,7 +415,8 @@ test("reopens an Orchard draft and keeps an existing public game on its original
         gameId: created.gameId,
         operationId: selectId,
         expectedContentRevision: appended.contentRevision,
-        activeModel: "solar-ridge",
+        reelDraftVersion: 1,
+        activeModel: "reels",
         view: "run",
         selectedRunId: runId,
       });
@@ -425,6 +427,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
       createId: randomUUID(),
       runId: randomUUID(),
       selectId: randomUUID(),
+      spec: reels.bundle.spec,
     },
   );
 
