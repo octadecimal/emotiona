@@ -107,7 +107,11 @@ function OptionPills({
   return (
     <div className="studio-feature-field">
       <span className="studio-feature-field-label">{label}</span>
-      <div className="studio-feature-options" role="group" aria-label={label}>
+      <div
+        className="studio-feature-options"
+        role="group"
+        aria-label={`${label} presets`}
+      >
         {presets.map((preset) => (
           <button
             key={preset}

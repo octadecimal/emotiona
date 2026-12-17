@@ -194,7 +194,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .click();
   const retriggerInspector = await openUtilityPanel(page, "Inspector");
   await retriggerInspector
-    .getByRole("group", { name: "Retrigger threshold" })
+    .getByRole("group", { name: "Retrigger threshold presets" })
     .getByRole("button", { name: "4", exact: true })
     .click();
   await closePhonePanelSheet(page);

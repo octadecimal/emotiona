@@ -103,7 +103,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
     .getByRole("button", { name: /Retrigger/ })
     .click();
   const retriggerInspector = await openUtilityPanel(page, "Inspector");
-  await retriggerInspector.getByText("Custom values").click();
+  await retriggerInspector.getByText("Custom values", { exact: true }).click();
   await retriggerInspector
     .getByLabel("Retrigger threshold", { exact: true })
     .fill("15");

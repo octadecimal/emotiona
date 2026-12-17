@@ -63,7 +63,7 @@ it("portals Properties into the right rail, edits via option pills and custom va
 
   // Instant option pill edit commits cleanly and supports single-step undo/redo.
   const spinsGroup = inspector.getByRole("group", {
-    name: "Free spins awarded",
+    name: "Free spins awarded presets",
   });
   await user.click(within(spinsGroup).getByRole("button", { name: "5" }));
   expect(flow).toHaveTextContent("5 spins");
@@ -98,7 +98,9 @@ it("portals Properties into the right rail, edits via option pills and custom va
   expect(
     inspector.getByRole("heading", { name: "Win multiplier" }),
   ).toBeVisible();
-  const incGroup = inspector.getByRole("group", { name: "Increase by" });
+  const incGroup = inspector.getByRole("group", {
+    name: "Increase by presets",
+  });
   await user.click(within(incGroup).getByRole("button", { name: "2×" }));
   expect(
     within(rulesList).getByRole("button", { name: /Win multiplier/ }),

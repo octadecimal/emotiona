@@ -357,7 +357,7 @@
   aspect-ratio: 1.23;
   padding: 0;
   border: 1px solid #304056;
-  border-radius: 7px;
+  border-radius: 0;
   background: linear-gradient(140deg, #223247, #17212e);
 }
 
@@ -431,6 +431,11 @@
 
 .studio-preview .studio-feature-playbar button {
   font-size: 12px;
+}
+
+.studio-preview .studio-feature-playbar button:disabled {
+  border-color: #364557;
+  opacity: 0.4;
 }
 
 /* Engine Seeded & Forced Test Controls */
@@ -514,6 +519,14 @@
 
 .studio-feature-field {
   margin-top: 2px;
+}
+
+.studio-feature-inspector h2 + .studio-feature-field {
+  margin-top: 10px;
+}
+
+.studio-preview .studio-feature-inspector .studio-preview-full {
+  margin-top: 10px;
 }
 
 .studio-feature-field-label {

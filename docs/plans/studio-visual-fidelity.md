@@ -153,25 +153,16 @@ The slice covers:
 
 ### Slice 6: Features SVG flow diagram, option pills, numbered Rules, and Test replay
 
-- **Status:** in progress
+- **Status:** merged in #253
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 16, 2026.
+The Features sub-view renders an SVG-connected Free Spins flow diagram with curved return loops, symbol badges, and side tokens, clickable `01`–`05` numbered Rules cards, an immediate interactive 5×3 Test replay alongside engine seeded/forced round tests, and a right-rail `<StageInspector>` with instant option pills and a `Custom values` disclosure, while keeping Grid Effects controls aligned with Studio 1.x tokens.
 
-Mockup: [Features flow diagram, Rules, and Test replay](mockups/studio-visual-fidelity/6.html)
+Rules:
 
-**Outcome** The Features sub-view matches `6.html`, moving Properties into the shell's single right `<aside>` via `<StageInspector>`, rebuilding the Flow tab as an SVG-connected diagram, rebuilding Rules as numbered clickable cards, and rebuilding Test as an immediate interactive 5×3 replay (Decisions 1, 2, 3).
-
-**Changes for members** Opening Features shows a clean SVG-connected flow diagram with curved return loops, symbol badges, and side tokens; Properties appear in the right-hand Inspector with instant option pills and a `Test round →` button; Rules display as clickable `01`–`05` cards; and the Test tab opens directly into a playable 5×3 round replay with a 3-KPI statebar and playback controls.
-
-The slice covers:
-
-- **Right-rail Properties inspector with option pills** in [feature-editor.tsx](../../apps/studio/src/studio-preview/feature-editor.tsx) and [features.css](../../apps/studio/src/studio-preview/features.css): move Properties out of the nested inline `3fr 2fr` card split into the shell's single right `<aside>` using `<StageInspector>`; replace raw number inputs + `Apply rule` with instant option pills (preserving custom value input when a draft holds a non-preset valid value), commit edits cleanly with undo/redo, and add the primary `Test round →` CTA (Decisions 1, 2, 3).
-- **SVG Flow diagram and hover fix** in [feature-editor.tsx](../../apps/studio/src/studio-preview/feature-editor.tsx) and [features.css](../../apps/studio/src/studio-preview/features.css): replace the 8-row vertical Unicode `↓` grid with the mockup's SVG connector layer featuring curved return loops, arrowheads, animated dashes (honoring `prefers-reduced-motion`), `32×32` symbol badges, amber/lavender side tokens, and the compact `Round ends` pill; fix the hover rule in [features.css](../../apps/studio/src/studio-preview/features.css) that currently wipes out the Free Spins node's purple gradient with flat `#1e2e42` (Decisions 2, 3).
-- **Numbered Rules cards and immediate Test replay** in [feature-editor.tsx](../../apps/studio/src/studio-preview/feature-editor.tsx), [feature-test.tsx](../../apps/studio/src/studio-preview/feature-test.tsx), [grid-effects-editor.tsx](../../apps/studio/src/studio-preview/grid-effects-editor.tsx), and [features.css](../../apps/studio/src/studio-preview/features.css): replace inline rule forms with clickable `01`–`05` numbered cards synchronized with the right-rail inspector; update the Test tab to open immediately with a playable 5×3 symbol replay grid, 3-KPI statebar, and playbar (stepping updates state without opening the phone modal sheet; custom seed entry stays cleanly accessible without blocking initial replay); and keep Grid Effects controls consistent with the updated card and button tokens (Decision 3).
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-features-preview.spec.ts studio-grid-effects.spec.ts studio-feature-export.spec.ts`, verifying flow node selection, hover gradient preservation, option-pill edits + undo/redo, numbered Rules selection, immediate Test replay on desktop and phone, and Grid Effects compatibility. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/6.html` at `1280px` and `390px` (Flow, Rules, and Test tabs) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Mount Features Properties and Test scenario controls inside the single right-rail `<StageInspector>` with state owned above it in `FeatureEditor` so closing the rail or phone sheet never resets selection or replay state; commit preset option-pill edits immediately as single undoable draft revisions and auto-open `Custom values` whenever a draft holds a non-preset valid value.
+- Preserve the Free Spins flow node's purple gradient on hover, honor `prefers-reduced-motion` on SVG flow dashes, and keep Test replay stepping (`← Back`, `Play`, `Step →`) free of `openInspector()` calls so phone users can step unobstructed while explicit Flow node and numbered Rules card taps call `openInspector()`.
 
 ### Slice 7: Targets flush payout mix, sub-tabs, KPI strip, and dimmed-lock inspector
 

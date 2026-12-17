@@ -22,7 +22,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   const original = await hash.textContent();
 
   const flow = page.getByRole("group", { name: "Feature flow" });
-  await expect(flow.locator("svg")).toBeVisible();
+  await expect(flow.locator("> svg")).toBeVisible();
   const freeNode = flow.getByRole("button", { name: /^Free Spins/ });
   const beforeHoverBg = await freeNode.evaluate(
     (element) => getComputedStyle(element).backgroundImage,
@@ -46,15 +46,15 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
 
   await ruleCards.nth(0).click();
   const inspector = await openUtilityPanel(page, "Inspector");
-  await inspector.getByText("Custom values").click();
+  await inspector.getByText("Custom values", { exact: true }).click();
   await inspector.getByLabel("Entry threshold").fill("15");
   await inspector.getByRole("button", { name: "Apply custom values" }).click();
   await closePhonePanelSheet(page);
 
   await ruleCards.nth(3).click();
   const retriggerInspector = await openUtilityPanel(page, "Inspector");
-  await retriggerInspector.getByText("Custom values").click();
-  await retriggerInspector.getByLabel("Extra spins").fill("4");
+  await retriggerInspector.getByText("Custom values", { exact: true }).click();
+  await retriggerInspector.getByLabel("Extra spins", { exact: true }).fill("4");
   await retriggerInspector
     .getByRole("button", { name: "Apply custom values" })
     .click();
@@ -63,7 +63,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await ruleCards.nth(2).click();
   const multiplierInspector = await openUtilityPanel(page, "Inspector");
   await multiplierInspector
-    .getByRole("group", { name: "Increase by" })
+    .getByRole("group", { name: "Increase by presets" })
     .getByRole("button", { name: "2×", exact: true })
     .click();
   await closePhonePanelSheet(page);
@@ -245,7 +245,7 @@ test("replays Free Spins immediately and steps without opening the phone modal s
     inspector.getByRole("heading", { name: "Test scenario" }),
   ).toBeVisible();
   await inspector
-    .getByRole("group", { name: "Stars on paid spin" })
+    .getByRole("group", { name: "Stars on paid spin presets" })
     .getByRole("button", { name: "2", exact: true })
     .click();
   await closePhonePanelSheet(page);
