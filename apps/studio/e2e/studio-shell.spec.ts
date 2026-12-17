@@ -433,9 +433,13 @@ for (const viewport of [
         const statusPaddingBottom = status
           ? parseFloat(getComputedStyle(status).paddingBottom)
           : NaN;
+        const chromeEl = document.querySelector(".studio-preview-chrome");
+        const slotEl = document.querySelector(".studio-preview-chrome-slot");
         return {
           top: box?.top ?? NaN,
           height: box?.height ?? NaN,
+          slotHeight: slotEl?.getBoundingClientRect().height ?? NaN,
+          animating: chromeEl?.getAnimations?.({ subtree: true }).length ?? 0,
           heroOffset: (hero?.top ?? NaN) + scrollY,
           headerBottom,
           minButton: Math.min(...buttons),
@@ -456,6 +460,8 @@ for (const viewport of [
       });
     const rest = await measure();
     expect(rest.fits).toBe(true);
+    expect(rest.animating).toBe(0);
+    expect(Math.round(rest.height)).toBe(Math.round(rest.slotHeight));
     if (phone) {
       expect(rest.height).toBeLessThanOrEqual(64);
       expect(rest.minButton).toBeGreaterThanOrEqual(44);

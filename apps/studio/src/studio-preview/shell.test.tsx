@@ -331,6 +331,39 @@ describe("sticky chrome thresholds and measurements", () => {
     expect(chrome).toHaveAttribute("data-condensed", "false");
   });
 
+  it("flushes layout on the restored condensed state before re-enabling transitions", () => {
+    const reads: {
+      measuring: string | undefined;
+      condensed: string | undefined;
+    }[] = [];
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains("studio-preview-chrome")) {
+          reads.push({
+            measuring: this.dataset["measuring"],
+            condensed: this.dataset["condensed"],
+          });
+          return this.dataset["condensed"] === "true" ? 44 : 98;
+        }
+        return 0;
+      },
+    });
+    scrollTo(0);
+    const { container } = render(shell(true));
+    const chrome = container.querySelector<HTMLElement>(
+      ".studio-preview-chrome",
+    );
+    expect(chrome?.dataset["measuring"]).toBeUndefined();
+    // Probe expanded ("false"), condensed ("true"), then flush restored ("false")
+    // while data-measuring="true" is still active.
+    expect(reads.slice(0, 3)).toEqual([
+      { measuring: "true", condensed: "false" },
+      { measuring: "true", condensed: "true" },
+      { measuring: "true", condensed: "false" },
+    ]);
+  });
+
   it("publishes sticky height and scroll-padding only while visible", () => {
     const media = createMediaController(false);
     scrollTo(0);
