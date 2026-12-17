@@ -169,6 +169,24 @@
   line-height: 1.2;
 }
 
+.generation-bucket-cap {
+  display: block;
+  margin-top: 2px;
+  color: var(--preview-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.generation-bucket-cap.is-saturated,
+.generation-saturated-badge {
+  color: #ffbd75;
+  font-weight: 650;
+}
+
 .studio-preview .generation-buckets small {
   display: block;
   color: #dfeaf8;
@@ -199,6 +217,10 @@
 
 .generation-vessel-done {
   box-shadow: inset 0 0 16px #ffffff14;
+}
+
+.generation-vessel-saturated {
+  border-color: #6b5638;
 }
 
 .generation-vessel i {

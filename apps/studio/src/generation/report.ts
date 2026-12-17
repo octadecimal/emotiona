@@ -6,8 +6,11 @@ import {
   invalidGeneration,
   isCount,
   jobIdPattern,
+  legacyMaxSeedBudget,
+  maxRetainedSeeds,
+  maxSeedBudget,
 } from "./client";
-import type { GenerationJob } from "./client";
+import type { GenerationJob, RetentionPolicy } from "./client";
 
 type Variety = {
   distinctSeeds: number;
@@ -61,18 +64,50 @@ function hash(value: unknown) {
   return value;
 }
 
-function bucket(value: unknown) {
+function bucket(
+  value: unknown,
+  {
+    perBucket,
+    maxRetained,
+    requireOutcomes,
+  }: { perBucket: boolean; maxRetained: number; requireOutcomes: boolean },
+) {
   const raw = generationRecord(value);
   const payout = amount(raw.payout);
   const probability = ratio(raw.probability);
   const diversity = variety(raw.diversity);
-  // Studio displays counts only. Consumers needing fingerprints read the artifact.
-  if (
-    !Array.isArray(raw.outcomes) ||
-    raw.outcomes.length !== diversity.distinctSeeds
-  )
+  let retentionCap: number | undefined;
+  let saturated = false;
+  if (perBucket) {
+    if (!isCount(raw.retentionCap, maxRetained) || raw.retentionCap === 0)
+      invalidGeneration();
+    if (raw.saturated !== undefined && typeof raw.saturated !== "boolean")
+      invalidGeneration();
+    retentionCap = raw.retentionCap;
+    saturated = raw.saturated === true;
+    if (
+      diversity.distinctSeeds > retentionCap ||
+      saturated !== (diversity.distinctSeeds === retentionCap)
+    )
+      invalidGeneration();
+  } else if (raw.retentionCap !== undefined || raw.saturated !== undefined) {
     invalidGeneration();
-  return { payout, probability, diversity };
+  }
+  // Studio displays counts only. Consumers needing fingerprints read the artifact.
+  if (requireOutcomes || !perBucket) {
+    if (
+      !Array.isArray(raw.outcomes) ||
+      raw.outcomes.length !== diversity.distinctSeeds
+    )
+      invalidGeneration();
+  } else if (
+    raw.outcomes !== undefined ||
+    raw.patternSharePerSeed !== undefined ||
+    raw.seedShares !== undefined
+  ) {
+    invalidGeneration();
+  }
+  return { payout, probability, diversity, retentionCap, saturated };
 }
 
 function shortfall(value: unknown) {
@@ -129,6 +164,16 @@ function groupBuckets(
     const covered = buckets.filter(
       ({ diversity }) => diversity.distinctSeeds > 0,
     ).length;
+    const retentionCap =
+      buckets.length > 0 &&
+      buckets.every((item) => item.retentionCap !== undefined)
+        ? buckets.reduce((sum, item) => sum + (item.retentionCap ?? 0), 0)
+        : undefined;
+    const saturatedCount = buckets.filter((item) => item.saturated).length;
+    const saturated =
+      retentionCap !== undefined &&
+      buckets.length > 0 &&
+      saturatedCount === buckets.length;
     return {
       id: lower.toString(),
       name: payoutRange(lower, upper),
@@ -136,6 +181,9 @@ function groupBuckets(
       retained,
       covered,
       chance: buckets.reduce((sum, item) => sum + item.probability, 0),
+      retentionCap,
+      saturatedCount,
+      saturated,
       buckets,
     };
   });
@@ -155,7 +203,11 @@ export function payoutRange(lower: bigint, upper: bigint) {
 
 export type GenerationReport = ReturnType<typeof decodeGenerationReport>;
 
-export function decodeGenerationReport(value: unknown) {
+function decodeReport(
+  value: unknown,
+  { requireOutcomes }: { requireOutcomes: boolean },
+) {
+  const raw = generationRecord(value);
   const {
     version,
     driver,
@@ -164,7 +216,7 @@ export function decodeGenerationReport(value: unknown) {
     pool,
     allocation,
     sourceJob,
-  } = generationRecord(value);
+  } = raw;
   if (
     version !== 1 ||
     driver !== "lines-generation-v1" ||
@@ -181,21 +233,56 @@ export function decodeGenerationReport(value: unknown) {
     assignedRtp,
     shortfalls,
     runHash,
+    saturated: poolSaturated,
     maximumReturn: maximumReturnWire,
   } = generationRecord(pool);
-  const { maxRetained, seedBudget: settingsSeedBudget } =
-    generationRecord(settings);
+  const {
+    maxRetained,
+    seedBudget: settingsSeedBudget,
+    retentionPolicy: rawPolicy,
+  } = generationRecord(settings);
   if (
-    !isCount(seedBudget, 4096) ||
+    rawPolicy !== undefined &&
+    rawPolicy !== "per-bucket" &&
+    rawPolicy !== "global-limit"
+  )
+    invalidGeneration();
+  const retentionPolicy: RetentionPolicy =
+    rawPolicy === "per-bucket" ? "per-bucket" : "global-limit";
+  const perBucket = retentionPolicy === "per-bucket";
+  if (
+    !requireOutcomes &&
+    perBucket &&
+    (raw.weightPins !== undefined || raw.diversityFits !== undefined)
+  )
+    invalidGeneration();
+  const seedCeiling = perBucket ? maxSeedBudget : legacyMaxSeedBudget;
+  const retainedCeiling = perBucket ? maxRetainedSeeds : legacyMaxSeedBudget;
+  if (
+    !isCount(seedBudget, seedCeiling) ||
     seedBudget === 0 ||
     settingsSeedBudget !== seedBudget ||
     !isCount(searched, seedBudget) ||
     !isCount(unclassifiedAttempts, searched) ||
-    !isCount(maxRetained, seedBudget) ||
+    !isCount(maxRetained, Math.min(retainedCeiling, seedBudget)) ||
     maxRetained === 0
   )
     invalidGeneration();
-  const exacts = list(buckets, 1024).map(bucket);
+  if (perBucket) {
+    if (poolSaturated !== undefined && typeof poolSaturated !== "boolean")
+      invalidGeneration();
+  } else if (poolSaturated !== undefined) {
+    invalidGeneration();
+  }
+  const exacts = list(buckets, 1024).map((item) =>
+    bucket(item, { perBucket, maxRetained, requireOutcomes }),
+  );
+  const saturated = poolSaturated === true;
+  if (
+    perBucket &&
+    saturated !== (exacts.length > 0 && exacts.every((item) => item.saturated))
+  )
+    invalidGeneration();
   const frozen = generationRecord(allocation);
   const complete = searched - unclassifiedAttempts;
   const maximumReturn =
@@ -225,6 +312,8 @@ export function decodeGenerationReport(value: unknown) {
     snapshotHash: hash(snapshotHash),
     runHash: hash(runHash),
     sourceJob,
+    retentionPolicy,
+    saturated,
     searched,
     unclassifiedAttempts,
     maximumReturn,
@@ -244,6 +333,14 @@ export function decodeGenerationReport(value: unknown) {
   };
 }
 
+export function decodeGenerationReport(value: unknown) {
+  return decodeReport(value, { requireOutcomes: true });
+}
+
+export function decodeGenerationProgress(value: unknown) {
+  return decodeReport(value, { requireOutcomes: false });
+}
+
 export function generationRunHash(value: unknown, job: GenerationJob) {
   const { driver, snapshotHash, runHash, seedBudget } = generationRecord(value);
   if (
@@ -255,8 +352,11 @@ export function generationRunHash(value: unknown, job: GenerationJob) {
   return hash(runHash);
 }
 
-export function jobReport(value: unknown, job: GenerationJob, runHash: string) {
-  const report = decodeGenerationReport(value);
+function verifyJobReport(
+  report: GenerationReport,
+  job: GenerationJob,
+  runHash: string,
+) {
   if (
     report.snapshotHash !== job.snapshotHash ||
     report.runHash !== runHash ||
@@ -266,4 +366,16 @@ export function jobReport(value: unknown, job: GenerationJob, runHash: string) {
   )
     invalidGeneration();
   return report;
+}
+
+export function jobReport(value: unknown, job: GenerationJob, runHash: string) {
+  return verifyJobReport(decodeGenerationReport(value), job, runHash);
+}
+
+export function jobProgressReport(
+  value: unknown,
+  job: GenerationJob,
+  runHash: string,
+) {
+  return verifyJobReport(decodeGenerationProgress(value), job, runHash);
 }

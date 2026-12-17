@@ -3,6 +3,8 @@ import {
   generationRecord,
   invalidGeneration,
   isCount,
+  maxOrdinal,
+  maxRetainedSeeds,
 } from "./client";
 import { conditionalMix, fullShare, weightPatterns } from "./weights";
 import type { Pins } from "./weights";
@@ -74,16 +76,18 @@ export function readDiversityFits(value: unknown) {
         return [hash(id), points] as const;
       });
       let mass = 0;
-      const unitsByOrdinal = entries(units, 4096).map(([key, value]) => {
-        if (!/^(0|[1-9]\d{0,3})$/u.test(key) || +key >= 4096)
-          invalidGeneration();
-        const points = count(value, fitUnits);
-        if (!points) invalidGeneration();
-        mass += points;
-        total++;
-        return [key, points] as const;
-      });
-      if (mass !== fitUnits || total > 4096) invalidGeneration();
+      const unitsByOrdinal = entries(units, maxRetainedSeeds).map(
+        ([key, value]) => {
+          if (!/^(0|[1-9]\d{0,5})$/u.test(key) || +key > maxOrdinal)
+            invalidGeneration();
+          const points = count(value, fitUnits);
+          if (!points) invalidGeneration();
+          mass += points;
+          total++;
+          return [key, points] as const;
+        },
+      );
+      if (mass !== fitUnits || total > maxRetainedSeeds) invalidGeneration();
       return [
         payout,
         {
@@ -126,7 +130,7 @@ export function verifyFittedMix(
   >();
   for (const value of outcomes) {
     const outcome = generationRecord(value);
-    const ordinal = count(outcome.ordinal, 4095);
+    const ordinal = count(outcome.ordinal, maxOrdinal);
     if (seen.has(ordinal)) invalidGeneration();
     seen.add(ordinal);
     const key = ordinal.toString();
@@ -189,7 +193,7 @@ export function readDiversityComparison(value: unknown) {
   const unallocatable = count(raw.unallocatable, completed);
   const evaluatorUnclassified = count(raw.evaluatorUnclassified, attempted);
   const ledgerTruncated = count(raw.ledgerTruncated, attempted);
-  const retainedTruncated = count(raw.retainedTruncated, 4096);
+  const retainedTruncated = count(raw.retainedTruncated, maxRetainedSeeds);
   const minimumMatches = count(raw.minimumMatches, attempted);
   const matching = count(raw.matching, completed);
   const evidenceBlock =
@@ -210,7 +214,7 @@ export function readDiversityComparison(value: unknown) {
     !Array.isArray(raw.rows) ||
     raw.rows.length > 56 ||
     !Array.isArray(raw.experiences) ||
-    raw.experiences.length > 4096
+    raw.experiences.length > maxRetainedSeeds
   )
     invalidGeneration();
   let fitDiagnostics = null;
@@ -247,8 +251,8 @@ export function readDiversityComparison(value: unknown) {
     const experience = generationRecord(value);
     return {
       id: hash(experience.id),
-      example: count(experience.example, 4095),
-      seeds: count(experience.seeds, 4096),
+      example: count(experience.example, maxOrdinal),
+      seeds: count(experience.seeds, maxRetainedSeeds),
     };
   });
   return {

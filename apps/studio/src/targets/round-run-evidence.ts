@@ -1,4 +1,8 @@
-import { generationRecord, invalidGeneration } from "../generation/client";
+import {
+  generationRecord,
+  invalidGeneration,
+  maxRetainedSeeds,
+} from "../generation/client";
 import { verifyGenerationArtifacts } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
 import { resolveLines } from "../round-contract/resolution";
@@ -30,7 +34,7 @@ export function selectRetainedSeeds(
     if (
       (!allowAboveRange && payout > ledger.cap) ||
       !Array.isArray(bucket.outcomes) ||
-      bucket.outcomes.length > 4096
+      bucket.outcomes.length > maxRetainedSeeds
     )
       invalidGeneration();
     return array(bucket.outcomes, (value) => {
@@ -39,7 +43,7 @@ export function selectRetainedSeeds(
       if (
         seen.has(seed) ||
         amount(outcome.payout) !== payout ||
-        seen.size >= 4096
+        seen.size >= maxRetainedSeeds
       )
         invalidGeneration();
       seen.add(seed);

@@ -4,6 +4,11 @@ import type { Pins } from "./weights";
 import type { FitPreferences } from "./diversity";
 
 const jobs = "/api/generation/jobs";
+export const legacyMaxSeedBudget = 4096;
+export const maxSeedBudget = 500_000;
+export const maxRetainedSeeds = 10_000;
+export const maxOrdinal = maxSeedBudget - 1;
+export const maxArtifactBytes = 64 * 1024 * 1024;
 export const jobIdPattern = /^[a-f0-9]{32}$/u;
 export const digestPattern = /^[a-f0-9]{64}$/u;
 const states = [
@@ -171,7 +176,7 @@ async function jobRequest(
   if (
     id !== expectedId ||
     !phase ||
-    !isCount(seedCount, 4096) ||
+    !isCount(seedCount, maxSeedBudget) ||
     seedCount === 0 ||
     !isCount(cursor, seedCount) ||
     typeof inputDigest !== "string" ||
@@ -200,12 +205,15 @@ export function readGenerationJob(id: string, signal: AbortSignal) {
   return jobRequest(path(id), id, signal);
 }
 
+export type RetentionPolicy = "per-bucket" | "global-limit";
+
 export type GenerationSettings = {
   seedPrefix: number[];
   seedBudget: number;
   maxRetained: number;
   evidenceSeeds: number;
   enumerationLimit: number;
+  retentionPolicy?: RetentionPolicy;
 };
 
 export type SweepProvenance = {
@@ -349,7 +357,7 @@ async function readArtifact(
   if (!digest || !digestPattern.test(digest)) invalidGeneration();
   if (verifyBytes) {
     const bytes = await response.arrayBuffer();
-    if (bytes.byteLength > 2 * 1024 * 1024) invalidGeneration();
+    if (bytes.byteLength > maxArtifactBytes) invalidGeneration();
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     const actual = Array.from(new Uint8Array(hash), (byte) =>
       byte.toString(16).padStart(2, "0"),

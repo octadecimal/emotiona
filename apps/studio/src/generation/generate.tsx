@@ -11,13 +11,15 @@ import {
   GenerationEvidenceError,
   generationMessage,
   GenerationRequestError,
+  maxRetainedSeeds,
+  maxSeedBudget,
   missingGeneration,
   newGenerationId,
   readGenerationJob,
   requireGenerationOwner,
   submitGeneration,
 } from "./client";
-import type { GenerationJob } from "./client";
+import type { GenerationJob, GenerationSettings } from "./client";
 import { Discovery, PoolSummary } from "./discovery";
 import { isWorking, useLiveGeneration } from "./live-run";
 import {
@@ -32,14 +34,14 @@ import { WeightInspector } from "./weight-inspector";
 import "./generation.css";
 
 const presets = {
-  Preview: { seedBudget: 128, maxRetained: 128, seconds: 15 },
-  Standard: { seedBudget: 768, maxRetained: 768, seconds: 60 },
-  Thorough: { seedBudget: 4096, maxRetained: 2048, seconds: 180 },
+  Preview: { seedBudget: 512, maxRetained: 512, seconds: 15 },
+  Standard: { seedBudget: 10_000, maxRetained: 2048, seconds: 60 },
+  Thorough: { seedBudget: 100_000, maxRetained: 10_000, seconds: 180 },
 };
 
 type Budget = (typeof presets)["Preview"];
 type Preset = keyof typeof presets | "Custom";
-type Extension = Pick<GenerationJob, "id" | "seedCount"> & {
+type Extension = Pick<GenerationJob, "id" | "seedCount" | "failure"> & {
   maxRetained: number;
 };
 
@@ -67,28 +69,38 @@ function BudgetForm({
   const payoutOnlyApproved =
     payoutOnly && approvedRevision === roundTargetsRevision;
   const [preset, setPreset] = useState<Preset>(source ? "Custom" : "Preview");
-  const [custom, setCustom] = useState<Budget>(() =>
-    source
-      ? {
-          seedBudget: Math.min(4096, source.seedCount * 2),
-          maxRetained: Math.min(2048, source.maxRetained * 2),
-          seconds: presets.Standard.seconds,
-        }
-      : presets.Preview,
-  );
+  const retainedOnly = source?.failure === "retained_outcomes";
+  const [custom, setCustom] = useState<Budget>(() => {
+    if (!source) return presets.Preview;
+    const nextRetained = Math.min(
+      maxRetainedSeeds,
+      Math.max(source.maxRetained + 1, source.maxRetained * 2),
+    );
+    const nextBudget =
+      source.failure === "retained_outcomes"
+        ? Math.min(maxSeedBudget, Math.max(source.seedCount, nextRetained))
+        : Math.min(maxSeedBudget, source.seedCount * 2);
+    return {
+      seedBudget: nextBudget,
+      maxRetained: Math.min(nextRetained, nextBudget),
+      seconds: presets.Standard.seconds,
+    };
+  });
   const budget = preset === "Custom" ? custom : presets[preset];
   const seedMinimum = source?.seedCount ?? 1;
   const retainedMinimum = source?.maxRetained ?? 1;
   const canSubmit =
     budget.seedBudget >= seedMinimum &&
-    budget.seedBudget <= 4096 &&
+    budget.seedBudget <= maxSeedBudget &&
     budget.maxRetained >= retainedMinimum &&
-    budget.maxRetained <= Math.min(2048, budget.seedBudget) &&
+    budget.maxRetained <= Math.min(maxRetainedSeeds, budget.seedBudget) &&
     budget.seconds >= 1 &&
     budget.seconds <= 900 &&
     (!source ||
-      budget.seedBudget > seedMinimum ||
-      budget.maxRetained > retainedMinimum);
+      (retainedOnly
+        ? budget.maxRetained > retainedMinimum
+        : budget.seedBudget > seedMinimum ||
+          budget.maxRetained > retainedMinimum));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,7 +143,7 @@ function BudgetForm({
             value={budget.seedBudget || ""}
             readOnly={preset !== "Custom"}
             min={seedMinimum}
-            max={4096}
+            max={maxSeedBudget}
             required
             onChange={(event) =>
               setCustom({
@@ -148,7 +160,10 @@ function BudgetForm({
             value={budget.maxRetained || ""}
             readOnly={preset !== "Custom"}
             min={retainedMinimum}
-            max={Math.min(2048, budget.seedBudget || 2048)}
+            max={Math.min(
+              maxRetainedSeeds,
+              budget.seedBudget || maxRetainedSeeds,
+            )}
             required
             onChange={(event) =>
               setCustom({
@@ -177,9 +192,10 @@ function BudgetForm({
         </label>
       </div>
       <p>
-        Retained seeds bound checkpoint storage. The time limit counts from
-        submission or resume, including time in the queue. A connected Generate
-        tab requests the pause, or requests it when you return.
+        Retained seeds are apportioned across payout buckets and bound
+        checkpoint storage. The time limit counts from submission or resume,
+        including time in the queue. A connected Generate tab requests the
+        pause, or requests it when you return.
       </p>
       <p>
         A complete payout pool requires every positive payout and all diversity
@@ -187,8 +203,9 @@ function BudgetForm({
       </p>
       {source && (
         <p>
-          Increase a limit to continue discovery using this checkpoint’s frozen
-          payout plan.
+          {retainedOnly
+            ? "This checkpoint saturated all positive payout buckets before meeting diversity minima. Raise the retained seed limit to continue."
+            : "Increase a limit to continue discovery using this checkpoint’s frozen payout plan."}
         </p>
       )}
       {payoutOnly && (
@@ -241,6 +258,8 @@ const stateLabels: Record<GenerationJob["state"], string> = {
 };
 const failures: Record<string, string> = {
   seed_budget: "Seed limit reached before the pool was complete.",
+  retained_outcomes:
+    "All positive payout buckets reached their retention caps before diversity minima were met. Extend the budget with a higher retained seed limit.",
   retention_limit: "Retained seed limit reached.",
   work_limit: "Worker attempt limit reached.",
   storage_limit: "Reserved checkpoint storage exhausted.",
@@ -297,7 +316,10 @@ function LiveJob({
   const canExtend =
     terminal &&
     last &&
-    (job.seedCount < 4096 || last.report.maxRetained < 2048);
+    (job.failure === "retained_outcomes"
+      ? last.report.maxRetained < maxRetainedSeeds
+      : job.seedCount < maxSeedBudget ||
+        last.report.maxRetained < maxRetainedSeeds);
   return (
     <>
       <section
@@ -398,6 +420,7 @@ function LiveJob({
             id: job.id,
             seedCount: job.seedCount,
             maxRetained: last.report.maxRetained,
+            failure: job.failure,
           }}
           busy={busy}
           start={start}
@@ -622,12 +645,13 @@ function GenerateWorkspace({
     const authoring: unknown = JSON.parse(linesAuthoringJson(current));
     const plan = feasibilityPlan(buildAllocationLedger(current.targets));
     const { seedBudget, maxRetained } = budget;
-    const settings = {
+    const settings: GenerationSettings = {
       seedPrefix: Array.from(crypto.getRandomValues(new Uint8Array(24))),
       seedBudget,
       maxRetained,
       evidenceSeeds: Math.min(64, seedBudget),
       enumerationLimit: 10_000,
+      retentionPolicy: "per-bucket",
     };
     void enqueue(id, budget, (signal) =>
       submitGeneration({ owner, id, draft: authoring, plan, settings }, signal),

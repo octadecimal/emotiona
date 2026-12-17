@@ -21,7 +21,7 @@ import {
   withGenerationControl,
 } from "./live-state";
 import type { DiscoveryClock, LiveGeneration } from "./live-state";
-import { generationRunHash, jobReport } from "./report";
+import { generationRunHash, jobProgressReport, jobReport } from "./report";
 import type { GenerationReport } from "./report";
 import type { SavedGenerationRun } from "./selection";
 
@@ -178,14 +178,17 @@ export function useLiveGeneration(
             if (!missingGeneration(error)) throw error;
           }
         }
-        const artifact =
-          result ??
-          (!latest.current || latest.current.searched < next.cursor
-            ? await readGenerationProgress(live.id, signal)
-            : null);
+        const progress =
+          result || (latest.current && latest.current.searched >= next.cursor)
+            ? null
+            : await readGenerationProgress(live.id, signal);
         if (signal.aborted) return;
-        if (artifact) {
-          const report = jobReport(artifact.data, next, identity.hash);
+        const report = result
+          ? jobReport(result.data, next, identity.hash)
+          : progress
+            ? jobProgressReport(progress.data, next, identity.hash)
+            : null;
+        if (report) {
           const previous = latest.current;
           if (previous && previous.searched > report.searched)
             invalidGeneration();

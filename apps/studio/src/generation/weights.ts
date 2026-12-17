@@ -3,6 +3,8 @@ import {
   generationRecord,
   invalidGeneration,
   isCount,
+  maxOrdinal,
+  maxRetainedSeeds,
 } from "./client";
 
 export type Pins = Readonly<Record<string, number>>;
@@ -28,7 +30,7 @@ export function readWeightPins(
       if (!/^(0|[1-9]\d{0,19})$/u.test(payout)) invalidGeneration();
       const pins = Object.entries(generationRecord(value));
       count += pins.length;
-      if (!pins.length || count > 4096) invalidGeneration();
+      if (!pins.length || count > maxRetainedSeeds) invalidGeneration();
       return [
         payout,
         Object.fromEntries(
@@ -67,7 +69,7 @@ export function weightPatterns(outcomes: readonly unknown[]): Pattern[] {
       !digestPattern.test(gridHash) ||
       typeof experienceHash !== "string" ||
       !digestPattern.test(experienceHash) ||
-      !isCount(ordinal, 4095)
+      !isCount(ordinal, maxOrdinal)
     )
       invalidGeneration();
     const group = byPattern.get(patternHash) ?? {
@@ -140,9 +142,9 @@ export function verifyPatternMix(
     const { numerator, denominator } = generationRecord(shares[pattern.id]);
     if (
       typeof numerator !== "string" ||
-      !/^[1-9]\d{0,7}$/u.test(numerator) ||
+      !/^[1-9]\d{0,10}$/u.test(numerator) ||
       typeof denominator !== "string" ||
-      !/^[1-9]\d{0,7}$/u.test(denominator) ||
+      !/^[1-9]\d{0,10}$/u.test(denominator) ||
       BigInt(numerator) * seats !== part * BigInt(denominator)
     )
       invalidGeneration();

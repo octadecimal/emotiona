@@ -64,7 +64,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
   await user.click(screen.getByRole("button", { name: "Custom" }));
   const seedLimit = screen.getByRole("spinbutton", { name: "Seed limit" });
   await user.clear(seedLimit);
-  await user.type(seedLimit, "150");
+  await user.type(seedLimit, "600");
   await user.click(
     screen.getByRole("checkbox", { name: "Search payout targets only" }),
   );
@@ -90,7 +90,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
     screen.getByRole("button", { name: "Start payout-only search" }),
   ).toBeDisabled();
   expect(screen.getByRole("spinbutton", { name: "Seed limit" })).toHaveValue(
-    150,
+    600,
   );
 });
 
