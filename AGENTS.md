@@ -35,7 +35,8 @@ An approved mockup is the visual specification for the change it covers.
 ## Local previews
 
 - For UI or runtime changes, start the Studio preview from the feature worktree with its own ports and isolated demo or test data. Check the UI and backend before PR/CI, keep the preview running through CI, and check responsive changes at phone widths.
-- For UI review, share the live preview URL and a short checklist with expected results. Capture screenshots or clips on request.
+- Expose the Studio preview (frontend and `/api` proxy) over Tailscale (for example with `tailscale serve --bg http://127.0.0.1:<studio-port>`, or a worktree HTTPS port) so it is reachable over HTTPS from a phone or remote device.
+- For UI review, share the live preview URLs (both the local URL and the Tailscale HTTPS URL as clickable Markdown links) and a short checklist with expected results. Capture screenshots or clips on request.
 - Keep browser API requests relative to `/api` so Studio works on both local and relayed URLs. Set `EMOTIONA_ADDR` and `EMOTIONA_API_ORIGIN` to use the same worktree API port, as described in the [README](README.md#run-studio).
 - Record the processes you start. Before stopping a process, verify that it belongs to your preview. Use its recorded PID or confirm that the listener on your preview port belongs to your worktree.
 - For preview accounts, prefer `test` as both the username and password. When multiple accounts are needed, choose short usernames that describe each account's purpose and are easy to type and remember.

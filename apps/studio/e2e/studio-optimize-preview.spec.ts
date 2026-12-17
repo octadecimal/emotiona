@@ -2,8 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 async function openDraft(page: Page) {
-  await page.goto("/studio/0");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.goto("/");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
 }
 

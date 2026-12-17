@@ -4,7 +4,6 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   page,
 }) => {
   await page.goto("/?studio-preview=game");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   const open = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
@@ -116,7 +115,6 @@ test("reports an exhausted authored cascade without offering a replay", async ({
   await page.goto("/?studio-preview=game");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  await click("Try Studio preview");
   await click("Start 5×3 Lines");
   await click("Features");
   await click("Enable Grid Effects");

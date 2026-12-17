@@ -40,12 +40,12 @@ test("fits losing-grid diversity without moving payout mass", async ({
   const owner =
     info.project.name === "desktop" ? "diversity-desktop" : "diversity-phone";
   const id = randomBytes(16).toString("hex");
-  await page.goto("/studio/0");
+  await page.goto("/");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   const draft: unknown = JSON.parse(
     await readFile(
@@ -99,12 +99,12 @@ test("fits losing-grid diversity without moving payout mass", async ({
   }
   const guest = await browser.newPage({ baseURL: new URL(page.url()).origin });
   try {
-    await guest.goto("/studio/0");
+    await guest.goto("/");
     await guest.getByLabel("Username").fill("studio-guest");
     await guest.getByLabel("Password").fill("test");
     await guest.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      guest.getByRole("button", { name: "Try Studio preview" }),
+      guest.getByRole("heading", { name: "Emotiona Studio", exact: true }),
     ).toBeVisible();
     expect(await request(guest, comparisonPath, sourceBinding)).toMatchObject({
       status: 409,
@@ -128,7 +128,6 @@ test("fits losing-grid diversity without moving payout mass", async ({
     { owner, source },
   );
   await page.reload();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await page.getByRole("button", { name: "Inspect payout weights" }).click();

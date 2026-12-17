@@ -91,7 +91,7 @@ test("opens the running build's compact changelog from both signed-in views", as
 }, testInfo) => {
   let served = snapshot;
   let servedKind = "preview";
-  await page.route(`${baseURL}/studio/0`, async (route) => {
+  await page.route(`${baseURL}/`, async (route) => {
     const response = await route.fetch();
     const stamp = `<script id="emotiona-release-history" type="application/json" data-build-kind="${servedKind}">${JSON.stringify(served).replaceAll("<", "\\u003c")}</script>`;
     const body = (await response.text()).replace("</head>", `${stamp}</head>`);
@@ -107,7 +107,7 @@ test("opens the running build's compact changelog from both signed-in views", as
     await page.getByLabel("Password").fill("test");
     await page.getByRole("button", { name: "Sign in" }).click();
   } else {
-    await page.goto("/studio/0");
+    await page.goto("/");
   }
   const account = page.getByRole("navigation", {
     name: "Account",
@@ -294,7 +294,7 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   page,
   baseURL,
 }) => {
-  const originalPath = "/studio/0?recovery=game%20draft&mode=demo#run";
+  const originalPath = "/?recovery=game%20draft&mode=demo#run";
   const running = { ...snapshot, entries: snapshot.entries.slice(2) };
   const activated = {
     runtimeDigest: "b".repeat(64),
@@ -315,7 +315,7 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   let feed = running;
   const documentRequests: URL[] = [];
   await page.route(
-    (url) => url.origin === baseURL && url.pathname === "/studio/0",
+    (url) => url.origin === baseURL && url.pathname === "/",
     async (route) => {
       documentRequests.push(new URL(route.request().url()));
       const response = await route.fetch();

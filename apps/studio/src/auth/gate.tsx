@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccountPage } from "../accounts/account-page";
+import { AccountsPage } from "../accounts/accounts-page";
 import { Studio } from "../studio";
 import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
@@ -6,17 +8,13 @@ import type { RecoveryAccess } from "../games/use-saved-games";
 import { useGenerationSelection } from "../generation/selection";
 import { SignIn } from "./sign-in";
 import { StudioPreviewHost } from "../studio-preview/host";
-import {
-  legacyStudioPath,
-  linesEntry,
-  linesStudioPath,
-} from "../studio-preview/entry";
+import { linesEntry, linesStudioPath } from "../studio-preview/entry";
 import { studioPreviewRegistry } from "../studio-preview/production";
 import { RunHistory } from "../studio-preview/run-history";
 import type { RunHistoryProps } from "../studio-preview/run-history";
 import { createPreviewPersistence } from "../studio-preview/saved-history";
 import { ReleaseVersion } from "../release-history/release-version";
-import { SignOutButton } from "../views";
+import { AccountButton, AccountsButton, SignOutButton } from "../views";
 
 type State =
   | { readonly kind: "checking" }
@@ -49,6 +47,9 @@ export function AuthGate() {
   const [recovering, setRecovering] = useState(false);
   const recovery = useRef<RecoveryAccess | null>(null);
   const [recoveryFailed, setRecoveryFailed] = useState(false);
+  const [accountView, setAccountView] = useState<"account" | "accounts" | null>(
+    null,
+  );
   const viewer = state.kind === "signed-in" ? state.account.username : null;
   const persistence = useMemo(
     () =>
@@ -120,7 +121,8 @@ export function AuthGate() {
     if (state.kind !== "signed-in") return;
     if (account.username !== state.account.username) {
       recovery.current?.abandon();
-      window.history.replaceState(null, "", legacyStudioPath);
+      window.history.replaceState(null, "", "/");
+      setAccountView(null);
       setState({ kind: "signed-in", account });
       setRecovering(false);
       return;
@@ -138,15 +140,16 @@ export function AuthGate() {
           Sign-out failed. Check the connection and try again.
         </p>
       )}
-      <div hidden={recovering} inert={recovering}>
+      <div
+        hidden={recovering || accountView !== null}
+        inert={recovering || accountView !== null}
+      >
         <StudioPreviewHost
           key={state.account.username}
           registry={studioPreviewRegistry}
           viewer={state.account.username}
           entryPath={
-            [legacyStudioPath, linesStudioPath].includes(
-              window.location.pathname,
-            )
+            linesEntry(window.location.pathname, window.location.search)
               ? window.location.pathname
               : "/"
           }
@@ -155,10 +158,16 @@ export function AuthGate() {
             window.location.search,
           )}
           directPath={linesStudioPath}
-          legacyHref={legacyStudioPath}
           chooserAccount={
             <>
               <ReleaseVersion />
+              {state.account.role === "root" && (
+                <AccountsButton onClick={() => setAccountView("accounts")} />
+              )}
+              <AccountButton
+                username={state.account.username}
+                onClick={() => setAccountView("account")}
+              />
               <SignOutButton
                 username={state.account.username}
                 onClick={handleSignOut}
@@ -172,19 +181,31 @@ export function AuthGate() {
             onSignOut={handleSignOut}
             signingOut={signingOut}
             savedGames
-            legacyHome={legacyStudioPath}
+            legacyHome="/"
             suspended={recovering}
             registerRecovery={registerRecovery}
           />
         </StudioPreviewHost>
       </div>
+      {accountView === "account" && !recovering && (
+        <AccountPage
+          account={state.account}
+          onBack={() => setAccountView(null)}
+        />
+      )}
+      {accountView === "accounts" && !recovering && (
+        <AccountsPage
+          account={state.account}
+          onBack={() => setAccountView(null)}
+        />
+      )}
       {recovering && (
         <SignIn
           onRecovery={resume}
           recoveryFailed={recoveryFailed}
           onAbandon={() => {
             recovery.current?.abandon();
-            window.location.replace(legacyStudioPath);
+            window.location.replace("/");
           }}
         />
       )}

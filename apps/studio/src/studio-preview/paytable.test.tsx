@@ -11,7 +11,6 @@ it("locks an exact pay only after validating its increment and restores it on un
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   expect(screen.queryByRole("button", { name: "Paytable" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Paytable" }));
@@ -56,7 +55,6 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
     );
   }
   const { rerender } = render(host(true));
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
   await user.click(screen.getByRole("button", { name: /^Cherry, 3 matches/ }));
@@ -75,9 +73,7 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   expect(
     screen.getByRole("button", { name: "Discard unapplied Game input" }),
   ).toBeVisible();
-  await user.click(
-    screen.getByRole("button", { name: "Return to existing Studio" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -107,7 +103,6 @@ it("recovers or discards the default increment with the Inspector closed", async
     </StudioPreviewHost>
   );
   const { rerender } = render(host(true));
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Close Inspector" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
@@ -154,7 +149,6 @@ it("discloses ties and restores focus when applying or canceling a progression o
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
   const lemon = screen.getByRole("button", { name: /^Lemon, 4 matches/ });
@@ -193,7 +187,6 @@ it("previews an exact moved bound, rejects tier conflicts and identifies an unse
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
   const diamond = (count: number) =>

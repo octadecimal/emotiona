@@ -6,7 +6,7 @@ import symbols from "../src/legacy-conversion/fixtures/symbols.json" with { type
 test("verifies original legacy bundles through the signed-in services before drafting", async ({
   page,
 }) => {
-  await page.goto("/studio/0");
+  await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
   ).toBeVisible();

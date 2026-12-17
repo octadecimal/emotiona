@@ -4,12 +4,11 @@ import type { Page } from "@playwright/test";
 async function openSymbols(page: Page) {
   await page.goto("/?studio-preview=paytable");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
 }
@@ -325,22 +324,22 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   await inspector.getByLabel("Name", { exact: true }).fill("Unapplied name");
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await page.goForward();
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Unapplied name",
   );
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   const discard = page.getByRole("alertdialog");
   await discard.getByRole("button", { name: "Cancel" }).click();
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Unapplied name",
   );
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   expect(writes).toEqual([]);
 });

@@ -7,12 +7,11 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
 }) => {
   await page.goto("/e2e/studio-shell.html?studio-preview=export");
   await expect(
-    page.getByRole("heading", { name: "Studio shell test" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start" }).click();
   await expect(
     page.getByRole("heading", { name: "Targets", exact: true }),
@@ -32,11 +31,10 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeFocused();
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   await expect(
-    page.getByRole("button", { name: "Try Studio preview" }),
-  ).toBeFocused();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Reopen draft" }).click();
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
@@ -69,7 +67,6 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   page,
 }) => {
   await page.goto("/e2e/studio-shell.html");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "From template" }).click();
   await page
     .getByRole("button", { name: "Amber", exact: true })
@@ -126,29 +123,24 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
     () => document.documentElement.scrollWidth <= innerWidth,
   );
   expect(fits).toBe(true);
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   const discard = page.getByRole("alertdialog");
   await expect(discard).toContainText("session-only");
   await discard.getByRole("button", { name: "Cancel" }).click();
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Studio shell test" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
 });
 
-test("a release deep link stays on the default Studio before opting in", async ({
-  page,
-}) => {
+test("a release deep link lands on the 1.x Studio", async ({ page }) => {
   const origin = `http://127.0.0.1:${process.env.EMOTIONA_E2E_API_PORT ?? "44178"}`;
   await page.goto(`${origin}/?studio-preview=game&fixture=1`);
   // Reuse the same stored member session on the API origin.
   await expect(
-    page.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Try Studio preview" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
@@ -156,15 +148,11 @@ test("a release deep link stays on the default Studio before opting in", async (
   await page.goto(`${origin}/e2e/studio-shell.html?studio-preview=game`);
   // The release server falls back to the installed Studio for unknown pages.
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Studio shell test" }),
-  ).toHaveCount(0);
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
@@ -175,7 +163,6 @@ test("browser Back and Forward restore stages and keep the session draft", async
   page,
 }) => {
   await page.goto("/e2e/studio-shell.html");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "From template" }).click();
   await expect(page).toHaveURL(/studio-preview=game$/);
   await page.getByRole("button", { name: "Edit award and lock" }).click();
@@ -189,8 +176,8 @@ test("browser Back and Forward restore stages and keep the session draft", async
   await page.goBack();
   await expect(page).toHaveURL(/studio-shell\.html$/);
   await expect(
-    page.getByRole("button", { name: "Try Studio preview" }),
-  ).toBeFocused();
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
@@ -208,7 +195,7 @@ test("browser Back and Forward restore stages and keep the session draft", async
       .getByRole("complementary", { name: "Inspector" })
       .getByText("1.75× · Locked"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   const discard = page.getByRole("alertdialog");
   await expect(discard).toBeVisible();
   await discard.getByRole("button", { name: "Discard and return" }).click();
@@ -223,7 +210,6 @@ test("capability rollback holds session edits when no editors remain", async ({
   page,
 }) => {
   await page.goto("/e2e/studio-shell.html");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Create custom" }).click();
   await page
     .getByRole("button", { name: "Amber", exact: true })
@@ -296,7 +282,6 @@ test("replays a selected trace offline with keyboard and playback controls", asy
   });
   await page.clock.install();
   await page.goto("/e2e/studio-shell.html");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "From template" }).click();
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const player = page.getByRole("region", { name: "Selected round" });
@@ -367,7 +352,6 @@ for (const viewport of [
       content: `.studio-preview-work::after { content: ''; height: 2400px; }
         .studio-preview * { font-family: Verdana, sans-serif !important; }`,
     });
-    await page.getByRole("button", { name: "Try Studio preview" }).click();
     await page.getByRole("button", { name: "Quick start" }).click();
     const chrome = page.locator(".studio-preview-chrome");
     await expect(chrome).toHaveAttribute("data-condensed", "false");

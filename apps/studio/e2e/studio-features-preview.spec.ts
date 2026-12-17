@@ -3,7 +3,6 @@ import { readSeededLedger } from "../src/round-contract/seeded";
 
 test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await page.goto("/?studio-preview=game");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Features", exact: true }).click();
   await page.getByRole("button", { name: "Enable Free Spins" }).click();
@@ -155,7 +154,6 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
   page,
 }) => {
   await page.goto("/?studio-preview=game");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   const features = page.getByRole("button", { name: "Features", exact: true });
   const enable = page.getByRole("button", { name: "Enable Free Spins" });
@@ -189,7 +187,6 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   page,
 }) => {
   await page.goto("/?studio-preview=game");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   const features = page.getByRole("button", { name: "Features", exact: true });
   const enable = page.getByRole("button", { name: "Enable Free Spins" });

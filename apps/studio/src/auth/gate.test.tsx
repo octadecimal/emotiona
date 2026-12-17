@@ -119,7 +119,7 @@ describe("AuthGate", () => {
     const { replace } = stubLocation("/workspace");
     stubApi(() => Response.json(me));
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: /Welcome to/ });
+    await screen.findByRole("heading", { name: /^Emotiona Studio$/u });
     act(() => reportUnauthenticated());
     expect(replace).toHaveBeenCalledWith(
       "/sign-in?expired=1&next=%2Fworkspace",
@@ -170,7 +170,7 @@ describe("AuthGate", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it("keeps a failed legacy save recoverable while using the preview from Welcome", async () => {
+  it("keeps a failed legacy save recoverable across sign-in expiry", async () => {
     const user = userEvent.setup();
     const gameId = "2feb45a0-513c-412f-8e22-2f7f30c5eff2";
     const receipt = {
@@ -241,20 +241,6 @@ describe("AuthGate", () => {
         { timeout: 3500 },
       );
 
-      // Exercise Welcome with the legacy workspace still holding its failed write.
-      act(() => {
-        window.history.replaceState(null, "", "/");
-        navigateStudio("/");
-      });
-      await user.click(
-        await screen.findByRole("button", { name: "Try Studio preview" }),
-      );
-      await user.click(screen.getByRole("button", { name: "From template" }));
-      expect(
-        await screen.findByRole("heading", { name: "Game configuration" }),
-      ).toBeVisible();
-      expect(screen.queryByRole("heading", { name: /Welcome to/ })).toBeNull();
-
       act(() => reportUnauthenticated());
       expect(
         await screen.findByText(/Pending work is locked in this tab/),
@@ -263,14 +249,8 @@ describe("AuthGate", () => {
       await user.type(screen.getByLabelText("Username"), me.username);
       await user.type(screen.getByLabelText("Password"), "test");
       await user.click(screen.getByRole("button", { name: "Sign in" }));
-      await screen.findByRole("heading", { name: "Game configuration" });
       await waitFor(() => expect(writes).toHaveLength(2));
       expect(writes[1]).toBe(writes[0]);
-
-      await user.click(
-        screen.getByRole("button", { name: "Return to existing Studio" }),
-      );
-      act(() => navigateStudio("/workspace"));
       expect(
         await screen.findByRole("spinbutton", { name: "Starting seed" }),
       ).toHaveValue(473);

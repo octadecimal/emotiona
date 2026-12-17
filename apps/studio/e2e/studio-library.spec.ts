@@ -56,8 +56,7 @@ test("maps disabled symbol settings without exposing disabled reel destinations"
     ...orchardLines,
     symbols: [...orchardLines.symbols, { ...plum, name: "Purple plum" }],
   });
-  await page.goto("/studio/0");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.goto("/");
   await page.getByText("Personal library", { exact: true }).click();
   await page.getByText("Import definition or table", { exact: true }).click();
   const library = page.getByRole("region", { name: "Library controls" });
@@ -143,8 +142,7 @@ test("previews imports and forks authorized templates as independent private dra
   browser,
 }) => {
   const title = `Library ${randomUUID().slice(0, 8)}`;
-  await page.goto("/studio/0");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.goto("/");
   await page.getByText("Personal library", { exact: true }).click();
   await page.getByText("Import definition or table", { exact: true }).click();
   await page.getByLabel("Import format").selectOption("reelTable");

@@ -163,7 +163,7 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   page,
 }, info) => {
   test.setTimeout(90_000);
-  await page.goto("/studio/0");
+  await page.goto("/");
   const owner =
     info.project.name === "desktop"
       ? "feature-export-desktop"
@@ -171,7 +171,9 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
-  await expect(button(page, "Try Studio preview")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
   const free = await retain(page, owner, study, "5000000", "8000000");
   const cascade = await retain(page, owner, gridStudy, "1000000", "1000000");
   const advanced = await retain(
@@ -181,7 +183,6 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
     "1000000",
     "1000000",
   );
-  await button(page, "Try Studio preview").click();
   await button(page, "Start Pocket Lines").click();
   await button(page, "Save draft").click();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();

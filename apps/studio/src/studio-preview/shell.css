@@ -770,21 +770,61 @@
   margin: 12px var(--preview-gutter) 0;
 }
 
-/* Starting point chooser */
+/* Starting point chooser / 1.x Welcome */
 
 .studio-preview-start {
   display: grid;
   align-content: start;
-  gap: 14px;
-  padding: 28px var(--preview-gutter);
+  gap: 20px;
+  max-width: 1180px;
+  margin-inline: auto;
+  padding: 20px var(--preview-gutter) 36px;
 }
 
-.studio-preview-start > h1 {
-  font-size: 24px;
-  letter-spacing: -0.8px;
+.studio-preview-welcome-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.studio-preview-start > p {
+.studio-preview-welcome-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-preview-hero .welcome-copy h1 {
+  font-size: clamp(32px, 4.4vw, 60px);
+}
+
+.studio-preview-hero .welcome-actions .button-primary {
+  border-color: var(--preview-accent);
+  background: var(--preview-accent);
+  color: var(--preview-ink);
+  font-weight: 600;
+}
+
+.studio-preview-hero .welcome-actions .button-primary:hover {
+  border-color: #a3f8e6;
+  background: #a3f8e6;
+  color: var(--preview-ink);
+}
+
+.studio-preview-welcome-section {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-preview-welcome-section > h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+
+.studio-preview-welcome-section > p {
   max-width: 44rem;
   margin: 0;
   color: var(--preview-muted);
@@ -818,19 +858,6 @@
   justify-self: start;
 }
 
-.studio-preview-sources > div:first-child > button {
-  border-color: var(--preview-accent);
-  background: var(--preview-accent);
-  color: var(--preview-ink);
-  font-weight: 600;
-}
-
-.studio-preview-sources > div:first-child > button:hover {
-  border-color: #a3f8e6;
-  background: #a3f8e6;
-  color: var(--preview-ink);
-}
-
 .studio-preview-sources p {
   margin: 0;
   color: var(--preview-muted);
@@ -844,10 +871,6 @@
   gap: 10px;
   padding-top: 14px;
   border-top: 1px solid var(--preview-border);
-}
-
-.studio-preview-start-footer > :nth-child(2) {
-  margin-inline-start: auto;
 }
 
 .studio-preview .studio-preview-start-footer button {

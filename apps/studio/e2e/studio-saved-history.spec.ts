@@ -36,8 +36,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   browser,
 }) => {
   const name = `History ${randomUUID().slice(0, 8)}`;
-  await page.goto("/studio/0");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
+  await page.goto("/");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByLabel("Draft name").fill(name);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();

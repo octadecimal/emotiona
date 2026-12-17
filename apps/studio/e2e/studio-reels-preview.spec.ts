@@ -2,11 +2,10 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 async function openReels(page: Page) {
-  await page.goto("/studio/0");
+  await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   return page.getByRole("group", { name: "Reel bank" });
@@ -153,16 +152,16 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   await expect(
     bank.getByRole("button", { name: /^Reel 2, stop 3, Diamond/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   const discard = page.getByRole("alertdialog");
   await discard.getByRole("button", { name: "Cancel" }).click();
   await expect(
     bank.getByRole("button", { name: /^Reel 2, stop 3, Diamond/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   expect(writes).toEqual([]);
 });

@@ -14,7 +14,6 @@ it("opens discovery directly from the unchanged production Targets draft", async
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
@@ -58,7 +57,6 @@ it("requires fresh payout-only approval after a round target edit while preservi
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
@@ -106,7 +104,6 @@ it("offers feasibility on the production Targets draft without clearing invalid 
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   const chance = screen.getByRole("textbox", {
@@ -142,7 +139,6 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
   }
 
   const { rerender } = render(host(true));
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   const chance = screen.getByRole("textbox", {
@@ -167,9 +163,7 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
   ).toBeDisabled();
   expect(chance).not.toBeVisible();
   expect(chance).toHaveValue("8x");
-  await user.click(
-    screen.getByRole("button", { name: "Return to existing Studio" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -201,7 +195,6 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
     </StudioPreviewHost>
   );
   const { rerender } = render(host(true));
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
@@ -243,7 +236,6 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   const range = screen.getByRole("button", { name: "1× to <5×" });
   await user.click(range);

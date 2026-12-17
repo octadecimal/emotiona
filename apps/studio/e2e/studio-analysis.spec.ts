@@ -73,12 +73,12 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   test.setTimeout(60_000);
   const owner =
     testInfo.project.name === "desktop" ? "analysis-desktop" : "analysis-phone";
-  await page.goto("/studio/0");
+  await page.goto("/");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   const run = await createRun(page, owner, "4000000");
   const secondRun = await createRun(page, owner, "2000000");
@@ -115,7 +115,6 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     { owner, runs: [run, secondRun, repeat] },
   );
   await page.reload();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   const stages = page.getByRole("navigation", { name: "Studio stages" });
   await stages.getByRole("button", { name: "Analyze" }).click();

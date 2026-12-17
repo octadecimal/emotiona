@@ -7,7 +7,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const SESSION_COOKIE = "__Host-emotiona_session";
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: /Welcome (to Emotiona Studio|back)/u });
+  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
 
 async function signIn(page: Page, username: string, password: string) {
   await page.getByLabel("Username").fill(username);
@@ -92,8 +92,8 @@ test("redirects a deep link to sign-in and returns after signing in", async ({
 });
 
 async function signInAtRoot(page: Page) {
-  await page.goto("/studio/0");
-  await expect(page).toHaveURL(/\/sign-in\?next=%2Fstudio%2F0$/u);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/sign-in$/u);
   await signIn(page, "studio-member", "test");
   await expect(welcome(page)).toBeVisible();
 }
@@ -129,14 +129,18 @@ test("returns to sign-in when the session expires", async ({
       sameSite: "Strict",
     },
   ]);
-  await page.getByRole("button", { name: /Explore Solar Ridge/ }).click();
-  await expect(page).toHaveURL(/\/sign-in\?expired=1&next=%2Fstudio%2F0$/u);
+  await page.getByRole("button", { name: "Quick start" }).click();
+  await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await page.getByRole("button", { name: "Start search", exact: true }).click();
+  await expect(page).toHaveURL(/\/sign-in\?expired=1/u);
   await expect(
     page.getByText("Your session ended. Sign in again to continue."),
   ).toBeVisible();
 
   await signIn(page, "studio-member", "test");
-  await expect(welcome(page)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Generate", exact: true }),
+  ).toBeVisible();
 });
 
 test.describe("release server", () => {
