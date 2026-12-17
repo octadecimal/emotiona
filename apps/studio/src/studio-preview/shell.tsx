@@ -354,6 +354,7 @@ function DraftMenu<Draft>({
                 <button
                   type="button"
                   className="studio-preview-sheet-action"
+                  data-tour="draft-undo"
                   disabled={pending || history.position === 0}
                   onClick={draft.undo}
                 >
@@ -1104,6 +1105,7 @@ export function StudioShell<Draft>({
                     className="studio-preview-icon-button"
                     aria-label="Undo"
                     data-tooltip="Undo"
+                    data-tour="draft-undo"
                     disabled={pending || history.position === 0}
                     onClick={draft.undo}
                   >

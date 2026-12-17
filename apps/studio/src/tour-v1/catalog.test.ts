@@ -143,17 +143,17 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
     ]);
   });
 
-  it("reports availability accurately for Slice 2 wired vs unwired launches", () => {
+  it("reports availability accurately for Slice 3 wired vs unwired launches", () => {
     expect(isTourLaunchAvailable("full")).toBe(true);
     expect(isTourLaunchAvailable("game")).toBe(true);
     expect(isTourLaunchAvailable("game:overview")).toBe(true);
+    expect(isTourLaunchAvailable("game:symbols")).toBe(true);
+    expect(isTourLaunchAvailable("game:reels")).toBe(true);
+    expect(isTourLaunchAvailable("game:paytable")).toBe(true);
+    expect(isTourLaunchAvailable("game:paylines")).toBe(true);
+    expect(isTourLaunchAvailable("game:win-rules")).toBe(true);
+    expect(isTourLaunchAvailable("game:features")).toBe(true);
 
-    expect(isTourLaunchAvailable("game:symbols")).toBe(false);
-    expect(isTourLaunchAvailable("game:reels")).toBe(false);
-    expect(isTourLaunchAvailable("game:paytable")).toBe(false);
-    expect(isTourLaunchAvailable("game:paylines")).toBe(false);
-    expect(isTourLaunchAvailable("game:win-rules")).toBe(false);
-    expect(isTourLaunchAvailable("game:features")).toBe(false);
     expect(isTourLaunchAvailable("targets")).toBe(false);
     expect(isTourLaunchAvailable("targets:overview")).toBe(false);
     expect(isTourLaunchAvailable("optimize")).toBe(false);
@@ -173,10 +173,11 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
   });
 });
 
-describe("compileTour on default Slice 2 catalog", () => {
-  it("compiles full tour with 1-card welcome intro and 3 Game › Overview steps", () => {
+describe("compileTour on default Slice 3 catalog", () => {
+  it("compiles full tour with 1-card welcome intro and all 7 Game subsections chained by sub-tab bridges", () => {
     const compiled = compileTour("full");
-    expect(compiled).toHaveLength(4);
+    // 1 intro + (3 overview + 3 symbols + 3 reels + 3 paytable + 2 paylines + 2 win-rules + 3 features) + 6 bridges = 26
+    expect(compiled).toHaveLength(26);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");
@@ -184,36 +185,50 @@ describe("compileTour on default Slice 2 catalog", () => {
     expect(intro?.step.placement).toBe("center");
     expect(intro?.isBridge).toBe(false);
 
-    expect(compiled.slice(1).map((item) => item.step.id)).toEqual([
+    expect(compiled.slice(1, 4).map((item) => item.step.id)).toEqual([
       "game-overview-intro",
       "game-overview-select-symbol",
       "game-overview-shuffle",
     ]);
-    expect(compiled.slice(1).map((item) => item.breadcrumb)).toEqual([
+    expect(compiled.slice(1, 4).map((item) => item.breadcrumb)).toEqual([
       "1 of 6 · Game › Overview · 1 of 3",
       "1 of 6 · Game › Overview · 2 of 3",
       "1 of 6 · Game › Overview · 3 of 3",
     ]);
 
+    const bridges = compiled.filter((item) => item.isBridge);
+    expect(bridges.map((item) => item.step.target)).toEqual([
+      '[data-tour="game-tab-symbols"]',
+      '[data-tour="game-tab-reels"]',
+      '[data-tour="game-tab-paytable"]',
+      '[data-tour="game-tab-paylines"]',
+      '[data-tour="game-tab-win-rules"]',
+      '[data-tour="game-tab-features"]',
+    ]);
+
     const last = compiled[compiled.length - 1];
+    expect(last?.leafId).toBe("game:features");
     expect(last?.isLeafEnd).toBe(true);
     expect(last?.isFinalLeaf).toBe(true);
     expect(last?.nextLaunchId).toBeNull();
     expect(last?.nextLabel).toBeNull();
   });
 
-  it("compiles standalone game stage without welcome intro", () => {
+  it("compiles standalone game stage without welcome intro and chains all 7 leaves", () => {
     const compiled = compileTour("game");
-    expect(compiled).toHaveLength(3);
+    expect(compiled).toHaveLength(25);
     expect(compiled.every((item) => item.step.kind !== "intro")).toBe(true);
-    expect(compiled.map((item) => item.breadcrumb)).toEqual([
+    expect(compiled.slice(0, 3).map((item) => item.breadcrumb)).toEqual([
       "Game › Overview · 1 of 3",
       "Game › Overview · 2 of 3",
       "Game › Overview · 3 of 3",
     ]);
+    expect(compiled[3]?.isBridge).toBe(true);
+    expect(compiled[3]?.step.target).toBe('[data-tour="game-tab-symbols"]');
+    expect(compiled[compiled.length - 1]?.leafId).toBe("game:features");
   });
 
-  it("compiles standalone game:overview leaf with exact breadcrumbs", () => {
+  it("compiles standalone game:overview leaf with Continue to Game › Symbols", () => {
     const compiled = compileTour("game:overview");
     expect(compiled).toHaveLength(3);
     expect(compiled.map((item) => item.step.id)).toEqual([
@@ -227,8 +242,9 @@ describe("compileTour on default Slice 2 catalog", () => {
       "Game › Overview · 3 of 3",
     ]);
     expect(compiled[2]?.isLeafEnd).toBe(true);
-    expect(compiled[2]?.isFinalLeaf).toBe(true);
-    expect(compiled[2]?.nextLaunchId).toBeNull();
+    expect(compiled[2]?.isFinalLeaf).toBe(false);
+    expect(compiled[2]?.nextLaunchId).toBe("game:symbols");
+    expect(compiled[2]?.nextLabel).toBe("Game › Symbols");
   });
 
   it("returns an empty list for unwired launches", () => {
@@ -251,7 +267,7 @@ describe("compileTour with multi-stage catalogOverride", () => {
     expect(gameSubtabBridge?.isBridge).toBe(true);
     expect(gameSubtabBridge?.step.kind).toBe("action");
     expect(gameSubtabBridge?.step.target).toBe(
-      '[data-tour="subtab-game:symbols"]',
+      '[data-tour="game-tab-symbols"]',
     );
 
     const targetsStageBridge = compiled[7];
@@ -293,7 +309,7 @@ describe("compileTour with multi-stage catalogOverride", () => {
     expect(compiled).toHaveLength(6);
     expect(compiled[0]?.step.id).toBe("game-overview-intro");
     expect(compiled[3]?.isBridge).toBe(true);
-    expect(compiled[3]?.step.target).toBe('[data-tour="subtab-game:symbols"]');
+    expect(compiled[3]?.step.target).toBe('[data-tour="game-tab-symbols"]');
 
     const last = compiled[5];
     expect(last?.isLeafEnd).toBe(true);

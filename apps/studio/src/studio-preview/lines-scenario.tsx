@@ -17,6 +17,7 @@ import { evaluateScenario } from "./lines-scenario-client";
 import type { ScenarioResult } from "./lines-scenario-client";
 import { PathBoard, PathOverlay } from "./path-board";
 import type { EditorProps } from "./registry";
+import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 import {
   commitWinRules,
@@ -566,6 +567,7 @@ export function LinesScenario({
         </header>
         <PathBoard
           label="Scenario grid"
+          tourTarget="win-rules-grid"
           overlay={
             <PathOverlay
               lines={overlayLines}
@@ -623,6 +625,7 @@ export function LinesScenario({
                         : column,
                     ),
                   );
+                  emitTourEvent({ type: "win-rules:interact" });
                 }}
               >
                 {symbol && <SymbolGlyph symbol={symbol} />}
@@ -690,6 +693,7 @@ export function LinesScenario({
           className="studio-path-ruleset"
           role="group"
           aria-label="Win rules"
+          data-tour="win-rules-cards"
         >
           {settings.rules.map((rule) => {
             const glyph = ruleIconSymbol(rule, symbols, palette);
@@ -704,6 +708,7 @@ export function LinesScenario({
                 onClick={() => {
                   views.selectedRuleId.set(rule.id);
                   views.trace.set(undefined);
+                  emitTourEvent({ type: "win-rules:interact" });
                   openInspector();
                 }}
               >

@@ -3,6 +3,14 @@ import type { LinesDraft } from "../studio-preview/lines-draft";
 import { gameView } from "../studio-preview/lines-game-view";
 import type { Stage } from "../studio-preview/registry";
 import { gameOverviewSteps } from "./game-overview-tour";
+import {
+  gameFeaturesSteps,
+  gamePaylinesSteps,
+  gamePaytableSteps,
+  gameReelsSteps,
+  gameSymbolsSteps,
+  gameWinRulesSteps,
+} from "./game-tours";
 import type {
   TourLaunchId,
   TourLeafId,
@@ -74,49 +82,49 @@ export const tourCatalog: readonly TourStageNode[] = [
         id: "game:symbols",
         stage: "game",
         label: "Symbols",
-        available: false,
+        available: true,
         entry: { stage: "game", gameView: "Symbols" },
-        steps: [],
+        steps: gameSymbolsSteps,
       },
       {
         id: "game:reels",
         stage: "game",
         label: "Reels",
-        available: false,
+        available: true,
         entry: { stage: "game", gameView: "Reels" },
-        steps: [],
+        steps: gameReelsSteps,
       },
       {
         id: "game:paytable",
         stage: "game",
         label: "Paytable",
-        available: false,
+        available: true,
         entry: { stage: "game", gameView: "Paytable" },
-        steps: [],
+        steps: gamePaytableSteps,
       },
       {
         id: "game:paylines",
         stage: "game",
         label: "Paylines",
-        available: false,
+        available: true,
         entry: { stage: "game", gameView: "Paylines" },
-        steps: [],
+        steps: gamePaylinesSteps,
       },
       {
         id: "game:win-rules",
         stage: "game",
         label: "Win Rules",
-        available: false,
+        available: true,
         entry: { stage: "game", gameView: "Win Rules" },
-        steps: [],
+        steps: gameWinRulesSteps,
       },
       {
         id: "game:features",
         stage: "game",
         label: "Features",
-        available: false,
+        available: true,
         entry: { stage: "game", gameView: "Features" },
-        steps: [],
+        steps: gameFeaturesSteps,
       },
     ],
   },
@@ -287,13 +295,20 @@ function asLinesDraft(ctx: TourStepContext): StudioDraft<LinesDraft> {
   return ctx.draft as unknown as StudioDraft<LinesDraft>;
 }
 
+function subtabSelector(leaf: TourLeafNode): string {
+  if (leaf.stage === "game" && leaf.id.startsWith("game:")) {
+    return `[data-tour="game-tab-${leaf.id.slice("game:".length)}"]`;
+  }
+  return `[data-tour="subtab-${leaf.id}"]`;
+}
+
 function createSubtabBridgeStep(
   stageNode: TourStageNode,
   prevLeaf: TourLeafNode,
   nextLeaf: TourLeafNode,
 ): TourStepDef {
   const targetView = nextLeaf.entry.gameView;
-  const selector = `[data-tour="subtab-${nextLeaf.id}"]`;
+  const selector = subtabSelector(nextLeaf);
   return {
     id: `bridge-subtab-${prevLeaf.id}-to-${nextLeaf.id}`,
     kind: "action",

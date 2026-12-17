@@ -79,7 +79,10 @@ export function resolveTourTarget(
 ): HTMLElement | null {
   if (selector === "body") return document.body;
   const containers: HTMLElement[] = [];
-  if (sheetDock) containers.push(sheetDock);
+  if (sheetDock) {
+    const dialog = sheetDock.closest<HTMLElement>('[role="dialog"]');
+    containers.push(dialog ?? sheetDock);
+  }
   if (root && root !== sheetDock) containers.push(root);
   for (const container of containers) {
     const matches = container.querySelectorAll<HTMLElement>(selector);

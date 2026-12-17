@@ -27,7 +27,11 @@ export type TourLaunchId = "full" | Stage | TourLeafId;
 export type TourEvent =
   | { readonly type: "overview:shuffle" }
   | { readonly type: "reels:scrub" }
+  | { readonly type: "reels:inspect" }
   | { readonly type: "paylines:overlay" }
+  | { readonly type: "win-rules:interact" }
+  | { readonly type: "features:test-open" }
+  | { readonly type: "features:test-step" }
   | { readonly type: "analyze:metric" }
   | { readonly type: "analyze:session-scrub" }
   | { readonly type: "export:check-expand" }

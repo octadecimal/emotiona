@@ -213,7 +213,7 @@ export function Paytable({
           <h2>Paytable</h2>
           <small>× base wager</small>
         </div>
-        <div className="studio-pay-matrix">
+        <div className="studio-pay-matrix" data-tour="paytable-matrix">
           <table aria-label="Paytable">
             <thead>
               <tr>
@@ -248,6 +248,7 @@ export function Paytable({
                       <td key={count}>
                         <button
                           type="button"
+                          data-tour="paytable-cell"
                           aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}`}
                           aria-pressed={row === symbol && count === activeCount}
                           data-proposed={next !== undefined}

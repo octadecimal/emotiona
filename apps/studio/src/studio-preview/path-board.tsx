@@ -62,13 +62,20 @@ export function PathBoard({
   label,
   cell,
   overlay,
+  tourTarget,
 }: {
   label: string;
   cell: (reel: number, row: number, index: number) => ReactNode;
   overlay?: ReactNode;
+  tourTarget?: string;
 }) {
   return (
-    <div className="studio-path-board" role="group" aria-label={label}>
+    <div
+      className="studio-path-board"
+      role="group"
+      aria-label={label}
+      data-tour={tourTarget}
+    >
       {Array.from({ length: 15 }, (_, index) =>
         cell(index % 5, Math.floor(index / 5), index),
       )}

@@ -16,6 +16,16 @@ import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 import "./symbols.css";
 
+const gameTabSlugs: Record<GameView, string> = {
+  Overview: "overview",
+  Symbols: "symbols",
+  Reels: "reels",
+  Paytable: "paytable",
+  Paylines: "paylines",
+  "Win Rules": "win-rules",
+  Features: "features",
+};
+
 export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
   const selection = useStudioValue(draft.selection);
   return useStudioSelector(draft.revision, ({ value }) => {
@@ -45,6 +55,7 @@ const SymbolRow = memo(function SymbolRow({
     <button
       type="button"
       className="studio-symbol-row"
+      data-tour={`symbol-row-${symbol.id}`}
       aria-pressed={selected}
       aria-label={symbol.name}
       aria-description={description}
@@ -272,6 +283,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           <button
             key={name}
             type="button"
+            data-tour={`game-tab-${gameTabSlugs[name]}`}
             aria-pressed={view === name}
             disabled={pending}
             onClick={() => open(name)}
@@ -321,6 +333,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
             className="studio-symbol-list"
             role="group"
             aria-label="Symbol library"
+            data-tour="symbols-list"
           >
             <div
               className="studio-symbol-row studio-symbol-header"

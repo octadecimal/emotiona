@@ -21,6 +21,7 @@ import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import type { GameView } from "./lines-game-view";
 import { cellWeightRows } from "./reel-source";
+import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 import "./features.css";
 
@@ -267,6 +268,7 @@ function FeatureFlow({
         className="studio-feature-flow"
         role="group"
         aria-label="Feature flow"
+        data-tour="features-flow"
       >
         <svg
           viewBox="0 0 400 383"
@@ -930,7 +932,10 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   function switchView(next: FeatureView) {
     setError("");
     setPlaying(false);
-    if (next === "Test") setStep(0);
+    if (next === "Test") {
+      setStep(0);
+      emitTourEvent({ type: "features:test-open" });
+    }
     setView(next);
   }
 
@@ -1086,6 +1091,13 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
               <button
                 type="button"
                 key={name}
+                data-tour={
+                  name === "Flow"
+                    ? "features-flow-tab"
+                    : name === "Test"
+                      ? "features-test-tab"
+                      : undefined
+                }
                 className={view === name ? "studio-preview-soft" : undefined}
                 aria-pressed={view === name}
                 onClick={() => switchView(name)}
@@ -1125,6 +1137,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
                 onStep={(next) => {
                   setPlaying(false);
                   setStep(Math.max(0, Math.min(next, lastSampleStep)));
+                  emitTourEvent({ type: "features:test-step" });
                 }}
                 onTogglePlay={() => {
                   if (playing) {
@@ -1133,6 +1146,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
                   }
                   if (clampedStep >= lastSampleStep) setStep(0);
                   setPlaying(true);
+                  emitTourEvent({ type: "features:test-step" });
                 }}
               />
             )}

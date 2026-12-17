@@ -509,6 +509,11 @@ function SymbolSlider({
       <input
         id={sliderId}
         type="range"
+        data-tour={
+          field === "weight"
+            ? "symbol-weight-slider"
+            : "symbol-clustering-slider"
+        }
         min={range.min}
         max={range.max}
         step={1}
@@ -640,30 +645,34 @@ function SymbolDetailsBody({
           </small>
         </div>
       </div>
-      <SymbolSlider
-        label="Weight"
-        field="weight"
-        symbol={symbol}
-        setting={symbol.weight}
-        range={weightRange}
-        unit=""
-        meta={
-          symbol.enabled ? `${targetShare}% target share` : "Disabled on reels"
-        }
-        pending={pending}
-        draft={draft}
-      />
-      <SymbolSlider
-        label="Clustering"
-        field="clustering"
-        symbol={symbol}
-        setting={symbol.clustering}
-        range={clusteringRange}
-        unit="%"
-        meta="Prefer adjacent stops"
-        pending={pending}
-        draft={draft}
-      />
+      <div data-tour="symbol-inspector-sliders">
+        <SymbolSlider
+          label="Weight"
+          field="weight"
+          symbol={symbol}
+          setting={symbol.weight}
+          range={weightRange}
+          unit=""
+          meta={
+            symbol.enabled
+              ? `${targetShare}% target share`
+              : "Disabled on reels"
+          }
+          pending={pending}
+          draft={draft}
+        />
+        <SymbolSlider
+          label="Clustering"
+          field="clustering"
+          symbol={symbol}
+          setting={symbol.clustering}
+          range={clusteringRange}
+          unit="%"
+          meta="Prefer adjacent stops"
+          pending={pending}
+          draft={draft}
+        />
+      </div>
       <div className="studio-preview-line studio-symbol-actions">
         <div className="studio-symbol-award-row">
           <span>Five matches</span>

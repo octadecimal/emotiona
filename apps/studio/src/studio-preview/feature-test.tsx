@@ -8,6 +8,7 @@ import { ensure } from "../round-contract/wire";
 import { sendStudioRequest } from "../service-transport";
 import { activeLines, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 
 const maxSampleSpins = 12;
@@ -335,6 +336,7 @@ export function FeatureSampleReplay({
         <button
           type="button"
           className="studio-preview-outline"
+          data-tour="features-test-step"
           disabled={clampedStep === end}
           onClick={() => onStep(clampedStep + 1)}
         >
@@ -368,6 +370,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
     setPending(true);
     setError("");
     setPlayback(undefined);
+    emitTourEvent({ type: "features:test-step" });
     try {
       const bytes = new Uint8Array(32);
       new DataView(bytes.buffer).setUint32(28, seedNumber);
@@ -497,6 +500,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           <button
             type="submit"
             className="studio-preview-outline"
+            data-tour="features-test-run"
             disabled={pending}
           >
             Run seeded round

@@ -102,20 +102,25 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     await user.click(
       within(step2Completed).getByRole("button", { name: "Next" }),
     );
-    const step3Again = await screen.findByRole("dialog", {
-      name: /Shuffle the preview draw/u,
-    });
+    expect(
+      await screen.findByRole("dialog", {
+        name: /Shuffle the preview draw/u,
+      }),
+    ).toBeVisible();
     const shuffleButton = sandbox?.querySelector<HTMLButtonElement>(
       '[data-tour="overview-shuffle"]',
     );
     expect(shuffleButton).not.toBeNull();
     await user.click(shuffleButton!);
 
-    // Final step completed -> Done closes tour cleanly
-    await waitFor(() => {
-      expect(within(step3Again).getByText("Completed ✓")).toBeVisible();
+    // Advancing past Overview reaches the interactive sub-tab bridge to Symbols.
+    const bridgeCard = await screen.findByRole("dialog", {
+      name: /Open Symbols/u,
     });
-    await user.click(within(step3Again).getByRole("button", { name: "Done" }));
+    expect(bridgeCard).toBeVisible();
+    await user.click(
+      within(bridgeCard).getByRole("button", { name: "End tour" }),
+    );
 
     await waitFor(() => {
       expect(document.querySelector('[data-tour-sandbox="true"]')).toBeNull();
