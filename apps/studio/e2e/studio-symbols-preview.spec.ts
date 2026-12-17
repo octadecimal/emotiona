@@ -551,3 +551,52 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
     ),
   ).toBe(true);
 });
+
+test("portals paytable settings, unlock toggle, and reel navigation while keeping pending progression banner clean", async ({
+  page,
+}) => {
+  await openSymbols(page);
+  const phone = isPhoneViewport(page);
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  const game = page.getByRole("region", { name: "Game" });
+  await expect(game.getByText("× base wager")).toBeVisible();
+  await expect(
+    game.getByRole("button", { name: "Fit this paytable row" }),
+  ).toHaveCount(0);
+  await expect(
+    game.getByRole("textbox", { name: "Default increment ×" }),
+  ).toHaveCount(0);
+
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Paytable settings", { exact: true }).click();
+  await expect(
+    inspector.getByRole("textbox", { name: "Default increment ×" }),
+  ).toHaveValue("0.1");
+
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: /^Diamond, 5 matches/u }).click();
+  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await expect(
+    inspector.getByRole("button", { name: "Unlock award" }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Unlock award" }).click();
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Gentle" }).click();
+  await expect(page.getByText(/would change/i)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel preview" }).click();
+
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await inspector.getByRole("button", { name: "Find on reels →" }).click();
+  await closePhonePanelSheet(page);
+  await expect(page.getByRole("group", { name: "Reel bank" })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

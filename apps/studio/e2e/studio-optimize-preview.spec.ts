@@ -304,7 +304,10 @@ test("returns to the active search from a local scope and requires explicit canc
   try {
     await openDraft(page);
     await page.getByRole("button", { name: "Paytable", exact: true }).click();
-    await page.getByRole("button", { name: "Fit this paytable row" }).click();
+    const paytableInspector = await openUtilityPanel(page, "Inspector");
+    await paytableInspector
+      .getByRole("button", { name: "Fit this paytable row" })
+      .click();
     const submitted = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
@@ -342,7 +345,10 @@ test("scopes a comparison to the paytable row and can return to the same targets
 }) => {
   await openDraft(page);
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
-  await page.getByRole("button", { name: "Fit this paytable row" }).click();
+  const paytableInspector = await openUtilityPanel(page, "Inspector");
+  await paytableInspector
+    .getByRole("button", { name: "Fit this paytable row" })
+    .click();
   await expect(page.getByText("Cherry awards", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run comparison" }).click();
   await expect(
@@ -461,9 +467,11 @@ test("discards an active search when win rules are applied and restores fitting 
     const rulesHelp = page
       .getByRole("region", { name: "Fit natural odds" })
       .getByText(rulesText);
-    const game = page.getByRole("region", { name: "Game" });
     await button("Paytable").click();
-    await button("Fit this paytable row").click();
+    const paytableInspector = await openUtilityPanel(page, "Inspector");
+    await paytableInspector
+      .getByRole("button", { name: "Fit this paytable row", exact: true })
+      .click();
     const submitted = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
@@ -504,8 +512,15 @@ test("discards an active search when win rules are applied and restores fitting 
     ).toBeVisible();
     await closePhonePanelSheet(page);
     await button("Paytable").click();
-    await expect(button("Fit this paytable row")).toBeDisabled();
-    await expect(game.getByText(rulesText)).toBeVisible();
+    const paytablePanel = await openUtilityPanel(page, "Inspector");
+    await expect(
+      paytablePanel.getByRole("button", {
+        name: "Fit this paytable row",
+        exact: true,
+      }),
+    ).toBeDisabled();
+    await expect(paytablePanel.getByText(rulesText)).toBeVisible();
+    await closePhonePanelSheet(page);
 
     await button("Reels").click();
     const reelsPanel = await openUtilityPanel(page, "Inspector");
@@ -520,8 +535,15 @@ test("discards an active search when win rules are applied and restores fitting 
     await weight.fill("17");
     await button("Apply weights").click();
     await button("Paytable").click();
-    await expect(button("Fit this paytable row")).toBeDisabled();
-    await expect(game.getByText(rulesText)).toBeVisible();
+    const independentPaytablePanel = await openUtilityPanel(page, "Inspector");
+    await expect(
+      independentPaytablePanel.getByRole("button", {
+        name: "Fit this paytable row",
+        exact: true,
+      }),
+    ).toBeDisabled();
+    await expect(independentPaytablePanel.getByText(rulesText)).toBeVisible();
+    await closePhonePanelSheet(page);
     await openStage(page, "Optimize");
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toBeVisible();
