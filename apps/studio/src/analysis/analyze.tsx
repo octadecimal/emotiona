@@ -117,6 +117,7 @@ function SelectedAnalysis({
             selection: { owner, run },
           })}
         draft={revision.value}
+        studioDraft={draft}
         compareState={compareState}
         sweepState={sweepState}
         empty={run ? waiting : empty}

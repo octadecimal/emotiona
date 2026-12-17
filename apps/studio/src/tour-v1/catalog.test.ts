@@ -143,7 +143,7 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
     ]);
   });
 
-  it("reports availability accurately for Slice 4 wired vs unwired launches", () => {
+  it("reports all 6 stages and 16 leaves as available in Slice 5", () => {
     expect(isTourLaunchAvailable("full")).toBe(true);
     expect(isTourLaunchAvailable("game")).toBe(true);
     expect(isTourLaunchAvailable("game:overview")).toBe(true);
@@ -159,10 +159,14 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
     expect(isTourLaunchAvailable("optimize:overview")).toBe(true);
     expect(isTourLaunchAvailable("generate")).toBe(true);
     expect(isTourLaunchAvailable("generate:overview")).toBe(true);
-    expect(isTourLaunchAvailable("analyze")).toBe(false);
-    expect(isTourLaunchAvailable("analyze:results")).toBe(false);
-    expect(isTourLaunchAvailable("export")).toBe(false);
-    expect(isTourLaunchAvailable("export:replay")).toBe(false);
+    expect(isTourLaunchAvailable("analyze")).toBe(true);
+    expect(isTourLaunchAvailable("analyze:results")).toBe(true);
+    expect(isTourLaunchAvailable("analyze:breakdowns")).toBe(true);
+    expect(isTourLaunchAvailable("analyze:experiments")).toBe(true);
+    expect(isTourLaunchAvailable("export")).toBe(true);
+    expect(isTourLaunchAvailable("export:readiness")).toBe(true);
+    expect(isTourLaunchAvailable("export:package")).toBe(true);
+    expect(isTourLaunchAvailable("export:replay")).toBe(true);
   });
 
   it("respects catalogOverride for future wired stages and leaves", () => {
@@ -174,11 +178,14 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
   });
 });
 
-describe("compileTour on default Slice 4 catalog", () => {
-  it("compiles full tour with 1-card welcome intro, all 7 Game subsections, and Targets/Optimize/Generate stages", () => {
+describe("compileTour on default Slice 5 catalog", () => {
+  it("compiles full tour with welcome intro, all 6 stages, sub-tab & stage bridges, and wrap-up card", () => {
     const compiled = compileTour("full");
-    // 26 (intro + 7 Game leaves + 6 sub-tab bridges) + 3 stage bridges + 5 Targets + 5 Optimize + 6 Generate = 45
-    expect(compiled).toHaveLength(45);
+    // 45 (intro + Game + Targets + Optimize + Generate)
+    // + 1 stage bridge (Analyze) + 5 results + 1 subtab + 3 breakdowns + 1 subtab + 3 experiments
+    // + 1 stage bridge (Export) + 2 readiness + 1 subtab + 1 package + 1 subtab + 1 replay
+    // + 1 wrap-up card = 67
+    expect(compiled).toHaveLength(67);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");
@@ -208,11 +215,19 @@ describe("compileTour on default Slice 4 catalog", () => {
       '[data-tour="stage-targets"]',
       '[data-tour="stage-optimize"]',
       '[data-tour="stage-generate"]',
+      '[data-tour="stage-analyze"]',
+      '[data-tour="analyze-nav-symbols-lines"]',
+      '[data-tour="analyze-nav-convergence"]',
+      '[data-tour="stage-export"]',
+      '[data-tour="export-tab-package"]',
+      '[data-tour="export-tab-replay"]',
     ]);
 
     const last = compiled[compiled.length - 1];
-    expect(last?.leafId).toBe("generate:overview");
-    expect(last?.isLeafEnd).toBe(true);
+    expect(last?.step.id).toBe("tour-complete-wrapup");
+    expect(last?.step.kind).toBe("intro");
+    expect(last?.step.target).toBe("body");
+    expect(last?.step.placement).toBe("center");
     expect(last?.isFinalLeaf).toBe(true);
     expect(last?.nextLaunchId).toBeNull();
     expect(last?.nextLabel).toBeNull();
@@ -251,20 +266,37 @@ describe("compileTour on default Slice 4 catalog", () => {
     expect(compiled[2]?.nextLabel).toBe("Game › Symbols");
   });
 
-  it("returns an empty list for unwired launches", () => {
-    expect(compileTour("analyze")).toEqual([]);
-    expect(compileTour("export:replay")).toEqual([]);
+  it("compiles standalone analyze stage and export:replay final leaf with Done only", () => {
+    const analyze = compileTour("analyze");
+    // 5 results + 1 bridge + 3 breakdowns + 1 bridge + 3 experiments = 13
+    expect(analyze).toHaveLength(13);
+    expect(
+      analyze.filter((item) => item.isBridge).map((item) => item.step.target),
+    ).toEqual([
+      '[data-tour="analyze-nav-symbols-lines"]',
+      '[data-tour="analyze-nav-convergence"]',
+    ]);
+    expect(analyze[analyze.length - 1]?.nextLaunchId).toBe("export:readiness");
+    expect(analyze[analyze.length - 1]?.nextLabel).toBe("Export › Readiness");
+
+    const replay = compileTour("export:replay");
+    expect(replay).toHaveLength(1);
+    expect(replay[0]?.step.id).toBe("export-replay-step");
+    expect(replay[0]?.isLeafEnd).toBe(true);
+    expect(replay[0]?.isFinalLeaf).toBe(true);
+    expect(replay[0]?.nextLaunchId).toBeNull();
+    expect(replay[0]?.nextLabel).toBeNull();
   });
 });
 
 describe("compileTour with multi-stage catalogOverride", () => {
-  it("injects sibling sub-tab bridges and stage-click bridges for full tour", () => {
+  it("injects sibling sub-tab bridges, stage-click bridges, and wrap-up card for full tour", () => {
     const override = buildMultiStageCatalog();
     const compiled = compileTour("full", override);
 
     // 1 intro + 3 overview + 1 subtab bridge + 2 symbols + 1 stage bridge
-    // + 2 targets + 1 stage bridge + 1 readiness + 1 subtab bridge + 1 replay = 14
-    expect(compiled).toHaveLength(14);
+    // + 2 targets + 1 stage bridge + 1 readiness + 1 subtab bridge + 1 replay + 1 wrapup = 15
+    expect(compiled).toHaveLength(15);
     expect(compiled[0]?.step.kind).toBe("intro");
 
     const gameSubtabBridge = compiled[4];
@@ -294,15 +326,20 @@ describe("compileTour with multi-stage catalogOverride", () => {
     const exportSubtabBridge = compiled[12];
     expect(exportSubtabBridge?.isBridge).toBe(true);
     expect(exportSubtabBridge?.step.target).toBe(
-      '[data-tour="subtab-export:replay"]',
+      '[data-tour="export-tab-replay"]',
     );
 
-    const finalStep = compiled[13];
-    expect(finalStep?.leafId).toBe("export:replay");
-    expect(finalStep?.isLeafEnd).toBe(true);
-    expect(finalStep?.isFinalLeaf).toBe(true);
-    expect(finalStep?.nextLaunchId).toBeNull();
-    expect(finalStep?.nextLabel).toBeNull();
+    const finalLeafStep = compiled[13];
+    expect(finalLeafStep?.leafId).toBe("export:replay");
+    expect(finalLeafStep?.isLeafEnd).toBe(true);
+    expect(finalLeafStep?.isFinalLeaf).toBe(true);
+    expect(finalLeafStep?.nextLaunchId).toBeNull();
+    expect(finalLeafStep?.nextLabel).toBeNull();
+
+    const wrapupStep = compiled[14];
+    expect(wrapupStep?.step.id).toBe("tour-complete-wrapup");
+    expect(wrapupStep?.step.kind).toBe("intro");
+    expect(wrapupStep?.isFinalLeaf).toBe(true);
   });
 
   it("chains sibling leaves for a stage launch and links Continue to next stage", () => {

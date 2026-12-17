@@ -1,5 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Placement } from "react-joyride";
+import type { AnalyzeView } from "../analysis/view";
+import type { ExportView } from "../export/export";
 import type { GenerationReport } from "../generation/report";
 import type { SavedGenerationRun } from "../generation/selection";
 import type { StudioDraft, StudioSelection } from "../studio-preview/draft";
@@ -61,8 +63,8 @@ export interface TourHostContextValue {
 export interface TourStepEntry {
   readonly stage: Stage;
   readonly gameView?: GameView | undefined;
-  readonly analyzeView?: string | undefined;
-  readonly exportView?: string | undefined;
+  readonly analyzeView?: AnalyzeView | undefined;
+  readonly exportView?: ExportView | undefined;
   readonly requiresRun?: boolean | undefined;
   readonly resetCanonicalDraft?: boolean | undefined;
 }

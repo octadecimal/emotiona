@@ -1,7 +1,19 @@
+import { analyzeView, type AnalyzeView } from "../analysis/view";
+import { exportView, type ExportView } from "../export/export";
 import type { StudioDraft } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { gameView } from "../studio-preview/lines-game-view";
 import type { Stage } from "../studio-preview/registry";
+import {
+  analyzeBreakdownsSteps,
+  analyzeExperimentsSteps,
+  analyzeResultsSteps,
+} from "./analyze-tours";
+import {
+  exportPackageSteps,
+  exportReadinessSteps,
+  exportReplaySteps,
+} from "./export-tours";
 import { gameOverviewSteps } from "./game-overview-tour";
 import {
   gameFeaturesSteps,
@@ -176,74 +188,74 @@ export const tourCatalog: readonly TourStageNode[] = [
   {
     id: "analyze",
     label: "Analyze",
-    available: false,
+    available: true,
     children: [
       {
         id: "analyze:results",
         stage: "analyze",
         label: "Results",
-        available: false,
-        entry: { stage: "analyze", analyzeView: "Results", requiresRun: true },
-        steps: [],
+        available: true,
+        entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
+        steps: analyzeResultsSteps,
       },
       {
         id: "analyze:breakdowns",
         stage: "analyze",
         label: "Breakdowns",
-        available: false,
+        available: true,
         entry: {
           stage: "analyze",
-          analyzeView: "Breakdowns",
+          analyzeView: "Symbols & Lines",
           requiresRun: true,
         },
-        steps: [],
+        steps: analyzeBreakdownsSteps,
       },
       {
         id: "analyze:experiments",
         stage: "analyze",
         label: "Experiments",
-        available: false,
+        available: true,
         entry: {
           stage: "analyze",
-          analyzeView: "Experiments",
+          analyzeView: "Convergence",
           requiresRun: true,
         },
-        steps: [],
+        steps: analyzeExperimentsSteps,
       },
     ],
   },
   {
     id: "export",
     label: "Export",
-    available: false,
+    available: true,
     children: [
       {
         id: "export:readiness",
         stage: "export",
         label: "Readiness",
-        available: false,
+        available: true,
         entry: { stage: "export", exportView: "Readiness", requiresRun: true },
-        steps: [],
+        steps: exportReadinessSteps,
       },
       {
         id: "export:package",
         stage: "export",
         label: "Package",
-        available: false,
+        available: true,
         entry: { stage: "export", exportView: "Package", requiresRun: true },
-        steps: [],
+        steps: exportPackageSteps,
       },
       {
         id: "export:replay",
         stage: "export",
         label: "Round replay",
-        available: false,
+        available: true,
         entry: {
           stage: "export",
           exportView: "Round replay",
           requiresRun: true,
         },
-        steps: [],
+        steps: exportReplaySteps,
       },
     ],
   },
@@ -298,11 +310,65 @@ function asLinesDraft(ctx: TourStepContext): StudioDraft<LinesDraft> {
   return ctx.draft as unknown as StudioDraft<LinesDraft>;
 }
 
+const analyzeNavSelectors: Readonly<Record<AnalyzeView, string>> = {
+  Overview: '[data-tour="analyze-nav-overview"]',
+  Distribution: '[data-tour="analyze-nav-distribution"]',
+  Sessions: '[data-tour="analyze-nav-sessions"]',
+  "Symbols & Lines": '[data-tour="analyze-nav-symbols-lines"]',
+  Features: '[data-tour="analyze-nav-features"]',
+  "Pool Diversity": '[data-tour="analyze-nav-pool-diversity"]',
+  Convergence: '[data-tour="analyze-nav-convergence"]',
+  "Compare Runs": '[data-tour="analyze-nav-compare-runs"]',
+  "Parameter Sweep": '[data-tour="analyze-nav-parameter-sweep"]',
+};
+
+const exportTabSelectors: Readonly<Record<ExportView, string>> = {
+  Readiness: '[data-tour="export-tab-readiness"]',
+  Package: '[data-tour="export-tab-package"]',
+  "Round replay": '[data-tour="export-tab-replay"]',
+};
+
 function subtabSelector(leaf: TourLeafNode): string {
   if (leaf.stage === "game" && leaf.id.startsWith("game:")) {
     return `[data-tour="game-tab-${leaf.id.slice("game:".length)}"]`;
   }
+  if (leaf.stage === "analyze" && leaf.entry.analyzeView) {
+    return analyzeNavSelectors[leaf.entry.analyzeView];
+  }
+  if (leaf.stage === "export" && leaf.entry.exportView) {
+    return exportTabSelectors[leaf.entry.exportView];
+  }
   return `[data-tour="subtab-${leaf.id}"]`;
+}
+
+async function waitForBridgeSelector(
+  ctx: TourStepContext,
+  selector: string,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted || ctx.resolveTarget(selector) !== null) return;
+  await new Promise<void>((resolve) => {
+    const started = performance.now();
+    let frame = 0;
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const check = () => {
+      if (
+        signal.aborted ||
+        ctx.resolveTarget(selector) !== null ||
+        performance.now() - started >= 15_000
+      ) {
+        finish();
+        return;
+      }
+      frame = requestAnimationFrame(check);
+    };
+    signal.addEventListener("abort", finish, { once: true });
+    frame = requestAnimationFrame(check);
+  });
 }
 
 function createSubtabBridgeStep(
@@ -310,25 +376,63 @@ function createSubtabBridgeStep(
   prevLeaf: TourLeafNode,
   nextLeaf: TourLeafNode,
 ): TourStepDef {
-  const targetView = nextLeaf.entry.gameView;
+  const prevEntry =
+    prevLeaf.steps[prevLeaf.steps.length - 1]?.entry ?? prevLeaf.entry;
+  const targetGameView = nextLeaf.entry.gameView;
+  const targetAnalyzeView = nextLeaf.entry.analyzeView;
+  const targetExportView = nextLeaf.entry.exportView;
   const selector = subtabSelector(nextLeaf);
+  const body = targetAnalyzeView
+    ? `Click ${targetAnalyzeView} in the ${nextLeaf.label} navigation group to continue through ${stageNode.label}.`
+    : `Click the ${nextLeaf.label} tab to continue through ${stageNode.label}.`;
+
   return {
     id: `bridge-subtab-${prevLeaf.id}-to-${nextLeaf.id}`,
     kind: "action",
     target: selector,
     title: `Open ${nextLeaf.label}`,
-    body: `Click the ${nextLeaf.label} tab to continue through ${stageNode.label}.`,
-    entry: prevLeaf.entry,
-    captureBaseline: (ctx) =>
-      targetView ? gameView(asLinesDraft(ctx)).get() : null,
+    body,
+    entry: prevEntry,
+    ...(stageNode.id !== "game"
+      ? {
+          before: async (ctx: TourStepContext, signal: AbortSignal) => {
+            await ctx.closeSheet?.(signal);
+            await waitForBridgeSelector(ctx, selector, signal);
+          },
+        }
+      : {}),
+    captureBaseline: (ctx) => {
+      if (targetGameView) return gameView(asLinesDraft(ctx)).get();
+      if (targetAnalyzeView) return analyzeView(ctx.draft).get();
+      if (targetExportView) return exportView(ctx.draft).get();
+      return null;
+    },
     subscribe: (ctx, onChange) => {
-      if (!targetView) return () => undefined;
-      return gameView(asLinesDraft(ctx)).subscribe(onChange);
+      if (targetGameView) {
+        return gameView(asLinesDraft(ctx)).subscribe(onChange);
+      }
+      if (targetAnalyzeView) {
+        return analyzeView(ctx.draft).subscribe(onChange);
+      }
+      if (targetExportView) {
+        return exportView(ctx.draft).subscribe(onChange);
+      }
+      return () => undefined;
     },
     isSatisfied: (ctx, baseline) => {
-      if (!targetView) return false;
-      const current = gameView(asLinesDraft(ctx)).get();
-      return current === targetView && current !== baseline;
+      if (targetGameView) {
+        const current = gameView(asLinesDraft(ctx)).get();
+        return current === targetGameView && current !== baseline;
+      }
+      if (targetAnalyzeView) {
+        const current = analyzeView(ctx.draft).get();
+        return current === targetAnalyzeView && current !== baseline;
+      }
+      if (targetExportView) {
+        const current = exportView(ctx.draft).get();
+        return current === targetExportView && current !== baseline;
+      }
+      return false;
     },
     performSkip: (ctx) => {
       const button = ctx.resolveTarget(selector);
@@ -336,8 +440,12 @@ function createSubtabBridgeStep(
         button.click();
         return;
       }
-      if (targetView) {
-        gameView(asLinesDraft(ctx)).set(targetView);
+      if (targetGameView) {
+        gameView(asLinesDraft(ctx)).set(targetGameView);
+      } else if (targetAnalyzeView) {
+        analyzeView(ctx.draft).set(targetAnalyzeView);
+      } else if (targetExportView) {
+        exportView(ctx.draft).set(targetExportView);
       }
     },
   };
@@ -347,6 +455,8 @@ function createStageBridgeStep(
   prevLeaf: TourLeafNode,
   nextStage: TourStageNode,
 ): TourStepDef {
+  const prevEntry =
+    prevLeaf.steps[prevLeaf.steps.length - 1]?.entry ?? prevLeaf.entry;
   const selector = `[data-tour="stage-${nextStage.id}"]`;
   return {
     id: `bridge-stage-${prevLeaf.stage}-to-${nextStage.id}`,
@@ -356,7 +466,10 @@ function createStageBridgeStep(
     body: `Click ${nextStage.label} in the navigation bar to continue to the next stage.`,
     isFixed: true,
     pinToolbar: true,
-    entry: prevLeaf.entry,
+    entry: prevEntry,
+    before: async (ctx, signal) => {
+      await ctx.closeSheet?.(signal);
+    },
     captureBaseline: (ctx) => ctx.stage(),
     subscribe: (ctx, onChange) => ctx.stageSignal.subscribe(onChange),
     isSatisfied: (ctx, baseline) =>
@@ -545,6 +658,51 @@ export function compileTour(
             : null,
       });
     }
+  }
+
+  const lastSelected = selected[selected.length - 1];
+  if (launchId === "full" && lastSelected) {
+    const finalEntry =
+      lastSelected.leaf.steps[lastSelected.leaf.steps.length - 1]?.entry ??
+      lastSelected.leaf.entry;
+    const wrapupEntry: TourStepEntry = {
+      stage: finalEntry.stage,
+      ...(finalEntry.gameView ? { gameView: finalEntry.gameView } : {}),
+      ...(finalEntry.analyzeView
+        ? { analyzeView: finalEntry.analyzeView }
+        : {}),
+      ...(finalEntry.exportView ? { exportView: finalEntry.exportView } : {}),
+    };
+    compiled.push({
+      key: "full:wrapup",
+      step: {
+        id: "tour-complete-wrapup",
+        kind: "intro",
+        target: "body",
+        placement: "center",
+        title: "You’ve completed the Studio guided tour",
+        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Click Done to return to your workspace—or reopen any section anytime from the ? Help menu.",
+        entry: wrapupEntry,
+        before: async (ctx, signal) => {
+          await ctx.closeSheet?.(signal);
+        },
+      },
+      launchId,
+      stage: null,
+      stageLabel: null,
+      stageIndex: stageCount,
+      stageCount,
+      leafId: null,
+      leafLabel: null,
+      stepIndexInLeaf: 0,
+      leafStepCount: 0,
+      breadcrumb: "Guided tour · Complete",
+      isBridge: false,
+      isLeafEnd: false,
+      isFinalLeaf: true,
+      nextLaunchId: null,
+      nextLabel: null,
+    });
   }
 
   return compiled;

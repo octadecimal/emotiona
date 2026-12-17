@@ -448,7 +448,10 @@ function Symbols({
 
   return (
     <>
-      <section className="studio-preview-card">
+      <section
+        className="studio-preview-card"
+        data-tour="analyze-breakdown-symbols"
+      >
         <div className="analysis-toolbar">
           <h3>Award attribution</h3>
           <div
@@ -840,7 +843,10 @@ function Features({
         </div>
       </dl>
 
-      <section className="studio-preview-card">
+      <section
+        className="studio-preview-card"
+        data-tour="analyze-breakdown-features"
+      >
         <h3>Feature contributions</h3>
         <p>
           Entry probability counts each paid round once. Visits count every

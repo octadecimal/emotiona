@@ -1411,6 +1411,7 @@ export function StudioShell<Draft>({
                   }}
                   type="button"
                   data-stage={id}
+                  data-tour={`stage-${id}`}
                   aria-current={stage === id ? "page" : undefined}
                   disabled={!ready}
                   onClick={() => openStage(id)}

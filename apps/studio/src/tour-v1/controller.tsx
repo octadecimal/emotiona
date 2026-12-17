@@ -13,6 +13,8 @@ import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { EVENTS, Joyride } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
+import { analyzeView } from "../analysis/view";
+import { exportView } from "../export/export";
 import { useGenerationSelection } from "../generation/selection";
 import {
   signal,
@@ -25,6 +27,7 @@ import { gameView } from "../studio-preview/lines-game-view";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import type { Stage } from "../studio-preview/registry";
 import { compileTour, type CompiledStep } from "./catalog";
+import { ensureTourSandboxRun } from "./sandbox-run";
 import type {
   TourEvent,
   TourGenerationSnapshot,
@@ -488,7 +491,11 @@ interface Visit {
 }
 
 type PrepState =
-  | { readonly status: "preparing"; readonly visitKey: string }
+  | {
+      readonly status: "preparing";
+      readonly visitKey: string;
+      readonly message?: string | undefined;
+    }
   | { readonly status: "ready"; readonly visitKey: string }
   | {
       readonly status: "error";
@@ -549,11 +556,14 @@ function TourSession<Draft>({
   const sheetDockRef = useRef(sheetDock);
   const setStageRef = useRef(setStage);
   const generationRef = useRef(generationSnapshot);
+  const generationSelectionRef = useRef(generationSelection);
   const abortRef = useRef<AbortController | null>(null);
   const skipInFlightRef = useRef(false);
 
   const linesDraft = draft as unknown as StudioDraft<LinesDraft>;
   const activeGameView = useStudioValue(gameView(linesDraft));
+  const activeAnalyzeView = useStudioValue(analyzeView(draft));
+  const activeExportView = useStudioValue(exportView(draft));
 
   const current = compiledSteps[visit.index];
   const visitKey = `${launchId}:${visit.index}:${visit.attempt}`;
@@ -561,6 +571,9 @@ function TourSession<Draft>({
   const [prepState, setPrepState] = useState<PrepState>({
     status: "preparing",
     visitKey,
+    message: current?.step.entry?.requiresRun
+      ? "Preparing verified tour run…"
+      : current?.step.preparingMessage,
   });
 
   useLayoutEffect(() => {
@@ -570,8 +583,9 @@ function TourSession<Draft>({
 
   useLayoutEffect(() => {
     generationRef.current = generationSnapshot;
+    generationSelectionRef.current = generationSelection;
     generationSignalRef.current?.set(generationSnapshot);
-  }, [generationSnapshot]);
+  }, [generationSelection, generationSnapshot]);
 
   useLayoutEffect(() => {
     sheetDockRef.current = sheetDock;
@@ -659,6 +673,12 @@ function TourSession<Draft>({
     if (entry.gameView !== undefined) {
       gameView(linesDraft).set(entry.gameView);
     }
+    if (entry.analyzeView !== undefined) {
+      analyzeView(draft).set(entry.analyzeView);
+    }
+    if (entry.exportView !== undefined) {
+      exportView(draft).set(entry.exportView);
+    }
   });
 
   // Pin mobile bottom toolbar when active step requests it.
@@ -677,6 +697,32 @@ function TourSession<Draft>({
       controller: AbortController,
     ) => {
       try {
+        if (compiled.step.entry?.requiresRun) {
+          const selection = generationSelectionRef.current;
+          if (!selection) {
+            throw new Error(
+              "No generation workspace is available for this tour step.",
+            );
+          }
+          setPrepState({
+            status: "preparing",
+            visitKey: targetVisitKey,
+            message: "Preparing verified tour run…",
+          });
+          await ensureTourSandboxRun(
+            selection.owner,
+            selection,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          if (compiled.step.preparingMessage) {
+            setPrepState({
+              status: "preparing",
+              visitKey: targetVisitKey,
+              message: compiled.step.preparingMessage,
+            });
+          }
+        }
         applyStepEntry(compiled);
         if (controller.signal.aborted) return;
         const ctx = buildStepContext();
@@ -709,7 +755,13 @@ function TourSession<Draft>({
     if (!current) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setPrepState({ status: "preparing", visitKey });
+    setPrepState({
+      status: "preparing",
+      visitKey,
+      message: current.step.entry?.requiresRun
+        ? "Preparing verified tour run…"
+        : current.step.preparingMessage,
+    });
     queueMicrotask(() => {
       if (!controller.signal.aborted) {
         void prepareVisit(current, visitKey, controller);
@@ -741,7 +793,13 @@ function TourSession<Draft>({
     (stage !== expectedEntry.stage ||
       (expectedEntry.gameView !== undefined &&
         stage === "game" &&
-        activeGameView !== expectedEntry.gameView));
+        activeGameView !== expectedEntry.gameView) ||
+      (expectedEntry.analyzeView !== undefined &&
+        stage === "analyze" &&
+        activeAnalyzeView !== expectedEntry.analyzeView) ||
+      (expectedEntry.exportView !== undefined &&
+        stage === "export" &&
+        activeExportView !== expectedEntry.exportView));
 
   const completeAndAdvance = useEffectEvent(
     (stepKey: string, index: number) => {
@@ -786,8 +844,21 @@ function TourSession<Draft>({
   }, [current, isWaitingForAction, visit.attempt, visit.index]);
 
   // Re-measure spotlights on resize and layout transitionend.
+  const hasVisibleTarget =
+    isReady &&
+    current !== undefined &&
+    resolveTourTarget(
+      sandboxRootRef.current,
+      current.step.target,
+      sheetDock,
+    ) !== null;
+  const detachedCompleted = isReady && isStepCompleted && !hasVisibleTarget;
   const joyrideActive =
-    isReady && sheetDock === null && !isOffTrack && current !== undefined;
+    isReady &&
+    sheetDock === null &&
+    !isOffTrack &&
+    !detachedCompleted &&
+    current !== undefined;
 
   useEffect(() => {
     let frame = 0;
@@ -981,10 +1052,18 @@ function TourSession<Draft>({
   };
 
   if (prepState.visitKey !== visitKey || prepState.status === "preparing") {
+    const preparingMessage =
+      (prepState.visitKey === visitKey && prepState.status === "preparing"
+        ? prepState.message
+        : undefined) ??
+      (current.step.entry?.requiresRun
+        ? "Preparing verified tour run…"
+        : current.step.preparingMessage) ??
+      "Preparing tour step…";
     const loadingCard = (
       <TourStatusCard
         status="preparing"
-        message={current.step.preparingMessage ?? "Preparing tour step…"}
+        message={preparingMessage}
         canGoBack={visit.index > 0}
         docked={sheetDock !== null}
         onBack={handleBack}
@@ -1036,7 +1115,7 @@ function TourSession<Draft>({
     );
   }
 
-  if (isOffTrack) {
+  if (isOffTrack || detachedCompleted) {
     return (
       <>
         <div className="tour-v1-sr-only" role="status" aria-live="polite">
@@ -1103,6 +1182,7 @@ function TourSession<Draft>({
               event.type === EVENTS.ERROR ||
               event.type === EVENTS.TARGET_NOT_FOUND
             ) {
+              if (isStepCompleted) return;
               setPrepState({
                 status: "error",
                 visitKey,

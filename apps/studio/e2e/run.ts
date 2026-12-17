@@ -53,6 +53,8 @@ const accounts = [
   ["create-member", "journey-phone"],
   ["create-member", "workflow-desktop"],
   ["create-member", "workflow-phone"],
+  ["create-member", "tour-desktop"],
+  ["create-member", "tour-phone"],
 ] as const;
 
 function run(command: string, args: string[], cwd: string, shell = false) {
