@@ -1060,26 +1060,66 @@ fn per_bucket_stops_early_only_after_saturation_and_all_exact_remainder_and_whol
         Err(Error::InvalidCheckpoint)
     ));
 
-    // When max_retained cannot satisfy mandatory distinct_seeds minima, every
-    // bucket becomes capacity-saturated but early completion stays false.
+    // When max_retained cannot fund every positive bucket or mandatory floor,
+    // per-bucket prepare fails explicitly with Error::RetentionLimit.
+    assert!(matches!(
+        Generation::prepare(
+            &snapshot,
+            &all_keys(),
+            Settings {
+                seed_budget: 200,
+                max_retained: 3, // 4 positive buckets require at least 4 slots
+                ..settings
+            },
+        ),
+        Err(Error::RetentionLimit)
+    ));
     plan.exacts[0].minima.distinct_seeds = 50;
-    let short_run = Generation::prepare(
+    assert!(matches!(
+        Generation::prepare(
+            &snapshot,
+            &plan,
+            Settings {
+                seed_budget: 200,
+                max_retained: 20, // floors sum to > 50
+                ..settings
+            },
+        ),
+        Err(Error::RetentionLimit)
+    ));
+    // Range whole-range minimum also contributes to the required floor sum.
+    plan.exacts[0].minima.distinct_seeds = 0;
+    // Exact floors: 0x=1, 2x=2 (grids=2), remainder [5x,7x]=2 (patterns=2), whole [2x,5x,7x]=20 => total floor = 21.
+    assert!(matches!(
+        Generation::prepare(
+            &snapshot,
+            &plan,
+            Settings {
+                seed_budget: 200,
+                max_retained: 20,
+                ..settings
+            },
+        ),
+        Err(Error::RetentionLimit)
+    ));
+    let exact_floor_run = Generation::prepare(
         &snapshot,
         &plan,
         Settings {
             seed_budget: 200,
-            max_retained: 20,
+            max_retained: 21,
             ..settings
         },
     )
     .unwrap();
-    let mut short = short_run.start();
-    short_run.scan(&mut short, 0..200).unwrap();
-    assert_eq!(short.searched(), 200);
-    assert!(!short.is_saturated());
-    let short_pool = short_run.build_pool(&short).unwrap();
-    assert!(!short_pool.is_complete());
-    assert!(!short_pool.is_saturated());
+    assert_eq!(
+        exact_floor_run
+            .retention_caps()
+            .unwrap()
+            .values()
+            .sum::<u32>(),
+        21
+    );
 }
 
 #[test]
@@ -1300,15 +1340,23 @@ fn per_bucket_overflow_for_diversity_never_starves_other_floors_and_rejects_out_
         checkpoint
     );
 
-    // Out-of-order scans and non-empty shard merges are rejected under PerBucket.
+    // Non-zero-start, gapped, out-of-order scans and non-empty shard merges are rejected under PerBucket.
     let mut ordered = run.start();
-    run.scan(&mut ordered, 10..20).unwrap();
     assert!(matches!(
-        run.scan(&mut ordered, 0..10),
+        run.scan(&mut ordered, 10..20),
         Err(Error::InvalidRange)
     ));
+    run.scan(&mut ordered, 0..10).unwrap();
+    assert!(matches!(
+        run.scan(&mut ordered, 20..30),
+        Err(Error::InvalidRange)
+    ));
+    assert!(matches!(
+        run.scan(&mut ordered, 5..15),
+        Err(Error::OverlappingRange)
+    ));
     let mut shard = run.start();
-    run.scan(&mut shard, 20..30).unwrap();
+    run.scan(&mut shard, 0..10).unwrap();
     assert!(matches!(
         run.merge(&mut ordered, shard),
         Err(Error::InvalidRange)

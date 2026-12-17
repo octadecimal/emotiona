@@ -1633,6 +1633,7 @@ fn per_bucket_saturated_early_stop_archive_verifies_and_rejects_tampering() {
         .unwrap();
         let first_ordinal = discovery.outcomes().next().unwrap().ordinal;
         let package = read_run_package(bytes.as_slice(), Some(first_ordinal)).unwrap();
+        assert_eq!(package.version, 8);
         assert_eq!(package.kind, Kind::Verified);
         assert_eq!(package.supplements, supplements);
         assert_eq!(package.total_mass, share(1, 1));
@@ -1653,11 +1654,44 @@ fn per_bucket_saturated_early_stop_archive_verifies_and_rejects_tampering() {
     )
     .unwrap();
     let parts = unpack(&bytes);
+    let manifest: Value = serde_json::from_slice(&parts[0]).unwrap();
+    assert_eq!(manifest["version"], 8);
+    assert!(manifest.get("requiredEventCapabilities").is_none());
     let targets: Value = serde_json::from_slice(&parts[2]).unwrap();
     assert_eq!(targets["settings"]["retentionPolicy"], json!("per-bucket"));
     assert_eq!(
         targets["checkpoint"]["ranges"],
         json!([{"start": 0, "end": stopped_at}])
+    );
+
+    // Per-bucket archives require version 8; v2-v7 and unknown versions are rejected.
+    for version in [2, 3, 4, 5, 6, 7] {
+        rejects(
+            repack(parts.clone(), |manifest, _| {
+                manifest["version"] = json!(version);
+            }),
+            "archive version",
+        );
+    }
+    rejects(
+        repack(parts.clone(), |manifest, _| {
+            manifest["version"] = json!(9);
+        }),
+        "unsupported run archive version",
+    );
+    // Legacy global-limit archive relabelled as v8 is rejected.
+    rejects(
+        repack(unpack(&make(Kind::Verified, 1).unwrap()), |manifest, _| {
+            manifest["version"] = json!(8);
+        }),
+        "archive version disagrees",
+    );
+    // Spurious feature capabilities on a base evaluator v8 archive are rejected.
+    rejects(
+        repack(parts.clone(), |manifest, _| {
+            manifest["requiredEventCapabilities"] = json!(["feature-transitions"]);
+        }),
+        "event capabilities",
     );
 
     // Required post-serialization tamper checks: weight, missing round, award.
@@ -1690,9 +1724,22 @@ fn per_bucket_saturated_early_stop_archive_verifies_and_rejects_tampering() {
         "deterministic replay",
     );
 
-    // Stripping retentionPolicy breaks runHash binding.
+    // Stripping retentionPolicy breaks v8 version agreement, and downgrading to v2
+    // breaks runHash binding.
     rejects(
         repack(parts.clone(), |_, bodies| {
+            let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
+            targets["settings"]
+                .as_object_mut()
+                .unwrap()
+                .remove("retentionPolicy");
+            bodies[1] = encode(&targets).unwrap();
+        }),
+        "archive version disagrees",
+    );
+    rejects(
+        repack(parts.clone(), |manifest, bodies| {
+            manifest["version"] = json!(2);
             let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
             targets["settings"]
                 .as_object_mut()
@@ -1815,10 +1862,75 @@ fn per_bucket_deep_budget_rare_recovery_and_development_shortfall_round_trip() {
     .unwrap();
     let rare_ordinal = pool.buckets()[1].outcomes[0].ordinal;
     let verified = read_run_package(archive.as_slice(), Some(rare_ordinal)).unwrap();
+    assert_eq!(verified.version, 8);
     assert_eq!(verified.kind, Kind::Development);
     assert_eq!(verified.total_mass, share(1, 1));
     assert_eq!(verified.hit_rate, share(1, 100));
     assert_eq!(verified.rtp, share(25, 100));
     assert_eq!(verified.seed_shortfalls.len(), 1);
     assert!(verified.round.is_some());
+
+    // V8 composes cleanly with feature evaluators and requires their exact capabilities.
+    let feature_snapshot = resolve_lines(FEATURE_STUDY).unwrap();
+    let feature_plan = serde_json::from_value(json!({
+        "cap": "8000000", "ranges": [],
+        "exacts": [{"payout": "5000000", "probability": {"numerator": "1", "denominator": "1"}}]
+    }))
+    .unwrap();
+    let feature_run = Generation::prepare(
+        &feature_snapshot,
+        &feature_plan,
+        Settings {
+            seed_prefix: [4; 24],
+            seed_budget: 64,
+            evidence_seeds: 4,
+            enumeration_limit: 10,
+            max_retained: 4,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut feature_discovery = feature_run.start();
+    feature_run.scan(&mut feature_discovery, 0..64).unwrap();
+    assert!(feature_discovery.is_saturated());
+    assert!(feature_discovery.searched() < 64);
+    let feature_archive = encode_run_package(
+        Kind::Verified,
+        Origin {
+            run_id: "per-bucket-feature".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &feature_run,
+        &feature_snapshot,
+        &feature_discovery,
+        usize::MAX,
+    )
+    .unwrap();
+    let feature_package = read_run_package(feature_archive.as_slice(), Some(0)).unwrap();
+    assert_eq!(feature_package.version, 8);
+    assert_eq!(
+        feature_package.required_event_capabilities,
+        [
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables
+        ]
+    );
+    let feature_parts = unpack(&feature_archive);
+    rejects(
+        repack(feature_parts.clone(), |manifest, _| {
+            manifest
+                .as_object_mut()
+                .unwrap()
+                .remove("requiredEventCapabilities");
+        }),
+        "event capabilities",
+    );
+    rejects(
+        repack(feature_parts, |manifest, _| {
+            manifest["version"] = json!(7);
+        }),
+        "archive version disagrees",
+    );
 }

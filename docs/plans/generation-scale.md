@@ -35,14 +35,16 @@ The real bottlenecks are uncapped retention of common payouts, 64-seed batching 
 - **Depends on:** studio-generation/6, studio-export/4
 - **Merge:** on green
 
-Added [deterministic per-bucket retention](../../crates/emotiona-contract/src/generation/retention.rs) and decoupled the `lines-generation-v1` ceilings (`MAX_SEED_BUDGET = 500,000`, `MAX_RETAINED_SEEDS = 10,000`) from the feasibility probe limit (`MAX_SEARCH_SEEDS = 10,000`). Updated `emotiona-export` to verify saturated early-stop ranges while keeping historical v2–v7 archives unchanged.
+Merge condition (user, 2026-12-16): "All slices approved for merge on-green after adversarial review".
+
+Added [deterministic per-bucket retention](../../crates/emotiona-contract/src/generation/retention.rs) and decoupled the `lines-generation-v1` ceilings (`MAX_SEED_BUDGET = 500,000`, `MAX_RETAINED_SEEDS = 10,000`) from the feasibility probe limit (`MAX_SEARCH_SEEDS = 10,000`). Updated `emotiona-export` with archive version 8 for per-bucket runs so saturated early-stop ranges verify cleanly while historical v2–v7 archives remain byte-identical.
 
 Rules:
 
 - Bind `RetentionPolicy` into `Settings` and `run_hash`. Historical v1 inputs and v2–v7 archives that omit `retentionPolicy` decode as `GlobalLimit`, omit the field on re-serialization, and keep legacy uncapped global-limit semantics.
-- Derive per-bucket retention caps deterministically from the frozen allocation and `max_retained` using exact integer arithmetic: reserve mandatory exact, remainder and whole-range diversity floors first, then allocate surplus sublinearly by square-root probability using house-monotone Sainte-Laguë apportionment so common payouts cannot starve rare tiers and increasing `max_retained` never reduces any bucket cap.
-- Skip `describe()` and SHA-256 fingerprinting for hits to saturated buckets without aborting, expose per-bucket `retentionCap` and `saturated` state on `Bucket` and `is_saturated()` on `Pool`/`Discovery`/`Generation`, stop early only when every positive bucket is saturated and all exact, remainder and whole-range minima are satisfied, and rescan previously scanned ranges on `extend()` when `max_retained` changes caps.
-- Require `emotiona-export` to replay the full `0..searched` prefix deterministically, rejecting non-saturated premature prefixes and ranges past the deterministic early-stop point while preserving legacy v2–v7 archive verification byte-for-byte.
+- Derive per-bucket retention caps deterministically from the frozen allocation and `max_retained` using exact integer arithmetic: reject per-bucket runs with `Error::RetentionLimit` whenever `max_retained` cannot fund every positive bucket's mandatory exact, remainder and whole-range floor; allocate surplus sublinearly by square-root probability using house-monotone Sainte-Laguë apportionment so common payouts cannot starve rare tiers and increasing `max_retained` never reduces any bucket cap.
+- Require per-bucket discovery scans and checkpoints to form a single contiguous prefix starting at ordinal 0 (`Error::InvalidRange` on non-zero starts or gaps). Skip `describe()` and SHA-256 fingerprinting for hits to saturated buckets without aborting, expose per-bucket `retentionCap` and `saturated` state on `Bucket` and `is_saturated()` on `Pool`/`Discovery`/`Generation`, stop early only when every positive bucket is saturated and all exact, remainder and whole-range minima are satisfied, and rescan previously scanned ranges on `extend()` when `max_retained` changes caps.
+- Reserve archive version 8 for per-bucket runs, composing with optional supplements, maximum-return policies, pattern pins, diversity fits and v7 feature event capabilities. Keep v2–v7 archive labels, bytes and full-budget verification unchanged; accept saturated early-stop prefixes only under v8 while replaying the full `0..searched` prefix deterministically.
 
 ### Slice 2: Durable queue scaling, SQLite migration, and slim progress
 

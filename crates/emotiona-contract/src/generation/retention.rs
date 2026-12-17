@@ -1,4 +1,4 @@
-use super::Outcome;
+use super::{Error, Outcome};
 use crate::{
     Amount,
     feasibility::{DiversityMinima, FrozenAllocation, Share},
@@ -55,7 +55,7 @@ pub(super) struct RetentionPlan {
 }
 
 impl RetentionPlan {
-    pub(super) fn new(allocation: &FrozenAllocation, max_retained: u32) -> Self {
+    pub(super) fn new(allocation: &FrozenAllocation, max_retained: u32) -> Result<Self, Error> {
         let has_zero_key_minima = allocation
             .exacts()
             .iter()
@@ -65,14 +65,23 @@ impl RetentionPlan {
             .iter()
             .filter(|key| !key.probability.is_zero())
             .collect();
+        if positive.is_empty() || u64::from(max_retained) < positive.len() as u64 {
+            return Err(Error::RetentionLimit);
+        }
         let weights: Vec<u128> = positive
             .iter()
             .map(|key| sqrt_weight(&key.probability))
             .collect();
-        let mut raw_floors: Vec<u32> = positive
-            .iter()
-            .map(|key| required_seeds(key.minima).max(1))
-            .collect();
+        let mut raw_floors = Vec::with_capacity(positive.len());
+        let mut total_floors = 0u64;
+        for key in &positive {
+            let floor = required_seeds_u64(key.minima).max(1);
+            total_floors = total_floors.saturating_add(floor);
+            if total_floors > u64::from(max_retained) {
+                return Err(Error::RetentionLimit);
+            }
+            raw_floors.push(floor as u32);
+        }
         let mut bucket_ranges: Vec<Vec<(usize, bool)>> = vec![Vec::new(); positive.len()];
         let mut ranges = Vec::with_capacity(allocation.ranges().len());
 
@@ -95,16 +104,20 @@ impl RetentionPlan {
             }
             top_up_floors(
                 &mut raw_floors,
+                &mut total_floors,
+                max_retained,
                 &weights,
                 &rem_indices,
-                required_seeds(target.minima),
-            );
+                required_seeds_u64(target.minima),
+            )?;
             top_up_floors(
                 &mut raw_floors,
+                &mut total_floors,
+                max_retained,
                 &weights,
                 &whole_indices,
-                required_seeds(target.range_minima),
-            );
+                required_seeds_u64(target.range_minima),
+            )?;
             ranges.push(RangeRule {
                 remainder_minima: target.minima,
                 whole_minima: target.range_minima,
@@ -118,18 +131,18 @@ impl RetentionPlan {
             .map(|(index, key)| BucketRule {
                 payout: key.payout,
                 cap: caps[index],
-                floor: raw_floors[index].min(caps[index]),
+                floor: raw_floors[index],
                 exact_minima: key.minima,
                 ranges: std::mem::take(&mut bucket_ranges[index]),
             })
             .collect();
 
-        Self {
+        Ok(Self {
             max_retained,
             has_zero_key_minima,
             buckets,
             ranges,
-        }
+        })
     }
 
     pub(super) fn cap(&self, bucket: usize) -> u32 {
@@ -297,13 +310,12 @@ impl RetentionTracker {
     }
 }
 
-fn required_seeds(minima: DiversityMinima) -> u32 {
-    let required = minima
+fn required_seeds_u64(minima: DiversityMinima) -> u64 {
+    minima
         .distinct_seeds
         .max(minima.grids)
         .max(minima.patterns)
-        .max(minima.experiences);
-    u32::try_from(required).unwrap_or(u32::MAX)
+        .max(minima.experiences)
 }
 
 fn sqrt_weight(probability: &Share) -> u128 {
@@ -317,67 +329,42 @@ fn sqrt_weight(probability: &Share) -> u128 {
     weight.max(1)
 }
 
-fn top_up_floors(floors: &mut [u32], weights: &[u128], indices: &[usize], required: u32) {
+fn top_up_floors(
+    floors: &mut [u32],
+    total_floors: &mut u64,
+    max_retained: u32,
+    weights: &[u128],
+    indices: &[usize],
+    required: u64,
+) -> Result<(), Error> {
     if indices.is_empty() || required == 0 {
-        return;
+        return Ok(());
     }
     let current: u64 = indices.iter().map(|&idx| u64::from(floors[idx])).sum();
-    if u64::from(required) <= current {
-        return;
+    if required <= current {
+        return Ok(());
     }
-    let deficit = (u64::from(required) - current).min(u64::from(super::MAX_RETAINED_SEEDS)) as u32;
+    let deficit = required - current;
+    let next_total = total_floors.saturating_add(deficit);
+    if next_total > u64::from(max_retained) {
+        return Err(Error::RetentionLimit);
+    }
     let subset_weights: Vec<u128> = indices.iter().map(|&idx| weights[idx]).collect();
-    let added = apportion_sainte_lague(&subset_weights, None, deficit);
+    let added = apportion_sainte_lague(&subset_weights, deficit as u32);
     for (&idx, extra) in indices.iter().zip(added) {
-        floors[idx] = floors[idx].saturating_add(extra);
+        floors[idx] += extra;
     }
+    *total_floors = next_total;
+    Ok(())
 }
 
-fn compute_caps(raw_floors: &[u32], weights: &[u128], max_retained: u32) -> Vec<u32> {
-    let count = weights.len();
-    let mut caps = vec![0u32; count];
-    if count == 0 || max_retained == 0 {
-        return caps;
-    }
-    let mut remaining = max_retained;
-
-    // Stage 1: guarantee at least one slot per positive bucket (coverage).
-    if remaining >= count as u32 {
-        caps.fill(1);
-        remaining -= count as u32;
-    } else {
-        let mut order: Vec<usize> = (0..count).collect();
-        order.sort_by(|&a, &b| weights[b].cmp(&weights[a]).then_with(|| a.cmp(&b)));
-        for &idx in order.iter().take(remaining as usize) {
-            caps[idx] = 1;
-        }
-        return caps;
-    }
-
-    // Stage 2: satisfy mandatory diversity floors across buckets.
-    let extras: Vec<u32> = raw_floors
-        .iter()
-        .zip(&caps)
-        .map(|(&floor, &cap)| floor.saturating_sub(cap))
-        .collect();
-    let total_extra: u64 = extras.iter().map(|&extra| u64::from(extra)).sum();
-    if u64::from(remaining) >= total_extra {
-        for (cap, extra) in caps.iter_mut().zip(extras) {
-            *cap += extra;
-        }
-        remaining -= total_extra as u32;
-    } else if remaining > 0 {
-        let floor_weights: Vec<u128> = extras.iter().map(|&extra| u128::from(extra)).collect();
-        let added = apportion_sainte_lague(&floor_weights, Some(&extras), remaining);
-        for (cap, extra) in caps.iter_mut().zip(added) {
-            *cap += extra;
-        }
-        return caps;
-    }
-
-    // Stage 3: allocate remaining capacity sublinearly by sqrt(probability).
+fn compute_caps(floors: &[u32], weights: &[u128], max_retained: u32) -> Vec<u32> {
+    let mut caps = floors.to_vec();
+    let floor_total: u32 = floors.iter().sum();
+    let remaining = max_retained.saturating_sub(floor_total);
+    // Allocate remaining capacity sublinearly by sqrt(probability).
     if remaining > 0 {
-        let surplus = apportion_sainte_lague(weights, None, remaining);
+        let surplus = apportion_sainte_lague(weights, remaining);
         for (cap, extra) in caps.iter_mut().zip(surplus) {
             *cap += extra;
         }
@@ -411,7 +398,7 @@ impl PartialOrd for SeatPriority {
 
 /// House-monotone Sainte-Laguë (Webster) apportionment using exact `u128`
 /// cross-multiplication. Tie-breaks deterministically by smallest bucket index.
-fn apportion_sainte_lague(weights: &[u128], limits: Option<&[u32]>, seats: u32) -> Vec<u32> {
+fn apportion_sainte_lague(weights: &[u128], seats: u32) -> Vec<u32> {
     let mut allocated = vec![0u32; weights.len()];
     if seats == 0 || weights.is_empty() {
         return allocated;
@@ -419,9 +406,6 @@ fn apportion_sainte_lague(weights: &[u128], limits: Option<&[u32]>, seats: u32) 
     let mut heap = BinaryHeap::with_capacity(weights.len());
     for (index, &weight) in weights.iter().enumerate() {
         if weight == 0 {
-            continue;
-        }
-        if limits.is_some_and(|cap| cap[index] == 0) {
             continue;
         }
         heap.push(SeatPriority {
@@ -435,11 +419,8 @@ fn apportion_sainte_lague(weights: &[u128], limits: Option<&[u32]>, seats: u32) 
             break;
         };
         allocated[best.index] += 1;
-        let at_limit = limits.is_some_and(|cap| allocated[best.index] >= cap[best.index]);
-        if !at_limit {
-            best.divisor = 2 * u128::from(allocated[best.index]) + 1;
-            heap.push(best);
-        }
+        best.divisor = 2 * u128::from(allocated[best.index]) + 1;
+        heap.push(best);
     }
     allocated
 }
@@ -473,8 +454,10 @@ mod tests {
             sqrt_weight(&share(5, 10_000)),
         ];
         let floors = [1, 2, 1, 5, 3, 4];
-        let mut previous = compute_caps(&floors, &weights, 0);
-        for max_retained in 1..=200 {
+        let floor_sum: u32 = floors.iter().sum();
+        let mut previous = compute_caps(&floors, &weights, floor_sum);
+        assert_eq!(previous, floors);
+        for max_retained in (floor_sum + 1)..=200 {
             let current = compute_caps(&floors, &weights, max_retained);
             assert_eq!(current.iter().sum::<u32>(), max_retained);
             for (prev, curr) in previous.iter().zip(&current) {
@@ -483,10 +466,8 @@ mod tests {
                     "monotonicity violated at max_retained={max_retained}: {previous:?} -> {current:?}"
                 );
             }
-            if max_retained >= floors.iter().sum::<u32>() {
-                for (&cap, &floor) in current.iter().zip(&floors) {
-                    assert!(cap >= floor);
-                }
+            for (&cap, &floor) in current.iter().zip(&floors) {
+                assert!(cap >= floor);
             }
             previous = current;
         }

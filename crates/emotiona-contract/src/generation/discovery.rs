@@ -129,11 +129,8 @@ impl Generation<'_> {
             .cap
             .ok_or(Error::StaleIdentity)?;
         if let Some(plan) = &self.retention {
-            if discovery
-                .ranges
-                .last()
-                .is_some_and(|last| range.start < last.end)
-            {
+            let expected_start = discovery.ranges.last().map_or(0, |last| last.end);
+            if range.start != expected_start {
                 return Err(Error::InvalidRange);
             }
             if discovery.saturated {
@@ -265,6 +262,9 @@ impl Generation<'_> {
                 .ranges
                 .windows(2)
                 .all(|pair| pair[0].end < pair[1].start)
+            || (self.retention.is_some()
+                && !checkpoint.ranges.is_empty()
+                && (checkpoint.ranges.len() != 1 || checkpoint.ranges[0].start != 0))
         {
             return Err(Error::InvalidCheckpoint);
         }

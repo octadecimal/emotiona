@@ -136,7 +136,7 @@ impl<'a> Generation<'a> {
             RetentionPolicy::PerBucket => Some(retention::RetentionPlan::new(
                 &allocation,
                 settings.max_retained,
-            )),
+            )?),
         };
         Ok(Self {
             snapshot,
