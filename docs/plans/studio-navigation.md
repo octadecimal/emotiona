@@ -83,7 +83,10 @@ Rules:
 
 ### Slice 4: Compact Studio 1.x header and phone stage toolbar
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build by the user on Dec 16, 2026.
 
 Mockup: [Compact Studio 1.x header and phone stage toolbar](mockups/studio-navigation/4.html)
 
