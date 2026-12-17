@@ -53,7 +53,7 @@ async function startAndPause(page: Page) {
     await button(page, "Start payout-only search").click();
     const live = page.getByRole("region", { name: "Live search" });
     await expect(live.getByTestId("live-cursor")).toHaveText(
-      /^[1-9][\d,]* \/ 192$/u,
+      /^[1-9][\d,]* \/ 4,288$/u,
     );
     if (!id) throw new Error("Expected the submitted job ID.");
     await button(page, "Pause job").click();
@@ -177,8 +177,8 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   ).toContainText("Resume job");
   await page.keyboard.press("Escape");
   await button(page, "Custom").click();
-  await page.getByLabel("Seed limit", { exact: true }).fill("192");
-  await page.getByLabel("Retained seed limit").fill("192");
+  await page.getByLabel("Seed limit", { exact: true }).fill("4288");
+  await page.getByLabel("Retained seed limit").fill("4288");
   await expect(button(page, "Start payout-only search")).toBeDisabled();
   await page.getByLabel("Search payout targets only").check();
   const id = await startAndPause(page);

@@ -140,7 +140,10 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expectFitsViewport(page);
 
   await button(page, "Continue to Generate").click();
-  await button(page, "Standard").click();
+  await page
+    .getByRole("group", { name: "Budget preset" })
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
   const run = await startSearch(page);
   expect(run.input).toMatchObject({
     draft: {
@@ -189,7 +192,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     },
   });
   await page.reload();
-  await expect(page.getByTestId("live-cursor")).toHaveText("768 / 768");
+  await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
   await run.result.click();
   await button(page, "Analyze selected result").click();
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
@@ -319,9 +322,40 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
 
   await openStage(page, "Generate");
   await button(page, "Custom").click();
-  await page.getByLabel("Seed limit", { exact: true }).fill("1");
-  await page.getByLabel("Retained seed limit").fill("1");
-  const short = await startSearch(page);
+  await page.getByLabel("Seed limit", { exact: true }).fill("10");
+  await page.getByLabel("Retained seed limit").fill("10");
+  await page.evaluate(() => {
+    const win = window as typeof window & {
+      __origGetRandomValues?: typeof crypto.getRandomValues;
+    };
+    win.__origGetRandomValues = crypto.getRandomValues.bind(crypto);
+    Object.defineProperty(crypto, "getRandomValues", {
+      configurable: true,
+      value: <T extends ArrayBufferView>(array: T) => {
+        if (array instanceof Uint8Array) {
+          array.fill(0);
+        }
+        return array;
+      },
+    });
+  });
+  let short: Awaited<ReturnType<typeof startSearch>>;
+  try {
+    short = await startSearch(page);
+  } finally {
+    await page.evaluate(() => {
+      const win = window as typeof window & {
+        __origGetRandomValues?: typeof crypto.getRandomValues;
+      };
+      if (win.__origGetRandomValues) {
+        Object.defineProperty(crypto, "getRandomValues", {
+          configurable: true,
+          value: win.__origGetRandomValues,
+        });
+        delete win.__origGetRandomValues;
+      }
+    });
+  }
   await short.result.click();
   await expect(short.result).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Export");

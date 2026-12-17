@@ -157,7 +157,7 @@ test("opens and extends a real short result with independently verified artifact
   await page.reload();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await expect(library.getByText("Retained seeds")).toBeVisible();
-  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
+  await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
   await page.getByRole("button", { name: "Extend budget" }).click();
   const extension = page.waitForResponse(
     (res) => new URL(res.url()).pathname === `${jobs}/${job.id}/extend`,
@@ -167,8 +167,8 @@ test("opens and extends a real short result with independently verified artifact
     .click();
   const followed = await extension;
   expect(followed.status(), await followed.text()).toBe(202);
-  expect(await followed.json()).toMatchObject({ cursor: 128, seedCount: 256 });
-  await expect(page.getByTestId("live-cursor")).toHaveText("256 / 256", {
+  expect(await followed.json()).toMatchObject({ cursor: 512, seedCount: 1024 });
+  await expect(page.getByTestId("live-cursor")).toHaveText("1,024 / 1,024", {
     timeout: 15_000,
   });
   await expect(saved).toHaveAttribute("aria-pressed", "true");
@@ -215,7 +215,7 @@ test("seeks while discovery continues and pauses the owner job without publishin
     info.project.name,
   );
   await openGenerate(page, owner);
-  await page.getByRole("button", { name: "Standard" }).click();
+  await page.getByRole("button", { name: "Thorough" }).click();
   const dir = process.env.EMOTIONA_DATA_DIR;
   if (!dir || !process.env.EMOTIONA_E2E_AUTH_FILE)
     throw new Error("Expected disposable E2E data.");
@@ -336,14 +336,14 @@ test("seeks while discovery continues and pauses the owner job without publishin
     ended = true;
     const next = await start(page);
     expect(next.id).not.toBe(job.id);
-    await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
+    await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
     release();
     await lateResponse;
     await expect(
       page.getByRole("region", { name: "Live search" }),
     ).toContainText(next.id.slice(0, 8));
-    await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128");
-    await expect(recorded).toHaveText("128 seeds searched");
+    await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
+    await expect(recorded).toHaveText("512 seeds searched");
   } finally {
     release();
     try {
@@ -445,7 +445,7 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
 
   await signIn(page, owner);
   await live.getByRole("button", { name: "Reconnect" }).click();
-  await expect(page.getByTestId("live-cursor")).toHaveText("128 / 128", {
+  await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512", {
     timeout: 15_000,
   });
   await openStage(page, "Targets");
@@ -462,4 +462,250 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
   expect(await page.evaluate((key) => sessionStorage.getItem(key), slot)).toBe(
     stored,
   );
+});
+
+test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstream inspection", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  const owner = generationOwner("scale", info.project.name);
+  await openGenerate(page, owner);
+  await page.getByRole("button", { name: "Standard" }).click();
+  await expect(page.getByLabel("Seed limit", { exact: true })).toHaveValue(
+    "10000",
+  );
+  await expect(page.getByLabel("Retained seed limit")).toHaveValue("2048");
+
+  const slimReports: Array<{
+    settings: { retentionPolicy?: string };
+    weightPins?: unknown;
+    diversityFits?: unknown;
+    pool: {
+      buckets: Array<{
+        outcomes?: unknown;
+        patternSharePerSeed?: unknown;
+        seedShares?: unknown;
+        retentionCap?: number;
+        saturated?: boolean;
+      }>;
+    };
+  }> = [];
+  await page.route(`**${jobs}/*/progress`, async (route) => {
+    const response = await route.fetch();
+    if (response.ok()) {
+      slimReports.push((await response.json()) as (typeof slimReports)[number]);
+    }
+    await route.fulfill({ response });
+  });
+
+  const job = await start(page);
+  const library = page.getByRole("region", { name: "Saved results" });
+  const saved = library.getByRole("button", {
+    name: `Result ${job.id.slice(0, 8)}`,
+  });
+  await expect(saved).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("live-cursor")).toHaveText("10,000 / 10,000");
+
+  expect(slimReports.length).toBeGreaterThan(0);
+  for (const progress of slimReports) {
+    expect(progress.settings.retentionPolicy).toBe("per-bucket");
+    expect(progress.weightPins).toBeUndefined();
+    expect(progress.diversityFits).toBeUndefined();
+    for (const bucket of progress.pool.buckets) {
+      expect(bucket.outcomes).toBeUndefined();
+      expect(bucket.patternSharePerSeed).toBeUndefined();
+      expect(bucket.seedShares).toBeUndefined();
+      expect(bucket.retentionCap).toBeGreaterThan(0);
+    }
+  }
+
+  const discovery = page.getByRole("region", { name: "Recorded discovery" });
+  await expect(discovery.getByText("Retained limit")).toBeVisible();
+  await expect(discovery.getByText("2,048").first()).toBeVisible();
+  await expect(
+    discovery.getByRole("button", { name: /No win.*Saturated/u }),
+  ).toBeVisible();
+  await discovery.getByRole("button", { name: /No win/u }).click();
+  await expect(discovery.getByText(/\/ [\d,]+ cap seeds/u)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  await saved.click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await library.getByRole("button", { name: "Inspect payout weights" }).click();
+  const inspector = library.getByRole("region", {
+    name: "Payout weight inspector",
+  });
+  await expect(
+    inspector.getByRole("heading", { name: "Exact payouts" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await inspector.getByRole("button", { name: "0× payout" }).click();
+  await expect(
+    inspector.getByRole("heading", { name: "Pattern weights" }),
+  ).toBeVisible();
+
+  await openStage(page, "Analyze");
+  const analyze = page.getByRole("region", { name: "Analyze", exact: true });
+  await expect(
+    analyze.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(
+    analyze.getByText(/retained from 10,000 searched/u),
+  ).toBeVisible();
+
+  await openStage(page, "Export");
+  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: "Package", exact: true }).click();
+  await expect(page.locator(".studio-export-code")).toContainText(
+    '"version": 8',
+  );
+});
+
+test("extends a retained_outcomes saturated shortfall by raising retained outcomes", async ({
+  page,
+}, info) => {
+  test.setTimeout(60_000);
+  const owner = generationOwner("saturation", info.project.name);
+  await openGenerate(page, owner);
+  const id = Array.from({ length: 32 }, (_, index) =>
+    ((index + (info.project.name === "desktop" ? 1 : 7)) % 16).toString(16),
+  ).join("");
+  const submitted = await page.evaluate(
+    async ({ jobs, owner, id }) => {
+      const response = await fetch(jobs, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          version: 1,
+          driver: "lines-generation-v1",
+          owner,
+          id,
+          draft: {
+            version: 1,
+            evaluatorVersion: 1,
+            streamVersion: 1,
+            id: "two-patterns",
+            modeId: "base",
+            modes: [
+              {
+                id: "base",
+                symbols: ["A", "B"],
+                strips: [
+                  ["A"],
+                  ["A"],
+                  ["A"],
+                  ["A"],
+                  Array.from({ length: 4096 }, (_, index) =>
+                    index === 4095 ? "B" : "A",
+                  ),
+                ],
+                lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+                awards: [
+                  {
+                    symbolId: "A",
+                    count: 4,
+                    amount: ["2"],
+                    quantize: "exact",
+                  },
+                  {
+                    symbolId: "A",
+                    count: 5,
+                    amount: ["2"],
+                    quantize: "exact",
+                  },
+                ],
+              },
+            ],
+          },
+          plan: {
+            cap: "4000000",
+            exacts: [
+              {
+                payout: "2000000",
+                probability: { numerator: "1", denominator: "1" },
+                minima: { grids: 2 },
+              },
+            ],
+            ranges: [],
+          },
+          settings: {
+            seedPrefix: Array<number>(24).fill(0),
+            seedBudget: 1000,
+            maxRetained: 400,
+            evidenceSeeds: 0,
+            enumerationLimit: 16,
+            retentionPolicy: "per-bucket",
+          },
+        }),
+      });
+      return {
+        status: response.status,
+        body: (await response.json()) as { inputDigest: string },
+      };
+    },
+    { jobs, owner, id },
+  );
+  expect(submitted.status).toBe(202);
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (await page.request.get(`${jobs}/${id}`)).json()) as {
+            state: string;
+          }
+        ).state,
+    )
+    .toBe("failed");
+  const initialJob = (await (
+    await page.request.get(`${jobs}/${id}`)
+  ).json()) as {
+    failure: string;
+    cursor: number;
+  };
+  expect(initialJob.failure).toBe("retained_outcomes");
+  expect(initialJob.cursor).toBe(400);
+
+  await page.evaluate(
+    ({ owner, id, inputDigest }) => {
+      sessionStorage.setItem(
+        `emotiona:generation-live:${owner}`,
+        JSON.stringify({ id, seconds: 60, inputDigest }),
+      );
+    },
+    { owner, id, inputDigest: submitted.body.inputDigest },
+  );
+  await page.reload();
+  const live = page.getByRole("region", { name: "Live search" });
+  await expect(live).toContainText(
+    "All positive payout buckets reached their retention caps before diversity minima were met.",
+  );
+  await expect(
+    page.getByRole("region", { name: "Recorded discovery" }),
+  ).toContainText("All buckets saturated");
+
+  await live.getByRole("button", { name: "Extend budget" }).click();
+  await expect(
+    page.getByText(/Raise the retained seed limit to continue/u),
+  ).toBeVisible();
+  const extendButton = page.getByRole("button", {
+    name: "Extend search",
+    exact: true,
+  });
+  await expect(extendButton).toBeEnabled();
+  await page.getByLabel("Retained seed limit").fill("400");
+  await page.getByLabel("Seed limit", { exact: true }).fill("10000");
+  await expect(extendButton).toBeDisabled();
+
+  await page.getByLabel("Retained seed limit").fill("10000");
+  await expect(extendButton).toBeEnabled();
+  await extendButton.click();
+  await expect(live.getByRole("status")).toContainText("Search complete", {
+    timeout: 15_000,
+  });
+  await expect(
+    page.getByRole("region", { name: "Recorded discovery" }),
+  ).toContainText("Quotas filled");
 });
