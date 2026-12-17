@@ -140,7 +140,11 @@ export function Analyze({
       />
       {run && available.includes("export") && (
         <div className="studio-preview-actions studio-preview-next">
-          <button type="button" onClick={() => openStage("export")}>
+          <button
+            type="button"
+            className="studio-preview-primary"
+            onClick={() => openStage("export")}
+          >
             Review selected run for export
           </button>
         </div>

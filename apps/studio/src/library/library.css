@@ -5,10 +5,22 @@
   max-width: 42rem;
 }
 
+/* Closed, the library is a compact disclosure beside the other draft tools. */
+.studio-preview-toolbar .studio-library:not([open]) {
+  flex-basis: auto;
+  width: auto;
+}
+
 .studio-library summary {
   width: fit-content;
   cursor: pointer;
   font-weight: 600;
+}
+
+.studio-preview-toolbar .studio-library > summary {
+  padding: 0.5rem 0.4rem;
+  color: var(--preview-secondary);
+  font-size: 0.8125rem;
 }
 
 .studio-library-work,
@@ -29,7 +41,8 @@
 
 .studio-library-review,
 .studio-library fieldset {
-  border: 1px solid currentColor;
+  border: 1px solid var(--preview-border, currentColor);
+  border-radius: 0.625rem;
   padding: 0.75rem;
   min-width: 0;
   overflow-wrap: anywhere;

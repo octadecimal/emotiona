@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import type { CSSProperties } from "react";
 import { fraction } from "../targets/allocation-fraction";
 import { decimalText, multiplier } from "../targets/live-mix-display";
 import { useStudioValue } from "./draft";
@@ -11,6 +12,7 @@ import {
   fitPresets,
   fitRtp as rtp,
   fitWeightTotal,
+  priorityLossBar,
   weightedFitLoss,
 } from "./fit-ranking";
 import type { FitWeights } from "./fit-ranking";
@@ -37,6 +39,14 @@ const lossText = (value: ReturnType<typeof fraction> | null) =>
   decimalText(value, 1n, 4);
 const candidateName = (candidate: FitCandidate) =>
   `Candidate ${candidate.iteration}`;
+
+const rankBadgeColors = ["#68e5ca", "#b79cf9", "#f5b867", "#6fbfee"] as const;
+const goalPalette: Record<(typeof fitGoals)[number]["key"], string> = {
+  rtp: "#68e5ca",
+  hit: "#6fbfee",
+  edits: "#b79cf9",
+  diversity: "#f5b867",
+};
 const name = (draft: LinesDraft, id: string) =>
   draft.symbols.find((symbol) => symbol.id === id)?.name ?? id;
 
@@ -84,6 +94,7 @@ function Convergence({
   source: LinesDraft;
 }) {
   const [metric, setMetric] = useState<"rtp" | "hit">("rtp");
+  const washId = useId();
   const measure = metric === "rtp" ? rtp : hit;
   const goals = fitTargets(source);
   const target = metric === "rtp" ? goals.rtp : goals.hit;
@@ -117,6 +128,9 @@ function Convergence({
     .join(" ");
   const latest = points.at(-1);
   if (!latest) return null;
+  const endX = x(report.iterationsEvaluated);
+  const fullPath = `${line} H${endX}`;
+  const areaPath = `${fullPath} V94 H12 Z`;
   return (
     <div className="studio-fit-convergence">
       <div className="studio-fit-heading">
@@ -142,32 +156,56 @@ function Convergence({
           </button>
         </div>
       </div>
-      <svg viewBox="0 0 420 106" preserveAspectRatio="none" aria-hidden="true">
-        <path
-          d="M12 14H408M12 54H408M12 94H408"
-          className="studio-fit-chart-grid"
-        />
-        {target && (
+      <div className="studio-fit-lead-stat">
+        <strong>{percent(latest.value)}</strong>
+        <span>
+          Search leader {metric === "rtp" ? "RTP" : "hit rate"}
+          {target && ` · Target ${percent(target)}`}
+        </span>
+      </div>
+      <div className="studio-fit-chart-frame">
+        <svg
+          viewBox="0 0 420 106"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={washId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#68e5ca" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#68e5ca" stopOpacity="0" />
+            </linearGradient>
+          </defs>
           <path
-            d={`M12 ${y(number(target))}H408`}
-            className="studio-fit-chart-target"
+            d="M12 14H408M12 54H408M12 94H408M111 14V94M210 14V94M309 14V94"
+            className="studio-fit-chart-grid"
           />
+          {target && (
+            <path
+              d={`M12 ${y(number(target))}H408`}
+              className="studio-fit-chart-target"
+            />
+          )}
+          <path d={areaPath} fill={`url(#${washId})`} />
+          <path d={fullPath} className="studio-fit-chart-lead" />
+          <circle
+            cx={endX}
+            cy={y(number(latest.value))}
+            r="3.5"
+            fill="#b1ffee"
+          />
+        </svg>
+        {target && (
+          <span
+            className="studio-fit-chart-target-label"
+            aria-hidden="true"
+            style={{
+              top: `${(Math.max(4, y(number(target)) - 14) / 106) * 100}%`,
+            }}
+          >
+            Target {percent(target)}
+          </span>
         )}
-        <path
-          d={`${line} H${x(report.iterationsEvaluated)}`}
-          className="studio-fit-chart-lead"
-        />
-        <circle
-          cx={x(report.iterationsEvaluated)}
-          cy={y(number(latest.value))}
-          r="3"
-        />
-      </svg>
-      <p>
-        Search leader {metric === "rtp" ? "RTP" : "hit rate"}{" "}
-        {percent(latest.value)}
-        {target && ` · Target ${percent(target)}`}
-      </p>
+      </div>
       <details>
         <summary>Leading results by trial</summary>
         <ol>
@@ -693,8 +731,12 @@ export function FitView({
         />
       )}
       {available.includes("generate") && (
-        <div className="studio-preview-actions">
-          <button type="button" onClick={() => openStage("generate")}>
+        <div className="studio-preview-actions studio-preview-next">
+          <button
+            type="button"
+            className="studio-preview-primary"
+            onClick={() => openStage("generate")}
+          >
             Continue to Generate
           </button>
         </div>
@@ -873,7 +915,7 @@ function ReportView({
           />
         )}
         {best && (
-          <p>
+          <p className="studio-fit-callout">
             Leading fit · <strong>{candidateName(best)}</strong>
           </p>
         )}
@@ -901,26 +943,88 @@ function ReportView({
                 </tr>
               </thead>
               <tbody>
-                {ranking.map(({ candidate: row, loss }) => (
-                  <tr key={row.snapshotHash}>
-                    <th scope="row">
-                      <button
-                        type="button"
-                        aria-pressed={selected === row}
-                        disabled={applying}
-                        onClick={() => actions.select(row)}
-                      >
-                        {candidateName(row)}
-                      </button>
-                    </th>
-                    <td>{percent(rtp(row.metrics))}</td>
-                    <td>{percent(hit(row.metrics))}</td>
-                    <td>{fitEditCount(row, scoring.usesVariants)}</td>
-                    <td>{lossText(loss)}</td>
-                  </tr>
-                ))}
+                {ranking.map(({ candidate: row, loss }, index) => {
+                  const badgeColor =
+                    rankBadgeColors[index % rankBadgeColors.length] ??
+                    "#68e5ca";
+                  return (
+                    <tr
+                      key={row.snapshotHash}
+                      data-selected={selected === row ? "true" : undefined}
+                    >
+                      <th scope="row">
+                        <div className="studio-fit-candidate">
+                          <span
+                            className="studio-fit-badge"
+                            aria-hidden="true"
+                            data-rank={
+                              index < 26
+                                ? String.fromCharCode(65 + index)
+                                : String(index + 1)
+                            }
+                            style={
+                              { "--badge-color": badgeColor } as CSSProperties
+                            }
+                          />
+                          <button
+                            type="button"
+                            aria-pressed={selected === row}
+                            disabled={applying}
+                            onClick={() => actions.select(row)}
+                          >
+                            {candidateName(row)}
+                          </button>
+                        </div>
+                      </th>
+                      <td>{percent(rtp(row.metrics))}</td>
+                      <td>{percent(hit(row.metrics))}</td>
+                      <td>{fitEditCount(row, scoring.usesVariants)}</td>
+                      <td>{lossText(loss)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+          </div>
+        )}
+        {ranking.length > 0 && (
+          <div className="studio-fit-score-section" aria-hidden="true">
+            <div className="studio-fit-heading">
+              <h3>Priority fit</h3>
+              <span className="studio-fit-note">Lower loss · longer bar</span>
+            </div>
+            {ranking
+              .slice(0, 5)
+              .map(({ candidate: row, loss, losses }, index) => {
+                const { segments } = priorityLossBar(loss, losses, weights);
+                return (
+                  <div key={row.snapshotHash} className="studio-fit-score-row">
+                    <b>
+                      {index < 26 ? String.fromCharCode(65 + index) : index + 1}
+                    </b>
+                    <div className="studio-fit-score-track">
+                      {segments.map(({ key, percent: segmentPercent }) =>
+                        segmentPercent > 0 ? (
+                          <i
+                            key={key}
+                            style={{
+                              width: `${segmentPercent.toFixed(1)}%`,
+                              background: goalPalette[key],
+                            }}
+                          />
+                        ) : null,
+                      )}
+                    </div>
+                    <b>{lossText(loss)}</b>
+                  </div>
+                );
+              })}
+            <div className="studio-fit-score-legend">
+              <span style={{ color: goalPalette.rtp }}>• RTP</span>
+              <span style={{ color: goalPalette.hit }}>• Hit rate</span>
+              <span style={{ color: goalPalette.edits }}>• Fewer edits</span>
+              <span style={{ color: goalPalette.diversity }}>• Diversity</span>
+            </div>
           </div>
         )}
         {report.method === "sampled" && report.baseline && (

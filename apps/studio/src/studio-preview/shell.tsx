@@ -10,7 +10,6 @@ import {
 import type { ReactNode } from "react";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../generation/selection";
-import { Landscape } from "../landscape";
 import { useStudioValue } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
 import { panelOrder, panels, stageOrder, stages } from "./registry";
@@ -30,7 +29,10 @@ function DraftHistory<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="studio-preview-history">
-      <div className="studio-preview-actions" aria-label="Draft history">
+      <div
+        className="studio-preview-actions studio-preview-ghost"
+        aria-label="Draft history"
+      >
         <button
           type="button"
           onClick={draft.undo}
@@ -123,7 +125,7 @@ function ModeSelector<Draft>({
   if (modes.length === 0) return null;
   return (
     <label className="studio-preview-mode">
-      Game mode
+      <span className="studio-preview-sr-only">Game mode</span>
       <select
         value={mode}
         onChange={(event) => draft.setMode(event.currentTarget.value)}
@@ -138,8 +140,45 @@ function ModeSelector<Draft>({
   );
 }
 
+const bannerStars = Array.from({ length: 60 }, (_, i) => ({
+  cx: (i * 73) % 460,
+  cy: (i * i * 17) % 70,
+}));
+
+const bannerRidges = [
+  { fill: "#385b68", stroke: "#a0cbbe" },
+  { fill: "#244150", stroke: "#6ba5ad" },
+  { fill: "#172d3d", stroke: "#467786" },
+].map(({ fill, stroke }, i) => {
+  let d = "M0 96";
+  for (let j = 0; j <= 92; j += 1) {
+    const y =
+      49 +
+      i * 14 +
+      Math.sin(j * 0.14 + i) * 12 +
+      Math.sin(j * 0.34 + i * 4) * 6 +
+      Math.cos(j * 1.7) * 2;
+    d += ` L${j * 5} ${y.toFixed(2)}`;
+  }
+  return { d: `${d} V94Z`, fill, stroke };
+});
+
 const BannerArt = memo(function BannerArt() {
-  return <Landscape variant="mountains" />;
+  return (
+    <svg
+      className="studio-preview-hero-art"
+      viewBox="0 0 460 90"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {bannerStars.map((star, index) => (
+        <circle key={index} cx={star.cx} cy={star.cy} r="0.8" fill="#97dfce" />
+      ))}
+      {bannerRidges.map((ridge, index) => (
+        <path key={index} d={ridge.d} fill={ridge.fill} stroke={ridge.stroke} />
+      ))}
+    </svg>
+  );
 });
 
 export function StudioShell<Draft>({
@@ -252,8 +291,13 @@ export function StudioShell<Draft>({
     <main className="studio-preview">
       <header className="studio-preview-header">
         <Brand />
+        <span
+          className="studio-preview-game"
+          data-game-name={source.name}
+          aria-hidden="true"
+        />
         <div
-          className="studio-preview-actions"
+          className="studio-preview-actions studio-preview-ghost"
           role="group"
           aria-label="Utility panels"
         >
@@ -281,7 +325,7 @@ export function StudioShell<Draft>({
               </button>
             ))}
         </div>
-        <div className="studio-preview-actions">
+        <div className="studio-preview-actions studio-preview-ghost">
           {stage && registry.contextualHelp && <WorkflowHelp stage={stage} />}
           {exitButton}
         </div>
@@ -314,10 +358,12 @@ export function StudioShell<Draft>({
         </div>
         {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
       </div>
-      <DraftHistory draft={draft} />
-      {savedHistory}
+      <div className="studio-preview-toolbar">
+        <DraftHistory draft={draft} />
+        {savedHistory}
+      </div>
       {pendingStage && pendingStage !== stage && (
-        <div className="studio-preview-card">
+        <div className="studio-preview-card studio-preview-notice">
           {available.includes(pendingStage) ? (
             <p role="status">
               Return to {stages[pendingStage]} to finish the unapplied edit.
@@ -367,7 +413,11 @@ export function StudioShell<Draft>({
             stage === "game" &&
             available.includes("targets") && (
               <div className="studio-preview-actions studio-preview-next">
-                <button type="button" onClick={() => openStage("targets")}>
+                <button
+                  type="button"
+                  className="studio-preview-primary"
+                  onClick={() => openStage("targets")}
+                >
                   Continue to Targets
                 </button>
               </div>
