@@ -13,6 +13,7 @@ import { classicWinRules } from "../round-contract/win-rules";
 import { activeCells, fullLayout, isActive } from "../round-contract/topology";
 import { formatAmount } from "../round-player/frame";
 import { FeatureTest } from "./feature-test";
+import { StageInspector } from "./inspector-slot";
 import { withoutGridEffects } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 
@@ -100,7 +101,7 @@ function RepeatRules({
           />
         </label>
       </div>
-      <p>
+      <p className="studio-feature-notice">
         Cascades stop when no unheld winning cells remain. A cascade that still
         needs a refill at the limit stays unclassified.
       </p>
@@ -122,7 +123,11 @@ function RepeatRules({
           </label>
         ))}
       </div>
-      <button>Apply repeat and weights</button>
+      <div className="studio-preview-actions">
+        <button type="submit" className="studio-preview-primary">
+          Apply repeat and weights
+        </button>
+      </div>
     </form>
   );
 }
@@ -265,7 +270,7 @@ function ActionForm({
       </div>
       {kind === "collect" && (
         <>
-          <p>
+          <p className="studio-feature-notice">
             Each selected coin is removed and credits one weighted value. Enter
             values in millionths of the paid wager (1,000,000 = 1×).
           </p>
@@ -308,6 +313,7 @@ function ActionForm({
           <div className="studio-preview-actions">
             <button
               type="button"
+              className="studio-preview-outline"
               disabled={coins.length >= 8}
               onClick={() => setCoins([...coins, ["", 1]])}
             >
@@ -315,6 +321,7 @@ function ActionForm({
             </button>
             <button
               type="button"
+              className="studio-preview-outline"
               disabled={coins.length <= 1}
               onClick={() => setCoins(coins.slice(0, -1))}
             >
@@ -323,7 +330,11 @@ function ActionForm({
           </div>
         </>
       )}
-      <button>Apply action</button>
+      <div className="studio-preview-actions">
+        <button type="submit" className="studio-preview-soft">
+          Apply action
+        </button>
+      </div>
     </form>
   );
 }
@@ -355,10 +366,52 @@ export function GridEffectsEditor({
   }
   return (
     <>
-      <header>
+      <StageInspector title="Inspector">
+        <div className="studio-feature-inspector">
+          <h2>Grid Effects</h2>
+          <p>
+            Actions run in order before Win Rules, including after each refill
+            or respin.
+          </p>
+          <div className="studio-preview-line">
+            <div className="studio-feature-row">
+              <span>Repeat behavior</span>
+              <b>{config.repeat === "cascade" ? "Cascade" : "Respin"}</b>
+            </div>
+            <div className="studio-feature-row">
+              <span>Repeat limit</span>
+              <b>{config.limit}</b>
+            </div>
+            <div className="studio-feature-row">
+              <span>Ordered actions</span>
+              <b>{config.actions.length}</b>
+            </div>
+          </div>
+          {view !== "Rules" && (
+            <button
+              type="button"
+              className="studio-preview-outline studio-preview-full"
+              onClick={() => setView("Rules")}
+            >
+              Edit grid rules
+            </button>
+          )}
+          {view !== "Test" && (
+            <button
+              type="button"
+              className="studio-preview-primary studio-preview-full"
+              onClick={() => setView("Test")}
+            >
+              Test round →
+            </button>
+          )}
+        </div>
+      </StageInspector>
+
+      <div className="studio-feature-head">
         <h2>Grid Effects</h2>
         <div
-          className="studio-preview-actions"
+          className="studio-feature-switch"
           role="group"
           aria-label="Feature views"
         >
@@ -366,6 +419,7 @@ export function GridEffectsEditor({
             <button
               type="button"
               key={name}
+              className={view === name ? "studio-preview-soft" : undefined}
               aria-pressed={view === name}
               onClick={() => setView(name)}
             >
@@ -373,7 +427,7 @@ export function GridEffectsEditor({
             </button>
           ))}
         </div>
-      </header>
+      </div>
       {view === "Flow" && (
         <>
           <ol className="studio-grid-effect-flow" aria-label="Grid effect flow">
@@ -394,9 +448,15 @@ export function GridEffectsEditor({
             </li>
             <li>Settle round</li>
           </ol>
-          <button type="button" onClick={() => setView("Rules")}>
-            Edit grid rules
-          </button>
+          <div className="studio-preview-actions">
+            <button
+              type="button"
+              className="studio-preview-primary"
+              onClick={() => setView("Rules")}
+            >
+              Edit grid rules
+            </button>
+          </div>
         </>
       )}
       {view === "Rules" && (
@@ -413,7 +473,7 @@ export function GridEffectsEditor({
             }
           />
           <h3>Ordered grid actions</h3>
-          <p>
+          <p className="studio-feature-notice">
             Actions run in order before Win Rules, including after each refill
             or respin. Sticky cells stay fixed for this round.
           </p>
@@ -440,6 +500,7 @@ export function GridEffectsEditor({
                   <div className="studio-preview-actions">
                     <button
                       type="button"
+                      className="studio-preview-outline"
                       disabled={index === 0}
                       aria-label={`Move action ${index + 1} up`}
                       onClick={() => move(index, -1)}
@@ -448,6 +509,7 @@ export function GridEffectsEditor({
                     </button>
                     <button
                       type="button"
+                      className="studio-preview-outline"
                       disabled={index === config.actions.length - 1}
                       aria-label={`Move action ${index + 1} down`}
                       onClick={() => move(index, 1)}
@@ -456,6 +518,7 @@ export function GridEffectsEditor({
                     </button>
                     <button
                       type="button"
+                      className="studio-preview-outline"
                       aria-label={`Remove action ${index + 1}`}
                       onClick={() =>
                         change("Remove grid action", {
@@ -473,31 +536,35 @@ export function GridEffectsEditor({
               </li>
             ))}
           </ol>
-          <button
-            type="button"
-            disabled={config.actions.length >= maxGridActions}
-            onClick={() =>
-              change("Add grid action", {
-                ...config,
-                actions: [
-                  ...config.actions,
-                  {
-                    id: `action-${crypto.randomUUID()}`,
-                    kind: "mystery",
-                    select: { kind: "random" },
-                  },
-                ],
-              })
-            }
-          >
-            Add action
-          </button>
+          <div className="studio-preview-actions">
+            <button
+              type="button"
+              className="studio-preview-soft"
+              disabled={config.actions.length >= maxGridActions}
+              onClick={() =>
+                change("Add grid action", {
+                  ...config,
+                  actions: [
+                    ...config.actions,
+                    {
+                      id: `action-${crypto.randomUUID()}`,
+                      kind: "mystery",
+                      select: { kind: "random" },
+                    },
+                  ],
+                })
+              }
+            >
+              Add action
+            </button>
+          </div>
         </>
       )}
       {view === "Test" && <FeatureTest key={revisionId} value={value} />}
-      <div className="studio-preview-actions">
+      <div className="studio-preview-actions studio-preview-line">
         <button
           type="button"
+          className="studio-preview-outline"
           onClick={() => edit("Disable Grid Effects", withoutGridEffects)}
         >
           Disable Grid Effects

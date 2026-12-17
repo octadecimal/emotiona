@@ -9,7 +9,11 @@ import {
 } from "../src/studio-preview/revision-client";
 import { fraction } from "../src/targets/allocation-fraction";
 import { share } from "../src/targets/live-mix-starter";
-import { openStage } from "./studio-panels";
+import {
+  closePhonePanelSheet,
+  openStage,
+  openUtilityPanel,
+} from "./studio-panels";
 
 function scatter(id: string, symbol: string, count: number, amount: string) {
   return {
@@ -188,8 +192,12 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Retrigger/u })
     .click();
-  await page.getByLabel("Retrigger threshold", { exact: true }).fill("4");
-  await page.getByRole("button", { name: "Apply rule" }).click();
+  const retriggerInspector = await openUtilityPanel(page, "Inspector");
+  await retriggerInspector
+    .getByRole("group", { name: "Retrigger threshold" })
+    .getByRole("button", { name: "4", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
 
   const panel = page.getByRole("region", { name: "Complete-round partitions" });

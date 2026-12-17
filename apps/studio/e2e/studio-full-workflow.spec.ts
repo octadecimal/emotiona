@@ -3,7 +3,12 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validGameId } from "../src/targets/service";
-import { openSavedHistory, openStage, saveDraft } from "./studio-panels";
+import {
+  closePhonePanelSheet,
+  openSavedHistory,
+  openStage,
+  saveDraft,
+} from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 const button = (page: Page, name: string) =>
@@ -113,6 +118,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     .getByRole("button", { name: /^Free Spins/u })
     .click();
   await button(page, "Override with cell weights").click();
+  await closePhonePanelSheet(page);
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[a-f0-9]{64}$/u);
   const originalHash = await hash.innerText();

@@ -98,13 +98,28 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   await button("Features").click();
   await button("Enable Free Spins").click();
   await button("Rules").click();
-  await page.getByLabel("Retrigger threshold", { exact: true }).fill("15");
-  await button("Apply feature rules").click();
+  await page
+    .getByRole("list", { name: "Ordered feature rules" })
+    .getByRole("button", { name: /Retrigger/ })
+    .click();
+  const retriggerInspector = await openUtilityPanel(page, "Inspector");
+  await retriggerInspector.getByText("Custom values").click();
+  await retriggerInspector
+    .getByLabel("Retrigger threshold", { exact: true })
+    .fill("15");
+  await retriggerInspector
+    .getByRole("button", { name: "Apply custom values" })
+    .click();
+  await closePhonePanelSheet(page);
   await button("Flow").click();
   await featureNode.click();
-  await button("Override with cell weights").click();
-  const weight = page.getByLabel("Cherry", { exact: true });
+  const featureInspector = await openUtilityPanel(page, "Inspector");
+  await featureInspector
+    .getByRole("button", { name: "Override with cell weights" })
+    .click();
+  const weight = featureInspector.getByLabel("Cherry", { exact: true });
   const initial = await weight.inputValue();
+  await closePhonePanelSheet(page);
   await openStage(page, "Optimize");
   await page.getByLabel("Symbol weight").selectOption("cherry");
   await button("Run comparison").click();
@@ -116,11 +131,13 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   await openStage(page, "Game");
   await featureNode.click();
   await expect(weight).not.toHaveValue(initial);
+  await closePhonePanelSheet(page);
   await openStage(page, "Optimize");
   await button("Undo fit").click();
   await openStage(page, "Game");
   await featureNode.click();
   await expect(weight).toHaveValue(initial);
+  await closePhonePanelSheet(page);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

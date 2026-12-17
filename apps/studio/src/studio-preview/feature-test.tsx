@@ -1,12 +1,352 @@
 import { useEffect, useRef, useState } from "react";
+import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import { RoundPlayer } from "../round-player/player";
 import { readFeatureTestPlayback, readPlayback } from "../round-player/source";
 import type { RoundPlayback } from "../round-player/source";
 import { resolveLines } from "../round-contract/resolution";
 import { ensure } from "../round-contract/wire";
 import { sendStudioRequest } from "../service-transport";
-import { linesAuthoringJson } from "./lines-draft";
-import type { LinesDraft } from "./lines-draft";
+import { activeLines, linesAuthoringJson } from "./lines-draft";
+import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { SymbolGlyph } from "./symbol-glyph";
+
+const maxSampleSpins = 12;
+
+export interface SampleRuleBreakdown {
+  readonly label: string;
+  readonly amount: number;
+}
+
+export interface SampleFeatureFrame {
+  readonly index: number;
+  readonly triggerCount: number;
+  readonly grid: readonly (LinesSymbol | undefined)[];
+  readonly baseWin: number;
+  readonly multiplier: number;
+  readonly spinWin: number;
+  readonly roundTotal: number;
+  readonly spinsLeft: number;
+  readonly retriggers: number;
+  readonly breakdown: readonly SampleRuleBreakdown[];
+  readonly summary: string;
+}
+
+export function pluralizeSymbol(name: string, count: number): string {
+  if (count === 1) return name;
+  if (/(?:s|x|z|ch|sh)$/iu.test(name)) return `${name}es`;
+  if (/[bcdfghjklmnpqrstvwxyz]y$/iu.test(name))
+    return `${name.slice(0, -1)}ies`;
+  return `${name}s`;
+}
+
+export function formatSampleMultiplier(amount: number): string {
+  const rounded = Number(amount.toFixed(4));
+  return `${rounded}×`;
+}
+
+function parseAwardAmount(multiplier: string): number {
+  const parsed = Number(multiplier);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function buildSampleGrid(
+  spinIndex: number,
+  triggerCount: number,
+  trigger: LinesSymbol,
+  others: readonly LinesSymbol[],
+): readonly (LinesSymbol | undefined)[] {
+  const pool = others.length > 0 ? others : [trigger];
+  const cells: (LinesSymbol | undefined)[] = Array.from(
+    { length: 15 },
+    (_, cell) => {
+      const pick =
+        (spinIndex * 2 + cell + Math.floor(cell / 5) * 2) % pool.length;
+      return pool[pick];
+    },
+  );
+  // Seed a clean 3-of-a-kind middle row on most free spins so multiplier scaling is visible.
+  if (spinIndex > 0 && spinIndex % 3 !== 0) {
+    const winSymbol =
+      pool[
+        spinIndex % 2 === 1 ? Math.min(2, pool.length - 1) : pool.length - 1
+      ];
+    cells[5] = winSymbol;
+    cells[6] = winSymbol;
+    cells[7] = winSymbol;
+  }
+  const slots = [0, 12, 4, 9, 13, 2, 10, 14, 1, 11, 3, 8, 5, 6, 7];
+  const placed = Math.min(triggerCount, slots.length);
+  for (let i = 0; i < placed; i++) {
+    const slot = slots[i];
+    if (slot !== undefined) cells[slot] = trigger;
+  }
+  return cells;
+}
+
+function evaluateSampleGrid(
+  value: LinesDraft,
+  grid: readonly (LinesSymbol | undefined)[],
+  trigger: LinesSymbol,
+): {
+  readonly baseWin: number;
+  readonly breakdown: readonly SampleRuleBreakdown[];
+} {
+  const awardMap = new Map<string, number>();
+  for (const award of value.awards) {
+    awardMap.set(
+      `${award.symbolId}:${award.count}`,
+      parseAwardAmount(award.multiplier),
+    );
+  }
+  const enabledLines = activeLines(value.lines);
+  let lineWin = 0;
+  for (const line of enabledLines) {
+    const firstRow = line.rows[0];
+    if (firstRow === undefined) continue;
+    const first = grid[firstRow * 5];
+    if (!first) continue;
+    let count = 1;
+    while (count < 5) {
+      const row = line.rows[count];
+      if (row === undefined) break;
+      const cell = grid[row * 5 + count];
+      if (!cell || cell.id !== first.id) break;
+      count += 1;
+    }
+    if (count >= 3) {
+      lineWin += awardMap.get(`${first.id}:${count}`) ?? 0;
+    }
+  }
+  const breakdown: SampleRuleBreakdown[] = [
+    { label: "Line wins", amount: lineWin },
+  ];
+  let extraWin = 0;
+  if (value.winRules) {
+    for (const rule of value.winRules.rules) {
+      if (rule.kind === "scatter") {
+        const matchSet = new Set(
+          rule.symbols.length > 0 ? rule.symbols : [trigger.id],
+        );
+        const count = grid.filter(
+          (cell) => cell !== undefined && matchSet.has(cell.id),
+        ).length;
+        const qualifying = rule.awards
+          .filter((entry) => count >= entry.count)
+          .at(-1);
+        const amount =
+          count >= rule.minimum && qualifying
+            ? Number(qualifying.amount) / 1_000_000
+            : 0;
+        breakdown.push({ label: rule.id, amount });
+        extraWin += amount;
+      }
+    }
+  }
+  const resolveHighest = value.winRules?.between === "highest";
+  const baseWin = resolveHighest
+    ? Math.max(0, ...breakdown.map((entry) => entry.amount))
+    : lineWin + extraWin;
+  return { baseWin, breakdown };
+}
+
+export function buildSampleFeatureFrames(
+  value: LinesDraft,
+  config: FreeSpinsConfig,
+  paidTriggerCount: number,
+): readonly SampleFeatureFrame[] {
+  const enabled = value.symbols.filter(({ enabled }) => enabled);
+  const trigger =
+    enabled.find(({ id }) => id === config.symbolId) ??
+    value.symbols.find(({ id }) => id === config.symbolId) ??
+    enabled[0] ??
+    value.symbols[0];
+  if (!trigger) return [];
+  const others = enabled.filter(({ id }) => id !== trigger.id);
+  const frames: SampleFeatureFrame[] = [];
+  let spinsLeft = 0;
+  let nextMultiplier = config.initialMultiplier;
+  let retriggers = 0;
+  let roundTotal = 0;
+  const triggerPlural = pluralizeSymbol(trigger.name, config.entryThreshold);
+
+  for (
+    let k = 0;
+    (k === 0 || spinsLeft > 0) && frames.length <= maxSampleSpins;
+    k++
+  ) {
+    const triggerCount =
+      k === 0
+        ? paidTriggerCount
+        : retriggers === 0 && k === Math.min(config.initialSpins, 2)
+          ? Math.min(config.retriggerThreshold, 5)
+          : k % 3 === 1
+            ? 1
+            : 0;
+    const grid = buildSampleGrid(k, triggerCount, trigger, others);
+    const { baseWin, breakdown } = evaluateSampleGrid(value, grid, trigger);
+    const multiplier = k === 0 ? 1 : nextMultiplier;
+    const spinWin = baseWin * multiplier;
+    roundTotal += spinWin;
+    const notes: string[] = [];
+
+    if (k === 0) {
+      if (triggerCount >= config.entryThreshold) {
+        spinsLeft = config.initialSpins;
+        nextMultiplier = config.initialMultiplier;
+        notes.push(
+          `Awarded ${spinsLeft} free ${spinsLeft === 1 ? "spin" : "spins"}.`,
+        );
+      } else {
+        notes.push(`Trigger needs ${config.entryThreshold} ${triggerPlural}.`);
+      }
+    } else {
+      spinsLeft -= 1;
+      const updatedMultiplier = nextMultiplier + config.multiplierIncrement;
+      if (
+        retriggers === 0 &&
+        triggerCount >= config.retriggerThreshold &&
+        frames.length + spinsLeft < maxSampleSpins
+      ) {
+        spinsLeft += config.retriggerSpins;
+        retriggers += 1;
+        notes.push(
+          `Retrigger added ${config.retriggerSpins} ${config.retriggerSpins === 1 ? "spin" : "spins"}.`,
+        );
+      }
+      if (spinsLeft > 0 && updatedMultiplier !== multiplier) {
+        notes.push(`Next multiplier ${updatedMultiplier}×.`);
+      }
+      nextMultiplier = updatedMultiplier;
+    }
+    if (spinsLeft === 0) {
+      notes.push("Round complete.");
+    } else if (frames.length === maxSampleSpins) {
+      notes.push(`Sample preview capped at ${maxSampleSpins} free spins.`);
+    }
+
+    frames.push({
+      index: k,
+      triggerCount,
+      grid,
+      baseWin,
+      multiplier,
+      spinWin,
+      roundTotal,
+      spinsLeft,
+      retriggers,
+      breakdown,
+      summary: notes.join(" ") || "Continue with the remaining spins.",
+    });
+  }
+
+  return frames;
+}
+
+export function FeatureSampleReplay({
+  config,
+  triggerSymbol,
+  frames,
+  step,
+  playing,
+  onStep,
+  onTogglePlay,
+}: {
+  config: FreeSpinsConfig;
+  triggerSymbol: LinesSymbol;
+  frames: readonly SampleFeatureFrame[];
+  step: number;
+  playing: boolean;
+  onStep: (next: number) => void;
+  onTogglePlay: () => void;
+}) {
+  const end = Math.max(0, frames.length - 1);
+  const clampedStep = Math.min(step, end);
+  const frame = frames[clampedStep];
+  if (!frame) return null;
+
+  const triggerLabel = pluralizeSymbol(triggerSymbol.name, frame.triggerCount);
+  const spinLabel = frame.spinsLeft === 1 ? "spin" : "spins";
+
+  return (
+    <div
+      className="studio-feature-replay"
+      role="region"
+      aria-label="Free Spins sample replay"
+    >
+      <div className="studio-feature-row">
+        <b>{clampedStep === 0 ? "Paid spin" : `Free spin ${clampedStep}`}</b>
+        <span className="studio-feature-little">
+          {frame.triggerCount} {triggerLabel} · {frame.spinsLeft} {spinLabel}{" "}
+          left
+        </span>
+      </div>
+      <div
+        className="studio-feature-grid"
+        role="img"
+        aria-label={`5 by 3 sample grid, ${frame.triggerCount} ${triggerLabel}`}
+      >
+        {frame.grid.map((symbol, index) => (
+          <div
+            key={index}
+            className={`studio-feature-tile${symbol?.id === config.symbolId ? " is-trigger" : ""}`}
+          >
+            {symbol && <SymbolGlyph symbol={symbol} />}
+          </div>
+        ))}
+      </div>
+      <div className="studio-feature-statebar">
+        <div>
+          <small>Spin award</small>
+          <b>{formatSampleMultiplier(frame.spinWin)}</b>
+        </div>
+        <div>
+          <small>Multiplier</small>
+          <b>{frame.multiplier}×</b>
+        </div>
+        <div>
+          <small>Round total</small>
+          <b>{formatSampleMultiplier(frame.roundTotal)}</b>
+        </div>
+      </div>
+      <div className="studio-feature-simlog">
+        <b>
+          {formatSampleMultiplier(frame.baseWin)} × {frame.multiplier} ={" "}
+          {formatSampleMultiplier(frame.spinWin)}
+        </b>
+        <p>{frame.summary}</p>
+      </div>
+      <div className="studio-feature-playbar">
+        <button
+          type="button"
+          className="studio-preview-outline"
+          disabled={clampedStep === 0}
+          onClick={() => onStep(clampedStep - 1)}
+        >
+          ← Back
+        </button>
+        <button
+          type="button"
+          className="studio-preview-primary"
+          disabled={end === 0}
+          onClick={onTogglePlay}
+        >
+          {playing ? "Pause" : clampedStep === end ? "Replay" : "Play"}
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline"
+          disabled={clampedStep === end}
+          onClick={() => onStep(clampedStep + 1)}
+        >
+          Step →
+        </button>
+      </div>
+      <p className="studio-feature-hint">
+        Sample grids · No seed search. Awards use the current Win Rules.
+      </p>
+    </div>
+  );
+}
 
 export function FeatureTest({ value }: { value: LinesDraft }) {
   const [pending, setPending] = useState(false);
@@ -101,14 +441,17 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
   }
 
   return (
-    <div className="studio-feature-test">
+    <div
+      className={`studio-feature-test${config ? " studio-preview-line" : ""}`}
+    >
       {config && (
-        <p>
-          Entry needs {config?.entryThreshold} {name} symbols and a retrigger
-          needs {config?.retriggerThreshold}.
+        <p className="studio-feature-notice">
+          Entry needs {config.entryThreshold} {name} symbols and a retrigger
+          needs {config.retriggerThreshold}.
         </p>
       )}
       <form
+        className="studio-feature-seed-form"
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(
@@ -122,35 +465,49 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           );
         }}
       >
-        <label>
-          Seed{" "}
-          <input
-            name="seed"
-            type="number"
-            min={0}
-            max={0xffff_ffff}
-            step={1}
-            defaultValue={3}
-            required
-          />
-        </label>
-        {gridEffects && (
-          <label>
-            Forced grid symbol
-            <select name="symbol">
-              {value.symbols
-                .filter(({ enabled }) => enabled)
-                .map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-            </select>
+        <div className="studio-feature-seed-row">
+          <label className="studio-feature-seed-input">
+            Seed
+            <input
+              name="seed"
+              type="number"
+              min={0}
+              max={0xffff_ffff}
+              step={1}
+              defaultValue={3}
+              required
+            />
           </label>
-        )}
+          {gridEffects && (
+            <label className="studio-feature-seed-input">
+              Forced grid symbol
+              <select name="symbol">
+                {value.symbols
+                  .filter(({ enabled }) => enabled)
+                  .map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+        </div>
         <div className="studio-preview-actions">
-          <button disabled={pending}>Run seeded round</button>
-          <button name="scenario" value="forced" disabled={pending}>
+          <button
+            type="submit"
+            className="studio-preview-outline"
+            disabled={pending}
+          >
+            Run seeded round
+          </button>
+          <button
+            type="submit"
+            className="studio-preview-soft"
+            name="scenario"
+            value="forced"
+            disabled={pending}
+          >
             {gridEffects ? "Run forced grid" : "Force final-spin retrigger"}
           </button>
         </div>
