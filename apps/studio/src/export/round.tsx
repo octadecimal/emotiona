@@ -7,6 +7,7 @@ import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
 import { multiplier } from "../targets/live-mix-display";
+import { emitTourEvent } from "../tour-v1/signals";
 import { readReplay } from "./client";
 import type { Readiness, Replay } from "./client";
 
@@ -360,7 +361,7 @@ export function RoundReplay({
 
   return (
     <>
-      <section className="studio-preview-card">
+      <section className="studio-preview-card" data-tour="export-replay-board">
         <div className="studio-export-row">
           <h2>Round #{round.ordinal.toLocaleString()}</h2>
           {events && (
@@ -424,9 +425,10 @@ export function RoundReplay({
               max={Math.max(0, events.length - 1)}
               value={safeIndex}
               aria-valuetext={`Event ${safeIndex + 1} of ${events.length}: ${title}`}
-              onChange={(change) =>
-                onSelectIndex(change.currentTarget.valueAsNumber)
-              }
+              onChange={(change) => {
+                onSelectIndex(change.currentTarget.valueAsNumber);
+                emitTourEvent({ type: "export:replay-step" });
+              }}
             />
             <div className="studio-export-bar">
               <button
@@ -448,8 +450,12 @@ export function RoundReplay({
               <button
                 type="button"
                 className="studio-preview-primary"
+                data-tour="export-replay-next"
                 disabled={safeIndex >= events.length - 1}
-                onClick={() => onSelectIndex(safeIndex + 1)}
+                onClick={() => {
+                  onSelectIndex(safeIndex + 1);
+                  emitTourEvent({ type: "export:replay-step" });
+                }}
               >
                 Next →
               </button>
@@ -483,7 +489,12 @@ export function RoundReplay({
                   type="button"
                   className={`studio-export-event${active ? " selected" : ""}`}
                   aria-pressed={active}
-                  onClick={() => onInspectEvent(position)}
+                  onClick={() => {
+                    onInspectEvent(position);
+                    if (position !== safeIndex) {
+                      emitTourEvent({ type: "export:replay-step" });
+                    }
+                  }}
                 >
                   <span className="studio-export-event-num">
                     {String(position + 1).padStart(2, "0")}

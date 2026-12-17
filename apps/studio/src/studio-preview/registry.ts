@@ -72,6 +72,8 @@ export interface StudioRegistry<Draft> {
   readonly decode: (input: unknown) => Draft;
   readonly modes: (draft: Draft) => readonly { id: string; label: string }[];
   readonly sources: readonly StudioSource[];
+  /** Dedicated sandbox-only source used by the interactive guided tour (absent from `sources`). */
+  readonly tourSource?: StudioSource;
   readonly contextualHelp?: boolean;
   readonly editors: Readonly<Partial<Record<Stage, StudioEditor<Draft>>>>;
   readonly panels: Readonly<

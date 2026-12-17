@@ -83,7 +83,11 @@ export function useStickyChrome(
   visible: boolean,
   stage: string | undefined,
   phone: boolean,
+  options?: { readonly pinToolbar?: boolean },
 ) {
+  const pinToolbar = options?.pinToolbar === true;
+  const pinToolbarRef = useRef(pinToolbar);
+  pinToolbarRef.current = pinToolbar;
   const slot = useRef<HTMLDivElement>(null);
   const chrome = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -93,6 +97,7 @@ export function useStickyChrome(
   const condensedHeightRef = useRef(0);
   const measuringRef = useRef(false);
   const [condensed, setCondensed] = useState(false);
+  const [currentStickyHeight, setCurrentStickyHeight] = useState(0);
 
   const toolbarHiddenRef = useRef(false);
   const scrollHiddenRef = useRef(false);
@@ -121,6 +126,7 @@ export function useStickyChrome(
     function syncToolbarHidden() {
       const next =
         phone &&
+        !pinToolbarRef.current &&
         !toolbarFocusedRef.current &&
         (scrollHiddenRef.current || keyboardOpenRef.current);
       if (next === toolbarHiddenRef.current) return;
@@ -131,6 +137,9 @@ export function useStickyChrome(
     function publishHeight() {
       if (!element) return;
       const height = element.offsetHeight;
+      setCurrentStickyHeight((previous) =>
+        previous === height ? previous : height,
+      );
       root.style.setProperty(stickyHeight, `${height}px`);
       root.style.setProperty(
         "scroll-padding-top",
@@ -350,9 +359,17 @@ export function useStickyChrome(
     };
   }, [visible, phone]);
 
-  // Reveal the phone toolbar whenever the active stage changes.
+  // Reveal the phone toolbar whenever the active stage changes or pinning turns on.
   useLayoutEffect(() => {
     if (!phone) return;
+    if (pinToolbar) {
+      scrollHiddenRef.current = false;
+      if (toolbarHiddenRef.current) {
+        toolbarHiddenRef.current = false;
+        setToolbarHidden(false);
+      }
+      return;
+    }
     scrollHiddenRef.current = false;
     lastScrollYRef.current = window.scrollY;
     const next = !toolbarFocusedRef.current && keyboardOpenRef.current;
@@ -360,7 +377,7 @@ export function useStickyChrome(
       toolbarHiddenRef.current = next;
       setToolbarHidden(next);
     }
-  }, [phone, stage]);
+  }, [phone, pinToolbar, stage]);
 
   // Keep the current stage inside a horizontally scrolling desktop/tablet stage
   // row without scrollIntoView, which can move the document.
@@ -378,5 +395,13 @@ export function useStickyChrome(
       row.scrollLeft = end - row.clientWidth;
   }, [condensed, phone, stage]);
 
-  return { slot, chrome, nav, toolbar, condensed, toolbarHidden };
+  return {
+    slot,
+    chrome,
+    nav,
+    toolbar,
+    condensed,
+    toolbarHidden,
+    stickyHeight: currentStickyHeight,
+  };
 }

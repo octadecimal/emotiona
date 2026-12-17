@@ -1,0 +1,1203 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
+import { createPortal } from "react-dom";
+import { EVENTS, Joyride } from "react-joyride";
+import type { Step, TooltipRenderProps } from "react-joyride";
+import { analyzeView } from "../analysis/view";
+import { exportView } from "../export/export";
+import { useGenerationSelection } from "../generation/selection";
+import {
+  signal,
+  useStudioValue,
+  type StudioDraft,
+  type StudioSelection,
+} from "../studio-preview/draft";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import { gameView } from "../studio-preview/lines-game-view";
+import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import type { Stage } from "../studio-preview/registry";
+import { compileTour, type CompiledStep } from "./catalog";
+import { ensureTourSandboxRun } from "./sandbox-run";
+import type {
+  TourEvent,
+  TourGenerationSnapshot,
+  TourLaunchId,
+  TourStepContext,
+} from "./signals";
+import "./tour.css";
+
+export interface TourControllerProps<Draft> {
+  readonly launchId: TourLaunchId;
+  readonly draft: StudioDraft<Draft>;
+  readonly canonicalDraft?: (() => Draft) | undefined;
+  readonly stage: Stage | undefined;
+  readonly setStage: (stage: Stage) => void;
+  readonly sandboxRootRef: RefObject<HTMLElement | null>;
+  readonly sheetDock: HTMLElement | null;
+  readonly stickyHeight: number;
+  readonly setPinToolbar: (pinned: boolean) => void;
+  readonly onLaunchChange: (nextLaunchId: TourLaunchId) => void;
+  readonly onEnd: () => void;
+}
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const INNER_RADIX_LAYER_SELECTOR =
+  '[data-radix-popper-content-wrapper], [role="dialog"][data-state="open"]:not([data-tour-card])';
+
+const TARGET_WAIT_TIMEOUT_MS = 2500;
+const LOADING_REVEAL_DELAY_MS = 150;
+
+export function isElementVisibleInTour(element: HTMLElement): boolean {
+  if (!element.isConnected) return false;
+  if (element === document.body || element === document.documentElement) {
+    return true;
+  }
+  let node: HTMLElement | null = element;
+  while (node && node !== document.body) {
+    if (
+      node.hidden ||
+      node.hasAttribute("hidden") ||
+      node.hasAttribute("inert") ||
+      node.inert
+    ) {
+      return false;
+    }
+    const style = window.getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") {
+      return false;
+    }
+    node = node.parentElement;
+  }
+  return true;
+}
+
+export function resolveTourTarget(
+  root: HTMLElement | null,
+  selector: string,
+  sheetDock?: HTMLElement | null,
+): HTMLElement | null {
+  if (selector === "body") return document.body;
+  const containers: HTMLElement[] = [];
+  const sheetDialog =
+    sheetDock?.closest<HTMLElement>('[role="dialog"]') ?? sheetDock ?? null;
+  if (sheetDialog) containers.push(sheetDialog);
+  if (root && root !== sheetDialog) containers.push(root);
+  for (const container of containers) {
+    const matches = container.querySelectorAll<HTMLElement>(selector);
+    for (const match of matches) {
+      if (isElementVisibleInTour(match)) return match;
+    }
+  }
+  return null;
+}
+
+function focusSpotlightTarget(
+  root: HTMLElement | null,
+  selector: string,
+  sheetDock: HTMLElement | null,
+): boolean {
+  const target = resolveTourTarget(root, selector, sheetDock);
+  if (!target) return false;
+  const candidate = target.matches(FOCUSABLE_SELECTOR)
+    ? target
+    : target.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+  const node =
+    candidate && isElementVisibleInTour(candidate) ? candidate : target;
+  if (node.tabIndex < 0 && !node.matches(FOCUSABLE_SELECTOR)) {
+    node.setAttribute("tabindex", "-1");
+  }
+  node.focus({ preventScroll: false });
+  return true;
+}
+
+function waitForTourTarget(
+  rootRef: RefObject<HTMLElement | null>,
+  selector: string,
+  sheetDockRef: RefObject<HTMLElement | null>,
+  abortSignal: AbortSignal,
+): Promise<void> {
+  if (
+    abortSignal.aborted ||
+    sheetDockRef.current !== null ||
+    resolveTourTarget(rootRef.current, selector, sheetDockRef.current) !== null
+  ) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const started = performance.now();
+    let frame = 0;
+
+    function cleanup() {
+      cancelAnimationFrame(frame);
+      abortSignal.removeEventListener("abort", onAbort);
+    }
+
+    function onAbort() {
+      cleanup();
+      resolve();
+    }
+
+    function check() {
+      if (abortSignal.aborted) {
+        cleanup();
+        resolve();
+        return;
+      }
+      if (
+        sheetDockRef.current !== null ||
+        resolveTourTarget(rootRef.current, selector, sheetDockRef.current) !==
+          null
+      ) {
+        cleanup();
+        resolve();
+        return;
+      }
+      if (performance.now() - started >= TARGET_WAIT_TIMEOUT_MS) {
+        cleanup();
+        reject(
+          new Error("Could not find the highlighted control for this step."),
+        );
+        return;
+      }
+      frame = requestAnimationFrame(check);
+    }
+
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+    frame = requestAnimationFrame(check);
+  });
+}
+
+function matchesMedia(query: string): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia(query).matches;
+}
+
+interface TourCardContextValue {
+  readonly compiled: CompiledStep;
+  readonly isCompleted: boolean;
+  readonly isAtEnd: boolean;
+  readonly isOffTrack: boolean;
+  readonly canGoBack: boolean;
+  readonly docked: boolean;
+  readonly onBack: () => void;
+  readonly onNext: () => void;
+  readonly onSkipStep: () => void;
+  readonly onTryAgain: () => void;
+  readonly onGoToControl: () => void;
+  readonly onReturnToStep: () => void;
+  readonly onContinue: () => void;
+  readonly onEnd: () => void;
+}
+
+const TourCardContext = createContext<TourCardContextValue | null>(null);
+
+interface TourCardProps extends TourCardContextValue {
+  readonly tooltipProps?: TooltipRenderProps["tooltipProps"] | undefined;
+  readonly floating?: boolean | undefined;
+}
+
+function TourCard({
+  compiled,
+  isCompleted,
+  isAtEnd,
+  isOffTrack,
+  canGoBack,
+  docked,
+  floating,
+  tooltipProps,
+  onBack,
+  onNext,
+  onSkipStep,
+  onTryAgain,
+  onGoToControl,
+  onReturnToStep,
+  onContinue,
+  onEnd,
+}: TourCardProps) {
+  const titleId = useId();
+  const bodyId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const { step } = compiled;
+  const isAction = step.kind === "action";
+  const showContinue =
+    isAtEnd &&
+    compiled.isLeafEnd &&
+    !compiled.isFinalLeaf &&
+    compiled.nextLaunchId !== null &&
+    compiled.nextLabel !== null &&
+    (!isAction || isCompleted);
+
+  useLayoutEffect(() => {
+    if (docked) return;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [compiled.key, docked]);
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (document.querySelector(INNER_RADIX_LAYER_SELECTOR)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onEnd();
+  }
+
+  return (
+    <div
+      {...tooltipProps}
+      role="dialog"
+      aria-modal={docked ? false : (tooltipProps?.["aria-modal"] ?? false)}
+      aria-labelledby={titleId}
+      aria-describedby={bodyId}
+      data-tour-card="active"
+      data-tour-step={step.id}
+      data-tour-kind={step.kind}
+      data-tour-docked={docked ? "true" : undefined}
+      data-tour-floating={floating ? "true" : undefined}
+      className={`tour-v1-card${docked ? " tour-v1-card-docked" : ""}${floating ? " tour-v1-card-floating" : ""}`}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="tour-v1-header">
+        <span className="tour-v1-breadcrumb">{compiled.breadcrumb}</span>
+        {isAction && isCompleted && (
+          <span className="tour-v1-badge" role="status">
+            Completed ✓
+          </span>
+        )}
+      </div>
+
+      <h2 id={titleId} ref={headingRef} tabIndex={-1} className="tour-v1-title">
+        {step.title}
+      </h2>
+      <p id={bodyId} className="tour-v1-body">
+        {step.body}
+      </p>
+
+      {isOffTrack && (
+        <div className="tour-v1-offtrack" role="status">
+          <span>You navigated away from this step.</span>
+          <button
+            type="button"
+            className="tour-v1-btn tour-v1-btn-primary"
+            onClick={onReturnToStep}
+          >
+            Return to step
+          </button>
+        </div>
+      )}
+
+      <div className="tour-v1-actions">
+        <button
+          type="button"
+          className="tour-v1-btn tour-v1-btn-quiet"
+          onClick={onEnd}
+        >
+          End tour
+        </button>
+
+        <div className="tour-v1-actions-end">
+          {canGoBack && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-secondary"
+              onClick={onBack}
+            >
+              Back
+            </button>
+          )}
+
+          {isAction && !isCompleted && (
+            <>
+              {!isOffTrack && (
+                <button
+                  type="button"
+                  className="tour-v1-btn tour-v1-btn-secondary"
+                  onClick={onGoToControl}
+                >
+                  Go to control
+                </button>
+              )}
+              <button
+                type="button"
+                className="tour-v1-btn tour-v1-btn-primary"
+                onClick={onSkipStep}
+              >
+                Skip step
+              </button>
+            </>
+          )}
+
+          {isAction && isCompleted && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-secondary"
+              onClick={onTryAgain}
+            >
+              Try again
+            </button>
+          )}
+
+          {(!isAction || isCompleted) && (
+            <button
+              type="button"
+              className={
+                showContinue
+                  ? "tour-v1-btn tour-v1-btn-secondary"
+                  : "tour-v1-btn tour-v1-btn-primary"
+              }
+              onClick={isAtEnd ? onEnd : onNext}
+            >
+              {isAtEnd ? "Done" : step.kind === "intro" ? "Start tour" : "Next"}
+            </button>
+          )}
+
+          {showContinue && compiled.nextLabel && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-primary"
+              onClick={onContinue}
+            >
+              Continue to {compiled.nextLabel}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TourTooltipBridge({ tooltipProps }: TooltipRenderProps) {
+  const context = useContext(TourCardContext);
+  if (!context) return null;
+  return <TourCard {...context} tooltipProps={tooltipProps} />;
+}
+
+interface TourStatusCardProps {
+  readonly status: "preparing" | "error";
+  readonly message: string;
+  readonly canGoBack: boolean;
+  readonly docked: boolean;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onBack?: (() => void) | undefined;
+  readonly onEnd: () => void;
+}
+
+function TourStatusCard({
+  status,
+  message,
+  canGoBack,
+  docked,
+  onRetry,
+  onBack,
+  onEnd,
+}: TourStatusCardProps) {
+  const [visible, setVisible] = useState(status === "error");
+
+  useEffect(() => {
+    if (status === "error") {
+      setVisible(true);
+      return;
+    }
+    setVisible(false);
+    const timer = window.setTimeout(() => {
+      setVisible(true);
+    }, LOADING_REVEAL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [status, message]);
+
+  if (!visible) return null;
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (document.querySelector(INNER_RADIX_LAYER_SELECTOR)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onEnd();
+  }
+
+  const card = (
+    <div
+      role="dialog"
+      aria-label="Guided tour"
+      data-tour-card="status"
+      data-tour-status={status}
+      data-tour-docked={docked ? "true" : undefined}
+      tabIndex={-1}
+      className={`tour-v1-card tour-v1-status-card${docked ? " tour-v1-card-docked" : ""}`}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="tour-v1-header">
+        <span className="tour-v1-breadcrumb">
+          {status === "error" ? "Guided tour paused" : "Guided tour"}
+        </span>
+      </div>
+      <p className="tour-v1-body">{message}</p>
+      <div className="tour-v1-actions">
+        <button
+          type="button"
+          className="tour-v1-btn tour-v1-btn-quiet"
+          onClick={onEnd}
+        >
+          End tour
+        </button>
+        <div className="tour-v1-actions-end">
+          {canGoBack && onBack && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-secondary"
+              onClick={onBack}
+            >
+              Back
+            </button>
+          )}
+          {status === "error" && onRetry && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-primary"
+              onClick={onRetry}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (docked) return card;
+
+  return <div className="tour-v1-backdrop">{card}</div>;
+}
+
+interface Visit {
+  readonly index: number;
+  readonly attempt: number;
+}
+
+type PrepState =
+  | {
+      readonly status: "preparing";
+      readonly visitKey: string;
+      readonly message?: string | undefined;
+    }
+  | { readonly status: "ready"; readonly visitKey: string }
+  | {
+      readonly status: "error";
+      readonly visitKey: string;
+      readonly message: string;
+    };
+
+function TourSession<Draft>({
+  launchId,
+  draft,
+  canonicalDraft,
+  stage,
+  setStage,
+  sandboxRootRef,
+  sheetDock,
+  stickyHeight,
+  setPinToolbar,
+  onLaunchChange,
+  onEnd,
+}: TourControllerProps<Draft>) {
+  const generationSelection = useGenerationSelection();
+  const compiledSteps = useMemo(() => compileTour(launchId), [launchId]);
+  const [visit, setVisit] = useState<Visit>({ index: 0, attempt: 0 });
+  const [completedSteps, setCompletedSteps] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [announcement, setAnnouncement] = useState("");
+  const [phone, setPhone] = useState(() => matchesMedia("(max-width: 640px)"));
+  const [reduceMotion] = useState(() =>
+    matchesMedia("(prefers-reduced-motion: reduce)"),
+  );
+
+  const stageSignalRef =
+    useRef<ReturnType<typeof signal<Stage | undefined>>>(null);
+  if (stageSignalRef.current === null) {
+    stageSignalRef.current = signal<Stage | undefined>(stage);
+  }
+  const generationSnapshot = useMemo<TourGenerationSnapshot | null>(
+    () =>
+      generationSelection
+        ? {
+            owner: generationSelection.owner,
+            current: generationSelection.current,
+            report: generationSelection.report,
+            saved: generationSelection.saved,
+          }
+        : null,
+    [generationSelection],
+  );
+  const generationSignalRef =
+    useRef<ReturnType<typeof signal<TourGenerationSnapshot | null>>>(null);
+  if (generationSignalRef.current === null) {
+    generationSignalRef.current = signal<TourGenerationSnapshot | null>(
+      generationSnapshot,
+    );
+  }
+  const stageRef = useRef(stage);
+  const sheetDockRef = useRef(sheetDock);
+  const setStageRef = useRef(setStage);
+  const generationRef = useRef(generationSnapshot);
+  const generationSelectionRef = useRef(generationSelection);
+  const abortRef = useRef<AbortController | null>(null);
+  const skipInFlightRef = useRef(false);
+
+  const linesDraft = draft as unknown as StudioDraft<LinesDraft>;
+  const activeGameView = useStudioValue(gameView(linesDraft));
+  const activeAnalyzeView = useStudioValue(analyzeView(draft));
+  const activeExportView = useStudioValue(exportView(draft));
+
+  const current = compiledSteps[visit.index];
+  const visitKey = `${launchId}:${visit.index}:${visit.attempt}`;
+
+  const [prepState, setPrepState] = useState<PrepState>({
+    status: "preparing",
+    visitKey,
+    message: current?.step.entry?.requiresRun
+      ? "Preparing verified tour run…"
+      : current?.step.preparingMessage,
+  });
+
+  useLayoutEffect(() => {
+    stageRef.current = stage;
+    stageSignalRef.current?.set(stage);
+  }, [stage]);
+
+  useLayoutEffect(() => {
+    generationRef.current = generationSnapshot;
+    generationSelectionRef.current = generationSelection;
+    generationSignalRef.current?.set(generationSnapshot);
+  }, [generationSelection, generationSnapshot]);
+
+  useLayoutEffect(() => {
+    sheetDockRef.current = sheetDock;
+  }, [sheetDock]);
+
+  useLayoutEffect(() => {
+    setStageRef.current = setStage;
+  }, [setStage]);
+
+  const closeSheet = useEffectEvent((signal?: AbortSignal): Promise<void> => {
+    const dock = sheetDockRef.current;
+    if (!dock || signal?.aborted) return Promise.resolve();
+    const dialog = dock.closest<HTMLElement>('[role="dialog"]') ?? dock;
+    const closeButton = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close panels"], button[aria-label="Close draft menu"]',
+    );
+    if (!closeButton || closeButton.disabled) return Promise.resolve();
+    closeButton.click();
+    return new Promise((resolve) => {
+      const started = performance.now();
+      let frame = 0;
+      const done = () => {
+        cancelAnimationFrame(frame);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      };
+      const check = () => {
+        if (
+          signal?.aborted ||
+          sheetDockRef.current === null ||
+          performance.now() - started >= 600
+        ) {
+          done();
+          return;
+        }
+        frame = requestAnimationFrame(check);
+      };
+      signal?.addEventListener("abort", done, { once: true });
+      frame = requestAnimationFrame(check);
+    });
+  });
+
+  const buildStepContext = useEffectEvent((): TourStepContext => {
+    const stageSig = stageSignalRef.current;
+    const genSig = generationSignalRef.current;
+    if (!stageSig || !genSig) {
+      throw new Error("Tour stage signal is not initialized.");
+    }
+    return {
+      draft,
+      stage: () => stageRef.current,
+      stageSignal: stageSig,
+      setStage: (nextStage: Stage) => setStageRef.current(nextStage),
+      inspect: (selected: StudioSelection) => {
+        draft.select(selected);
+      },
+      sandboxRoot: () => sandboxRootRef.current,
+      sheetDock: () => sheetDockRef.current,
+      closeSheet,
+      resolveTarget: (selector: string) =>
+        resolveTourTarget(
+          sandboxRootRef.current,
+          selector,
+          sheetDockRef.current,
+        ),
+      generation: () => generationRef.current,
+      generationSignal: genSig,
+    };
+  });
+
+  const applyStepEntry = useEffectEvent((compiled: CompiledStep) => {
+    const { entry } = compiled.step;
+    if (!entry) return;
+    if (entry.resetCanonicalDraft && draft.dirty.get()) {
+      draft.discardPending();
+      const canonical = canonicalDraft
+        ? canonicalDraft()
+        : (orchardFreeSpins as unknown as Draft);
+      draft.edit("Reset tour sandbox to canonical fixture", () => canonical);
+      draft.markSaved(draft.revision.get().value);
+    }
+    if (stageRef.current !== entry.stage) {
+      setStageRef.current(entry.stage);
+    }
+    if (entry.gameView !== undefined) {
+      gameView(linesDraft).set(entry.gameView);
+    }
+    if (entry.analyzeView !== undefined) {
+      analyzeView(draft).set(entry.analyzeView);
+    }
+    if (entry.exportView !== undefined) {
+      exportView(draft).set(entry.exportView);
+    }
+  });
+
+  // Pin mobile bottom toolbar when active step requests it.
+  useEffect(() => {
+    setPinToolbar(Boolean(current?.step.pinToolbar));
+    return () => {
+      setPinToolbar(false);
+    };
+  }, [current?.step.pinToolbar, setPinToolbar]);
+
+  // Run async `before` preparation outside Joyride timeouts.
+  const prepareVisit = useEffectEvent(
+    async (
+      compiled: CompiledStep,
+      targetVisitKey: string,
+      controller: AbortController,
+    ) => {
+      try {
+        if (compiled.step.entry?.requiresRun) {
+          const selection = generationSelectionRef.current;
+          if (!selection) {
+            throw new Error(
+              "No generation workspace is available for this tour step.",
+            );
+          }
+          setPrepState({
+            status: "preparing",
+            visitKey: targetVisitKey,
+            message: "Preparing verified tour run…",
+          });
+          await ensureTourSandboxRun(
+            selection.owner,
+            selection,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          if (compiled.step.preparingMessage) {
+            setPrepState({
+              status: "preparing",
+              visitKey: targetVisitKey,
+              message: compiled.step.preparingMessage,
+            });
+          }
+        }
+        applyStepEntry(compiled);
+        if (controller.signal.aborted) return;
+        const ctx = buildStepContext();
+        await compiled.step.before?.(ctx, controller.signal);
+        if (controller.signal.aborted) return;
+        await waitForTourTarget(
+          sandboxRootRef,
+          compiled.step.target,
+          sheetDockRef,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setPrepState({ status: "ready", visitKey: targetVisitKey });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setPrepState({
+          status: "error",
+          visitKey: targetVisitKey,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : "Could not prepare this tour step.",
+        });
+      }
+    },
+  );
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    if (!current) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setPrepState({
+      status: "preparing",
+      visitKey,
+      message: current.step.entry?.requiresRun
+        ? "Preparing verified tour run…"
+        : current.step.preparingMessage,
+    });
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        void prepareVisit(current, visitKey, controller);
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [current, visitKey]);
+
+  // Abort any in-flight preparation on unmount.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  const isReady =
+    prepState.status === "ready" && prepState.visitKey === visitKey;
+  const isStepCompleted =
+    current !== undefined && completedSteps.has(current.key);
+  const isAtEnd = visit.index >= compiledSteps.length - 1;
+
+  const expectedEntry = current?.step.entry;
+  const isOffTrack =
+    isReady &&
+    expectedEntry !== undefined &&
+    (stage !== expectedEntry.stage ||
+      (expectedEntry.gameView !== undefined &&
+        stage === "game" &&
+        activeGameView !== expectedEntry.gameView) ||
+      (expectedEntry.analyzeView !== undefined &&
+        stage === "analyze" &&
+        activeAnalyzeView !== expectedEntry.analyzeView) ||
+      (expectedEntry.exportView !== undefined &&
+        stage === "export" &&
+        activeExportView !== expectedEntry.exportView));
+
+  const completeAndAdvance = useEffectEvent(
+    (stepKey: string, index: number) => {
+      setCompletedSteps((previous) => {
+        if (previous.has(stepKey)) return previous;
+        const next = new Set(previous);
+        next.add(stepKey);
+        return next;
+      });
+      setAnnouncement("Step completed.");
+      if (index + 1 < compiledSteps.length) {
+        setVisit({ index: index + 1, attempt: 0 });
+      }
+    },
+  );
+
+  // Edge-triggered action listener subscribing ONLY to the active step's dependencies.
+  const isWaitingForAction =
+    isReady &&
+    current !== undefined &&
+    current.step.kind === "action" &&
+    !isStepCompleted;
+
+  useEffect(() => {
+    if (!isWaitingForAction || !current) return;
+    const ctx = buildStepContext();
+    const baseline = current.step.captureBaseline?.(ctx);
+    let settled = false;
+
+    function handleChange(event?: TourEvent) {
+      if (settled || skipInFlightRef.current || !current) return;
+      if (!current.step.isSatisfied?.(ctx, baseline, event ?? null)) return;
+      settled = true;
+      completeAndAdvance(current.key, visit.index);
+    }
+
+    const unsubscribe = current.step.subscribe?.(ctx, handleChange);
+    return () => {
+      settled = true;
+      unsubscribe?.();
+    };
+  }, [current, isWaitingForAction, visit.attempt, visit.index]);
+
+  // Re-measure spotlights on resize and layout transitionend.
+  const hasVisibleTarget =
+    isReady &&
+    current !== undefined &&
+    resolveTourTarget(
+      sandboxRootRef.current,
+      current.step.target,
+      sheetDock,
+    ) !== null;
+  const detachedCompleted = isReady && isStepCompleted && !hasVisibleTarget;
+  const joyrideActive =
+    isReady &&
+    sheetDock === null &&
+    !isOffTrack &&
+    !detachedCompleted &&
+    current !== undefined;
+
+  useEffect(() => {
+    let frame = 0;
+
+    function syncViewport() {
+      setPhone(matchesMedia("(max-width: 640px)"));
+    }
+
+    function handleTransitionEnd(event: TransitionEvent) {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.closest("[data-tour-card]") ||
+          target.closest("#react-joyride-portal"))
+      ) {
+        return;
+      }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+    }
+
+    window.addEventListener("resize", syncViewport);
+    const root = sandboxRootRef.current;
+    if (joyrideActive && root) {
+      root.addEventListener("transitionend", handleTransitionEnd, true);
+    }
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", syncViewport);
+      root?.removeEventListener("transitionend", handleTransitionEnd, true);
+    };
+  }, [joyrideActive, sandboxRootRef]);
+
+  const joyrideSteps = useMemo<Step[]>(
+    () =>
+      compiledSteps.map((compiled) => ({
+        id: compiled.key,
+        target: () =>
+          resolveTourTarget(
+            sandboxRootRef.current,
+            compiled.step.target,
+            sheetDockRef.current,
+          ),
+        title: compiled.step.title,
+        content: compiled.step.body,
+        placement:
+          compiled.step.placement ??
+          (compiled.step.kind === "intro"
+            ? "center"
+            : phone
+              ? "bottom"
+              : "auto"),
+        isFixed: Boolean(compiled.step.isFixed),
+        blockTargetInteraction: compiled.step.kind !== "action",
+        disableFocusTrap: compiled.step.kind === "action",
+      })),
+    [compiledSteps, phone, sandboxRootRef],
+  );
+
+  function discardPendingIfNeeded() {
+    if (draft.pending.get()) {
+      draft.discardPending();
+    }
+  }
+
+  function handleEnd() {
+    abortRef.current?.abort();
+    discardPendingIfNeeded();
+    setPinToolbar(false);
+    onEnd();
+  }
+
+  function handleBack() {
+    if (visit.index <= 0) return;
+    discardPendingIfNeeded();
+    setVisit({ index: visit.index - 1, attempt: 0 });
+  }
+
+  function handleNext() {
+    if (isAtEnd) {
+      handleEnd();
+      return;
+    }
+    setVisit({ index: visit.index + 1, attempt: 0 });
+  }
+
+  function handleTryAgain() {
+    if (!current) return;
+    discardPendingIfNeeded();
+    setCompletedSteps((previous) => {
+      const next = new Set(previous);
+      next.delete(current.key);
+      return next;
+    });
+    setVisit((previous) => ({
+      index: previous.index,
+      attempt: previous.attempt + 1,
+    }));
+  }
+
+  function handleSkipStep() {
+    if (!current || skipInFlightRef.current) return;
+    skipInFlightRef.current = true;
+    const stepKey = current.key;
+    const stepIndex = visit.index;
+    const targetVisitKey = visitKey;
+    void Promise.resolve(current.step.performSkip?.(buildStepContext())).then(
+      () => {
+        skipInFlightRef.current = false;
+        completeAndAdvance(stepKey, stepIndex);
+      },
+      (error: unknown) => {
+        skipInFlightRef.current = false;
+        setPrepState({
+          status: "error",
+          visitKey: targetVisitKey,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : "Could not skip this step automatically.",
+        });
+      },
+    );
+  }
+
+  function handleGoToControl() {
+    if (!current) return;
+    focusSpotlightTarget(
+      sandboxRootRef.current,
+      current.step.target,
+      sheetDockRef.current,
+    );
+  }
+
+  function handleReturnToStep() {
+    if (!current) return;
+    applyStepEntry(current);
+    setVisit((previous) => ({
+      index: previous.index,
+      attempt: previous.attempt + 1,
+    }));
+  }
+
+  function handleRetry() {
+    setVisit((previous) => ({
+      index: previous.index,
+      attempt: previous.attempt + 1,
+    }));
+  }
+
+  function handleContinue() {
+    if (!current?.nextLaunchId) {
+      handleEnd();
+      return;
+    }
+    discardPendingIfNeeded();
+    onLaunchChange(current.nextLaunchId);
+  }
+
+  if (!current) {
+    const unavailable = (
+      <TourStatusCard
+        status="error"
+        message="This guided tour section is not available yet."
+        canGoBack={false}
+        docked={sheetDock !== null}
+        onEnd={handleEnd}
+      />
+    );
+    return sheetDock ? createPortal(unavailable, sheetDock) : unavailable;
+  }
+
+  const cardContextValue: TourCardContextValue = {
+    compiled: current,
+    isCompleted: isStepCompleted,
+    isAtEnd,
+    isOffTrack,
+    canGoBack: visit.index > 0,
+    docked: sheetDock !== null,
+    onBack: handleBack,
+    onNext: handleNext,
+    onSkipStep: handleSkipStep,
+    onTryAgain: handleTryAgain,
+    onGoToControl: handleGoToControl,
+    onReturnToStep: handleReturnToStep,
+    onContinue: handleContinue,
+    onEnd: handleEnd,
+  };
+
+  if (prepState.visitKey !== visitKey || prepState.status === "preparing") {
+    const preparingMessage =
+      (prepState.visitKey === visitKey && prepState.status === "preparing"
+        ? prepState.message
+        : undefined) ??
+      (current.step.entry?.requiresRun
+        ? "Preparing verified tour run…"
+        : current.step.preparingMessage) ??
+      "Preparing tour step…";
+    const loadingCard = (
+      <TourStatusCard
+        status="preparing"
+        message={preparingMessage}
+        canGoBack={visit.index > 0}
+        docked={sheetDock !== null}
+        onBack={handleBack}
+        onEnd={handleEnd}
+      />
+    );
+    return (
+      <>
+        <div className="tour-v1-sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        {sheetDock ? createPortal(loadingCard, sheetDock) : loadingCard}
+      </>
+    );
+  }
+
+  if (prepState.status === "error") {
+    const errorCard = (
+      <TourStatusCard
+        status="error"
+        message={prepState.message}
+        canGoBack={visit.index > 0}
+        docked={sheetDock !== null}
+        onRetry={handleRetry}
+        onBack={handleBack}
+        onEnd={handleEnd}
+      />
+    );
+    return (
+      <>
+        <div className="tour-v1-sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        {sheetDock ? createPortal(errorCard, sheetDock) : errorCard}
+      </>
+    );
+  }
+
+  // When a phone modal Radix Dialog sheet is open, dock TourCard inside it
+  // instead of mounting Joyride's overlay/tooltip outside the focus trap.
+  if (sheetDock !== null) {
+    return (
+      <>
+        <div className="tour-v1-sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        {createPortal(<TourCard {...cardContextValue} />, sheetDock)}
+      </>
+    );
+  }
+
+  if (isOffTrack || detachedCompleted) {
+    return (
+      <>
+        <div className="tour-v1-sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        <div className="tour-v1-floating-shell">
+          <TourCard {...cardContextValue} floating />
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="tour-v1-sr-only" role="status" aria-live="polite">
+        {announcement}
+      </div>
+      <TourCardContext.Provider value={cardContextValue}>
+        <Joyride
+          continuous
+          run={joyrideActive}
+          scrollToFirstStep
+          stepIndex={visit.index}
+          steps={joyrideSteps}
+          tooltipComponent={TourTooltipBridge}
+          options={{
+            arrowColor: "#131923",
+            arrowSize: 8,
+            dismissKeyAction: false,
+            offset: 14,
+            overlayClickAction: false,
+            overlayColor: "rgba(6, 10, 17, 0.72)",
+            scrollDuration: reduceMotion ? 0 : 280,
+            scrollOffset: stickyHeight + 16,
+            skipBeacon: true,
+            skipScroll: reduceMotion,
+            spotlightPadding: 6,
+            spotlightRadius: 10,
+            targetWaitTimeout: TARGET_WAIT_TIMEOUT_MS,
+            zIndex: 150,
+          }}
+          floatingOptions={{
+            strategy: "fixed",
+            shiftOptions: {
+              padding: {
+                top: stickyHeight + 16,
+                right: 16,
+                bottom: 16,
+                left: 16,
+              },
+              crossAxis: true,
+            },
+          }}
+          styles={{
+            tooltip: {
+              width: "min(380px, calc(100vw - 24px))",
+              padding: 0,
+              backgroundColor: "transparent",
+              ...(reduceMotion ? { transition: "none" } : {}),
+            },
+          }}
+          onEvent={(event) => {
+            if (
+              event.type === EVENTS.ERROR ||
+              event.type === EVENTS.TARGET_NOT_FOUND
+            ) {
+              if (isStepCompleted) return;
+              setPrepState({
+                status: "error",
+                visitKey,
+                message:
+                  event.error?.message ||
+                  "Could not locate the highlighted control for this step.",
+              });
+            }
+          }}
+        />
+      </TourCardContext.Provider>
+    </>
+  );
+}
+
+export function TourController<Draft>(props: TourControllerProps<Draft>) {
+  return <TourSession key={props.launchId} {...props} />;
+}

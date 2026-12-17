@@ -443,6 +443,7 @@ export function WeightInspector({
   return (
     <section
       className="generation-inspector generation-wside"
+      data-tour="generate-weight-inspector"
       aria-label="Payout weight inspector"
     >
       {selected && showDetails ? (

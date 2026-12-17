@@ -1,0 +1,154 @@
+import { createContext, useContext } from "react";
+import type { Placement } from "react-joyride";
+import type { AnalyzeView } from "../analysis/view";
+import type { ExportView } from "../export/export";
+import type { GenerationReport } from "../generation/report";
+import type { SavedGenerationRun } from "../generation/selection";
+import type { StudioDraft, StudioSelection } from "../studio-preview/draft";
+import type { GameView } from "../studio-preview/lines-game-view";
+import type { Stage } from "../studio-preview/registry";
+
+export type TourLeafId =
+  | "game:overview"
+  | "game:symbols"
+  | "game:reels"
+  | "game:paytable"
+  | "game:paylines"
+  | "game:win-rules"
+  | "game:features"
+  | "targets:overview"
+  | "optimize:overview"
+  | "generate:overview"
+  | "analyze:results"
+  | "analyze:breakdowns"
+  | "analyze:experiments"
+  | "export:readiness"
+  | "export:package"
+  | "export:replay";
+
+export type TourLaunchId = "full" | Stage | TourLeafId;
+
+export type TourEvent =
+  | { readonly type: "overview:shuffle" }
+  | { readonly type: "reels:scrub" }
+  | { readonly type: "reels:inspect" }
+  | { readonly type: "paylines:overlay" }
+  | { readonly type: "win-rules:interact" }
+  | { readonly type: "features:test-open" }
+  | { readonly type: "features:test-step" }
+  | { readonly type: "optimize:candidate" }
+  | { readonly type: "generate:started"; readonly jobId: string }
+  | { readonly type: "generate:completed"; readonly runId: string }
+  | { readonly type: "generate:vessel" }
+  | { readonly type: "generate:weights" }
+  | { readonly type: "generate:saved-select"; readonly runId: string }
+  | { readonly type: "analyze:metric" }
+  | { readonly type: "analyze:session-scrub" }
+  | { readonly type: "export:check-expand" }
+  | { readonly type: "export:package-card" }
+  | { readonly type: "export:replay-step" };
+
+export interface TourHostContextValue {
+  readonly active: boolean;
+  readonly launchId: TourLaunchId | null;
+  readonly startTour: (launchId: TourLaunchId) => void;
+  readonly endTour: () => void;
+  readonly setSheetDock: (element: HTMLElement | null) => void;
+  readonly stickyHeight: number;
+  readonly setStickyHeight: (height: number) => void;
+  readonly pinToolbar: boolean;
+  readonly setPinToolbar: (pinned: boolean) => void;
+}
+
+export interface TourStepEntry {
+  readonly stage: Stage;
+  readonly gameView?: GameView | undefined;
+  readonly analyzeView?: AnalyzeView | undefined;
+  readonly exportView?: ExportView | undefined;
+  readonly requiresRun?: boolean | undefined;
+  readonly resetCanonicalDraft?: boolean | undefined;
+}
+
+export interface TourReadableSignal<T> {
+  readonly get: () => T;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+export interface TourGenerationSnapshot {
+  readonly owner: string;
+  readonly current: SavedGenerationRun | null;
+  readonly report: GenerationReport | null;
+  readonly saved: readonly SavedGenerationRun[];
+}
+
+export interface TourStepContext {
+  readonly draft: StudioDraft<unknown>;
+  readonly stage: () => Stage | undefined;
+  readonly stageSignal: TourReadableSignal<Stage | undefined>;
+  readonly setStage: (stage: Stage) => void;
+  readonly inspect: (selected: StudioSelection) => void;
+  readonly sandboxRoot: () => HTMLElement | null;
+  readonly sheetDock: () => HTMLElement | null;
+  readonly closeSheet?: ((signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly resolveTarget: (selector: string) => HTMLElement | null;
+  readonly generation?: (() => TourGenerationSnapshot | null) | undefined;
+  readonly generationSignal?:
+    TourReadableSignal<TourGenerationSnapshot | null> | undefined;
+}
+
+export type TourStepKind = "intro" | "explain" | "action";
+
+export interface TourStepDef {
+  readonly id: string;
+  readonly kind: TourStepKind;
+  readonly target: string;
+  readonly title: string;
+  readonly body: string;
+  readonly preparingMessage?: string | undefined;
+  readonly placement?: Placement | "auto" | "center" | undefined;
+  readonly isFixed?: boolean | undefined;
+  readonly pinToolbar?: boolean | undefined;
+  readonly entry?: TourStepEntry | undefined;
+  readonly before?:
+    | ((ctx: TourStepContext, signal: AbortSignal) => Promise<void> | void)
+    | undefined;
+  readonly captureBaseline?: ((ctx: TourStepContext) => unknown) | undefined;
+  readonly subscribe?:
+    | ((
+        ctx: TourStepContext,
+        onChange: (event?: TourEvent) => void,
+      ) => () => void)
+    | undefined;
+  readonly isSatisfied?:
+    | ((
+        ctx: TourStepContext,
+        baseline: unknown,
+        lastEvent: TourEvent | null,
+      ) => boolean)
+    | undefined;
+  readonly performSkip?:
+    ((ctx: TourStepContext) => Promise<void> | void) | undefined;
+}
+
+const listeners = new Set<(event: TourEvent) => void>();
+
+export function emitTourEvent(event: TourEvent): void {
+  for (const listener of [...listeners]) {
+    listener(event);
+  }
+}
+
+export function subscribeTourEvent(
+  listener: (event: TourEvent) => void,
+): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export const TourHostContext = createContext<TourHostContextValue | null>(null);
+
+export function useTourHost(): TourHostContextValue | null {
+  return useContext(TourHostContext);
+}

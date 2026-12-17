@@ -251,7 +251,7 @@ function PayFields({
   }
 
   return (
-    <div className="studio-pay-inspector">
+    <div className="studio-pay-inspector" data-tour="paytable-inspector">
       <div className="studio-pay-key">
         <SymbolGlyph symbol={symbol} />
         <div>

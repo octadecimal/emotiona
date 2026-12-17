@@ -1,17 +1,24 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
+import { clearMemoryGenerationState } from "../generation/live-state";
 import { GenerationSelectionProvider } from "../generation/selection";
 import { Landscape } from "../landscape";
+import { TourController } from "../tour-v1/controller";
+import { cancelAllTourEphemeralJobs } from "../tour-v1/ephemeral-jobs";
+import { TourHostContext } from "../tour-v1/signals";
+import type { TourHostContextValue, TourLaunchId } from "../tour-v1/signals";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
 import { ReturnIcon, StrokeIcon } from "./icons";
@@ -45,6 +52,15 @@ interface OpenDraft<Draft> {
   modes: ReturnType<StudioRegistry<Draft>["modes"]>;
   requested: Stage;
   saved?: SavedDraft<Draft>;
+}
+
+interface ActiveTour<Draft> {
+  readonly id: string;
+  readonly launchId: TourLaunchId;
+  readonly opened: OpenDraft<Draft>;
+  readonly priorSurface: "chooser" | "draft";
+  readonly priorScrollY: number;
+  readonly priorFocus: HTMLElement | null;
 }
 
 export interface SavedDraft<Draft> {
@@ -196,7 +212,9 @@ export function StudioPreviewHost<Draft>({
       return null;
     }
   });
-  const [surface, setSurface] = useState<"legacy" | "chooser" | "draft">(
+  const [surface, setSurface] = useState<
+    "legacy" | "chooser" | "draft" | "tour"
+  >(
     opened
       ? "draft"
       : directEntry && canEnter
@@ -208,6 +226,15 @@ export function StudioPreviewHost<Draft>({
           ? "chooser"
           : "legacy",
   );
+  const [activeTour, setActiveTour] = useState<ActiveTour<Draft> | null>(null);
+  const [sheetDock, setSheetDock] = useState<HTMLElement | null>(null);
+  const [stickyHeight, setStickyHeight] = useState(0);
+  const [pinToolbar, setPinToolbar] = useState(false);
+  const sandboxRootRef = useRef<HTMLDivElement>(null);
+  const pendingRestoreRef = useRef<{
+    readonly scrollY: number;
+    readonly focus: HTMLElement | null;
+  } | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
   const [sourceError, setSourceError] = useState("");
   const [leavingForLegacy, setLeavingForLegacy] = useState(false);
@@ -322,6 +349,15 @@ export function StudioPreviewHost<Draft>({
   }, [opened, key, savedId]);
 
   useLayoutEffect(() => {
+    const restore = pendingRestoreRef.current;
+    if (restore && surface !== "tour") {
+      pendingRestoreRef.current = null;
+      window.scrollTo(0, restore.scrollY);
+      if (restore.focus?.isConnected) {
+        restore.focus.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);
     if (surface === "chooser") choiceHeading.current?.focus();
     if (surface === "legacy" && returnFocus.current) {
@@ -337,7 +373,83 @@ export function StudioPreviewHost<Draft>({
     writeRoute(stage, opened.id);
   }, [surface, stage, opened, lastStageKey]);
 
+  const endTour = useCallback(() => {
+    void cancelAllTourEphemeralJobs();
+    clearMemoryGenerationState(viewer);
+    setSheetDock(null);
+    setPinToolbar(false);
+    setActiveTour((current) => {
+      if (!current) return null;
+      pendingRestoreRef.current = {
+        scrollY: current.priorScrollY,
+        focus: current.priorFocus,
+      };
+      setSurface(current.priorSurface);
+      return null;
+    });
+  }, [viewer]);
+
+  const startTour = useCallback(
+    (launchId: TourLaunchId) => {
+      const tourSource = registry.tourSource;
+      if (!tourSource || available.length === 0) return;
+      if (surface === "draft" && opened?.draft.pending.get()) {
+        setSourceError(
+          "Apply or discard your pending inspector edit before starting a tour.",
+        );
+        return;
+      }
+      if (surface === "tour" && activeTour) {
+        if (launchId === "full") {
+          void cancelAllTourEphemeralJobs();
+          clearMemoryGenerationState(viewer);
+          const fresh = openDraft(registry, tourSource, "game");
+          setActiveTour({
+            ...activeTour,
+            id: crypto.randomUUID(),
+            launchId,
+            opened: fresh,
+          });
+          return;
+        }
+        setActiveTour({ ...activeTour, launchId });
+        return;
+      }
+      const requested = landingStage(available, tourSource.kind, "game");
+      if (!requested) return;
+      try {
+        clearMemoryGenerationState(viewer);
+        const sandboxDraft = openDraft(registry, tourSource, requested);
+        const priorSurface: "chooser" | "draft" =
+          surface === "draft" ? "draft" : "chooser";
+        const priorFocus =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        setSourceError("");
+        setSheetDock(null);
+        setPinToolbar(false);
+        setActiveTour({
+          id: crypto.randomUUID(),
+          launchId,
+          opened: sandboxDraft,
+          priorSurface,
+          priorScrollY: window.scrollY,
+          priorFocus,
+        });
+        setSurface("tour");
+      } catch {
+        setSourceError("The guided tour sandbox could not be initialized.");
+      }
+    },
+    [activeTour, available, opened, registry, surface, viewer],
+  );
+
   const onPopState = useEffectEvent((event: PopStateEvent) => {
+    if (surface === "tour") {
+      endTour();
+      return;
+    }
     const url = new URL(window.location.href);
     const historyState: unknown = event.state;
     const historyDraftId =
@@ -443,12 +555,45 @@ export function StudioPreviewHost<Draft>({
   const primarySource = registry.sources[0];
   const templateSources = registry.sources.slice(1);
   const showDraft = surface === "draft";
+  const showTour = surface === "tour" && activeTour !== null;
+  const tourStage = activeTour
+    ? landingStage(
+        available,
+        activeTour.opened.source.kind,
+        activeTour.opened.requested,
+      )
+    : undefined;
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
   const previewRefreshSafe = surface === "chooser" && !opened && !loadingSaved;
+  const tourHostValue = useMemo<TourHostContextValue | null>(
+    () =>
+      registry.tourSource
+        ? {
+            active: showTour,
+            launchId: activeTour?.launchId ?? null,
+            startTour,
+            endTour,
+            setSheetDock,
+            stickyHeight,
+            setStickyHeight,
+            pinToolbar,
+            setPinToolbar,
+          }
+        : null,
+    [
+      activeTour?.launchId,
+      endTour,
+      pinToolbar,
+      registry.tourSource,
+      showTour,
+      startTour,
+      stickyHeight,
+    ],
+  );
 
   return (
-    <>
+    <TourHostContext.Provider value={tourHostValue}>
       {surface !== "legacy" && renderReleaseUpdate?.(previewRefreshSafe)}
       <PreviewEntry.Provider
         value={
@@ -596,6 +741,77 @@ export function StudioPreviewHost<Draft>({
         </div>
       )}
 
+      {showTour && activeTour && (
+        <div ref={sandboxRootRef} data-tour-sandbox="true">
+          <GenerationSelectionProvider
+            key={`tour:${activeTour.id}`}
+            owner={viewer}
+            storage="memory"
+          >
+            <PreviewViewer.Provider value={viewer}>
+              <StudioShell
+                key={activeTour.id}
+                sandbox
+                available={available}
+                draft={activeTour.opened.draft}
+                registry={registry}
+                source={activeTour.opened.source}
+                modes={activeTour.opened.modes}
+                stage={tourStage}
+                visible
+                onStage={(requested) => {
+                  setActiveTour((current) =>
+                    current
+                      ? {
+                          ...current,
+                          opened: { ...current.opened, requested },
+                        }
+                      : current,
+                  );
+                }}
+                exitButton={
+                  <button
+                    type="button"
+                    className="studio-preview-tool-button"
+                    aria-label="End tour"
+                    data-tooltip="End tour"
+                    onClick={endTour}
+                  >
+                    <ReturnIcon className="studio-preview-tool-icon" />
+                    <span className="studio-preview-tool-label">End tour</span>
+                  </button>
+                }
+                {...(releaseVersion !== undefined && { releaseVersion })}
+              />
+              <TourController
+                launchId={activeTour.launchId}
+                draft={activeTour.opened.draft}
+                canonicalDraft={() =>
+                  registry.decode(activeTour.opened.source.input())
+                }
+                stage={tourStage}
+                setStage={(requested) => {
+                  setActiveTour((current) =>
+                    current
+                      ? {
+                          ...current,
+                          opened: { ...current.opened, requested },
+                        }
+                      : current,
+                  );
+                }}
+                sandboxRootRef={sandboxRootRef}
+                sheetDock={sheetDock}
+                stickyHeight={stickyHeight}
+                setPinToolbar={setPinToolbar}
+                onLaunchChange={(nextLaunchId) => startTour(nextLaunchId)}
+                onEnd={endTour}
+              />
+            </PreviewViewer.Provider>
+          </GenerationSelectionProvider>
+        </div>
+      )}
+
       {surface === "chooser" && (
         <>
           <header className="studio-header">
@@ -637,6 +853,16 @@ export function StudioPreviewHost<Draft>({
                           <path d="M6 4 19 12 6 20Z" fill="currentColor" />
                         </StrokeIcon>
                         {primarySource.label}
+                      </button>
+                    )}
+                    {registry.tourSource && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        data-tour="welcome-take-tour"
+                        onClick={() => startTour("full")}
+                      >
+                        Take the tour
                       </button>
                     )}
                     {recent && (
@@ -712,6 +938,6 @@ export function StudioPreviewHost<Draft>({
           </main>
         </>
       )}
-    </>
+    </TourHostContext.Provider>
   );
 }

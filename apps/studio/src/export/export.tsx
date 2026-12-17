@@ -17,12 +17,18 @@ import { useGenerationSelection } from "../generation/selection";
 import type { SavedGenerationRun } from "../generation/selection";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import {
+  signal,
+  useStudioValue,
+  type StudioDraft,
+} from "../studio-preview/draft";
+import {
   StageInspector,
   useStageInspector,
 } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { multiplier } from "../targets/live-mix-display";
+import { emitTourEvent, useTourHost } from "../tour-v1/signals";
 import { downloadPackage, percentage, reviewRun } from "./client";
 import type { PackageKind, Readiness, Supplements } from "./client";
 import {
@@ -34,7 +40,29 @@ import {
 } from "./round";
 import "./export.css";
 
-const views = ["Readiness", "Package", "Round replay"] as const;
+export const exportViews = ["Readiness", "Package", "Round replay"] as const;
+export type ExportView = (typeof exportViews)[number];
+
+const exportViewSignals = new WeakMap<
+  StudioDraft<unknown>,
+  ReturnType<typeof signal<ExportView>>
+>();
+
+export function exportView(draft: StudioDraft<unknown>) {
+  const existing = exportViewSignals.get(draft);
+  if (existing) return existing;
+  const view = signal<ExportView>("Readiness");
+  exportViewSignals.set(draft, view);
+  return view;
+}
+
+const exportTabTourIds: Readonly<Record<ExportView, string>> = {
+  Readiness: "export-tab-readiness",
+  Package: "export-tab-package",
+  "Round replay": "export-tab-replay",
+};
+
+const views = exportViews;
 const kinds = [
   { id: "verified", label: "Verified" },
   { id: "development", label: "Development" },
@@ -79,13 +107,34 @@ function RunSelector({
 
 export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
-  if (stage !== "export") return null;
+  const tourHost = useTourHost();
   const run = selection?.current;
+  const runKey =
+    selection && run
+      ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
+      : null;
+  const previousRunKey = useRef<string | null>(runKey);
+  useLayoutEffect(() => {
+    if (tourHost?.active) {
+      previousRunKey.current = runKey;
+      return;
+    }
+    if (
+      stage !== "export" ||
+      (previousRunKey.current !== null &&
+        runKey !== null &&
+        previousRunKey.current !== runKey)
+    ) {
+      exportView(draft).set("Readiness");
+    }
+    previousRunKey.current = runKey;
+  }, [draft, runKey, stage, tourHost?.active]);
+  if (stage !== "export") return null;
   if (selection && run) {
     return (
       <div className="studio-export-flow">
         <ReviewRun
-          key={`${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`}
+          key={runKey ?? run.id}
           run={run}
           owner={selection.owner}
           draft={draft}
@@ -256,7 +305,12 @@ function RunEvidence({
   invalidate: (message: string) => void;
 }) {
   const { openInspector } = useStageInspector();
-  const [view, setView] = useState<(typeof views)[number]>("Readiness");
+  const tourHost = useTourHost();
+  const viewSignal = exportView(draft);
+  const view = useStudioValue(viewSignal);
+  const setView = (next: ExportView) => {
+    viewSignal.set(next);
+  };
   const [kind, setKind] = useState<PackageKind>(
     review.blocked.verified === null ? "verified" : "development",
   );
@@ -266,9 +320,22 @@ function RunEvidence({
   });
   const [selectedFile, setSelectedFile] = useState("manifest.json");
   const [selectedOrdinal, setSelectedOrdinal] = useState<number | undefined>(
-    () =>
-      review.rounds.find(({ payout }) => payout !== "0")?.ordinal ??
-      review.rounds[0]?.ordinal,
+    () => {
+      if (tourHost?.active) {
+        const highest = review.rounds.reduce<
+          Readiness["rounds"][number] | undefined
+        >(
+          (best, item) =>
+            !best || BigInt(item.payout) > BigInt(best.payout) ? item : best,
+          undefined,
+        );
+        if (highest && highest.payout !== "0") return highest.ordinal;
+      }
+      return (
+        review.rounds.find(({ payout }) => payout !== "0")?.ordinal ??
+        review.rounds[0]?.ordinal
+      );
+    },
   );
   const [eventIndex, setEventIndex] = useState(0);
   const [status, setStatus] = useState<{ message: string; failed: boolean }>();
@@ -331,6 +398,7 @@ function RunEvidence({
           <button
             key={name}
             type="button"
+            data-tour={exportTabTourIds[name]}
             aria-pressed={view === name}
             onClick={() => setView(name)}
           >
@@ -555,7 +623,15 @@ function Check({
   children: ReactNode;
 }) {
   return (
-    <details className="studio-export-check" data-ok={ok ? "true" : "false"}>
+    <details
+      className="studio-export-check"
+      data-ok={ok ? "true" : "false"}
+      onToggle={(event) => {
+        if (event.currentTarget.open) {
+          emitTourEvent({ type: "export:check-expand" });
+        }
+      }}
+    >
       <summary>
         <i className="studio-export-dot" aria-hidden="true" />
         <strong>{label}</strong>
@@ -604,7 +680,10 @@ function Checks({
 
   return (
     <>
-      <section className="studio-preview-card">
+      <section
+        className="studio-preview-card"
+        data-tour="export-readiness-card"
+      >
         <div className="studio-export-seal-head">
           <span
             className={`studio-export-seal${verifiedReady ? "" : " attention"}`}
@@ -641,7 +720,7 @@ function Checks({
           Expand a check to inspect the evidence. Checks apply to this run’s
           frozen payout plan and resolved definition.
         </p>
-        <div className="studio-export-checks">
+        <div className="studio-export-checks" data-tour="export-checks">
           <Check
             label="Exact payout mix"
             result={
@@ -895,6 +974,7 @@ function PackageFiles({
           className="studio-export-files"
           role="group"
           aria-label="Package files"
+          data-tour="export-package-files"
         >
           {files.map((item) => {
             const chosen = item.name === file?.name;
@@ -904,7 +984,10 @@ function PackageFiles({
                 type="button"
                 className={`studio-export-file${chosen ? " chosen" : ""}`}
                 aria-pressed={chosen}
-                onClick={() => onSelect(item.name)}
+                onClick={() => {
+                  onSelect(item.name);
+                  emitTourEvent({ type: "export:package-card" });
+                }}
               >
                 <span className="studio-export-ext" aria-hidden="true">
                   {"{ }"}

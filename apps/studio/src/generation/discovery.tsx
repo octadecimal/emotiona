@@ -10,6 +10,7 @@ import {
   useStageInspector,
 } from "../studio-preview/inspector-slot";
 import { multiplier } from "../targets/live-mix-display";
+import { emitTourEvent } from "../tour-v1/signals";
 import type { Frame } from "./live-run";
 import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
@@ -762,6 +763,7 @@ export const Discovery = memo(function Discovery({
 
         <div
           className="generation-buckets"
+          data-tour="generate-vessels"
           aria-label="Payout buckets"
           style={{ "--vessel-cols": vesselCols } as CSSProperties}
         >
@@ -788,6 +790,7 @@ export const Discovery = memo(function Discovery({
                 onClick={() => {
                   setSelection(item.id);
                   openInspector();
+                  emitTourEvent({ type: "generate:vessel" });
                 }}
               >
                 <span className="generation-bucket-pct">

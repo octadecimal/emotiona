@@ -57,6 +57,15 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
   decode: decodeLinesDraft,
   modes: () => [linesMode],
   contextualHelp: true,
+  tourSource: {
+    id: "tour-orchard-free-spins",
+    name: "Orchard Free Spins",
+    label: "Take the tour",
+    description:
+      "Walk through Orchard Free Spins in an isolated interactive tour sandbox.",
+    kind: "template",
+    input: () => orchardFreeSpins,
+  },
   sources: [
     {
       id: "orchard-quick",

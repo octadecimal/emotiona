@@ -14,6 +14,7 @@ import {
 } from "./path-set";
 import { reelViewing, wrap } from "./reel-viewing";
 import type { EditorProps } from "./registry";
+import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 
 type Draft = EditorProps<LinesDraft>["draft"];
@@ -281,9 +282,15 @@ export function Paylines({
               <button
                 key={name}
                 type="button"
+                data-tour={
+                  name === "All" ? "paylines-overlay-toggle" : undefined
+                }
                 className={lens === name ? "studio-preview-soft" : undefined}
                 aria-pressed={lens === name}
-                onClick={() => view.lens.set(name)}
+                onClick={() => {
+                  view.lens.set(name);
+                  emitTourEvent({ type: "paylines:overlay" });
+                }}
               >
                 {name}
               </button>
@@ -292,6 +299,7 @@ export function Paylines({
         </header>
         <PathBoard
           label="Payline positions"
+          tourTarget="paylines-board"
           overlay={
             lens !== "Coverage" && (
               <PathOverlay
@@ -430,12 +438,13 @@ export function Paylines({
               <button
                 type="button"
                 className="studio-preview-outline"
-                onClick={() =>
+                onClick={() => {
                   update(
                     { ...selected, enabled: selected.enabled === false },
                     selected.enabled === false ? "Enable line" : "Disable line",
-                  )
-                }
+                  );
+                  emitTourEvent({ type: "paylines:overlay" });
+                }}
               >
                 {selected.enabled === false ? "Enable" : "Disable"}
               </button>
@@ -454,6 +463,7 @@ export function Paylines({
               onClick={() => {
                 view.selected.set(line.id);
                 setError("");
+                emitTourEvent({ type: "paylines:overlay" });
               }}
             >
               <span>{String(index + 1).padStart(2, "0")}</span>

@@ -1823,6 +1823,34 @@
   border-top: 1px solid var(--preview-border);
 }
 
+.studio-tour-sandbox-pill,
+.studio-tour-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid #68e5ca45;
+  border-radius: 999px;
+  background: #17363e;
+  color: var(--preview-accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.studio-tour-sandbox-badge {
+  margin-left: 0;
+}
+
+.studio-tour-sheet-dock:empty {
+  display: none;
+}
+
+.studio-tour-sheet-dock {
+  margin-bottom: 10px;
+}
+
 .studio-preview .studio-preview-start-footer button {
   font: inherit;
   font-size: 12px;

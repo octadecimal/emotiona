@@ -110,7 +110,11 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await button(page, "Start Pocket Free Spins").click();
   const help = button(page, "Help");
   await help.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Game help" })).toBeVisible();
+  const gameHelp = page.getByRole("dialog", { name: "Guided tours" });
+  await expect(gameHelp).toBeVisible();
+  await expect(
+    gameHelp.getByRole("button", { name: /Game\s+Current/u }),
+  ).toHaveAttribute("aria-current", "location");
   await fitsViewport(page);
   await page.keyboard.press("Escape");
   await expect(help).toBeFocused();
@@ -193,9 +197,11 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
 
   await button(page, "Continue to Generate").click();
   await help.press("Enter");
+  const generateHelp = page.getByRole("dialog", { name: "Guided tours" });
+  await expect(generateHelp).toBeVisible();
   await expect(
-    page.getByRole("dialog", { name: "Generate help" }),
-  ).toContainText("Resume job");
+    generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
+  ).toHaveAttribute("aria-current", "location");
   await page.keyboard.press("Escape");
   await button(page, "Custom").click();
   await page.getByLabel("Seed limit", { exact: true }).fill("4288");

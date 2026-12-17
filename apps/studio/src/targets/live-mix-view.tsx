@@ -229,6 +229,7 @@ export function LiveMix({
         </button>
         <button
           type="button"
+          data-tour="targets-feature-tab"
           aria-pressed={view === "features"}
           disabled={pending}
           onClick={() => viewSignal.set("features")}
@@ -257,6 +258,7 @@ export function LiveMix({
           </dl>
           <section
             className="studio-preview-card studio-mix-card"
+            data-tour="targets-features-card"
             aria-labelledby={featuresTitle}
           >
             <div className="studio-mix-card-head">
@@ -356,6 +358,7 @@ export function LiveMix({
           </dl>
           <section
             className="studio-preview-card studio-mix-card"
+            data-tour="targets-mix"
             aria-labelledby={title}
           >
             <div className="studio-mix-card-head">
@@ -387,7 +390,7 @@ export function LiveMix({
                 quantity="contribution"
               />
             </div>
-            <div className="studio-mix-table">
+            <div className="studio-mix-table" data-tour="targets-table">
               <div
                 className="studio-mix-row studio-mix-labels"
                 aria-hidden="true"
@@ -418,6 +421,7 @@ export function LiveMix({
                     <button
                       type="button"
                       className="studio-mix-row"
+                      data-tour={`targets-row-${range}`}
                       aria-label={label}
                       aria-description={describe(
                         bucket,

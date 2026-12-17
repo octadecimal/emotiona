@@ -23,6 +23,7 @@ import {
 import type { DiscoveryClock, LiveGeneration } from "./live-state";
 import { generationRunHash, jobProgressReport, jobReport } from "./report";
 import type { GenerationReport } from "./report";
+import { useGenerationSelection } from "./selection";
 import type { SavedGenerationRun } from "./selection";
 
 export type Frame = { time: number; segment: number; report: GenerationReport };
@@ -66,6 +67,8 @@ export function useLiveGeneration(
   owner: string,
   onSaved: (run: SavedGenerationRun) => void,
 ) {
+  const selection = useGenerationSelection();
+  const storage = selection?.storage ?? "persistent";
   const [job, setJob] = useState<GenerationJob | null>(null);
   const [frames, setFrames] = useState<readonly Frame[]>([]);
   const [saved, setSaved] = useState<SavedGenerationRun | null>(null);
@@ -292,7 +295,10 @@ export function useLiveGeneration(
         );
         if (signal.aborted) return;
 
-        const deadline = generationDeadline(owner, live.id);
+        const deadline =
+          storage === "memory"
+            ? generationDeadline(owner, live.id, "memory")
+            : generationDeadline(owner, live.id);
         if (isWorking(next) && deadline !== null && Date.now() >= deadline) {
           next = await withGenerationControl(
             owner,
@@ -304,7 +310,10 @@ export function useLiveGeneration(
                 live,
                 boundJob.current,
               );
-              const latestDeadline = generationDeadline(owner, live.id);
+              const latestDeadline =
+                storage === "memory"
+                  ? generationDeadline(owner, live.id, "memory")
+                  : generationDeadline(owner, live.id);
               if (
                 !isWorking(current) ||
                 latestDeadline === null ||
@@ -391,7 +400,7 @@ export function useLiveGeneration(
       window.removeEventListener("online", reconnect);
       clock.current = observeDiscovery(clock.current, false, performance.now());
     };
-  }, [attempt, busy, live, owner]);
+  }, [attempt, busy, live, owner, storage]);
 
   async function control(action: "pause" | "resume" | "cancel") {
     if (mutation.current) return;
@@ -407,7 +416,11 @@ export function useLiveGeneration(
         live.id,
         signal,
         async () => {
-          if (action === "resume") renewGenerationDeadline(owner, live);
+          if (action === "resume") {
+            if (storage === "memory")
+              renewGenerationDeadline(owner, live, "memory");
+            else renewGenerationDeadline(owner, live);
+          }
           return verifyJob(
             await changeGenerationJob(live.id, action, owner, signal),
             live,

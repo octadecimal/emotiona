@@ -31,6 +31,8 @@ import { cellWeightRows } from "./reel-source";
 import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
 import type { LinesDraft } from "./lines-draft";
 import type { EditorProps } from "./registry";
+import { emitTourEvent, useTourHost } from "../tour-v1/signals";
+import { orchardFreeSpinsTourSeedPrefix } from "./orchard-free-spins";
 import { countStops, maxReelLength } from "./reel-constraints";
 import { hasArrangementLimits } from "./reel-weighting";
 import "./fit.css";
@@ -43,6 +45,18 @@ const candidateName = (candidate: FitCandidate) =>
   `Candidate ${candidate.iteration}`;
 const rankCode = (index: number) =>
   index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+
+const tourFitSampleSeed: readonly number[] = [
+  ...orchardFreeSpinsTourSeedPrefix,
+  0x4f,
+  0x70,
+  0x74,
+  0x69,
+  0x6d,
+  0x69,
+  0x7a,
+  0x65,
+];
 
 const rankBadgeColors = ["#68e5ca", "#a8a1f7", "#ffbf78", "#77c5fa"] as const;
 const goalPalette: Record<(typeof fitGoals)[number]["key"], string> = {
@@ -727,7 +741,11 @@ function PriorityControls({
   const { mode, preset, weights, custom } = useStudioValue(actions.priority);
   const presets = Object.entries(fitPresets);
   return (
-    <fieldset className="studio-fit-fieldset" disabled={disabled}>
+    <fieldset
+      className="studio-fit-fieldset"
+      data-tour="optimize-priority"
+      disabled={disabled}
+    >
       <legend className="studio-preview-sr-only">Priorities</legend>
       <div
         className="studio-fit-switch studio-fit-prefs"
@@ -880,7 +898,7 @@ function ScopeControls({
       ? scope
       : undefined;
   return (
-    <div className="studio-fit-scope">
+    <div className="studio-fit-scope" data-tour="optimize-scope">
       <h3>Allowed changes</h3>
       <fieldset className="studio-fit-fieldset" disabled={disabled}>
         <legend className="studio-preview-sr-only">Allowed changes</legend>
@@ -1130,6 +1148,7 @@ function CandidateInspectorBody({
       <button
         type="button"
         className="studio-preview-primary studio-preview-full"
+        data-tour="optimize-apply"
         disabled={!chosen || !preview || applying || pending || !!problem}
         onClick={() => void actions.apply()}
       >
@@ -1251,6 +1270,7 @@ function CompareCandidatesCard({
         {ranking.length > 0 && (
           <div
             className="studio-fit-ranked"
+            data-tour="optimize-candidates"
             role="region"
             aria-label="Ranked candidates"
             tabIndex={0}
@@ -1399,6 +1419,7 @@ export function FitView({
   openStage,
 }: EditorProps<LinesDraft>) {
   const viewer = useStudioPreviewViewer();
+  const tourHost = useTourHost();
   const { openInspector } = useStageInspector();
   const session = fitSession(draft);
   const current = useStudioValue(draft.revision);
@@ -1508,6 +1529,16 @@ export function FitView({
     session.select(candidate);
     setInspectorMode("candidate");
     openInspector();
+    emitTourEvent({ type: "optimize:candidate" });
+  };
+
+  const startFit = () => {
+    void session.start(
+      viewer,
+      tourHost?.active
+        ? { ephemeral: true, sampleSeed: tourFitSampleSeed }
+        : undefined,
+    );
   };
 
   const runningRatio =
@@ -1552,8 +1583,9 @@ export function FitView({
                 <button
                   type="button"
                   className="studio-preview-primary studio-preview-full"
+                  data-tour="optimize-run"
                   disabled={runDisabled}
-                  onClick={() => void session.start(viewer)}
+                  onClick={startFit}
                 >
                   Compare fits
                 </button>
@@ -1573,7 +1605,11 @@ export function FitView({
         </div>
       </StageInspector>
 
-      <section className="studio-preview-card" aria-labelledby={heading}>
+      <section
+        className="studio-preview-card"
+        data-tour="optimize-card"
+        aria-labelledby={heading}
+      >
         <div className="studio-fit-lead">
           <div>
             <h2 id={heading}>Fit natural odds</h2>
@@ -1692,6 +1728,7 @@ export function FitView({
                 <button
                   type="button"
                   className="studio-preview-outline studio-fit-sm"
+                  data-tour="optimize-priorities-trigger"
                   onClick={openTuning}
                 >
                   Priorities
@@ -1703,8 +1740,9 @@ export function FitView({
                       ? "studio-preview-soft studio-fit-sm"
                       : "studio-preview-primary studio-fit-sm"
                   }
+                  data-tour="optimize-run"
                   disabled={runDisabled}
-                  onClick={() => void session.start(viewer)}
+                  onClick={startFit}
                 >
                   Run comparison
                 </button>

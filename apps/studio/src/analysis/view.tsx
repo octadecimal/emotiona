@@ -2,6 +2,11 @@ import { useCallback, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import {
+  signal,
+  useStudioValue,
+  type StudioDraft,
+} from "../studio-preview/draft";
+import {
   StageInspector,
   useStageInspector,
 } from "../studio-preview/inspector-slot";
@@ -11,12 +16,12 @@ import {
   sum,
   type AllocationFraction,
 } from "../targets/allocation-fraction";
+import { emitTourEvent } from "../tour-v1/signals";
 import {
   BreakdownInspector,
   BreakdownView,
   breakdownViews,
   type BreakdownInspectorState,
-  type BreakdownName,
   type BreakdownSelectionState,
 } from "./breakdown-view";
 import {
@@ -82,12 +87,44 @@ const sourceColors = {
 type Metric = (typeof metrics)[number]["key"];
 type ResultView = "Overview" | "Distribution";
 const sampleViews = ["Sessions", "Convergence"] as const;
-type View =
-  | ResultView
-  | BreakdownName
-  | (typeof sampleViews)[number]
-  | "Compare Runs"
-  | "Parameter Sweep";
+export const analyzeViews = [
+  "Overview",
+  "Distribution",
+  "Sessions",
+  "Symbols & Lines",
+  "Features",
+  "Pool Diversity",
+  "Convergence",
+  "Compare Runs",
+  "Parameter Sweep",
+] as const;
+export type AnalyzeView = (typeof analyzeViews)[number];
+type View = AnalyzeView;
+
+const analyzeViewSignals = new WeakMap<
+  StudioDraft<unknown>,
+  ReturnType<typeof signal<AnalyzeView>>
+>();
+
+export function analyzeView(draft: StudioDraft<unknown>) {
+  const existing = analyzeViewSignals.get(draft);
+  if (existing) return existing;
+  const view = signal<AnalyzeView>("Overview");
+  analyzeViewSignals.set(draft, view);
+  return view;
+}
+
+const navTourIds: Readonly<Record<AnalyzeView, string>> = {
+  Overview: "analyze-nav-overview",
+  Distribution: "analyze-nav-distribution",
+  Sessions: "analyze-nav-sessions",
+  "Symbols & Lines": "analyze-nav-symbols-lines",
+  Features: "analyze-nav-features",
+  "Pool Diversity": "analyze-nav-pool-diversity",
+  Convergence: "analyze-nav-convergence",
+  "Compare Runs": "analyze-nav-compare-runs",
+  "Parameter Sweep": "analyze-nav-parameter-sweep",
+};
 type Experiments = { compare: ReactNode; sweep: ReactNode };
 type Source = {
   readonly label: keyof typeof sourceColors;
@@ -212,13 +249,19 @@ function MetricSwitch({
       className="analysis-metric-switch"
       role="group"
       aria-label="Distribution metric"
+      data-tour="analyze-metric-switch"
     >
       {metrics.map(({ key, label }) => (
         <button
           key={key}
           type="button"
           aria-pressed={metric === key}
-          onClick={() => setMetric(key)}
+          onClick={() => {
+            if (key !== metric) {
+              setMetric(key);
+              emitTourEvent({ type: "analyze:metric" });
+            }
+          }}
         >
           {label}
         </button>
@@ -300,6 +343,7 @@ function Navigation({
                 {enabledViews.has(name) ? (
                   <button
                     type="button"
+                    data-tour={navTourIds[name as AnalyzeView]}
                     aria-current={view === name ? "page" : undefined}
                     onClick={() => select(name as View)}
                   >
@@ -427,7 +471,7 @@ function CompactHeader({
 
 function OverviewKpis({ final }: { final: ReturnSummary }) {
   return (
-    <dl className="analysis-kpis">
+    <dl className="analysis-kpis" data-tour="analyze-overview">
       <Definition name={final.mean ? "Final RTP" : "Assigned RTP"}>
         {ratio(final.rtp)}
       </Definition>
@@ -1151,6 +1195,7 @@ export function AnalysisReport({
   runId,
   selection,
   draft,
+  studioDraft,
   experiments,
   compareState,
   sweepState,
@@ -1160,13 +1205,26 @@ export function AnalysisReport({
   runId?: string;
   selection?: SampleSelection;
   draft?: LinesDraft;
+  studioDraft?: StudioDraft<unknown>;
   experiments?: Experiments;
   compareState?: CompareRunsInspectorState | null;
   sweepState?: ParameterSweepInspectorState | null;
   empty?: ReactNode;
 }) {
   const { openInspector } = useStageInspector();
-  const [view, setView] = useState<View>("Overview");
+  const [fallbackViewSignal] = useState(() => signal<View>("Overview"));
+  const activeViewSignal = studioDraft
+    ? analyzeView(studioDraft)
+    : fallbackViewSignal;
+  const view = useStudioValue(activeViewSignal);
+  const setView = useCallback(
+    (next: View | ((current: View) => View)) => {
+      activeViewSignal.set(
+        typeof next === "function" ? next(activeViewSignal.get()) : next,
+      );
+    },
+    [activeViewSignal],
+  );
   const [metric, setMetric] = useState<Metric>("rtp");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);

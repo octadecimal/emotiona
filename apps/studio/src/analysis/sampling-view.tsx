@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { emitTourEvent } from "../tour-v1/signals";
 import type { Analysis } from "./evidence";
 import { approximate, wager } from "./report";
 import {
@@ -446,7 +447,10 @@ function SessionResultsBody({
           })}
         </div>
       </div>
-      <div className="studio-preview-line">
+      <div
+        className="studio-preview-line"
+        data-tour="analyze-sessions-controls"
+      >
         <div className="analysis-toolbar">
           <strong>Session #{selected.id}</strong>
           <span className="analysis-run-tag">Net change · wager units</span>
@@ -597,7 +601,10 @@ function ConvergenceResults({
     : null;
   return (
     <>
-      <section className="studio-preview-card analysis-sample-card">
+      <section
+        className="studio-preview-card analysis-sample-card"
+        data-tour="analyze-convergence"
+      >
         <div className="analysis-toolbar">
           <h3>RTP convergence</h3>
           <button
@@ -891,6 +898,7 @@ export function SamplingView({
               <div className="analysis-sample-options">
                 <button
                   type="submit"
+                  data-tour="analyze-sessions-run"
                   className={
                     sample ? "studio-preview-outline" : "studio-preview-soft"
                   }
@@ -933,19 +941,21 @@ export function SamplingView({
           {sessionState && (
             <SessionResultsBody
               state={sessionState}
-              onRankChange={(nextRank) =>
+              onRankChange={(nextRank) => {
                 onSessionStateChange?.({
                   ...sessionState,
                   rank: nextRank,
                   round: sessionState.sample.size,
-                })
-              }
-              onRoundChange={(nextRound) =>
+                });
+                emitTourEvent({ type: "analyze:session-scrub" });
+              }}
+              onRoundChange={(nextRound) => {
                 onSessionStateChange?.({
                   ...sessionState,
                   round: nextRound,
-                })
-              }
+                });
+                emitTourEvent({ type: "analyze:session-scrub" });
+              }}
             />
           )}
           {sample && (
@@ -1023,6 +1033,7 @@ export function SamplingView({
             <div className="analysis-sample-options">
               <button
                 type="submit"
+                data-tour="analyze-convergence-run"
                 className={
                   activeConvergence
                     ? "studio-preview-outline"

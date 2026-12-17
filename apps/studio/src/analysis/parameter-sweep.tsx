@@ -530,7 +530,10 @@ export function ParameterSweep({
           </span>
         )}
       </div>
-      <div className="studio-preview-card experiment-card">
+      <div
+        className="studio-preview-card experiment-card"
+        data-tour="analyze-parameter-sweep"
+      >
         <p>
           Test one paytable award at a lower value, its current value and an
           upper value. Each job uses its own snapshot and the same target plan

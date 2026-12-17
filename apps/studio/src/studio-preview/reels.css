@@ -146,6 +146,11 @@
   line-height: 1;
 }
 
+.studio-reel-scrubber {
+  display: grid;
+  gap: 10px;
+}
+
 .studio-reel-controls {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { buildAllocationLedger } from "../targets/lines-allocation";
@@ -31,7 +31,7 @@ it("opens Export on Readiness after opting into Studio", async () => {
   expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
 });
 
-it("guides the feature example through optional fitting with stage-specific help", async () => {
+it("guides the feature example through optional fitting with stage-aware tour help", async () => {
   const user = userEvent.setup();
   render(
     <StudioPreviewHost registry={studioPreviewRegistry} viewer="guide-test">
@@ -41,40 +41,50 @@ it("guides the feature example through optional fitting with stage-specific help
   await user.click(
     screen.getByRole("button", { name: "Start Pocket Free Spins" }),
   );
-  async function readHelp(stage: string, guidance: string) {
+  async function readHelp(stage: string, subsection?: string) {
     const trigger = screen.getByRole("button", { name: "Help" });
     trigger.focus();
     await user.keyboard("{Enter}");
-    const dialog = screen.getByRole("dialog", { name: `${stage} help` });
+    const dialog = screen.getByRole("dialog", { name: "Guided tours" });
     expect(dialog).toBeVisible();
-    expect(dialog).toHaveTextContent(guidance);
+    const current = within(dialog).getByRole("button", {
+      name: new RegExp(`^${stage}\\s+Current$`, "u"),
+    });
+    expect(current).toHaveAttribute("aria-current", "location");
+    if (subsection) {
+      expect(
+        within(dialog).getByRole("button", {
+          name: new RegExp(`^${subsection}`, "u"),
+        }),
+      ).toBeVisible();
+    }
     await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   }
 
-  await readHelp("Game", "Name a revision");
+  await readHelp("Game", "Overview");
   await user.click(screen.getByRole("button", { name: "Continue to Targets" }));
-  await readHelp("Targets", "exact payouts");
+  await readHelp("Targets");
   expect(
     screen.getByRole("button", { name: "Continue to Generate" }),
   ).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Open Optimize" }));
-  await readHelp("Optimize", "Undo fit");
+  await readHelp("Optimize");
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
-  await readHelp("Generate", "Resume job");
-  for (const [stage, guidance] of [
-    ["Analyze", "Parameter Sweep"],
-    ["Export", "valid replay evidence"],
+  await readHelp("Generate");
+  for (const [stage, subsection] of [
+    ["Analyze", "Results"],
+    ["Export", "Readiness"],
   ] as const) {
     screen.getByRole("button", { name: stage }).focus();
     await user.keyboard("{Enter}");
     expect(
       screen.getByRole("heading", { name: stage, level: 1 }),
     ).toHaveFocus();
-    await readHelp(stage, guidance);
+    await readHelp(stage, subsection);
   }
 });
 
