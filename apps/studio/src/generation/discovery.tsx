@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import {
   activateSuccessChime,
@@ -9,8 +9,11 @@ import {
   StageInspector,
   useStageInspector,
 } from "../studio-preview/inspector-slot";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import { buildAllocationLedger } from "../targets/lines-allocation";
 import { multiplier } from "../targets/live-mix-display";
 import { emitTourEvent } from "../tour-v1/signals";
+import { buildSeedTimeline, reportAtDraw } from "./discovery-timeline";
 import type { Frame } from "./live-run";
 import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
@@ -24,8 +27,19 @@ const vesselShades = [
   "#ffbd75",
   "#ff869f",
 ] as const;
-const chimeFrequencies = [392, 440, 523, 587, 659, 784] as const;
-const particleIndices = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const chimeFrequencies = [523, 587, 659, 784, 880, 988] as const;
+const particleIndices = [0, 1, 2, 3, 4, 5, 6] as const;
+const chimesStorageKey = "emotiona:generation-chimes";
+const milestoneHoldMs = 460;
+const fastGraceMs = 1500;
+
+export const playbackSpeeds = [
+  { label: "0.5×", durationMs: 24_000 },
+  { label: "1×", durationMs: 14_500 },
+  { label: "2×", durationMs: 7_200 },
+  { label: "4×", durationMs: 3_600 },
+  { label: "Max", durationMs: 0 },
+] as const;
 
 const percent = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 const formatTime = (ms: number) => {
@@ -33,8 +47,155 @@ const formatTime = (ms: number) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${Math.floor(ms / 100) % 10}`;
 };
 
+export function formatRate(rate: number): string {
+  if (rate >= 1000) return `${(rate / 1000).toFixed(1)}k/s`;
+  return `${Math.round(rate).toLocaleString()}/s`;
+}
+
 export function vesselShade(index: number): string {
   return vesselShades[index % vesselShades.length] ?? "#68e5ca";
+}
+
+function readChimesPreference(): boolean {
+  try {
+    return localStorage.getItem(chimesStorageKey) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeChimesPreference(on: boolean) {
+  try {
+    localStorage.setItem(chimesStorageKey, on ? "on" : "off");
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+function fractionPercent(numerator: bigint, denominator: bigint): number {
+  if (denominator === 0n) return 0;
+  return Number((numerator * 100_000_000n) / denominator) / 1_000_000;
+}
+
+export function buildPlaceholderGroups(
+  targets: LinesDraft["targets"] | undefined,
+  maxRetained: number,
+): GenerationReport["groups"] {
+  if (!targets) return [];
+  const ledger = buildAllocationLedger(targets);
+  const rawGroups: {
+    id: string;
+    name: string;
+    minimum: number;
+    chance: number;
+    buckets: { payout: bigint; probability: number; min: number }[];
+  }[] = [];
+
+  const zeroChance = fractionPercent(
+    ledger.zero.probability.numerator,
+    ledger.zero.probability.denominator,
+  );
+  if (zeroChance > 0) {
+    const min = Math.max(1, ledger.zero.minima.distinctSeeds ?? 0);
+    rawGroups.push({
+      id: "0",
+      name: "No win",
+      minimum: ledger.zero.minima.distinctSeeds ?? 0,
+      chance: zeroChance,
+      buckets: [{ payout: 0n, probability: zeroChance, min }],
+    });
+  }
+
+  for (const [index, range] of ledger.ranges.entries()) {
+    const inputRange = targets.ranges[index];
+    const lower = inputRange?.lower ?? range.remainder.lower;
+    const rawUpper = inputRange?.upper ?? range.remainder.upper;
+    const upper =
+      inputRange && index < targets.ranges.length - 1 && rawUpper > lower
+        ? rawUpper - 1n
+        : rawUpper;
+    const exacts = range.exacts
+      .map((exact) => {
+        const probability = fractionPercent(
+          exact.probability.numerator,
+          exact.probability.denominator,
+        );
+        return {
+          payout: exact.payout,
+          probability,
+          min: Math.max(1, exact.minima.distinctSeeds ?? 0),
+        };
+      })
+      .filter((item) => item.probability > 0);
+    const chance = exacts.reduce((sum, item) => sum + item.probability, 0);
+    if (exacts.length === 0 && chance <= 0) continue;
+    rawGroups.push({
+      id: lower.toString(),
+      name: payoutRange(lower, upper),
+      minimum: range.minima.distinctSeeds ?? 0,
+      chance,
+      buckets: exacts,
+    });
+  }
+
+  const totalFloor = rawGroups.reduce(
+    (sum, group) =>
+      sum +
+      Math.max(
+        group.minimum,
+        group.buckets.reduce((bSum, b) => bSum + b.min, 0),
+      ),
+    0,
+  );
+  const surplus = Math.max(0, maxRetained - totalFloor);
+  const totalChance = Math.max(
+    0.0001,
+    rawGroups.reduce((sum, group) => sum + group.chance, 0),
+  );
+
+  return rawGroups.map((group) => {
+    const groupFloor = Math.max(
+      group.minimum,
+      group.buckets.reduce((sum, b) => sum + b.min, 0),
+    );
+    const groupCap =
+      maxRetained > 0
+        ? Math.max(
+            groupFloor,
+            groupFloor + Math.round((surplus * group.chance) / totalChance),
+          )
+        : undefined;
+    const groupChance = Math.max(0.0001, group.chance);
+    return {
+      id: group.id,
+      name: group.name,
+      minimum: group.minimum,
+      retained: 0,
+      covered: 0,
+      chance: group.chance,
+      retentionCap: groupCap,
+      saturatedCount: 0,
+      saturated: false,
+      buckets: group.buckets.map((bucket) => ({
+        payout: bucket.payout,
+        probability: bucket.probability,
+        retentionCap:
+          groupCap !== undefined
+            ? Math.max(
+                bucket.min,
+                Math.round((groupCap * bucket.probability) / groupChance),
+              )
+            : undefined,
+        saturated: false,
+        diversity: {
+          distinctSeeds: 0,
+          grids: 0,
+          patterns: 0,
+          experiences: 0,
+        },
+      })),
+    };
+  });
 }
 
 function shortVesselLabel(name: string, isLastGroup: boolean): string {
@@ -59,6 +220,318 @@ function groupRtpContribution(
   return group.buckets.reduce(
     (sum, item) => sum + (Number(item.payout) / 1_000_000) * item.probability,
     0,
+  );
+}
+
+export type CommandBarVcr = {
+  playing: boolean;
+  atEnd: boolean;
+  canPlayback: boolean;
+  speedLabel: string;
+  sound: boolean;
+  isLiveStreaming: boolean;
+  isScrubbedBack: boolean;
+  onRewind: () => void;
+  onTogglePlay: () => void;
+  onCycleSpeed: () => void;
+  onJumpEnd: () => void;
+  onToggleChimes: () => void;
+};
+
+export type CommandStripProps = {
+  statusText: string;
+  beaconState: "idle" | "live" | "warn" | "done";
+  cursor: { searched: number; budget: number } | null;
+  idleSummary?: string | undefined;
+  jobIdShort?: string | undefined;
+  roundsPerSecond?: number | null | undefined;
+  progressPct: number;
+  warnProgress?: boolean | undefined;
+  shortfallBadge?: number | undefined;
+  onReviewShortfall?: (() => void) | undefined;
+  vcr?: CommandBarVcr | undefined;
+  onStartDefault?: (() => void) | undefined;
+  startDisabled?: boolean | undefined;
+  onPauseJob?: (() => void) | undefined;
+  onResumeJob?: (() => void) | undefined;
+  onEndSearch?: (() => void) | undefined;
+  jobActionsDisabled?: boolean | undefined;
+  onExtendBudget?: (() => void) | undefined;
+  onAnalyze?: (() => void) | undefined;
+  onOpenBudget?: (() => void) | undefined;
+  failureMessage?: string | null | undefined;
+  issue?: string | undefined;
+  canReconnect?: boolean | undefined;
+  onReconnect?: (() => void) | undefined;
+  canForget?: boolean | undefined;
+  onForget?: (() => void) | undefined;
+};
+
+export function CommandStrip({
+  statusText,
+  beaconState,
+  cursor,
+  idleSummary,
+  jobIdShort,
+  roundsPerSecond,
+  progressPct,
+  warnProgress = false,
+  shortfallBadge,
+  onReviewShortfall,
+  vcr,
+  onStartDefault,
+  startDisabled = false,
+  onPauseJob,
+  onResumeJob,
+  onEndSearch,
+  jobActionsDisabled = false,
+  onExtendBudget,
+  onAnalyze,
+  onOpenBudget,
+  failureMessage,
+  issue,
+  canReconnect = false,
+  onReconnect,
+  canForget = false,
+  onForget,
+}: CommandStripProps) {
+  const hasSubRow = Boolean(failureMessage || issue || canReconnect);
+  const clampedPct = Math.max(0, Math.min(100, progressPct));
+  const beaconClass =
+    beaconState === "idle"
+      ? " is-idle"
+      : beaconState === "warn"
+        ? " is-warn"
+        : beaconState === "live"
+          ? " is-live"
+          : "";
+  const playLabel = vcr
+    ? vcr.playing || (vcr.isLiveStreaming && !vcr.isScrubbedBack)
+      ? "⏸ Pause"
+      : vcr.atEnd && !vcr.isLiveStreaming
+        ? "↺ Replay"
+        : "▶ Play"
+    : "▶ Play";
+
+  return (
+    <section className="generation-cmdbar" aria-label="Live search">
+      <div className="generation-cmd-main">
+        <div className="generation-cmd-left">
+          <span
+            className={`generation-beacon${beaconClass}`}
+            aria-hidden="true"
+          />
+          <span className="generation-cmd-phase" role="status">
+            {statusText}
+          </span>
+          {cursor ? (
+            <span className="generation-cmd-cursor">
+              <strong data-testid="live-cursor">
+                {cursor.searched.toLocaleString()} /{" "}
+                {cursor.budget.toLocaleString()}
+              </strong>{" "}
+              seeds
+            </span>
+          ) : idleSummary ? (
+            <span className="generation-cmd-cursor">{idleSummary}</span>
+          ) : null}
+          {jobIdShort && (
+            <span className="generation-cmd-pill" title={`Job ${jobIdShort}`}>
+              <code>{jobIdShort}</code>
+            </span>
+          )}
+          {roundsPerSecond !== undefined &&
+            roundsPerSecond !== null &&
+            roundsPerSecond > 0 && (
+              <span className="generation-cmd-pill">
+                <b>{formatRate(roundsPerSecond)}</b>
+              </span>
+            )}
+          {shortfallBadge !== undefined &&
+            shortfallBadge > 0 &&
+            onReviewShortfall && (
+              <button
+                type="button"
+                className="generation-warn-pill"
+                onClick={onReviewShortfall}
+              >
+                ⚠ {shortfallBadge.toLocaleString()} shortfall
+              </button>
+            )}
+        </div>
+
+        <div className="generation-cmd-right">
+          {vcr && (
+            <div
+              className="generation-vcr"
+              role="group"
+              aria-label="Playback controls"
+            >
+              <button
+                type="button"
+                aria-label="Rewind"
+                title="Rewind"
+                disabled={!vcr.canPlayback}
+                onClick={vcr.onRewind}
+              >
+                ⏮
+              </button>
+              <button
+                type="button"
+                className="studio-preview-primary generation-play-btn"
+                disabled={!vcr.isLiveStreaming && !vcr.canPlayback}
+                onClick={vcr.onTogglePlay}
+              >
+                {playLabel}
+              </button>
+              <button
+                type="button"
+                className="generation-spd-btn"
+                aria-label="Playback speed"
+                title="Playback speed"
+                disabled={!vcr.canPlayback}
+                onClick={vcr.onCycleSpeed}
+              >
+                {vcr.speedLabel}
+              </button>
+              <button
+                type="button"
+                aria-label={
+                  vcr.isLiveStreaming && vcr.isScrubbedBack
+                    ? "Follow live"
+                    : "Jump to end"
+                }
+                title={
+                  vcr.isLiveStreaming && vcr.isScrubbedBack
+                    ? "Follow live"
+                    : "Jump to end"
+                }
+                disabled={!vcr.canPlayback && !vcr.isScrubbedBack}
+                onClick={vcr.onJumpEnd}
+              >
+                ⏭
+              </button>
+              <button
+                type="button"
+                className={vcr.sound ? "studio-preview-soft" : undefined}
+                aria-label={vcr.sound ? "Chimes on" : "Chimes off"}
+                aria-pressed={vcr.sound}
+                title="Milestone chimes"
+                onClick={vcr.onToggleChimes}
+              >
+                🔔
+              </button>
+            </div>
+          )}
+          {onStartDefault && (
+            <button
+              type="button"
+              className="studio-preview-primary generation-cmd-start"
+              disabled={startDisabled}
+              onClick={onStartDefault}
+            >
+              ▶ Start search
+            </button>
+          )}
+          {onPauseJob && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              disabled={jobActionsDisabled}
+              onClick={onPauseJob}
+            >
+              Pause job
+            </button>
+          )}
+          {onResumeJob && (
+            <button
+              type="button"
+              className="studio-preview-soft"
+              disabled={jobActionsDisabled}
+              onClick={onResumeJob}
+            >
+              Resume job
+            </button>
+          )}
+          {onEndSearch && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              disabled={jobActionsDisabled}
+              onClick={onEndSearch}
+            >
+              End search
+            </button>
+          )}
+          {onExtendBudget && (
+            <button
+              type="button"
+              className="studio-preview-soft"
+              onClick={onExtendBudget}
+            >
+              Extend budget
+            </button>
+          )}
+          {onAnalyze && (
+            <button
+              type="button"
+              className="studio-preview-soft"
+              onClick={onAnalyze}
+            >
+              Analyze →
+            </button>
+          )}
+          {onOpenBudget && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              title="Budget & new search"
+              onClick={onOpenBudget}
+            >
+              Budget
+            </button>
+          )}
+        </div>
+      </div>
+
+      {hasSubRow && (
+        <div className="generation-cmd-sub">
+          {failureMessage && (
+            <p className="generation-cmd-note">{failureMessage}</p>
+          )}
+          {issue && <p role="alert">{issue}</p>}
+          {canReconnect && (
+            <div className="studio-preview-actions generation-actions">
+              {onReconnect && (
+                <button
+                  type="button"
+                  className="studio-preview-soft"
+                  onClick={onReconnect}
+                >
+                  Reconnect
+                </button>
+              )}
+              {canForget && onForget && (
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  onClick={onForget}
+                >
+                  Forget unavailable search
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        className={`generation-cmd-progress${warnProgress ? " is-warn" : ""}`}
+        aria-hidden="true"
+      >
+        <i style={{ width: `${clampedPct}%` }} />
+      </div>
+    </section>
   );
 }
 
@@ -520,7 +993,12 @@ function HistoryChart({
 
 export const Discovery = memo(function Discovery({
   frames,
+  placeholderGroups,
+  placeholderMaxRetained = 2048,
+  runId,
+  autoPlay = false,
   liveRunning = false,
+  commandBar,
   onViewTarget,
   weightedPayouts,
   dirtyPayout,
@@ -528,7 +1006,12 @@ export const Discovery = memo(function Discovery({
   inspectorOverride,
 }: {
   frames: readonly Frame[];
+  placeholderGroups?: GenerationReport["groups"] | undefined;
+  placeholderMaxRetained?: number | undefined;
+  runId?: string | undefined;
+  autoPlay?: boolean | undefined;
   liveRunning?: boolean;
+  commandBar?: Omit<CommandStripProps, "vcr" | "progressPct"> | undefined;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
   weightedPayouts?: ReadonlySet<string> | undefined;
@@ -539,22 +1022,36 @@ export const Discovery = memo(function Discovery({
   const { openInspector } = useStageInspector();
   const first = frames[0];
   const latest = frames.at(-1);
-  const [cursor, setCursor] = useState<number | null>(null);
+  const timeline = useMemo(
+    () => (latest ? buildSeedTimeline(latest.report) : null),
+    [latest],
+  );
+
+  const [frameCursor, setFrameCursor] = useState<number | null>(null);
+  const [timelineDraw, setTimelineDraw] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<1 | 2 | 4>(1);
-  const [sound, setSound] = useState(false);
+  const [speedIdx, setSpeedIdx] = useState(1); // 1× (14.5s)
+  const [sound, setSound] = useState<boolean>(readChimesPreference);
+  const [streakIds, setStreakIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const completedRef = useRef<Set<string>>(new Set());
   const allowChimeRef = useRef(false);
   const wasFollowingLiveRef = useRef(false);
+  const startedAtRef = useRef<number>(performance.now());
+  const autoPlayedRef = useRef<string | null>(null);
+  const streamedMidRunRef = useRef(false);
+  const holdUntilRef = useRef(0);
   const [reduced, setReduced] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const [selection, setSelection] = useState<string>();
   const [page, setPage] = useState(0);
   const [metric, setMetric] = useState<"retained" | "missingKeys">("retained");
+
+  const speed = playbackSpeeds[speedIdx] ?? playbackSpeeds[1];
   const end = latest?.time ?? 0;
-  const advancing = playing && cursor !== null && cursor < end;
-  const followingLive = liveRunning && cursor === null;
+  const isIdle = !first || !latest;
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -563,41 +1060,184 @@ export const Discovery = memo(function Discovery({
     return () => query.removeEventListener("change", update);
   }, []);
 
+  // Track run transitions for fast-job grace choreography.
   useEffect(() => {
-    if (!advancing) return;
+    startedAtRef.current = performance.now();
+    streamedMidRunRef.current = false;
+    holdUntilRef.current = 0;
+    setStreakIds(new Set());
+    setTimelineDraw(null);
+    setFrameCursor(null);
+    setPlaying(false);
+  }, [runId]);
+
+  useEffect(() => {
+    if (liveRunning && latest && latest.report.searched > 0 && !timeline) {
+      if (performance.now() - startedAtRef.current > fastGraceMs) {
+        streamedMidRunRef.current = true;
+      }
+    }
+  }, [liveRunning, latest, timeline]);
+
+  // Auto-start 14.5s choreographed show when a fast run completes with outcomes.
+  useEffect(() => {
+    const key = runId ?? latest?.report.runHash ?? null;
+    if (
+      !timeline ||
+      !autoPlay ||
+      reduced ||
+      speed.durationMs === 0 ||
+      timeline.searched <= 0 ||
+      key === null ||
+      autoPlayedRef.current === key
+    ) {
+      return;
+    }
+    autoPlayedRef.current = key;
+    if (
+      !streamedMidRunRef.current &&
+      performance.now() - startedAtRef.current <= fastGraceMs
+    ) {
+      holdUntilRef.current = 0;
+      setStreakIds(new Set());
+      setTimelineDraw(0);
+      setPlaying(true);
+    }
+  }, [
+    autoPlay,
+    latest?.report.runHash,
+    reduced,
+    runId,
+    speed.durationMs,
+    timeline,
+  ]);
+
+  // Snap to end immediately if reduced motion turns on during playback.
+  useEffect(() => {
+    if (!reduced) return;
+    setPlaying(false);
+    setStreakIds(new Set());
+    if (timeline) setTimelineDraw(timeline.searched);
+  }, [reduced, timeline]);
+
+  // RAF loop for choreographed SeedTimeline playback (10-20s show).
+  const activeTimelineDraw = timeline
+    ? Math.max(
+        0,
+        Math.min(timeline.searched, timelineDraw ?? timeline.searched),
+      )
+    : null;
+  const timelineAdvancing =
+    Boolean(timeline) &&
+    playing &&
+    !reduced &&
+    speed.durationMs > 0 &&
+    activeTimelineDraw !== null &&
+    activeTimelineDraw < (timeline?.searched ?? 0);
+
+  useEffect(() => {
+    if (!timelineAdvancing || !timeline) return;
+    let rafId = 0;
+    let lastT = performance.now();
+    let currentDraw = activeTimelineDraw ?? 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(80, Math.max(0, now - lastT));
+      lastT = now;
+      if (now >= holdUntilRef.current) {
+        setStreakIds((prev) => (prev.size > 0 ? new Set() : prev));
+        const step = (timeline.searched / speed.durationMs) * dt;
+        const prev = currentDraw;
+        let next = Math.min(timeline.searched, prev + step);
+        const hit = timeline.fillMilestones.find(
+          (milestone) => prev < milestone.draw && next >= milestone.draw,
+        );
+        if (hit) {
+          next = hit.draw;
+          holdUntilRef.current = now + milestoneHoldMs;
+          setStreakIds(new Set(hit.groupIds));
+          if (sound) {
+            hit.groupIds.forEach((groupId, idx) => {
+              const groupIdx = Math.max(
+                0,
+                timeline.groups.findIndex((g) => g.id === groupId),
+              );
+              const freq =
+                chimeFrequencies[groupIdx % chimeFrequencies.length] ?? 523;
+              playBucketChime(freq, idx * 0.08);
+            });
+          }
+        }
+        currentDraw = next;
+        setTimelineDraw(next);
+        if (next >= timeline.searched) {
+          setPlaying(false);
+          return;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [sound, speed.durationMs, timeline, timelineAdvancing]);
+
+  // Frame-based playback fallback when outcomes timeline is unavailable.
+  const frameAdvancing =
+    !timeline && playing && frameCursor !== null && frameCursor < end;
+  const followingLive = liveRunning && frameCursor === null && !timeline;
+
+  useEffect(() => {
+    if (!frameAdvancing) return;
     let last = performance.now();
+    const rateFactor =
+      speed.durationMs === 0 ? 10 : Math.max(0.5, 14_500 / speed.durationMs);
     const timer = window.setInterval(
       () => {
         const now = performance.now();
-        const delta = (now - last) * speed;
+        const delta = (now - last) * rateFactor;
         last = now;
         allowChimeRef.current = true;
-        setCursor((previous) => Math.min(end, (previous ?? 0) + delta));
+        setFrameCursor((previous) => {
+          const next = Math.min(end, (previous ?? 0) + delta);
+          if (next >= end) setPlaying(false);
+          return next;
+        });
       },
       reduced ? 500 : 100,
     );
     return () => window.clearInterval(timer);
-  }, [advancing, end, reduced, speed]);
+  }, [end, frameAdvancing, reduced, speed.durationMs]);
 
   const time =
-    first && latest ? Math.min(end, Math.max(first.time, cursor ?? end)) : 0;
+    first && latest
+      ? Math.min(end, Math.max(first.time, frameCursor ?? end))
+      : 0;
   const after = frames.findIndex((sample) => sample.time > time);
-  const shown =
+  const frameShown =
     first && latest
       ? after === -1
         ? latest
         : (frames[after - 1] ?? first)
       : undefined;
 
+  const displayReport = useMemo(() => {
+    if (timeline && latest && activeTimelineDraw !== null) {
+      return reportAtDraw(latest.report, timeline, activeTimelineDraw);
+    }
+    return frameShown?.report;
+  }, [activeTimelineDraw, frameShown?.report, latest, timeline]);
+
+  // Frame-mode chimes (streaming /progress or frame-only unit tests).
   useEffect(() => {
-    if (!shown) return;
+    if (timeline || !frameShown) return;
     const canChime =
       sound &&
       (allowChimeRef.current || (followingLive && wasFollowingLiveRef.current));
     allowChimeRef.current = false;
     wasFollowingLiveRef.current = followingLive;
     const nextDone = new Set<string>();
-    shown.report.groups.forEach((item, index) => {
+    frameShown.report.groups.forEach((item, index) => {
       const fill =
         item.minimum === 0
           ? item.covered / Math.max(1, item.buckets.length)
@@ -612,57 +1252,250 @@ export const Discovery = memo(function Discovery({
       }
     });
     completedRef.current = nextDone;
-  }, [followingLive, shown, sound]);
+  }, [followingLive, frameShown, sound, timeline]);
 
-  if (!first || !latest || !shown) return null;
-
-  const visibleGroups = shown.report.groups.slice(
-    page * pageSize,
-    (page + 1) * pageSize,
-  );
+  const groups = displayReport?.groups ?? placeholderGroups ?? [];
+  const visibleGroups = groups.slice(page * pageSize, (page + 1) * pageSize);
   const selectedIndex = visibleGroups.findIndex(({ id }) => id === selection);
-  const group =
-    (selectedIndex >= 0 ? visibleGroups[selectedIndex] : undefined) ??
-    visibleGroups[0];
+  const group = !isIdle
+    ? ((selectedIndex >= 0 ? visibleGroups[selectedIndex] : undefined) ??
+      visibleGroups[0])
+    : selectedIndex >= 0
+      ? visibleGroups[selectedIndex]
+      : undefined;
   const groupShade = vesselShade(
     page * pageSize + (selectedIndex >= 0 ? selectedIndex : 0),
   );
-  const fullBucketCount = shown.report.groups.filter((item) => {
-    const fill =
-      item.minimum === 0
-        ? item.covered / Math.max(1, item.buckets.length)
-        : item.retained / item.minimum;
-    return fill >= 1;
-  }).length;
+
+  const quotasMetCount = displayReport
+    ? displayReport.groups.filter((item) => {
+        const fill =
+          item.minimum === 0
+            ? item.covered / Math.max(1, item.buckets.length)
+            : item.retained / item.minimum;
+        return fill >= 1;
+      }).length
+    : 0;
+  const saturatedGroups = displayReport
+    ? displayReport.groups.filter((item) => item.saturated).length
+    : 0;
   const allFilled =
-    shown.report.groups.length > 0 &&
-    fullBucketCount === shown.report.groups.length &&
-    shown.report.missingKeys === 0 &&
-    shown.report.shortfalls.length === 0;
-  const saturatedGroups = shown.report.groups.filter(
-    (item) => item.saturated,
-  ).length;
-  const activeMotion = followingLive || advancing;
-  const statusEyebrow = allFilled
-    ? "Quotas filled"
-    : shown.report.saturated
-      ? "All buckets saturated"
-      : activeMotion
-        ? "● Discovering outcomes"
-        : "Discovery paused";
-  const vesselCols = Math.max(1, Math.min(visibleGroups.length, 6));
-  const atEnd = time >= end;
-  const primaryLabel =
-    advancing || followingLive
-      ? "Ⅱ Pause"
-      : atEnd && !liveRunning
-        ? "Replay"
-        : "▶ Play";
+    displayReport !== undefined &&
+    displayReport.groups.length > 0 &&
+    quotasMetCount === displayReport.groups.length &&
+    displayReport.missingKeys === 0 &&
+    displayReport.shortfalls.length === 0;
+
+  const isTimelinePlaying = timelineAdvancing;
+  const activeMotion = followingLive || isTimelinePlaying || frameAdvancing;
+  const atEnd = timeline
+    ? activeTimelineDraw !== null && activeTimelineDraw >= timeline.searched
+    : time >= end;
+  const isTerminalVisual = !isIdle && !liveRunning && atEnd && !playing;
+  const isPausedMidRun = !isIdle && !activeMotion && !isTerminalVisual;
+  const canPlayback = Boolean(
+    timeline ? timeline.searched > 0 : first && latest && first !== latest,
+  );
+  const isScrubbedBack = liveRunning && frameCursor !== null;
 
   function toggleChimes() {
-    if (!sound) activateSuccessChime();
-    setSound((current) => !current);
+    const next = !sound;
+    if (next) activateSuccessChime();
+    writeChimesPreference(next);
+    setSound(next);
   }
+
+  function handleRewind() {
+    holdUntilRef.current = 0;
+    setStreakIds(new Set());
+    if (timeline) {
+      setPlaying(false);
+      setTimelineDraw(0);
+    } else if (first) {
+      setPlaying(false);
+      setFrameCursor(first.time);
+    }
+  }
+
+  function handleJumpEnd() {
+    holdUntilRef.current = 0;
+    setStreakIds(new Set());
+    setPlaying(false);
+    if (timeline) {
+      setTimelineDraw(timeline.searched);
+    } else if (liveRunning) {
+      setFrameCursor(null);
+    } else {
+      setFrameCursor(end);
+    }
+  }
+
+  function handleCycleSpeed() {
+    const nextIdx = (speedIdx + 1) % playbackSpeeds.length;
+    setSpeedIdx(nextIdx);
+    if (playbackSpeeds[nextIdx]?.durationMs === 0) {
+      handleJumpEnd();
+    }
+  }
+
+  function handleTogglePlay() {
+    if (isIdle) return;
+    if (timeline) {
+      if (playing) {
+        setPlaying(false);
+      } else {
+        if (
+          activeTimelineDraw !== null &&
+          activeTimelineDraw >= timeline.searched
+        ) {
+          setTimelineDraw(0);
+        }
+        holdUntilRef.current = 0;
+        setStreakIds(new Set());
+        if (speed.durationMs === 0) {
+          setSpeedIdx(1);
+        }
+        setPlaying(true);
+      }
+      return;
+    }
+    if (frameAdvancing) {
+      setPlaying(false);
+    } else if (followingLive) {
+      setFrameCursor(end);
+      setPlaying(false);
+    } else if (atEnd) {
+      if (liveRunning) {
+        setFrameCursor(null);
+        setPlaying(false);
+      } else if (first) {
+        setFrameCursor(first.time);
+        setPlaying(true);
+      }
+    } else {
+      setPlaying(true);
+    }
+  }
+
+  const vesselCols = Math.max(1, Math.min(visibleGroups.length, 6));
+  const visualProgressPct = isIdle
+    ? 0
+    : timeline && timeline.searched > 0
+      ? ((activeTimelineDraw ?? timeline.searched) / timeline.searched) * 100
+      : displayReport && displayReport.seedBudget > 0
+        ? (displayReport.searched / displayReport.seedBudget) * 100
+        : 0;
+
+  const fallbackPhaseLabel = isIdle
+    ? "Ready to discover"
+    : streakIds.size > 0 && activeMotion
+      ? "Bucket milestone!"
+      : allFilled
+        ? "Quotas filled"
+        : displayReport?.saturated
+          ? "All buckets saturated"
+          : activeMotion
+            ? "Discovering outcomes"
+            : "Discovery paused";
+
+  const heroPhaseTag = isIdle
+    ? null
+    : allFilled
+      ? "Quotas filled"
+      : displayReport?.saturated
+        ? "All buckets saturated"
+        : activeMotion
+          ? "Discovering outcomes"
+          : "Discovery paused";
+
+  const elapsedMs = timeline
+    ? ((activeTimelineDraw ?? timeline.searched) /
+        Math.max(1, timeline.searched)) *
+      (speed.durationMs || 14_500)
+    : time;
+  const totalDurationMs = timeline ? speed.durationMs || 14_500 : end;
+
+  const vcrControls: CommandBarVcr | undefined = !isIdle
+    ? {
+        playing: activeMotion,
+        atEnd,
+        canPlayback,
+        speedLabel: speed.label,
+        sound,
+        isLiveStreaming: liveRunning && !timeline,
+        isScrubbedBack,
+        onRewind: handleRewind,
+        onTogglePlay: handleTogglePlay,
+        onCycleSpeed: handleCycleSpeed,
+        onJumpEnd: handleJumpEnd,
+        onToggleChimes: toggleChimes,
+      }
+    : undefined;
+
+  const milestoneTicks = useMemo(() => {
+    if (!timeline || timeline.searched <= 0) return [];
+    return timeline.fillMilestones.map((milestone) => {
+      const firstId = milestone.groupIds[0];
+      const idx = Math.max(
+        0,
+        timeline.groups.findIndex((g) => g.id === firstId),
+      );
+      const groupName = latest?.report.groups[idx]?.name ?? `Bucket ${idx + 1}`;
+      return {
+        draw: milestone.draw,
+        pct: Math.max(
+          0,
+          Math.min(100, (milestone.draw / timeline.searched) * 100),
+        ),
+        color: vesselShade(idx),
+        title: `${groupName} reached milestone at draw ${milestone.draw.toLocaleString()}`,
+      };
+    });
+  }, [latest?.report.groups, timeline]);
+
+  const effectiveCommandBar: CommandStripProps = commandBar
+    ? {
+        ...commandBar,
+        beaconState:
+          streakIds.size > 0 && activeMotion
+            ? "live"
+            : commandBar.beaconState === "done" && activeMotion
+              ? "live"
+              : commandBar.beaconState,
+        progressPct: visualProgressPct,
+        vcr: vcrControls,
+      }
+    : {
+        statusText: fallbackPhaseLabel,
+        beaconState: isIdle
+          ? "idle"
+          : activeMotion
+            ? "live"
+            : allFilled
+              ? "done"
+              : "warn",
+        cursor: displayReport
+          ? {
+              searched: displayReport.searched,
+              budget: displayReport.seedBudget,
+            }
+          : null,
+        progressPct: visualProgressPct,
+        vcr: vcrControls,
+      };
+
+  const runboxClasses = [
+    "studio-preview-card",
+    "generation-card",
+    "generation-runbox",
+    reduced ? "generation-reduced" : "",
+    isIdle ? "generation-idle-stage" : "",
+    isTerminalVisual ? "generation-terminal-stage" : "",
+    isPausedMidRun ? "generation-paused-motion generation-stopped" : "",
+    !activeMotion && !isPausedMidRun ? "generation-stopped" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <>
@@ -681,83 +1514,31 @@ export const Discovery = memo(function Discovery({
         )}
       </StageInspector>
 
+      <CommandStrip {...effectiveCommandBar} />
+
       <section
-        className={`studio-preview-card generation-card generation-runbox${reduced ? " generation-reduced" : ""}${!activeMotion ? " generation-stopped" : ""}`}
+        id="runbox"
+        className={runboxClasses}
         aria-label="Recorded discovery"
       >
-        <div className="generation-runbox-head">
-          <div>
-            <div className="studio-preview-eyebrow">{statusEyebrow}</div>
-            <div className="generation-hero-count">
-              <strong>{shown.report.retained.toLocaleString()}</strong>{" "}
-              <small>/ {shown.report.maxRetained.toLocaleString()} seeds</small>
-            </div>
+        <div className="generation-runbox-top">
+          <div className="generation-hero-count">
+            <strong>{(displayReport?.retained ?? 0).toLocaleString()}</strong>
+            <small>
+              {isIdle
+                ? `of ${placeholderMaxRetained.toLocaleString()} cap · ${groups.length} payout ${groups.length === 1 ? "bucket" : "buckets"} configured`
+                : `/ ${(displayReport?.maxRetained ?? 0).toLocaleString()} retained · ${quotasMetCount} of ${groups.length} quotas · ${saturatedGroups} saturated${heroPhaseTag ? ` · ${heroPhaseTag}` : ""}`}
+            </small>
           </div>
-          <div className="generation-controls">
-            {liveRunning && cursor !== null && (
-              <button
-                type="button"
-                className="studio-preview-soft"
-                onClick={() => {
-                  setPlaying(false);
-                  setCursor(null);
-                }}
-              >
-                Follow live
-              </button>
-            )}
-            <button
-              type="button"
-              className="studio-preview-outline"
-              aria-label="Restart"
-              title="Restart"
-              disabled={first === latest}
-              onClick={() => {
-                setCursor(first.time);
-                setPlaying(true);
-              }}
-            >
-              ↺
-            </button>
-            <button
-              type="button"
-              className="studio-preview-outline"
-              aria-label="Playback speed"
-              title="Playback speed"
-              disabled={first === latest}
-              onClick={() =>
-                setSpeed((current) =>
-                  current === 1 ? 2 : current === 2 ? 4 : 1,
-                )
-              }
-            >
-              {speed}×
-            </button>
-            <button
-              type="button"
-              className="studio-preview-primary generation-play-toggle"
-              disabled={!liveRunning && first === latest}
-              onClick={() => {
-                if (advancing) {
-                  setPlaying(false);
-                } else if (followingLive) {
-                  setCursor(end);
-                  setPlaying(false);
-                } else if (atEnd) {
-                  if (liveRunning) {
-                    setCursor(null);
-                    setPlaying(false);
-                  } else {
-                    setCursor(first.time);
-                    setPlaying(true);
-                  }
-                } else {
-                  setPlaying(true);
-                }
-              }}
-            >
-              {primaryLabel}
-            </button>
+          <div className="generation-vessel-legend" aria-hidden="true">
+            <span className="generation-swatch generation-swatch-quota">
+              <i />
+              Quota (1/4 backdrop)
+            </span>
+            <span className="generation-swatch generation-swatch-sat">
+              <i />
+              Saturation (cap)
+            </span>
           </div>
         </div>
 
@@ -769,17 +1550,73 @@ export const Discovery = memo(function Discovery({
         >
           {visibleGroups.map((item, index) => {
             const globalIndex = page * pageSize + index;
-            const fill =
+            const hasCap =
+              item.retentionCap !== undefined && item.retentionCap > 0;
+            const quotaFill =
               item.minimum === 0
                 ? item.covered / Math.max(1, item.buckets.length)
-                : item.retained / item.minimum;
-            const pct = Math.min(100, Math.floor(fill * 100));
-            const isDone = fill >= 1;
+                : Math.min(1, item.retained / item.minimum);
+            const satFill = hasCap
+              ? Math.min(1, item.retained / (item.retentionCap ?? 1))
+              : quotaFill;
+            const isQuotaMet = !isIdle && quotaFill >= 1;
+            const isSaturated =
+              !isIdle && (hasCap ? item.saturated : isQuotaMet);
+            const isStreak = !reduced && streakIds.has(item.id);
+            const displayFill = hasCap ? satFill : quotaFill;
+            const pctNum = Math.floor(displayFill * 100);
+            const pctLabel = isSaturated
+              ? "✓ 100%"
+              : displayFill > 0 && pctNum < 1
+                ? "<1%"
+                : `${pctNum}%`;
+            const quotaLinePct =
+              hasCap && item.minimum > 0
+                ? Math.min(
+                    96,
+                    Math.max(
+                      4,
+                      Math.round(
+                        (item.minimum / (item.retentionCap ?? 1)) * 100,
+                      ),
+                    ),
+                  )
+                : null;
             const color = vesselShade(globalIndex);
             const label = shortVesselLabel(
               item.name,
-              globalIndex === shown.report.groups.length - 1,
+              globalIndex === groups.length - 1,
             );
+            const capDesktop = isIdle
+              ? hasCap
+                ? `Min ${item.minimum.toLocaleString()} · Cap ${(item.retentionCap ?? 0).toLocaleString()}`
+                : `Min ${item.minimum.toLocaleString()}`
+              : isSaturated
+                ? "Saturated"
+                : isQuotaMet && hasCap
+                  ? `✓ Quota · ${item.retained.toLocaleString()}/${(item.retentionCap ?? 0).toLocaleString()}`
+                  : hasCap
+                    ? `${item.retained.toLocaleString()} / ${(item.retentionCap ?? 0).toLocaleString()}`
+                    : item.minimum > 0
+                      ? `${item.retained.toLocaleString()} / ${item.minimum.toLocaleString()}`
+                      : `${item.retained.toLocaleString()} retained`;
+            const capPhone = isIdle
+              ? hasCap
+                ? `Cap ${(item.retentionCap ?? 0).toLocaleString()}`
+                : `Min ${item.minimum.toLocaleString()}`
+              : isSaturated
+                ? "SAT"
+                : isQuotaMet
+                  ? `✓ ${item.retained.toLocaleString()}`
+                  : item.retained.toLocaleString();
+            const capStateClass = isSaturated
+              ? " is-saturated"
+              : isQuotaMet
+                ? " is-quota"
+                : "";
+            const showDroplets =
+              !reduced && !isIdle && !isSaturated && !isTerminalVisual;
+
             return (
               <button
                 type="button"
@@ -793,34 +1630,48 @@ export const Discovery = memo(function Discovery({
                   emitTourEvent({ type: "generate:vessel" });
                 }}
               >
-                <span className="generation-bucket-pct">
-                  {isDone
-                    ? "✓ 100%"
-                    : fill > 0 && fill < 0.01
-                      ? "<1%"
-                      : `${pct}%`}
-                </span>
+                <span className="generation-bucket-pct">{pctLabel}</span>
                 <span
-                  className={`generation-vessel${isDone ? " generation-vessel-done" : ""}${item.saturated ? " generation-vessel-saturated" : ""}`}
+                  className={`generation-vessel${isQuotaMet ? " generation-vessel-done" : ""}${isSaturated ? " generation-vessel-saturated" : ""}${isStreak ? " generation-vessel-streak" : ""}`}
                   aria-hidden="true"
                 >
-                  {!reduced &&
-                    !isDone &&
-                    !item.saturated &&
+                  <span className="generation-v-pop">
+                    {isSaturated ? "SATURATED" : "✓ QUOTA"}
+                  </span>
+                  {quotaLinePct !== null && (
+                    <span
+                      className="generation-quota-line"
+                      style={{ bottom: `${quotaLinePct}%` }}
+                    />
+                  )}
+                  {hasCap && (
+                    <i
+                      className="generation-quota-fill"
+                      style={{
+                        height:
+                          quotaFill > 0
+                            ? `max(2px, ${Math.min(1, quotaFill) * 100}%)`
+                            : "0",
+                      }}
+                    />
+                  )}
+                  {showDroplets &&
                     particleIndices.map((j) => (
                       <em
                         key={j}
                         style={{
-                          left: `${7 + ((j * 37) % 86)}%`,
-                          animationDelay: `-${((j * 41 + index * 17) % 165) / 100}s`,
+                          left: `${9 + ((j * 37) % 82)}%`,
+                          top: `${8 + ((j * 19) % 58)}%`,
+                          animationDelay: `-${((j * 41 + index * 17) % 155) / 100}s`,
                         }}
                       />
                     ))}
                   <i
+                    className="generation-sat-fill"
                     style={{
                       height:
-                        fill > 0
-                          ? `max(2px, ${Math.min(1, fill) * 100}%)`
+                        displayFill > 0
+                          ? `max(2px, ${Math.min(1, displayFill) * 100}%)`
                           : "0",
                     }}
                   />
@@ -828,114 +1679,151 @@ export const Discovery = memo(function Discovery({
                 {label !== item.name ? (
                   <>
                     <span className="studio-preview-sr-only">{item.name}</span>
-                    <small aria-hidden="true">{label}</small>
+                    <small className="generation-v-name" aria-hidden="true">
+                      {label}
+                    </small>
                   </>
                 ) : (
-                  <small>{item.name}</small>
+                  <small className="generation-v-name">{item.name}</small>
                 )}
-                {item.retentionCap !== undefined && (
-                  <span
-                    className={`generation-bucket-cap${item.saturated ? " is-saturated" : ""}`}
-                  >
-                    {item.saturated
-                      ? "Saturated"
-                      : item.saturatedCount > 0
-                        ? `${item.saturatedCount}/${item.buckets.length} sat.`
-                        : `Cap ${item.retentionCap.toLocaleString()}`}
-                  </span>
-                )}
+                <span className="studio-preview-sr-only"> {capDesktop}</span>
+                <span
+                  className={`generation-bucket-cap generation-cap-desktop${capStateClass}`}
+                  aria-hidden="true"
+                >
+                  {capDesktop}
+                </span>
+                <span
+                  className={`generation-bucket-cap generation-cap-phone${capStateClass}`}
+                  aria-hidden="true"
+                >
+                  {capPhone}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="generation-vessel-foot">
-          <small>Share of seed quota filled</small>
-          <button
-            type="button"
-            className="studio-preview-soft generation-chimes"
-            aria-pressed={sound}
-            onClick={toggleChimes}
-          >
-            Chimes {sound ? "on" : "off"}
-          </button>
-        </div>
-
         <Pages
           page={page}
-          count={Math.ceil(shown.report.groups.length / pageSize)}
+          count={Math.ceil(groups.length / pageSize)}
           onPage={(next) => {
             setSelection(undefined);
             setPage(next);
           }}
         />
 
-        <input
-          type="range"
-          className="generation-seek-slider"
-          aria-label="Discovery position"
-          min={first.time}
-          max={end}
-          step="any"
-          value={time}
-          disabled={first === latest}
-          aria-valuetext={`${formatTime(time)}, ${shown.report.searched} seeds searched`}
-          onChange={(event) => {
-            setPlaying(false);
-            setCursor(Number(event.currentTarget.value));
-          }}
-        />
-        <div className="generation-time">
-          <span>{formatTime(time)}</span>
-          <span data-testid="recorded-cursor">
-            {shown.report.searched.toLocaleString()} seeds searched
-          </span>
-          <span>{formatTime(end)}</span>
+        <div className="generation-scrubber-wrap">
+          <div className="generation-scrubber-track">
+            {milestoneTicks.length > 0 && (
+              <div className="generation-milestones" aria-hidden="true">
+                {milestoneTicks.map((tick) => (
+                  <i
+                    key={`${tick.draw}-${tick.color}`}
+                    className="generation-m-tick"
+                    style={{ left: `${tick.pct}%`, background: tick.color }}
+                    title={tick.title}
+                  />
+                ))}
+              </div>
+            )}
+            <input
+              type="range"
+              className="generation-seek-slider"
+              aria-label="Discovery position"
+              min={timeline ? 0 : (first?.time ?? 0)}
+              max={timeline ? Math.max(1, timeline.searched) : Math.max(0, end)}
+              step={timeline ? 1 : "any"}
+              value={
+                timeline
+                  ? Math.floor(activeTimelineDraw ?? timeline.searched)
+                  : time
+              }
+              disabled={isIdle || !canPlayback}
+              aria-valuetext={
+                isIdle
+                  ? "Idle"
+                  : `${formatTime(elapsedMs)}, ${displayReport?.searched ?? 0} seeds searched`
+              }
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value);
+                setPlaying(false);
+                holdUntilRef.current = 0;
+                setStreakIds(new Set());
+                if (timeline) {
+                  setTimelineDraw(value);
+                } else {
+                  setFrameCursor(value);
+                }
+              }}
+            />
+          </div>
+          <div className="generation-scrubber-meta">
+            <span>
+              {isIdle ? (
+                "Click Start search to launch 15s choreographed discovery"
+              ) : (
+                <>
+                  <span data-testid="recorded-cursor">
+                    {(displayReport?.searched ?? 0).toLocaleString()} seeds
+                    searched
+                  </span>
+                  {" · "}
+                  {formatTime(elapsedMs)} / {formatTime(totalDurationMs)}
+                </>
+              )}
+            </span>
+            <span>Click any vessel to inspect exact payouts</span>
+          </div>
         </div>
       </section>
 
-      <section
-        className="studio-preview-card generation-card generation-history-card"
-        aria-label="Original discovery run"
-      >
-        <div className="generation-history-head">
-          <h2>Original discovery run</h2>
-          <button
-            type="button"
-            className="studio-preview-soft"
-            onClick={() =>
-              setMetric((current) =>
-                current === "retained" ? "missingKeys" : "retained",
-              )
-            }
+      {!isIdle && displayReport && first && latest && (
+        <>
+          <section
+            className="studio-preview-card generation-card generation-history-card"
+            aria-label="Original discovery run"
           >
-            {metric === "retained" ? "Show remaining" : "Show retained"}
-          </button>
-        </div>
-        <small className="generation-history-caption">
-          {metric === "retained"
-            ? `${shown.report.retained.toLocaleString()} retained seeds`
-            : `${shown.report.missingKeys.toLocaleString()} missing payouts`}{" "}
-          · {fullBucketCount} of {shown.report.groups.length} buckets full
-          {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
-        </small>
-        <HistoryChart
-          frames={frames}
-          metric={metric}
-          time={time}
-          firstTime={first.time}
-          endTime={end}
-        />
-      </section>
+            <div className="generation-history-head">
+              <h2>Original discovery run</h2>
+              <button
+                type="button"
+                className="studio-preview-soft"
+                onClick={() =>
+                  setMetric((current) =>
+                    current === "retained" ? "missingKeys" : "retained",
+                  )
+                }
+              >
+                {metric === "retained" ? "Show remaining" : "Show retained"}
+              </button>
+            </div>
+            <small className="generation-history-caption">
+              {metric === "retained"
+                ? `${displayReport.retained.toLocaleString()} retained seeds`
+                : `${displayReport.missingKeys.toLocaleString()} missing payouts`}{" "}
+              · {quotasMetCount} of {displayReport.groups.length} buckets full
+              {saturatedGroups > 0 ? ` · ${saturatedGroups} saturated` : ""}
+            </small>
+            <HistoryChart
+              frames={frames}
+              metric={metric}
+              time={time}
+              firstTime={first.time}
+              endTime={end}
+            />
+          </section>
 
-      <section
-        className="studio-preview-card generation-card generation-summary-card"
-        aria-label="Pool summary"
-      >
-        <h3>Pool summary</h3>
-        <PoolSummary report={shown.report} />
-        <Shortfalls items={shown.report.shortfalls} />
-      </section>
+          <section
+            className="studio-preview-card generation-card generation-summary-card"
+            aria-label="Pool summary"
+          >
+            <h3>Pool summary</h3>
+            <PoolSummary report={displayReport} />
+            <Shortfalls items={displayReport.shortfalls} />
+          </section>
+        </>
+      )}
     </>
   );
 });

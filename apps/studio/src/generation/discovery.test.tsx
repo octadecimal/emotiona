@@ -172,6 +172,7 @@ function InspectorHarness({
 describe("Discovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     vi.stubGlobal("matchMedia", (media: string) => ({
       media,
       matches: false,
@@ -252,13 +253,17 @@ describe("Discovery", () => {
       fireEvent.click(speedButton);
       expect(speedButton).toHaveTextContent("4×");
       fireEvent.click(speedButton);
+      expect(speedButton).toHaveTextContent("Max");
+      fireEvent.click(speedButton);
+      expect(speedButton).toHaveTextContent("0.5×");
+      fireEvent.click(speedButton);
       expect(speedButton).toHaveTextContent("1×");
 
       fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
       expect(playBucketChime).not.toHaveBeenCalled();
 
       // Clicking Replay resets to t=0 silently, then timer ticks advance into t=200 and chime once.
-      fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+      fireEvent.click(screen.getByRole("button", { name: "↺ Replay" }));
       expect(playBucketChime).not.toHaveBeenCalled();
 
       await act(() => vi.advanceTimersByTimeAsync(350));
@@ -275,18 +280,28 @@ describe("Discovery", () => {
         segment: 0,
         report: makeReport({ retained: 2, minimum: 5, missingKeys: 1 }),
       },
+      {
+        time: 1000,
+        segment: 0,
+        report: makeReport({ retained: 3, minimum: 5, missingKeys: 1 }),
+      },
     ];
     const { container, rerender } = render(
       <InspectorHarness openInspector={vi.fn()}>
-        <Discovery frames={incomplete} liveRunning={false} />
+        <Discovery frames={incomplete} liveRunning={true} />
       </InspectorHarness>,
     );
+    // Pause mid-run by scrubbing to t=0 while liveRunning is true.
+    fireEvent.change(
+      screen.getByRole("slider", { name: "Discovery position" }),
+      { target: { value: "0" } },
+    );
     const runbox = container.querySelector(".generation-runbox");
-    expect(screen.queryByText("Quotas filled")).toBeNull();
-    expect(screen.getByText("Discovery paused")).toBeTruthy();
-    expect(runbox?.classList.contains("generation-stopped")).toBe(true);
-    // Droplets stay mounted in paused state so CSS animation-play-state: paused freezes them.
-    expect(container.querySelectorAll(".generation-vessel em")).toHaveLength(8);
+    expect(screen.queryByText(/Quotas filled/u)).toBeNull();
+    expect(screen.getAllByText(/Discovery paused/u).length).toBeGreaterThan(0);
+    expect(runbox?.classList.contains("generation-paused-motion")).toBe(true);
+    // Droplets stay mounted in paused mid-run state so CSS animation-play-state: paused freezes them.
+    expect(container.querySelectorAll(".generation-vessel em")).toHaveLength(7);
 
     const complete: Frame[] = [
       {
@@ -300,7 +315,7 @@ describe("Discovery", () => {
         <Discovery frames={complete} liveRunning={false} />
       </InspectorHarness>,
     );
-    expect(screen.getByText("Quotas filled")).toBeTruthy();
+    expect(screen.getAllByText(/Quotas filled/u).length).toBeGreaterThan(0);
     expect(screen.getByText("✓ 100%")).toBeTruthy();
     expect(container.querySelectorAll(".generation-vessel em")).toHaveLength(0);
 
@@ -368,7 +383,7 @@ describe("Discovery", () => {
     expect(runbox.contains(historyCard)).toBe(false);
     expect(runbox.contains(summaryCard)).toBe(false);
 
-    expect(within(runbox).getByText("All buckets saturated")).toBeTruthy();
+    expect(within(runbox).getByText(/All buckets saturated/u)).toBeTruthy();
     expect(within(summaryCard).getByText("Retained limit")).toBeTruthy();
     expect(within(summaryCard).getByText("Saturated buckets")).toBeTruthy();
 
@@ -435,5 +450,100 @@ describe("Discovery", () => {
       expect(buckets?.querySelectorAll("button")).toHaveLength(count);
       unmount();
     }
+  });
+
+  it("renders dual-layer quota + saturation vessels, milestone diamonds, and idle pre-flight vessels", () => {
+    const idleRender = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[]}
+          placeholderGroups={[
+            makeGroup(0, {
+              retained: 0,
+              minimum: 120,
+              retentionCap: 480,
+              name: "No win",
+              payout: 0n,
+            }),
+          ]}
+          placeholderMaxRetained={2048}
+        />
+      </InspectorHarness>,
+    );
+    expect(
+      idleRender.container.querySelector(".generation-idle-stage"),
+    ).not.toBeNull();
+    expect(
+      idleRender.container.querySelector(".generation-quota-line"),
+    ).not.toBeNull();
+    expect(
+      idleRender.container.querySelectorAll(".generation-vessel em"),
+    ).toHaveLength(0);
+    expect(
+      idleRender.container.querySelector(".generation-cap-desktop")
+        ?.textContent,
+    ).toBe("Min 120 · Cap 480");
+    idleRender.unmount();
+
+    const withOutcomes: GenerationReport = {
+      ...makeReport({
+        retained: 2,
+        minimum: 1,
+        retentionPolicy: "per-bucket",
+        retentionCap: 2,
+        saturated: true,
+        maxRetained: 2,
+      }),
+      searched: 4,
+      groups: [
+        {
+          id: "0",
+          name: "No win",
+          minimum: 1,
+          retained: 2,
+          covered: 1,
+          chance: 100,
+          retentionCap: 2,
+          saturatedCount: 1,
+          saturated: true,
+          retainedOutcomes: [
+            { ordinal: 0, seedTag: "00000001" },
+            { ordinal: 2, seedTag: "00000003" },
+          ],
+          buckets: [
+            {
+              payout: 0n,
+              probability: 100,
+              retentionCap: 2,
+              saturated: true,
+              diversity: {
+                distinctSeeds: 2,
+                grids: 2,
+                patterns: 1,
+                experiences: 2,
+              },
+              outcomes: [
+                { ordinal: 0, seedTag: "00000001" },
+                { ordinal: 2, seedTag: "00000003" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[{ time: 0, segment: 0, report: withOutcomes }]}
+          liveRunning={false}
+        />
+      </InspectorHarness>,
+    );
+    expect(container.querySelector(".generation-quota-fill")).not.toBeNull();
+    expect(container.querySelector(".generation-sat-fill")).not.toBeNull();
+    expect(container.querySelectorAll(".generation-m-tick")).toHaveLength(1);
+    expect(container.querySelector(".generation-cap-phone")?.textContent).toBe(
+      "SAT",
+    );
   });
 });
