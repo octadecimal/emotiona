@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { redoDraft, saveDraft, undoDraft } from "./studio-panels";
 
 test("edits, undoes, and reopens the member's maximum return policy", async ({
   page,
@@ -7,7 +8,6 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
   const name = `Maximum return ${randomUUID().slice(0, 8)}`;
   await page.goto("/");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
-  await page.getByLabel("Draft name").fill(name);
   const targets = page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Targets", exact: true });
@@ -23,12 +23,11 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
   await policy.selectOption("pool-exclusion");
   await expect(policy).toHaveAccessibleDescription(/Exclude the entire seed/u);
 
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(policy).toHaveValue("natural-limit");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(policy).toHaveValue("pool-exclusion");
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page, name);
   const link = page.url();
   expect(new URL(link).searchParams.get("studio-draft")).toBeTruthy();
   await page.goto(link);
