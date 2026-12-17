@@ -2,8 +2,11 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  expectUndoDisabled,
   isPhoneViewport,
   openUtilityPanel,
+  redoDraft,
+  undoDraft,
 } from "./studio-panels";
 
 async function openPaths(page: Page) {
@@ -22,14 +25,12 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   const editor = await openPaths(page);
   const cells = editor.getByRole("group", { name: "Payline positions" });
   const lines = editor.getByRole("group", { name: "Base lines" });
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
-  const redo = page.getByRole("button", { name: "Redo", exact: true });
   await expect(editor.getByText("5 / 5 enabled · 243 possible")).toBeVisible();
   await editor.getByRole("button", { name: "Mirror ↕" }).click();
   await expect(editor.getByRole("alert")).toContainText(
     "matches an enabled line",
   );
-  await expect(undo).toBeDisabled();
+  await expectUndoDisabled(page);
   await editor.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(
     lines.getByRole("button", { name: "Line 6 disabled" }),
@@ -79,9 +80,9 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   await expect(
     cells.getByRole("button", { name: /81 enabled paths$/u }),
   ).toHaveCount(15);
-  await undo.click();
+  await undoDraft(page);
   await expect(lines.getByRole("button")).toHaveCount(5);
-  await redo.click();
+  await redoDraft(page);
   await expect(lines.getByRole("button")).toHaveCount(243);
   expect(
     await page.evaluate(
@@ -134,7 +135,7 @@ test("paints a scenario and compares the same grid before and after disabling a 
   await expect(
     page.getByText(/do not count toward seed quotas/u),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(award).toHaveText("26×");
   expect(generationRequests).toEqual([]);
 });
@@ -182,9 +183,9 @@ test("composes grid and line awards and explains rejected overlap", async ({
     .click();
   await expect(scenario.locator('[data-rejected="true"]')).toHaveCount(3);
 
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(award).toHaveText("31×");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(award).toHaveText("26×");
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   await page.getByLabel("Draw source").selectOption("independent");

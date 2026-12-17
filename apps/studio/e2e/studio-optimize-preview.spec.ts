@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  expectUndoDisabled,
   openStage,
   openUtilityPanel,
   utilityPanel,
@@ -208,7 +209,7 @@ test("reranks real eligible fits without another job or draft edit", async ({
     page.getByLabel("Outcome diversity", { exact: true }),
   ).toHaveValue("73");
   expect(jobs).toBe(1);
-  await expect(button("Undo")).toBeDisabled();
+  await expectUndoDisabled(page);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -257,9 +258,7 @@ test("checks a real reel fit and restores the original strip with one undo", asy
         buttons.map((button) => button.getAttribute("aria-label")),
       ),
   ).toEqual(original);
-  await expect(
-    page.getByRole("button", { name: "Undo", exact: true }),
-  ).toBeDisabled();
+  await expectUndoDisabled(page);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

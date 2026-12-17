@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openStage } from "./studio-panels";
+import { openStage, redoDraft, saveDraft, undoDraft } from "./studio-panels";
 
 test("authors ordered grid actions, replays a real round and reopens the same math", async ({
   page,
@@ -38,13 +38,13 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   await expect(
     page.getByRole("group", { name: "1. Collect weighted coins" }),
   ).toBeVisible();
-  await open("Undo");
+  await undoDraft(page);
   await expect(hash).toHaveText(configured ?? "");
-  await open("Redo");
+  await redoDraft(page);
   await expect(
     page.getByRole("group", { name: "1. Collect weighted coins" }),
   ).toBeVisible();
-  await open("Undo");
+  await undoDraft(page);
 
   await open("Test");
   await open("Run seeded round");
@@ -96,12 +96,10 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
     "Capped continuation",
   );
   await expect(scenario.getByLabel("Pool eligibility")).toHaveCount(0);
-  await open("Undo");
+  await undoDraft(page);
   await expect(hash).toHaveText(configured ?? "");
 
-  await page.getByLabel("Draft name").fill("Grid effects fixture");
-  await open("Save draft");
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page, "Grid effects fixture");
   await page.reload();
   await open("Features");
   await expect(hash).toHaveText(configured ?? "");

@@ -2,7 +2,13 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openStage } from "./studio-panels";
+import {
+  closeDraftMenu,
+  expectUndoDisabled,
+  openSavedHistory,
+  openStage,
+  saveDraft,
+} from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 
@@ -32,9 +38,7 @@ async function openGenerate(page: Page, owner?: string) {
   await expect(
     page.getByRole("heading", { name: "Generate", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Undo", exact: true }),
-  ).toBeDisabled();
+  await expectUndoDisabled(page);
 }
 
 async function start(page: Page) {
@@ -60,8 +64,7 @@ test("reopens a verified terminal result from History for its owner", async ({
   const resultName = `Result ${job.id.slice(0, 8)}`;
   await expect(library.getByRole("button", { name: resultName })).toBeVisible();
 
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page);
   // Simulate a browser with no remembered generation results or live job.
   await page.evaluate((owner) => {
     localStorage.removeItem(`emotiona:generation-results:${owner}`);
@@ -71,8 +74,8 @@ test("reopens a verified terminal result from History for its owner", async ({
   await expect(library.getByRole("button", { name: resultName })).toHaveCount(
     0,
   );
-  await page.getByRole("button", { name: "Saved history" }).click();
-  const history = page.getByRole("region", { name: "Run history" });
+  const draftMenu = await openSavedHistory(page);
+  const history = draftMenu.getByRole("region", { name: "Run history" });
   await history
     .getByText(`Account run · no saved game · ${job.id.slice(0, 8)}`, {
       exact: false,
@@ -98,6 +101,7 @@ test("reopens a verified terminal result from History for its owner", async ({
     0,
   );
   await select.click();
+  await closeDraftMenu(page);
   await expect(
     library.getByRole("button", { name: resultName }),
   ).toHaveAttribute("aria-pressed", "true");

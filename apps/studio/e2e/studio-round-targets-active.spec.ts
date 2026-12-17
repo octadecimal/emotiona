@@ -274,7 +274,9 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   expect(extended.status(), await extended.text()).toBe(202);
 
   await openStage(page, "Targets");
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await panel
     .getByText("Current game's round targets", { exact: true })

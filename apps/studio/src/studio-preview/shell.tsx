@@ -110,9 +110,9 @@ function DraftHistoryList<Draft>({
             {conflict
               ? "Save conflict"
               : dirty
-                ? "Unsaved edits"
+                ? "Unsaved"
                 : saved
-                  ? "Draft saved"
+                  ? "Saved"
                   : `${stepCount} ${stepCount === 1 ? "step" : "steps"}`}
           </span>
         ) : (
@@ -172,13 +172,30 @@ function DraftMenu<Draft>({
 }) {
   const history = useStudioValue(draft.history);
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties | undefined>();
-  const [hiddenHost, setHiddenHost] = useState<HTMLDivElement | null>(null);
-  const [openHost, setOpenHost] = useState<HTMLDivElement | null>(null);
+  const [persistentHost] = useState<HTMLDivElement | null>(() =>
+    typeof document === "undefined" ? null : document.createElement("div"),
+  );
+  const [hiddenSlot, setHiddenSlot] = useState<HTMLDivElement | null>(null);
+  const [openSlot, setOpenSlot] = useState<HTMLDivElement | null>(null);
   const [hasInlineHistorySlot, setHasInlineHistorySlot] = useState(false);
 
   const registerHistorySlot = useCallback((mounted: boolean) => {
     setHasInlineHistorySlot(mounted);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!persistentHost) return;
+    const target = open && openSlot ? openSlot : hiddenSlot;
+    if (target && persistentHost.parentNode !== target) {
+      target.appendChild(persistentHost);
+    }
+  }, [persistentHost, open, openSlot, hiddenSlot]);
+
+  useEffect(() => {
+    return () => {
+      persistentHost?.remove();
+    };
+  }, [persistentHost]);
 
   useLayoutEffect(() => {
     if (!open || phone) {
@@ -229,30 +246,28 @@ function DraftMenu<Draft>({
   const statusText = conflict
     ? "Save conflict"
     : dirty
-      ? "Unsaved edits"
+      ? "Unsaved"
       : saved
-        ? "Draft saved"
+        ? "Saved"
         : "Session-only";
-
-  const persistedTarget = open && openHost ? openHost : hiddenHost;
 
   return (
     <>
       {savedHistory && (
         <div
-          ref={setHiddenHost}
+          ref={setHiddenSlot}
           className="studio-preview-draft-hidden"
           hidden
           inert
         />
       )}
       {savedHistory &&
-        persistedTarget &&
+        persistentHost &&
         createPortal(
           <DraftMenuBridgeContext.Provider value={bridgeValue}>
             {savedHistory}
           </DraftMenuBridgeContext.Provider>,
-          persistedTarget,
+          persistentHost,
         )}
       <Dialog.Root
         open={open}
@@ -353,7 +368,7 @@ function DraftMenu<Draft>({
             )}
             {savedHistory ? (
               <>
-                <div ref={setOpenHost} />
+                <div ref={setOpenSlot} />
                 {!hasInlineHistorySlot && historyNode}
               </>
             ) : (

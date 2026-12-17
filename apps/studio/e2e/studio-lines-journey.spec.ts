@@ -6,9 +6,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import {
+  closeDraftMenu,
   closePhonePanelSheet,
+  openSavedHistory,
   openStage,
   openUtilityPanel,
+  redoDraft,
+  saveDraft,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
 
@@ -20,7 +25,7 @@ const button = (page: Page, name: string) =>
 const inspector = (page: Page) => utilityPanel(page, "Inspector");
 const downloadButton = (page: Page) => button(page, "Verify and download");
 const expectSaved = (page: Page) =>
-  expect(page.getByText("Draft saved", { exact: true })).toBeVisible({
+  expect(page.getByText("All changes saved", { exact: true })).toBeVisible({
     timeout: 20_000,
   });
 
@@ -95,18 +100,18 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(
     page.getByRole("button", { name: /^Cherry, 5 matches, 4×, Locked/u }),
   ).toBeVisible();
-  await page.getByLabel("Draft name").fill("Pocket Lines trial");
-  await button(page, "Save draft").click();
-  await expectSaved(page);
+  await saveDraft(page, "Pocket Lines trial");
   const draftId = new URL(page.url()).searchParams.get("studio-draft");
   expect(draftId).toBeTruthy();
-  await button(page, "Saved history").click();
-  await page.getByLabel("Revision name").fill("Edited reels and paytable");
-  await button(page, "Name revision").click();
+  const historyMenu = await openSavedHistory(page);
+  await historyMenu
+    .getByLabel("Revision name")
+    .fill("Edited reels and paytable");
+  await historyMenu.getByRole("button", { name: "Name revision" }).click();
   await expect(
-    page.getByRole("combobox", { name: "Revision", exact: true }),
+    historyMenu.getByRole("combobox", { name: "Revision", exact: true }),
   ).toContainText("Edited reels and paytable");
-  await button(page, "Saved history").click();
+  await closeDraftMenu(page);
 
   await openStage(page, "Targets");
   await button(page, "2× to <4×").click();
@@ -121,11 +126,11 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await chance.press("Enter");
   await closePhonePanelSheet(page);
   await expect(exact).toContainText("10%");
-  await button(page, "Undo").click();
+  await undoDraft(page);
   await openUtilityPanel(page, "Inspector");
   await expect(chance).toHaveValue("7");
   await closePhonePanelSheet(page);
-  await button(page, "Redo").click();
+  await redoDraft(page);
   await openUtilityPanel(page, "Inspector");
   await expect(chance).toHaveValue("10");
   await closePhonePanelSheet(page);
@@ -442,18 +447,16 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   );
 
   await button(page, "Start 5×3 Lines").click();
+  await button(page, "Symbols").click();
   await button(page, "Diamond").click();
   await inspector(page)
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("Sapphire");
   await button(page, "Apply changes").click();
   await closePhonePanelSheet(page);
-  await page
-    .getByLabel("Draft name")
-    .fill("Orchard preview " + info.project.name);
-  await button(page, "Save draft").click();
-  await expectSaved(page);
+  await saveDraft(page, "Orchard preview " + info.project.name);
   await page.reload();
+  await button(page, "Symbols").click();
   await expect(button(page, "Sapphire")).toBeVisible();
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();

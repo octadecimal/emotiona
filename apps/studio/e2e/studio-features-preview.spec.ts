@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { readSeededLedger } from "../src/round-contract/seeded";
+import {
+  closeDraftMenu,
+  openSavedHistory,
+  redoDraft,
+  saveDraft,
+  undoDraft,
+} from "./studio-panels";
 
 test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await page.goto("/?studio-preview=game");
@@ -88,10 +95,10 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
     player.getByLabel("next-multiplier", { exact: true }),
   ).toHaveText("5");
 
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(player).toHaveCount(0);
   await expect(hash).toHaveText(original ?? "");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(hash).toHaveText(changed ?? "");
 
   await page.getByRole("button", { name: "Flow", exact: true }).click();
@@ -137,9 +144,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
-  await page.getByLabel("Draft name").fill("Free Spins demo");
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page, "Free Spins demo");
   await page.reload();
   await page.getByRole("button", { name: "Features", exact: true }).click();
   await expect(hash).toHaveText(changed ?? "");
@@ -192,7 +197,6 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   const enable = page.getByRole("button", { name: "Enable Free Spins" });
   const disable = page.getByRole("button", { name: "Disable Free Spins" });
   const hash = page.getByLabel("Math hash");
-  const saved = page.getByText("Draft saved", { exact: true });
 
   async function identity() {
     await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
@@ -200,29 +204,35 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   }
 
   async function nameRevision(name: string) {
-    await expect(saved).toBeVisible();
-    await page.getByLabel("Revision name").fill(name);
-    await page.getByRole("button", { name: "Name revision" }).click();
     await expect(
-      page
+      page.getByText("All changes saved", { exact: true }),
+    ).toBeVisible();
+    const menu = await openSavedHistory(page);
+    await menu.getByLabel("Revision name").fill(name);
+    await menu.getByRole("button", { name: "Name revision" }).click();
+    await expect(
+      menu
         .getByRole("combobox", { name: "Revision", exact: true })
         .locator("option")
         .filter({ hasText: name }),
     ).toBeAttached();
+    await closeDraftMenu(page);
   }
 
   async function compare(name: string) {
-    await page
+    const menu = await openSavedHistory(page);
+    await menu
       .getByRole("combobox", { name: "Revision", exact: true })
       .selectOption({ label: name });
-    await page
+    await menu
       .getByRole("button", { name: "Compare with current draft" })
       .click();
-    const group = page.getByRole("group", {
+    const group = menu.getByRole("group", {
       name: `Compare ${name} with current draft`,
     });
     await expect(group).toBeVisible();
     return {
+      menu,
       payouts: group.getByLabel("Paytable and win rules · Changed"),
       feature: group.getByLabel("Free Spins · Changed"),
       adopt: group.getByRole("button", { name: "Adopt selected changes" }),
@@ -231,10 +241,7 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
 
   await features.click();
   const baseHash = await identity();
-  await page.getByLabel("Draft name").fill("History Win Rules ownership");
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(saved).toBeVisible();
-  await page.getByRole("button", { name: "Saved history" }).click();
+  await saveDraft(page, "History Win Rules ownership");
   await nameRevision("Base");
 
   await enable.click();
@@ -243,15 +250,18 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   let comparison = await compare("Base");
   await comparison.payouts.check();
   await comparison.adopt.click();
-  await expect(page.getByRole("alert")).toContainText("Also adopt Free Spins");
+  await expect(comparison.menu.getByRole("alert")).toContainText(
+    "Also adopt Free Spins",
+  );
   await expect(hash).toHaveText(enabledHash ?? "");
   await comparison.payouts.uncheck();
   await comparison.feature.check();
   await comparison.adopt.click();
+  await closeDraftMenu(page);
   await expect(hash).toHaveText(baseHash ?? "");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(hash).toHaveText(enabledHash ?? "");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(hash).toHaveText(baseHash ?? "");
 
   await page.getByRole("button", { name: "Win Rules", exact: true }).click();
@@ -265,27 +275,31 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   comparison = await compare("Automatic");
   await comparison.feature.check();
   await comparison.adopt.click();
+  await closeDraftMenu(page);
   await expect(hash).toHaveText(enabledHash ?? "");
   await disable.click();
   await expect(hash).toHaveText(explicitHash ?? "");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(hash).toHaveText(enabledHash ?? "");
 
   comparison = await compare("Automatic");
   await comparison.payouts.check();
   await comparison.feature.check();
   await comparison.adopt.click();
+  await closeDraftMenu(page);
   await expect(hash).toHaveText(enabledHash ?? "");
   await disable.click();
   await expect(hash).toHaveText(baseHash ?? "");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
 
   comparison = await compare("Explicit");
   await comparison.payouts.check();
   await comparison.adopt.click();
+  await closeDraftMenu(page);
   await expect(hash).toHaveText(enabledHash ?? "");
   comparison = await compare("Base");
   await comparison.feature.check();
   await comparison.adopt.click();
+  await closeDraftMenu(page);
   await expect(hash).toHaveText(explicitHash ?? "");
 });

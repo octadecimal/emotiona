@@ -4,6 +4,7 @@ import {
   closePhonePanelSheet,
   isPhoneViewport,
   openUtilityPanel,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
 
@@ -17,6 +18,10 @@ async function openSymbols(page: Page) {
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Symbols", exact: true })
+    .click();
 }
 
 test("opens Symbols, follows Diamond's references and undoes inspector changes", async ({
@@ -84,7 +89,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   ).toBeVisible();
   await closePhonePanelSheet(page);
   await expect(page.getByText("25×", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Groups", { exact: true })).toHaveValue(
     "Classic, Top pays",
@@ -157,7 +162,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await expect(diamond4).toHaveAccessibleName(
     "Diamond, 4 matches, 8×, Bounded",
   );
-  await undo.click();
+  await undoDraft(page);
   await expect(diamond4).toHaveAccessibleName(
     "Diamond, 4 matches, 5×, Bounded",
   );
@@ -173,7 +178,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   );
   await page.getByRole("button", { name: "Apply row" }).click();
   await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 2.5×, Auto");
-  await undo.click();
+  await undoDraft(page);
   await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 1×, Auto");
 
   await cherry4.click();
@@ -181,7 +186,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await inspector.getByRole("button", { name: "Disable award" }).click();
   await closePhonePanelSheet(page);
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, —, Disabled");
-  await undo.click();
+  await undoDraft(page);
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
   expect(
     await page.evaluate(
@@ -200,7 +205,6 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   const paytable = views.getByRole("button", { name: "Paytable", exact: true });
   const bank = page.getByRole("group", { name: "Reel bank" });
   const inspector = utilityPanel(page, "Inspector");
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
   const diamondStop = bank.getByRole("button", {
     name: /^Reel 1, stop 3, Diamond/u,
   });
@@ -258,11 +262,11 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   );
   await diamondAward.click();
   await closePhonePanelSheet(page);
-  await undo.click();
+  await undoDraft(page);
   await expect(diamondAward).toHaveAccessibleName(
     "Diamond, 4 matches, 5.05×, Locked",
   );
-  await undo.click();
+  await undoDraft(page);
   await expect(diamondAward).toHaveAccessibleName(
     "Diamond, 4 matches, 5×, Auto",
   );
@@ -289,7 +293,6 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
   await openSymbols(page);
   const game = page.getByRole("button", { name: "Game", exact: true });
   const targets = page.getByRole("button", { name: "Targets", exact: true });
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
   const award = page.getByRole("button", { name: /^Diamond, 4 matches/u });
   const payout = page.getByRole("button", { name: "2× payout", exact: true });
   const inspector = utilityPanel(page, "Inspector");
@@ -323,9 +326,9 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, —, Disabled");
   await award.click();
   await closePhonePanelSheet(page);
-  await undo.click();
+  await undoDraft(page);
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
-  await undo.click();
+  await undoDraft(page);
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
   await targets.click();
   await expect(payout).toContainText("7%");
@@ -364,7 +367,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   await expect(
     page.getByRole("button", { name: "Diamond", exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Diamond",
@@ -412,7 +415,7 @@ test("falls back from an invalid route and opens Export directly in an opted-in 
     (url) => url.searchParams.get("studio-preview") === "game",
   );
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
 
   await page.goto("/?studio-preview=export");
@@ -437,7 +440,6 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   const inspector = utilityPanel(page, "Inspector");
   const lemon = table.getByRole("button", { name: /^Lemon, 4 matches/ });
   const steep = page.getByRole("button", { name: "Steep" });
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
 
   await lemon.click();
   await closePhonePanelSheet(page);
@@ -460,11 +462,11 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await page.getByRole("button", { name: "Apply row" }).press("Enter");
   await expect(steep).toBeFocused();
   await expect(lemon).toHaveText("1×");
-  await undo.click();
+  await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(ties).not.toBeChecked();
   await closePhonePanelSheet(page);
-  await undo.click();
+  await undoDraft(page);
   await expect(lemon).toHaveText("0.5×");
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(ties).toBeChecked();

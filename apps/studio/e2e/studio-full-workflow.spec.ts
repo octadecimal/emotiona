@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validGameId } from "../src/targets/service";
-import { openStage } from "./studio-panels";
+import { openSavedHistory, openStage, saveDraft } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 const button = (page: Page, name: string) =>
@@ -147,7 +147,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await partitions.getByLabel("Target metric").selectOption("visits");
   await partitions.getByLabel("Target value").fill("1");
   await button(page, "Apply target to planned mix").click();
-  await button(page, "Save draft").click();
+  await saveDraft(page);
   await expect(
     page.getByText("All changes saved", { exact: true }),
   ).toBeVisible();
@@ -210,16 +210,16 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   ).toBeVisible();
   await fitsViewport(page);
 
-  await button(page, "Saved history").click();
-  await page.getByLabel("Revision name").fill("Original feature game");
-  await button(page, "Name revision").click();
+  const historyMenu = await openSavedHistory(page);
+  await historyMenu.getByLabel("Revision name").fill("Original feature game");
+  await historyMenu.getByRole("button", { name: "Name revision" }).click();
   await expect(
-    page
+    historyMenu
       .getByRole("combobox", { name: "Revision", exact: true })
       .locator("option:checked"),
   ).toHaveText("Original feature game");
-  await page.getByLabel("Fork name").fill("Feature sweep fork");
-  await button(page, "Fork revision").click();
+  await historyMenu.getByLabel("Fork name").fill("Feature sweep fork");
+  await historyMenu.getByRole("button", { name: "Fork revision" }).click();
   await expect(
     page.getByText("Feature sweep fork", { exact: true }),
   ).toBeVisible();
@@ -254,7 +254,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(
     sweep.getByText("Adopted 1.5×. Use Undo to restore the draft."),
   ).toBeVisible();
-  await button(page, "Save draft").click();
+  await saveDraft(page);
   await expect(
     page.getByText("All changes saved", { exact: true }),
   ).toBeVisible();
