@@ -26,17 +26,24 @@ test("fits a short locked reel within its length and stack constraints", async (
     .first()
     .click();
   await button("Lock stop").click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Configure lengths", { exact: true }).click();
+  await inspector.getByLabel("Reel 1 length", { exact: true }).fill("4");
+  await inspector
+    .getByRole("button", { name: "Apply lengths", exact: true })
+    .click();
+  await inspector.getByLabel("Minimum length", { exact: true }).fill("4");
+  await inspector.getByLabel("Maximum length", { exact: true }).fill("5");
+  await inspector
+    .getByRole("button", { name: "Apply constraints", exact: true })
+    .click();
+  await inspector.getByText("Weights and arrangement", { exact: true }).click();
+  await inspector.getByLabel("Arrangement symbol").selectOption("cherry");
+  await inspector.getByLabel("Maximum stack").fill("1");
+  await inspector
+    .getByRole("button", { name: "Regenerate unlocked stops", exact: true })
+    .click();
   await closePhonePanelSheet(page);
-  await page.getByText("Configure lengths", { exact: true }).click();
-  await page.getByLabel("Reel 1 length", { exact: true }).fill("4");
-  await button("Apply lengths").click();
-  await page.getByLabel("Minimum length", { exact: true }).fill("4");
-  await page.getByLabel("Maximum length", { exact: true }).fill("5");
-  await button("Apply constraints").click();
-  await page.getByText("Weights and arrangement", { exact: true }).click();
-  await page.getByLabel("Arrangement symbol").selectOption("cherry");
-  await page.getByLabel("Maximum stack").fill("1");
-  await button("Regenerate unlocked stops").click();
   await expect(
     bank.getByRole("button", { name: "Reel 1, 4 stops" }),
   ).toBeVisible();
@@ -362,14 +369,16 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await stage("Fit this reel").click();
   await openStage(page, "Game");
   await stage("Reels").click();
-  await page.getByText("Weights and arrangement", { exact: true }).click();
-  const frequencies = page.getByRole("group", { name: "Reel 1 frequencies" });
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Weights and arrangement", { exact: true }).click();
+  const frequencies = inspector.getByRole("group", {
+    name: "Reel 1 frequencies",
+  });
   await frequencies.getByLabel("Arrangement symbol").selectOption("seven");
   await frequencies.getByLabel("Maximum in 3 visible rows").fill("1");
   await frequencies
     .getByRole("button", { name: "Regenerate unlocked stops" })
     .click();
-  await openUtilityPanel(page, "Inspector");
   await expect(stage("Fit this reel")).toBeDisabled();
   await expect(
     page.getByText(/This reel has applied arrangement limits/u),
@@ -394,15 +403,20 @@ test("protects applied reel limits and explains the cyclic source requirement", 
 
   await openStage(page, "Game");
   await stage("Reels").click();
+  const reelsInspector = await openUtilityPanel(page, "Inspector");
   if (!(await frequencies.isVisible()))
-    await page.getByText("Weights and arrangement", { exact: true }).click();
+    await reelsInspector
+      .getByText("Weights and arrangement", { exact: true })
+      .click();
   await frequencies
     .getByRole("button", { name: "Clear arrangement limits" })
     .click();
-  await openUtilityPanel(page, "Inspector");
   await expect(stage("Fit this reel")).toBeEnabled();
+  const source = reelsInspector.getByLabel("Draw source");
+  if (!(await source.isVisible()))
+    await reelsInspector.getByText("Draw source", { exact: true }).click();
+  await source.selectOption("independent");
   await closePhonePanelSheet(page);
-  await page.getByLabel("Draw source").selectOption("independent");
   await openStage(page, "Optimize");
   await expect(stage("Run comparison")).toBeDisabled();
   await expect(
@@ -477,8 +491,12 @@ test("discards an active search when win rules are applied and restores fitting 
     await expect(game.getByText(rulesText)).toBeVisible();
 
     await button("Reels").click();
-    const source = page.getByLabel("Draw source");
+    const reelsPanel = await openUtilityPanel(page, "Inspector");
+    const source = reelsPanel.getByLabel("Draw source");
+    if (!(await source.isVisible()))
+      await reelsPanel.getByText("Draw source", { exact: true }).click();
     await source.selectOption("independent");
+    await closePhonePanelSheet(page);
     const weight = page
       .getByRole("group", { name: "Independent weights" })
       .getByLabel("Diamond weight");
@@ -513,7 +531,12 @@ test("discards an active search when win rules are applied and restores fitting 
     await openStage(page, "Game");
     await button("Reels").click();
     await expect(weight).toHaveValue("17");
-    await source.selectOption("cyclic");
+    const returnPanel = await openUtilityPanel(page, "Inspector");
+    const returnSource = returnPanel.getByLabel("Draw source");
+    if (!(await returnSource.isVisible()))
+      await returnPanel.getByText("Draw source", { exact: true }).click();
+    await returnSource.selectOption("cyclic");
+    await closePhonePanelSheet(page);
     await openStage(page, "Optimize");
     await expect(run).toBeEnabled();
   } finally {
