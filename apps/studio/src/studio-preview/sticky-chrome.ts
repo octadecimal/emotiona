@@ -219,13 +219,19 @@ export function useStickyChrome(
         handleResize();
         return;
       }
-      if (
-        element.dataset["condensed"] === "false" &&
-        !element.getAnimations?.({ subtree: true }).length
-      ) {
+      if (!element.getAnimations?.({ subtree: true }).length) {
         const height = element.offsetHeight;
-        if (height !== expandedRef.current) {
+        if (
+          element.dataset["condensed"] === "false" &&
+          height !== expandedRef.current
+        ) {
           measureHeights();
+          readScroll();
+        } else if (
+          element.dataset["condensed"] === "true" &&
+          height !== condensedHeightRef.current
+        ) {
+          condensedHeightRef.current = height;
           readScroll();
         }
       }
@@ -241,6 +247,11 @@ export function useStickyChrome(
     measureHeights();
     readScroll();
     publishHeight();
+
+    let active = true;
+    void document.fonts?.ready.then(() => {
+      if (active) handleResize();
+    });
 
     const observer =
       typeof ResizeObserver === "undefined"
@@ -323,6 +334,7 @@ export function useStickyChrome(
     }
 
     return () => {
+      active = false;
       observer?.disconnect();
       element.removeEventListener("transitionend", publishHeight);
       window.removeEventListener("scroll", readScroll);

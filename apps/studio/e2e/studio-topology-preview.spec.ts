@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readPlayback } from "../src/round-player/source";
+import { redoDraft, undoDraft } from "./studio-panels";
 
 test("a member authors bounded ways, overlapping patterns and diagonal clusters", async ({
   page,
@@ -72,9 +73,9 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
   await expect(
     page.getByRole("img", { name: "Inactive reel 3, row 3" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(award).toHaveText("26×");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(award).toHaveText("10×");
 
   await page.getByLabel("Match type").selectOption("pattern");

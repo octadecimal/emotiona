@@ -93,6 +93,7 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
     }),
   );
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
@@ -111,15 +112,19 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Diamond");
 });
 
-it("opens a real Symbols editor through the production opt-in", async () => {
+it("opens Game overview with a 5×3 grid and Symbols editor through the production opt-in", async () => {
   const user = userEvent.setup();
   render(
     <StudioPreviewHost registry={studioPreviewRegistry} viewer="preview-test">
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  expect(screen.queryByRole("heading", { name: "Symbol library" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Game overview" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  expect(screen.getByRole("heading", { name: "Game overview" })).toBeVisible();
+  expect(screen.getByText(/Target RTP/u)).toBeVisible();
+  expect(screen.getByText(/Hit rate/u)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
   expect(screen.getByRole("heading", { name: "Symbol library" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   expect(screen.getByRole("heading", { name: "Diamond" })).toBeVisible();
@@ -149,6 +154,7 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
   }
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
@@ -190,6 +196,7 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
   );
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);

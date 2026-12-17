@@ -40,8 +40,47 @@ export function HelpIcon({ className }: { className?: string | undefined }) {
 export function ReturnIcon({ className }: { className?: string | undefined }) {
   return (
     <StrokeIcon className={className}>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="M16 17l5-5-5-5M21 12H9" />
+    </StrokeIcon>
+  );
+}
+
+export function UndoIcon({ className }: { className?: string | undefined }) {
+  return (
+    <StrokeIcon size={17} className={className}>
       <path d="M9 14L4 9l5-5" />
-      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      <path d="M4 9h10a5.5 5.5 0 0 1 0 11h-2" />
+    </StrokeIcon>
+  );
+}
+
+export function RedoIcon({ className }: { className?: string | undefined }) {
+  return (
+    <StrokeIcon size={17} className={className}>
+      <path d="M15 14l5-5-5-5" />
+      <path d="M20 9H10a5.5 5.5 0 0 0 0 11h2" />
+    </StrokeIcon>
+  );
+}
+
+export function DraftIcon({ className }: { className?: string | undefined }) {
+  return (
+    <StrokeIcon size={17} className={className}>
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+      <path d="M17 21v-8H7v8M7 3v5h8" />
+    </StrokeIcon>
+  );
+}
+
+export function ChevronDownIcon({
+  className,
+}: {
+  className?: string | undefined;
+}) {
+  return (
+    <StrokeIcon size={13} className={className}>
+      <path d="M6 9l6 6 6-6" />
     </StrokeIcon>
   );
 }

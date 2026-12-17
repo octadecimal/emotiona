@@ -78,6 +78,7 @@ export function PersonalLibrary(
   return (
     <details
       className="studio-library"
+      open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary>Personal library</summary>

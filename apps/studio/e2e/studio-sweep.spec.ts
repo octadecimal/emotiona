@@ -8,6 +8,7 @@ import {
 } from "../src/studio-preview/revision-client";
 import { fraction } from "../src/targets/allocation-fraction";
 import { share } from "../src/targets/live-mix-starter";
+import { undoDraft } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -188,7 +189,7 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   await expect(consent).not.toBeChecked();
   await expect(preview).toBeDisabled();
   await expect(reproduce).toBeDisabled();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect.poll(readEditor).toBe(source.editor);
   await expect(consent).not.toBeChecked();
   await expect(preview).toBeDisabled();

@@ -1,3 +1,4 @@
+import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 export function isPhoneViewport(page: Page): boolean {
@@ -23,6 +24,7 @@ export async function openUtilityPanel(
       const back = sheet.getByRole("button", { name: "Back to panels" });
       if (await back.isVisible()) await back.click();
     } else {
+      await closeDraftMenu(page);
       await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     }
     await page
@@ -51,7 +53,83 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
   }
 }
 
+export async function openDraftMenu(page: Page): Promise<Locator> {
+  const menu = page.getByRole("dialog", { name: "Draft & Save" });
+  if (await menu.isVisible()) return menu;
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Draft and save" }).click();
+  await menu.waitFor({ state: "visible" });
+  return menu;
+}
+
+export async function closeDraftMenu(page: Page): Promise<void> {
+  const menu = page.getByRole("dialog", { name: "Draft & Save" });
+  if (await menu.isVisible()) {
+    await menu.getByRole("button", { name: "Close draft" }).click();
+    await menu.waitFor({ state: "hidden" });
+  }
+}
+
+export async function undoDraft(page: Page): Promise<void> {
+  if (isPhoneViewport(page)) {
+    const menu = await openDraftMenu(page);
+    await menu.getByRole("button", { name: "Undo", exact: true }).click();
+    await closeDraftMenu(page);
+    return;
+  }
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+}
+
+export async function redoDraft(page: Page): Promise<void> {
+  if (isPhoneViewport(page)) {
+    const menu = await openDraftMenu(page);
+    await menu.getByRole("button", { name: "Redo", exact: true }).click();
+    await closeDraftMenu(page);
+    return;
+  }
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+}
+
+export async function expectUndoDisabled(page: Page): Promise<void> {
+  if (isPhoneViewport(page)) {
+    const menu = await openDraftMenu(page);
+    await expect(
+      menu.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeDisabled();
+    await closeDraftMenu(page);
+    return;
+  }
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeDisabled();
+}
+
+export async function saveDraft(
+  page: Page,
+  name?: string,
+  options?: { keepOpen?: boolean },
+): Promise<Locator> {
+  const menu = await openDraftMenu(page);
+  if (name !== undefined) {
+    await menu.getByLabel("Draft name").fill(name);
+  }
+  await menu.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
+  if (!options?.keepOpen) await closeDraftMenu(page);
+  return menu;
+}
+
+export async function openSavedHistory(page: Page): Promise<Locator> {
+  const menu = await openDraftMenu(page);
+  const toggle = menu.getByRole("button", { name: "Saved history" });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") {
+    await toggle.click();
+  }
+  return menu;
+}
+
 export async function openStage(page: Page, name: string): Promise<void> {
+  await closeDraftMenu(page);
   const button = page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name, exact: true });

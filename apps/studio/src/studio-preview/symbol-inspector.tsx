@@ -11,10 +11,7 @@ import {
   weightRange,
 } from "./lines-draft";
 import type { LinesDraft, LinesSymbol, SymbolSetting } from "./lines-draft";
-import { paySelection } from "./paytable";
-import { PaytableInspector } from "./paytable-inspector";
 import type { EditorProps } from "./registry";
-import { ReelInspector, useSelectedStop } from "./reel-inspector";
 import { SymbolGlyph } from "./symbol-glyph";
 import { useSelectedSymbol } from "./symbols-library";
 
@@ -404,7 +401,7 @@ function InspectorFields({
   );
 }
 
-function SymbolDetails({ draft }: EditorProps<LinesDraft>) {
+export function SymbolDetails({ draft }: EditorProps<LinesDraft>) {
   const symbol = useSelectedSymbol(draft);
   const { id, value } = useStudioValue(draft.revision);
   if (!symbol) return <p>Select a symbol to inspect it.</p>;
@@ -426,14 +423,4 @@ function SymbolDetails({ draft }: EditorProps<LinesDraft>) {
   );
 }
 
-export function SymbolInspector(props: EditorProps<LinesDraft>) {
-  const { draft } = props;
-  const award = paySelection(useStudioValue(draft.selection));
-  const position = useSelectedStop(draft);
-  if (award) return <PaytableInspector draft={draft} {...award} />;
-  return position ? (
-    <ReelInspector {...props} position={position} />
-  ) : (
-    <SymbolDetails {...props} />
-  );
-}
+export const SymbolInspector = SymbolDetails;

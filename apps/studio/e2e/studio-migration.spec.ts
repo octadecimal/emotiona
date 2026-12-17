@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import symbols from "../src/legacy-conversion/fixtures/symbols.json" with { type: "json" };
-import { closePhonePanelSheet, utilityPanel } from "./studio-panels";
+import { closePhonePanelSheet, saveDraft, utilityPanel } from "./studio-panels";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -116,7 +116,7 @@ test("previews a private legacy result before making an independent Lines copy",
     .getByRole("button", { name: "Create private Lines copy" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
   const copyId = new URL(page.url()).searchParams.get("studio-draft");
   expect(copyId).toBeTruthy();
@@ -124,16 +124,16 @@ test("previews a private legacy result before making an independent Lines copy",
   const copyLink = page.url();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
+  await button(page, "Symbols").click();
   const symbols = page.getByRole("table", { name: "Symbol library" });
   await symbols.getByRole("button", { name: "Cherry", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
   await inspector.getByLabel("Name", { exact: true }).fill("Copy Cherry");
   await inspector.getByRole("button", { name: "Apply changes" }).click();
   await closePhonePanelSheet(page);
-  await button(page, "Save draft").click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page);
   const edited = await operation(page, {
     type: "versionedDraft",
     gameId: copyId,
@@ -150,6 +150,7 @@ test("previews a private legacy result before making an independent Lines copy",
     (await operation(page, { type: "detail", gameId })).data.working,
   ).toEqual(source.data.working);
   await page.goto(copyLink);
+  await button(page, "Symbols").click();
   await expect(
     symbols.getByRole("button", { name: "Copy Cherry", exact: true }),
   ).toBeVisible();
@@ -171,11 +172,11 @@ test("lands on 1.x across root and legacy paths without 0.x preview toggles", as
   }
   await button(page, "Start Pocket Lines").click();
   await expect(
-    page.getByRole("heading", { name: "Symbol library", exact: true }),
+    page.getByRole("heading", { name: "Game overview", exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Symbol library", exact: true }),
+    page.getByRole("heading", { name: "Game overview", exact: true }),
   ).toBeVisible();
   await page.goBack();
   await expect(
@@ -250,7 +251,7 @@ test("keeps the original Symbols result and only converts supported Lines rules"
     .getByRole("button", { name: "Create private Lines copy" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
   const copy = await operation(page, {
     type: "versionedDraft",
@@ -302,7 +303,7 @@ test("copies the applied owner draft and reports an unreadable draft without wri
     .getByRole("button", { name: "Create private Lines copy" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
   const copyLink = page.url();
   const copyId = new URL(copyLink).searchParams.get("studio-draft");
@@ -347,7 +348,7 @@ test("copies the applied owner draft and reports an unreadable draft without wri
   await expect(button(page, "Preview Lines copy")).toBeVisible();
   await page.goto(copyLink);
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
 });
 
@@ -385,7 +386,7 @@ test("keeps the original public reader and blocks a new copy after revocation", 
       .getByRole("button", { name: "Create private Lines copy" })
       .click();
     await expect(
-      reader.getByRole("heading", { name: "Symbol library" }),
+      reader.getByRole("heading", { name: "Game overview" }),
     ).toBeVisible();
     const copyLink = reader.url();
     const copyId = new URL(copyLink).searchParams.get("studio-draft");
@@ -469,7 +470,7 @@ test("keeps the original public reader and blocks a new copy after revocation", 
     await expect(reader.getByRole("heading", { name: title })).toHaveCount(0);
     await reader.goto(copyLink);
     await expect(
-      reader.getByRole("heading", { name: "Symbol library" }),
+      reader.getByRole("heading", { name: "Game overview" }),
     ).toBeVisible();
     expect(
       await reader.evaluate(

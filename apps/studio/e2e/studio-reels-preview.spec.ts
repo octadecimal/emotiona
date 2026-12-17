@@ -2,9 +2,12 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  expectUndoDisabled,
   isPhoneViewport,
   openStage,
   openUtilityPanel,
+  redoDraft,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
 
@@ -67,7 +70,7 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
 }) => {
   const bank = await openReels(page);
   const center = page.getByRole("slider", { name: "Center stop" });
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Previous center stop" }).click();
   await expect(center).toHaveValue("1");
   await checkWhileDragging(
@@ -86,9 +89,14 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
           name: "Reel 5, stop 1, Star, visible bottom, wrap",
         }),
       ).toBeVisible();
-      await expect(undo).toBeDisabled();
+      if (!phone) {
+        await expect(
+          page.getByRole("button", { name: "Undo", exact: true }),
+        ).toBeDisabled();
+      }
     },
   );
+  await expectUndoDisabled(page);
 
   await page.getByRole("button", { name: "Link reels" }).click();
   await page.getByRole("button", { name: "Next center stop" }).click();
@@ -113,14 +121,14 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
       name: "Reel 1, stop 10, Seven, visible middle",
     }),
   ).toHaveAttribute("aria-pressed", "true");
-  await undo.click();
+  await undoDraft(page);
   await expect(
     bank.getByRole("button", {
       name: "Reel 1, stop 10, Cherry, visible middle",
     }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(center).toHaveValue("10");
-  await expect(undo).toBeDisabled();
+  await expectUndoDisabled(page);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -286,11 +294,11 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   await expect(
     bank.getByRole("button", { name: /Reel 1, stop 2, Bell, visible bottom/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(
     bank.getByRole("button", { name: "Reel 1, 6 stops", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(
     bank.getByRole("button", { name: "Reel 1, 2 stops", exact: true }),
   ).toBeVisible();
@@ -306,8 +314,6 @@ test("regenerates a reel atomically and switches live feasibility to independent
 }) => {
   const bank = await openReels(page);
   const source = page.getByLabel("Draw source");
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
-  const redo = page.getByRole("button", { name: "Redo", exact: true });
   const cherryStop = bank.getByRole("button", {
     name: /^Reel 1, stop 1, Cherry/u,
   });
@@ -331,9 +337,9 @@ test("regenerates a reel atomically and switches live feasibility to independent
   await regenerate.click();
   await expect(reel.getByText("Achieved 5/10 (50.00%)")).toBeVisible();
   await expect(cherryStop).toHaveAccessibleName(/locked/u);
-  await undo.click();
+  await undoDraft(page);
   await expect(reel.getByLabel("Cherry weight")).toHaveValue("30");
-  await redo.click();
+  await redoDraft(page);
   await expect(reel.getByLabel("Cherry weight")).toHaveValue("60");
 
   await source.selectOption("independent");
@@ -368,7 +374,7 @@ test("regenerates a reel atomically and switches live feasibility to independent
   await openStage(page, "Targets");
   await expect(feasibility.getByRole("status")).toBeEmpty();
   await openStage(page, "Game");
-  await undo.click();
+  await undoDraft(page);
   await expect(source).toHaveValue("independent");
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
   await page.getByRole("button", { name: "Win Rules", exact: true }).click();
@@ -385,7 +391,6 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   const bank = await openReels(page);
   const phone = isPhoneViewport(page);
   const source = page.getByLabel("Draw source");
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
   const inspector = utilityPanel(page, "Inspector");
   const view = (name: string) =>
     page.getByRole("button", { name, exact: true });
@@ -417,7 +422,7 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
   await bank.getByRole("button", { name: /^Reel 1, stop 1, Cherry/u }).click();
   await expect(inspector.getByText(/Cherry share on reel/)).toBeVisible();
   await closePhonePanelSheet(page);
-  await undo.click();
+  await undoDraft(page);
   await expect(source).toHaveValue("independent");
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText(/Cherry share on reel/)).toHaveCount(0);
@@ -454,7 +459,7 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
     .click();
   await expect(source).toHaveValue("independent");
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
-  await undo.click();
+  await undoDraft(page);
   await expect(source).toHaveValue("cyclic");
   await expect(remapped).toBeVisible();
   await source.selectOption("independent");

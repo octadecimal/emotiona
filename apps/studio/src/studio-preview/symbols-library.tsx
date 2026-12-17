@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useStudioSelector, useStudioValue } from "./draft";
 import { gameView, gameViews } from "./lines-game-view";
 import type { GameView } from "./lines-game-view";
@@ -89,6 +89,135 @@ const SymbolRow = memo(function SymbolRow({
   );
 });
 
+function seededUnit(seed: number, salt: number): number {
+  let state =
+    (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^
+      Math.imul(salt + 1, 0xc2b2ae35)) >>>
+    0;
+  state = Math.imul(state ^ (state >>> 15), state | 1) >>> 0;
+  state ^= state + Math.imul(state ^ (state >>> 7), state | 61);
+  return ((state ^ (state >>> 14)) >>> 0) / 4_294_967_296;
+}
+
+function overviewGridSymbols(
+  draftValue: LinesDraft,
+  centers: readonly number[],
+  shuffleSeed: number,
+): readonly (readonly (LinesSymbol | undefined)[])[] {
+  const byId = new Map(draftValue.symbols.map((symbol) => [symbol.id, symbol]));
+  const columns = draftValue.strips.length;
+  if (draftValue.source === "independent") {
+    const weighted = cellWeightRows(draftValue)
+      .map(([id, weight]) => ({ symbol: byId.get(id), weight }))
+      .filter(
+        (entry): entry is { symbol: LinesSymbol; weight: number } =>
+          entry.symbol !== undefined &&
+          entry.symbol.enabled &&
+          entry.weight > 0,
+      );
+    const pool =
+      weighted.length > 0
+        ? weighted
+        : draftValue.symbols
+            .filter((symbol) => symbol.enabled)
+            .map((symbol) => ({
+              symbol,
+              weight: Math.max(1, symbol.weight.value),
+            }));
+    const total = pool.reduce((sum, entry) => sum + entry.weight, 0);
+    return [0, 1, 2].map((row) =>
+      Array.from({ length: columns }, (_, col) => {
+        if (pool.length === 0 || total <= 0) return undefined;
+        let cursor =
+          seededUnit(shuffleSeed + 1, col * 97 + row * 13 + 7) * total;
+        for (const entry of pool) {
+          cursor -= entry.weight;
+          if (cursor < 0) return entry.symbol;
+        }
+        return pool[pool.length - 1]?.symbol;
+      }),
+    );
+  }
+  const offsets = draftValue.strips.map((strip, col) => {
+    const center = centers[col] ?? 1;
+    if (shuffleSeed === 0 || strip.length <= 1) return center;
+    const step =
+      shuffleSeed +
+      Math.floor(seededUnit(shuffleSeed, col * 31 + 17) * strip.length);
+    return wrap(center + step, strip.length);
+  });
+  return [0, 1, 2].map((row) =>
+    draftValue.strips.map((strip, col) => {
+      const id = strip[wrap((offsets[col] ?? 1) + row - 1, strip.length)];
+      return id ? byId.get(id) : undefined;
+    }),
+  );
+}
+
+function GameOverview({
+  draft,
+  inspect,
+}: Pick<EditorProps<LinesDraft>, "draft" | "inspect">) {
+  const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
+  const centers = useStudioValue(reelViewing(draft).centers);
+  const selection = useStudioValue(draft.selection);
+  const pending = useStudioValue(draft.pending);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
+  const selectedSymbolId =
+    selection?.kind === "symbol" ? selection.id : undefined;
+  const rows = overviewGridSymbols(draftValue, centers, shuffleSeed);
+  const lineCount = activeLines(draftValue.lines).length;
+
+  return (
+    <div className="studio-preview-card">
+      <div className="studio-symbol-section-title">
+        <h2>Game overview</h2>
+        <small>
+          {draftValue.strips.length} × 3 · {lineCount}{" "}
+          {lineCount === 1 ? "line" : "lines"}
+        </small>
+      </div>
+      <div
+        className="studio-overview-grid"
+        role="group"
+        aria-label="Game overview grid"
+      >
+        {rows.flatMap((rowSymbols, row) =>
+          rowSymbols.map((symbol, col) => {
+            if (!symbol) return null;
+            const selected = selectedSymbolId === symbol.id;
+            return (
+              <button
+                key={`${col}:${row}`}
+                type="button"
+                className="studio-overview-tile"
+                aria-pressed={selected}
+                aria-label={`${symbol.name}, reel ${col + 1}, row ${row + 1}`}
+                disabled={pending}
+                onClick={() => inspect({ kind: "symbol", id: symbol.id })}
+              >
+                <SymbolGlyph symbol={symbol} />
+              </button>
+            );
+          }),
+        )}
+      </div>
+      <div className="studio-overview-footer">
+        <span className="studio-overview-hint">
+          Select a symbol to inspect it
+        </span>
+        <button
+          type="button"
+          className="studio-preview-soft"
+          onClick={() => setShuffleSeed((seed) => seed + 1)}
+        >
+          Shuffle grid
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
   const { symbols, awards, strips, lines, source } = useStudioSelector(
@@ -148,7 +277,9 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           </button>
         ))}
       </div>
-      {view === "Reels" ? (
+      {view === "Overview" ? (
+        <GameOverview draft={draft} inspect={inspect} />
+      ) : view === "Reels" ? (
         <ReelsEditor {...props} />
       ) : view === "Paytable" ? (
         <Paytable {...props} />

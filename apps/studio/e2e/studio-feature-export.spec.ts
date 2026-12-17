@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import study from "../../../crates/emotiona-contract/tests/fixtures/free-spins-export-v7.json" with { type: "json" };
 import { generationRecord } from "../src/generation/client";
 import { readSeededRound } from "../src/round-contract/seeded";
+import { closeDraftMenu, openSavedHistory, saveDraft } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 const gridStudy = {
@@ -101,16 +102,16 @@ async function retain(
 }
 
 async function selectRun(page: Page, id: string) {
-  await button(page, "Saved history").click();
-  const history = page.getByRole("region", { name: "Run history" });
-  await history
-    .getByText(`Account run · no saved game · ${id.slice(0, 8)}`)
-    .click();
-  const select = history.getByRole("button", { name: "Select verified run" });
+  const menu = await openSavedHistory(page);
+  const history = menu.getByRole("region", { name: "Run history" });
+  const label = `Account run · no saved game · ${id.slice(0, 8)}`;
+  const entry = history.locator("details", { hasText: label });
+  await entry.getByText(label).click();
+  const select = entry.getByRole("button", { name: "Select verified run" });
   await select.click();
   await expect(select).toBeEnabled();
   await expect(history.getByRole("alert")).toHaveCount(0);
-  await button(page, "Saved history").click();
+  await closeDraftMenu(page);
   await page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Export", exact: true })
@@ -184,8 +185,7 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
     "1000000",
   );
   await button(page, "Start Pocket Lines").click();
-  await button(page, "Save draft").click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page);
 
   await selectRun(page, free);
   await button(page, "Package").click();

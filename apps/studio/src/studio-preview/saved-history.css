@@ -6,6 +6,40 @@
   min-width: 0;
 }
 
+.studio-preview .studio-draft-saved-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+}
+
+.studio-preview .studio-saved-form,
+.studio-preview .studio-saved-conflict,
+.studio-preview .studio-saved-secondary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-preview .studio-saved-form {
+  margin-top: 8px;
+}
+
+.studio-preview .studio-saved-form .studio-preview-full {
+  margin-top: 0;
+}
+
+.studio-preview .studio-saved-status {
+  color: var(--preview-muted);
+  font-size: 11px;
+}
+
+.studio-preview .studio-saved-secondary > button {
+  width: 100%;
+  text-align: start;
+}
+
 .studio-preview .studio-saved-controls label,
 .studio-preview .studio-saved-history > label {
   display: grid;
@@ -17,16 +51,10 @@
   font-weight: 560;
 }
 
-/* In the shell toolbar, keep each label beside its field. */
-.studio-preview-toolbar .studio-saved-controls label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .studio-preview .studio-saved-controls input,
 .studio-preview .studio-saved-controls select {
   box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   color: var(--preview-text);
@@ -38,12 +66,19 @@
   font-size: 0.75rem;
 }
 
+.studio-preview .studio-saved-controls [role="alert"] {
+  margin: 8px 0 0;
+  color: var(--preview-warning);
+  font-size: 12px;
+}
+
 .studio-preview .studio-saved-history {
   display: grid;
   gap: 0.75rem;
   flex-basis: 100%;
   min-width: 0;
   max-width: 100%;
+  margin-top: 10px;
   padding-top: 0.75rem;
   border-top: 1px solid var(--preview-border);
 }

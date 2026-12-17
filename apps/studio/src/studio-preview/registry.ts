@@ -60,6 +60,11 @@ export interface StudioSource {
   readonly input: () => unknown;
 }
 
+export interface StudioFooterSummary {
+  readonly targetRtp?: string;
+  readonly hitRate?: string;
+}
+
 export interface StudioRegistry<Draft> {
   // The host supplies capabilities from trusted registration or authorized
   // service state. Route parameters and local preferences never grant access.
@@ -76,6 +81,9 @@ export interface StudioRegistry<Draft> {
     Partial<Record<Panel, readonly string[]>>
   >;
   readonly issueCount?: (draft: StudioDraft<Draft>) => number;
+  readonly footerSummary?: (
+    draft: StudioDraft<Draft>,
+  ) => StudioFooterSummary | undefined;
 }
 
 export function readStage(input: string | null): Stage | undefined {

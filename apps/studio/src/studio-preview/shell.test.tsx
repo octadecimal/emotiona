@@ -1,11 +1,17 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { StageInspector, useStageInspector } from "./inspector-slot";
+import { decodeLinesDraft } from "./lines-draft";
+import { LinesInspector } from "./lines-inspector";
+import { orchardLines } from "./lines-starter";
+import { studioPreviewRegistry } from "./production";
 import type { EditorProps, StudioRegistry, StudioSource } from "./registry";
-import { StudioShell } from "./shell";
+import { StudioShell, useReportDraftConflict } from "./shell";
 import { phoneMediaQuery } from "./sticky-chrome";
 
 const source: StudioSource = {
@@ -783,8 +789,10 @@ describe("reactive <= 640px breakpoint transitions", () => {
     expect(discarded).toHaveBeenCalledTimes(1);
     expect(draft.pending.get()).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Panels" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Draft and save" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Close draft" }));
 
     // Rotating back to desktop leaves desktop panel buttons enabled and usable.
     media.setPhone(false);
@@ -1183,5 +1191,505 @@ describe("Help and Return focus restoration across rest, condensed and phone sta
       await user.click(screen.getByRole("button", { name: "Cancel" }));
       expect(exit).toHaveFocus();
     }
+  });
+});
+
+describe("StageInspector portal contract, narrow width, and inspector isolation", () => {
+  it("persists uncommitted draft.pending input across stage switches and capability rollbacks", async () => {
+    const user = userEvent.setup();
+    const draft = createStudioDraft(1, Number, "base");
+
+    function OptimizeWithInspector({ draft: d }: EditorProps<number>) {
+      const [note, setNote] = useState("initial");
+      return (
+        <div>
+          <p>Optimize main</p>
+          <StageInspector title="Optimize inspector">
+            <label>
+              Pending note
+              <input
+                aria-label="Pending note"
+                value={note}
+                onChange={(event) => {
+                  setNote(event.target.value);
+                  d.setPending(true, "optimize", () => setNote("initial"));
+                }}
+              />
+            </label>
+          </StageInspector>
+        </div>
+      );
+    }
+
+    function GameWithFallback() {
+      return <p>Game main</p>;
+    }
+
+    function makeShell(
+      stage: "optimize" | "game" | undefined,
+      available: readonly ("optimize" | "game")[],
+    ) {
+      const customRegistry: StudioRegistry<number> = {
+        capabilities: new Set(available),
+        decode: Number,
+        modes: () => [],
+        sources: [source],
+        editors: {
+          game: { requires: ["game"], View: GameWithFallback },
+          optimize: { requires: ["optimize"], View: OptimizeWithInspector },
+        },
+        panels: {
+          inspector: () => <p>Fallback inspector</p>,
+          preview: () => <p>Preview body</p>,
+        },
+      };
+      return (
+        <StudioShell
+          available={available}
+          draft={draft}
+          registry={customRegistry}
+          source={source}
+          modes={[]}
+          stage={stage}
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      );
+    }
+
+    const { rerender } = render(makeShell("optimize", ["game", "optimize"]));
+    const aside = screen.getByRole("complementary", {
+      name: "Optimize inspector",
+    });
+    expect(aside).toBeVisible();
+    expect(screen.queryByText("Fallback inspector")).not.toBeVisible();
+
+    const input = within(aside).getByRole("textbox", { name: "Pending note" });
+    await user.clear(input);
+    await user.type(input, "unapplied edit");
+    expect(draft.pending.get()).toBe(true);
+
+    // Switch stage to game while pending: Optimize portal stays mounted hidden,
+    // Game shows its fallback inspector without being hijacked by hidden Optimize.
+    rerender(makeShell("game", ["game", "optimize"]));
+    expect(
+      screen.getByText("Return to Optimize to finish the unapplied edit."),
+    ).toBeVisible();
+    expect(screen.getByText("Fallback inspector")).toBeVisible();
+    expect(input).not.toBeVisible();
+    expect(input).toHaveValue("unapplied edit");
+
+    // Capability rollback withdraws Optimize: input survives until discarded.
+    rerender(makeShell("game", ["game"]));
+    expect(
+      screen.getByRole("button", { name: "Discard unapplied Optimize input" }),
+    ).toBeVisible();
+    expect(input).toHaveValue("unapplied edit");
+
+    await user.click(
+      screen.getByRole("button", { name: "Discard unapplied Optimize input" }),
+    );
+    expect(draft.pending.get()).toBe(false);
+    expect(input).toHaveValue("initial");
+  });
+
+  it("throws when two concurrent StageInspector instances mount for the same stage", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    function DoubleInspectorStage() {
+      return (
+        <>
+          <StageInspector>
+            <p>First</p>
+          </StageInspector>
+          <StageInspector>
+            <p>Second</p>
+          </StageInspector>
+        </>
+      );
+    }
+    const doubleRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["optimize"]),
+      editors: {
+        optimize: { requires: ["optimize"], View: DoubleInspectorStage },
+      },
+      panels: { inspector: () => null },
+    };
+    expect(() =>
+      render(
+        <StudioShell
+          available={["optimize"]}
+          draft={createStudioDraft(1, Number, "base")}
+          registry={doubleRegistry}
+          source={source}
+          modes={[]}
+          stage="optimize"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />,
+      ),
+    ).toThrow(/Duplicate <StageInspector> mounted for stage "optimize"/u);
+    consoleError.mockRestore();
+  });
+
+  it("prevents Game-inspector bleed on non-Game stages", () => {
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    draft.select({ kind: "symbol", id: "diamond" });
+    for (const stage of [
+      "optimize",
+      "generate",
+      "analyze",
+      "export",
+    ] as const) {
+      const { container, unmount } = render(
+        <LinesInspector
+          draft={draft}
+          stage={stage}
+          available={["game", "targets", stage]}
+          inspect={draft.select}
+          openStage={() => undefined}
+        />,
+      );
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
+  it("applies narrow inspector width only when Inspector is active and switches panels without doubling", async () => {
+    const user = userEvent.setup();
+    function AnalyzeStage() {
+      return (
+        <div>
+          <p>Analyze main</p>
+          <StageInspector title="Analyze inspector" width="narrow">
+            <p>Narrow inspector body</p>
+          </StageInspector>
+        </div>
+      );
+    }
+    const narrowRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["analyze"]),
+      editors: {
+        analyze: { requires: ["analyze"], View: AnalyzeStage },
+      },
+      panels: {
+        inspector: () => <p>Fallback</p>,
+        preview: () => <p>Preview panel content</p>,
+      },
+    };
+    const { container } = render(
+      <StudioShell
+        available={["analyze"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={narrowRegistry}
+        source={source}
+        modes={[]}
+        stage="analyze"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    const work = container.querySelector(".studio-preview-work");
+    expect(work).toHaveAttribute("data-inspector-width", "narrow");
+    expect(screen.getAllByRole("complementary")).toHaveLength(1);
+    expect(screen.getByText("Narrow inspector body")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(work).not.toHaveAttribute("data-inspector-width");
+    expect(screen.getAllByRole("complementary")).toHaveLength(1);
+    expect(screen.getByText("Preview panel content")).toBeVisible();
+    expect(screen.queryByText("Narrow inspector body")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Inspector" }));
+    expect(work).toHaveAttribute("data-inspector-width", "narrow");
+    expect(screen.getByText("Narrow inspector body")).toBeVisible();
+  });
+
+  it("portals StageInspector into PhonePanelsSheet via openInspector and locks dismissal while pending", async () => {
+    const user = userEvent.setup();
+    createMediaController(true);
+    const draft = createStudioDraft(1, Number, "base");
+
+    function MobileStage({ draft: d }: EditorProps<number>) {
+      const { openInspector } = useStageInspector();
+      return (
+        <div>
+          <button type="button" onClick={openInspector}>
+            Inspect detail
+          </button>
+          <StageInspector title="Stage details">
+            <p>Portaled mobile body</p>
+            <button
+              type="button"
+              onClick={() => d.setPending(true, "optimize")}
+            >
+              Mark pending
+            </button>
+            <button type="button" onClick={() => d.setPending(false)}>
+              Clear pending
+            </button>
+          </StageInspector>
+        </div>
+      );
+    }
+
+    const mobileRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["optimize"]),
+      editors: {
+        optimize: { requires: ["optimize"], View: MobileStage },
+      },
+      panels: { inspector: () => <p>Fallback</p> },
+    };
+
+    render(
+      <StudioShell
+        available={["optimize"]}
+        draft={draft}
+        registry={mobileRegistry}
+        source={source}
+        modes={[]}
+        stage="optimize"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Inspect detail" }));
+    const dialog = screen.getByRole("dialog", { name: "Stage details" });
+    expect(dialog).toBeVisible();
+    expect(within(dialog).getByText("Portaled mobile body")).toBeVisible();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Mark pending" }),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeVisible();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Clear pending" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Close panels" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("status footerSummary hook, Overview Shuffle grid, and header draft controls", () => {
+  it("renders Target RTP and Hit rate when footerSummary is provided and omits them when absent", () => {
+    const draft = createStudioDraft(96, Number, "base");
+    const withSummary: StudioRegistry<number> = {
+      ...registry,
+      footerSummary: (current) => ({
+        targetRtp: `${current.revision.get().value}%`,
+        hitRate: "35%",
+      }),
+    };
+    const { rerender } = render(
+      <StudioShell
+        available={[]}
+        draft={draft}
+        registry={withSummary}
+        source={source}
+        modes={[]}
+        stage={undefined}
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    expect(screen.getByText("Target RTP")).toBeVisible();
+    expect(screen.getByText("96%")).toBeVisible();
+    expect(screen.getByText("Hit rate")).toBeVisible();
+    expect(screen.getByText("35%")).toBeVisible();
+
+    act(() => draft.edit("Adjust RTP", () => 95));
+    expect(screen.getByText("95%")).toBeVisible();
+
+    rerender(
+      <StudioShell
+        available={[]}
+        draft={draft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage={undefined}
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    expect(screen.queryByText("Target RTP")).toBeNull();
+    expect(screen.queryByText("Hit rate")).toBeNull();
+  });
+
+  it("shuffles the Game Overview 5×3 grid deterministically without mutating draft revision, dirty, or undo history", async () => {
+    const user = userEvent.setup();
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={studioPreviewRegistry}
+        source={studioPreviewRegistry.sources[1]!}
+        modes={studioPreviewRegistry.modes(initial)}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+
+    const grid = screen.getByRole("group", { name: "Game overview grid" });
+    const tilesBefore = within(grid)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(tilesBefore).toHaveLength(15);
+
+    await user.click(screen.getByRole("button", { name: "Shuffle grid" }));
+    const tilesAfter = within(grid)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(tilesAfter).toHaveLength(15);
+    expect(tilesAfter).not.toEqual(tilesBefore);
+    expect(draft.revision.get().id).toBe(0);
+    expect(draft.dirty.get()).toBe(false);
+    expect(draft.history.get().position).toBe(0);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+    // Selecting a tile opens the matching symbol in the Inspector.
+    const firstTile = within(grid).getAllByRole("button")[0]!;
+    const symbolName = firstTile.getAttribute("aria-label")!.split(",")[0]!;
+    await user.click(firstTile);
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Inspector" }),
+      ).getByRole("heading", { name: symbolName }),
+    ).toBeVisible();
+
+    // Independent draw source also draws 15 deterministic tiles and shuffles ephemerally.
+    act(() =>
+      draft.edit("Switch to independent", (current) => ({
+        ...current,
+        source: "independent",
+      })),
+    );
+    const revBefore = draft.revision.get().id;
+    const indepBefore = within(grid)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(indepBefore).toHaveLength(15);
+    await user.click(screen.getByRole("button", { name: "Shuffle grid" }));
+    const indepAfter = within(grid)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(indepAfter).toHaveLength(15);
+    expect(indepAfter).not.toEqual(indepBefore);
+    expect(draft.revision.get().id).toBe(revBefore);
+  });
+
+  it("keeps Undo, Redo, Draft popover/sheet, and background conflict reporting functional across desktop rest, condensed, and phone", async () => {
+    const user = userEvent.setup();
+    const media = createMediaController(false);
+    const draft = createStudioDraft(1, Number, "base");
+
+    function MockSavedHistory({ conflict }: { conflict: boolean }) {
+      useReportDraftConflict(
+        conflict,
+        conflict ? "A newer draft was saved elsewhere." : "",
+      );
+      return <button type="button">Save draft</button>;
+    }
+
+    const { rerender } = render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+        savedHistory={<MockSavedHistory conflict={false} />}
+        saved
+      />,
+    );
+
+    act(() => draft.edit("Rename symbol", () => 2));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+
+    // Desktop rest: open Draft popover and inspect history & Save draft.
+    const draftTrigger = screen.getByRole("button", { name: "Draft and save" });
+    await user.click(draftTrigger);
+    const dialog = screen.getByRole("dialog", { name: "Draft & Save" });
+    expect(dialog).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("list", { name: "Draft revisions" }).textContent,
+    ).toContain("Rename symbol");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(draftTrigger).toHaveFocus();
+
+    // Condensed desktop keeps the same Undo/Redo/Draft triggers mounted.
+    scrollTo(200);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Draft and save" })).toBe(
+      draftTrigger,
+    );
+
+    // Background conflict while Draft popover is closed surfaces an alert notice.
+    rerender(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+        savedHistory={<MockSavedHistory conflict />}
+        saved
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A newer draft was saved elsewhere.",
+    );
+
+    // Phone layout moves Undo/Redo into the modal Draft bottom sheet.
+    media.setPhone(true);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Draft and save" }));
+    const sheet = screen.getByRole("dialog", { name: "Draft & Save" });
+    expect(sheet).toBeVisible();
+    expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
+    await user.click(within(sheet).getByRole("button", { name: "Undo" }));
+    expect(draft.revision.get().value).toBe(1);
+    await user.click(within(sheet).getByRole("button", { name: "Redo" }));
+    expect(draft.revision.get().value).toBe(2);
+    await user.click(
+      within(sheet).getByRole("button", { name: "Close draft" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

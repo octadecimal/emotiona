@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { closePhonePanelSheet, utilityPanel } from "./studio-panels";
+import {
+  closeDraftMenu,
+  closePhonePanelSheet,
+  openDraftMenu,
+  openSavedHistory,
+  redoDraft,
+  saveDraft,
+  undoDraft,
+  utilityPanel,
+} from "./studio-panels";
 
 async function operation(page: Page, operation: object) {
   return page.evaluate(async (operation) => {
@@ -20,6 +29,11 @@ async function operation(page: Page, operation: object) {
 }
 
 async function rename(page: Page, from: string, to: string) {
+  await closeDraftMenu(page);
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Symbols", exact: true })
+    .click();
   await page
     .getByRole("table", { name: "Symbol library" })
     .getByRole("button", { name: from, exact: true })
@@ -40,23 +54,31 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   const name = `History ${randomUUID().slice(0, 8)}`;
   await page.goto("/");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
-  await page.getByLabel("Draft name").fill(name);
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await saveDraft(page, name);
   const draftLink = page.url();
   const original = new URL(draftLink).searchParams.get("studio-draft");
   expect(original).toBeTruthy();
 
-  await page.getByRole("button", { name: "Saved history" }).click();
-  await page.getByLabel("Revision name").fill("Baseline");
-  await page.getByRole("button", { name: "Name revision" }).click();
+  const historyMenu = await openSavedHistory(page);
+  await historyMenu.getByLabel("Revision name").fill("Baseline");
+  await historyMenu.getByRole("button", { name: "Name revision" }).click();
   await expect(
-    page.getByRole("button", { name: "Compare with current draft" }),
+    historyMenu.getByRole("button", { name: "Compare with current draft" }),
   ).toBeVisible();
+  await closeDraftMenu(page);
 
   await rename(page, "Diamond", "Local Sapphire");
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
   await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Game overview" }),
+  ).toBeVisible();
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Symbols", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
   ).toBeVisible();
@@ -81,41 +103,50 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   expect(newer.status).toBe(200);
   await rename(page, "Local Sapphire", "Conflict Sapphire");
   await expect(page.getByRole("alert")).toContainText("A newer draft");
-  await page
+  const conflictMenu = await openDraftMenu(page);
+  await conflictMenu
     .getByRole("button", { name: "Compare with latest saved draft" })
     .click();
   await expect(
-    page.getByRole("group", {
+    conflictMenu.getByRole("group", {
       name: "Compare latest saved draft with current draft",
     }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await conflictMenu
+    .getByRole("button", { name: "Save draft", exact: true })
+    .click();
+  await expect(
+    conflictMenu.getByText("Draft saved", { exact: true }),
+  ).toBeVisible();
 
-  await page
+  await conflictMenu
     .getByRole("button", { name: "Compare with current draft" })
     .click();
-  const comparison = page.getByRole("group", {
+  const comparison = conflictMenu.getByRole("group", {
     name: "Compare Baseline with current draft",
   });
   await comparison.getByLabel("Symbol labels and icons · Changed").check();
   await comparison
     .getByRole("button", { name: "Adopt selected changes" })
     .click();
+  await closeDraftMenu(page);
   const library = page.getByRole("table", { name: "Symbol library" });
   await expect(
     library.getByRole("button", { name: "Diamond", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(
     library.getByRole("button", { name: "Conflict Sapphire", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(
     library.getByRole("button", { name: "Diamond", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Run history", { exact: true })).toContainText(
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  const menu = await openSavedHistory(page);
+  await expect(menu.getByLabel("Run history", { exact: true })).toContainText(
     "Quotas",
   );
 
@@ -135,19 +166,19 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
       })
     ).status,
   ).toBe(200);
-  await page.getByLabel("Revision name").fill("Stale name");
-  await page.getByRole("button", { name: "Name revision" }).click();
-  await expect(page.getByRole("alert")).toContainText("A newer draft");
-  await page
+  await menu.getByLabel("Revision name").fill("Stale name");
+  await menu.getByRole("button", { name: "Name revision" }).click();
+  await expect(menu.getByRole("alert")).toContainText("A newer draft");
+  await menu
     .getByRole("button", { name: "Compare with latest saved draft" })
     .click();
   await expect(
-    page.getByRole("group", {
+    menu.getByRole("group", {
       name: "Compare latest saved draft with current draft",
     }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await menu.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
 
   const detail = await operation(page, { type: "detail", gameId: original });
   const visibility = await operation(page, {
@@ -159,27 +190,36 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     visibility: "public",
   });
   expect(visibility.status).toBe(200);
-  await page
+  await menu
     .getByRole("button", { name: "Share revision", exact: true })
     .click();
-  const link = page.getByRole("link", { name: "Shared revision link" });
+  const link = menu.getByRole("link", { name: "Shared revision link" });
   await expect(link).toBeVisible();
   const url = await link.getAttribute("href");
   expect(url).toBeTruthy();
 
-  await page.getByLabel("Fork name").fill(`${name} fork`);
-  await page.getByRole("button", { name: "Fork revision" }).click();
+  await menu.getByLabel("Fork name").fill(`${name} fork`);
+  await menu.getByRole("button", { name: "Fork revision" }).click();
   await expect(page.getByText(`${name} fork`, { exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("studio-draft")).not.toBe(
     original,
   );
   await rename(page, "Diamond", "Fork Diamond");
-  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Open another Lines draft" }).click();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  const switchMenu = await openDraftMenu(page);
+  await switchMenu
+    .getByRole("button", { name: "Open another Lines draft" })
+    .click();
   await page
     .getByRole("combobox", { name: "Saved game", exact: true })
     .selectOption({ label: name });
   await page.getByRole("button", { name: "Open saved game" }).click();
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Symbols", exact: true })
+    .click();
   await expect(
     library.getByRole("button", { name: "Diamond", exact: true }),
   ).toBeVisible();
@@ -212,7 +252,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     await reader.goto(url!);
     await reader.getByRole("button", { name: "Copy shared revision" }).click();
     await expect(
-      reader.getByRole("heading", { name: "Symbol library" }),
+      reader.getByRole("heading", { name: "Game overview" }),
     ).toBeVisible();
     const copied = new URL(reader.url()).searchParams.get("studio-draft");
     const ownCopy = await operation(reader, { type: "detail", gameId: copied });

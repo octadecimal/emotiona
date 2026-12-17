@@ -2,8 +2,11 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  expectUndoDisabled,
   isPhoneViewport,
   openUtilityPanel,
+  redoDraft,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
 
@@ -39,7 +42,6 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   const value = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
   await slider.scrollIntoViewIfNeeded();
   const box = await slider.boundingBox();
   if (!box) throw new Error("Expected the slider to be visible.");
@@ -64,8 +66,8 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   );
   await page.mouse.up();
   await closePhonePanelSheet(page);
-  await undo.click();
-  await expect(undo).toBeDisabled();
+  await undoDraft(page);
+  await expectUndoDisabled(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(value).toHaveValue("7");
   await value.fill("8");
@@ -132,6 +134,7 @@ test("game-first and Targets share a session-only draft without writing a save",
     .getByRole("button", { name: "Start 5×3 Lines", exact: true })
     .click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
   const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
@@ -214,12 +217,7 @@ test("game-first and Targets share a session-only draft without writing a save",
   }
 });
 
-async function checkMouseDrag(
-  page: Page,
-  slider: Locator,
-  value: Locator,
-  undo: Locator,
-) {
+async function checkMouseDrag(page: Page, slider: Locator, value: Locator) {
   const box = await slider.boundingBox();
   if (!box) throw new Error("Expected the slider to be visible.");
   const x = (chance: number) => box.x + 8 + ((box.width - 16) * chance) / 35;
@@ -258,7 +256,7 @@ async function checkMouseDrag(
   await expect(value).toHaveValue("7");
   await page.mouse.up();
   await expect(value).toHaveValue("7");
-  await expect(undo).toBeDisabled();
+  await expectUndoDisabled(page);
 
   await page.mouse.move(x(7), y);
   await page.mouse.down();
@@ -282,13 +280,12 @@ test("slider commits a drag and rolls back an interrupted drag", async ({
   const value = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
   await slider.scrollIntoViewIfNeeded();
-  if (hasTouch) await checkTouchDrag(page, inspector, slider, value, undo);
-  else await checkMouseDrag(page, slider, value, undo);
+  if (hasTouch) await checkTouchDrag(page, inspector, slider, value);
+  else await checkMouseDrag(page, slider, value);
   await closePhonePanelSheet(page);
-  await undo.click();
-  await expect(undo).toBeDisabled();
+  await undoDraft(page);
+  await expectUndoDisabled(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(value).toHaveValue("7");
 });
@@ -298,7 +295,6 @@ async function checkTouchDrag(
   inspector: Locator,
   slider: Locator,
   value: Locator,
-  undo: Locator,
 ) {
   const phone = isPhoneViewport(page);
   const touch = await page.context().newCDPSession(page);
@@ -349,10 +345,10 @@ async function checkTouchDrag(
   await expect(value).toHaveValue("7");
   if (phone) {
     await closePhonePanelSheet(page);
-    await expect(undo).toBeDisabled();
+    await expectUndoDisabled(page);
     await openUtilityPanel(page, "Inspector");
   } else {
-    await expect(undo).toBeDisabled();
+    await expectUndoDisabled(page);
   }
 
   for (const end of ["touchCancel", "touchEnd"] as const) {
@@ -381,10 +377,10 @@ async function checkTouchDrag(
     if (end === "touchCancel") {
       if (phone) {
         await closePhonePanelSheet(page);
-        await expect(undo).toBeDisabled();
+        await expectUndoDisabled(page);
         await openUtilityPanel(page, "Inspector");
       } else {
-        await expect(undo).toBeDisabled();
+        await expectUndoDisabled(page);
       }
     }
   }
@@ -439,10 +435,10 @@ test("checks the live Targets plan and clears stale diagnostics without losing p
   await expect(status).toBeEmpty();
 
   await verifyReport();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   await expect(exact).toContainText("7%");
   await expect(status).toBeEmpty();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await redoDraft(page);
   await expect(exact).toContainText("8%");
   expect(
     await page.evaluate(

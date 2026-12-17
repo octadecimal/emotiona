@@ -196,6 +196,7 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
   );
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);

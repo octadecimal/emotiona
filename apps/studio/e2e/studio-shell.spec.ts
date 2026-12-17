@@ -2,9 +2,14 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  closeDraftMenu,
   closePhonePanelSheet,
+  expectUndoDisabled,
   isPhoneViewport,
+  openDraftMenu,
   openUtilityPanel,
+  redoDraft,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
 
@@ -125,13 +130,14 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "History", exact: true }).click();
+  const draftMenu = await openDraftMenu(page);
   await expect(
-    page
+    draftMenu
       .getByRole("list", { name: "Draft revisions" })
       .getByText("Edit Amber award"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await closeDraftMenu(page);
+  await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("0.75× · Unlocked")).toBeVisible();
   await closePhonePanelSheet(page);
@@ -141,10 +147,8 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   await expect(page.getByText("Estimates stale", { exact: true })).toHaveCount(
     0,
   );
-  await expect(
-    page.getByRole("button", { name: "Undo", exact: true }),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expectUndoDisabled(page);
+  await redoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
   await closePhonePanelSheet(page);
@@ -186,7 +190,7 @@ test("a release deep link lands on the 1.x Studio", async ({ page }) => {
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(
-    page.getByRole("heading", { name: "Symbol library" }),
+    page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
 });
 
@@ -276,7 +280,7 @@ test("capability rollback holds session edits when no editors remain", async ({
     utilityPanel(page, "Inspector").getByText("1.75× · Locked"),
   ).toBeVisible();
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(
     utilityPanel(page, "Inspector").getByText("0.75× · Unlocked"),
