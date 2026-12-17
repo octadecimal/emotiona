@@ -10,12 +10,11 @@ import {
 async function openSymbols(page: Page) {
   await page.goto("/?studio-preview=paytable");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
 }
@@ -342,8 +341,12 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     if (
       new URL(request.url()).pathname.startsWith("/api/games") &&
       request.method() !== "GET"
-    )
-      writes.push(request.method());
+    ) {
+      const body = request.postDataJSON() as {
+        operation?: { type?: string };
+      } | null;
+      if (body?.operation?.type !== "list") writes.push(request.method());
+    }
   });
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
@@ -376,7 +379,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   }
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await page.goForward();
   if (phone) await openUtilityPanel(page, "Inspector");
@@ -384,7 +387,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     "Unapplied name",
   );
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   const discard = page.getByRole("alertdialog");
   await discard.getByRole("button", { name: "Cancel" }).click();
   if (phone) await openUtilityPanel(page, "Inspector");
@@ -392,10 +395,10 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     "Unapplied name",
   );
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   expect(writes).toEqual([]);
 });

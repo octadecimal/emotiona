@@ -6,4 +6,6 @@ ingress:
   # cloudflared forwards the original Host header, which the API's origin rule needs.
   - hostname: emotiona.app
     service: http://localhost:8080
+  - hostname: www.emotiona.app
+    service: http://localhost:8080
   - service: http_status:404

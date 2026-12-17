@@ -4,7 +4,6 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
   page,
 }) => {
   await page.goto("/?studio-preview=targets");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   const partitions = page.getByRole("region", {
     name: "Complete-round partitions",

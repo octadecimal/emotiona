@@ -1129,9 +1129,6 @@ describe("Help and Return focus restoration across rest, condensed and phone sta
         <StudioPreviewEntry />
       </StudioPreviewHost>,
     );
-    await user.click(
-      screen.getByRole("button", { name: "Try Studio preview" }),
-    );
     await user.click(screen.getByRole("button", { name: "Start status test" }));
     await user.click(screen.getByRole("button", { name: "Make dirty" }));
 
@@ -1146,7 +1143,7 @@ describe("Help and Return focus restoration across rest, condensed and phone sta
       expect(help).toHaveFocus();
 
       const exit = screen.getByRole("button", {
-        name: "Return to existing Studio",
+        name: "Studio home",
       });
       await user.click(exit);
       expect(screen.getByRole("alertdialog")).toBeVisible();

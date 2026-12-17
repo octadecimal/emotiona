@@ -9,9 +9,8 @@ import {
 async function openPaths(page: Page) {
   await page.goto("/?studio-preview=paylines");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Paylines", exact: true }).click();
   return page.getByRole("region", { name: "Payline editor" });

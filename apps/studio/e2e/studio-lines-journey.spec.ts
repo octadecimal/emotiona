@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import {
   closePhonePanelSheet,
   openStage,
@@ -13,7 +14,7 @@ import {
 
 const jobs = "/api/generation/jobs";
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Welcome to Emotiona Studio" });
+  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const inspector = (page: Page) => utilityPanel(page, "Inspector");
@@ -63,12 +64,11 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   page,
 }, info) => {
   test.setTimeout(120_000);
-  await page.goto("/studio/0");
+  await page.goto("/");
   const owner =
     info.project.name === "desktop" ? "journey-desktop" : "journey-phone";
   await signIn(page, owner);
   await expect(welcome(page)).toBeVisible();
-  await button(page, "Try Studio preview").click();
   await button(page, "Start Pocket Lines").click();
   await button(page, "Reels").click();
   const reel = page.getByRole("group", { name: "Reel bank" });
@@ -381,34 +381,66 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   browser,
 }, info) => {
   test.setTimeout(90_000);
-  await page.goto("/studio/0");
+  await page.goto("/");
   await signIn(page, "studio-member");
   await expect(welcome(page)).toBeVisible();
   const title = "Public Shell " + info.project.name;
-  await button(page, "Create your game").click();
-  const creation = page.getByRole("dialog");
-  await creation.getByRole("textbox", { name: "Game name" }).fill(title);
-  await expect(creation.getByRole("radio", { name: "Public" })).toBeChecked();
-  await creation
-    .getByRole("button", { name: "Create game", exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/games\/[a-f0-9-]{36}$/u);
-  const publicLink = page.url();
-  await page.getByRole("spinbutton", { name: "Candidate budget" }).fill("18");
-  await page.getByRole("spinbutton", { name: "Retained pool size" }).fill("10");
-  await button(page, "Generate").click();
-  await expect(
-    page.getByRole("combobox", { name: "Run", exact: true }),
-  ).toContainText(/Run 1/u, { timeout: 30_000 });
-  await page.getByRole("button", { name: /^Game settings/u }).click();
-  await expect(
-    page
-      .getByRole("dialog", { name: /^Game settings/u })
-      .getByText("Saved", { exact: true }),
-  ).toBeVisible();
+  const publicLink = await page.evaluate(
+    async ({ title, createId, runId, selectId, spec }) => {
+      const { context } = (await (await fetch("/api/games")).json()) as {
+        context: string;
+      };
+      const post = (operation: object) =>
+        fetch("/api/games", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ version: 1, context, operation }),
+        }).then((r) => r.json());
+      const created = (await post({
+        type: "create",
+        title,
+        visibility: "public",
+        operationId: createId,
+      })) as {
+        gameId: string;
+        contentRevision: number;
+        visibilityRevision: number;
+      };
+      const appended = (await post({
+        type: "appendRun",
+        gameId: created.gameId,
+        runId,
+        model: "reels",
+        origin: "generated",
+        spec,
+        operationId: runId,
+        expectedContentRevision: created.contentRevision,
+        expectedAudience: {
+          visibility: "public",
+          visibilityRevision: created.visibilityRevision,
+        },
+      })) as { contentRevision: number };
+      await post({
+        type: "setSelection",
+        gameId: created.gameId,
+        operationId: selectId,
+        expectedContentRevision: appended.contentRevision,
+        reelDraftVersion: 1,
+        activeModel: "reels",
+        view: "run",
+        selectedRunId: runId,
+      });
+      return `${window.location.origin}/games/${created.gameId}`;
+    },
+    {
+      title,
+      createId: randomUUID(),
+      runId: randomUUID(),
+      selectId: randomUUID(),
+      spec: reels.bundle.spec,
+    },
+  );
 
-  await page.goto("/studio/0");
-  await button(page, "Try Studio preview").click();
   await button(page, "Start 5×3 Lines").click();
   await button(page, "Diamond").click();
   await inspector(page)
@@ -427,7 +459,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
   await openStage(page, "Game");
   await expect(button(page, "Sapphire")).toBeVisible();
-  await button(page, "Return to existing Studio").click();
+  await button(page, "Studio home").click();
   await expect(welcome(page)).toBeVisible();
 
   const guest = await browser.newContext({

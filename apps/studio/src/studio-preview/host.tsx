@@ -9,7 +9,9 @@ import {
   useState,
 } from "react";
 import type { ComponentType, ReactNode } from "react";
+import { Brand } from "../brand";
 import { GenerationSelectionProvider } from "../generation/selection";
+import { Landscape } from "../landscape";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
 import { ReturnIcon } from "./icons";
@@ -138,7 +140,7 @@ export function StudioPreviewHost<Draft>({
   registry,
   viewer,
   entryPath = "/",
-  directEntry = false,
+  directEntry = true,
   directPath,
   legacyHref,
   chooserAccount,
@@ -408,7 +410,7 @@ export function StudioPreviewHost<Draft>({
     writeRoute();
     routeSaved(undefined);
     setConfirmExit(false);
-    setSurface("legacy");
+    setSurface(directEntry ? "chooser" : "legacy");
     setSourceError("");
     setOpened(null);
     returnFocus.current = true;
@@ -423,6 +425,8 @@ export function StudioPreviewHost<Draft>({
 
   const recentId = surface === "chooser" ? preference(sourceKey) : null;
   const recent = registry.sources.find(({ id }) => id === recentId);
+  const primarySource = registry.sources[0];
+  const templateSources = registry.sources.slice(1);
   const showDraft = surface === "draft";
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
@@ -510,13 +514,23 @@ export function StudioPreviewHost<Draft>({
                     ref={exitButton}
                     type="button"
                     className="studio-preview-tool-button"
-                    aria-label="Return to existing Studio"
-                    data-tooltip="Return to existing Studio"
+                    aria-label={
+                      directEntry && !legacyHref
+                        ? "Studio home"
+                        : "Return to existing Studio"
+                    }
+                    data-tooltip={
+                      directEntry && !legacyHref
+                        ? "Studio home"
+                        : "Return to existing Studio"
+                    }
                     onClick={requestExit}
                   >
                     <ReturnIcon className="studio-preview-tool-icon" />
                     <span className="studio-preview-tool-label">
-                      Return to existing Studio
+                      {directEntry && !legacyHref
+                        ? "Studio home"
+                        : "Return to existing Studio"}
                     </span>
                   </button>
                 }
@@ -543,8 +557,9 @@ export function StudioPreviewHost<Draft>({
                     : "Discard session-only changes?"}
                 </AlertDialog.Title>
                 <AlertDialog.Description className="dialog-description">
-                  Returning to the existing Studio clears unsaved changes in
-                  this tab.
+                  {directEntry && !legacyHref
+                    ? "Returning to Studio home clears unsaved changes in this tab."
+                    : "Returning to the existing Studio clears unsaved changes in this tab."}
                 </AlertDialog.Description>
                 <div className="dialog-actions">
                   <AlertDialog.Cancel className="button button-secondary">
@@ -565,40 +580,93 @@ export function StudioPreviewHost<Draft>({
 
       {surface === "chooser" && (
         <main className="studio-preview studio-preview-start">
-          <h1 ref={choiceHeading} tabIndex={-1}>
-            {directEntry ? "Emotiona Studio" : "Studio preview"}
-          </h1>
-          <p>
-            {persistence
-              ? "Start with an editable example or open a saved game. Examples are separate drafts. Save one to reopen your changes after refresh."
-              : "Draft changes are session-only."}
-          </p>
-          {SavedChooser && <SavedChooser open={openSaved} />}
-          <div className="studio-preview-sources">
-            {registry.sources.map((source) => (
-              <div key={source.id}>
-                <button type="button" onClick={() => start(source)}>
-                  {source.label}
-                </button>
-                {source.description && <p>{source.description}</p>}
+          <header className="studio-preview-welcome-header">
+            <Brand />
+            {chooserAccount && (
+              <div className="studio-preview-welcome-account">
+                {chooserAccount}
               </div>
-            ))}
-            {recent && (
-              <button type="button" onClick={() => start(recent, true)}>
-                Reopen draft
-              </button>
             )}
-          </div>
-          {recent && (
-            <p>Reopening restores the last stage using the starting draft.</p>
+          </header>
+          <section className="landscape-frame welcome-frame studio-preview-hero">
+            <Landscape animated />
+            <div className="welcome-copy">
+              <h1 ref={choiceHeading} tabIndex={-1}>
+                {directEntry ? "Emotiona Studio" : "Studio preview"}
+              </h1>
+              <p className="welcome-purpose">
+                {persistence
+                  ? "Design reel games, balance payout targets, generate pools, and verify every round."
+                  : "Draft changes are session-only."}
+              </p>
+              {(primarySource || recent) && (
+                <div className="welcome-actions">
+                  {primarySource && (
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => start(primarySource)}
+                    >
+                      {primarySource.label}
+                    </button>
+                  )}
+                  {recent && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => start(recent, true)}
+                    >
+                      Reopen draft
+                    </button>
+                  )}
+                </div>
+              )}
+              {recent && (
+                <p className="session-note">
+                  Reopening restores the last stage using the starting draft.
+                </p>
+              )}
+              {sourceError && <p role="alert">{sourceError}</p>}
+            </div>
+          </section>
+          {SavedChooser && (
+            <section
+              className="studio-preview-welcome-section"
+              aria-label="Saved games"
+            >
+              <SavedChooser open={openSaved} />
+            </section>
           )}
-          {sourceError && <p role="alert">{sourceError}</p>}
-          <div className="studio-preview-start-footer">
-            <button type="button" onClick={exit}>
-              Return to existing Studio
-            </button>
-            {chooserAccount}
-          </div>
+          {templateSources.length > 0 && (
+            <section
+              className="studio-preview-welcome-section"
+              aria-label="Templates"
+            >
+              <h2>Start from a template</h2>
+              <p>
+                {persistence
+                  ? "Templates open as separate drafts. Save one to reopen your changes after refresh."
+                  : "Draft changes are session-only."}
+              </p>
+              <div className="studio-preview-sources">
+                {templateSources.map((source) => (
+                  <div key={source.id}>
+                    <button type="button" onClick={() => start(source)}>
+                      {source.label}
+                    </button>
+                    {source.description && <p>{source.description}</p>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          {(!directEntry || legacyHref) && (
+            <div className="studio-preview-start-footer">
+              <button type="button" onClick={exit}>
+                Return to existing Studio
+              </button>
+            </div>
+          )}
         </main>
       )}
     </>

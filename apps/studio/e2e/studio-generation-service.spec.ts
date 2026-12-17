@@ -43,12 +43,12 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   const extended = randomBytes(16).toString("hex");
   const uncovered = randomBytes(16).toString("hex");
   const mismatch = randomBytes(16).toString("hex");
-  await page.goto("/studio/0");
+  await page.goto("/");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   const draft = {
     version: 1,
@@ -211,7 +211,6 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     },
     { owner, extended, runs },
   );
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
@@ -734,12 +733,12 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     info.project.name === "desktop" ? "export-desktop" : "export-phone";
   const id = randomBytes(16).toString("hex");
   const maximumReturnPolicy = { version: 1, kind: "capped-continuation" };
-  await page.goto("/studio/0");
+  await page.goto("/");
   await page.getByLabel("Username").fill(owner);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("button", { name: "Try Studio preview" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   // With this fixed prefix and three cyclic stops, 94 top-line and 103
   // middle-line wins each pay 900×. The other 103 seeds pay zero.
@@ -829,7 +828,6 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     { owner, source },
   );
   await page.reload();
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Generate");
   const library = page.getByRole("region", { name: "Saved results" });
@@ -905,12 +903,12 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     baseURL: new URL(page.url()).origin,
   });
   try {
-    await foreign.goto("/studio/0");
+    await foreign.goto("/");
     await foreign.getByLabel("Username").fill("studio-guest");
     await foreign.getByLabel("Password").fill("test");
     await foreign.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      foreign.getByRole("button", { name: "Try Studio preview" }),
+      foreign.getByRole("heading", { name: "Emotiona Studio", exact: true }),
     ).toBeVisible();
     expect(
       await request(foreign, refine, { ...binding, pins: { [first]: 6000 } }),

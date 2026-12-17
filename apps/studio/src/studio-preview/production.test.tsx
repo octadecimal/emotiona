@@ -26,7 +26,6 @@ it("opens Export on Readiness after opting into Studio", async () => {
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "Export" }));
   expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
@@ -39,7 +38,6 @@ it("guides the feature example through optional fitting with stage-specific help
       <StudioPreviewEntry />
     </StudioPreviewHost>,
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(
     screen.getByRole("button", { name: "Start Pocket Free Spins" }),
   );
@@ -94,7 +92,6 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
       capabilities: new Set(["lines-symbols", "lines-targets"]),
     }),
   );
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
@@ -122,7 +119,6 @@ it("opens a real Symbols editor through the production opt-in", async () => {
     </StudioPreviewHost>,
   );
   expect(screen.queryByRole("heading", { name: "Symbol library" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   expect(screen.getByRole("heading", { name: "Symbol library" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Diamond" }));
@@ -152,7 +148,6 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
     );
   }
   const { rerender } = render(host(true));
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });
@@ -166,9 +161,7 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
   expect(screen.queryByRole("heading", { name: "Symbol library" })).toBeNull();
   expect(name).not.toBeVisible();
   expect(name).toHaveValue("Unapplied");
-  await user.click(
-    screen.getByRole("button", { name: "Return to existing Studio" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -196,7 +189,6 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
     </StudioPreviewHost>
   );
   const { rerender } = render(host(true));
-  await user.click(screen.getByRole("button", { name: "Try Studio preview" }));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   const name = screen.getByRole("textbox", { name: "Name" });

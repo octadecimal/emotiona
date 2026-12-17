@@ -139,9 +139,10 @@ test("previews a private legacy result before making an independent Lines copy",
     gameId: copyId,
   });
   expect(edited.data.draftVersion).toBe(2);
-  await button(page, "Return to existing Studio").click();
-  await expect(page).toHaveURL(/\/studio\/0$/u);
-  await expect(button(page, "Take the guided tour")).toBeVisible();
+  await button(page, "Studio home").click();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
   await page.goto(`/games/${gameId}`);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(button(page, "Preview Lines copy")).toBeVisible();
@@ -155,91 +156,31 @@ test("previews a private legacy result before making an independent Lines copy",
   expect(
     (await operation(page, { type: "versionedDraft", gameId: copyId })).data,
   ).toEqual(edited.data);
-
-  const apiPort = process.env.EMOTIONA_E2E_API_PORT;
-  if (!apiPort) throw new Error("Expected the isolated Studio API.");
-  const { createServer } = await import("vite");
-  const alternate = await createServer({
-    cacheDir: test.info().outputPath("alternate-vite-cache"),
-    define: {
-      "import.meta.env.VITE_STUDIO_DEFAULT": JSON.stringify(
-        process.env.VITE_STUDIO_DEFAULT === "0" ? "1" : "0",
-      ),
-    },
-    server: {
-      host: "127.0.0.1",
-      port: 0,
-      watch: null,
-      proxy: { "/api": { target: `http://127.0.0.1:${apiPort}` } },
-    },
-  });
-  try {
-    await alternate.listen();
-    const listener = alternate.httpServer?.address();
-    if (!listener || typeof listener === "string")
-      throw new Error("Expected the alternate Studio HTTP listener.");
-    const origin = `http://127.0.0.1:${listener.port}`;
-    await page.goto(origin);
-    await expect(
-      button(
-        page,
-        process.env.VITE_STUDIO_DEFAULT === "0"
-          ? "Start Pocket Lines"
-          : "Take the guided tour",
-      ),
-    ).toBeVisible();
-    await page.goto(`${origin}/games/${gameId}`);
-    await expect(page.getByRole("heading", { name: title })).toBeVisible();
-    await expect(button(page, "Preview Lines copy")).toBeVisible();
-    expect(
-      (await operation(page, { type: "detail", gameId })).data.working,
-    ).toEqual(source.data.working);
-    await page.goto(`${origin}/studio/1?studio-draft=${copyId}`);
-    await expect(
-      symbols.getByRole("button", { name: "Copy Cherry", exact: true }),
-    ).toBeVisible();
-    expect(
-      (await operation(page, { type: "versionedDraft", gameId: copyId })).data,
-    ).toEqual(edited.data);
-  } finally {
-    await alternate.close();
-  }
 });
 
-test("routes the root default while both explicit Studio routes remain available", async ({
+test("lands on 1.x across root and legacy paths without 0.x preview toggles", async ({
   page,
 }) => {
-  await page.goto("/?studio-preview=game");
-  await expect(button(page, "Try Studio preview")).toBeVisible();
-  await expect(
-    page.getByRole("navigation", { name: "Studio stages" }),
-  ).toHaveCount(0);
-  await page.goto("/");
-  if (process.env.VITE_STUDIO_DEFAULT === "0") {
-    await expect(button(page, "Take the guided tour")).toBeVisible();
-  } else {
+  for (const path of ["/", "/studio/1", "/studio/0", "/?studio-preview=game"]) {
+    await page.goto(path);
     await expect(
       page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
     ).toBeVisible();
-    await expect(button(page, "Start Pocket Lines")).toBeVisible();
-    await button(page, "Start Pocket Lines").click();
-    await expect(
-      page.getByRole("heading", { name: "Symbol library", exact: true }),
-    ).toBeVisible();
-    await page.reload();
-    await expect(
-      page.getByRole("heading", { name: "Symbol library", exact: true }),
-    ).toBeVisible();
-    await page.goBack();
-    await expect(
-      page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
-    ).toBeVisible({ timeout: 3_000 });
-    await button(page, "Return to existing Studio").click();
-    await expect(page).toHaveURL(/\/studio\/0$/u);
+    await expect(button(page, "Return to existing Studio")).toHaveCount(0);
+    await expect(button(page, "Try Studio preview")).toHaveCount(0);
   }
-  await expect(button(page, "Try Studio preview")).toBeVisible();
-  await page.goto("/studio/1");
-  await expect(button(page, "Start Pocket Lines")).toBeVisible();
+  await button(page, "Start Pocket Lines").click();
+  await expect(
+    page.getByRole("heading", { name: "Symbol library", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Symbol library", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible({ timeout: 3_000 });
 });
 
 test("requires a fresh preview after the owner saves a different legacy selection", async ({
@@ -267,30 +208,6 @@ test("requires a fresh preview after the owner saves a different legacy selectio
     .click();
   await expect(dialog.getByRole("alert")).toContainText("The original changed");
   await expect(page).toHaveURL(new RegExp(`/games/${gameId}$`, "u"));
-});
-
-test("closes a legacy conversion when browser Forward restores a Lines draft", async ({
-  page,
-}) => {
-  await page.goto("/studio/0");
-  const { title } = await legacyGame(page, "private");
-  await button(page, "Try Studio preview").click();
-  await button(page, "Start Pocket Lines").click();
-  await expect(
-    page.getByRole("heading", { name: "Symbol library", exact: true }),
-  ).toBeVisible();
-  await page.goBack();
-  await button(page, "Open game").click();
-  const catalog = page.getByRole("dialog", { name: "Open game" });
-  await catalog.getByRole("searchbox").fill(title);
-  await catalog.getByRole("button", { name: new RegExp(title, "u") }).click();
-  await button(page, "Preview Lines copy").click();
-  await expect(conversion(page)).toBeVisible();
-  await page.goForward();
-  await expect(conversion(page)).toHaveCount(0, { timeout: 3000 });
-  await expect(
-    page.getByRole("heading", { name: "Symbol library", exact: true }),
-  ).toBeVisible();
 });
 
 test("keeps the original Symbols result and only converts supported Lines rules", async ({

@@ -5,7 +5,6 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
   page,
 }) => {
   await page.goto("/?studio-preview=game");
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Win Rules", exact: true }).click();
 

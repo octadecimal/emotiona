@@ -10,12 +10,11 @@ import {
 async function openPreviewChooser(page: Page) {
   await page.goto("/?studio-preview=export");
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
 }
 
 async function choosePreview(page: Page, source: string) {
@@ -196,22 +195,23 @@ test("game-first and Targets share a session-only draft without writing a save",
   await expect(
     page.getByText("Session-only draft", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Return to existing Studio" }).click();
+  await page.getByRole("button", { name: "Studio home" }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Discard and return" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Emotiona Studio" }),
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
-  expect(gameRequests).toEqual([
-    {
+  expect(gameRequests.length).toBeGreaterThanOrEqual(1);
+  for (const request of gameRequests) {
+    expect(request).toEqual({
       path: "/api/games",
       method: "POST",
       version: 1,
       operation: { type: "list", scope: "owned" },
-    },
-  ]);
+    });
+  }
 });
 
 async function checkMouseDrag(

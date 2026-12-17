@@ -21,13 +21,12 @@ async function signIn(page: Page, username: string) {
 }
 
 async function openGenerate(page: Page, owner?: string) {
-  await page.goto("/studio/0");
+  await page.goto("/");
   if (owner) {
     await page.getByLabel("Username").fill(owner);
     await page.getByLabel("Password").fill("test");
     await page.getByRole("button", { name: "Sign in" }).click();
   }
-  await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Quick start" }).click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   await expect(
