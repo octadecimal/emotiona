@@ -161,6 +161,7 @@ function PhonePanelsButton<Draft>({
   registry,
   draft,
   issuesAvailable,
+  disabled,
   open,
   onOpen,
 }: {
@@ -168,6 +169,7 @@ function PhonePanelsButton<Draft>({
   registry: StudioRegistry<Draft>;
   draft: StudioDraft<Draft>;
   issuesAvailable: boolean;
+  disabled: boolean;
   open: boolean;
   onOpen: () => void;
 }) {
@@ -185,6 +187,7 @@ function PhonePanelsButton<Draft>({
       data-tooltip="Panels"
       aria-haspopup="dialog"
       aria-expanded={open}
+      disabled={disabled}
       onClick={onOpen}
     >
       <PanelsIcon />
@@ -208,6 +211,7 @@ function PhonePanelsSheet<Draft>({
   editorProps,
   pending,
   panelsButtonRef,
+  sheetBodyRef,
   onSelectPanel,
   onBack,
   onClose,
@@ -222,6 +226,7 @@ function PhonePanelsSheet<Draft>({
   editorProps: EditorProps<Draft>;
   pending: boolean;
   panelsButtonRef: RefObject<HTMLButtonElement | null>;
+  sheetBodyRef: RefObject<HTMLDivElement | null>;
   onSelectPanel: (id: Panel) => void;
   onBack: () => void;
   onClose: () => void;
@@ -265,6 +270,7 @@ function PhonePanelsSheet<Draft>({
   }, [focusList, open, panel]);
 
   const PanelView = panel && registry.panels[panel];
+  const dismissalLocked = panel !== null && pending;
 
   return (
     <Dialog.Root
@@ -293,13 +299,13 @@ function PhonePanelsSheet<Draft>({
             }
           }}
           onEscapeKeyDown={(event) => {
-            if (draft.pending.get()) event.preventDefault();
+            if (panel !== null && draft.pending.get()) event.preventDefault();
           }}
           onPointerDownOutside={(event) => {
-            if (draft.pending.get()) event.preventDefault();
+            if (panel !== null && draft.pending.get()) event.preventDefault();
           }}
           onInteractOutside={(event) => {
-            if (draft.pending.get()) event.preventDefault();
+            if (panel !== null && draft.pending.get()) event.preventDefault();
           }}
         >
           <div className="studio-preview-sheet-grab" aria-hidden="true" />
@@ -310,7 +316,7 @@ function PhonePanelsSheet<Draft>({
                 className="studio-preview-icon-button"
                 aria-label="Back to panels"
                 data-tooltip="Back to panels"
-                disabled={pending}
+                disabled={dismissalLocked}
                 onClick={onBack}
               >
                 <BackIcon />
@@ -326,7 +332,7 @@ function PhonePanelsSheet<Draft>({
               className="studio-preview-icon-button"
               aria-label="Close panels"
               data-tooltip="Close panels"
-              disabled={pending}
+              disabled={dismissalLocked}
               onClick={onClose}
             >
               <CloseIcon />
@@ -356,7 +362,7 @@ function PhonePanelsSheet<Draft>({
               ))}
             </div>
           ) : (
-            <div className="studio-preview-sheet-body">
+            <div ref={sheetBodyRef} className="studio-preview-sheet-body">
               {PanelView && panelAvailable(panel) ? null : (
                 <p>{panels[panel]} is unavailable in this preview.</p>
               )}
@@ -448,6 +454,12 @@ export function StudioShell<Draft>({
   const pending = useStudioValue(draft.pending);
   const pendingStage = pending ? draft.pendingEditor() : undefined;
   const pendingStageFocus = useRef<Stage | null>(null);
+  const pendingSourceRef = useRef<"panel" | "stage" | "unknown" | null>(null);
+  const panelRef = useRef<Panel | null>(null);
+  const phoneSheetOpenRef = useRef(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const desktopPanelRef = useRef<HTMLElement>(null);
+  const phoneSheetBodyRef = useRef<HTMLDivElement>(null);
   const stageButtons = useRef<Partial<Record<Stage, HTMLButtonElement | null>>>(
     {},
   );
@@ -460,6 +472,17 @@ export function StudioShell<Draft>({
         ? (active.dataset["stage"] as Stage | undefined)
         : undefined;
     pendingStageFocus.current = focusedStage ?? null;
+
+    const closingMountedPanel =
+      panelRef.current !== null && (nextPhone || phoneSheetOpenRef.current);
+    if (
+      closingMountedPanel &&
+      draft.pending.get() &&
+      pendingSourceRef.current !== "stage"
+    ) {
+      pendingSourceRef.current = null;
+      draft.discardPending();
+    }
 
     if (nextPhone) {
       if (!draft.pending.get()) draft.finishEdit();
@@ -477,6 +500,33 @@ export function StudioShell<Draft>({
         ? "inspector"
         : "math",
   );
+  panelRef.current = panel;
+  phoneSheetOpenRef.current = phoneSheetOpen;
+  if (!pending) pendingSourceRef.current = null;
+
+  useEffect(() => {
+    return draft.pending.subscribe(() => {
+      if (!draft.pending.get()) {
+        pendingSourceRef.current = null;
+        return;
+      }
+      const active = document.activeElement;
+      if (
+        active instanceof Node &&
+        (desktopPanelRef.current?.contains(active) ||
+          phoneSheetBodyRef.current?.contains(active))
+      ) {
+        pendingSourceRef.current = "panel";
+      } else if (
+        active instanceof Node &&
+        contentRef.current?.contains(active)
+      ) {
+        pendingSourceRef.current = "stage";
+      } else {
+        pendingSourceRef.current = "unknown";
+      }
+    });
+  }, [draft]);
   const [lastPanel, setLastPanel] = useState<Panel | null>(panel);
   const sticky = useStickyChrome(visible, stage, phone);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -490,9 +540,11 @@ export function StudioShell<Draft>({
     (next: Stage) => {
       if (!available.includes(next)) return;
       draft.finishEdit();
+      setPhoneSheetOpen(false);
+      if (phone) setPanel(null);
       onStage(next);
     },
-    [available, draft, onStage],
+    [available, draft, onStage, phone],
   );
   const inspect = useCallback(
     (selected: StudioSelection) => {
@@ -634,9 +686,11 @@ export function StudioShell<Draft>({
                     registry={registry}
                     draft={draft}
                     issuesAvailable={panelAvailable("issues")}
+                    disabled={pending}
                     open={phoneSheetOpen}
                     onOpen={() => {
-                      if (!draft.pending.get()) draft.finishEdit();
+                      if (draft.pending.get()) return;
+                      draft.finishEdit();
                       setPanel(null);
                       setPhoneSheetOpen(true);
                     }}
@@ -694,7 +748,7 @@ export function StudioShell<Draft>({
           className="studio-preview-work"
           data-panel-open={!phone && panel !== null}
         >
-          <div className="studio-preview-content">
+          <div ref={contentRef} className="studio-preview-content">
             {!stage && (
               <p role="status">
                 No preview editor is currently available. This draft is still
@@ -731,6 +785,7 @@ export function StudioShell<Draft>({
           </div>
           {!phone && panel && (
             <aside
+              ref={desktopPanelRef}
               id="studio-utility-panel"
               aria-label={panels[panel]}
               className="studio-preview-card studio-preview-panel"
@@ -811,6 +866,7 @@ export function StudioShell<Draft>({
           editorProps={editorProps}
           pending={pending}
           panelsButtonRef={panelsButtonRef}
+          sheetBodyRef={phoneSheetBodyRef}
           onSelectPanel={(id) => {
             if (draft.pending.get() || !panelAvailable(id)) return;
             draft.finishEdit();
@@ -818,12 +874,12 @@ export function StudioShell<Draft>({
             setPanel(id);
           }}
           onBack={() => {
-            if (draft.pending.get()) return;
+            if (panel !== null && draft.pending.get()) return;
             draft.finishEdit();
             setPanel(null);
           }}
           onClose={() => {
-            if (draft.pending.get()) return;
+            if (panel !== null && draft.pending.get()) return;
             draft.finishEdit();
             setPhoneSheetOpen(false);
             setPanel(null);

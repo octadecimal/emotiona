@@ -496,6 +496,74 @@ describe("phone stage toolbar retraction, keyboard avoidance and disabled stage 
     expect(toolbar).toHaveAttribute("data-hidden", "false");
   });
 
+  it("does not misclassify pinch-zoom as an open keyboard, while still hiding on a real scaled height drop", () => {
+    createMediaController(true);
+    setDocumentMetrics({
+      innerWidth: 390,
+      innerHeight: 844,
+      scrollHeight: 2400,
+    });
+    const vvTarget = new EventTarget();
+    let vvHeight = 844;
+    let vvScale = 1;
+    const mockVisualViewport = Object.defineProperties(vvTarget, {
+      height: { get: () => vvHeight, configurable: true },
+      scale: { get: () => vvScale, configurable: true },
+      width: { value: 390, configurable: true },
+      offsetLeft: { value: 0, configurable: true },
+      offsetTop: { value: 0, configurable: true },
+      pageLeft: { value: 0, configurable: true },
+      pageTop: { value: 0, configurable: true },
+      onresize: { value: null, configurable: true, writable: true },
+      onscroll: { value: null, configurable: true, writable: true },
+    });
+    Object.defineProperty(window, "visualViewport", {
+      value: mockVisualViewport,
+      configurable: true,
+      writable: true,
+    });
+
+    render(
+      <StudioShell
+        available={["game", "targets"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="targets"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    const toolbar = screen.getByRole("navigation", { name: "Studio stages" });
+
+    // Pinch-zoom to 1.5x shrinks visualViewport.height without a keyboard.
+    act(() => {
+      vvScale = 1.5;
+      vvHeight = 844 / 1.5;
+      vvTarget.dispatchEvent(new Event("resize"));
+    });
+    expect(toolbar).toHaveAttribute("data-hidden", "false");
+
+    // Scrolling down hides, scrolling up and page end still return the toolbar while zoomed.
+    scrollTo(300);
+    expect(toolbar).toHaveAttribute("data-hidden", "true");
+    scrollTo(240);
+    expect(toolbar).toHaveAttribute("data-hidden", "false");
+    scrollTo(400);
+    expect(toolbar).toHaveAttribute("data-hidden", "true");
+    scrollTo(1556);
+    expect(toolbar).toHaveAttribute("data-hidden", "false");
+
+    // A genuine keyboard drop while zoomed (vv.height * scale drops >= 120px) still hides it.
+    act(() => {
+      vvHeight = 500 / 1.5;
+      vvTarget.dispatchEvent(new Event("resize"));
+    });
+    expect(toolbar).toHaveAttribute("data-hidden", "true");
+  });
+
   it("falls back to editable-control focus when visualViewport is unavailable", () => {
     createMediaController(true);
     Object.defineProperty(window, "visualViewport", {
@@ -637,6 +705,59 @@ describe("reactive <= 640px breakpoint transitions", () => {
     });
     expect(restoredDesktopTargets).toHaveFocus();
   });
+
+  it("clears inline-panel pending state instead of stranding the user when crossing desktop to phone", async () => {
+    const user = userEvent.setup();
+    const media = createMediaController(false);
+    const draft = createStudioDraft(1, Number, "base");
+    draft.edit("Initial change", () => 2);
+    const discarded = vi.fn();
+    const pendingRegistry: StudioRegistry<number> = {
+      ...fullRegistry,
+      panels: {
+        inspector: ({ draft: panelDraft }) => (
+          <button
+            type="button"
+            onClick={() => panelDraft.setPending(true, "game", discarded)}
+          >
+            Start panel edit
+          </button>
+        ),
+        math: () => <p>Math body</p>,
+      },
+    };
+
+    render(
+      <StudioShell
+        available={["game", "targets"]}
+        draft={draft}
+        registry={pendingRegistry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Start panel edit" }));
+    expect(draft.pending.get()).toBe(true);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+    // Rotate / resize from desktop (e.g., 844x390 landscape) to phone (390x844 portrait).
+    media.setPhone(true);
+    expect(discarded).toHaveBeenCalledTimes(1);
+    expect(draft.pending.get()).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Panels" })).toBeEnabled();
+
+    // Rotating back to desktop leaves desktop panel buttons enabled and usable.
+    media.setPhone(false);
+    expect(screen.getByRole("button", { name: "Inspector" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
 });
 
 describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
@@ -755,6 +876,106 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     await user.click(screen.getByRole("button", { name: "Close panels" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(panelsButton).toHaveFocus();
+  });
+
+  it("closes the phone Panels sheet when a panel navigates to another stage", async () => {
+    const user = userEvent.setup();
+    createMediaController(true);
+    const onStage = vi.fn();
+    const navRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["game", "targets"]),
+      editors: {
+        game: { requires: ["game"], View: () => <p>Game body</p> },
+        targets: { requires: ["targets"], View: () => <p>Targets body</p> },
+      },
+      panels: {
+        inspector: ({ openStage }) => (
+          <button type="button" onClick={() => openStage("targets")}>
+            Open Targets
+          </button>
+        ),
+      },
+    };
+    render(
+      <StudioShell
+        available={["game", "targets"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={navRegistry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={onStage}
+        exitButton={null}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Panels" }));
+    await user.click(screen.getByRole("button", { name: "Inspector" }));
+    await user.click(screen.getByRole("button", { name: "Open Targets" }));
+    expect(onStage).toHaveBeenCalledWith("targets");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+  });
+
+  it("disables the phone Panels trigger while a main-stage edit is pending so the user is never trapped", async () => {
+    const user = userEvent.setup();
+    createMediaController(true);
+    const draft = createStudioDraft(1, Number, "base");
+    const stageEditRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["game"]),
+      editors: {
+        game: {
+          requires: ["game"],
+          View: ({ draft: stageDraft }) => (
+            <div>
+              <button
+                type="button"
+                onClick={() => stageDraft.setPending(true, "game")}
+              >
+                Start stage edit
+              </button>
+              <button
+                type="button"
+                onClick={() => stageDraft.setPending(false)}
+              >
+                Finish stage edit
+              </button>
+            </div>
+          ),
+        },
+      },
+      panels: {
+        inspector: () => <p>Inspector</p>,
+      },
+    };
+
+    render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={stageEditRegistry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+
+    const panelsButton = screen.getByRole("button", { name: "Panels" });
+    expect(panelsButton).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Start stage edit" }));
+    expect(panelsButton).toBeDisabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Finish stage edit" }));
+    expect(panelsButton).toBeEnabled();
+    await user.click(panelsButton);
+    expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
   });
 
   it("shows the Issues badge only when the Issues panel is registered and issueCount > 0", () => {

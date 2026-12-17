@@ -1,6 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 test("opts in, opens contextual stages and restores a reopened editor", async ({
   page,
@@ -71,27 +77,44 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   await page.goto("/e2e/studio-shell.html");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "From template" }).click();
+  const phone = isPhoneViewport(page);
   await page
     .getByRole("button", { name: "Amber", exact: true })
     .first()
     .click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
-  if (page.viewportSize()?.width === 320) {
+  if (phone) {
     const heading = inspector.getByRole("heading", { name: "Inspector" });
     await expect(heading).toBeFocused();
     await expect(heading).toBeInViewport({ ratio: 1 });
+    await inspector.getByRole("button", { name: "Back to panels" }).click();
+    const listDialog = page.getByRole("dialog", { name: "Panels" });
+    await expect(listDialog).toBeVisible();
+    await listDialog.getByRole("button", { name: "Close panels" }).click();
+    const panelsButton = page.getByRole("button", { name: /^Panels(?:,|$)/u });
+    await expect(panelsButton).toBeFocused();
+    await openUtilityPanel(page, "Inspector");
+    await expect(
+      inspector.getByRole("heading", { name: "Amber" }),
+    ).toBeVisible();
+    await closePhonePanelSheet(page);
+  } else {
+    await inspector.getByRole("button", { name: "Close Inspector" }).click();
+    const inspectorButton = page.getByRole("button", {
+      name: "Inspector",
+      exact: true,
+    });
+    await expect(inspectorButton).toBeFocused();
+    await inspectorButton.click();
+    await expect(
+      inspector.getByRole("heading", { name: "Amber" }),
+    ).toBeVisible();
   }
-  await inspector.getByRole("button", { name: "Close Inspector" }).click();
-  const inspectorButton = page.getByRole("button", {
-    name: "Inspector",
-    exact: true,
-  });
-  await expect(inspectorButton).toBeFocused();
-  await inspectorButton.click();
-  await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   await page.getByRole("button", { name: "Edit award and lock" }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText("Session-only draft", { exact: true }),
   ).toBeVisible();
@@ -102,7 +125,9 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
     page.getByText("Estimates stale", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Targets", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(
     page
@@ -110,7 +135,9 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
       .getByText("Edit Amber award"),
   ).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("0.75× · Unlocked")).toBeVisible();
+  await closePhonePanelSheet(page);
   await expect(page.getByText("Unsaved changes", { exact: true })).toHaveCount(
     0,
   );
@@ -121,7 +148,9 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
     page.getByRole("button", { name: "Undo", exact: true }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "Redo", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
+  await closePhonePanelSheet(page);
   const fits = await page.evaluate(
     () => document.documentElement.scrollWidth <= innerWidth,
   );
@@ -130,7 +159,9 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   const discard = page.getByRole("alertdialog");
   await expect(discard).toContainText("session-only");
   await discard.getByRole("button", { name: "Cancel" }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Return to existing Studio" }).click();
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
@@ -204,10 +235,9 @@ test("browser Back and Forward restore stages and keep the session draft", async
   ).toBeVisible();
   await page.getByRole("button", { name: "Inspect Amber" }).click();
   await expect(
-    page
-      .getByRole("complementary", { name: "Inspector" })
-      .getByText("1.75× · Locked"),
+    utilityPanel(page, "Inspector").getByText("1.75× · Locked"),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Return to existing Studio" }).click();
   const discard = page.getByRole("alertdialog");
   await expect(discard).toBeVisible();
@@ -225,10 +255,12 @@ test("capability rollback holds session edits when no editors remain", async ({
   await page.goto("/e2e/studio-shell.html");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "Create custom" }).click();
+  const phone = isPhoneViewport(page);
   await page
     .getByRole("button", { name: "Amber", exact: true })
     .first()
     .click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Edit award and lock" }).click();
   await page.getByRole("button", { name: "Withdraw Game capability" }).click();
   await expect(
@@ -253,16 +285,15 @@ test("capability rollback holds session edits when no editors remain", async ({
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeVisible();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(
-    page
-      .getByRole("complementary", { name: "Inspector" })
-      .getByText("1.75× · Locked"),
+    utilityPanel(page, "Inspector").getByText("1.75× · Locked"),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
   await expect(
-    page
-      .getByRole("complementary", { name: "Inspector" })
-      .getByText("0.75× · Unlocked"),
+    utilityPanel(page, "Inspector").getByText("0.75× · Unlocked"),
   ).toBeVisible();
 });
 
@@ -298,7 +329,7 @@ test("replays a selected trace offline with keyboard and playback controls", asy
   await page.goto("/e2e/studio-shell.html");
   await page.getByRole("button", { name: "Try Studio preview" }).click();
   await page.getByRole("button", { name: "From template" }).click();
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await openUtilityPanel(page, "Preview");
   const player = page.getByRole("region", { name: "Selected round" });
   const total = player.getByLabel("Round total");
   const seek = player.getByRole("slider", { name: "Round event" });
@@ -352,16 +383,25 @@ test("replays a selected trace offline with keyboard and playback controls", asy
 });
 
 for (const viewport of [
-  { width: 1280, height: 720 },
-  { width: 390, height: 800 },
-  { width: 320, height: 640 },
+  { width: 1280, height: 720, longName: false },
+  { width: 1100, height: 720, longName: true },
+  { width: 390, height: 800, longName: false },
+  { width: 320, height: 640, longName: false },
 ]) {
-  const phone = viewport.width < 640;
-  test(`keeps a shrinking sticky header at ${viewport.width}px`, async ({
+  const phone = viewport.width <= 640;
+  test(`keeps compact sticky chrome at ${viewport.width}px${viewport.longName ? " with a 40-character game name" : ""}`, async ({
     page,
   }) => {
-    await page.setViewportSize(viewport);
-    await page.goto("/e2e/studio-shell.html");
+    await page.setViewportSize({
+      width: viewport.width,
+      height: viewport.height,
+    });
+    const longName = "Midnight Valley Extended Edition 40Chars";
+    await page.goto(
+      viewport.longName
+        ? `/e2e/studio-shell.html?name=${encodeURIComponent(longName)}`
+        : "/e2e/studio-shell.html",
+    );
     await page.addStyleTag({
       // A wide font stands in for CI's fallback fonts, which overflow sooner.
       content: `.studio-preview-work::after { content: ''; height: 2400px; }
@@ -384,19 +424,36 @@ for (const viewport of [
             ".studio-preview-header button, .studio-preview-header select",
           ),
         ].map((button) => button.getBoundingClientRect().height);
-        const stageTops = [
-          ...document.querySelectorAll(".studio-preview-stages button"),
-        ].map((button) => Math.round(button.getBoundingClientRect().top));
+        const stageSelector =
+          innerWidth <= 640
+            ? ".studio-preview-bottom-toolbar button"
+            : ".studio-preview-stages button";
+        const stageTops = [...document.querySelectorAll(stageSelector)].map(
+          (button) => Math.round(button.getBoundingClientRect().top),
+        );
+        const headerBottom =
+          document
+            .querySelector(".studio-preview-header")
+            ?.getBoundingClientRect().bottom ?? NaN;
+        const navSelector =
+          innerWidth <= 640
+            ? ".studio-preview-bottom-toolbar"
+            : ".studio-preview-stages";
         const nav = document
-          .querySelector(".studio-preview-stages")
+          .querySelector(navSelector)
           ?.getBoundingClientRect();
         const current = document
-          .querySelector(".studio-preview-stages [aria-current]")
+          .querySelector(`${navSelector} [aria-current]`)
           ?.getBoundingClientRect();
+        const status = document.querySelector(".studio-preview-status");
+        const statusPaddingBottom = status
+          ? parseFloat(getComputedStyle(status).paddingBottom)
+          : NaN;
         return {
           top: box?.top ?? NaN,
           height: box?.height ?? NaN,
           heroOffset: (hero?.top ?? NaN) + scrollY,
+          headerBottom,
           minButton: Math.min(...buttons),
           stageTops,
           currentVisible:
@@ -408,30 +465,76 @@ for (const viewport of [
           background: getComputedStyle(
             document.querySelector(".studio-preview-chrome") ?? document.body,
           ).backgroundColor,
+          statusPaddingBottom,
+          scrollPaddingBottom:
+            document.documentElement.style.scrollPaddingBottom,
         };
       });
     const rest = await measure();
+    expect(rest.fits).toBe(true);
+    if (phone) {
+      expect(rest.height).toBeLessThanOrEqual(64);
+      expect(rest.minButton).toBeGreaterThanOrEqual(44);
+      expect(rest.statusPaddingBottom).toBeGreaterThanOrEqual(64);
+      expect(rest.scrollPaddingBottom).toContain("safe-area-inset-bottom");
+    }
+
     await page.evaluate(() => scrollTo(0, 400));
     await expect(chrome).toHaveAttribute("data-condensed", "true");
     await expect
       .poll(async () => (await measure()).height)
-      .toBeLessThanOrEqual(phone ? 90 : 80);
+      .toBeLessThanOrEqual(48);
     const condensed = await measure();
     expect(condensed.top).toBe(0);
-    expect(condensed.height).toBeLessThanOrEqual(phone ? 90 : 80);
-    if (phone) expect(new Set(condensed.stageTops).size).toBe(1);
+    expect(condensed.height).toBeLessThanOrEqual(48);
+    expect(new Set(condensed.stageTops).size).toBe(1);
     expect(condensed.heroOffset).toBe(rest.heroOffset);
     expect(condensed.background).toMatch(/^rgb\(/u);
-    expect(condensed.minButton).toBeGreaterThanOrEqual(30);
+    expect(condensed.minButton).toBeGreaterThanOrEqual(phone ? 44 : 30);
     expect(condensed.fits).toBe(true);
     expect(condensed.currentVisible).toBe(true);
-    await page.evaluate(() => scrollTo(0, 10));
-    await expect(chrome).toHaveAttribute("data-condensed", "true");
+
     // Folded labels still name unavailable stages for assistive technology.
     await expect(
       page.getByRole("button", { name: /Unavailable/ }).first(),
     ).toBeDisabled();
-    await page.evaluate(() => scrollTo(0, 400));
+
+    if (phone) {
+      const toolbar = page.locator(".studio-preview-bottom-toolbar");
+      await expect(toolbar).toHaveAttribute("data-hidden", "true");
+      // Scrolling up returns the toolbar.
+      await page.evaluate(() => scrollTo(0, 320));
+      await expect(toolbar).toHaveAttribute("data-hidden", "false");
+      // Scrolling down hides it again, and reaching page end returns it.
+      await page.evaluate(() => scrollTo(0, 520));
+      await expect(toolbar).toHaveAttribute("data-hidden", "true");
+      await page.evaluate(() =>
+        scrollTo(0, document.documentElement.scrollHeight),
+      );
+      await expect(toolbar).toHaveAttribute("data-hidden", "false");
+      // Open modal Panels sheet, navigate into Math, Back, and Close.
+      await page.getByRole("button", { name: /^Panels, 1 issue$/u }).click();
+      const panelsDialog = page.getByRole("dialog", { name: "Panels" });
+      await expect(panelsDialog).toBeVisible();
+      await panelsDialog.getByRole("button", { name: /^Math/u }).click();
+      const mathDialog = page.getByRole("dialog", { name: "Math" });
+      await expect(mathDialog).toBeVisible();
+      await mathDialog.getByRole("button", { name: "Back to panels" }).click();
+      await expect(panelsDialog).toBeVisible();
+      await panelsDialog.getByRole("button", { name: "Close panels" }).click();
+      await expect(panelsDialog).toHaveCount(0);
+    } else {
+      // Scrolling back up inside hysteresis keeps chrome condensed with no empty band.
+      const lose = Math.max(0, Math.round(rest.height - condensed.height));
+      await page.evaluate((y) => scrollTo(0, y), lose + 2);
+      await expect(chrome).toHaveAttribute("data-condensed", "true");
+      // Expanding at `lose` leaves zero empty band below the header.
+      await page.evaluate((y) => scrollTo(0, y), Math.max(0, lose - 1));
+      await expect(chrome).toHaveAttribute("data-condensed", "false");
+      await page.evaluate(() => scrollTo(0, 400));
+      await expect(chrome).toHaveAttribute("data-condensed", "true");
+    }
+
     await page.getByRole("button", { name: "Game", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Game", exact: true }),

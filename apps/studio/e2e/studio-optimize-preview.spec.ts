@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 async function openDraft(page: Page) {
   await page.goto("/studio/0");
@@ -20,6 +25,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     .first()
     .click();
   await button("Lock stop").click();
+  await closePhonePanelSheet(page);
   await page.getByText("Configure lengths", { exact: true }).click();
   await page.getByLabel("Reel 1 length", { exact: true }).fill("4");
   await button("Apply lengths").click();
@@ -34,6 +40,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     bank.getByRole("button", { name: "Reel 1, 4 stops" }),
   ).toBeVisible();
 
+  await openUtilityPanel(page, "Inspector");
   await button("Fit arrangement").click();
   await page.getByLabel("Required exact payout").selectOption("0");
   await button("Run comparison").click();
@@ -219,11 +226,13 @@ test("checks a real reel fit and restores the original strip with one undo", asy
     .getByRole("button", { name: /Reel 1, stop 1,.*wrap/u })
     .first()
     .click();
+  await closePhonePanelSheet(page);
   const original = await bank
     .getByRole("button")
     .evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute("aria-label")),
     );
+  await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Fit this reel" }).click();
   await expect(
     page.getByRole("heading", { name: "Fit natural odds" }),
@@ -361,10 +370,12 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await frequencies
     .getByRole("button", { name: "Regenerate unlocked stops" })
     .click();
+  await openUtilityPanel(page, "Inspector");
   await expect(stage("Fit this reel")).toBeDisabled();
   await expect(
     page.getByText(/This reel has applied arrangement limits/u),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
 
   await stage("Optimize").click();
   await expect(stage("Run comparison")).toBeDisabled();
@@ -389,7 +400,9 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await frequencies
     .getByRole("button", { name: "Clear arrangement limits" })
     .click();
+  await openUtilityPanel(page, "Inspector");
   await expect(stage("Fit this reel")).toBeEnabled();
+  await closePhonePanelSheet(page);
   await page.getByLabel("Draw source").selectOption("independent");
   await stage("Optimize").click();
   await expect(stage("Run comparison")).toBeDisabled();
@@ -457,10 +470,9 @@ test("discards an active search when win rules are applied and restores fitting 
       .click();
     await expect(button("Fit this reel")).toBeDisabled();
     await expect(
-      page
-        .getByRole("complementary", { name: "Inspector" })
-        .getByText(rulesText),
+      utilityPanel(page, "Inspector").getByText(rulesText),
     ).toBeVisible();
+    await closePhonePanelSheet(page);
     await button("Paytable").click();
     await expect(button("Fit this paytable row")).toBeDisabled();
     await expect(game.getByText(rulesText)).toBeVisible();

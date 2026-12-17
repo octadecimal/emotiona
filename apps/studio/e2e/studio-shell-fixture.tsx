@@ -199,6 +199,9 @@ function Preview() {
 function Fixture() {
   const [game, setGame] = useState(true);
   const [targets, setTargets] = useState(true);
+  const gameName =
+    new URLSearchParams(window.location.search).get("name") ||
+    "Midnight Valley";
   const registry: StudioRegistry<FixtureDraft> = {
     capabilities: new Set([
       ...(game ? ["lines"] : []),
@@ -206,24 +209,25 @@ function Fixture() {
     ]),
     decode,
     modes: () => [{ id: snapshot.definition.modeId, label: "Base game" }],
+    contextualHelp: true,
     sources: [
       {
         id: "lines-template",
-        name: "Midnight Valley",
+        name: gameName,
         label: "From template",
         kind: "template",
         input: () => starter,
       },
       {
         id: "lines-quick",
-        name: "Midnight Valley",
+        name: gameName,
         label: "Quick start",
         kind: "quick",
         input: () => starter,
       },
       {
         id: "lines-custom",
-        name: "Midnight Valley",
+        name: gameName,
         label: "Create custom",
         kind: "custom",
         input: () => starter,

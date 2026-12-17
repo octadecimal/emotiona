@@ -253,23 +253,30 @@ export function useStickyChrome(
 
     // Phone toolbar keyboard avoidance & focus reveal.
     const vv = window.visualViewport;
-    let baselineHeight = Math.max(window.innerHeight, vv?.height ?? 0);
+    const effectiveViewportHeight = () =>
+      vv ? vv.height * (vv.scale || 1) : 0;
+    let baselineHeight = Math.max(
+      window.innerHeight,
+      effectiveViewportHeight(),
+    );
     let baselineWidth = window.innerWidth;
 
     function readVisualViewport() {
       if (!phone) return;
+      const effectiveHeight = effectiveViewportHeight();
       if (window.innerWidth !== baselineWidth) {
         baselineWidth = window.innerWidth;
-        baselineHeight = Math.max(window.innerHeight, vv?.height ?? 0);
+        baselineHeight = Math.max(window.innerHeight, effectiveHeight);
       } else if (vv) {
         baselineHeight = Math.max(
           baselineHeight,
           window.innerHeight,
-          vv.height,
+          effectiveHeight,
         );
       }
       if (vv && baselineHeight > 0) {
-        keyboardOpenRef.current = baselineHeight - vv.height >= keyboardDropPx;
+        keyboardOpenRef.current =
+          baselineHeight - effectiveHeight >= keyboardDropPx;
         syncToolbarHidden();
       }
     }

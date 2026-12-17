@@ -4,14 +4,18 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import {
+  closePhonePanelSheet,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 const welcome = (page: Page) =>
   page.getByRole("heading", { name: "Welcome to Emotiona Studio" });
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-const inspector = (page: Page) =>
-  page.getByRole("complementary", { name: "Inspector" });
+const inspector = (page: Page) => utilityPanel(page, "Inspector");
 const downloadButton = (page: Page) => button(page, "Verify and download");
 const expectSaved = (page: Page) =>
   expect(page.getByText("Draft saved", { exact: true })).toBeVisible({
@@ -78,9 +82,11 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     .getByRole("button", { name: /^Reel 1, stop 2, Cherry, visible/u })
     .click();
   await button(page, "Swap this stop").click();
+  await closePhonePanelSheet(page);
   await reel
     .getByRole("button", { name: /^Reel 1, stop 3, Lemon, visible/u })
     .click();
+  await closePhonePanelSheet(page);
   await expect(
     reel.getByRole("button", { name: /^Reel 1, stop 2, Lemon, visible/u }),
   ).toBeVisible();
@@ -91,6 +97,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await inspector(page).getByLabel("Optimizer control").selectOption("Locked");
   await inspector(page).getByLabel("Award ×").fill("4");
   await button(page, "Apply & lock").click();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByRole("button", { name: /^Cherry, 5 matches, 4×, Locked/u }),
   ).toBeVisible();
@@ -109,6 +116,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
 
   await stage(page, "Targets");
   await button(page, "2× to <4×").click();
+  await closePhonePanelSheet(page);
   const exact = button(page, "2× payout");
   await exact.click();
   const chance = inspector(page).getByRole("textbox", {
@@ -117,17 +125,23 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(chance).toHaveValue("7");
   await chance.fill("10");
   await chance.press("Enter");
+  await closePhonePanelSheet(page);
   await expect(exact).toContainText("10%");
   await button(page, "Undo").click();
+  await openUtilityPanel(page, "Inspector");
   await expect(chance).toHaveValue("7");
+  await closePhonePanelSheet(page);
   await button(page, "Redo").click();
+  await openUtilityPanel(page, "Inspector");
   await expect(chance).toHaveValue("10");
+  await closePhonePanelSheet(page);
   await expect(page.getByText("100% allocated")).toBeVisible();
   await expectSaved(page);
   await page.reload();
   await expect(page).toHaveURL(/studio-preview=targets/u);
   expect(new URL(page.url()).searchParams.get("studio-draft")).toBe(draftId);
   await button(page, "2× to <4×").click();
+  await closePhonePanelSheet(page);
   await expect(exact).toContainText("10%");
   await expectFitsViewport(page);
 
@@ -217,9 +231,11 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(exportView.getByText(matching)).toBeVisible();
   await stage(page, "Targets");
   await button(page, "2× to <4×").click();
+  await closePhonePanelSheet(page);
   await exact.click();
   await chance.fill("13");
   await chance.press("Enter");
+  await closePhonePanelSheet(page);
   await expect(exact).toContainText("13%");
   await expectSaved(page);
   const earlier =
@@ -405,6 +421,7 @@ test("reopens an Orchard draft and keeps an existing public game on its original
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("Sapphire");
   await button(page, "Apply changes").click();
+  await closePhonePanelSheet(page);
   await page
     .getByLabel("Draft name")
     .fill("Orchard preview " + info.project.name);

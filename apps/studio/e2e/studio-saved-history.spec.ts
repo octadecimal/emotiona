@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { closePhonePanelSheet, utilityPanel } from "./studio-panels";
 
 async function operation(page: Page, operation: object) {
   return page.evaluate(async (operation) => {
@@ -23,12 +24,13 @@ async function rename(page: Page, from: string, to: string) {
     .getByRole("table", { name: "Symbol library" })
     .getByRole("button", { name: from, exact: true })
     .click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   await inspector.getByLabel("Name", { exact: true }).fill(to);
   await inspector.getByRole("button", { name: "Apply changes" }).click();
   await expect(
     inspector.getByRole("heading", { name: to, exact: true }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
 }
 
 test("reopens private Lines, reconciles a stale save, adopts with undo and copies a public revision", async ({

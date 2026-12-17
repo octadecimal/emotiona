@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openUtilityPanel,
+  utilityPanel,
+} from "./studio-panels";
 
 async function openPreviewChooser(page: Page) {
   await page.goto("/?studio-preview=export");
@@ -21,6 +27,7 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   page,
 }) => {
   await choosePreview(page, "Quick start");
+  const phone = isPhoneViewport(page);
   await expect(page).toHaveURL(/studio-preview=targets$/u);
   await expect(
     page.getByRole("button", { name: "Export", exact: true }),
@@ -28,7 +35,7 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   const exact = page.getByRole("button", { name: "2× payout", exact: true });
   await expect(exact).toContainText("7%");
   await exact.press("Enter");
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const slider = inspector.getByRole("slider", { name: "Adjust chance" });
   const value = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
@@ -57,15 +64,19 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
     "17% → 18%",
   );
   await page.mouse.up();
+  await closePhonePanelSheet(page);
   await undo.click();
-  await expect(value).toHaveValue("7");
   await expect(undo).toBeDisabled();
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(value).toHaveValue("7");
   await value.fill("8");
   await value.press("Enter");
-  await expect(exact).toContainText("8%");
   await expect(
     inspector.locator('dl[aria-label="Changes to mix"]'),
   ).toContainText("17% → 18%");
+  await closePhonePanelSheet(page);
+  await expect(exact).toContainText("8%");
+  if (phone) await openUtilityPanel(page, "Inspector");
   await slider.press("ArrowRight");
   await expect(value).toHaveValue("8.01");
   await value.selectText();
@@ -74,9 +85,17 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   await value.press("Control+V");
   await expect(value).toHaveValue("8x");
   await expect(inspector.getByRole("alert")).toContainText("last valid mix");
-  await expect(exact).toContainText("8.01%");
+  if (phone) {
+    await expect(
+      inspector.getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+  } else {
+    await expect(exact).toContainText("8.01%");
+  }
   await inspector.getByRole("button", { name: "Restore valid values" }).click();
   await expect(value).toHaveValue("8.01");
+  await closePhonePanelSheet(page);
+  if (phone) await expect(exact).toContainText("8.01%");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -114,24 +133,29 @@ test("game-first and Targets share a session-only draft without writing a save",
     .getByRole("button", { name: "Start 5×3 Lines", exact: true })
     .click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
+  const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
   await inspector.getByRole("button", { name: "Apply changes" }).click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   await page
     .getByRole("button", { name: /^Reel 1, stop 3, Sapphire/u })
     .click();
   const swapStop = inspector.getByRole("button", { name: "Swap this stop" });
   await expect(swapStop).toBeVisible();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   for (const name of ["Below 1×", "5× to <20×", "20× to <100×"]) {
     await page.getByRole("button", { name, exact: true }).click();
     await inspector
       .getByRole("button", { name: "Lock range chance", exact: true })
       .click();
+    await closePhonePanelSheet(page);
   }
   await page.getByRole("button", { name: "1× to <5×", exact: true }).click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "2× payout", exact: true }).click();
   const chance = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
@@ -141,11 +165,23 @@ test("game-first and Targets share a session-only draft without writing a save",
   await expect(inspector.getByRole("alert")).toContainText(
     "unlock another range",
   );
-  await expect(
-    page.getByRole("button", { name: "2× payout", exact: true }),
-  ).toContainText("7%");
+  if (phone) {
+    await expect(
+      inspector.getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+  } else {
+    await expect(
+      page.getByRole("button", { name: "2× payout", exact: true }),
+    ).toContainText("7%");
+  }
   await chance.press("Escape");
   await expect(chance).toHaveValue("7");
+  await closePhonePanelSheet(page);
+  if (phone) {
+    await expect(
+      page.getByRole("button", { name: "2× payout", exact: true }),
+    ).toContainText("7%");
+  }
   await page.getByRole("button", { name: "Game", exact: true }).click();
   await expect(chance).toBeHidden();
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
@@ -156,6 +192,7 @@ test("game-first and Targets share a session-only draft without writing a save",
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Sapphire",
   );
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText("Session-only draft", { exact: true }),
   ).toBeVisible();
@@ -236,10 +273,11 @@ test("slider commits a drag and rolls back an interrupted drag", async ({
   hasTouch,
 }) => {
   await choosePreview(page, "Quick start");
+  const phone = isPhoneViewport(page);
   const payout = page.getByRole("button", { name: "2× payout", exact: true });
   if (hasTouch) await payout.tap();
   else await payout.click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const inspector = utilityPanel(page, "Inspector");
   const slider = inspector.getByRole("slider", { name: "Adjust chance" });
   const value = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
@@ -248,9 +286,11 @@ test("slider commits a drag and rolls back an interrupted drag", async ({
   await slider.scrollIntoViewIfNeeded();
   if (hasTouch) await checkTouchDrag(page, inspector, slider, value, undo);
   else await checkMouseDrag(page, slider, value, undo);
+  await closePhonePanelSheet(page);
   await undo.click();
-  await expect(value).toHaveValue("7");
   await expect(undo).toBeDisabled();
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(value).toHaveValue("7");
 });
 
 async function checkTouchDrag(
@@ -260,15 +300,24 @@ async function checkTouchDrag(
   value: Locator,
   undo: Locator,
 ) {
+  const phone = isPhoneViewport(page);
   const touch = await page.context().newCDPSession(page);
-  // A vertical swipe starting on the slider should still scroll the page.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  // A vertical swipe starting on the slider should still scroll its container.
+  if (phone) {
+    await inspector.evaluate((sheet) => {
+      sheet.scrollTop = sheet.scrollHeight;
+    });
+  } else {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  }
   await slider.scrollIntoViewIfNeeded();
   // Keep an invalid edit while a vertical swipe takes over the slider.
   await value.fill("7x");
   await value.press("Enter");
   await slider.scrollIntoViewIfNeeded();
-  const startY = await page.evaluate(() => scrollY);
+  const startY = phone
+    ? await inspector.evaluate((sheet) => sheet.scrollTop)
+    : await page.evaluate(() => scrollY);
   const scrollBox = await slider.boundingBox();
   if (!scrollBox) throw new Error("Expected the slider to be visible.");
   const swipe = { x: scrollBox.x + 40, y: scrollBox.y + scrollBox.height / 2 };
@@ -286,21 +335,35 @@ async function checkTouchDrag(
     type: "touchEnd",
     touchPoints: [],
   });
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(startY);
+  if (phone) {
+    if (startY > 0) {
+      await expect
+        .poll(() => inspector.evaluate((sheet) => sheet.scrollTop))
+        .toBeLessThan(startY);
+    }
+  } else {
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(startY);
+  }
   await expect(value).toHaveValue("7x");
   await inspector.getByRole("button", { name: "Restore valid values" }).click();
   await expect(value).toHaveValue("7");
-  await expect(undo).toBeDisabled();
-  await slider.scrollIntoViewIfNeeded();
-  const dragBox = await slider.boundingBox();
-  if (!dragBox) throw new Error("Expected the slider to be visible.");
+  if (phone) {
+    await closePhonePanelSheet(page);
+    await expect(undo).toBeDisabled();
+    await openUtilityPanel(page, "Inspector");
+  } else {
+    await expect(undo).toBeDisabled();
+  }
 
-  const point = (chance: number) => ({
-    x: dragBox.x + 8 + ((dragBox.width - 16) * chance) / 35,
-    y: dragBox.y + dragBox.height / 2,
-  });
   for (const end of ["touchCancel", "touchEnd"] as const) {
     await value.focus();
+    await slider.scrollIntoViewIfNeeded();
+    const dragBox = await slider.boundingBox();
+    if (!dragBox) throw new Error("Expected the slider to be visible.");
+    const point = (chance: number) => ({
+      x: dragBox.x + 8 + ((dragBox.width - 16) * chance) / 35,
+      y: dragBox.y + dragBox.height / 2,
+    });
     await touch.send("Input.dispatchTouchEvent", {
       type: "touchStart",
       touchPoints: [point(7)],
@@ -315,7 +378,15 @@ async function checkTouchDrag(
       touchPoints: [],
     });
     await expect(value).toHaveValue(end === "touchCancel" ? "7" : "10");
-    if (end === "touchCancel") await expect(undo).toBeDisabled();
+    if (end === "touchCancel") {
+      if (phone) {
+        await closePhonePanelSheet(page);
+        await expect(undo).toBeDisabled();
+        await openUtilityPanel(page, "Inspector");
+      } else {
+        await expect(undo).toBeDisabled();
+      }
+    }
   }
   await touch.detach();
 }
@@ -324,16 +395,18 @@ test("checks the live Targets plan and clears stale diagnostics without losing p
   page,
 }) => {
   await choosePreview(page, "Quick start");
+  const phone = isPhoneViewport(page);
   const panel = page.getByRole("region", { name: "Feasibility" });
   const status = panel.getByRole("status");
   const check = panel.getByRole("button", { name: "Check feasibility" });
   const exact = page.getByRole("button", { name: "2× payout", exact: true });
   await exact.click();
-  const chance = page.getByRole("textbox", {
+  const inspector = utilityPanel(page, "Inspector");
+  const chance = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
   await chance.fill("8x");
-  await expect(page.getByRole("alert")).toContainText("last valid mix");
+  await expect(inspector.getByRole("alert")).toContainText("last valid mix");
 
   async function verifyReport() {
     const reply = page.waitForResponse(
@@ -350,11 +423,18 @@ test("checks the live Targets plan and clears stale diagnostics without losing p
     ).toHaveCount(0);
   }
 
-  await verifyReport();
-  await expect(chance).toHaveValue("8x");
-  await expect(exact).toContainText("7%");
+  if (phone) {
+    await expect(
+      inspector.getByRole("button", { name: "Close panels" }),
+    ).toBeDisabled();
+  } else {
+    await verifyReport();
+    await expect(chance).toHaveValue("8x");
+    await expect(exact).toContainText("7%");
+  }
   await chance.fill("8");
   await chance.press("Enter");
+  await closePhonePanelSheet(page);
   await expect(exact).toContainText("8%");
   await expect(status).toBeEmpty();
 
