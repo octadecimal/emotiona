@@ -1,0 +1,261 @@
+/*
+ * Studio 1.x interactive guided tour card, status overlay, and phone-sheet dock.
+ *
+ * Uses Studio 1.x dark-surface CSS custom properties with explicit dark fallbacks
+ * so tooltips portaled into document.body match the Studio shell tokens.
+ */
+
+.tour-v1-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tour-v1-card {
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 24px));
+  padding: 16px 18px;
+  border: 1px solid var(--preview-border, #2a3545);
+  border-radius: var(--preview-radius, 10px);
+  background: var(--preview-surface, #131923);
+  color: var(--preview-text, #f1f5fc);
+  font-family: var(
+    --font-sans,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif
+  );
+  font-size: 13px;
+  line-height: 1.48;
+  box-shadow:
+    0 18px 44px rgba(4, 8, 15, 0.62),
+    0 2px 8px rgba(4, 8, 15, 0.36);
+  text-align: left;
+  color-scheme: dark;
+}
+
+.tour-v1-card *,
+.tour-v1-card *::before,
+.tour-v1-card *::after {
+  box-sizing: border-box;
+}
+
+.tour-v1-card:focus {
+  outline: none;
+}
+
+.tour-v1-card-docked {
+  width: 100%;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-color: var(--preview-control, #364557);
+  background: var(--preview-raised, #111620);
+  box-shadow: 0 4px 16px rgba(4, 8, 15, 0.35);
+}
+
+.tour-v1-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 155;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(6, 10, 17, 0.72);
+}
+
+.tour-v1-floating-shell {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 155;
+  max-width: calc(100vw - 24px);
+}
+
+.tour-v1-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tour-v1-breadcrumb {
+  color: var(--preview-muted, #a5b6cc);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.tour-v1-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid rgba(104, 229, 202, 0.38);
+  border-radius: 999px;
+  background: var(--preview-accent-soft, #203b3d);
+  color: var(--preview-accent, #68e5ca);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.tour-v1-title {
+  margin: 0 0 6px;
+  color: var(--preview-text, #f1f5fc);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  line-height: 1.3;
+}
+
+.tour-v1-title:focus {
+  outline: none;
+}
+
+.tour-v1-title:focus-visible {
+  outline: 2px solid var(--preview-accent, #68e5ca);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.tour-v1-body {
+  margin: 0;
+  color: var(--preview-secondary, #bcc7d8);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tour-v1-offtrack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 195, 132, 0.36);
+  border-radius: 8px;
+  background: rgba(255, 195, 132, 0.09);
+  color: var(--preview-warning, #ffc384);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.tour-v1-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--preview-border, #2a3545);
+}
+
+.tour-v1-actions-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.tour-v1-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.tour-v1-btn:focus-visible {
+  outline: 2px solid var(--preview-accent, #68e5ca);
+  outline-offset: 2px;
+}
+
+.tour-v1-btn-primary {
+  background: var(--preview-accent, #68e5ca);
+  color: var(--preview-ink, #092622);
+}
+
+.tour-v1-btn-primary:hover {
+  background: #84eed7;
+}
+
+.tour-v1-btn-secondary {
+  border-color: var(--preview-control, #364557);
+  background: var(--preview-raised, #111620);
+  color: var(--preview-text, #f1f5fc);
+}
+
+.tour-v1-btn-secondary:hover {
+  background: var(--preview-hover, #283747);
+}
+
+.tour-v1-btn-quiet {
+  background: transparent;
+  color: var(--preview-muted, #a5b6cc);
+}
+
+.tour-v1-btn-quiet:hover {
+  background: var(--preview-hover, #283747);
+  color: var(--preview-text, #f1f5fc);
+}
+
+@media (max-width: 640px) {
+  .tour-v1-card {
+    width: calc(100vw - 20px);
+    padding: 14px;
+  }
+
+  .tour-v1-card-docked {
+    width: 100%;
+    padding: 12px;
+  }
+
+  .tour-v1-floating-shell {
+    right: 10px;
+    left: 10px;
+    bottom: 12px;
+    max-width: none;
+  }
+
+  .tour-v1-btn {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .tour-v1-actions {
+    gap: 8px;
+  }
+
+  .tour-v1-actions-end {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-v1-btn {
+    transition: none;
+  }
+}

@@ -2,7 +2,7 @@
 
 **Status:** active
 
-Proposed on Dec 16, 2026 following the Studio 1.x tour brainstorm and revised after an adversarial architecture review against `main` (`149d9ae`, including `generation-scale/3` and `studio-visual-fidelity/1`). Coordinated with the remaining [Studio 1.x visual fidelity](studio-visual-fidelity.md) slices (`2–13`) so stage tour targets wire directly onto the finalized UI without throwaway selectors or rebase churn. Slice 1 is in progress; Slices 2–5 remain proposed.
+Proposed on Dec 16, 2026 following the Studio 1.x tour brainstorm and revised after an adversarial architecture review against `main` (`149d9ae`, including `generation-scale/3` and `studio-visual-fidelity/1`). Coordinated with the remaining [Studio 1.x visual fidelity](studio-visual-fidelity.md) slices (`2–13`) so stage tour targets wire directly onto the finalized UI without throwaway selectors or rebase churn. Slice 1 merged in #255; Slice 2 is in progress; Slices 3–5 remain proposed.
 
 [Planning index](../plans.md) · [Studio shell](studio-shell.md) · [Studio 1.x visual fidelity](studio-visual-fidelity.md) · [Hands-on guided tour for 0.x](interactive-tour.md)
 
@@ -63,24 +63,19 @@ Studio 1.x is now the default landing (`#231`), organized into six stages (`Game
 
 ### Slice 1: Orchard Free Spins fixture, template registration, and ephemeral tour jobs
 
-- **Status:** in progress
+- **Status:** merged in #255
 - **Merge:** after testing
 
-**Outcome** Studio 1.x ships a mathematically verified, full-featured 5×3 Lines + Free Spins fixture (**Orchard Free Spins**) registered as a Welcome starter template, backed by ephemeral tour job support in `emotiona-api` so tour Optimize/Generate runs never pollute user Run history or exhaust VPS job quotas (Decisions 1, 2, 7).
+Studio 1.x ships the verified 5×3 Lines + Star Free Spins fixture (**Orchard Free Spins**) as a Welcome starter template alongside ephemeral server tour job support (`ephemeral: true`, 10-minute TTL, excluded from Run history, isolated row/queue/byte quotas, and `/trace` + `/package-readiness` lease/source support).
 
-**Changes for members** Welcome's "Start from a template" grid gains **Orchard Free Spins** (5–6 multi-tier symbols, 5 paylines, active Free Spins with retriggers, and balanced targets that complete Preview generation in seconds and pass Verified Export). Tour jobs run cleanly in the background without appearing in personal Run history.
+Rules:
 
-The slice covers:
-
-- **Fixture definition & golden contract** in new `apps/studio/src/studio-preview/orchard-free-spins.ts` and `crates/emotiona-contract/tests/fixtures/orchard-free-spins.json`: author a 5×3 Lines + Free Spins draft meeting exact `512`/`512` per-bucket Preview math constraints—`retainedOutcomesFloor <= 512`, 4–6 buckets with every positive allocation natural probability `>= 4%`, at least one payout range reached exclusively through Free Spins with natural probability `>= 4%` (trigger rate `>= 5%`), weighted pool RTP within Verified tolerance, and documented feasibility method (seeded vs. exact enumeration under `enumerationLimit: 10_000`). Define a fixed sandbox `seedPrefix` constant for deterministic tour runs alongside the template fixture.
-- **Template registration & Welcome spec** in [production.ts](../../apps/studio/src/studio-preview/production.ts) and [studio-welcome.spec.ts](../../apps/studio/e2e/studio-welcome.spec.ts): register `"orchard-free-spins"` in `studioPreviewRegistry.sources` and update the Welcome E2E spec from 3 to 4 template cards across desktop and `320px` phone without horizontal overflow.
-- **Ephemeral tour jobs in API & client** in `crates/emotiona-api/src/jobs/` (`store.rs`, `history.rs`, `retention.rs`, `mod.rs`) and `apps/studio/src/generation/client.ts` / `apps/studio/src/studio-preview/fit-service.ts`: add idempotent `ephemeral` column migration on `generation_jobs`, accept optional `ephemeral: true` on generation/optimizer submission, omit ephemeral jobs from `/api/generation/history`, apply a `10m` TTL and separate bounded quota, and verify `/cancel` terminates ephemeral jobs cleanly.
-
-**Verify** Add a TS parity test confirming `linesAuthoringJson(orchardFreeSpins)` matches `crates/emotiona-contract/tests/fixtures/orchard-free-spins.json`; add a Rust integration test running per-bucket Preview (`512/512`) over `>= 200` random prefixes asserting `floor <= 512`, zero shortfalls, `>= 1` retained Free Spins round, and Verified export readiness; add API tests verifying ephemeral jobs are excluded from `/api/generation/history`, expire on short TTL, cancel cleanly, and respect quotas. Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-welcome.spec.ts`.
+- Keep `apps/studio/src/studio-preview/orchard-free-spins.ts` in exact `linesAuthoringJson` parity with `crates/emotiona-contract/tests/fixtures/orchard-free-spins.json`, with `retainedOutcomesFloor <= 512`, `>= 4%` natural probability on every positive bucket, `>= 5%` Free Spins trigger rate, exhaustive base-only payout strictly below the `10×` Free Spins-only tier, and Verified Export eligibility across `>= 200` random prefixes.
+- Keep ephemeral jobs (`ephemeral = 1`) excluded from real owner/total row, queue, and byte quotas (`OWNER_QUEUED`, `TOTAL_QUEUED`, `OWNER_ROWS`, `TOTAL_ROWS`, `OWNER_BYTES`, `TOTAL_BYTES`), `/api/generation/history`, `generation_expired_history` archival, bookmarks, and cross-pool `compatible` lookups, while enforcing separate bounded ephemeral caps and `10m` (`600s`) TTL.
 
 ### Slice 2: Interactive tour engine, isolated sandbox, Help popover, and Overview pilot
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-visual-fidelity/1
 - **Merge:** after testing
 
