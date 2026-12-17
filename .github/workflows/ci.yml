@@ -35,6 +35,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEPLOY_ENABLED: ${{ vars.EMOTIONA_DEPLOY_ENABLED }}
+          PUBLIC_URL: https://emotiona.app
         run: bash scripts/ci/changes.sh
       - name: Check Conventional Commit title and subjects
         if: github.event_name == 'pull_request'

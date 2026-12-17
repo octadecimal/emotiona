@@ -203,9 +203,16 @@ the API lists) counts as a runtime change, so the normal rule applies. A failed
 compare call, a missing or malformed file list, or a glob that cannot be turned
 into a pattern is exit 5, never a skip and never a guess.
 
-CI skips release and deploy for a docs-only push. A push containing runtime
-changes still produces its own release. Rule B compares commits regardless of
-which paths changed.
+CI skips release and deploy for a docs-only push when `EMOTIONA_DEPLOY_ENABLED`
+is not `true`, or when `$PUBLIC_URL/api/health` reports a live release with only
+documentation changes between it and `HEAD` (or ahead of `HEAD`). When
+undeployed runtime changes exist since the live release—or when the live release
+cannot be read or is not in `HEAD`'s history—`scripts/ci/changes.sh` fails
+closed to `docs_only=false` so a subsequent docs-only merge on `main` cannot
+mask a missed deployment. Pull request runs are unaffected and still diff only
+the pull request against its base. A push containing runtime changes still
+produces its own release. Rule B compares commits regardless of which paths
+changed.
 
 **Rule B: never replace a newer active release.** The active release is the
 `head_sha` of the run whose marker step finished last (by the step's
