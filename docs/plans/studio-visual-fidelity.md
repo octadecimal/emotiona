@@ -207,24 +207,16 @@ Rules:
 
 ### Slice 10: Generate Pattern Weight Inspector and Discovery/Shortfall tabs
 
-- **Status:** in progress
+- **Status:** merged in #256
 - **Merge:** on green
 - **Depends on:** Slice 9
 
-Picked for a build by the user on Dec 16, 2026.
+Generate adds `Discovery` and `Shortfall` sub-tabs with a top status banner (`Budget reached` / `Quotas filled`), renames the discovery history card to `Original discovery run`, and rebuilds the Pattern Weight Inspector with clickable `.generation-wpayout` cards (`4px` share bars and `Weighted` / `Unsaved mix` tags), `‹ All payouts` + inline payout `<select>`, a stacked `.generation-wband` color share bar, colored-dot `.generation-wslider` range sliders synced to exact rational pattern pins, `Balance` / `Reset to automatic`, primary `.studio-preview-primary` styling on `Save as new result`, and single right-rail switching between `Bucket inspector` and `Pool impact`.
 
-Mockup: [Generate Pattern Weight Inspector](mockups/studio-visual-fidelity/10.html)
+Rules:
 
-**Outcome** The Generate stage completes visual parity with `10.html`, adding `Discovery` / `Shortfall` sub-tabs, the top status banner, updating the history card heading to `"Original discovery run"`, and rebuilding `WeightInspector` around stacked `.wband` color bars, colored-dot `.wslider` range sliders, clickable `.wpayout` cards, and a primary `Save as new result` CTA (Decisions 1, 2, 3).
-
-**Changes for members** Generate separates `Discovery` and `Shortfall` into clean sub-tabs with a top status banner, and the Pattern Weight Inspector replaces checkboxes and raw number inputs with a stacked color share bar, colored-dot range sliders, clickable payout cards with `4px` bars and `Weighted`/`Unsaved mix` tags, `‹ All payouts` + inline payout selector, and a primary `Save as new result` button.
-
-The slice covers:
-
-- **Sub-tabs, status banner, and single Generate `<StageInspector>` coordination** in [generate.tsx](../../apps/studio/src/generation/generate.tsx), [discovery.tsx](../../apps/studio/src/generation/discovery.tsx), and [generation.css](../../apps/studio/src/generation/generation.css): add `Discovery` / `Shortfall` (and Pattern Weights / Pool impact) sub-tabs plus the `.statusG` / `.fullG` status banner matching `10.html`, update the history card heading to `"Original discovery run"` per `10.html`, and switch Generate's single `<StageInspector>` cleanly between `Bucket inspector` (Discovery/Shortfall) and `Pool impact` (Pattern Weights) so two `<StageInspector>` instances are never mounted simultaneously (Decisions 1, 2, 3).
-- **Pattern Weight Inspector visual rebuild** in [weight-inspector.tsx](../../apps/studio/src/generation/weight-inspector.tsx), [diversity-panel.tsx](../../apps/studio/src/generation/diversity-panel.tsx), and [generation.css](../../apps/studio/src/generation/generation.css): render clickable `.wpayout` cards with `4px` share bars and `Weighted` / `Unsaved mix` tags; on payout detail, render `‹ All payouts` back button + inline payout `<select>`, the `.wband` stacked color bar, colored-dot `.wslider` range sliders synced to exact rational pattern pins (preserving exact verification and diversity-fit controls), right-rail `Pool impact` content inside Generate's single `<StageInspector>`, and primary `.studio-preview-primary` styling on `Save as new result` (Decisions 1, 2, 3).
-
-**Verify** Run `corepack pnpm check`, unit tests in [weight-inspector.test.tsx](../../apps/studio/src/generation/weight-inspector.test.tsx), and `corepack pnpm exec nx run studio:e2e -- studio-diversity-fitting.spec.ts studio-generation-service.spec.ts`, verifying pattern slider adjustments, pin/unpin, exact mix verification, `Save as new result`, Discovery/Shortfall sub-tabs, and single-inspector switching without double-portaling. Include side-by-side captures of Studio vs `mockups/studio-visual-fidelity/10.html` at `1280px` and `390px` (All payouts, Pattern detail, and Shortfall views) in the PR per [AGENTS.md](../../AGENTS.md#approved-mockups).
+- Coordinate Generate's single `<StageInspector>` cleanly across idle, connecting, live discovery, shortfall, and pattern weights states—switching its title and body between `Bucket inspector` (Discovery/Shortfall) and `Pool impact` (Pattern Weights) without ever mounting two `<StageInspector>` instances concurrently.
+- Keep Generate's `Discovery` / `Shortfall` sub-tabs as compact inline buttons at phone widths (overriding `.studio-preview-tabs`'s 3-column Game grid) and keep Pattern Weight Inspector sliders synced to exact basis-point rational pins with exact verification and `DiversityPanel` controls intact.
 
 ### Slice 11: Analyze single right-rail inspector, Overview, Distribution, and Sessions
 

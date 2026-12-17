@@ -111,6 +111,16 @@
   gap: 2px;
 }
 
+.generation-shortfall-inspector .generation-inspect-section:first-child {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.generation-pool-impact .generation-inspect-sub {
+  margin-top: 10px;
+}
+
 .generation-green {
   color: var(--preview-accent);
 }
@@ -959,6 +969,23 @@
 }
 
 @media (max-width: 640px) {
+  .studio-preview .generation-tabs {
+    display: flex;
+    gap: 1px;
+    margin-bottom: 0;
+  }
+
+  .studio-preview .generation-tabs button:not([aria-pressed="true"]) {
+    padding: 7px 8px;
+    background: transparent;
+    font-size: 12px;
+  }
+
+  .studio-preview .generation-tabs button[aria-pressed="true"] {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
   .studio-preview .generation-runbox {
     padding: 11px;
   }
