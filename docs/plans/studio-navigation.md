@@ -1,8 +1,8 @@
 # Emotiona navigation and game settings
 
-**Status:** active
+**Status:** complete
 
-Slices 1 to 3 have merged for Studio 0.x. Slice 4 is proposed for Studio 1.x and is not yet authorized.
+Slices 1 to 3 have merged for Studio 0.x and Slice 4 has merged for Studio 1.x.
 
 [Planning index](../plans.md) · [Studio](solar-ridge.md) · [Saved games](saved-games.md) · [Help](studio-help.md)
 
@@ -32,6 +32,7 @@ For Studio 1.x, [PR #223](https://github.com/octadecimal/emotiona/pull/223) deli
 
 - Only the active workspace may portal its run controls into the nearest shell. Use the shell’s measured visible height for scroll clearance, including any docked row and safe-area inset, exactly once. [#120](https://github.com/octadecimal/emotiona/pull/120)
 - Keep saving independent of Game Settings. Only the active saved owner can change sharing or recover writes, and each confirmation applies to the game and revisions shown. [#119](https://github.com/octadecimal/emotiona/pull/119)
+- In Studio 1.x, derive sticky chrome thresholds from the lost height (`expandAt = Math.max(4, lose)`, `condenseAt = Math.max(24, lose + 12)`), observe `(max-width: 640px)` reactively so panel state, modal inertness, and stage focus stay coherent across resizes, and read phone Panels issue counts only through `StudioRegistry.issueCount` when the Issues panel is registered. [#230](https://github.com/octadecimal/emotiona/pull/230)
 
 ## Slices
 
