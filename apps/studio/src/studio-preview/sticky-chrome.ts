@@ -161,6 +161,9 @@ export function useStickyChrome(
         lock.style.setProperty("height", `${expanded}px`);
       } finally {
         element.dataset["condensed"] = previous ?? String(condensedRef.current);
+        // Flush layout while transitions are still disabled so removing
+        // data-measuring never starts a phantom animation from the probe state.
+        void element.offsetHeight;
         delete element.dataset["measuring"];
         measuringRef.current = false;
       }
