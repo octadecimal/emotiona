@@ -61,6 +61,9 @@ it("requires fresh payout-only approval after a round target edit while preservi
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
+  await user.click(
+    screen.getByRole("button", { name: "Preview", pressed: false }),
+  );
   await user.click(screen.getByRole("button", { name: "Custom" }));
   const seedLimit = screen.getByRole("spinbutton", { name: "Seed limit" });
   await user.clear(seedLimit);

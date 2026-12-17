@@ -136,6 +136,10 @@ test("opens and extends a real short result with independently verified artifact
   const owner = generationOwner("artifacts", info.project.name);
   const storageKey = `emotiona:generation-results:${owner}`;
   await openGenerate(page, owner);
+  await page
+    .getByRole("group", { name: "Budget preset" })
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
   const job = await start(page);
   const library = page.getByRole("region", { name: "Saved results" });
   const saved = library.getByRole("button", {
@@ -342,6 +346,10 @@ test("seeks while discovery continues and pauses the owner job without publishin
       page.getByRole("button", { name: "Start search" }),
     ).toBeVisible();
     ended = true;
+    await page
+      .getByRole("group", { name: "Budget preset" })
+      .getByRole("button", { name: "Preview", exact: true })
+      .click();
     const next = await start(page);
     expect(next.id).not.toBe(job.id);
     await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
@@ -413,6 +421,10 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
   test.setTimeout(60_000);
   const owner = generationOwner("reconnect", info.project.name);
   await openGenerate(page, owner);
+  await page
+    .getByRole("group", { name: "Budget preset" })
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
   const job = await start(page);
   const slot = `emotiona:generation-live:${owner}`;
   const stored = await page.evaluate(
@@ -489,6 +501,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
     weightPins?: unknown;
     diversityFits?: unknown;
     pool: {
+      searched: number;
       buckets: Array<{
         outcomes?: unknown;
         patternSharePerSeed?: unknown;
@@ -496,6 +509,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
         retentionCap?: number;
         saturated?: boolean;
       }>;
+      recentSeeds?: Array<{ ordinal: number; kept: boolean; reason: string }>;
     };
   }> = [];
   await page.route(`**${jobs}/*/progress`, async (route) => {
@@ -525,7 +539,34 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
       expect(bucket.seedShares).toBeUndefined();
       expect(bucket.retentionCap).toBeGreaterThan(0);
     }
+    if (progress.pool.searched > 0) {
+      expect(progress.pool.recentSeeds?.length).toBeGreaterThan(0);
+    }
   }
+  const finalProgress = (await (
+    await page.request.get(`${jobs}/${job.id}/progress`)
+  ).json()) as {
+    pool: {
+      buckets: Array<{ outcomes?: unknown }>;
+      recentSeeds?: Array<{ ordinal: number; kept: boolean; reason: string }>;
+    };
+  };
+  expect(finalProgress.pool.recentSeeds?.length).toBe(48);
+  for (const bucket of finalProgress.pool.buckets) {
+    expect(bucket.outcomes).toBeUndefined();
+  }
+  const terminalResult = (await (
+    await page.request.get(`${jobs}/${job.id}/result`)
+  ).json()) as {
+    pool: {
+      recentSeeds?: Array<{ ordinal: number; kept: boolean; reason: string }>;
+    };
+  };
+  expect(terminalResult.pool.recentSeeds?.length).toBe(48);
+  const terminalJob = (await (
+    await page.request.get(`${jobs}/${job.id}`)
+  ).json()) as { roundsPerSecond?: number };
+  expect(terminalJob.roundsPerSecond).toBeGreaterThan(0);
 
   const discovery = page.getByRole("region", { name: "Recorded discovery" });
   const historyCard = page.getByRole("region", {

@@ -171,6 +171,7 @@ async function jobRequest(
     snapshotHash,
     expiresAt,
     failure,
+    roundsPerSecond,
   } = generationRecord(await readGenerationJson(response));
   const phase = states.find((value) => value === state);
   if (
@@ -184,7 +185,8 @@ async function jobRequest(
     typeof snapshotHash !== "string" ||
     !digestPattern.test(snapshotHash) ||
     (expiresAt !== null && !isCount(expiresAt)) ||
-    (failure !== null && typeof failure !== "string")
+    (failure !== null && typeof failure !== "string") ||
+    (roundsPerSecond !== undefined && !isCount(roundsPerSecond))
   )
     invalidGeneration();
   return {
@@ -196,6 +198,7 @@ async function jobRequest(
     snapshotHash,
     expiresAt,
     failure,
+    ...(roundsPerSecond !== undefined ? { roundsPerSecond } : {}),
   };
 }
 

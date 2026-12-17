@@ -9,7 +9,7 @@ import { FitView } from "./fit-view";
 import { decodeLinesDraft, linesMode } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
-import { orchardLines } from "./lines-starter";
+import { orchardLines, orchardQuick } from "./lines-starter";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "./pocket-lines";
 import type { StudioEditor, StudioRegistry } from "./registry";
@@ -64,7 +64,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       label: "Quick start",
       description: "Open Orchard Lines in Targets to explore the payout mix.",
       kind: "quick",
-      input: () => orchardLines,
+      input: () => orchardQuick,
     },
     {
       id: "orchard-lines",

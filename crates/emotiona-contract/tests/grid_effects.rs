@@ -168,6 +168,13 @@ fn a_cascade_exceeding_its_limit_remains_unclassified() {
     run.scan(&mut discovery, 0..2).unwrap();
     assert_eq!(discovery.unclassified_attempts(), 2);
     assert_eq!(discovery.outcomes().count(), 0);
+    let decisions = run.recent_seed_decisions(&discovery, 48).unwrap();
+    assert_eq!(decisions.len(), 2);
+    assert!(decisions.iter().all(|d| {
+        !d.kept
+            && d.payout.is_none()
+            && d.reason == emotiona_contract::generation::SeedDecisionReason::Unclassified
+    }));
 }
 
 fn generation(

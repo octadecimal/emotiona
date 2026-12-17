@@ -7,7 +7,7 @@ mod retention;
 mod sampling;
 
 pub use breakdown::Breakdown;
-pub use discovery::{Discovery, Outcome};
+pub use discovery::{Discovery, Outcome, SeedDecision, SeedDecisionReason};
 pub use fit::{
     Comparison, DiversityFit, DiversityFits, FIT_UNITS, Family, FitBlock, FitDiagnostics,
     FitPreferences, FitStop,

@@ -38,6 +38,8 @@ pub(super) struct Job {
     pub(super) cursor: u32,
     pub(super) expires_at: Option<i64>,
     pub(super) failure: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) rounds_per_second: Option<u64>,
 }
 
 fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
@@ -50,6 +52,7 @@ fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
         cursor: row.get(5)?,
         expires_at: row.get(6)?,
         failure: row.get(7)?,
+        rounds_per_second: None,
     })
 }
 

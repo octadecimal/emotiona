@@ -6,7 +6,7 @@ use emotiona_contract::{
     },
     generation::{
         Error, Family, FitBlock, FitPreferences, Generation, MAX_RETAINED_SEEDS, MAX_SEED_BUDGET,
-        Outcome, RetentionPolicy, Settings,
+        Outcome, RetentionPolicy, SeedDecisionReason, Settings,
     },
     resolution::{ResolvedSnapshot, resolve_lines},
     round::{Payload, play_resolved_round},
@@ -1492,5 +1492,105 @@ fn per_bucket_unmet_whole_range_patterns_never_starve_rare_bucket_cap() {
         pool.shortfalls()
             .iter()
             .any(|gap| gap.scope == CoverageScope::WholeRange && gap.actual.patterns < 5)
+    );
+}
+
+#[test]
+fn recent_seed_decisions_reports_kept_saturated_unweighted_and_unclassified() {
+    // 1) Kept, saturated, and unweighted decisions on a per-bucket run.
+    let snapshot = fixture();
+    // Fixture produces 0 and 7_000_000 (among other payouts). Allocate only 0 with cap 1
+    // so the first 0 is Kept, subsequent 0s are Saturated, and non-zero payouts are Unweighted.
+    let plan_zero_only = plan(&[(0, share(1, 1))]);
+    let run = Generation::prepare(
+        &snapshot,
+        &plan_zero_only,
+        Settings {
+            seed_prefix: [7; 24],
+            seed_budget: 256,
+            evidence_seeds: 0,
+            enumeration_limit: 72,
+            max_retained: 2,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..256).unwrap();
+    let tail = run.recent_seed_decisions(&discovery, 48).unwrap();
+    assert!(!tail.is_empty());
+    assert!(tail.len() <= 48);
+    // Ascending ordinal order ending at searched - 1.
+    assert!(tail.windows(2).all(|w| w[0].ordinal < w[1].ordinal));
+    assert_eq!(tail.last().unwrap().ordinal + 1, discovery.searched());
+    assert!(
+        tail.iter()
+            .any(|d| d.kept && d.reason == SeedDecisionReason::Kept && d.payout == Some(Amount(0)))
+    );
+    assert!(tail.iter().any(|d| {
+        !d.kept && d.reason == SeedDecisionReason::Unweighted && d.payout != Some(Amount(0))
+    }));
+
+    // Force a frequent bucket (2_000_000) to saturate while waiting for a rarer bucket (0).
+    let plan_two = plan(&[(0, share(90, 100)), (2_000_000, share(10, 100))]);
+    let run_sat = Generation::prepare(
+        &snapshot,
+        &plan_two,
+        Settings {
+            seed_prefix: [7; 24],
+            seed_budget: 256,
+            evidence_seeds: 0,
+            enumeration_limit: 72,
+            max_retained: 10,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut discovery_sat = run_sat.start();
+    run_sat.scan(&mut discovery_sat, 0..256).unwrap();
+    let sat_tail = run_sat.recent_seed_decisions(&discovery_sat, 48).unwrap();
+    assert!(
+        sat_tail
+            .iter()
+            .any(|d| !d.kept && d.reason == SeedDecisionReason::Saturated && d.payout.is_some()),
+        "expected saturated discard in {sat_tail:?}"
+    );
+    assert!(
+        run_sat
+            .recent_seed_decisions(&discovery_sat, 0)
+            .unwrap()
+            .is_empty()
+    );
+
+    // 2) Pool-excluded attempts have payout: None and reason: Unweighted.
+    let mut draft: Value =
+        serde_json::from_str(include_str!("fixtures/seeded-lines-v1.json")).unwrap();
+    draft["modes"][0]["awards"][0]["amount"] = json!(["18446744073709551615/1000000"]);
+    draft["maximumReturnPolicy"] = json!({"version":1, "kind":"pool-exclusion"});
+    let excluded_snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let run_excluded = Generation::prepare(
+        &excluded_snapshot,
+        &plan(&[(0, share(1, 1))]),
+        Settings {
+            seed_prefix: [3; 24],
+            seed_budget: 64,
+            evidence_seeds: 0,
+            enumeration_limit: 72,
+            max_retained: 64,
+            retention_policy: RetentionPolicy::GlobalLimit,
+        },
+    )
+    .unwrap();
+    let mut discovery_excluded = run_excluded.start();
+    run_excluded.scan(&mut discovery_excluded, 0..64).unwrap();
+    let excluded_tail = run_excluded
+        .recent_seed_decisions(&discovery_excluded, 48)
+        .unwrap();
+    assert_eq!(excluded_tail.len(), 48);
+    assert!(
+        excluded_tail.iter().any(|d| {
+            !d.kept && d.reason == SeedDecisionReason::Unweighted && d.payout.is_none()
+        }),
+        "expected pool-excluded discard in {excluded_tail:?}"
     );
 }
