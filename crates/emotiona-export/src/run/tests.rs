@@ -1576,3 +1576,249 @@ fn pattern_pins_and_maximum_return_verify_independently_in_version_five() {
         }
     }
 }
+
+#[test]
+fn per_bucket_saturated_early_stop_archive_verifies_and_rejects_tampering() {
+    let snapshot = draft("2.0");
+    let plan: PlanInput = serde_json::from_value(json!({
+        "cap": "2000000", "ranges": [], "exacts": [
+            {"payout": "0", "probability": {"numerator": "1", "denominator": "4"}},
+            {"payout": "1000000", "probability": {"numerator": "1", "denominator": "2"},
+             "minima": {"distinctSeeds": 2}},
+            {"payout": "2000000", "probability": {"numerator": "1", "denominator": "4"}}
+        ]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [2; 24],
+            seed_budget: 2_000,
+            evidence_seeds: 0,
+            enumeration_limit: 3,
+            max_retained: 24,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..2_000).unwrap();
+    assert!(discovery.is_saturated());
+    let stopped_at = discovery.searched();
+    assert!(stopped_at < 2_000);
+
+    let origin = Origin {
+        run_id: "per-bucket-early".into(),
+        revision_id: Some("rev-1".into()),
+        input_digest: "a".repeat(64),
+        result_digest: "b".repeat(64),
+    };
+    for supplements in [
+        Supplements::default(),
+        Supplements {
+            math_report: true,
+            replay_evidence: true,
+        },
+    ] {
+        let bytes = encode_run_package_with_supplements(
+            Kind::Verified,
+            origin.clone(),
+            &run,
+            &snapshot,
+            &discovery,
+            supplements,
+            usize::MAX,
+        )
+        .unwrap();
+        let first_ordinal = discovery.outcomes().next().unwrap().ordinal;
+        let package = read_run_package(bytes.as_slice(), Some(first_ordinal)).unwrap();
+        assert_eq!(package.kind, Kind::Verified);
+        assert_eq!(package.supplements, supplements);
+        assert_eq!(package.total_mass, share(1, 1));
+        assert_eq!(package.hit_rate, share(3, 4));
+        assert_eq!(package.rtp, share(1, 1));
+        assert_eq!(package.pool.len(), 24);
+        assert!(package.seed_shortfalls.is_empty());
+        assert!(package.round.is_some());
+    }
+
+    let bytes = encode_run_package(
+        Kind::Verified,
+        origin.clone(),
+        &run,
+        &snapshot,
+        &discovery,
+        usize::MAX,
+    )
+    .unwrap();
+    let parts = unpack(&bytes);
+    let targets: Value = serde_json::from_slice(&parts[2]).unwrap();
+    assert_eq!(targets["settings"]["retentionPolicy"], json!("per-bucket"));
+    assert_eq!(
+        targets["checkpoint"]["ranges"],
+        json!([{"start": 0, "end": stopped_at}])
+    );
+
+    // Required post-serialization tamper checks: weight, missing round, award.
+    rejects(
+        repack(parts.clone(), |_, bodies| {
+            let mut rows = records(&bodies[2]);
+            rows[0]["weight"] = json!(share(1, 100));
+            bodies[2] = encode_records(rows);
+        }),
+        "pool row differs",
+    );
+    rejects(
+        repack(parts.clone(), |manifest, bodies| {
+            let mut rows = records(&bodies[2]);
+            rows.pop();
+            let mut events = records(&bodies[3]);
+            events.pop();
+            manifest["odds"]["roundCount"] = json!(rows.len());
+            bodies[2] = encode_records(rows);
+            bodies[3] = encode_records(events);
+        }),
+        "missing archive record",
+    );
+    rejects(
+        repack(parts.clone(), |_, bodies| {
+            let mut events = records(&bodies[3]);
+            events[0]["total"] = json!("9999999");
+            bodies[3] = encode_records(events);
+        }),
+        "deterministic replay",
+    );
+
+    // Stripping retentionPolicy breaks runHash binding.
+    rejects(
+        repack(parts.clone(), |_, bodies| {
+            let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
+            targets["settings"]
+                .as_object_mut()
+                .unwrap()
+                .remove("retentionPolicy");
+            bodies[1] = encode(&targets).unwrap();
+        }),
+        "run identity disagrees",
+    );
+
+    // Claiming scanned seeds past the deterministic early-stop point is rejected.
+    rejects(
+        repack(parts, |_, bodies| {
+            let mut targets: Value = serde_json::from_slice(&bodies[1]).unwrap();
+            targets["checkpoint"]["ranges"][0]["end"] = json!(stopped_at + 4);
+            bodies[1] = encode(&targets).unwrap();
+        }),
+        "InvalidCheckpoint",
+    );
+
+    // A premature prefix that covers all payouts without saturating buckets is rejected.
+    let mut premature = run.start();
+    let mut prefix = 1;
+    loop {
+        run.scan(&mut premature, (prefix - 1)..prefix).unwrap();
+        let pool = run.build_pool(&premature).unwrap();
+        if pool.is_complete() {
+            assert!(!pool.is_saturated());
+            break;
+        }
+        prefix += 1;
+    }
+    let premature_bytes = encode_run_package(
+        Kind::Verified,
+        origin,
+        &run,
+        &snapshot,
+        &premature,
+        usize::MAX,
+    )
+    .unwrap();
+    rejects(premature_bytes, "incomplete or noncanonical checkpoint");
+}
+
+#[test]
+fn per_bucket_deep_budget_rare_recovery_and_development_shortfall_round_trip() {
+    let mut strip = vec!["b"; 50];
+    strip[0] = "a";
+    let snapshot = resolve_lines(
+        &json!({
+            "version": 1, "evaluatorVersion": 1, "streamVersion": 1,
+            "id": "deep-export", "modeId": "base",
+            "modes": [{
+                "id": "base", "symbols": ["a", "b"],
+                "strips": [strip, strip, ["a"], ["a"], ["a"]],
+                "lines": [{"id": "middle", "rows": [1, 1, 1, 1, 1]}],
+                "awards": [{"symbolId": "a", "count": 5, "amount": ["25"], "quantize": "exact"}]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let plan: PlanInput = serde_json::from_value(json!({
+        "cap": "25000000", "ranges": [], "exacts": [
+            {"payout": "0", "probability": {"numerator": "99", "denominator": "100"}},
+            {"payout": "25000000", "probability": {"numerator": "1", "denominator": "100"},
+             "minima": {"distinctSeeds": 20}}
+        ]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [9; 24],
+            seed_budget: 20_000,
+            evidence_seeds: 0,
+            enumeration_limit: 2_500,
+            max_retained: 64,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..20_000).unwrap();
+    assert_eq!(discovery.searched(), 20_000);
+    assert!(!discovery.is_saturated());
+    let pool = run.build_pool(&discovery).unwrap();
+    assert!(pool.missing_probability().is_zero());
+    assert!(pool.buckets()[0].saturated);
+    assert!(!pool.buckets()[1].outcomes.is_empty() && pool.buckets()[1].outcomes.len() < 20);
+
+    let origin = Origin {
+        run_id: "deep-shortfall".into(),
+        revision_id: None,
+        input_digest: "a".repeat(64),
+        result_digest: "b".repeat(64),
+    };
+    assert!(
+        encode_run_package(
+            Kind::Verified,
+            origin.clone(),
+            &run,
+            &snapshot,
+            &discovery,
+            usize::MAX,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("mandatory distinct seed shortfall")
+    );
+    let archive = encode_run_package(
+        Kind::Development,
+        origin,
+        &run,
+        &snapshot,
+        &discovery,
+        usize::MAX,
+    )
+    .unwrap();
+    let rare_ordinal = pool.buckets()[1].outcomes[0].ordinal;
+    let verified = read_run_package(archive.as_slice(), Some(rare_ordinal)).unwrap();
+    assert_eq!(verified.kind, Kind::Development);
+    assert_eq!(verified.total_mass, share(1, 1));
+    assert_eq!(verified.hit_rate, share(1, 100));
+    assert_eq!(verified.rtp, share(25, 100));
+    assert_eq!(verified.seed_shortfalls.len(), 1);
+    assert!(verified.round.is_some());
+}
