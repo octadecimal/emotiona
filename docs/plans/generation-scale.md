@@ -1,0 +1,85 @@
+# Large-scale Lines generation
+
+**Status:** active
+
+Extends [Studio generation and pool fitting](studio-generation.md) and [Studio export and verification](studio-export.md) to support deep seed discovery without overwhelming retention, storage, or live polling. Accepted by the owner on 2026-12-16, with all three slices picked for a build that merges on green.
+
+[Planning index](../plans.md)
+
+**Goal** Search up to 500,000 seeds and retain up to 10,000 outcomes per Lines generation run with deterministic per-bucket retention, fast durable execution, slim live polling, and full export verification.
+
+## Why
+
+Studio 1.x currently caps `lines-generation-v1` at 4,096 searched seeds and 2,048 retained seeds across the UI, API, and SQLite schema, and retains every matching seed globally (including 0× losses) until `max_retained` aborts the job. Rare payouts and diversity minima routinely need 100,000 to 500,000 searched seeds to discover, while weighted pools only need on the order of 10,000 retained outcomes to feel organic.
+
+Release benchmarks of `emotiona-contract` on single-threaded execution show the round evaluator is not the bottleneck:
+
+- Classic 5-line base game (`evaluatorVersion: 1`): 100k seeds in 0.22s, 500k in 1.11s (~449k seeds/s).
+- 20-line wild win-rules game (`evaluatorVersion: 4`): 100k seeds in 1.22s, 500k in 6.11s (~82k seeds/s).
+- 20-line Free Spins game with retriggers (`evaluatorVersion: 5`): 100k seeds in 2.18s, 500k in 10.83s (~46k seeds/s).
+
+The real bottlenecks are uncapped retention of common payouts, 64-seed batching with a 128-batch/min owner throttle, a 2 MiB per-owner SQLite storage quota, full-outcome payloads on 750ms `/progress` polls, and hardcoded `4096` client validators.
+
+## Decisions
+
+1. Raise `lines-generation-v1` ceilings to `500,000` searched seeds and `10,000` retained outcomes. Offer Studio presets Preview (`512` searched / `512` retained), Standard (`10,000` / `2,048`), Thorough (`100,000` / `10,000`), and Custom up to `500,000` / `10,000`. (2026-12-16)
+2. Introduce deterministic per-bucket retention caps derived from the frozen allocation and `max_retained`. Guarantee each positive payout bucket its mandatory diversity minima, allocate remaining capacity sublinearly across buckets (e.g. square-root probability weighting) so common payouts such as 0× do not starve rare tiers, discard additional hits to saturated buckets without aborting the run, and stop early once every bucket is saturated and all exact, remainder, and whole-range minima are met. Preserve legacy uncapped global-limit semantics when deserializing historical v1 inputs and v2–v7 archives that omit the new policy. (2026-12-16)
+3. Retain full deterministic `0..searched` omission verification in `emotiona-export` (validated by the 1.1s–10.8s 500k benchmark), while skipping `describe()` and SHA-256 fingerprinting for hits discarded by saturated buckets. (2026-12-16)
+4. Decouple `lines-generation-v1` batch size (`4,096` seeds/batch) and lease duration (`30s`) from `seed-stub-v1` and `lines-optimizer-v1` (`64`), rebuild the SQLite `generation_jobs` constraint to allow `seed_count` up to `500,000` and early-saturated completion, raise retention quotas (`OWNER_BYTES = 64 MiB`, `TOTAL_BYTES = 512 MiB`) so 10k-outcome results and uncompressed USTAR exports fit comfortably, and serve slim summary reports on `GET /progress` while preserving full outcomes on immutable `/result`. (2026-12-16)
+
+## Slices
+
+### Slice 1: Per-bucket retention and 500k discovery contract
+
+- **Status:** in progress
+- **Depends on:** studio-generation/6, studio-export/4
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-16.
+
+**Outcome** The deterministic Lines discovery engine and export verifier can scan up to 500,000 seeds and retain up to 10,000 well-distributed outcomes without common payouts aborting rare discovery (Decisions 1, 2, 3).
+
+**Changes for members** Deep searches keep scanning past common-payout saturation until rare payouts and diversity minima fill or the seed budget is exhausted, while keeping every bucket an unbiased earliest-match sample for weighting, fitting, and verified export.
+
+- Decouple `MAX_SEED_BUDGET` (`500,000`) and `MAX_RETAINED_SEEDS` (`10,000`) in `crates/emotiona-contract/src/generation.rs` from feasibility probe `MAX_SEARCH_SEEDS` (`10,000`).
+- Add a backward-compatible retention policy to generation `Settings` (`#[serde(default)]` legacy global limit for historical inputs; deterministic per-bucket caps for new runs) bound into `run_hash`.
+- Skip `describe()` and SHA-256 fingerprinting when a round hits a bucket that has already reached its cap and satisfied its mandatory diversity minima; expose per-bucket cap and saturation state on `Pool`/`Bucket` and allow early completion when all buckets are saturated and all exact, remainder, and whole-range minima are satisfied.
+- Update `emotiona-export` verification to accept saturated early-stop ranges for per-bucket runs while preserving historical v2–v7 archive verification unchanged.
+
+**Verify** Run contract and export tests covering 100k+ discovery, rare payout recovery under heavy 0× hit rates, early saturation stop, budget extension across caps, natural conditional unbiasedness for diversity fitting, and full export round-trip verification.
+
+### Slice 2: Durable queue scaling, SQLite migration, and slim progress
+
+- **Status:** in progress
+- **Depends on:** Slice 1
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-16.
+
+**Outcome** The API, SQLite store, and background worker execute 500,000-seed / 10,000-retained generation jobs quickly within updated storage and rate budgets, and live progress polls stay compact (Decisions 1, 4).
+
+**Changes for members** Large searches run cleanly through the durable queue, survive restarts and extensions, stage 10k-outcome exports without hitting the 2 MiB quota, and stream progress without multi-megabyte poll responses.
+
+- Migrate `generation_jobs` in `crates/emotiona-api/src/jobs/retention.rs` via table rebuild to lift `CHECK (seed_count BETWEEN 1 AND 500000)` and permit `state = 'succeeded'` on saturated early completion (`cursor <= seed_count`), preserving existing rows, indexes, and foreign keys.
+- Lift `lines-generation-v1` limits to `500,000` searched / `10,000` retained, decouple `GENERATION_BATCH = 4096` from `BATCH = 64` (kept for `seed-stub-v1` and `lines-optimizer-v1`), increase worker `LEASE_SECONDS` (`30s`) and `WARM_CHECKPOINTS` (`8`), and recalibrate work rate budgets and storage reservations (`OWNER_BYTES = 64 MiB`, `TOTAL_BYTES = 512 MiB`).
+- Serve summary-only bucket counts, caps, saturation, diversity, and shortfalls on `GET /api/generation/jobs/{id}/progress` (omitting per-outcome fingerprints) while keeping full outcomes on immutable `/result` for Analyze, Weight Inspector, and Export.
+
+**Verify** Run API, migration, worker, and export staging integration tests, including migrating a pre-existing SQLite database with legacy 4,096-capped rows, running a >4,096-seed job through pause/resume/extend/reclassify, verifying compact `/progress` vs full `/result`, and staging a high-retained export archive.
+
+### Slice 3: Studio 500k/10k budgets, validators, and bucket saturation UI
+
+- **Status:** in progress
+- **Depends on:** Slice 2
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-16.
+
+**Outcome** Designers can configure, monitor, extend, inspect, analyze, and export Lines generation runs up to 500,000 searched seeds and 10,000 retained outcomes across desktop and mobile Studio (Decisions 1, 2, 4).
+
+**Changes for members** Search budget presets and custom inputs allow up to 500,000 seeds and 10,000 retained outcomes, live discovery clearly shows when common buckets saturate while the search continues for rare payouts, and downstream Weight Inspector, Analysis, and Export flows accept the larger ordinals and pools.
+
+- Update presets, form bounds, and extension defaults in `apps/studio/src/generation/generate.tsx` to `500,000` searched / `10,000` retained and submit the per-bucket retention policy.
+- Lift hardcoded `4096` / `4095` / `2048` / `10_000` validation ceilings across Generation (`client.ts`, `report.ts`, `weights.ts`, `diversity.ts`), Analysis (`evidence.ts`, `comparison.ts`), and Export (`export/client.ts`), and decode slim `/progress` summaries without requiring `bucket.outcomes`.
+- Display per-bucket retention cap and saturation state in `apps/studio/src/generation/discovery.tsx` so it is clear why retained count plateaus while searched seeds continue climbing.
+
+**Verify** Run Studio unit tests and Playwright E2E specs on desktop and narrow phone widths covering >4,096-seed submission, live progress with bucket saturation, search extension, weight inspection, analysis comparison, and export readiness.

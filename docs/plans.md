@@ -24,6 +24,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Studio payout targets](plans/studio-targets.md) | Balancing payout ranges, exact returns, contributions and feasibility constraints |
 | [Studio game optimization](plans/studio-optimize.md) | Fitting unlocked game parameters or comparing and applying candidates |
 | [Studio generation and pool fitting](plans/studio-generation.md) | Discovering seeds, resuming jobs, weighting outcomes or measuring diversity |
+| [Large-scale Lines generation](plans/generation-scale.md) | Scaling Lines generation to 500,000 searched seeds, 10,000 retained outcomes and per-bucket retention caps |
 | [Studio analysis](plans/studio-analysis.md) | Analyzing distributions, session replays, convergence or award contributions |
 | [Studio revisions and experiments](plans/studio-experiments.md) | Saving revisions, comparing runs, sweeping parameters or managing reusable components |
 | [Studio export and verification](plans/studio-export.md) | Packaging precomputed rounds, enforcing export eligibility or verifying serialized bytes |
