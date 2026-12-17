@@ -94,4 +94,56 @@ describe("export readiness event capabilities", () => {
       blocked: { verified: reason, development: reason },
     });
   });
+
+  it("accepts 10,000 retained rounds with ordinals up to 499,999 and per-bucket policy", () => {
+    const rounds = Array.from({ length: 10_000 }, (_, index) => [
+      index === 9999 ? 499_999 : index,
+      "5000000",
+    ]);
+    expect(
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 1,
+        requiredEventCapabilities: [],
+        rounds,
+        roundCount: 10_000,
+        targets: { settings: { retentionPolicy: "per-bucket" } },
+      }),
+    ).toMatchObject({
+      retentionPolicy: "per-bucket",
+    });
+  });
+
+  it("validates retentionPolicy strictly at the readiness trust boundary", () => {
+    expect(
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 1,
+        requiredEventCapabilities: [],
+        targets: {},
+      }).retentionPolicy,
+    ).toBe("global-limit");
+    expect(
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 1,
+        requiredEventCapabilities: [],
+        targets: { settings: {} },
+      }).retentionPolicy,
+    ).toBe("global-limit");
+    for (const invalidTarget of [
+      { settings: { retentionPolicy: "perBucket" } },
+      { settings: { retentionPolicy: 7 } },
+      { settings: "not-an-object" },
+    ]) {
+      expect(() =>
+        readReadiness({
+          ...readiness,
+          evaluatorVersion: 1,
+          requiredEventCapabilities: [],
+          targets: invalidTarget,
+        }),
+      ).toThrow("invalid generation evidence");
+    }
+  });
 });

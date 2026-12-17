@@ -120,16 +120,18 @@ export function readReadiness(value: unknown) {
   const definition = list(data.definition, 10);
   const maximumReturnPolicy = readFrozenMaximumReturnPolicy(definition);
   const targets = generationRecord(data.targets);
-  const targetsSettings =
-    targets.settings &&
-    typeof targets.settings === "object" &&
-    !Array.isArray(targets.settings)
-      ? (targets.settings as Record<string, unknown>)
-      : null;
-  const retentionPolicy: RetentionPolicy =
-    targetsSettings?.retentionPolicy === "per-bucket"
-      ? "per-bucket"
-      : "global-limit";
+  let retentionPolicy: RetentionPolicy = "global-limit";
+  if (targets.settings !== undefined) {
+    const settings = generationRecord(targets.settings);
+    if (settings.retentionPolicy !== undefined) {
+      if (
+        settings.retentionPolicy !== "per-bucket" &&
+        settings.retentionPolicy !== "global-limit"
+      )
+        invalidGeneration();
+      retentionPolicy = settings.retentionPolicy;
+    }
+  }
   const evaluatorVersion = count(data.evaluatorVersion);
   const expected = capabilitiesByEvaluator.get(evaluatorVersion);
   const delivered = data.requiredEventCapabilities;
