@@ -618,4 +618,54 @@ describe("FeatureShowcaseHero", () => {
     });
     expect(leftRenders).toBe(1);
   });
+
+  it("renders animated visual hooks across all five carousel cards while keeping locked genes fixed", () => {
+    setReducedMotion(false);
+
+    const { container } = render(
+      <FeatureShowcaseHero surface="welcome">
+        <h1>Emotiona Studio</h1>
+      </FeatureShowcaseHero>,
+    );
+
+    // Slide 01 (Reels): three winning diamond cells animate.
+    expect(
+      container.querySelectorAll(".showcase-reels .cell.win"),
+    ).toHaveLength(3);
+
+    // Slide 02 (Targets): paired opposing bars animate.
+    expect(
+      container.querySelectorAll(
+        ".showcase-t-fill.nudge-up, .showcase-t-fill.rebalance",
+      ),
+    ).toHaveLength(2);
+
+    // Slide 03 (Genetic): flowing helix track, mutating unlocked genes (never locked), and sparkline.
+    expect(container.querySelector(".showcase-helix-track")).not.toBeNull();
+    expect(container.querySelector(".showcase-ga-spark-line")).not.toBeNull();
+    expect(container.querySelector(".showcase-ga-spark-dot")).not.toBeNull();
+    const mutatingGenes = container.querySelectorAll(".showcase-gene.mutating");
+    expect(mutatingGenes.length).toBeGreaterThanOrEqual(8);
+    expect(
+      container.querySelectorAll(".showcase-gene.locked.mutating"),
+    ).toHaveLength(0);
+    expect(container.querySelectorAll(".showcase-gene.locked")).toHaveLength(6);
+
+    // Slide 04 (Generate): five filling vessels and multiple scanning seed cells.
+    expect(container.querySelectorAll(".showcase-vessel .liquid")).toHaveLength(
+      5,
+    );
+    expect(
+      container.querySelectorAll(
+        ".showcase-sm-cell.scan, .showcase-sm-cell.rare-scan",
+      ).length,
+    ).toBeGreaterThanOrEqual(6);
+
+    // Slide 05 (Export): staggered verification rows with reveal checkmarks and static replay strip.
+    expect(container.querySelectorAll(".showcase-chk")).toHaveLength(3);
+    expect(container.querySelectorAll(".showcase-chk-badge")).toHaveLength(3);
+    expect(container.querySelectorAll(".showcase-chk-mark")).toHaveLength(3);
+    expect(container.querySelectorAll(".showcase-rp-step")).toHaveLength(4);
+    expect(container.querySelectorAll(".showcase-rp-arr")).toHaveLength(3);
+  });
 });

@@ -100,56 +100,125 @@ const REELS_GRID: readonly (readonly string[])[] = [
   ["🔔", "7️⃣", "⭐", "🍒", "🔔"],
 ];
 
-const SEED_MATRIX_CLASSES: readonly string[] = [
-  "kept",
-  "",
-  "kept",
-  "kept",
-  "",
-  "rare",
-  "kept",
-  "",
-  "kept",
-  "kept",
-  "scan",
-  "",
-  "",
-  "kept",
-  "",
-  "kept",
-  "kept",
-  "",
-  "",
-  "rare",
-  "kept",
-  "",
-  "kept",
-  "scan",
+const SEED_MATRIX_CELLS: readonly {
+  readonly kind: "" | "kept" | "rare" | "scan" | "rare-scan";
+  readonly delayMs?: number;
+}[] = [
+  { kind: "kept" },
+  { kind: "scan", delayMs: 0 },
+  { kind: "kept" },
+  { kind: "kept" },
+  { kind: "" },
+  { kind: "rare-scan", delayMs: 900 },
+  { kind: "kept" },
+  { kind: "scan", delayMs: 420 },
+  { kind: "kept" },
+  { kind: "kept" },
+  { kind: "scan", delayMs: 1260 },
+  { kind: "" },
+  { kind: "" },
+  { kind: "kept" },
+  { kind: "scan", delayMs: 680 },
+  { kind: "kept" },
+  { kind: "kept" },
+  { kind: "" },
+  { kind: "" },
+  { kind: "rare-scan", delayMs: 1520 },
+  { kind: "kept" },
+  { kind: "scan", delayMs: 220 },
+  { kind: "kept" },
+  { kind: "scan", delayMs: 1080 },
 ];
+
+type ShowcaseGeneKind = "" | "m" | "a" | "p" | "locked";
+
+interface ShowcaseGeneCell {
+  readonly kind: ShowcaseGeneKind;
+  readonly mutate?: "mint-amber" | "amber-mint" | "purple-mint";
+  readonly delayMs?: number;
+}
 
 const CHROMOSOME_ROWS: readonly {
   readonly label: string;
   readonly score: string;
   readonly elite?: boolean;
-  readonly genes: readonly ("" | "m" | "a" | "p" | "locked" | "mutating")[];
+  readonly genes: readonly ShowcaseGeneCell[];
 }[] = [
   {
     label: "Elite",
     score: "99.4",
     elite: true,
-    genes: ["m", "locked", "m", "mutating", "m", "p", "locked", "m"],
+    genes: [
+      { kind: "m" },
+      { kind: "locked" },
+      { kind: "m", mutate: "mint-amber", delayMs: 1100 },
+      { kind: "m", mutate: "mint-amber", delayMs: 0 },
+      { kind: "m" },
+      { kind: "p", mutate: "purple-mint", delayMs: 650 },
+      { kind: "locked" },
+      { kind: "m", mutate: "mint-amber", delayMs: 1750 },
+    ],
   },
   {
     label: "Par A",
     score: "94.1",
-    genes: ["m", "locked", "a", "", "m", "", "locked", "a"],
+    genes: [
+      { kind: "m", mutate: "mint-amber", delayMs: 400 },
+      { kind: "locked" },
+      { kind: "a", mutate: "amber-mint", delayMs: 1350 },
+      { kind: "" },
+      { kind: "m", mutate: "mint-amber", delayMs: 850 },
+      { kind: "" },
+      { kind: "locked" },
+      { kind: "a", mutate: "amber-mint", delayMs: 2050 },
+    ],
   },
   {
     label: "Par B",
     score: "91.8",
-    genes: ["", "locked", "m", "a", "", "p", "locked", "m"],
+    genes: [
+      { kind: "" },
+      { kind: "locked" },
+      { kind: "m", mutate: "mint-amber", delayMs: 1550 },
+      { kind: "a", mutate: "amber-mint", delayMs: 250 },
+      { kind: "" },
+      { kind: "p", mutate: "purple-mint", delayMs: 1200 },
+      { kind: "locked" },
+      { kind: "m", mutate: "mint-amber", delayMs: 750 },
+    ],
   },
 ];
+
+const HELIX_OFFSETS = [-320, -160, 0, 160, 320, 480, 640] as const;
+
+const HELIX_RUNGS: readonly {
+  readonly x: number;
+  readonly y1: number;
+  readonly y2: number;
+}[] = HELIX_OFFSETS.flatMap((offset) => [
+  { x: offset + 20, y1: 14.5, y2: 39.5 },
+  { x: offset + 40, y1: 10.5, y2: 43.5 },
+  { x: offset + 60, y1: 14.5, y2: 39.5 },
+  { x: offset + 100, y1: 14.5, y2: 39.5 },
+  { x: offset + 120, y1: 10.5, y2: 43.5 },
+  { x: offset + 140, y1: 14.5, y2: 39.5 },
+]);
+
+const HELIX_MINT_NODES: readonly {
+  readonly cx: number;
+  readonly cy: number;
+}[] = HELIX_OFFSETS.flatMap((offset) => [
+  { cx: offset + 40, cy: 10 },
+  { cx: offset + 120, cy: 44 },
+]);
+
+const HELIX_AMBER_NODES: readonly {
+  readonly cx: number;
+  readonly cy: number;
+}[] = HELIX_OFFSETS.flatMap((offset) => [
+  { cx: offset + 40, cy: 44 },
+  { cx: offset + 120, cy: 10 },
+]);
 
 function LockIcon() {
   return (
@@ -317,54 +386,72 @@ const SlideVisuals = memo(function SlideVisuals({
         <div className="showcase-ga-helix">
           <svg viewBox="0 0 260 54">
             <defs>
-              <linearGradient id={mintId} x1="0" y1="0" x2="1" y2="0">
+              <linearGradient
+                id={mintId}
+                gradientUnits="userSpaceOnUse"
+                x1="0"
+                y1="0"
+                x2="80"
+                y2="0"
+                spreadMethod="reflect"
+              >
                 <stop offset="0%" stopColor="#55c5eb" />
                 <stop offset="50%" stopColor="#68e5ca" />
                 <stop offset="100%" stopColor="#b8fff0" />
               </linearGradient>
-              <linearGradient id={amberId} x1="0" y1="0" x2="1" y2="0">
+              <linearGradient
+                id={amberId}
+                gradientUnits="userSpaceOnUse"
+                x1="0"
+                y1="0"
+                x2="80"
+                y2="0"
+                spreadMethod="reflect"
+              >
                 <stop offset="0%" stopColor="#b19af3" />
                 <stop offset="50%" stopColor="#ffc384" />
                 <stop offset="100%" stopColor="#68e5ca" />
               </linearGradient>
             </defs>
-            <g stroke="#68e5ca48" strokeWidth="1.5" strokeLinecap="round">
-              <line x1="22" y1="15" x2="22" y2="39" />
-              <line x1="42" y1="11" x2="42" y2="43" />
-              <line x1="62" y1="16" x2="62" y2="38" />
-              <line x1="102" y1="15" x2="102" y2="39" />
-              <line x1="122" y1="10" x2="122" y2="44" />
-              <line x1="142" y1="16" x2="142" y2="38" />
-              <line x1="182" y1="15" x2="182" y2="39" />
-              <line x1="202" y1="10" x2="202" y2="44" />
-              <line x1="222" y1="16" x2="222" y2="38" />
-              <line x1="242" y1="22" x2="242" y2="32" />
-            </g>
-            <path
-              className="showcase-helix-pulse"
-              d="M8 27 Q42 2, 82 27 T162 27 T242 27"
-              fill="none"
-              stroke={`url(#${mintId})`}
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-            <path
-              d="M8 27 Q42 52, 82 27 T162 27 T242 27"
-              fill="none"
-              stroke={`url(#${amberId})`}
-              strokeWidth="2"
-              strokeLinecap="round"
-              opacity="0.85"
-            />
-            <g fill="#68e5ca">
-              <circle cx="42" cy="11" r="2.7" />
-              <circle cx="122" cy="10" r="3" />
-              <circle cx="202" cy="10" r="2.7" />
-            </g>
-            <g fill="#ffc384">
-              <circle cx="42" cy="43" r="2.3" />
-              <circle cx="122" cy="44" r="2.6" />
-              <circle cx="202" cy="44" r="2.3" />
+            <g className="showcase-helix-track">
+              <g stroke="#68e5ca4d" strokeWidth="1.5" strokeLinecap="round">
+                {HELIX_RUNGS.map((rung) => (
+                  <line
+                    key={rung.x}
+                    x1={rung.x}
+                    y1={rung.y1}
+                    x2={rung.x}
+                    y2={rung.y2}
+                  />
+                ))}
+              </g>
+              <path
+                className="showcase-helix-pulse"
+                d="M-320 27 Q-280 -7, -240 27 T-160 27 T-80 27 T0 27 T80 27 T160 27 T240 27 T320 27 T400 27 T480 27 T560 27 T640 27 T720 27 T800 27"
+                fill="none"
+                stroke={`url(#${mintId})`}
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                className="showcase-helix-amber"
+                d="M-320 27 Q-280 61, -240 27 T-160 27 T-80 27 T0 27 T80 27 T160 27 T240 27 T320 27 T400 27 T480 27 T560 27 T640 27 T720 27 T800 27"
+                fill="none"
+                stroke={`url(#${amberId})`}
+                strokeWidth="2"
+                strokeLinecap="round"
+                opacity="0.88"
+              />
+              <g fill="#68e5ca">
+                {HELIX_MINT_NODES.map((node) => (
+                  <circle key={node.cx} cx={node.cx} cy={node.cy} r="2.8" />
+                ))}
+              </g>
+              <g fill="#ffc384">
+                {HELIX_AMBER_NODES.map((node) => (
+                  <circle key={node.cx} cx={node.cx} cy={node.cy} r="2.4" />
+                ))}
+              </g>
             </g>
           </svg>
         </div>
@@ -378,14 +465,26 @@ const SlideVisuals = memo(function SlideVisuals({
             >
               <span>{row.label}</span>
               <div className="showcase-ga-genes">
-                {row.genes.map((gene, idx) => (
-                  <span
-                    key={idx}
-                    className={gene ? `showcase-gene ${gene}` : "showcase-gene"}
-                  >
-                    {gene === "locked" ? <LockIcon /> : null}
-                  </span>
-                ))}
+                {row.genes.map((gene, idx) => {
+                  const classes = ["showcase-gene"];
+                  if (gene.kind) classes.push(gene.kind);
+                  if (gene.mutate) {
+                    classes.push("mutating", `mutating-${gene.mutate}`);
+                  }
+                  return (
+                    <span
+                      key={idx}
+                      className={classes.join(" ")}
+                      style={
+                        gene.delayMs !== undefined
+                          ? { animationDelay: `${gene.delayMs}ms` }
+                          : undefined
+                      }
+                    >
+                      {gene.kind === "locked" ? <LockIcon /> : null}
+                    </span>
+                  );
+                })}
               </div>
               <span>{row.score}</span>
             </div>
@@ -397,11 +496,26 @@ const SlideVisuals = memo(function SlideVisuals({
             <path
               d="M2 15 C18 14, 24 9, 38 7 S62 4, 80 2"
               fill="none"
+              stroke="#68e5ca38"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            <path
+              className="showcase-ga-spark-line"
+              pathLength={100}
+              d="M2 15 C18 14, 24 9, 38 7 S62 4, 80 2"
+              fill="none"
               stroke="#68e5ca"
               strokeWidth="1.8"
               strokeLinecap="round"
             />
-            <circle cx="80" cy="2" r="2.2" fill="#68e5ca" />
+            <circle
+              className="showcase-ga-spark-dot"
+              cx="80"
+              cy="2"
+              r="2.2"
+              fill="#68e5ca"
+            />
           </svg>
         </div>
       </div>
@@ -439,10 +553,17 @@ const SlideVisuals = memo(function SlideVisuals({
           </div>
         </div>
         <div className="showcase-seed-matrix">
-          {SEED_MATRIX_CLASSES.map((kind, idx) => (
+          {SEED_MATRIX_CELLS.map((cell, idx) => (
             <span
               key={idx}
-              className={kind ? `showcase-sm-cell ${kind}` : "showcase-sm-cell"}
+              className={
+                cell.kind ? `showcase-sm-cell ${cell.kind}` : "showcase-sm-cell"
+              }
+              style={
+                cell.delayMs !== undefined
+                  ? { animationDelay: `${cell.delayMs}ms` }
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -453,23 +574,29 @@ const SlideVisuals = memo(function SlideVisuals({
   return (
     <div className="showcase-exp">
       <div className="showcase-checks">
-        <div className="showcase-chk">
+        <div className="showcase-chk chk-1">
           <span className="showcase-chk-l">
-            <span className="showcase-chk-badge">✓</span>
+            <span className="showcase-chk-badge">
+              <span className="showcase-chk-mark">✓</span>
+            </span>
             Probability mass
           </span>
           <span className="showcase-chk-val">1.0000</span>
         </div>
-        <div className="showcase-chk">
+        <div className="showcase-chk chk-2">
           <span className="showcase-chk-l">
-            <span className="showcase-chk-badge">✓</span>
+            <span className="showcase-chk-badge">
+              <span className="showcase-chk-mark">✓</span>
+            </span>
             Pool RTP match
           </span>
           <span className="showcase-chk-val">96.00%</span>
         </div>
-        <div className="showcase-chk">
+        <div className="showcase-chk chk-3">
           <span className="showcase-chk-l">
-            <span className="showcase-chk-badge">✓</span>
+            <span className="showcase-chk-badge">
+              <span className="showcase-chk-mark">✓</span>
+            </span>
             Byte-exact replay
           </span>
           <span className="showcase-chk-val">10,000 / 10k</span>
