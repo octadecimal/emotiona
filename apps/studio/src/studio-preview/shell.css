@@ -1792,6 +1792,12 @@
 
 /* Starting point chooser / 1.x Welcome */
 
+.studio-welcome-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
 .studio-welcome-header .header-content {
   min-height: clamp(50px, 6.2dvh, 60px);
   padding-block: 6px;
@@ -1799,9 +1805,10 @@
 
 .studio-preview-start {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: clamp(10px, 1.5dvh, 18px);
-  min-height: calc(100dvh - clamp(51px, 6.2dvh, 61px));
+  min-height: 0;
   padding-block: clamp(10px, 1.5dvh, 18px) clamp(10px, 1.4dvh, 16px);
   font-family: var(--font-sans);
 }
@@ -2148,7 +2155,12 @@
 }
 
 @media (max-width: 760px) {
+  .studio-welcome-shell {
+    min-height: auto;
+  }
+
   .studio-preview-start {
+    flex: none;
     min-height: auto;
     gap: 16px;
     padding-block: 14px 28px;

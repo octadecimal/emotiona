@@ -903,7 +903,7 @@ export function StudioPreviewHost<Draft>({
       )}
 
       {surface === "chooser" && (
-        <>
+        <div className="studio-welcome-shell">
           <header className="studio-header studio-welcome-header">
             <div className="studio-container header-content">
               <Brand />
@@ -1169,7 +1169,7 @@ export function StudioPreviewHost<Draft>({
               </a>
             </footer>
           </main>
-        </>
+        </div>
       )}
     </TourHostContext.Provider>
   );
