@@ -4,6 +4,7 @@ mod generation;
 mod history;
 mod input;
 mod optimizer;
+mod playtest;
 pub(crate) mod retention;
 mod sampling;
 mod store;
@@ -187,6 +188,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(analysis::breakdown),
         )
         .route("/api/generation/jobs/{id}/sample", post(sampling::sample))
+        .route(
+            "/api/generation/jobs/{id}/playtest",
+            post(playtest::playtest),
+        )
         .route("/api/generation/jobs/{id}/trace/{ordinal}", get(trace))
         .route("/api/generation/jobs/{id}/{kind}", get(artifact))
 }

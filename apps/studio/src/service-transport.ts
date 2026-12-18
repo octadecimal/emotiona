@@ -9,7 +9,8 @@ export async function sendStudioRequest(
     | "/api/studio/lines-feasibility"
     | "/api/studio/lines-scenario"
     | "/api/studio/seeded-round"
-    | "/api/studio/feature-test",
+    | "/api/studio/feature-test"
+    | "/api/studio/playtest/natural",
   body: string,
   signal: AbortSignal,
 ): Promise<Response> {

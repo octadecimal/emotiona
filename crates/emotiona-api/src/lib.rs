@@ -44,6 +44,7 @@ mod games;
 mod jobs;
 mod lines_feasibility;
 mod lines_scenario;
+mod playtest;
 mod seeded_round;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
@@ -307,6 +308,7 @@ pub(crate) fn app_with_checkpoints(
         .merge(lines_scenario::routes())
         .route("/api/studio/seeded-round", post(seeded_round::replay))
         .route("/api/studio/feature-test", post(seeded_round::test_feature))
+        .route("/api/studio/playtest/natural", post(playtest::natural))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))
@@ -735,15 +737,24 @@ fn round_response_too_large() -> ApiError {
 }
 
 fn encode_round(round: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {
-    #[derive(Default)]
-    struct BoundedBody(Vec<u8>);
+    encode_round_with_limit(round, MAX_RESPONSE_BYTES)
+}
+
+fn encode_round_with_limit(
+    round: &impl Serialize,
+    max_bytes: usize,
+) -> Result<Vec<u8>, serde_json::Error> {
+    struct BoundedBody {
+        bytes: Vec<u8>,
+        max_bytes: usize,
+    }
 
     impl io::Write for BoundedBody {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.len() > MAX_RESPONSE_BYTES - self.0.len() {
+            if bytes.len() > self.max_bytes - self.bytes.len() {
                 return Err(io::Error::other("round response exceeds the byte limit"));
             }
-            self.0.extend_from_slice(bytes);
+            self.bytes.extend_from_slice(bytes);
             Ok(bytes.len())
         }
 
@@ -752,9 +763,12 @@ fn encode_round(round: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {
         }
     }
 
-    let mut body = BoundedBody::default();
+    let mut body = BoundedBody {
+        bytes: Vec::new(),
+        max_bytes,
+    };
     serde_json::to_writer(&mut body, round)?;
-    Ok(body.0)
+    Ok(body.bytes)
 }
 
 async fn unknown_api_route(request: Request) -> ApiError {

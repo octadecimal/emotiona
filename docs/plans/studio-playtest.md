@@ -51,26 +51,17 @@ All three slices form a clean serial chain (Slice 1 backend contracts → Slice 
 
 ### Slice 1: Deterministic Playtest backend endpoints and Studio contracts
 
-- **Status:** in progress
+- **Status:** merged in #293
 - **Merge:** on green
 - **Depends on:** studio-analysis/2, studio-features/4
 
-Picked for a build by the user on Dec 17, 2026.
+Added deterministic playtest HTTP endpoints (`POST /api/studio/playtest/natural` and `POST /api/generation/jobs/{id}/playtest`) using `emotiona-playtest-v1` SHA-256 per-spin seed derivation and a strict TypeScript client/boundary decoder in `apps/studio/src/playtest/client.ts`. Verified with Rust unit/integration tests and Studio Vitest unit tests covering reproducibility, domain separation, Free Spins/Grid Effects/maximum-return policies, incomplete-pool rejection, authorization/digest guards, and read-only generation store invariance.
 
-**Outcome** Rust HTTP endpoints and typed TypeScript decoders serve deterministic, digest-verified `seeded-v1` playtest rounds (single or batched up to 25 spins) from live drafts, frozen run snapshots, and complete weighted Final Pools without touching generation evidence or pool weights.
+Rules:
 
-The slice covers:
-
-- Add `emotiona-playtest-v1` SHA-256 per-spin seed derivation and `POST /api/studio/playtest/natural` (live `LinesDraft` execution via `resolve_lines` + `play_resolved_round_bounded`) in `crates/emotiona-api/src/seeded_round.rs` (or a dedicated `crates/emotiona-api/src/playtest.rs`).
-- Add `POST /api/generation/jobs/{id}/playtest` in `crates/emotiona-api/src/jobs/` (reusing `check_owner`, `confirm_analysis_artifacts`, `verified.frozen_run()`, `run.build_pool`, `run.sample`, and `run.replay_bounded`) for `source: "natural" | "final"`, rejecting incomplete Final Pools with `SampleUnavailable`, attaching optional `poolOutcome` provenance (`ordinal`, `payout`, `bucketProbability`), and enforcing batch (`1..=25`), step, repeat, and response-size budgets.
-- Add strict TypeScript client + boundary decoder in `apps/studio/src/playtest/client.ts` validating `snapshotId === mathHash` (for live drafts), `inputDigest` / `resultDigest` + owner (for retained runs), and decoding each round through `readPlayback({ protocol: "seeded-v1", ... })`.
-- Uphold Decision 2's coverage and isolation invariants (read-only against generation stores; never renormalizing incomplete pools).
-
-**Verify**
-
-- Rust unit & integration tests covering: deterministic reproducibility for identical `(sessionSeed, startIndex, count)` across both endpoints; exact domain separation from `emotiona-analysis-sampling-v1`; Free Spins, retriggers, Grid Effects, and maximum-return policies; incomplete Final Pool rejection (`422`); wrong-owner / stale-digest rejection; batch size bounds; and confirming generation job artifacts/weights are byte-identical before and after playtest requests.
-- TypeScript unit tests in `apps/studio/src/playtest/client.test.ts` validating boundary rejection of mismatched `mathHash` / digests / truncated rounds.
-- `corepack pnpm check` passes.
+- Derive every paid playtest spin seed as `SHA-256("emotiona-playtest-v1\0" || session_seed[32] || spin_index_be_u32)` and format `seedTag` as the 8-character lowercase hex prefix of the derived spin seed; never reuse discovery or `emotiona-analysis-sampling-v1` seeds.
+- Keep playtest requests batched to `1..=25` spins (`startIndex + count - 1 <= u32::MAX`, `stepLimit <= 4096`) and strictly read-only against generation jobs, checkpoints, discovery evidence, and pool weights, returning `Cache-Control: private, no-store` and `422` errors when step, grid-repeat, ledger/response byte caps, or Final Pool coverage (`missing_probability != 0`) fail.
+- Call playtest endpoints through `apps/studio/src/playtest/client.ts` (`fetchNaturalPlaytest`, `fetchJobPlaytest`) with an `AbortSignal`, verifying `snapshotId === mathHash` for live drafts, `inputDigest` / `resultDigest` and signed-in `owner` for retained runs, and decoding every returned round through `readPlayback({ protocol: "seeded-v1", ... })`.
 
 ### Slice 2: Playtest workspace shell, Live Math Cabinet, and feature choreography
 
