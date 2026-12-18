@@ -404,18 +404,18 @@ pub(crate) fn normalize_weights<T: Ord>(rows: &mut [(T, u32)]) -> Result<(), &'s
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transformation {
-    pub(crate) action: String,
-    pub(crate) operation: &'static str,
-    pub(crate) before: Vec<Vec<Option<String>>>,
-    pub(crate) after: Vec<Vec<Option<String>>>,
-    pub(crate) positions: Vec<Position>,
-    pub(crate) held: Vec<Position>,
+    pub action: String,
+    pub operation: &'static str,
+    pub before: Vec<Vec<Option<String>>>,
+    pub after: Vec<Vec<Option<String>>>,
+    pub positions: Vec<Position>,
+    pub held: Vec<Position>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) held_cells: Vec<HeldCell>,
+    pub held_cells: Vec<HeldCell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) locked_values: Vec<(Position, Amount)>,
-    pub(crate) draw_sequences: Vec<usize>,
-    pub(crate) collected: Amount,
+    pub locked_values: Vec<(Position, Amount)>,
+    pub draw_sequences: Vec<usize>,
+    pub collected: Amount,
 }
 
 pub(crate) fn play(

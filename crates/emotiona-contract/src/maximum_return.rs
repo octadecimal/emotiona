@@ -75,7 +75,7 @@ pub struct RoundMaximumReturn {
 
 /// Policy-resolved round outcome used by fast optimizer evaluation paths.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FastRoundOutcome {
+pub struct FastRoundOutcome {
     pub raw_award: RoundAward,
     pub credited_award: RoundAward,
     pub pool_eligible: bool,

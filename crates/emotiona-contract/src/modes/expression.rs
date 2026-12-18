@@ -42,7 +42,7 @@ impl Expr {
         }
         spend(nodes)?;
         match self {
-            Self::Literal(value) => Ok(kind(*value)),
+            Self::Literal(value) => kind(*value).ok_or(InvalidProgram::TypeMismatch),
             Self::Read(scope, id) => variable_kind(variables, *scope, id),
             Self::IsSet(scope, id) => variable_kind(variables, *scope, id).map(|_| Kind::Flag),
             Self::DrawValue(id) => check_id(id).map(|_| Kind::Counter),
@@ -135,8 +135,10 @@ impl Binary {
     }
 
     fn evaluate(self, left: Variable, right: Variable) -> Result<Variable, &'static str> {
+        let left_kind = kind(left).ok_or(TYPE_MISMATCH)?;
+        let right_kind = kind(right).ok_or(TYPE_MISMATCH)?;
         let result = self
-            .result_kind(kind(left), kind(right))
+            .result_kind(left_kind, right_kind)
             .ok_or(TYPE_MISMATCH)?;
         match self {
             Self::Equal => Ok(Variable::Flag(left == right)),
@@ -163,11 +165,12 @@ impl Binary {
     }
 }
 
-fn kind(value: Variable) -> Kind {
+fn kind(value: Variable) -> Option<Kind> {
     match value {
-        Variable::Flag(_) => Kind::Flag,
-        Variable::Counter(_) => Kind::Counter,
-        Variable::Amount(_) => Kind::Amount,
+        Variable::Flag(_) => Some(Kind::Flag),
+        Variable::Counter(_) => Some(Kind::Counter),
+        Variable::Amount(_) => Some(Kind::Amount),
+        Variable::Text(_) => None,
     }
 }
 

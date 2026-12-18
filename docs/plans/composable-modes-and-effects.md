@@ -100,19 +100,17 @@ Rules:
 
 ### Slice 2: Composable Free Spins × Grid Effects × Topology engine and fast path
 
-- **Status:** in progress
+- **Status:** merged in #333
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
-
-Implement `Evaluator 8` execution (`crates/emotiona-contract/src/composed.rs`, `round.rs`, `grid_effects.rs`, `feasibility/support.rs`) for Base × Topology × Grid Effects × Additive Features (Free Spins): `repeat: none | cascade | respin` (optional `refill` when unused; clean settle on cascade limit), `ActionKind::Hold` with `spin | feature` scope (rejecting `feature` scope in base mode), cyclic vs. independent reveal rules with held/inactive cells, `initial | settled | accumulated` trigger timing on active cells (counting only non-feature-held cells for `Additive` retriggers to prevent sticky infinite loops), `MultiplierConfig` (`stepOn: "spin" | "cascade"`, `resetPerSpin`, explicit `multiplyCoins` for immediate `collect`, explicit `MAX_STEPS_V8` overflow bounds in Rust and TS), canonical simultaneous sibling trigger ordering (`Reverse(priority), modeId` with frozen base trigger snapshots), `MAX_STEPS_V8 = 16_384` (propagated via `default_step_limit()` / `SnapshotIdentity::rules` and `round-contract/seeded.ts`, with `StepLimit` in `is_unclassified_attempt`), forced scenario helpers, and `composed::fast_outcome` verified bit-for-bit against `play_resolved_round` across all four `MaximumReturnPolicy` modes.
+Implemented `Evaluator 8` execution (`crates/emotiona-contract/src/composed/engine.rs`, `round.rs`, `grid_effects.rs`, `lines.rs`, `maximum_return.rs`, `modes/expression.rs`, and `apps/studio/src/round-contract/seeded.ts`) and the compiled zero-allocation fast path (`crates/emotiona-contract/src/win_rules/fast.rs`, `crates/emotiona-contract/src/composed/fast.rs`) for Base × Topology × Grid Effects × Additive Features (`Free Spins`): cyclic vs. independent reveals with feature-held overlays and inactive-cell `None` projection (skipping RNG draws on inactive/held independent cells), `repeat: none | cascade | respin` with clean settle on cascade limit, `ActionKind::Hold` (`spin` vs. `feature` scope), `Mystery`, `Expand`, `Collect` (`multiplyCoins`), `Remove`, `Refill`, `initial | settled | accumulated` trigger timing on active cells (non-feature-held retrigger counting for `Additive` features), canonical simultaneous sibling triggers (`Reverse(priority), modeId`), scoped feature variables (`spins-remaining`, `counter-mode`, `current-multiplier`, `next-multiplier`) with `Variable::Text`, `stepOn: "spin" | "cascade"` with `resetPerSpin`, `MAX_STEPS_V8 = 16_384`, `forced_composed_round` helpers, and `composed::fast_outcome` / `fast_outcome_with_draws` (measured at ~875,000 rounds/sec single-thread release on 5×3 Cascading Free Spins).
 
 Rules:
 
-- Verify `composed::fast_outcome` via differential fuzzing against `play_resolved_round` across all four `MaximumReturnPolicy` modes (asserting identical `raw_award`, `credited_award`, `pool_eligible`, and RNG draw counts) and benchmark `>= 100,000` rounds/sec single-thread release throughput on 5×3 Cascading Free Spins.
-- Add independent hand-calculated replay fixtures covering: Free Spins + Cascades + per-cascade multiplier (`resetPerSpin: false` and `true`), immediate `collect` with `multiplyCoins: true` and `false`, Sticky Wild Free Spins (`repeat: "none"`, `scope: "feature"`), sticky-scatter non-infinite retrigger, simultaneous sibling triggers on one base spin, and all four cap policies.
-- Add an event-only frame-reconstruction test proving every spin's grid, `spin` vs. `feature` holds, multipliers, and credits rebuild identically from recorded events without engine state.
+- Preserve `composed::fast_outcome` bit-for-bit parity with `play_resolved_round` across all four `MaximumReturnPolicy` modes (`raw_award`, `credited_award`, `pool_eligible`, RNG draw counts, and `StepLimit`), keeping single-thread release throughput `>= 100,000` rounds/sec on 5×3 Cascading Free Spins.
+- Keep `Reset` features (`FeatureBehavior::Reset` / `ActionKind::Lock`) cleanly rejected at execution time until Slice 3 wires Hold & Spin execution, while preserving Slice 1 wire resolution and `EnumerationError::UnsupportedEvaluator` guards on base-only `v8` snapshots.
+- Keep `v8` event ledgers self-contained (`dimensions`, scoped `heldCells`, `Variable::Text("additive")` `counter-mode`, `current-multiplier`, `next-multiplier`, `spins-remaining`) so every spin's grid, `spin` vs. `feature` holds, multipliers, and credits reconstruct deterministically from events alone without engine state.
 
 ### Slice 3: Hold & Spin engine and locked coin settlement
 

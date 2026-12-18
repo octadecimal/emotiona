@@ -197,11 +197,11 @@ pub fn enumerate_round_awards(
     if cap == Some(Amount(0)) {
         return Err(EnumerationError::InvalidCap);
     }
-    if snapshot.composed().is_some() {
-        return Err(EnumerationError::UnsupportedEvaluator);
-    }
     if snapshot.is_multi_spin() {
         return Err(EnumerationError::MultiSpin);
+    }
+    if snapshot.composed().is_some() {
+        return Err(EnumerationError::UnsupportedEvaluator);
     }
     let definition = &snapshot.snapshot().definition;
     // Resolution bounds each of the five strip lengths at 4,096, so this fits u64.
@@ -254,6 +254,9 @@ pub fn enumerate_round_awards(
 }
 
 pub(crate) fn natural_cells(snapshot: &ResolvedSnapshot) -> Option<NaturalCells<'_>> {
+    if snapshot.composed().is_some() {
+        return None;
+    }
     let definition = &snapshot.snapshot().definition;
     let draws = CellDraws::new(definition)?;
     Some(if let Some(rules) = snapshot.win_rules() {

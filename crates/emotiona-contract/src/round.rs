@@ -86,6 +86,7 @@ pub enum Variable {
     Flag(bool),
     Counter(u32),
     Amount(Amount),
+    Text(&'static str),
 }
 
 #[derive(Debug)]
@@ -100,6 +101,17 @@ pub enum Effect {
     },
     RevealCells {
         tickets: [u32; CELLS],
+    },
+    RevealComposedGrid {
+        stops: Vec<u32>,
+        columns: Vec<Vec<Option<String>>>,
+        held_cells: Vec<HeldCell>,
+        locked_values: Vec<([usize; 2], Amount)>,
+    },
+    RevealComposedCells {
+        columns: Vec<Vec<Option<String>>>,
+        held_cells: Vec<HeldCell>,
+        locked_values: Vec<([usize; 2], Amount)>,
     },
     EvaluateWinRules {
         candidates: Vec<Candidate>,
@@ -346,6 +358,9 @@ pub(crate) fn play_resolved_round_with_event_budget(
         }
         crate::grid_effects::EVALUATOR_VERSION => {
             crate::grid_effects::play(resolved, seed, rules, event_bytes, None)
+        }
+        crate::composed::EVALUATOR_VERSION => {
+            crate::composed::play(resolved, seed, rules, event_bytes)
         }
         _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
@@ -600,6 +615,26 @@ impl State<'_> {
                     locked_values: Vec::new(),
                 }
             }
+            Effect::RevealComposedGrid {
+                stops,
+                columns,
+                held_cells,
+                locked_values,
+            } => Payload::GridRevealed {
+                stops,
+                columns,
+                held_cells,
+                locked_values,
+            },
+            Effect::RevealComposedCells {
+                columns,
+                held_cells,
+                locked_values,
+            } => Payload::CellsRevealed {
+                columns,
+                held_cells,
+                locked_values,
+            },
             Effect::EvaluateWinRules { candidates } => Payload::WinRulesEvaluated { candidates },
             Effect::TransformGrid(transformation) => Payload::GridTransformed(transformation),
             Effect::GridRepeatLimit => return Err(RoundError::GridRepeatLimit),

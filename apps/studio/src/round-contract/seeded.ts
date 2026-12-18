@@ -45,6 +45,8 @@ function readVariable(input: unknown) {
     case "flag":
       ensure(typeof value === "boolean", "invalid flag");
       return { type, value };
+    case "text":
+      return { type, value: seededId(value) };
     default:
       throw new Error("unknown variable type");
   }
