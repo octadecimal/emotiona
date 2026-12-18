@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::{
-    Amount, Definition, free_spins, grid_effects, independent, lines,
-    resolution::{ResolvedSnapshot, read_canonical_lines},
+    Amount, Award,
+    composed::{self, FeatureBehavior, MAX_REELS, MAX_STEPS_V8, ModeSource, StepOn},
+    free_spins, grid_effects, independent, lines,
+    resolution::{ResolvedSnapshot, encode_composed_math, read_canonical_lines},
     round::MAX_STEPS,
     win_rules::{self, WinRules},
 };
@@ -14,17 +16,66 @@ use super::{
     AwardBounds, AwardEdit, CountEdit, PPM, Rejection, StopLock,
     genetic::{DeterministicRng, GeneticSettings},
     parameters::rebuild,
-    variants::{ArrangementLimit, StripPatch, normalized_weights, respects_limits},
+    variants::{ArrangementLimit, StripPatch, normalized_weights, respects_limits_with_rows},
 };
 
 pub(super) const MAX_V2_AWARDS: usize = 256;
 pub(super) const MAX_V2_RULE_AWARDS: usize = 256;
-pub(super) const MAX_V2_COUNTS: usize = 5 * 64;
+pub(super) const MAX_V2_COUNTS: usize = MAX_REELS * 64;
 pub(super) const MAX_V2_WEIGHTS: usize = 128;
 pub(super) const MAX_V2_COLLECT_ACTIONS: usize = 8;
-pub(super) const MAX_V2_ARRANGEMENTS: usize = 5;
+pub(super) const MAX_V2_ARRANGEMENTS: usize = MAX_REELS;
 pub(super) const MAX_V2_AWARD_ORDER: usize = 1024;
 pub(super) const MAX_V2_TIES: usize = 256;
+
+/// Explicit per-section inheritance flags for a feature mode relative to the base mode.
+/// `Some(true)` propagates base mutations into the feature mode; `Some(false)` preserves
+/// the feature mode's own independent override (even if it currently equals base).
+/// Omitted (`None`) sections fall back to the initial snapshot's sparse canonical override
+/// presence (never re-inferred after mutations).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModeInheritanceFlags {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awards: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub win_rules: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_effects: Option<bool>,
+}
+
+impl ModeInheritanceFlags {
+    pub const fn all_inherited() -> Self {
+        Self {
+            source: Some(true),
+            awards: Some(true),
+            lines: Some(true),
+            win_rules: Some(true),
+            grid_effects: Some(true),
+        }
+    }
+}
+
+fn first_additive_feature(
+    comp: &composed::Resolved,
+) -> Option<(
+    usize,
+    &composed::FeatureConfig,
+    &composed::ComposedModeDefinition,
+)> {
+    comp.features.iter().enumerate().find_map(|(idx, feat)| {
+        matches!(feat.behavior, FeatureBehavior::Additive { .. }).then(|| {
+            let mode = comp
+                .mode(&feat.mode_id)
+                .expect("validated composed feature mode");
+            (idx, feat, mode)
+        })
+    })
+}
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -61,6 +112,36 @@ impl GeneSupport {
     /// All four Maximum Return policies (`HardStop`, `CappedContinuation`,
     /// `NaturalLimit`, and `PoolExclusion`) are supported in `lines-optimizer-v2`.
     pub fn for_snapshot(source: &ResolvedSnapshot) -> Self {
+        if let Some(comp) = source.composed() {
+            let base_is_independent = matches!(comp.base.source, ModeSource::Independent(_));
+            let first_additive = first_additive_feature(comp);
+            let feature_has_independent = first_additive
+                .is_some_and(|(_, _, mode)| matches!(mode.source, ModeSource::Independent(_)));
+            let rule_awards = comp.base.win_rules.has_non_line_awards();
+            let grid_refill_weights = comp
+                .base
+                .grid_effects
+                .as_ref()
+                .is_some_and(grid_effects::Config::uses_refill);
+            let grid_collect_weights = comp
+                .base
+                .grid_effects
+                .as_ref()
+                .is_some_and(grid_effects::Config::has_collect_actions);
+            let free_spins_rules = first_additive.is_some();
+            return Self {
+                awards: !comp.base.awards.is_empty(),
+                reel_counts: !base_is_independent,
+                base_weights: base_is_independent,
+                feature_weights: feature_has_independent,
+                strip_arrangement: !base_is_independent,
+                rule_awards,
+                grid_refill_weights,
+                grid_collect_weights,
+                free_spins_rules,
+                blocked_reason: None,
+            };
+        }
         let version = source.snapshot().evaluator_version;
         let supported_evaluator = matches!(
             version,
@@ -370,7 +451,7 @@ impl<'a> LinesMathParts<'a> {
 
     fn serialize_raw(
         &self,
-        new_strips: Option<&[Vec<String>; 5]>,
+        new_strips: Option<&[Vec<String>]>,
         new_weights: Option<&[(String, u32)]>,
         new_awards: Option<&[(&str, usize, Amount)]>,
     ) -> Result<Box<RawValue>, Rejection> {
@@ -385,7 +466,9 @@ impl<'a> LinesMathParts<'a> {
         ] = self.header;
         let source_raw: Box<RawValue> = match (new_strips, new_weights) {
             (Some(strips), None) => {
-                serde_json::value::to_raw_value(strips).map_err(|_| Rejection::InvalidSnapshot)?
+                let strips_5: &[Vec<String>; 5] =
+                    strips.try_into().map_err(|_| Rejection::InvalidSnapshot)?;
+                serde_json::value::to_raw_value(strips_5).map_err(|_| Rejection::InvalidSnapshot)?
             }
             (None, Some(weights)) => serde_json::value::to_raw_value(&IndependentSourceRef {
                 independent_weights: weights,
@@ -413,6 +496,23 @@ impl<'a> LinesMathParts<'a> {
             awards_raw,
         ))
         .map_err(|_| Rejection::InvalidSnapshot)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ResolvedModeInheritance {
+    source: bool,
+    awards: bool,
+    lines: bool,
+    win_rules: bool,
+    grid_effects: bool,
+}
+
+fn resolve_inheritance_flag(explicit: Option<bool>, initially_equal_to_base: bool) -> Option<bool> {
+    match explicit {
+        Some(true) => initially_equal_to_base.then_some(true),
+        Some(false) => Some(false),
+        None => Some(initially_equal_to_base),
     }
 }
 
@@ -450,16 +550,22 @@ enum InnerPatcher<'a> {
         rules: &'a RawValue,
         config: &'a RawValue,
     },
+    Composed {
+        first_additive_index: Option<usize>,
+        first_additive_mode_id: Option<String>,
+        mode_inheritance: Vec<ResolvedModeInheritance>,
+    },
 }
 
 struct MaterializePatch<'a> {
-    base_strips: Option<&'a [Vec<String>; 5]>,
+    base_strips: Option<&'a [Vec<String>]>,
     base_weights: Option<&'a [(String, u32)]>,
     feature_weights: Option<&'a [(String, u32)]>,
     awards: Option<&'a [Amount]>,
     win_rules: Option<&'a WinRules>,
     grid_effects: Option<&'a grid_effects::Config>,
     free_spins_config: Option<&'a free_spins::Config>,
+    composed_free_spins_rules: Option<FreeSpinsRuleGenome>,
 }
 
 impl<'a> CanonicalPatcher<'a> {
@@ -467,6 +573,7 @@ impl<'a> CanonicalPatcher<'a> {
         source: &'a ResolvedSnapshot,
         has_feature_weight_gene: bool,
         mirror_feature_source: Option<bool>,
+        inherited_from_base: &BTreeMap<String, ModeInheritanceFlags>,
     ) -> Option<Self> {
         let bytes = source.canonical_math();
         let (maximum_return, inner_bytes) =
@@ -482,6 +589,7 @@ impl<'a> CanonicalPatcher<'a> {
             inner_bytes,
             has_feature_weight_gene,
             mirror_feature_source,
+            inherited_from_base,
         )?;
         Some(Self {
             maximum_return,
@@ -513,11 +621,65 @@ impl<'a> InnerPatcher<'a> {
         bytes: &'a [u8],
         has_feature_weight_gene: bool,
         mirror_feature_source: Option<bool>,
+        inherited_from_base: &BTreeMap<String, ModeInheritanceFlags>,
     ) -> Option<Self> {
         if bytes.starts_with(br#"["emotiona-maximum-return-math","#) {
             return None;
         }
+        if bytes.starts_with(br#"["emotiona-composed-math","#) {
+            let comp = source.composed()?;
+            if !inherited_from_base
+                .keys()
+                .all(|mode_id| comp.feature_modes.iter().any(|m| &m.mode_id == mode_id))
+            {
+                return None;
+            }
+            let first_additive = first_additive_feature(comp);
+            let first_additive_index = first_additive.map(|(idx, _, _)| idx);
+            let first_additive_mode_id = first_additive.map(|(_, feat, _)| feat.mode_id.clone());
+            let mut mode_inheritance = Vec::with_capacity(comp.feature_modes.len());
+            for mode in &comp.feature_modes {
+                let explicit = inherited_from_base.get(&mode.mode_id).copied();
+                let init_source = mode.source == comp.base.source;
+                let init_awards = mode.awards == comp.base.awards;
+                let init_lines = mode.lines == comp.base.lines;
+                let init_win_rules = mode.win_rules == comp.base.win_rules;
+                let init_grid_effects = mode.grid_effects == comp.base.grid_effects;
+                let is_first_additive =
+                    first_additive_mode_id.as_deref() == Some(mode.mode_id.as_str());
+                let inherit_source = if has_feature_weight_gene && is_first_additive {
+                    false
+                } else if let Some(flag) = explicit.and_then(|f| f.source) {
+                    resolve_inheritance_flag(Some(flag), init_source)?
+                } else if is_first_additive && let Some(flag) = mirror_feature_source {
+                    resolve_inheritance_flag(Some(flag), init_source)?
+                } else {
+                    init_source
+                };
+                mode_inheritance.push(ResolvedModeInheritance {
+                    source: inherit_source,
+                    awards: resolve_inheritance_flag(explicit.and_then(|f| f.awards), init_awards)?,
+                    lines: resolve_inheritance_flag(explicit.and_then(|f| f.lines), init_lines)?,
+                    win_rules: resolve_inheritance_flag(
+                        explicit.and_then(|f| f.win_rules),
+                        init_win_rules,
+                    )?,
+                    grid_effects: resolve_inheritance_flag(
+                        explicit.and_then(|f| f.grid_effects),
+                        init_grid_effects,
+                    )?,
+                });
+            }
+            return Some(Self::Composed {
+                first_additive_index,
+                first_additive_mode_id,
+                mode_inheritance,
+            });
+        }
         if bytes.starts_with(br#"["emotiona-grid-effects-math","#) {
+            if !inherited_from_base.is_empty() {
+                return None;
+            }
             let [tag, version, base_raw, config]: [&RawValue; 4] =
                 serde_json::from_slice(bytes).ok()?;
             let [base_tag, base_version, inner_raw, rules]: [&RawValue; 4] =
@@ -540,18 +702,33 @@ impl<'a> InnerPatcher<'a> {
                 serde_json::from_slice(base_raw.get().as_bytes()).ok()?;
             let base = LinesMathParts::parse(inner_raw.get().as_bytes())?;
             let feature = LinesMathParts::parse(feature_raw.get().as_bytes())?;
-            let mirror_awards = base.awards.get() == feature.awards.get();
             let base_def = &source.snapshot().definition;
             let feat_def = &source.free_spins()?.definition;
+            if !inherited_from_base
+                .keys()
+                .all(|mode_id| mode_id == &feat_def.mode_id)
+            {
+                return None;
+            }
+            let explicit = inherited_from_base.get(&feat_def.mode_id).copied();
+            let init_awards = base.awards.get() == feature.awards.get();
+            let mirror_awards =
+                resolve_inheritance_flag(explicit.and_then(|f| f.awards), init_awards)?;
             let same_source_kind =
                 base_def.independent_weights.is_some() == feat_def.independent_weights.is_some();
+            let explicit_source = explicit.and_then(|f| f.source);
+            if let (Some(es), Some(ms)) = (explicit_source, mirror_feature_source)
+                && es != ms
+            {
+                return None;
+            }
+            let source_hint = explicit_source.or(mirror_feature_source);
             let mirror_source = if has_feature_weight_gene || !same_source_kind {
                 false
             } else if base_def.independent_weights.is_none() {
-                mirror_feature_source.unwrap_or(base_def.strips == feat_def.strips)
+                source_hint.unwrap_or(base_def.strips == feat_def.strips)
             } else {
-                mirror_feature_source
-                    .unwrap_or(base_def.independent_weights == feat_def.independent_weights)
+                source_hint.unwrap_or(base_def.independent_weights == feat_def.independent_weights)
             };
             return Some(Self::FreeSpins {
                 tag,
@@ -567,6 +744,9 @@ impl<'a> InnerPatcher<'a> {
             });
         }
         if bytes.starts_with(br#"["emotiona-win-rules-math","#) {
+            if !inherited_from_base.is_empty() {
+                return None;
+            }
             let [tag, version, inner_raw, rules]: [&RawValue; 4] =
                 serde_json::from_slice(bytes).ok()?;
             let base = LinesMathParts::parse(inner_raw.get().as_bytes())?;
@@ -577,6 +757,9 @@ impl<'a> InnerPatcher<'a> {
                 rules,
             });
         }
+        if !inherited_from_base.is_empty() {
+            return None;
+        }
         Some(Self::Classic(LinesMathParts::parse(bytes)?))
     }
 
@@ -585,6 +768,126 @@ impl<'a> InnerPatcher<'a> {
         source: &ResolvedSnapshot,
         patch: &MaterializePatch<'_>,
     ) -> Result<Vec<u8>, Rejection> {
+        if let Self::Composed {
+            first_additive_index,
+            first_additive_mode_id,
+            mode_inheritance,
+        } = self
+        {
+            if patch.free_spins_config.is_some() {
+                return Err(Rejection::InvalidSnapshot);
+            }
+            let comp = source.composed().ok_or(Rejection::InvalidSnapshot)?;
+            let mut base = comp.base.clone();
+            let mut feature_modes = comp.feature_modes.clone();
+            let mut features = comp.features.clone();
+
+            match (patch.base_strips, patch.base_weights) {
+                (Some(strips), None) => {
+                    base.source = ModeSource::Cyclic(strips.to_vec());
+                }
+                (None, Some(weights)) => {
+                    base.source = ModeSource::Independent(weights.to_vec());
+                }
+                (None, None) => {}
+                (Some(_), Some(_)) => return Err(Rejection::InvalidSnapshot),
+            }
+            if let Some(values) = patch.awards {
+                if values.len() != base.awards.len() {
+                    return Err(Rejection::InvalidSnapshot);
+                }
+                for (award, &amount) in base.awards.iter_mut().zip(values) {
+                    award.amount = amount;
+                }
+            }
+            if let Some(updated_rules) = patch.win_rules {
+                base.win_rules = updated_rules.clone();
+            } else if patch.awards.is_some() {
+                base.win_rules
+                    .normalize_for_v8(
+                        &base.symbols,
+                        &base.lines,
+                        &base.awards,
+                        comp.dimensions,
+                        comp.layout.as_ref(),
+                        1,
+                    )
+                    .map_err(|_| Rejection::InvalidSnapshot)?;
+            }
+            if let Some(updated_grid) = patch.grid_effects {
+                base.grid_effects = Some(updated_grid.clone());
+            }
+
+            let base_source_changed = patch.base_strips.is_some() || patch.base_weights.is_some();
+            for (feat_mode, inh) in feature_modes.iter_mut().zip(mode_inheritance) {
+                if first_additive_mode_id.as_deref() == Some(feat_mode.mode_id.as_str())
+                    && let Some(fw) = patch.feature_weights
+                {
+                    feat_mode.source = ModeSource::Independent(fw.to_vec());
+                } else if inh.source && base_source_changed {
+                    feat_mode.source = base.source.clone();
+                }
+                if inh.awards && patch.awards.is_some() {
+                    feat_mode.awards = base.awards.clone();
+                }
+                let _ = inh.lines;
+                if inh.win_rules && patch.win_rules.is_some() {
+                    feat_mode.win_rules = base.win_rules.clone();
+                }
+                if inh.grid_effects && patch.grid_effects.is_some() {
+                    feat_mode.grid_effects = base.grid_effects.clone();
+                }
+            }
+
+            if let Some(fs_patch) = patch.composed_free_spins_rules {
+                let idx = (*first_additive_index).ok_or(Rejection::InvalidSnapshot)?;
+                let FeatureBehavior::Additive {
+                    initial_spins,
+                    retrigger_spins,
+                    multiplier,
+                    ..
+                } = &mut features[idx].behavior
+                else {
+                    return Err(Rejection::InvalidSnapshot);
+                };
+                if let Some(v) = fs_patch.initial_spins {
+                    *initial_spins = v;
+                }
+                if let Some(v) = fs_patch.retrigger_spins {
+                    *retrigger_spins = v;
+                }
+                if let Some(v) = fs_patch.initial_multiplier {
+                    multiplier.initial = v;
+                }
+                if let Some(v) = fs_patch.multiplier_increment {
+                    multiplier.increment = v;
+                }
+            }
+
+            composed::normalize_features(
+                &mut features,
+                &base,
+                &mut feature_modes,
+                comp.dimensions,
+                comp.layout.as_ref(),
+            )
+            .map_err(|_| Rejection::InvalidSnapshot)?;
+
+            let next_resolved = composed::Resolved {
+                dimensions: comp.dimensions,
+                layout: comp.layout.clone(),
+                base,
+                feature_modes,
+                features,
+                fast: std::sync::OnceLock::new(),
+            };
+            return encode_composed_math(&next_resolved, source.stream_version())
+                .map_err(|_| Rejection::InvalidSnapshot);
+        }
+
+        if patch.composed_free_spins_rules.is_some() {
+            return Err(Rejection::InvalidSnapshot);
+        }
         let base_def = &source.snapshot().definition;
         let award_tuples: Option<Vec<(&str, usize, Amount)>> = patch.awards.map(|values| {
             base_def
@@ -596,6 +899,7 @@ impl<'a> InnerPatcher<'a> {
         });
         let award_slice = award_tuples.as_deref();
         match self {
+            Self::Composed { .. } => unreachable!(),
             Self::Classic(parts) => {
                 if patch.win_rules.is_some()
                     || patch.grid_effects.is_some()
@@ -866,16 +1170,152 @@ impl FreeSpinsRuleSpace {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct FreeSpinsRuleBaseline {
+    initial_spins: u32,
+    retrigger_spins: u32,
+    initial_multiplier: u32,
+    multiplier_increment: u32,
+    max_spins: u32,
+    mult_steps: u32,
+}
+
+fn free_spins_rule_baseline(source: &ResolvedSnapshot) -> Option<FreeSpinsRuleBaseline> {
+    if let Some(comp) = source.composed() {
+        let (_, feat, mode) = first_additive_feature(comp)?;
+        let FeatureBehavior::Additive {
+            initial_spins,
+            retrigger_spins,
+            multiplier,
+            ..
+        } = feat.behavior
+        else {
+            return None;
+        };
+        let cascade_limit = mode
+            .grid_effects
+            .as_ref()
+            .map_or(0, grid_effects::Config::cascade_limit);
+        let mult_steps = if multiplier.step_on == StepOn::Cascade && multiplier.reset_per_spin {
+            u32::from(cascade_limit)
+        } else {
+            MAX_STEPS_V8
+        };
+        Some(FreeSpinsRuleBaseline {
+            initial_spins,
+            retrigger_spins,
+            initial_multiplier: multiplier.initial,
+            multiplier_increment: multiplier.increment,
+            max_spins: MAX_STEPS_V8,
+            mult_steps,
+        })
+    } else {
+        let cfg = &source.free_spins()?.config;
+        Some(FreeSpinsRuleBaseline {
+            initial_spins: cfg.initial_spins,
+            retrigger_spins: cfg.retrigger_spins,
+            initial_multiplier: cfg.initial_multiplier,
+            multiplier_increment: cfg.multiplier_increment,
+            max_spins: MAX_STEPS,
+            mult_steps: MAX_STEPS,
+        })
+    }
+}
+
+fn source_dimensions(source: &ResolvedSnapshot) -> (usize, usize) {
+    if let Some(comp) = source.composed() {
+        (comp.dimensions.reels, comp.dimensions.rows)
+    } else {
+        (5, 3)
+    }
+}
+
+fn base_symbols(source: &ResolvedSnapshot) -> &[String] {
+    if let Some(comp) = source.composed() {
+        &comp.base.symbols
+    } else {
+        &source.snapshot().definition.symbols
+    }
+}
+
+fn base_awards(source: &ResolvedSnapshot) -> &[Award] {
+    if let Some(comp) = source.composed() {
+        &comp.base.awards
+    } else {
+        &source.snapshot().definition.awards
+    }
+}
+
+fn base_strips(source: &ResolvedSnapshot) -> Option<&[Vec<String>]> {
+    if let Some(comp) = source.composed() {
+        match &comp.base.source {
+            ModeSource::Cyclic(strips) => Some(strips.as_slice()),
+            ModeSource::Independent(_) => None,
+        }
+    } else {
+        let def = &source.snapshot().definition;
+        def.independent_weights
+            .is_none()
+            .then_some(def.strips.as_slice())
+    }
+}
+
+fn base_independent_weights(source: &ResolvedSnapshot) -> Option<&[(String, u32)]> {
+    if let Some(comp) = source.composed() {
+        match &comp.base.source {
+            ModeSource::Independent(weights) => Some(weights.as_slice()),
+            ModeSource::Cyclic(_) => None,
+        }
+    } else {
+        source.snapshot().definition.independent_weights.as_deref()
+    }
+}
+
+type FeatureIndependentRef<'a> = (&'a [String], &'a [(String, u32)]);
+
+fn feature_independent_source(source: &ResolvedSnapshot) -> Option<FeatureIndependentRef<'_>> {
+    if let Some(comp) = source.composed() {
+        let (_, _, mode) = first_additive_feature(comp)?;
+        match &mode.source {
+            ModeSource::Independent(weights) => Some((mode.symbols.as_slice(), weights.as_slice())),
+            ModeSource::Cyclic(_) => None,
+        }
+    } else {
+        let feat_def = &source.free_spins()?.definition;
+        feat_def
+            .independent_weights
+            .as_deref()
+            .map(|w| (feat_def.symbols.as_slice(), w))
+    }
+}
+
+fn base_win_rules(source: &ResolvedSnapshot) -> Option<&WinRules> {
+    if let Some(comp) = source.composed() {
+        Some(&comp.base.win_rules)
+    } else {
+        source.win_rules()
+    }
+}
+
+fn base_grid_effects(source: &ResolvedSnapshot) -> Option<&grid_effects::Config> {
+    if let Some(comp) = source.composed() {
+        comp.base.grid_effects.as_ref()
+    } else {
+        source.grid_effects()
+    }
+}
+
 pub struct GeneSpace<'a> {
     source: &'a ResolvedSnapshot,
     support: GeneSupport,
     patcher: CanonicalPatcher<'a>,
+    num_rows: usize,
     award_axes: Vec<AwardAxis>,
-    /// Map from `definition.awards` index -> `award_axes` index (if adjustable).
+    /// Map from base `awards` index -> `award_axes` index (if adjustable).
     award_to_axis: Vec<Option<usize>>,
     award_order: Vec<(usize, usize)>,
     reel_counts: Vec<ReelCountGroup>,
-    locked_stops: [BTreeSet<usize>; 5],
+    locked_stops: Vec<BTreeSet<usize>>,
     base_weights: Option<WeightGeneSpace>,
     feature_weights: Option<WeightGeneSpace>,
     strip_arrangements: Vec<ArrangementGeneSpace>,
@@ -899,13 +1339,10 @@ fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
 fn build_award_axis(
     group: Vec<usize>,
     bounds: &BTreeMap<usize, &AwardBounds>,
-    definition: &Definition,
+    awards: &[Award],
 ) -> Option<Option<AwardAxis>> {
-    let baseline = definition.awards[*group.first()?].amount.0;
-    if group
-        .iter()
-        .any(|&i| definition.awards[i].amount.0 != baseline)
-    {
+    let baseline = awards[*group.first()?].amount.0;
+    if group.iter().any(|&i| awards[i].amount.0 != baseline) {
         return None;
     }
     let (mut min, mut max, mut step) = (1_u64, u64::MAX, 1_u64);
@@ -932,15 +1369,18 @@ fn build_award_axis(
     Some((axis.step_count() > 1).then_some(axis))
 }
 
-fn build_weight_space(spec: &WeightGeneSpec, definition: &Definition) -> Option<WeightGeneSpace> {
-    let expected = definition.independent_weights.as_ref()?;
-    if spec.baseline.len() > definition.symbols.len()
+fn build_weight_space(
+    spec: &WeightGeneSpec,
+    symbols: &[String],
+    expected: &[(String, u32)],
+) -> Option<WeightGeneSpace> {
+    if spec.baseline.len() > symbols.len()
         || !spec.baseline.windows(2).all(|p| p[0].0 < p[1].0)
         || !spec
             .baseline
             .iter()
-            .all(|(id, w)| definition.symbols.contains(id) && *w <= independent::MAX_WEIGHT)
-        || normalized_weights(&spec.baseline).as_ref() != Some(expected)
+            .all(|(id, w)| symbols.contains(id) && *w <= independent::MAX_WEIGHT)
+        || normalized_weights(&spec.baseline).as_deref() != Some(expected)
     {
         return None;
     }
@@ -1024,6 +1464,9 @@ fn build_grid_refill_weight_space(
     spec: &WeightGeneSpec,
     config: &grid_effects::Config,
 ) -> Option<WeightGeneSpace> {
+    if !config.uses_refill() {
+        return None;
+    }
     let expected = config.refill();
     if spec.baseline.len() != expected.len() || !spec.baseline.windows(2).all(|p| p[0].0 < p[1].0) {
         return None;
@@ -1120,48 +1563,54 @@ fn build_grid_collect_weight_space(
 
 fn build_free_spins_rule_space(
     bounds: FreeSpinsRuleBounds,
-    config: &free_spins::Config,
+    baseline: FreeSpinsRuleBaseline,
 ) -> Option<Option<FreeSpinsRuleSpace>> {
     let mut space = FreeSpinsRuleSpace::default();
     if let Some(b) = bounds.initial_spins {
-        if b.min == 0 || b.max > MAX_STEPS || !(b.min..=b.max).contains(&config.initial_spins) {
+        if b.min == 0
+            || b.max > baseline.max_spins
+            || !(b.min..=b.max).contains(&baseline.initial_spins)
+        {
             return None;
         }
         if b.min < b.max {
             space.initial_spins = Some(FreeSpinsRuleAxis {
                 min: b.min,
                 max: b.max,
-                baseline: config.initial_spins,
+                baseline: baseline.initial_spins,
             });
         }
     }
     if let Some(b) = bounds.retrigger_spins {
-        if b.min == 0 || b.max > MAX_STEPS || !(b.min..=b.max).contains(&config.retrigger_spins) {
+        if b.min == 0
+            || b.max > baseline.max_spins
+            || !(b.min..=b.max).contains(&baseline.retrigger_spins)
+        {
             return None;
         }
         if b.min < b.max {
             space.retrigger_spins = Some(FreeSpinsRuleAxis {
                 min: b.min,
                 max: b.max,
-                baseline: config.retrigger_spins,
+                baseline: baseline.retrigger_spins,
             });
         }
     }
     if let Some(b) = bounds.initial_multiplier {
-        if b.min == 0 || !(b.min..=b.max).contains(&config.initial_multiplier) {
+        if b.min == 0 || !(b.min..=b.max).contains(&baseline.initial_multiplier) {
             return None;
         }
         if b.min < b.max {
             space.initial_multiplier = Some(FreeSpinsRuleAxis {
                 min: b.min,
                 max: b.max,
-                baseline: config.initial_multiplier,
+                baseline: baseline.initial_multiplier,
             });
         }
     }
     if let Some(b) = bounds.multiplier_increment {
-        if b.max.checked_mul(MAX_STEPS).is_none()
-            || !(b.min..=b.max).contains(&config.multiplier_increment)
+        if b.max.checked_mul(baseline.mult_steps).is_none()
+            || !(b.min..=b.max).contains(&baseline.multiplier_increment)
         {
             return None;
         }
@@ -1169,7 +1618,7 @@ fn build_free_spins_rule_space(
             space.multiplier_increment = Some(FreeSpinsRuleAxis {
                 min: b.min,
                 max: b.max,
-                baseline: config.multiplier_increment,
+                baseline: baseline.multiplier_increment,
             });
         }
     }
@@ -1201,13 +1650,16 @@ impl<'a> GeneSpace<'a> {
             source,
             settings.feature_weights.is_some(),
             settings.mirror_feature_source,
+            &settings.inherited_from_base,
         )?;
-        let definition = &source.snapshot().definition;
+        let (num_reels, num_rows) = source_dimensions(source);
+        let symbols = base_symbols(source);
+        let awards_ref = base_awards(source);
+        let strips_opt = base_strips(source);
 
         // 1. Awards
         let award_index = |symbol: &str, count: usize| {
-            definition
-                .awards
+            awards_ref
                 .binary_search_by(|award| {
                     (award.symbol_id.as_str(), award.count).cmp(&(symbol, count))
                 })
@@ -1216,7 +1668,7 @@ impl<'a> GeneSpace<'a> {
         let mut award_bounds = BTreeMap::new();
         for award in &settings.awards {
             let i = award_index(&award.symbol_id, award.count)?;
-            let current = definition.awards[i].amount.0;
+            let current = awards_ref[i].amount.0;
             if award.min.0 == 0
                 || !(award.min..=award.max).contains(&Amount(current))
                 || award.increment.0 == 0
@@ -1242,17 +1694,17 @@ impl<'a> GeneSpace<'a> {
                 members.push(i);
             }
             members.sort_unstable();
-            if let Some(axis) = build_award_axis(members.clone(), &award_bounds, definition)? {
+            if let Some(axis) = build_award_axis(members.clone(), &award_bounds, awards_ref)? {
                 axes_map.insert(members[0], axis);
             }
         }
         for i in award_bounds.keys().copied().filter(|i| !tied.contains(i)) {
-            if let Some(axis) = build_award_axis(vec![i], &award_bounds, definition)? {
+            if let Some(axis) = build_award_axis(vec![i], &award_bounds, awards_ref)? {
                 axes_map.insert(i, axis);
             }
         }
         let award_axes: Vec<AwardAxis> = axes_map.into_values().collect();
-        let mut award_to_axis = vec![None; definition.awards.len()];
+        let mut award_to_axis = vec![None; awards_ref.len()];
         for (axis_idx, axis) in award_axes.iter().enumerate() {
             for &award_idx in &axis.indices {
                 award_to_axis[award_idx] = Some(axis_idx);
@@ -1270,19 +1722,20 @@ impl<'a> GeneSpace<'a> {
             }
         }
         // Preserve match progression for every symbol where the baseline is non-decreasing.
-        for (i, pair) in definition.awards.windows(2).enumerate() {
+        for (i, pair) in awards_ref.windows(2).enumerate() {
             if pair[0].symbol_id == pair[1].symbol_id && pair[0].amount <= pair[1].amount {
                 order.insert((i, i + 1));
             }
         }
 
         // 2. Stop locks and count locks
-        let mut locked_stops: [BTreeSet<usize>; 5] = Default::default();
+        let mut locked_stops: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); num_reels];
         for &StopLock { reel, stop } in &settings.stop_locks {
             if !support.reel_counts {
                 return None;
             }
-            if stop >= definition.strips.get(reel)?.len() || !locked_stops[reel].insert(stop) {
+            let strips = strips_opt?;
+            if stop >= strips.get(reel)?.len() || !locked_stops[reel].insert(stop) {
                 return None;
             }
         }
@@ -1291,8 +1744,9 @@ impl<'a> GeneSpace<'a> {
             if !support.reel_counts {
                 return None;
             }
-            let strip = definition.strips.get(lock.reel)?;
-            if definition.symbols.binary_search(&lock.symbol_id).is_err()
+            let strips = strips_opt?;
+            let strip = strips.get(lock.reel)?;
+            if symbols.binary_search(&lock.symbol_id).is_err()
                 || strip.iter().filter(|id| **id == lock.symbol_id).count() != lock.count as usize
                 || locked_counts_map
                     .insert((lock.reel, lock.symbol_id.clone()), lock.count)
@@ -1306,21 +1760,22 @@ impl<'a> GeneSpace<'a> {
         let mut arrangement_reels = BTreeSet::new();
         let mut strip_arrangements = Vec::new();
         for arr in &settings.strip_arrangements {
-            if arr.reel >= 5 || !arrangement_reels.insert(arr.reel) {
+            if arr.reel >= num_reels || !arrangement_reels.insert(arr.reel) {
                 return None;
             }
-            let strip = definition.strips.get(arr.reel)?;
+            let strips = strips_opt?;
+            let strip = strips.get(arr.reel)?;
             if !(1..=4096).contains(&arr.min_length)
                 || !(arr.min_length..=4096).contains(&arr.max_length)
                 || !(arr.min_length..=arr.max_length).contains(&strip.len())
-                || arr.limits.len() > definition.symbols.len()
+                || arr.limits.len() > symbols.len()
                 || !arr.limits.iter().all(|limit| {
-                    definition.symbols.contains(&limit.symbol_id)
+                    symbols.contains(&limit.symbol_id)
                         && limit.min_separation < 4096
                         && (1..=4096).contains(&limit.max_stack)
-                        && limit.max_visible <= 3
+                        && limit.max_visible <= num_rows
                 })
-                || !respects_limits(strip, &arr.limits)
+                || !respects_limits_with_rows(strip, &arr.limits, num_rows)
             {
                 return None;
             }
@@ -1330,18 +1785,13 @@ impl<'a> GeneSpace<'a> {
                 .map(|((_, sym), &cnt)| (sym.clone(), cnt))
                 .collect();
             let fill_symbols = if arr.fill_symbols.is_empty() {
-                definition
-                    .symbols
+                symbols
                     .iter()
                     .filter(|sym| !reel_count_locks.iter().any(|(locked, _)| locked == *sym))
                     .cloned()
                     .collect()
             } else {
-                if !arr
-                    .fill_symbols
-                    .iter()
-                    .all(|sym| definition.symbols.contains(sym))
-                {
+                if !arr.fill_symbols.iter().all(|sym| symbols.contains(sym)) {
                     return None;
                 }
                 arr.fill_symbols.clone()
@@ -1359,14 +1809,15 @@ impl<'a> GeneSpace<'a> {
         strip_arrangements.sort_unstable_by_key(|a| a.reel);
 
         // 4. Reel counts
-        let mut per_reel_counts: [Vec<CountRule>; 5] = Default::default();
+        let mut per_reel_counts: Vec<Vec<CountRule>> = vec![Vec::new(); num_reels];
         let mut count_keys = BTreeSet::new();
         for rule in &settings.counts {
             if arrangement_reels.contains(&rule.reel) {
                 return None;
             }
-            let strip = definition.strips.get(rule.reel)?;
-            if definition.symbols.binary_search(&rule.symbol_id).is_err()
+            let strips = strips_opt?;
+            let strip = strips.get(rule.reel)?;
+            if symbols.binary_search(&rule.symbol_id).is_err()
                 || !count_keys.insert((rule.reel, &rule.symbol_id))
                 || rule.max as usize > strip.len()
             {
@@ -1416,18 +1867,24 @@ impl<'a> GeneSpace<'a> {
 
         // 5. Base & Feature independent weights
         let base_weights = match &settings.base_weights {
-            Some(spec) => Some(build_weight_space(spec, definition)?),
+            Some(spec) => Some(build_weight_space(
+                spec,
+                symbols,
+                base_independent_weights(source)?,
+            )?),
             None => None,
         };
         let feature_weights = match &settings.feature_weights {
-            Some(spec) => Some(build_weight_space(spec, &source.free_spins()?.definition)?),
+            Some(spec) => {
+                let (feat_symbols, feat_expected) = feature_independent_source(source)?;
+                Some(build_weight_space(spec, feat_symbols, feat_expected)?)
+            }
             None => None,
         };
 
         // 6. Non-line Win Rules awards (Scatter, Count, Ways, Pattern, Cluster)
-        let rule_award_entries = source
-            .win_rules()
-            .map_or_else(Vec::new, WinRules::non_line_awards);
+        let rule_award_entries =
+            base_win_rules(source).map_or_else(Vec::new, WinRules::non_line_awards);
         let rule_award_index = |rule_id: &str, count: usize| {
             rule_award_entries
                 .binary_search_by(|(id, c, _)| (id.as_str(), *c).cmp(&(rule_id, count)))
@@ -1508,7 +1965,7 @@ impl<'a> GeneSpace<'a> {
         let grid_refill_weights = match &settings.grid_refill_weights {
             Some(spec) => Some(build_grid_refill_weight_space(
                 spec,
-                source.grid_effects()?,
+                base_grid_effects(source)?,
             )?),
             None => None,
         };
@@ -1518,7 +1975,8 @@ impl<'a> GeneSpace<'a> {
             if !collect_action_ids.insert(spec.action_id.as_str()) {
                 return None;
             }
-            if let Some(space) = build_grid_collect_weight_space(spec, source.grid_effects()?)? {
+            if let Some(space) = build_grid_collect_weight_space(spec, base_grid_effects(source)?)?
+            {
                 grid_collect_weights.push(space);
             }
         }
@@ -1526,7 +1984,7 @@ impl<'a> GeneSpace<'a> {
 
         // 8. Opt-in Free Spins rules
         let free_spins_rules = match settings.free_spins_rules {
-            Some(bounds) => build_free_spins_rule_space(bounds, &source.free_spins()?.config)?,
+            Some(bounds) => build_free_spins_rule_space(bounds, free_spins_rule_baseline(source)?)?,
             None => None,
         };
 
@@ -1552,6 +2010,7 @@ impl<'a> GeneSpace<'a> {
             source,
             support,
             patcher,
+            num_rows,
             award_axes,
             award_to_axis,
             award_order: order.into_iter().collect(),
@@ -1603,7 +2062,7 @@ impl<'a> GeneSpace<'a> {
                 .strip_arrangements
                 .iter()
                 .map(|a| StripPatch {
-                    length: self.source.snapshot().definition.strips[a.reel].len(),
+                    length: base_strips(self.source).expect("cyclic base strips")[a.reel].len(),
                     stops: Vec::new(),
                 })
                 .collect(),
@@ -1636,8 +2095,10 @@ impl<'a> GeneSpace<'a> {
             *amount = Amount(axis.snap(amount.0));
         }
         if !self.award_order.is_empty() && !self.award_axes.is_empty() {
-            let def = &self.source.snapshot().definition;
-            let mut values: Vec<u64> = def.awards.iter().map(|a| a.amount.0).collect();
+            let mut values: Vec<u64> = base_awards(self.source)
+                .iter()
+                .map(|a| a.amount.0)
+                .collect();
             for (axis, amount) in self.award_axes.iter().zip(&genome.awards) {
                 for &idx in &axis.indices {
                     values[idx] = amount.0;
@@ -1752,33 +2213,35 @@ impl<'a> GeneSpace<'a> {
             {
                 *v = (*v).clamp(a.min, a.max);
             }
-            if let Some(base_fs) = self.source.free_spins() {
+            if let Some(base_fs) = free_spins_rule_baseline(self.source) {
                 let init = rules
                     .initial_multiplier
-                    .unwrap_or(base_fs.config.initial_multiplier);
+                    .unwrap_or(base_fs.initial_multiplier);
                 let mut inc = rules
                     .multiplier_increment
-                    .unwrap_or(base_fs.config.multiplier_increment);
-                if inc
-                    .checked_mul(MAX_STEPS)
-                    .and_then(|d| init.checked_add(d))
-                    .is_none()
+                    .unwrap_or(base_fs.multiplier_increment);
+                let steps = base_fs.mult_steps;
+                if steps > 0
+                    && inc
+                        .checked_mul(steps)
+                        .and_then(|d| init.checked_add(d))
+                        .is_none()
                 {
                     if let (Some(a), Some(v)) =
                         (space.multiplier_increment, &mut rules.multiplier_increment)
                     {
-                        let max_inc = (u32::MAX - init) / MAX_STEPS;
+                        let max_inc = (u32::MAX - init) / steps;
                         *v = (*v).min(max_inc).clamp(a.min, a.max);
                         inc = *v;
                     }
                     if inc
-                        .checked_mul(MAX_STEPS)
+                        .checked_mul(steps)
                         .and_then(|d| init.checked_add(d))
                         .is_none()
                         && let (Some(a), Some(v)) =
                             (space.initial_multiplier, &mut rules.initial_multiplier)
                     {
-                        let max_init = u32::MAX.saturating_sub(inc.saturating_mul(MAX_STEPS));
+                        let max_init = u32::MAX.saturating_sub(inc.saturating_mul(steps));
                         *v = (*v).min(max_init).clamp(a.min, a.max);
                     }
                 }
@@ -1829,12 +2292,13 @@ impl<'a> GeneSpace<'a> {
                 .strip_arrangements
                 .iter()
                 .map(|arr| {
-                    let mut strip = self.source.snapshot().definition.strips[arr.reel].clone();
+                    let original = &base_strips(self.source).expect("cyclic base strips")[arr.reel];
+                    let mut strip = original.clone();
                     let swaps = 1 + rng.gen_usize(3);
                     for _ in 0..swaps {
-                        let _ = try_mutate_arrangement(&mut strip, arr, rng);
+                        let _ = try_mutate_arrangement(&mut strip, arr, self.num_rows, rng);
                     }
-                    strip_to_patch(&self.source.snapshot().definition.strips[arr.reel], &strip)
+                    strip_to_patch(original, &strip)
                 })
                 .collect(),
             rule_awards: self
@@ -2099,9 +2563,9 @@ impl<'a> GeneSpace<'a> {
         // 5. Strip arrangements
         for (i, arr) in self.strip_arrangements.iter().enumerate() {
             if rng.gen_bool(eff_ppm) {
-                let original = &self.source.snapshot().definition.strips[arr.reel];
+                let original = &base_strips(self.source).expect("cyclic base strips")[arr.reel];
                 if let Ok(mut strip) = apply_strip_patch(original, &child.strip_arrangements[i])
-                    && try_mutate_arrangement(&mut strip, arr, rng)
+                    && try_mutate_arrangement(&mut strip, arr, self.num_rows, rng)
                 {
                     child.strip_arrangements[i] = strip_to_patch(original, &strip);
                     mutated = true;
@@ -2281,9 +2745,9 @@ impl<'a> GeneSpace<'a> {
             4 => {
                 let i = rng.gen_usize(self.strip_arrangements.len());
                 let arr = &self.strip_arrangements[i];
-                let original = &self.source.snapshot().definition.strips[arr.reel];
+                let original = &base_strips(self.source).expect("cyclic base strips")[arr.reel];
                 if let Ok(mut strip) = apply_strip_patch(original, &genome.strip_arrangements[i])
-                    && try_mutate_arrangement(&mut strip, arr, rng)
+                    && try_mutate_arrangement(&mut strip, arr, self.num_rows, rng)
                 {
                     genome.strip_arrangements[i] = strip_to_patch(original, &strip);
                 }
@@ -2401,11 +2865,12 @@ impl<'a> GeneSpace<'a> {
             return Err(Rejection::InvalidSnapshot);
         }
 
-        let definition = &self.source.snapshot().definition;
+        let symbols = base_symbols(self.source);
+        let awards_ref = base_awards(self.source);
         let mut edits = GeneticEdits::default();
 
         // 1. Awards
-        let mut awards: Vec<Amount> = definition.awards.iter().map(|a| a.amount).collect();
+        let mut awards: Vec<Amount> = awards_ref.iter().map(|a| a.amount).collect();
         let mut awards_changed = false;
         for (axis, &amount) in self.award_axes.iter().zip(&genome.awards) {
             if !(axis.min..=axis.max).contains(&amount.0) || !amount.0.is_multiple_of(axis.step) {
@@ -2413,7 +2878,7 @@ impl<'a> GeneSpace<'a> {
             }
             for &idx in &axis.indices {
                 awards[idx] = amount;
-                if amount != definition.awards[idx].amount {
+                if amount != awards_ref[idx].amount {
                     awards_changed = true;
                 }
             }
@@ -2426,7 +2891,7 @@ impl<'a> GeneSpace<'a> {
             return Err(Rejection::AwardOrder);
         }
         if awards_changed {
-            for (&amount, award) in awards.iter().zip(&definition.awards) {
+            for (&amount, award) in awards.iter().zip(awards_ref) {
                 if amount != award.amount {
                     edits.awards.push(AwardEdit {
                         symbol_id: award.symbol_id.clone(),
@@ -2438,7 +2903,8 @@ impl<'a> GeneSpace<'a> {
         }
 
         // 2. Strips (Reel counts + Strip arrangements)
-        let mut strips = definition.strips.clone();
+        let mut strips: Vec<Vec<String>> =
+            base_strips(self.source).map_or_else(Vec::new, <[Vec<String>]>::to_vec);
         let mut strips_changed = false;
         for (group, counts) in self.reel_counts.iter().zip(&genome.reel_counts) {
             if counts.len() != group.rules.len() {
@@ -2480,12 +2946,12 @@ impl<'a> GeneSpace<'a> {
             .iter()
             .zip(&genome.strip_arrangements)
         {
-            let original = &definition.strips[arr.reel];
+            let original = &base_strips(self.source).ok_or(Rejection::InvalidSnapshot)?[arr.reel];
             if !(arr.min_length..=arr.max_length).contains(&patch.length) {
                 return Err(Rejection::ReelCountBounds);
             }
             let candidate = apply_strip_patch(original, patch)?;
-            if !validate_arrangement(&candidate, original, arr, &definition.symbols) {
+            if !validate_arrangement(&candidate, original, arr, symbols, self.num_rows) {
                 return Err(Rejection::ReelCountBounds);
             }
             if candidate != *original {
@@ -2553,12 +3019,37 @@ impl<'a> GeneSpace<'a> {
                         updates.insert((rule_id.clone(), *count), amount);
                     }
                 }
-                let rules = self.source.win_rules().ok_or(Rejection::InvalidSnapshot)?;
-                Some(
-                    rules
-                        .with_patched_awards(definition, &updates)
-                        .map_err(|_| Rejection::InvalidSnapshot)?,
-                )
+                if let Some(comp) = self.source.composed() {
+                    let next_awards: Vec<Award> = awards_ref
+                        .iter()
+                        .zip(&awards)
+                        .map(|(a, &amount)| Award {
+                            symbol_id: a.symbol_id.clone(),
+                            count: a.count,
+                            amount,
+                        })
+                        .collect();
+                    Some(
+                        comp.base
+                            .win_rules
+                            .with_patched_awards_v8(
+                                &comp.base.symbols,
+                                &comp.base.lines,
+                                &next_awards,
+                                comp.dimensions,
+                                comp.layout.as_ref(),
+                                &updates,
+                            )
+                            .map_err(|_| Rejection::InvalidSnapshot)?,
+                    )
+                } else {
+                    let rules = self.source.win_rules().ok_or(Rejection::InvalidSnapshot)?;
+                    Some(
+                        rules
+                            .with_patched_awards(&self.source.snapshot().definition, &updates)
+                            .map_err(|_| Rejection::InvalidSnapshot)?,
+                    )
+                }
             } else {
                 None
             }
@@ -2620,24 +3111,43 @@ impl<'a> GeneSpace<'a> {
                     }
                 }
                 if refill_raw.is_some() || !collect_updates.is_empty() {
-                    let config = self
-                        .source
-                        .grid_effects()
-                        .ok_or(Rejection::InvalidSnapshot)?;
-                    let active_rules = patched_win_rules
-                        .as_ref()
-                        .or_else(|| self.source.win_rules())
-                        .ok_or(Rejection::InvalidSnapshot)?;
-                    Some(
-                        config
-                            .with_patched_weights(
-                                definition,
-                                active_rules,
-                                refill_raw,
-                                &collect_updates,
-                            )
-                            .map_err(|_| Rejection::InvalidSnapshot)?,
-                    )
+                    if let Some(comp) = self.source.composed() {
+                        let config = comp
+                            .base
+                            .grid_effects
+                            .as_ref()
+                            .ok_or(Rejection::InvalidSnapshot)?;
+                        Some(
+                            config
+                                .with_patched_weights_v8(
+                                    &comp.base.symbols,
+                                    comp.dimensions,
+                                    comp.layout.as_ref(),
+                                    refill_raw,
+                                    &collect_updates,
+                                )
+                                .map_err(|_| Rejection::InvalidSnapshot)?,
+                        )
+                    } else {
+                        let config = self
+                            .source
+                            .grid_effects()
+                            .ok_or(Rejection::InvalidSnapshot)?;
+                        let active_rules = patched_win_rules
+                            .as_ref()
+                            .or_else(|| self.source.win_rules())
+                            .ok_or(Rejection::InvalidSnapshot)?;
+                        Some(
+                            config
+                                .with_patched_weights(
+                                    &self.source.snapshot().definition,
+                                    active_rules,
+                                    refill_raw,
+                                    &collect_updates,
+                                )
+                                .map_err(|_| Rejection::InvalidSnapshot)?,
+                        )
+                    }
                 } else {
                     None
                 }
@@ -2646,7 +3156,7 @@ impl<'a> GeneSpace<'a> {
             };
 
         // 7. Free Spins rule genes
-        let patched_free_spins = if let (Some(space), Some(values)) =
+        let (patched_free_spins, patched_composed_free_spins) = if let (Some(space), Some(values)) =
             (&self.free_spins_rules, &genome.free_spins_rules)
         {
             if values.initial_spins.is_some() != space.initial_spins.is_some()
@@ -2656,18 +3166,11 @@ impl<'a> GeneSpace<'a> {
             {
                 return Err(Rejection::InvalidSnapshot);
             }
-            let base_cfg = &self
-                .source
-                .free_spins()
-                .ok_or(Rejection::InvalidSnapshot)?
-                .config;
-            let mut next = base_cfg.clone();
             let mut fs_edit = FreeSpinsRuleGenome::default();
             if let (Some(a), Some(v)) = (space.initial_spins, values.initial_spins) {
                 if !(a.min..=a.max).contains(&v) {
                     return Err(Rejection::InvalidSnapshot);
                 }
-                next.initial_spins = v;
                 if v != a.baseline {
                     fs_edit.initial_spins = Some(v);
                 }
@@ -2676,7 +3179,6 @@ impl<'a> GeneSpace<'a> {
                 if !(a.min..=a.max).contains(&v) {
                     return Err(Rejection::InvalidSnapshot);
                 }
-                next.retrigger_spins = v;
                 if v != a.baseline {
                     fs_edit.retrigger_spins = Some(v);
                 }
@@ -2685,7 +3187,6 @@ impl<'a> GeneSpace<'a> {
                 if !(a.min..=a.max).contains(&v) {
                     return Err(Rejection::InvalidSnapshot);
                 }
-                next.initial_multiplier = v;
                 if v != a.baseline {
                     fs_edit.initial_multiplier = Some(v);
                 }
@@ -2694,25 +3195,46 @@ impl<'a> GeneSpace<'a> {
                 if !(a.min..=a.max).contains(&v) {
                     return Err(Rejection::InvalidSnapshot);
                 }
-                next.multiplier_increment = v;
                 if v != a.baseline {
                     fs_edit.multiplier_increment = Some(v);
                 }
             }
             if !fs_edit.is_empty() {
                 edits.free_spins_rules = Some(fs_edit);
-                Some(next)
+                if self.source.composed().is_some() {
+                    (None, Some(fs_edit))
+                } else {
+                    let base_cfg = &self
+                        .source
+                        .free_spins()
+                        .ok_or(Rejection::InvalidSnapshot)?
+                        .config;
+                    let mut next = base_cfg.clone();
+                    if let Some(v) = fs_edit.initial_spins {
+                        next.initial_spins = v;
+                    }
+                    if let Some(v) = fs_edit.retrigger_spins {
+                        next.retrigger_spins = v;
+                    }
+                    if let Some(v) = fs_edit.initial_multiplier {
+                        next.initial_multiplier = v;
+                    }
+                    if let Some(v) = fs_edit.multiplier_increment {
+                        next.multiplier_increment = v;
+                    }
+                    (Some(next), None)
+                }
             } else {
-                None
+                (None, None)
             }
         } else {
-            None
+            (None, None)
         };
 
         let snapshot = self.patcher.materialize(
             self.source,
             &MaterializePatch {
-                base_strips: strips_changed.then_some(&strips),
+                base_strips: strips_changed.then_some(strips.as_slice()),
                 base_weights: base_weights_norm
                     .as_deref()
                     .filter(|_| !edits.base_weights.is_empty()),
@@ -2723,6 +3245,7 @@ impl<'a> GeneSpace<'a> {
                 win_rules: patched_win_rules.as_ref(),
                 grid_effects: patched_grid_effects.as_ref(),
                 free_spins_config: patched_free_spins.as_ref(),
+                composed_free_spins_rules: patched_composed_free_spins,
             },
         )?;
         Ok((snapshot, edits))
@@ -3024,6 +3547,7 @@ fn validate_arrangement(
     original: &[String],
     arr: &ArrangementGeneSpace,
     symbols: &[String],
+    num_rows: usize,
 ) -> bool {
     (arr.min_length..=arr.max_length).contains(&candidate.len())
         && candidate.iter().all(|s| symbols.contains(s))
@@ -3035,12 +3559,13 @@ fn validate_arrangement(
             .count_locks
             .iter()
             .all(|(sym, count)| candidate.iter().filter(|s| *s == sym).count() == *count as usize)
-        && respects_limits(candidate, &arr.limits)
+        && respects_limits_with_rows(candidate, &arr.limits, num_rows)
 }
 
 fn try_mutate_arrangement(
     strip: &mut Vec<String>,
     arr: &ArrangementGeneSpace,
+    num_rows: usize,
     rng: &mut DeterministicRng,
 ) -> bool {
     let can_shrink = strip.len() > arr.min_length
@@ -3056,13 +3581,13 @@ fn try_mutate_arrangement(
         if can_grow && (!can_shrink || rng.gen_bool(500_000)) {
             let sym = arr.fill_symbols[rng.gen_usize(arr.fill_symbols.len())].clone();
             strip.push(sym);
-            if respects_limits(strip, &arr.limits) {
+            if respects_limits_with_rows(strip, &arr.limits, num_rows) {
                 return true;
             }
             strip.pop();
         } else if can_shrink {
             let removed = strip.pop().expect("non-empty strip");
-            if respects_limits(strip, &arr.limits) {
+            if respects_limits_with_rows(strip, &arr.limits, num_rows) {
                 return true;
             }
             strip.push(removed);
@@ -3082,7 +3607,7 @@ fn try_mutate_arrangement(
             continue;
         }
         strip.swap(a, b);
-        if respects_limits(strip, &arr.limits) {
+        if respects_limits_with_rows(strip, &arr.limits, num_rows) {
             return true;
         }
         strip.swap(a, b);

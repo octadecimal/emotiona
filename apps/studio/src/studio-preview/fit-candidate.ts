@@ -263,6 +263,9 @@ export async function resolveGeneticCandidate(
     readonly edits: GeneticCandidateEdits;
   },
   settings: GeneticFitSettings,
+  options?: {
+    readonly authoringJson?: (next: LinesDraft) => string;
+  },
 ): Promise<LinesDraft> {
   const { edits, snapshotHash } = candidate;
 
@@ -473,7 +476,7 @@ export async function resolveGeneticCandidate(
       ...nextDraft,
       gridEffects: {
         ...gridEffects,
-        refill: nextRefill,
+        ...(nextRefill !== undefined && { refill: nextRefill }),
         actions: nextActions,
       },
     };
@@ -520,9 +523,12 @@ export async function resolveGeneticCandidate(
     nextDraft = { ...nextDraft, freeSpins: nextFs };
   }
 
-  decodeLinesDraft(nextDraft);
+  const serializeAuthoring = options?.authoringJson ?? linesAuthoringJson;
+  if (!options?.authoringJson) {
+    decodeLinesDraft(nextDraft);
+  }
   if (
-    (await resolveLines(linesAuthoringJson(nextDraft))).mathHash !==
+    (await resolveLines(serializeAuthoring(nextDraft))).mathHash !==
     snapshotHash
   )
     throw new Error("The proposed snapshot could not be verified.");

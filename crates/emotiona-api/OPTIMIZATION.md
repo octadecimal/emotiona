@@ -102,14 +102,31 @@ deterministic multi-gene Genetic Algorithm with independent holdout verification
   (cyclic strip arrangement/length mutations, mutually exclusive with `counts` on
   the same reel), `ruleAwards` (non-line Win Rules / Ways / Clusters / Topology
   `rule.awards`, with optional `ruleAwardTies` and `ruleAwardOrder`),
-  `gridRefillWeights` (Grid Effects `refill` weights in `1..=10,000`),
-  `gridCollectWeights` (opt-in Grid Effects `Collect` coin weights in
+  `gridRefillWeights` (Grid Effects `refill` weights in `1..=10,000`; strictly
+  omitted on `Evaluator 8` modes with `repeat: "none"` and no `mystery`/`refill`
+  action), `gridCollectWeights` (opt-in Grid Effects `Collect` coin weights in
   `1..=10,000`), and `freeSpinsRules` (opt-in integer bounds for `initialSpins`
-  `1..=4,096`, `retriggerSpins` `1..=4,096`, `initialMultiplier` `>= 1`, and
-  `multiplierIncrement` `>= 0`, validated against `free_spins::Config::validate`
-  and `WinRules::normalize_with_multiplier`). `report.support` reports active
-  availability flags including `ruleAwards`, `gridRefillWeights`,
-  `gridCollectWeights`, and `freeSpinsRules` (omitted when false).
+  `1..=4,096` on `v5` or `1..=16,384` on `v8`, `retriggerSpins` `1..=4,096` on
+  `v5` or `1..=16,384` on `v8`, `initialMultiplier` `>= 1`, and
+  `multiplierIncrement` `>= 0`, validated against `free_spins::Config::validate` /
+  `composed::normalize_features` and `WinRules::normalize_with_multiplier` /
+  `normalize_for_v8`). `report.support` reports active availability flags
+  including `ruleAwards`, `gridRefillWeights`, `gridCollectWeights`, and
+  `freeSpinsRules` (omitted when false).
+- **Evaluator 8 (`emotiona-composed-math`) parity & explicit inheritance:**
+  `lines-optimizer-v2` evaluates `v8` snapshots through the zero-allocation
+  `composed::fast_outcome` fast path (`MAX_STEPS_V8 = 16,384`) across all four
+  `MaximumReturnPolicy` modes and `#308`'s `until-target` 3-stage confirmation
+  funnel (rejecting `StepLimit` unclassified attempts as
+  `incomplete-natural-evidence`), re-encoding candidate snapshots through the
+  strict elide-when-equal-to-base canonicalizer so Rust `snapshot_for(&genome)`
+  and Studio `resolveLinesMath` produce byte-identical `mathHash` values.
+  Settings accept an optional `inheritedFromBase` map keyed by `modeId` with
+  per-section flags (`source`, `awards`, `lines`, `winRules`, `gridEffects`) so
+  base mutations propagate only to inherited feature sections and never clobber
+  explicit overrides (even if an override starts equal to base); omitted flags
+  fall back once to the initial snapshot's sparse canonical override presence.
+  Checkpoints use `CHECKPOINT_VERSION = 2`; stale checkpoints are rejected.
 - **Storage limits & reservation:** `prepare_v2` bounds the combined input,
   checkpoint, and terminal report reservation to `7 MiB` (ephemeral) or `12 MiB`
   (durable), rejecting oversized job submissions up front with `storage_bytes`

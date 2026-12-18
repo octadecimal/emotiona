@@ -101,6 +101,15 @@ impl Config {
         &self.refill
     }
 
+    pub(crate) fn uses_refill(&self) -> bool {
+        (self.repeat != Repeat::None
+            || self
+                .actions
+                .iter()
+                .any(|action| matches!(action.kind, ActionKind::Mystery | ActionKind::Refill)))
+            && !self.refill.is_empty()
+    }
+
     pub(crate) fn has_collect_actions(&self) -> bool {
         self.actions
             .iter()
@@ -134,6 +143,30 @@ impl Config {
             action.values = Some(values.clone());
         }
         next.normalize(definition, rules)?;
+        Ok(next)
+    }
+
+    pub(crate) fn with_patched_weights_v8(
+        &self,
+        symbols: &[String],
+        dimensions: GridDimensions,
+        layout: Option<&Layout>,
+        refill: Option<Vec<(String, u32)>>,
+        collect: &[(String, Vec<(Amount, u32)>)],
+    ) -> Result<Self, &'static str> {
+        let mut next = self.clone();
+        if let Some(refill) = refill {
+            next.refill = refill;
+        }
+        for (action_id, values) in collect {
+            let action = next
+                .actions
+                .iter_mut()
+                .find(|action| action.kind == ActionKind::Collect && action.id == *action_id)
+                .ok_or("unknown grid collect action")?;
+            action.values = Some(values.clone());
+        }
+        next.normalize_for_v8(symbols, dimensions, layout)?;
         Ok(next)
     }
 

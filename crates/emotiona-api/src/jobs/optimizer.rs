@@ -329,7 +329,7 @@ pub(super) fn evaluate_v2(
         search.initial_checkpoint()
     } else {
         let parsed: GeneticCheckpoint = serde_json::from_slice(checkpoint).ok()?;
-        if parsed.completed_steps != cursor || parsed.baseline_hash != snapshot_hash {
+        if !parsed.is_compatible(cursor, snapshot_hash) {
             return None;
         }
         parsed
@@ -505,9 +505,7 @@ pub(super) fn progress_v2(
     } else {
         let parsed: GeneticCheckpoint =
             serde_json::from_slice(&snapshot.checkpoint).map_err(|_| Error::Corrupt)?;
-        if parsed.completed_steps != snapshot.job.cursor
-            || parsed.baseline_hash != snapshot.job.snapshot_hash
-        {
+        if !parsed.is_compatible(snapshot.job.cursor, &snapshot.job.snapshot_hash) {
             return Err(Error::Corrupt);
         }
         parsed

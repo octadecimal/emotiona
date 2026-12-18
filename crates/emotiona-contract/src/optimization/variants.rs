@@ -271,6 +271,14 @@ fn with_source(bytes: &[u8], source: &impl Serialize) -> Option<Box<RawValue>> {
 }
 
 pub(super) fn respects_limits(strip: &[String], limits: &[ArrangementLimit]) -> bool {
+    respects_limits_with_rows(strip, limits, 3)
+}
+
+pub(super) fn respects_limits_with_rows(
+    strip: &[String],
+    limits: &[ArrangementLimit],
+    rows: usize,
+) -> bool {
     limits.iter().all(|rule| {
         let mut positions = strip
             .iter()
@@ -304,9 +312,9 @@ pub(super) fn respects_limits(strip: &[String], limits: &[ArrangementLimit]) -> 
         let wrap = size - previous + first;
         wrap > rule.min_separation
             && (wrap != 1 || leading + stack <= rule.max_stack)
-            && (rule.max_visible == 3
+            && (rule.max_visible >= rows
                 || (0..size).all(|start| {
-                    (0..3)
+                    (0..rows)
                         .filter(|offset| strip[(start + offset) % size] == rule.symbol_id)
                         .count()
                         <= rule.max_visible

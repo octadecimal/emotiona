@@ -4863,3 +4863,204 @@ async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_gu
     assert_eq!(status, 202, "{retried_opt}");
     assert_eq!(retried_opt["id"], opt_job);
 }
+
+#[tokio::test]
+async fn lines_optimizer_v2_runs_v8_composed_job_and_rejects_stale_v1_checkpoint() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let router =
+        crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
+
+    let v8_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "api-v8-pocket-fs",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }],
+            "wilds": [],
+            "multipliers": []
+        },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "independentWeights": [["A", 2], ["B", 4], ["S", 2]],
+                "lines": [{ "id": "middle", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "A", "count": 5, "amount": ["8"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "independentWeights": [["A", 4], ["B", 2], ["S", 2]]
+            }
+        ],
+        "features": [{
+            "modeId": "free-spins",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 4,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "additive",
+                "initialSpins": 5,
+                "retriggerThreshold": 5,
+                "retriggerSpins": 3,
+                "multiplier": {
+                    "initial": 2,
+                    "increment": 1,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+
+    let job_id = id(988);
+    let submission = json!({
+        "version": 1,
+        "driver": "lines-optimizer-v2",
+        "id": job_id,
+        "owner": "a",
+        "ephemeral": true,
+        "draft": v8_draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 2,
+                "populationSize": 4,
+                "trainingRounds": 32,
+                "holdoutRounds": 256,
+                "holdoutTopK": 2
+            },
+            "maxSeconds": 60,
+            "sampleSeed": vec![9u8; 32],
+            "cap": "20000000",
+            "targetRtp": "960000",
+            "targetHitPpm": 300000,
+            "priority": { "rtp": 85, "hit": 25, "edits": 10, "diversity": 10 },
+            "awards": [
+                { "symbolId": "A", "count": 3, "min": "1000000", "max": "4000000", "increment": "500000" }
+            ],
+            "featureWeights": {
+                "baseline": [["A", 4], ["B", 2], ["S", 2]],
+                "bounds": [{ "symbolId": "A", "min": 1, "max": 8 }]
+            },
+            "freeSpinsRules": {
+                "initialSpins": { "min": 3, "max": 8 }
+            },
+            "inheritedFromBase": {
+                "free-spins": {
+                    "source": false,
+                    "awards": true,
+                    "lines": true,
+                    "winRules": true,
+                    "gridEffects": true
+                }
+            }
+        }
+    });
+
+    let (status, created) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    assert_eq!(created["seedCount"], 4);
+
+    // Tick 1: advances Gen 0 + Gen 1 (writes CHECKPOINT_VERSION = 2).
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, prog) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{prog}");
+    assert_eq!(prog["cursor"], 2);
+    assert_eq!(prog["phase"], "evolving");
+
+    // Tick 2: completes Gen 2 + holdout verification.
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, result) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["driver"], "lines-optimizer-v2");
+    assert_eq!(result["holdoutVerified"], true);
+    assert_eq!(result["support"]["baseWeights"], true);
+    assert_eq!(result["support"]["featureWeights"], true);
+    assert_eq!(result["support"]["freeSpinsRules"], true);
+    assert!(!result["ranked"].as_array().unwrap().is_empty());
+
+    // Downgrading the persisted checkpoint version to stale v1 must be cleanly rejected.
+    let (input_digest, cursor, raw_checkpoint): (String, u32, Vec<u8>) = auth
+        .db()
+        .query_row(
+            "SELECT input_digest, cursor, retained FROM generation_jobs WHERE id = ?1",
+            [&job_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    let mut stale: serde_json::Value = serde_json::from_slice(&raw_checkpoint).unwrap();
+    assert_eq!(
+        stale["version"],
+        json!(emotiona_contract::optimization::CHECKPOINT_VERSION)
+    );
+    stale["version"] = json!(1);
+    let stale_bytes = serde_json::to_vec(&stale).unwrap();
+    let stale_digest = super::input::checkpoint_digest(&input_digest, cursor, &stale_bytes);
+    auth.db()
+        .execute(
+            "UPDATE generation_jobs SET retained = ?2, checkpoint_digest = ?3 WHERE id = ?1",
+            (&job_id, &stale_bytes, &stale_digest),
+        )
+        .unwrap();
+    let (stale_status, _) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(stale_status, 500);
+}
