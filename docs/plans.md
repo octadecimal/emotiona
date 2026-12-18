@@ -13,6 +13,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Reel-strip authoring](plans/reel-strips.md) | Editing ordered cyclic reels, forecasting how adjacency changes payouts, or generating, comparing and replaying reel-strip runs |
 | [CI performance](plans/ci-performance.md) | Designing or implementing remote Nx caching or browser test sharding |
 | [Frontend and Rust build isolation](plans/frontend-rust-isolation.md) | Isolating frontend changes from unchanged Rust builds, checks, or tests locally (Windows GNU/MSVC, Nx, E2E binary cache) or in CI |
+| [CI and test reliability](plans/ci-reliability.md) | Splitting Vitest node/jsdom environments, tuning timeouts and act cleanup, prebundling Vite E2E dev dependencies, decoupling tour CTA test helpers, or burning down flaky browser specs |
 | [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, or opening emotiona.app |
 | [Release versions and Studio changelog](plans/release-history.md) | Deriving versions in CI, packaging release history, or showing changes and required updates in Studio |
 | [Emotiona help page](plans/studio-help.md) | Explaining how Emotiona builds a payout pool and searches for better odds |
