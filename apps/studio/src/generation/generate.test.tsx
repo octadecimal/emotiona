@@ -16,6 +16,8 @@ import {
 import type { EditorProps } from "../studio-preview/registry";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import * as resolution from "../round-contract/resolution";
+import { starterMix, wagerUnits } from "../targets/live-mix-starter";
 import * as generationClient from "./client";
 import type { GenerationJob, RetentionPolicy } from "./client";
 import { Generate } from "./generate";
@@ -806,6 +808,426 @@ describe("Generate extension bounds and defaults", () => {
       });
     } finally {
       submitSpy.mockRestore();
+    }
+  });
+
+  it("supports one-click extend on live and saved seed_budget runs", async () => {
+    mockTerminalJob({
+      seedCount: 10_000,
+      maxRetained: 2048,
+      retentionPolicy: "per-bucket",
+      failure: "seed_budget",
+    });
+    const extendSpy = vi
+      .spyOn(generationClient, "extendGenerationJob")
+      .mockResolvedValue({
+        id: "2".repeat(32),
+        state: "queued",
+        cursor: 10_000,
+        seedCount: 20_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: null,
+        failure: null,
+      });
+
+    const realDraft = {
+      revision: { get: () => ({ id: 1, value: orchardFreeSpins }) },
+    } as unknown as EditorProps<LinesDraft>["draft"];
+
+    try {
+      const liveView = render(
+        <InspectorShell>
+          <Generate
+            draft={realDraft}
+            stage="generate"
+            available={["generate"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Extend to 20,000 seeds" }),
+      );
+      await waitFor(() => {
+        expect(extendSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(extendSpy).toHaveBeenCalledWith(
+        "1".repeat(32),
+        expect.objectContaining({
+          owner: "test-owner",
+          seedBudget: 20_000,
+          maxRetained: 2048,
+        }),
+        expect.any(AbortSignal),
+      );
+      liveView.unmount();
+
+      // Saved incomplete run (no active live job) also exposes quick extend and Extend budget.
+      extendSpy.mockClear();
+      vi.mocked(readLiveGeneration).mockReturnValue(null);
+      const savedRunRef = {
+        id: "3".repeat(32),
+        inputDigest: hash,
+        resultDigest: hash,
+      };
+      mockState.selection = {
+        owner: "test-owner",
+        current: savedRunRef,
+        report: {
+          snapshotHash: hash,
+          runHash: hash,
+          sourceJob: null,
+          retentionPolicy: "per-bucket",
+          saturated: false,
+          searched: 10_000,
+          unclassifiedAttempts: 0,
+          maximumReturn: undefined,
+          seedBudget: 10_000,
+          maxRetained: 2048,
+          retained: 900,
+          missingKeys: 1,
+          missingProbability: 0.05,
+          assignedRtp: 91,
+          shortfalls: [],
+          groups: [],
+        },
+        saved: [savedRunRef],
+        select: vi.fn(),
+        remember: vi.fn(),
+      };
+
+      render(
+        <InspectorShell>
+          <Generate
+            draft={realDraft}
+            stage="generate"
+            available={["generate"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      expect(
+        screen.getAllByText(
+          "Seed limit reached: 1 target payout has no seeds yet.",
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.getByRole("button", { name: "Extend budget" }),
+      ).toBeVisible();
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Extend to 20,000 seeds" })[0]!,
+      );
+      await waitFor(() => {
+        expect(extendSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(extendSpy).toHaveBeenCalledWith(
+        savedRunRef.id,
+        expect.objectContaining({
+          seedBudget: 20_000,
+          maxRetained: 2048,
+        }),
+        expect.any(AbortSignal),
+      );
+    } finally {
+      extendSpy.mockRestore();
+    }
+  });
+
+  it("matches unmet diversity minima to found counts via reclassify and commits an undoable draft edit", async () => {
+    const draftValue = { ...orchardFreeSpins, targets: starterMix };
+    mockState.targets = starterMix;
+    const editSpy = vi.fn();
+    const editableDraft = {
+      revision: { get: () => ({ id: 1, value: draftValue }) },
+      edit: editSpy,
+      select: vi.fn(),
+    } as unknown as EditorProps<LinesDraft>["draft"];
+
+    const reportWithDiversityShortfall: GenerationReport = {
+      snapshotHash: hash,
+      runHash: hash,
+      sourceJob: null,
+      retentionPolicy: "per-bucket",
+      saturated: false,
+      searched: 500_000,
+      unclassifiedAttempts: 0,
+      maximumReturn: undefined,
+      seedBudget: 500_000,
+      maxRetained: 10_000,
+      retained: 3000,
+      missingKeys: 0,
+      missingProbability: 0,
+      assignedRtp: 96,
+      shortfalls: [
+        {
+          scope: "whole-range",
+          lower: 100n * wagerUnits,
+          upper: 5000n * wagerUnits,
+          required: { distinctSeeds: 2, grids: 0, patterns: 0, experiences: 0 },
+          actual: { distinctSeeds: 1, grids: 1, patterns: 1, experiences: 1 },
+        },
+      ],
+      groups: [],
+    };
+
+    vi.mocked(useLiveGeneration).mockReturnValue({
+      job: {
+        id: "1".repeat(32),
+        state: "failed",
+        cursor: 500_000,
+        seedCount: 500_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: 1_000_000,
+        failure: "seed_budget",
+      },
+      frames: [{ time: 0, segment: 0, report: reportWithDiversityShortfall }],
+      saved: null,
+      connection: "connected",
+      ownerVerified: true,
+      segment: 0,
+      pressure: false,
+      settled: true,
+      issue: "",
+      busy: false,
+      control: vi.fn(),
+      reconnect: vi.fn(),
+    });
+
+    const resolveSpy = vi
+      .spyOn(resolution, "resolveLines")
+      .mockResolvedValue({ mathHash: hash } as Awaited<
+        ReturnType<typeof resolution.resolveLines>
+      >);
+    const reclassifySpy = vi
+      .spyOn(generationClient, "reclassifyGenerationJob")
+      .mockResolvedValue({
+        id: "4".repeat(32),
+        state: "queued",
+        cursor: 0,
+        seedCount: 500_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: null,
+        failure: null,
+      });
+
+    try {
+      render(
+        <InspectorShell>
+          <Generate
+            draft={editableDraft}
+            stage="generate"
+            available={["generate", "targets"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      expect(
+        screen.getByText(
+          "Seed limit reached: all payouts found, 1 diversity quota unmet.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Extend/u })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Match minima" }));
+
+      await waitFor(() => {
+        expect(reclassifySpy).toHaveBeenCalledTimes(1);
+        expect(editSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(editSpy).toHaveBeenCalledWith(
+        "Match diversity minima to found pool",
+        expect.any(Function),
+      );
+      const updater = editSpy.mock.calls[0]?.[1] as (
+        value: LinesDraft,
+      ) => LinesDraft;
+      const updated = updater(draftValue);
+      expect(updated.targets.ranges[4]?.minima?.distinctSeeds).toBe(1);
+    } finally {
+      resolveSpy.mockRestore();
+      reclassifySpy.mockRestore();
+    }
+  });
+
+  it("confirms dropping unfound payouts before reclassifying and refuses when game rules changed", async () => {
+    const draftValue = { ...orchardFreeSpins, targets: starterMix };
+    mockState.targets = starterMix;
+    const editSpy = vi.fn();
+    const selectSpy = vi.fn();
+    const openStage = vi.fn();
+    const openInspector = vi.fn();
+    const editableDraft = {
+      revision: { get: () => ({ id: 1, value: draftValue }) },
+      edit: editSpy,
+      select: selectSpy,
+    } as unknown as EditorProps<LinesDraft>["draft"];
+
+    const reportWithMissing: GenerationReport = {
+      snapshotHash: hash,
+      runHash: hash,
+      sourceJob: null,
+      retentionPolicy: "per-bucket",
+      saturated: false,
+      searched: 500_000,
+      unclassifiedAttempts: 0,
+      maximumReturn: undefined,
+      seedBudget: 500_000,
+      maxRetained: 10_000,
+      retained: 3000,
+      missingKeys: 1,
+      missingProbability: 0.05,
+      assignedRtp: 91,
+      shortfalls: [
+        {
+          scope: "whole-range",
+          lower: 100n * wagerUnits,
+          upper: 5000n * wagerUnits,
+          required: { distinctSeeds: 2, grids: 0, patterns: 0, experiences: 0 },
+          actual: { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 },
+        },
+      ],
+      groups: [
+        {
+          id: "100000000-5000000000",
+          name: "100× to 5,000×",
+          retained: 0,
+          minimum: 2,
+          covered: 0,
+          chance: 0.05,
+          retentionCap: 2,
+          saturatedCount: 0,
+          saturated: false,
+          buckets: [
+            {
+              payout: 100n * wagerUnits,
+              probability: 0.05,
+              retentionCap: 2,
+              saturated: false,
+              diversity: {
+                distinctSeeds: 0,
+                grids: 0,
+                patterns: 0,
+                experiences: 0,
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    vi.mocked(useLiveGeneration).mockReturnValue({
+      job: {
+        id: "1".repeat(32),
+        state: "failed",
+        cursor: 500_000,
+        seedCount: 500_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: 1_000_000,
+        failure: "seed_budget",
+      },
+      frames: [{ time: 0, segment: 0, report: reportWithMissing }],
+      saved: null,
+      connection: "connected",
+      ownerVerified: true,
+      segment: 0,
+      pressure: false,
+      settled: true,
+      issue: "",
+      busy: false,
+      control: vi.fn(),
+      reconnect: vi.fn(),
+    });
+
+    const resolveSpy = vi
+      .spyOn(resolution, "resolveLines")
+      .mockResolvedValueOnce({ mathHash: "b".repeat(64) } as Awaited<
+        ReturnType<typeof resolution.resolveLines>
+      >)
+      .mockResolvedValueOnce({ mathHash: hash } as Awaited<
+        ReturnType<typeof resolution.resolveLines>
+      >);
+    const reclassifySpy = vi
+      .spyOn(generationClient, "reclassifyGenerationJob")
+      .mockResolvedValue({
+        id: "5".repeat(32),
+        state: "queued",
+        cursor: 0,
+        seedCount: 500_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: null,
+        failure: null,
+      });
+
+    try {
+      render(
+        <InspectorShell openInspector={openInspector}>
+          <Generate
+            draft={editableDraft}
+            stage="generate"
+            available={["generate", "targets"]}
+            openStage={openStage}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Drop 100×…" }));
+      expect(openInspector).toHaveBeenCalled();
+      const confirm = screen.getByRole("region", {
+        name: "Confirm target update",
+      });
+      expect(
+        within(confirm).getByText("Zero out 100× and reclassify?"),
+      ).toBeVisible();
+
+      // First attempt: mismatched mathHash refuses without editing draft or calling reclassify.
+      fireEvent.click(
+        within(confirm).getByRole("button", { name: "Apply & reclassify" }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            "Game rules changed since this search. Start a new search to apply updated targets.",
+          ),
+        ).toBeVisible();
+      });
+      expect(reclassifySpy).not.toHaveBeenCalled();
+      expect(editSpy).not.toHaveBeenCalled();
+
+      // Edit in Targets shortcut jumps to the missing payout's band.
+      fireEvent.click(screen.getByRole("button", { name: "Edit in Targets" }));
+      expect(selectSpy).toHaveBeenCalled();
+      expect(openStage).toHaveBeenCalledWith("targets");
+
+      // Second attempt: matching mathHash submits reclassify and edits draft.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Drop unfound payouts" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply & reclassify" }),
+      );
+      await waitFor(() => {
+        expect(reclassifySpy).toHaveBeenCalledTimes(1);
+        expect(editSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(editSpy).toHaveBeenCalledWith(
+        "Drop unfound payouts to match pool",
+        expect.any(Function),
+      );
+    } finally {
+      resolveSpy.mockRestore();
+      reclassifySpy.mockRestore();
     }
   });
 });
