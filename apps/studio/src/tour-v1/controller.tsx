@@ -1382,6 +1382,8 @@ function TourSession<Draft>({
               },
             },
             shiftOptions: {
+              boundary: [],
+              rootBoundary: "viewport",
               padding: {
                 top: stickyHeight + 16,
                 right: 16,

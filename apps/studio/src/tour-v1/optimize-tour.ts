@@ -1,7 +1,9 @@
 import type { StudioDraft } from "../studio-preview/draft";
 import { fitSession } from "../studio-preview/fit-session";
-import { fitBlockReason } from "../studio-preview/fit-settings";
-import { distributionSymbols } from "../studio-preview/fit-variants";
+import {
+  defaultGeneticScope,
+  geneticPresets,
+} from "../studio-preview/fit-settings";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import {
   emitTourEvent,
@@ -14,19 +16,27 @@ function asLinesDraft(ctx: TourStepContext): StudioDraft<LinesDraft> {
   return ctx.draft as unknown as StudioDraft<LinesDraft>;
 }
 
-function ensureValidOptimizeScope(draft: StudioDraft<LinesDraft>): void {
+function ensureGeneticTourConfig(draft: StudioDraft<LinesDraft>): void {
   const session = fitSession(draft);
-  const current = draft.revision.get().value;
-  if (!fitBlockReason(current, session.scope.get())) return;
-  const featureSymbols = distributionSymbols(current, true);
-  const preferred =
-    featureSymbols.find((symbol) => symbol.id === "bell") ?? featureSymbols[0];
-  if (preferred) {
-    session.setScope({
-      kind: "distribution",
-      feature: true,
-      symbolId: preferred.id,
-    });
+  const currentState = session.geneticState.get();
+  if (currentState.kind === "running" || currentState.kind === "report") return;
+  const currentDraft = draft.revision.get().value;
+  if (session.strategy.get() !== "genetic") {
+    session.setStrategy("genetic");
+  }
+  const expectedScope = defaultGeneticScope(currentDraft);
+  const activeScope = session.geneticScope.get();
+  if (
+    activeScope.awards !== expectedScope.awards ||
+    activeScope.reelCounts !== expectedScope.reelCounts ||
+    activeScope.baseWeights !== expectedScope.baseWeights ||
+    activeScope.featureWeights !== expectedScope.featureWeights ||
+    activeScope.stripArrangement !== expectedScope.stripArrangement
+  ) {
+    session.setGeneticScope(expectedScope);
+  }
+  if (session.geneticConfig.get().preset !== "quick") {
+    session.setGeneticConfig(geneticPresets.quick);
   }
 }
 
@@ -48,7 +58,7 @@ async function waitForSelector(
       if (
         signal.aborted ||
         ctx.resolveTarget(selector) !== null ||
-        performance.now() - started >= 1500
+        performance.now() - started >= 2500
       ) {
         finish();
         return;
@@ -60,18 +70,18 @@ async function waitForSelector(
   });
 }
 
-async function waitForFitReport(
+async function waitForGeneticReport(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {
   const session = fitSession(draft);
-  const initial = session.state.get();
+  const initial = session.geneticState.get();
   if (initial.kind === "report") return;
   if (initial.kind === "error") {
     throw new Error(initial.message);
   }
   if (initial.kind === "cancelled") {
-    throw new Error("The candidate comparison was cancelled.");
+    throw new Error("The genetic evolution was cancelled.");
   }
 
   await new Promise<void>((resolve, reject) => {
@@ -81,7 +91,7 @@ async function waitForFitReport(
         resolve();
         return;
       }
-      const next = session.state.get();
+      const next = session.geneticState.get();
       if (next.kind === "report") {
         cleanup();
         resolve();
@@ -90,14 +100,14 @@ async function waitForFitReport(
         reject(new Error(next.message));
       } else if (next.kind === "cancelled") {
         cleanup();
-        reject(new Error("The candidate comparison was cancelled."));
+        reject(new Error("The genetic evolution was cancelled."));
       }
     };
     const onAbort = () => {
       cleanup();
       resolve();
     };
-    const unsubscribe = session.state.subscribe(check);
+    const unsubscribe = session.geneticState.subscribe(check);
     const cleanup = () => {
       unsubscribe();
       signal.removeEventListener("abort", onAbort);
@@ -107,14 +117,16 @@ async function waitForFitReport(
   });
 }
 
-async function waitForCandidatePreview(
+async function waitForGeneticCandidatePreview(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {
   const session = fitSession(draft);
-  const initial = session.state.get();
+  const initial = session.geneticState.get();
   if (initial.kind !== "report") {
-    throw new Error("Run a candidate comparison before applying a candidate.");
+    throw new Error(
+      "Run genetic evolution before applying a holdout-verified champion.",
+    );
   }
   if (initial.preview) return;
   if (initial.problem) throw new Error(initial.problem);
@@ -126,10 +138,10 @@ async function waitForCandidatePreview(
         resolve();
         return;
       }
-      const next = session.state.get();
+      const next = session.geneticState.get();
       if (next.kind !== "report") {
         cleanup();
-        reject(new Error("The candidate comparison is no longer active."));
+        reject(new Error("The genetic evolution report is no longer active."));
         return;
       }
       if (next.preview) {
@@ -144,7 +156,7 @@ async function waitForCandidatePreview(
       cleanup();
       resolve();
     };
-    const unsubscribe = session.state.subscribe(check);
+    const unsubscribe = session.geneticState.subscribe(check);
     const cleanup = () => {
       unsubscribe();
       signal.removeEventListener("abort", onAbort);
@@ -184,11 +196,11 @@ export const optimizeSteps: readonly TourStepDef[] = [
     id: "optimize-intro",
     kind: "explain",
     target: '[data-tour="optimize-card"]',
-    title: "Optional parameter fitting",
-    body: "Optimize tests small parameter changes against your targets before you run a full generation search. For Free Spins games, Studio fits Free Spins cell weights while keeping every locked symbol, stop, and paytable rule protected.",
+    title: "Co-evolve parameters with Holdout Verification",
+    body: "Optimize runs a deterministic Rust Genetic Algorithm across unlocked paytable awards, base reel counts, and Free Spins weights—then re-scores top finalists on fresh holdout rounds before enabling Apply.",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
-      ensureValidOptimizeScope(asLinesDraft(ctx));
+      ensureGeneticTourConfig(asLinesDraft(ctx));
       await ctx.closeSheet?.(signal);
     },
   },
@@ -196,16 +208,20 @@ export const optimizeSteps: readonly TourStepDef[] = [
     id: "optimize-priority",
     kind: "action",
     target: '[data-tour="optimize-priority"]',
-    title: "Choose a ranking priority",
-    body: "Pick another priority preset (such as Prioritize hit rate or Prioritize fewer edits) or switch to Advanced weights in Search settings to tell Optimize how to rank candidates.",
+    title: "Choose an evolution priority",
+    body: "Pick a priority goal (such as Prioritize hit rate or Prioritize fewer edits) or expand Advanced weights to guide selection and holdout ranking.",
+    placement: "left",
     autoAdvance: false,
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
-      ensureValidOptimizeScope(asLinesDraft(ctx));
+      ensureGeneticTourConfig(asLinesDraft(ctx));
       if (!ctx.resolveTarget('[data-tour="optimize-priority"]')) {
         ctx.resolveTarget('[data-tour="optimize-priorities-trigger"]')?.click();
       }
       await waitForSelector(ctx, '[data-tour="optimize-priority"]', signal);
+      ctx
+        .resolveTarget('[data-tour="optimize-priority"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     },
     captureBaseline: (ctx) => capturePriority(asLinesDraft(ctx)),
     subscribe: (ctx, onChange) =>
@@ -230,22 +246,22 @@ export const optimizeSteps: readonly TourStepDef[] = [
     id: "optimize-run",
     kind: "action",
     target: '[data-tour="optimize-run"]',
-    title: "Run an ephemeral comparison",
-    body: "Click Run comparison to evaluate candidate cell weights on the server. Tour searches are ephemeral and never clutter your saved history.",
+    title: "Run an ephemeral evolution",
+    body: "Click Run evolution to stream live generations on the Population Swarm and Fitness Ribbon, then verify finalists on independent holdout rounds. Tour runs are ephemeral and never clutter saved history.",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
-      ensureValidOptimizeScope(asLinesDraft(ctx));
+      ensureGeneticTourConfig(asLinesDraft(ctx));
       await ctx.closeSheet?.(signal);
       await waitForSelector(ctx, '[data-tour="optimize-run"]', signal);
     },
     captureBaseline: (ctx) => {
-      const current = fitSession(asLinesDraft(ctx)).state.get();
+      const current = fitSession(asLinesDraft(ctx)).geneticState.get();
       return current.kind === "report" ? current.comparison : null;
     },
     subscribe: (ctx, onChange) =>
-      fitSession(asLinesDraft(ctx)).state.subscribe(onChange),
+      fitSession(asLinesDraft(ctx)).geneticState.subscribe(onChange),
     isSatisfied: (ctx, baseline) => {
-      const current = fitSession(asLinesDraft(ctx)).state.get();
+      const current = fitSession(asLinesDraft(ctx)).geneticState.get();
       if (current.kind === "running") return true;
       if (current.kind === "report" && current.comparison !== baseline) {
         return true;
@@ -254,7 +270,7 @@ export const optimizeSteps: readonly TourStepDef[] = [
     },
     performSkip: (ctx) => {
       const session = fitSession(asLinesDraft(ctx));
-      const current = session.state.get();
+      const current = session.geneticState.get();
       if (current.kind === "running" || current.kind === "report") return;
       const runButton = ctx.resolveTarget('[data-tour="optimize-run"]');
       if (runButton) {
@@ -266,30 +282,30 @@ export const optimizeSteps: readonly TourStepDef[] = [
     id: "optimize-select-candidate",
     kind: "action",
     target: '[data-tour="optimize-candidates"]',
-    title: "Inspect a ranked candidate",
-    body: "Click any ranked candidate row to trace its convergence curve above and inspect its exact before → after diffs in the right-rail Inspector.",
+    title: "Inspect a holdout-verified champion",
+    body: "Click any holdout-verified champion row to inspect its 95% RTP and Hit intervals, multi-layer diffs across awards, reels, and Free Spins weights, and verified canonical hash in the Inspector.",
     autoAdvance: false,
-    preparingMessage: "Running ephemeral candidate comparison…",
+    preparingMessage: "Evolving population and verifying holdout finalists…",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       const linesDraft = asLinesDraft(ctx);
-      ensureValidOptimizeScope(linesDraft);
+      ensureGeneticTourConfig(linesDraft);
       const session = fitSession(linesDraft);
-      if (session.state.get().kind === "idle") {
+      if (session.geneticState.get().kind === "idle") {
         await ctx.closeSheet?.(signal);
         ctx.resolveTarget('[data-tour="optimize-run"]')?.click();
       }
-      await waitForFitReport(linesDraft, signal);
+      await waitForGeneticReport(linesDraft, signal);
       if (signal.aborted) return;
       await ctx.closeSheet?.(signal);
       await waitForSelector(ctx, '[data-tour="optimize-candidates"]', signal);
     },
     captureBaseline: (ctx) => {
-      const current = fitSession(asLinesDraft(ctx)).state.get();
+      const current = fitSession(asLinesDraft(ctx)).geneticState.get();
       return current.kind === "report" ? current.selected : undefined;
     },
     subscribe: (ctx, onChange) => {
-      const unsubState = fitSession(asLinesDraft(ctx)).state.subscribe(
+      const unsubState = fitSession(asLinesDraft(ctx)).geneticState.subscribe(
         onChange,
       );
       const unsubEvent = subscribeTourEvent((event) => {
@@ -302,7 +318,7 @@ export const optimizeSteps: readonly TourStepDef[] = [
     },
     isSatisfied: (ctx, baseline, lastEvent) => {
       if (lastEvent?.type === "optimize:candidate") return true;
-      const current = fitSession(asLinesDraft(ctx)).state.get();
+      const current = fitSession(asLinesDraft(ctx)).geneticState.get();
       return (
         current.kind === "report" &&
         current.selected !== undefined &&
@@ -323,12 +339,12 @@ export const optimizeSteps: readonly TourStepDef[] = [
         return;
       }
       const session = fitSession(asLinesDraft(ctx));
-      const current = session.state.get();
+      const current = session.geneticState.get();
       if (current.kind === "report") {
         const candidate =
           current.ranking[1]?.candidate ?? current.ranking[0]?.candidate;
         if (candidate) {
-          session.select(candidate);
+          session.selectGenetic(candidate);
           emitTourEvent({ type: "optimize:candidate" });
         }
       }
@@ -338,15 +354,16 @@ export const optimizeSteps: readonly TourStepDef[] = [
     id: "optimize-apply",
     kind: "action",
     target: '[data-tour="optimize-apply"]',
-    title: "Apply the candidate to the draft",
-    body: "Click Apply candidate to adopt these diffs in your sandbox draft. Notice the Undo fit button stays available in the card footer whenever you want to revert in one click.",
+    title: "Apply the verified champion",
+    body: "Click Apply Champion to adopt all verified multi-layer edits in one undoable revision. Notice Undo fit stays ready in the command strip, and Generate resets to the canonical tour draft automatically.",
+    placement: "left",
     autoAdvance: false,
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       const linesDraft = asLinesDraft(ctx);
-      await waitForFitReport(linesDraft, signal);
+      await waitForGeneticReport(linesDraft, signal);
       if (signal.aborted) return;
-      await waitForCandidatePreview(linesDraft, signal);
+      await waitForGeneticCandidatePreview(linesDraft, signal);
       if (signal.aborted) return;
       if (!ctx.resolveTarget('[data-tour="optimize-apply"]')) {
         const firstRow = ctx
@@ -355,6 +372,9 @@ export const optimizeSteps: readonly TourStepDef[] = [
         firstRow?.click();
       }
       await waitForSelector(ctx, '[data-tour="optimize-apply"]', signal);
+      ctx
+        .resolveTarget('[data-tour="optimize-apply"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     },
     captureBaseline: (ctx) =>
       fitSession(asLinesDraft(ctx)).appliedRevision.get(),
