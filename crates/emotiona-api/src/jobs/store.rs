@@ -40,6 +40,10 @@ pub(super) struct Job {
     pub(super) failure: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) rounds_per_second: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) evals_per_second: Option<u64>,
+    #[serde(skip_serializing)]
+    pub(super) driver: Option<String>,
 }
 
 fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
@@ -53,6 +57,8 @@ fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
         expires_at: row.get(6)?,
         failure: row.get(7)?,
         rounds_per_second: None,
+        evals_per_second: None,
+        driver: None,
     })
 }
 
@@ -67,12 +73,17 @@ fn find_with_ephemeral(
             "SELECT j.id, CASE WHEN r.paused = 1 AND j.expires_at IS NULL
                          THEN 'paused' ELSE j.state END,
                     j.input_digest, j.snapshot_hash, j.seed_count, j.cursor, j.expires_at, j.failure,
-                    j.ephemeral
+                    j.ephemeral, j.driver
              FROM generation_jobs j LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
              WHERE j.owner = ?1 AND j.id = ?2 AND (j.expires_at IS NULL OR j.expires_at > ?3
                  OR EXISTS (SELECT 1 FROM generation_bookmarks b WHERE b.owner = ?1 AND b.job_id = ?2))",
             (owner, id, now),
-            |row| Ok((view(row)?, row.get(8)?)),
+            |row| {
+                let mut job = view(row)?;
+                let ephemeral: bool = row.get(8)?;
+                job.driver = row.get(9)?;
+                Ok((job, ephemeral))
+            },
         )
         .optional()?)
 }
@@ -428,6 +439,71 @@ pub(super) struct Evidence {
     pub(super) input: Vec<u8>,
     pub(super) checkpoint: Vec<u8>,
     pub(super) checkpoint_digest: String,
+}
+
+pub(super) struct OptimizerV2Snapshot {
+    pub(super) job: Job,
+    pub(super) input: Vec<u8>,
+    pub(super) checkpoint: Vec<u8>,
+}
+
+pub(super) enum ProgressLookup {
+    OptimizerV2(Box<OptimizerV2Snapshot>),
+    OtherDriver,
+    Missing,
+}
+
+type ProgressRow = (Job, Option<String>, Vec<u8>, Vec<u8>, String);
+
+/// Owner- and digest-verified read path for `lines-optimizer-v2` `/progress`.
+/// Reads directly from `generation_jobs` and `generation_artifacts` without
+/// joining `generation_runs` or consuming a worker semaphore permit.
+pub(super) fn lookup_progress_driver(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
+) -> Result<ProgressLookup> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        let row: Option<ProgressRow> = tx
+            .query_row(
+                "SELECT j.id, j.state, j.input_digest, j.snapshot_hash, j.seed_count,
+                        j.cursor, j.expires_at, j.failure, j.driver,
+                        i.bytes, j.retained, j.checkpoint_digest
+                 FROM generation_jobs j
+                 JOIN generation_artifacts i
+                   ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+                 WHERE j.owner = ?1 AND j.id = ?2
+                   AND (j.expires_at IS NULL OR j.expires_at > ?3
+                        OR EXISTS (SELECT 1 FROM generation_bookmarks b
+                                   WHERE b.owner = ?1 AND b.job_id = ?2))",
+                (owner, id, now),
+                |row| {
+                    let mut job = view(row)?;
+                    let driver: Option<String> = row.get(8)?;
+                    job.driver.clone_from(&driver);
+                    Ok((job, driver, row.get(9)?, row.get(10)?, row.get(11)?))
+                },
+            )
+            .optional()?;
+        let Some((job, driver, input, checkpoint, saved_digest)) = row else {
+            return Ok(ProgressLookup::Missing);
+        };
+        if driver.as_deref() != Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
+            return Ok(ProgressLookup::OtherDriver);
+        }
+        if input_digest(owner, id, &input) != job.input_digest
+            || checkpoint_digest(&job.input_digest, job.cursor, &checkpoint) != saved_digest
+        {
+            return Err(Error::Corrupt);
+        }
+        Ok(ProgressLookup::OptimizerV2(Box::new(OptimizerV2Snapshot {
+            job,
+            input,
+            checkpoint,
+        })))
+    })
 }
 
 pub(super) fn evidence(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Evidence> {

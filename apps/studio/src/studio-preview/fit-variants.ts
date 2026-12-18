@@ -13,9 +13,75 @@ export type VariantScope = (
   | { kind: "distribution"; feature: boolean; symbolId: string }
 ) & { requiredPayout?: string };
 
-interface StripPatch {
-  length: number;
-  stops: [number, string][];
+export interface StripPatch {
+  readonly length: number;
+  readonly stops: readonly (readonly [number, string])[];
+}
+
+export function applyStripPatch(
+  draft: LinesDraft,
+  reel: number,
+  patch: StripPatch,
+) {
+  return applyStrip(draft, reel, patch);
+}
+
+export function stripArrangementSpec(draft: LinesDraft, reel: number) {
+  const original = draft.strips[reel];
+  if (!original) throw new Error("Choose an existing reel.");
+  const length = original.length;
+  const bounds = reelConstraints(draft, reel);
+  const minLength = bounds.fixed ?? bounds.min ?? length;
+  const maxLength = bounds.fixed ?? bounds.max ?? length;
+  const limits =
+    draft.reelWeights
+      ?.find((entry) => entry.reel === reel)
+      ?.rows.filter(hasArrangementLimits)
+      .map(({ symbolId, minSeparation, maxStack, maxVisible }) => ({
+        symbolId,
+        minSeparation,
+        maxStack,
+        maxVisible,
+      })) ?? [];
+  const fixedCounts = draft.symbols.filter(
+    ({ id, enabled, weight }) =>
+      enabled &&
+      (weight.policy === "Locked" ||
+        bounds.counts.some(({ symbolId }) => id === symbolId)),
+  );
+  const fillSymbols = draft.symbols
+    .filter((symbol) => symbol.enabled && !fixedCounts.includes(symbol))
+    .map(({ id }) => id);
+  return {
+    reel,
+    minLength,
+    maxLength,
+    limits,
+    fillSymbols,
+  };
+}
+
+export function weightGeneSpec(draft: LinesDraft, feature: boolean) {
+  const original = feature ? draft.featureWeights : cellWeightRows(draft);
+  if (!original) return undefined;
+  const baseline = [...original]
+    .sort(([a], [b]) => (a < b ? -1 : Number(a !== b)))
+    .map(([id, value]): [string, number] => [id, value]);
+  const bounds: { symbolId: string; min: number; max: number }[] = [];
+  for (const symbol of distributionSymbols(draft, feature)) {
+    const current = baseline.find(([id]) => id === symbol.id)?.[1];
+    if (current === undefined) continue;
+    const { weight } = symbol;
+    const min = weight.policy === "Bounded" ? weight.min : 0;
+    const max = weight.policy === "Bounded" ? weight.max : maxCellWeight;
+    if (current < min || current > max)
+      throw new Error("Bring the current cell weight within its fit bounds.");
+    if (min < max) bounds.push({ symbolId: symbol.id, min, max });
+  }
+  bounds.sort((a, b) =>
+    a.symbolId < b.symbolId ? -1 : Number(a.symbolId !== b.symbolId),
+  );
+  return bounds.length ? { baseline, bounds } : undefined;
 }
 
 function applyStrip(draft: LinesDraft, reel: number, patch: StripPatch) {

@@ -89,3 +89,36 @@ one, use the stored canonical snapshot and settings with
 `emotiona_contract::optimization::Search::snapshot_at(iteration)` and compare its
 hash to the reported candidate hash. The result distinguishes exhausting this
 discrete space from stopping on an iteration or wall-clock budget.
+
+## Genetic optimization (`lines-optimizer-v2`)
+
+Select `"driver": "lines-optimizer-v2"` on `POST /api/generation/jobs` to run the
+deterministic multi-gene Genetic Algorithm with independent holdout verification
+(`emotiona_contract::optimization::GeneticSearch`).
+
+- **Composable gene layers:** Supports `awards` (line paytable), `counts`
+  (cyclic base reel counts), `baseWeights` (independent base cell weights),
+  `featureWeights` (Free Spins independent cell weights), and `stripArrangements`
+  (cyclic strip arrangement/length mutations, mutually exclusive with `counts` on
+  the same reel). The Gene × Evaluator support matrix is enforced deterministically
+  and `MaximumReturnPolicy` drafts remain blocked.
+- **Configuration & steps:** Supply `config` (`preset`: `quick`, `standard`,
+  `deep`, or `custom`; `generations` `1–64`, `populationSize` `4–64`,
+  `trainingRounds` `32–4,096`, `holdoutRounds` `256–32,768`, `holdoutTopK`
+  `1–16`) and `priority` (`rtp`, `hit`, `edits`, `diversity` weights matching
+  Studio ranking). Small pure-classic cyclic drafts use exact enumeration and skip
+  holdout (`holdoutSteps = 0`); sampled runs perform `1` final holdout step over
+  Baseline + top `K` unique archive finalists. `seedCount = totalGenerations + 1 + holdoutSteps`,
+  and worker claims advance up to `OPTIMIZER_V2_BATCH = 2` steps per lease.
+- **Permit-free streaming `/progress?since=<gen>`:** `GET /api/generation/jobs/{id}/progress?since=<gen>`
+  verifies owner authorization and input/checkpoint digests directly against
+  `generation_jobs` without joining `generation_runs` and without consuming a
+  `run_limit` worker permit. It returns phase (`queued`, `evolving`, `holdout`,
+  `complete`, `time-limit`, `failed`, `cancelled`), `evalsPerSecond`, cumulative
+  rejection counts, and `GenerationSnapshot` telemetry for all generations
+  `>= since`.
+- **Verification & reconstruction:** Every ranked candidate persists its compact
+  full genome (`genome`) and `GeneticEdits` (`edits`), deduplicated by
+  `snapshotHash` keeping fewest edits. Reconstruct and verify any candidate with
+  `GeneticSearch::snapshot_for(&candidate.genome)` and compare its `math_hash()`
+  against `candidate.snapshotHash` before applying.

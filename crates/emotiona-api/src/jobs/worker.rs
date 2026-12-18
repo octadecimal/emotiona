@@ -136,6 +136,7 @@ pub(super) struct Lease {
     created_at: i64,
     claimed_at: i64,
     real: bool,
+    driver: Option<String>,
     allow_stub: bool,
 }
 
@@ -208,7 +209,7 @@ fn claim_pending(
 
     let candidate = tx
         .query_row(
-            "SELECT j.owner, j.id, j.seed_count, j.batches, r.job_id IS NOT NULL
+            "SELECT j.owner, j.id, j.seed_count, j.batches, r.job_id IS NOT NULL, j.driver
                  FROM generation_jobs j
                  JOIN accounts a ON a.id = j.owner
                  LEFT JOIN generation_work_usage u ON u.owner = j.owner AND u.minute = ?2
@@ -228,14 +229,17 @@ fn claim_pending(
                     row.get::<_, u32>(2)?,
                     row.get::<_, u32>(3)?,
                     row.get::<_, bool>(4)?,
+                    row.get::<_, Option<String>>(5)?,
                 ))
             },
         )
         .optional()?;
-    let Some((owner, id, seed_count, batches, is_real)) = candidate else {
+    let Some((owner, id, seed_count, batches, is_real, driver)) = candidate else {
         return Ok(None);
     };
-    let batch = if is_real {
+    let batch = if driver.as_deref() == Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
+        super::optimizer::OPTIMIZER_V2_BATCH
+    } else if is_real {
         let per_bucket: bool = tx
             .query_row(
                 "SELECT CASE WHEN json_valid(CAST(bytes AS TEXT))
@@ -286,6 +290,7 @@ fn claim_pending(
                 created_at: row.get(7)?,
                 claimed_at: now,
                 real: row.get(8)?,
+                driver: driver.clone(),
                 allow_stub,
             })
         },
@@ -320,6 +325,13 @@ pub(super) fn tick(auth: &Auth, allow_stub: bool, try_slot: impl FnOnce() -> boo
     tick_with_cache(auth, allow_stub, &Checkpoints::default(), try_slot)
 }
 
+pub(super) struct Progress {
+    pub(super) cursor: u32,
+    pub(super) ids: Vec<u8>,
+    pub(super) result: Option<Vec<u8>>,
+    pub(super) failure: Option<&'static str>,
+}
+
 pub(super) fn tick_with_cache(
     auth: &Auth,
     allow_stub: bool,
@@ -327,8 +339,12 @@ pub(super) fn tick_with_cache(
     try_slot: impl FnOnce() -> bool,
 ) -> Result<()> {
     if let Some(lease) = claim(auth, allow_stub, try_slot)? {
-        let (progress, verified) = evaluate_cached(&lease, checkpoints);
-        publish_cached(auth, &lease, checkpoints, progress, verified)?;
+        let (progress, verified, rate) = evaluate_with_rate(&lease, checkpoints);
+        let published = publish_cached(auth, &lease, checkpoints, progress, verified)?;
+        if published && let Some(rate) = rate {
+            let mut cache = checkpoints.0.lock().unwrap();
+            Checkpoints::remember_rate(&mut cache.rates, lease.id.clone(), rate);
+        }
     }
     Ok(())
 }
@@ -343,18 +359,12 @@ struct Output<'a> {
     retained_ids: &'a [u32],
 }
 
-pub(super) struct Progress {
-    pub(super) cursor: u32,
-    pub(super) ids: Vec<u8>,
-    pub(super) result: Option<Vec<u8>>,
-    pub(super) failure: Option<&'static str>,
-}
-
 #[cfg(test)]
 pub(super) fn evaluate(lease: &Lease) -> Option<Progress> {
     evaluate_cached(lease, &Checkpoints::default()).0
 }
 
+#[cfg(test)]
 pub(super) fn evaluate_cached(
     lease: &Lease,
     checkpoints: &Checkpoints,
@@ -362,14 +372,26 @@ pub(super) fn evaluate_cached(
     Option<Progress>,
     Option<(String, generation::VerifiedProgress)>,
 ) {
+    let (progress, verified, _) = evaluate_with_rate(lease, checkpoints);
+    (progress, verified)
+}
+
+fn evaluate_with_rate(
+    lease: &Lease,
+    checkpoints: &Checkpoints,
+) -> (
+    Option<Progress>,
+    Option<(String, generation::VerifiedProgress)>,
+    Option<u64>,
+) {
     let Some(bytes) = lease.input.as_deref() else {
-        return (None, None);
+        return (None, None, None);
     };
     if input_digest(lease.owner, &lease.id, bytes) != lease.input_digest
         || checkpoint_digest(&lease.input_digest, lease.cursor, &lease.ids)
             != lease.checkpoint_digest
     {
-        return (None, None);
+        return (None, None, None);
     }
     if lease.real {
         // A warm entry is usable only for the exact verified checkpoint.
@@ -385,12 +407,26 @@ pub(super) fn evaluate_cached(
             &lease.ids,
             verified,
         ) else {
-            return (None, None);
+            return (None, None, None);
         };
         let digest = checkpoint_digest(&lease.input_digest, progress.cursor, &progress.ids);
-        return (Some(progress), Some((digest, verified)));
+        return (Some(progress), Some((digest, verified)), None);
     }
-    (evaluate_legacy(lease, bytes), None)
+    if lease.driver.as_deref() == Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
+        let elapsed = lease.claimed_at.saturating_sub(lease.created_at).max(0) as u64;
+        return match super::optimizer::evaluate_v2(
+            bytes,
+            &lease.snapshot_hash,
+            lease.seed_count,
+            lease.cursor,
+            &lease.ids,
+            elapsed,
+        ) {
+            Some((progress, rate)) => (Some(progress), None, rate),
+            None => (None, None, None),
+        };
+    }
+    (evaluate_legacy(lease, bytes), None, None)
 }
 
 fn evaluate_legacy(lease: &Lease, bytes: &[u8]) -> Option<Progress> {

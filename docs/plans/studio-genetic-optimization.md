@@ -83,13 +83,11 @@ Rules:
 
 ### Slice 2: `lines-optimizer-v2` worker, permit-free `/progress?since=<gen>`, and Studio client contract
 
-- **Status:** in progress
+- **Status:** merged in #290
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 17, 2026.
-
-Add the `"lines-optimizer-v2"` driver in `crates/emotiona-api/src/jobs/` (`optimizer.rs`, `worker.rs`, `store.rs`, `mod.rs`) with `OPTIMIZER_V2_BATCH` claim accounting, compact checkpoint sizing under ephemeral caps, `evalsPerSecond`, and a permit-free owner-checked `/progress?since=<gen>` read path. Update `crates/emotiona-api/OPTIMIZATION.md` and Studio's `fit-settings.ts` (exempting active `freeSpins.symbolId` from cross-tier order), `fit-service.ts`, `fit-session.ts`, `fit-candidate.ts`, `fit-variants.ts`, and `fit-ranking.ts` while keeping Lattice (`lines-optimizer-v1`) as the active UI default until Slice 3 ships.
+Registered the `"lines-optimizer-v2"` driver in `crates/emotiona-api/src/jobs/` (`input.rs`, `optimizer.rs`, `worker.rs`, `store.rs`, `mod.rs`) with `OPTIMIZER_V2_BATCH = 2` claim accounting, compact reservations under ephemeral caps, `evalsPerSecond` throughput, permit-free owner/digest-verified `/progress?since=<gen>` streaming (without joining `generation_runs` or acquiring `run_limit`), and updated `crates/emotiona-api/OPTIMIZATION.md`. Added Studio's composable GA settings builder (exempting active `freeSpins.symbolId` from cross-tier order), full-genome hash verification before Apply, retryable 429/network polling backoff, and holdout-aware ranking/re-ranking disclosure across `fit-settings.ts`, `fit-variants.ts`, `fit-candidate.ts`, `fit-service.ts`, `fit-ranking.ts`, and `fit-session.ts` while keeping Lattice (`lines-optimizer-v1`) as the active UI default until Slice 3 ships.
 
 Rules:
 

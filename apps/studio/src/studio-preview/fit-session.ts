@@ -1,20 +1,53 @@
 import { signal } from "./draft";
 import type { StudioDraft } from "./draft";
 import { registerTourEphemeralJob } from "../tour-v1/ephemeral-jobs";
-import { fitIdentity, resolveFitCandidate } from "./fit-candidate";
+import {
+  fitIdentity,
+  resolveFitCandidate,
+  resolveGeneticCandidate,
+} from "./fit-candidate";
 import {
   fitEvidence,
   fitPresets,
   fitScoring,
   fitWeightTotal,
+  geneticEvidence,
+  geneticScoring,
+  priorityDivergedFromEvolution,
   rankFits,
+  rankGeneticFits,
 } from "./fit-ranking";
 import type { FitGoal, FitPreset, FitWeights } from "./fit-ranking";
-import { cancelFit, runFit } from "./fit-service";
-import type { FitCandidate, FitReport } from "./fit-service";
-import { fitBlockReason, fitSettings, fitTargets } from "./fit-settings";
-import type { FitScope, FitSettings } from "./fit-settings";
+import { cancelFit, runFit, runGeneticFit } from "./fit-service";
+import type {
+  FitCandidate,
+  FitMetrics,
+  FitReport,
+  GeneticCandidate,
+  GeneticGenerationSnapshot,
+  GeneticPhase,
+  GeneticReport,
+  RejectionReason,
+} from "./fit-service";
+import {
+  defaultGeneticScope,
+  fitBlockReason,
+  fitGeneticSettings,
+  fitSettings,
+  fitTargets,
+  geneticBlockReason,
+  geneticPresets,
+} from "./fit-settings";
+import type {
+  FitScope,
+  FitSettings,
+  GeneticConfigInput,
+  GeneticFitSettings,
+  GeneticScope,
+} from "./fit-settings";
 import type { LinesDraft } from "./lines-draft";
+
+export type FitStrategy = "lattice" | "genetic";
 
 type Draft = StudioDraft<LinesDraft>;
 type Revision = ReturnType<Draft["revision"]["get"]>;
@@ -48,6 +81,45 @@ type State =
       problem?: string;
     };
 
+export interface GeneticComparison {
+  readonly revision: Revision;
+  readonly identity: Awaited<ReturnType<typeof fitIdentity>>;
+  readonly settings: GeneticFitSettings;
+  readonly report: GeneticReport;
+  readonly scoring: ReturnType<typeof geneticScoring>;
+  readonly evidence: ReturnType<typeof geneticEvidence>;
+}
+
+export type GeneticState =
+  | { kind: "idle" | "stale" | "cancelled" }
+  | {
+      kind: "running";
+      cursor: number;
+      seedCount?: number;
+      phase: GeneticPhase;
+      totalGenerations: number;
+      generationsCompleted: number;
+      trainingRounds: number;
+      holdoutRounds: number;
+      totalEvaluated: number;
+      uniqueEvaluated: number;
+      evalsPerSecond?: number;
+      baselineTraining: FitMetrics | null;
+      rejections: readonly { reason: RejectionReason; count: number }[];
+      generations: readonly GeneticGenerationSnapshot[];
+    }
+  | { kind: "error"; message: string }
+  | {
+      kind: "report";
+      comparison: GeneticComparison;
+      ranking: ReturnType<typeof rankGeneticFits>;
+      priorityDiverged: boolean;
+      selected?: GeneticCandidate;
+      manualSelection?: true;
+      preview?: LinesDraft;
+      problem?: string;
+    };
+
 const defaultScope: FitScope = { kind: "all", awards: true, reels: false };
 function errorMessage(error: unknown) {
   if (error instanceof DOMException && error.name === "TimeoutError")
@@ -56,8 +128,15 @@ function errorMessage(error: unknown) {
 }
 
 function createFitSession(draft: Draft) {
+  // Keep Lattice (`lines-optimizer-v1`) as the active UI default until Slice 3 ships.
+  const strategy = signal<FitStrategy>("lattice");
   const scope = signal<FitScope>(defaultScope);
+  const geneticScope = signal<GeneticScope>(
+    defaultGeneticScope(draft.revision.get().value),
+  );
+  const geneticConfig = signal<GeneticConfigInput>(geneticPresets.standard);
   const state = signal<State>({ kind: "idle" });
+  const geneticState = signal<GeneticState>({ kind: "idle" });
   const applying = signal(false);
   const appliedRevision = signal<Revision | undefined>(undefined);
   const priority = signal<Priority>({
@@ -70,6 +149,7 @@ function createFitSession(draft: Draft) {
   function reset(kind: "idle" | "stale" | "cancelled") {
     activeJob = undefined;
     state.set({ kind });
+    geneticState.set({ kind });
   }
 
   async function select(
@@ -116,28 +196,118 @@ function createFitSession(draft: Draft) {
     }
   }
 
+  async function selectGenetic(
+    current: Extract<GeneticState, { kind: "report" }>,
+    candidate: GeneticCandidate,
+  ) {
+    if (current.selected === candidate) {
+      geneticState.set(current);
+      return;
+    }
+    const { comparison, ranking, priorityDiverged, manualSelection } = current;
+    geneticState.set({
+      kind: "report",
+      comparison,
+      ranking,
+      priorityDiverged,
+      selected: candidate,
+      ...(manualSelection && { manualSelection }),
+    });
+    function settle(result: { preview: LinesDraft } | { problem: string }) {
+      const latest = geneticState.get();
+      if (
+        latest.kind !== "report" ||
+        latest.comparison !== comparison ||
+        latest.selected !== candidate ||
+        latest.preview ||
+        latest.problem
+      )
+        return;
+      geneticState.set(
+        draft.revision.get() === comparison.revision
+          ? { ...latest, ...result }
+          : { kind: "stale" },
+      );
+    }
+    try {
+      const preview = await resolveGeneticCandidate(
+        comparison.revision.value,
+        candidate,
+        comparison.settings,
+      );
+      settle({ preview });
+    } catch (error) {
+      settle({ problem: errorMessage(error) });
+    }
+  }
+
   function updatePriority(next: Priority) {
     if (applying.get()) return;
     priority.set(next);
     const current = state.get();
     if (
-      current.kind !== "report" ||
-      draft.revision.get() !== current.comparison.revision
-    )
-      return;
-    const ranking = rankFits(current.comparison.evidence, next.weights);
-    const leader = ranking[0]?.candidate;
-    if (leader && !current.manualSelection)
-      void select({ ...current, ranking }, leader);
-    else state.set({ ...current, ranking });
+      current.kind === "report" &&
+      draft.revision.get() === current.comparison.revision
+    ) {
+      const ranking = rankFits(current.comparison.evidence, next.weights);
+      const leader = ranking[0]?.candidate;
+      if (leader && !current.manualSelection)
+        void select({ ...current, ranking }, leader);
+      else state.set({ ...current, ranking });
+    }
+    const currentGenetic = geneticState.get();
+    if (
+      currentGenetic.kind === "report" &&
+      draft.revision.get() === currentGenetic.comparison.revision
+    ) {
+      const ranking = rankGeneticFits(
+        currentGenetic.comparison.evidence,
+        next.weights,
+      );
+      const priorityDiverged = priorityDivergedFromEvolution(
+        next.weights,
+        currentGenetic.comparison.report.priority,
+      );
+      const leader = ranking[0]?.candidate;
+      if (leader && !currentGenetic.manualSelection)
+        void selectGenetic(
+          { ...currentGenetic, ranking, priorityDiverged },
+          leader,
+        );
+      else geneticState.set({ ...currentGenetic, ranking, priorityDiverged });
+    }
   }
 
   return {
+    strategy,
     scope,
+    geneticScope,
+    geneticConfig,
     state,
+    geneticState,
     appliedRevision,
     applying,
     priority,
+    setStrategy(next: FitStrategy) {
+      if (
+        applying.get() ||
+        state.get().kind === "running" ||
+        geneticState.get().kind === "running"
+      )
+        return;
+      if (strategy.get() === next) return;
+      strategy.set(next);
+    },
+    setGeneticScope(next: GeneticScope) {
+      if (applying.get() || geneticState.get().kind === "running") return;
+      geneticState.set({ kind: "idle" });
+      geneticScope.set(next);
+    },
+    setGeneticConfig(next: GeneticConfigInput) {
+      if (applying.get() || geneticState.get().kind === "running") return;
+      geneticState.set({ kind: "idle" });
+      geneticConfig.set(next);
+    },
     setMode(mode: Priority["mode"]) {
       priority.set({ ...priority.get(), mode });
     },
@@ -170,6 +340,10 @@ function createFitSession(draft: Draft) {
         readonly sampleSeed?: readonly number[] | undefined;
       },
     ) {
+      if (strategy.get() === "genetic") {
+        await this.startGenetic(owner, options);
+        return;
+      }
       if (!owner || activeJob || applying.get() || draft.pending.get()) return;
       draft.finishEdit();
       const revision = draft.revision.get();
@@ -269,6 +443,156 @@ function createFitSession(draft: Draft) {
         }
       }
     },
+    async startGenetic(
+      owner: string,
+      options?: {
+        readonly ephemeral?: boolean | undefined;
+        readonly sampleSeed?: readonly number[] | undefined;
+      },
+    ) {
+      if (!owner || activeJob || applying.get() || draft.pending.get()) return;
+      draft.finishEdit();
+      const revision = draft.revision.get();
+      const activeWeights = priority.get().weights;
+      if (
+        fitWeightTotal(
+          activeWeights,
+          fitTargets(revision.value).rtp !== null,
+        ) === 0
+      )
+        return;
+      const message = geneticBlockReason(revision.value, geneticScope.get());
+      if (message) {
+        geneticState.set({ kind: "error", message });
+        return;
+      }
+      const job = { id: crypto.randomUUID().replaceAll("-", ""), owner };
+      activeJob = job;
+      const active = () => activeJob === job;
+      const unsubscribe = draft.revision.subscribe(() => {
+        if (active() && draft.revision.get() !== revision) reset("stale");
+      });
+      const cfg = geneticConfig.get();
+      geneticState.set({
+        kind: "running",
+        cursor: 0,
+        phase: "queued",
+        totalGenerations: cfg.generations,
+        generationsCompleted: 0,
+        trainingRounds: cfg.trainingRounds,
+        holdoutRounds: cfg.holdoutRounds,
+        totalEvaluated: 0,
+        uniqueEvaluated: 0,
+        baselineTraining: null,
+        rejections: [],
+        generations: [],
+      });
+      let submitted = false;
+      let terminal = false;
+      let cancelledByTour = false;
+      const unregisterTourJob = options?.ephemeral
+        ? registerTourEphemeralJob(job.id, () => {
+            if (active()) reset("cancelled");
+            if (submitted && !terminal && !cancelledByTour) {
+              cancelledByTour = true;
+              return cancelFit(job).catch(() => undefined);
+            }
+            return undefined;
+          })
+        : undefined;
+      try {
+        const sampleSeed = options?.sampleSeed
+          ? [...options.sampleSeed]
+          : Array.from(crypto.getRandomValues(new Uint8Array(32)));
+        const settings = fitGeneticSettings(
+          revision.value,
+          geneticScope.get(),
+          cfg,
+          activeWeights,
+          sampleSeed,
+        );
+        const identity = await fitIdentity(revision.value);
+        if (!active()) return;
+        submitted = true;
+        const streamed = new Map<number, GeneticGenerationSnapshot>();
+        const outcome = await runGeneticFit(
+          {
+            ...job,
+            ...identity,
+            settings,
+            ...(options?.ephemeral ? { ephemeral: true } : {}),
+          },
+          active,
+          (progress) => {
+            for (const gen of progress.generations) {
+              streamed.set(gen.generation, gen);
+            }
+            const generations = Array.from(streamed.values()).sort(
+              (a, b) => a.generation - b.generation,
+            );
+            geneticState.set({
+              kind: "running",
+              cursor: progress.cursor,
+              seedCount: progress.seedCount,
+              phase: progress.phase,
+              totalGenerations: progress.totalGenerations,
+              generationsCompleted: progress.generationsCompleted,
+              trainingRounds: progress.trainingRounds,
+              holdoutRounds: progress.holdoutRounds,
+              totalEvaluated: progress.totalEvaluated,
+              uniqueEvaluated: progress.uniqueEvaluated,
+              ...(progress.evalsPerSecond !== undefined && {
+                evalsPerSecond: progress.evalsPerSecond,
+              }),
+              baselineTraining: progress.baselineTrainingMetrics,
+              rejections: progress.rejections,
+              generations,
+            });
+          },
+        );
+        if (!active()) return;
+        terminal = true;
+        if (outcome.kind === "cancelled") {
+          geneticState.set({ kind: "cancelled" });
+          return;
+        }
+        const report = outcome.report;
+        const scoring = geneticScoring(revision.value, report);
+        const comparison: GeneticComparison = {
+          revision,
+          identity,
+          settings,
+          report,
+          scoring,
+          evidence: geneticEvidence(report, identity.mathHash, scoring),
+        };
+        const currentWeights = priority.get().weights;
+        const ranking = rankGeneticFits(comparison.evidence, currentWeights);
+        const priorityDiverged = priorityDivergedFromEvolution(
+          currentWeights,
+          report.priority,
+        );
+        const first = ranking[0]?.candidate;
+        const result = {
+          kind: "report",
+          comparison,
+          ranking,
+          priorityDiverged,
+        } as const;
+        if (first) await selectGenetic(result, first);
+        else geneticState.set(result);
+      } catch (error) {
+        if (active())
+          geneticState.set({ kind: "error", message: errorMessage(error) });
+      } finally {
+        unsubscribe();
+        unregisterTourJob?.();
+        if (active()) activeJob = undefined;
+        if (submitted && !terminal && !cancelledByTour) {
+          await cancelFit(job).catch(() => undefined);
+        }
+      }
+    },
     select(candidate: FitCandidate) {
       const current = state.get();
       if (
@@ -283,10 +607,70 @@ function createFitSession(draft: Draft) {
       }
       void select({ ...current, manualSelection: true }, candidate);
     },
+    selectGenetic(candidate: GeneticCandidate) {
+      const current = geneticState.get();
+      if (
+        current.kind !== "report" ||
+        applying.get() ||
+        !current.ranking.some((row) => row.candidate === candidate)
+      )
+        return;
+      if (draft.revision.get() !== current.comparison.revision) {
+        reset("stale");
+        return;
+      }
+      void selectGenetic({ ...current, manualSelection: true }, candidate);
+    },
     cancel(this: void) {
-      if (state.get().kind === "running") reset("cancelled");
+      if (
+        state.get().kind === "running" ||
+        geneticState.get().kind === "running"
+      )
+        reset("cancelled");
     },
     async apply() {
+      if (strategy.get() === "genetic") {
+        const current = geneticState.get();
+        if (
+          current.kind !== "report" ||
+          !current.preview ||
+          !current.selected ||
+          !current.ranking.length ||
+          applying.get() ||
+          draft.pending.get()
+        )
+          return;
+        const { revision, identity } = current.comparison;
+        const preview = current.preview;
+        draft.finishEdit();
+        if (draft.revision.get() !== revision) {
+          reset("stale");
+          return;
+        }
+        applying.set(true);
+        try {
+          const live = await fitIdentity(draft.revision.get().value);
+          if (geneticState.get() !== current || draft.pending.get()) return;
+          if (
+            draft.revision.get() !== revision ||
+            live.mathHash !== identity.mathHash ||
+            live.targetHash !== identity.targetHash ||
+            geneticBlockReason(draft.revision.get().value, geneticScope.get())
+          ) {
+            reset("stale");
+            return;
+          }
+          draft.edit("Apply candidate fit", () => preview);
+          appliedRevision.set(draft.revision.get());
+          reset("idle");
+        } catch (error) {
+          if (geneticState.get() === current)
+            geneticState.set({ ...current, problem: errorMessage(error) });
+        } finally {
+          applying.set(false);
+        }
+        return;
+      }
       const current = state.get();
       if (
         current.kind !== "report" ||

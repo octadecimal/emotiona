@@ -18,7 +18,7 @@ pub(crate) use worker::{Checkpoints, run};
 use axum::{
     Extension, Json, Router,
     body::to_bytes,
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
         header::{CACHE_CONTROL, CONTENT_TYPE, ETAG},
@@ -329,7 +329,12 @@ async fn status(
     }
     blocking(move || {
         let mut job = store::get(&state.auth, &account, &id, state.generation_stub)?;
-        job.rounds_per_second = state.generation_checkpoints.rounds_per_second(&job.id);
+        let rate = state.generation_checkpoints.rounds_per_second(&job.id);
+        if job.driver.as_deref() == Some(optimizer::OPTIMIZER_V2_DRIVER) {
+            job.evals_per_second = rate;
+        } else {
+            job.rounds_per_second = rate;
+        }
         Ok(Json(job))
     })
     .await
@@ -627,11 +632,36 @@ async fn compatible(
     blocking(move || store::compatible(&auth, &account, &id).map(Json)).await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProgressQuery {
+    since: Option<u32>,
+}
+
 async fn progress(
     State(state): State<AppState>,
     Extension(account): Extension<CurrentAccount>,
     Path(id): Path<String>,
+    Query(query): Query<ProgressQuery>,
 ) -> Result<impl IntoResponse> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    // Permit-free, owner/digest-verified read path for `lines-optimizer-v2`.
+    // Never acquires a `run_limit` worker permit or joins `generation_runs`.
+    let auth = state.auth.clone();
+    let acct = account.clone();
+    let job_id = id.clone();
+    match blocking(move || store::lookup_progress_driver(&auth, &acct, &job_id)).await? {
+        store::ProgressLookup::OptimizerV2(snapshot) => {
+            let rate = state.generation_checkpoints.rounds_per_second(&id);
+            let bytes =
+                blocking(move || optimizer::progress_v2(&snapshot, query.since, rate)).await?;
+            return json_artifact(&input::digest(&bytes), bytes);
+        }
+        store::ProgressLookup::Missing => return Err(Error::Missing),
+        store::ProgressLookup::OtherDriver => {}
+    }
     inspect(state, account, id, None).await
 }
 

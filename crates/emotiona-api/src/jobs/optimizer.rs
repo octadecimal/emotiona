@@ -4,7 +4,10 @@ use std::{
 };
 
 use emotiona_contract::{
-    optimization::{Attempt, Candidate, Method, Metrics, Rejection, Search, Settings, StopReason},
+    optimization::{
+        Attempt, Candidate, DRIVER_V2, GenerationSnapshot, GeneticCheckpoint, GeneticSearch,
+        GeneticSettings, Method, Metrics, Rejection, Search, Settings, StopReason,
+    },
     resolution::{read_canonical_lines, resolve_lines},
 };
 use serde::{Deserialize, Serialize};
@@ -13,10 +16,13 @@ use serde_json::value::RawValue;
 use super::{
     Error, Result,
     input::{BATCH, MAX_INPUT, Prepared},
+    store::OptimizerV2Snapshot,
     worker::Progress,
 };
 
 const DRIVER: &str = "lines-optimizer-v1";
+pub(super) const OPTIMIZER_V2_DRIVER: &str = DRIVER_V2;
+pub(super) const OPTIMIZER_V2_BATCH: u32 = 2;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -197,4 +203,253 @@ fn report<'a>(
         rejections,
         convergence,
     }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InputV2 {
+    driver: String,
+    snapshot_hash: String,
+    snapshot: Box<RawValue>,
+    target_hash: Option<String>,
+    settings: GeneticSettings,
+}
+
+pub(super) fn prepare_v2(
+    draft: &RawValue,
+    settings: &RawValue,
+    ephemeral: bool,
+) -> Result<Prepared> {
+    let source = resolve_lines(draft.get()).map_err(|_| Error::Invalid)?;
+    let settings: GeneticSettings =
+        serde_json::from_str(settings.get()).map_err(|_| Error::Invalid)?;
+    let search = GeneticSearch::new(&source, &settings).ok_or(Error::Invalid)?;
+    let seed_count = search.total_steps();
+    let snapshot_hash = source.math_hash().to_owned();
+    let eligible_edits = search.space().eligible_edits();
+    let gen_count = (search.total_generations() + 1) as usize;
+    let pop = settings.config.population_size as usize;
+    let strip_arr_count = settings.strip_arrangements.len();
+    let input = InputV2 {
+        driver: OPTIMIZER_V2_DRIVER.into(),
+        snapshot_hash: snapshot_hash.clone(),
+        snapshot: serde_json::from_slice(source.canonical_math())?,
+        target_hash: source.target_hash().map(str::to_owned),
+        settings,
+    };
+    let bytes = serde_json::to_vec(&input)?;
+    if bytes.len() > MAX_INPUT {
+        return Err(Error::Limit("input_bytes"));
+    }
+    // Reserve bounded space for input + compact GeneticCheckpoint + terminal GeneticReport,
+    // staying comfortably below the 16 MiB ephemeral storage cap.
+    let edit_budget = 96 * eligible_edits.max(1) + strip_arr_count * 2048;
+    let gen_bytes = 768 + edit_budget + pop * 280;
+    let eval_cache_bytes = gen_count * pop * 220;
+    let archive_bytes = 128 * (1024 + edit_budget);
+    let checkpoint_est = gen_count * gen_bytes + eval_cache_bytes + archive_bytes + 64 * 1024;
+    let report_est = gen_count * gen_bytes + archive_bytes + 64 * 1024;
+    let max_reservation = if ephemeral {
+        7 * 1024 * 1024
+    } else {
+        12 * 1024 * 1024
+    };
+    let reservation = (bytes.len() + checkpoint_est + report_est).min(max_reservation);
+    Ok(Prepared {
+        driver: OPTIMIZER_V2_DRIVER,
+        snapshot_hash,
+        seed_count,
+        bytes,
+        reservation,
+        ephemeral,
+    })
+}
+
+pub(super) fn evaluate_v2(
+    bytes: &[u8],
+    snapshot_hash: &str,
+    step_count: u32,
+    cursor: u32,
+    checkpoint: &[u8],
+    elapsed_seconds: u64,
+) -> Option<(Progress, Option<u64>)> {
+    let started = Instant::now();
+    if bytes.len() > MAX_INPUT || cursor >= step_count {
+        return None;
+    }
+    let input: InputV2 = serde_json::from_slice(bytes).ok()?;
+    if input.driver != OPTIMIZER_V2_DRIVER
+        || input.snapshot_hash != snapshot_hash
+        || serde_json::to_vec(&input).ok()? != bytes
+    {
+        return None;
+    }
+    let source = read_canonical_lines(input.snapshot.get().as_bytes()).ok()?;
+    if source.math_hash() != snapshot_hash {
+        return None;
+    }
+    let search = GeneticSearch::new(&source, &input.settings)?;
+    if search.total_steps() != step_count {
+        return None;
+    }
+    let mut state: GeneticCheckpoint = if cursor == 0 && checkpoint == b"[]" {
+        search.initial_checkpoint()
+    } else {
+        let parsed: GeneticCheckpoint = serde_json::from_slice(checkpoint).ok()?;
+        if parsed.completed_steps != cursor || parsed.baseline_hash != snapshot_hash {
+            return None;
+        }
+        parsed
+    };
+
+    let remaining = input
+        .settings
+        .max_seconds
+        .map(|seconds| Duration::from_secs(u64::from(seconds).saturating_sub(elapsed_seconds)));
+    let evals_before = state.total_evaluated;
+    let mut timed_out = false;
+    for _ in 0..OPTIMIZER_V2_BATCH {
+        if state.completed_steps >= step_count {
+            break;
+        }
+        if remaining.is_some_and(|duration| started.elapsed() >= duration) {
+            timed_out = true;
+            break;
+        }
+        if !search.step(&mut state) {
+            break;
+        }
+    }
+
+    let elapsed_secs = started.elapsed().as_secs_f64();
+    let evals_delta = state.total_evaluated.saturating_sub(evals_before);
+    let evals_per_second = if evals_delta > 0 && elapsed_secs > 0.0 {
+        Some(((f64::from(evals_delta) / elapsed_secs).round() as u64).max(1))
+    } else {
+        None
+    };
+
+    let next_cursor = state.completed_steps;
+    let result = if timed_out || next_cursor == step_count {
+        let report = search.report(&state, input.target_hash.clone(), timed_out);
+        Some(serde_json::to_vec(&report).ok()?)
+    } else {
+        None
+    };
+    Some((
+        Progress {
+            cursor: next_cursor,
+            ids: serde_json::to_vec(&state).ok()?,
+            result,
+            failure: timed_out.then_some("time_limit"),
+        },
+        evals_per_second,
+    ))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressV2<'a> {
+    version: u8,
+    driver: &'static str,
+    id: &'a str,
+    state: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<&'a str>,
+    phase: &'static str,
+    snapshot_hash: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_hash: Option<&'a str>,
+    cursor: u32,
+    seed_count: u32,
+    since: u32,
+    method: Method,
+    training_rounds: usize,
+    holdout_rounds: usize,
+    total_generations: u32,
+    generations_completed: u32,
+    holdout_steps: u32,
+    population_size: u32,
+    total_evaluated: u32,
+    unique_evaluated: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evals_per_second: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baseline_training_metrics: Option<&'a Metrics>,
+    rejections: &'a BTreeMap<Rejection, u32>,
+    generations: Vec<&'a GenerationSnapshot>,
+}
+
+pub(super) fn progress_v2(
+    snapshot: &OptimizerV2Snapshot,
+    since: Option<u32>,
+    evals_per_second: Option<u64>,
+) -> Result<Vec<u8>> {
+    let input: InputV2 = serde_json::from_slice(&snapshot.input).map_err(|_| Error::Corrupt)?;
+    if input.driver != OPTIMIZER_V2_DRIVER || input.snapshot_hash != snapshot.job.snapshot_hash {
+        return Err(Error::Corrupt);
+    }
+    let source =
+        read_canonical_lines(input.snapshot.get().as_bytes()).map_err(|_| Error::Corrupt)?;
+    if source.math_hash() != snapshot.job.snapshot_hash {
+        return Err(Error::Corrupt);
+    }
+    let search = GeneticSearch::new(&source, &input.settings).ok_or(Error::Corrupt)?;
+    let state: GeneticCheckpoint = if snapshot.job.cursor == 0 && snapshot.checkpoint == b"[]" {
+        search.initial_checkpoint()
+    } else {
+        let parsed: GeneticCheckpoint =
+            serde_json::from_slice(&snapshot.checkpoint).map_err(|_| Error::Corrupt)?;
+        if parsed.completed_steps != snapshot.job.cursor
+            || parsed.baseline_hash != snapshot.job.snapshot_hash
+        {
+            return Err(Error::Corrupt);
+        }
+        parsed
+    };
+    let since_gen = since.unwrap_or(0);
+    let total_generations = search.total_generations();
+    let holdout_steps = search.holdout_steps();
+    let gen_steps = total_generations + 1;
+    let phase = match snapshot.job.state.as_str() {
+        "succeeded" => "complete",
+        "cancelled" => "cancelled",
+        "failed" if snapshot.job.failure.as_deref() == Some("time_limit") => "time-limit",
+        "failed" => "failed",
+        "queued" if snapshot.job.cursor == 0 => "queued",
+        _ if holdout_steps > 0 && snapshot.job.cursor >= gen_steps => "holdout",
+        _ => "evolving",
+    };
+    let generations: Vec<&GenerationSnapshot> = state
+        .generations
+        .iter()
+        .filter(|entry| entry.generation >= since_gen)
+        .collect();
+    let payload = ProgressV2 {
+        version: 2,
+        driver: OPTIMIZER_V2_DRIVER,
+        id: &snapshot.job.id,
+        state: &snapshot.job.state,
+        failure: snapshot.job.failure.as_deref(),
+        phase,
+        snapshot_hash: &snapshot.job.snapshot_hash,
+        target_hash: input.target_hash.as_deref(),
+        cursor: snapshot.job.cursor,
+        seed_count: snapshot.job.seed_count,
+        since: since_gen,
+        method: search.method(),
+        training_rounds: search.training_rounds(),
+        holdout_rounds: search.holdout_rounds(),
+        total_generations,
+        generations_completed: state.generations.len().saturating_sub(1) as u32,
+        holdout_steps,
+        population_size: input.settings.config.population_size,
+        total_evaluated: state.total_evaluated,
+        unique_evaluated: state.unique_evaluated,
+        evals_per_second,
+        baseline_training_metrics: state.baseline_training_metrics.as_ref(),
+        rejections: &state.total_rejections,
+        generations,
+    };
+    Ok(serde_json::to_vec(&payload)?)
 }

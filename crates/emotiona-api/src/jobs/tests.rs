@@ -3138,3 +3138,271 @@ async fn stub_driver_rejects_ephemeral_flag_with_400() {
         assert_eq!(body["error"]["code"], "invalid_job_input");
     }
 }
+
+#[tokio::test]
+async fn lines_optimizer_v2_streams_permit_free_progress_and_completes_without_work_limit() {
+    let store = Store::new();
+    let auth = &store.auth;
+    auth.create_member("b", "test").unwrap();
+    let session_a = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie_a = format!("__Host-emotiona_session={}", session_a.token);
+    let session_b = auth.sign_in("b", "test", "127.0.0.1").unwrap();
+    let cookie_b = format!("__Host-emotiona_session={}", session_b.token);
+
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let run_limit = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let mut config = crate::Config::new(auth.clone());
+    config.run_limit = run_limit.clone();
+    let router = crate::app_with_checkpoints(config, checkpoints.clone()).unwrap();
+
+    let draft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+    ))
+    .unwrap();
+    let job_id = id(901);
+    let submission = json!({
+        "version": 1,
+        "driver": "lines-optimizer-v2",
+        "id": job_id,
+        "owner": "a",
+        "ephemeral": true,
+        "draft": draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 5,
+                "populationSize": 6,
+                "trainingRounds": 64,
+                "holdoutRounds": 256,
+                "holdoutTopK": 3
+            },
+            "maxSeconds": 60,
+            "sampleSeed": vec![7u8; 32],
+            "cap": "10000000",
+            "targetRtp": "960000",
+            "targetHitPpm": 350000,
+            "priority": { "rtp": 85, "hit": 25, "edits": 10, "diversity": 10 },
+            "awards": [
+                { "symbolId": "cherry", "count": 3, "min": "500000", "max": "1500000", "increment": "500000" },
+                { "symbolId": "seven", "count": 5, "min": "2000000", "max": "6000000", "increment": "500000" }
+            ],
+            "featureWeights": {
+                "baseline": [
+                    ["bell", 40], ["cherry", 16], ["diamond", 16],
+                    ["lemon", 12], ["seven", 12], ["star", 4]
+                ],
+                "bounds": [
+                    { "symbolId": "bell", "min": 4, "max": 60 },
+                    { "symbolId": "star", "min": 1, "max": 12 }
+                ]
+            }
+        }
+    });
+
+    let (status, created) = api_call(
+        &router,
+        &cookie_a,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    // 5 evolved gens + Gen 0 + 1 holdout step = 7 steps.
+    assert_eq!(created["seedCount"], 7);
+    assert_eq!(created["cursor"], 0);
+    assert_eq!(created["state"], "queued");
+
+    // Exhaust ALL `run_limit` permits and verify `/progress` STILL succeeds (permit-free!).
+    let _held_permit = run_limit.clone().acquire_owned().await.unwrap();
+    let (status, queued_progress) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status, 200,
+        "permit-free progress failed: {queued_progress}"
+    );
+    assert_eq!(queued_progress["driver"], "lines-optimizer-v2");
+    assert_eq!(queued_progress["phase"], "queued");
+    assert_eq!(queued_progress["generations"].as_array().unwrap().len(), 0);
+
+    // Owner isolation: user `b` cannot read `a`'s optimizer v2 progress.
+    let (status, _) = api_call(
+        &router,
+        &cookie_b,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    // Tick 1: advances cursor by OPTIMIZER_V2_BATCH (2) -> Gen 0 and Gen 1.
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, p1) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{p1}");
+    assert_eq!(p1["cursor"], 2);
+    assert_eq!(p1["phase"], "evolving");
+    assert_eq!(p1["generations"].as_array().unwrap().len(), 2);
+    assert!(p1["evalsPerSecond"].as_u64().unwrap_or(0) >= 1);
+
+    // Status endpoint also exposes `evalsPerSecond` (and not `roundsPerSecond`).
+    let (status, job_status) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{job_status}");
+    assert!(job_status["evalsPerSecond"].as_u64().unwrap_or(0) >= 1);
+    assert!(job_status.get("roundsPerSecond").is_none());
+
+    // Incremental `?since=2` returns only generations >= 2.
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, p2) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=2"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{p2}");
+    assert_eq!(p2["cursor"], 4);
+    let gens = p2["generations"].as_array().unwrap();
+    assert_eq!(gens.len(), 2);
+    assert_eq!(gens[0]["generation"], 2);
+    assert_eq!(gens[1]["generation"], 3);
+
+    // Tick 3: cursor 4 -> 6 (Gen 4, Gen 5 -> ready for holdout!).
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, p3) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=4"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{p3}");
+    assert_eq!(p3["cursor"], 6);
+    assert_eq!(p3["phase"], "holdout");
+
+    // Tick 4: runs holdout verification and finishes (cursor == 7, no work_limit failure!).
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, final_job) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{final_job}");
+    assert_eq!(final_job["state"], "succeeded");
+    assert_eq!(final_job["cursor"], 7);
+
+    let (status, report_json) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{report_json}");
+    let report: emotiona_contract::optimization::GeneticReport =
+        serde_json::from_value(report_json).unwrap();
+    assert!(report.holdout_verified);
+    assert_eq!(report.generations.len(), 6);
+    assert!(!report.ranked.is_empty());
+}
+
+#[tokio::test]
+async fn lines_optimizer_v2_enforces_cancellation_fencing_and_digest_integrity() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let router = crate::try_app(crate::Config::new(auth.clone())).unwrap();
+
+    let draft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+    ))
+    .unwrap();
+    let job_id = id(902);
+    let submission = json!({
+        "version": 1,
+        "driver": "lines-optimizer-v2",
+        "id": job_id,
+        "owner": "a",
+        "ephemeral": true,
+        "draft": draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 2,
+                "populationSize": 4,
+                "trainingRounds": 32,
+                "holdoutRounds": 256,
+                "holdoutTopK": 2
+            },
+            "sampleSeed": vec![11u8; 32],
+            "cap": "10000000",
+            "targetRtp": "960000",
+            "targetHitPpm": 350000,
+            "awards": [
+                { "symbolId": "cherry", "count": 3, "min": "500000", "max": "1500000", "increment": "500000" }
+            ]
+        }
+    });
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202);
+
+    // Claim a lease, cancel the job mid-flight, then attempt to publish -> fenced!
+    let lease = worker::claim(auth, false, || true).unwrap().unwrap();
+    let (status, cancelled) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{job_id}/cancel"),
+        Some(json!({ "owner": "a" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{cancelled}");
+    assert_eq!(cancelled["state"], "cancelled");
+
+    let progress = worker::evaluate(&lease);
+    assert!(progress.is_some());
+    assert!(!worker::publish(auth, &lease, progress).unwrap());
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+}

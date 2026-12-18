@@ -4,8 +4,13 @@ import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
 import { activeLines, tiers } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
-import { fitVariants } from "./fit-variants";
+import {
+  fitVariants,
+  stripArrangementSpec,
+  weightGeneSpec,
+} from "./fit-variants";
 import type { VariantScope } from "./fit-variants";
+import type { FitWeights } from "./fit-ranking";
 import { readPayCell } from "./paytable-model";
 import { countStops, reelConstraints } from "./reel-constraints";
 import { hasArrangementLimits } from "./reel-weighting";
@@ -59,6 +64,7 @@ function awardSettings(draft: LinesDraft, scope: FitScope) {
   const rows = new Map(
     draft.symbols.map((symbol) => [symbol.id, tiers.indexOf(symbol.tier)]),
   );
+  const exemptScatterId = draft.freeSpins?.symbolId;
   const cells = draft.awards.map(({ symbolId, count, multiplier }) => {
     const key = { symbolId, count };
     const { rule, increment, policy } = readPayCell(draft, key);
@@ -104,7 +110,9 @@ function awardSettings(draft: LinesDraft, scope: FitScope) {
     for (const peer of cells.slice(index + 1)) {
       if (
         cell.key.symbolId === peer.key.symbolId ||
-        cell.key.count !== peer.key.count
+        cell.key.count !== peer.key.count ||
+        cell.key.symbolId === exemptScatterId ||
+        peer.key.symbolId === exemptScatterId
       )
         continue;
       const a = rows.get(cell.key.symbolId) ?? 0;
@@ -271,3 +279,297 @@ export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
   if (draft.source === "independent") return fitSourceHelp;
   return undefined;
 }
+
+export type GeneticPresetKey = "quick" | "standard" | "deep" | "custom";
+
+export interface GeneticConfigInput {
+  readonly preset: GeneticPresetKey;
+  readonly generations: number;
+  readonly populationSize: number;
+  readonly trainingRounds: number;
+  readonly holdoutRounds: number;
+  readonly holdoutTopK: number;
+  readonly elitismCount?: number;
+  readonly tournamentSize?: number;
+  readonly crossoverRatePpm?: number;
+  readonly mutationRatePpm?: number;
+}
+
+export const geneticPresets: Readonly<
+  Record<Exclude<GeneticPresetKey, "custom">, GeneticConfigInput>
+> = {
+  quick: {
+    preset: "quick",
+    generations: 16,
+    populationSize: 16,
+    trainingRounds: 256,
+    holdoutRounds: 8_192,
+    holdoutTopK: 8,
+  },
+  standard: {
+    preset: "standard",
+    generations: 24,
+    populationSize: 24,
+    trainingRounds: 512,
+    holdoutRounds: 16_384,
+    holdoutTopK: 8,
+  },
+  deep: {
+    preset: "deep",
+    generations: 40,
+    populationSize: 32,
+    trainingRounds: 1_024,
+    holdoutRounds: 16_384,
+    holdoutTopK: 8,
+  },
+};
+
+export interface GeneticGeneSupport {
+  readonly awards: boolean;
+  readonly reelCounts: boolean;
+  readonly baseWeights: boolean;
+  readonly featureWeights: boolean;
+  readonly stripArrangement: boolean;
+  readonly blockedReason?: string;
+  readonly winRulesNonLineDisclosure: boolean;
+  readonly gridEffectsDisclosure: boolean;
+}
+
+export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
+  if (draft.maximumReturnPolicy) {
+    return {
+      awards: false,
+      reelCounts: false,
+      baseWeights: false,
+      featureWeights: false,
+      stripArrangement: false,
+      blockedReason: "Fit requires the Hard stop maximum return policy.",
+      winRulesNonLineDisclosure: false,
+      gridEffectsDisclosure: false,
+    };
+  }
+  const isIndependent = draft.source === "independent";
+  const hasFeatureWeights = Boolean(draft.freeSpins && draft.featureWeights);
+  return {
+    awards: true,
+    reelCounts: !isIndependent,
+    baseWeights: isIndependent,
+    featureWeights: hasFeatureWeights,
+    stripArrangement: !isIndependent,
+    winRulesNonLineDisclosure: Boolean(
+      draft.winRules?.rules.some((rule) => rule.kind !== "line"),
+    ),
+    gridEffectsDisclosure: draft.gridEffects !== undefined,
+  };
+}
+
+export interface GeneticScope {
+  readonly awards: boolean;
+  readonly reelCounts: boolean;
+  readonly baseWeights: boolean;
+  readonly featureWeights: boolean;
+  readonly stripArrangement: boolean;
+  readonly reel?: number;
+  readonly paytableSymbolId?: string;
+  readonly requiredPayout?: string;
+}
+
+export function defaultGeneticScope(draft: LinesDraft): GeneticScope {
+  const support = geneticGeneSupport(draft);
+  return {
+    awards: support.awards,
+    reelCounts: support.reelCounts,
+    baseWeights: support.baseWeights,
+    featureWeights: support.featureWeights,
+    stripArrangement: false,
+  };
+}
+
+export function geneticBlockReason(
+  draft: LinesDraft,
+  scope?: GeneticScope,
+): string | undefined {
+  const support = geneticGeneSupport(draft);
+  if (support.blockedReason) return support.blockedReason;
+  if (!scope) return undefined;
+  const anyEnabled =
+    (scope.awards && support.awards) ||
+    (scope.reelCounts && support.reelCounts) ||
+    (scope.baseWeights && support.baseWeights) ||
+    (scope.featureWeights && support.featureWeights) ||
+    (scope.stripArrangement && support.stripArrangement);
+  if (!anyEnabled) {
+    return "Select at least one supported parameter group to optimize.";
+  }
+  return undefined;
+}
+
+const geneticMaxSeconds = 120;
+
+export function fitGeneticSettings(
+  draft: LinesDraft,
+  scope: GeneticScope,
+  config: GeneticConfigInput,
+  priority: FitWeights,
+  sampleSeed: number[],
+) {
+  const support = geneticGeneSupport(draft);
+  if (support.blockedReason) throw new Error(support.blockedReason);
+  const target = fitTargets(draft);
+  const stopLocks =
+    draft.source === "independent" ? [] : [...(draft.lockedStops ?? [])];
+  const countLocks =
+    draft.source === "independent"
+      ? []
+      : (draft.reelConstraints ?? []).flatMap(({ reel, counts }) =>
+          counts.map((lock) => ({ reel, ...lock })),
+        );
+
+  const requiredPayout = scope.requiredPayout;
+  if (requiredPayout && !plannedExactPayouts(draft).includes(requiredPayout))
+    throw new Error("Choose an exact payout from the current planned mix.");
+  const requiredPayouts = requiredPayout ? [requiredPayout] : [];
+
+  // 1. Awards
+  const awardScope: FitScope =
+    scope.awards && support.awards
+      ? scope.paytableSymbolId
+        ? { kind: "paytable", symbolId: scope.paytableSymbolId }
+        : { kind: "all", awards: true, reels: false }
+      : { kind: "all", awards: false, reels: false };
+  const pay = awardSettings(draft, awardScope);
+
+  // 2. Strip arrangements (mutually exclusive with reelCounts on the same reel)
+  const stripArrangements =
+    scope.stripArrangement && support.stripArrangement
+      ? (scope.reel !== undefined ? [scope.reel] : [0, 1, 2, 3, 4]).map(
+          (reel) => {
+            for (const { id, enabled, weight } of draft.symbols) {
+              if (
+                enabled &&
+                weight.policy === "Locked" &&
+                !countLocks.some(
+                  (lock) => lock.reel === reel && lock.symbolId === id,
+                )
+              ) {
+                countLocks.push({
+                  reel,
+                  symbolId: id,
+                  count: countStops(draft.strips[reel] ?? [], id),
+                });
+              }
+            }
+            return stripArrangementSpec(draft, reel);
+          },
+        )
+      : [];
+  const arrangedReels = new Set(stripArrangements.map((entry) => entry.reel));
+
+  // 3. Base cyclic reel counts (excluding reels with arrangement limits or StripArrangement)
+  const countScope: FitScope =
+    scope.reelCounts && support.reelCounts
+      ? scope.reel !== undefined
+        ? { kind: "reel", reel: scope.reel }
+        : { kind: "all", awards: false, reels: true }
+      : { kind: "all", awards: false, reels: false };
+  const { included, excluded } = fitCountScope(draft, countScope);
+  const counts = draft.strips.flatMap((strip, reel) => {
+    if (!included.includes(reel) || arrangedReels.has(reel)) return [];
+    const locks = stopLocks.filter((lock) => lock.reel === reel);
+    const fixedCounts = reelConstraints(draft, reel).counts;
+    const adjustable = draft.symbols.filter(
+      ({ id, enabled, weight }) =>
+        enabled &&
+        weight.policy !== "Locked" &&
+        !fixedCounts.some(({ symbolId }) => symbolId === id),
+    );
+    const movable = adjustable.reduce(
+      (total, { id }) =>
+        total +
+        countStops(strip, id) -
+        locks.filter(({ stop }) => strip[stop] === id).length,
+      0,
+    );
+    if (!movable || adjustable.length < 2) return [];
+    return adjustable.map(({ id: symbolId }) => {
+      const minCount = locks.filter(
+        ({ stop }) => strip[stop] === symbolId,
+      ).length;
+      return { reel, symbolId, min: minCount, max: minCount + movable };
+    });
+  });
+
+  // 4. Base independent weights & Free Spins feature weights
+  const baseWeights =
+    scope.baseWeights && support.baseWeights
+      ? weightGeneSpec(draft, false)
+      : undefined;
+  const featureWeights =
+    scope.featureWeights && support.featureWeights
+      ? weightGeneSpec(draft, true)
+      : undefined;
+
+  const adjustableTotal =
+    pay.awards.length +
+    counts.length +
+    (baseWeights?.bounds.length ?? 0) +
+    (featureWeights?.bounds.length ?? 0) +
+    stripArrangements.length;
+
+  if (adjustableTotal === 0) {
+    throw new Error(
+      excluded.length
+        ? `There are no adjustable parameters in this scope. ${fitArrangementHelp}`
+        : "There are no adjustable parameters in this scope.",
+    );
+  }
+
+  return {
+    config: {
+      preset: config.preset,
+      generations: config.generations,
+      populationSize: config.populationSize,
+      trainingRounds: config.trainingRounds,
+      holdoutRounds: config.holdoutRounds,
+      holdoutTopK: config.holdoutTopK,
+      ...(config.elitismCount !== undefined && {
+        elitismCount: config.elitismCount,
+      }),
+      ...(config.tournamentSize !== undefined && {
+        tournamentSize: config.tournamentSize,
+      }),
+      ...(config.crossoverRatePpm !== undefined && {
+        crossoverRatePpm: config.crossoverRatePpm,
+      }),
+      ...(config.mutationRatePpm !== undefined && {
+        mutationRatePpm: config.mutationRatePpm,
+      }),
+    },
+    maxSeconds: geneticMaxSeconds,
+    sampleSeed,
+    cap: target.cap.toString(),
+    targetRtp: target.rtp === null ? null : goal(target.rtp).toString(),
+    targetHitPpm: Number(goal(target.hit)),
+    priority: {
+      rtp: priority.rtp,
+      hit: priority.hit,
+      edits: priority.edits,
+      diversity: priority.diversity,
+    },
+    ...pay,
+    counts,
+    stopLocks,
+    countLocks,
+    ...(baseWeights && { baseWeights }),
+    ...(featureWeights && { featureWeights }),
+    stripArrangements,
+    ...(draft.freeSpins && {
+      mirrorFeatureSource: draft.featureWeights === undefined,
+    }),
+    constraints: {
+      requiredPayouts,
+    },
+  };
+}
+
+export type GeneticFitSettings = ReturnType<typeof fitGeneticSettings>;

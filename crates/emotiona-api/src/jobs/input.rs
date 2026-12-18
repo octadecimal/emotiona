@@ -37,6 +37,8 @@ pub(super) enum Driver {
     Stub,
     #[serde(rename = "lines-optimizer-v1")]
     Optimizer,
+    #[serde(rename = "lines-optimizer-v2")]
+    OptimizerV2,
     #[serde(rename = "lines-generation-v1")]
     Generation,
 }
@@ -104,6 +106,9 @@ impl Submission {
         let draft = self.draft.as_deref().ok_or(Error::Invalid)?;
         if matches!(self.driver, Some(Driver::Optimizer)) {
             return super::optimizer::prepare(draft, &self.settings, self.ephemeral);
+        }
+        if matches!(self.driver, Some(Driver::OptimizerV2)) {
+            return super::optimizer::prepare_v2(draft, &self.settings, self.ephemeral);
         }
         let settings: Settings =
             serde_json::from_str(self.settings.get()).map_err(|_| Error::Invalid)?;
