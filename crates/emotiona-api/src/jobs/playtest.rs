@@ -9,7 +9,7 @@ use axum::{
 use emotiona_contract::{
     Amount,
     feasibility::Share,
-    round::{GeneratedRound, RoundError, Rules, play_resolved_round_bounded},
+    round::{GeneratedRound, RoundError, play_resolved_round_bounded},
     stream::Seed,
 };
 use serde::{Deserialize, Serialize};
@@ -133,10 +133,7 @@ fn execute_job_playtest(
         Source::Natural => {
             let (snapshot, cap, _) =
                 generation::analysis_input(&evidence.input, &evidence.job.snapshot_hash)?;
-            let rules = Rules {
-                cap: Some(cap),
-                ..Rules::default()
-            };
+            let rules = snapshot.default_rules(Some(cap));
             for offset in 0..input.count {
                 let index = input.start_index + offset;
                 let derived = spin_seed(input.session_seed, index);

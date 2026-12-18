@@ -12,6 +12,7 @@ import { RoundBreakdown } from "./round-breakdown";
 import {
   isFreeSpinsAuthoring,
   loadRoundEvidence,
+  maxRoundEvidenceSteps,
   targetSeeds,
 } from "./round-evidence";
 import { exampleAuthoring } from "./round-partition-example";
@@ -343,6 +344,10 @@ function EvidencePanel({
       omittedScopes: readonly string[];
     };
   }>();
+  const maxStepLimit = useMemo(
+    () => maxRoundEvidenceSteps(authoring),
+    [authoring],
+  );
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -371,8 +376,12 @@ function EvidencePanel({
     setEvidence(undefined);
     try {
       const stepLimit = Number(fields.get("step-limit"));
-      if (!Number.isInteger(stepLimit) || stepLimit < 1 || stepLimit > 4096)
-        throw new Error("Enter a step limit from 1 to 4096.");
+      if (
+        !Number.isInteger(stepLimit) ||
+        stepLimit < 1 ||
+        stepLimit > maxStepLimit
+      )
+        throw new Error(`Enter a step limit from 1 to ${maxStepLimit}.`);
       const assisted =
         event.nativeEvent instanceof SubmitEvent &&
         event.nativeEvent.submitter instanceof HTMLButtonElement &&
@@ -458,8 +467,8 @@ function EvidencePanel({
             name="step-limit"
             type="number"
             min={1}
-            max={4096}
-            defaultValue={4096}
+            max={maxStepLimit}
+            defaultValue={maxStepLimit}
             required
           />
         </label>

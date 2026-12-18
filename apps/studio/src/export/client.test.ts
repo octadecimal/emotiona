@@ -64,8 +64,8 @@ describe("export readiness event capabilities", () => {
     { evaluator: 5, capabilities: ["scoped-variables", "feature-transitions"] },
     { evaluator: 5, capabilities: ["feature-transitions"] },
     { evaluator: 7, capabilities: ["grid-transformations"] },
-    { evaluator: 8, capabilities: [] },
-    { evaluator: 8, capabilities: null },
+    { evaluator: 9, capabilities: [] },
+    { evaluator: 9, capabilities: null },
   ])(
     "rejects mismatched capabilities for evaluator $evaluator",
     ({ evaluator, capabilities }) => {
@@ -79,12 +79,129 @@ describe("export readiness event capabilities", () => {
     },
   );
 
+  it("derives v8 capabilities from the canonical composed definition", () => {
+    const lineRule = {
+      between: "sum",
+      stack: "highest",
+      wilds: [],
+      multipliers: [],
+      rules: [{ id: "paylines", kind: "line" }],
+    };
+    const waysRule = {
+      between: "sum",
+      stack: "highest",
+      wilds: [],
+      multipliers: [],
+      rules: [{ id: "ways", kind: "ways" }],
+    };
+    const gridEffects = {
+      repeat: "cascade",
+      limit: 2,
+      refill: [],
+      actions: [],
+    };
+    const makeComposed = (
+      layout: unknown,
+      baseWinRules: unknown,
+      baseGrid: unknown,
+      overrides: unknown[],
+      features: unknown[],
+    ) => [
+      "emotiona-composed-math",
+      8,
+      1,
+      { reels: 5, rows: 3 },
+      layout,
+      ["base", ["A"], [["A"]], [], [], baseWinRules, baseGrid],
+      overrides,
+      features,
+    ];
+    const fsFeature = { modeId: "free-spins", behavior: { kind: "additive" } };
+    const hsFeature = { modeId: "hold-spin", behavior: { kind: "reset" } };
+
+    // Base-only v8 (line rules, no features, no grid effects) -> []
+    expect(
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 8,
+        definition: makeComposed(null, lineRule, null, [], []),
+        requiredEventCapabilities: [],
+      }).requiredEventCapabilities,
+    ).toEqual([]);
+
+    // Cascading Free Spins v8 -> feature-transitions, scoped-variables, grid-transformations
+    expect(
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 8,
+        definition: makeComposed(null, lineRule, gridEffects, [], [fsFeature]),
+        requiredEventCapabilities: [
+          "feature-transitions",
+          "scoped-variables",
+          "grid-transformations",
+        ],
+      }).requiredEventCapabilities,
+    ).toEqual([
+      "feature-transitions",
+      "scoped-variables",
+      "grid-transformations",
+    ]);
+
+    // Hold & Spin + Topology wrapped in maximum-return-math -> all 5 capabilities
+    const wrappedHs = [
+      "emotiona-maximum-return-math",
+      makeComposed(
+        { heights: [3, 3, 3, 3, 3], inactive: [[0, 0]] },
+        waysRule,
+        null,
+        [["hold-spin", { gridEffects }]],
+        [hsFeature],
+      ),
+      { version: 1, kind: "capped-continuation" },
+    ];
+    expect(
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 8,
+        definition: wrappedHs,
+        requiredEventCapabilities: [
+          "feature-transitions",
+          "scoped-variables",
+          "topology-win-rules",
+          "grid-transformations",
+          "locked-coins",
+        ],
+      }).requiredEventCapabilities,
+    ).toEqual([
+      "feature-transitions",
+      "scoped-variables",
+      "topology-win-rules",
+      "grid-transformations",
+      "locked-coins",
+    ]);
+
+    // Missing locked-coins on Hold & Spin must be rejected
+    expect(() =>
+      readReadiness({
+        ...readiness,
+        evaluatorVersion: 8,
+        definition: wrappedHs,
+        requiredEventCapabilities: [
+          "feature-transitions",
+          "scoped-variables",
+          "topology-win-rules",
+          "grid-transformations",
+        ],
+      }),
+    ).toThrow("invalid generation evidence");
+  });
+
   it("preserves an unsupported evaluator only when both package types are blocked", () => {
     const reason = "unsupported evaluator";
     expect(
       readReadiness({
         ...readiness,
-        evaluatorVersion: 8,
+        evaluatorVersion: 9,
         requiredEventCapabilities: null,
         verifiedBlock: reason,
         developmentBlock: reason,

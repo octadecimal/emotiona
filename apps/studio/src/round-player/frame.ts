@@ -1,3 +1,4 @@
+import { defaultDimensions } from "../round-contract/composed";
 import { SeededVariableState } from "../round-contract/seeded";
 import type { PlaybackEvent, PlaybackPayload, RoundPlayback } from "./source";
 
@@ -12,10 +13,14 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
     | Variant<"grid-revealed" | "cells-revealed">
     | { columns: (string | null)[][] }
     | undefined;
-  let held: [number, number][] = [];
+  const spinHeld = new Set<string>();
+  const featureHeld = new Set<string>();
+  const lockedValues = new Map<string, bigint>();
   let reveal = -1;
   let wins: Variant<"wins-evaluated">["wins"] = [];
   let candidates: Variant<"win-rules-evaluated">["candidates"] = [];
+  let lastTransform: Variant<"grid-transformed"> | undefined;
+  const featureEntrySeqs: number[] = [];
 
   for (const { sequence, payload } of playback.events) {
     if (sequence > current.sequence) break;
@@ -26,12 +31,48 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
         reveal = sequence;
         wins = [];
         candidates = [];
+        lastTransform = undefined;
+        spinHeld.clear();
+        if ("heldCells" in payload && payload.heldCells !== undefined) {
+          featureHeld.clear();
+          for (const cell of payload.heldCells) {
+            const key = String(cell.position);
+            if (cell.scope === "feature") featureHeld.add(key);
+            else spinHeld.add(key);
+          }
+        }
+        if ("lockedValues" in payload && payload.lockedValues !== undefined) {
+          lockedValues.clear();
+          for (const [position, amount] of payload.lockedValues) {
+            lockedValues.set(String(position), amount);
+          }
+        }
         break;
       case "grid-transformed":
         grid = { columns: payload.after };
         reveal = sequence;
-        held = payload.held;
         candidates = [];
+        lastTransform = payload;
+        if (payload.heldCells !== undefined) {
+          spinHeld.clear();
+          featureHeld.clear();
+          for (const cell of payload.heldCells) {
+            const key = String(cell.position);
+            if (cell.scope === "feature") featureHeld.add(key);
+            else spinHeld.add(key);
+          }
+        } else {
+          spinHeld.clear();
+          for (const position of payload.held) {
+            spinHeld.add(String(position));
+          }
+        }
+        if (payload.lockedValues !== undefined) {
+          lockedValues.clear();
+          for (const [position, amount] of payload.lockedValues) {
+            lockedValues.set(String(position), amount);
+          }
+        }
         break;
       case "wins-evaluated":
         wins = payload.wins;
@@ -44,10 +85,21 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
         break;
       case "feature-entered":
         variables.enterFeature();
+        featureEntrySeqs.push(sequence);
+        spinHeld.clear();
+        featureHeld.clear();
+        lockedValues.clear();
         break;
       case "feature-exited":
+        // Clear feature-scoped holds and locked coin values on feature exit.
+        spinHeld.clear();
+        featureHeld.clear();
+        lockedValues.clear();
         // The exit is recorded before the driver pops the departing scope.
-        if (sequence !== current.sequence) variables.exitFeature();
+        if (sequence !== current.sequence) {
+          variables.exitFeature();
+          featureEntrySeqs.pop();
+        }
         break;
       case "variable-set":
         variables.set(payload);
@@ -72,19 +124,62 @@ export function projectFrame(playback: RoundPlayback, current: PlaybackEvent) {
       : payload.kind === "award-applied" && "id" in payload
         ? candidates.filter(({ id }) => id === payload.id)
         : [];
+  let specialAwardPositions: Set<string> | undefined;
+  if (
+    payload.kind === "award-applied" &&
+    "id" in payload &&
+    ruleWins.length === 0 &&
+    !recordedPositions
+  ) {
+    if (
+      lastTransform &&
+      lastTransform.collected > 0n &&
+      payload.id === `grid-${reveal}.collection`
+    ) {
+      specialAwardPositions = new Set(
+        lastTransform.positions.map(([reel, row]) => `${reel},${row}`),
+      );
+    } else {
+      const entrySeq = featureEntrySeqs.at(-1);
+      if (entrySeq !== undefined) {
+        if (payload.id === `feat-${entrySeq}-full-grid`) {
+          specialAwardPositions = new Set(lockedValues.keys());
+        } else {
+          const prefix = `feat-${entrySeq}-lock-`;
+          if (payload.id.startsWith(prefix)) {
+            const parts = payload.id.slice(prefix.length).split("-");
+            if (parts.length === 2) {
+              specialAwardPositions = new Set([`${parts[0]},${parts[1]}`]);
+            }
+          }
+        }
+      }
+    }
+  }
   const positions =
-    (ruleWins.length === 0 ? recordedPositions : undefined) ??
+    (ruleWins.length === 0
+      ? (recordedPositions ?? specialAwardPositions)
+      : undefined) ??
     new Set(
       [...acceptedWins, ...ruleWins].flatMap((win) =>
         win.positions.map(([reel, row]) => `${reel},${row}`),
       ),
     );
+  const dimensions =
+    playback.dimensions ??
+    (grid && grid.columns.length > 0
+      ? { reels: grid.columns.length, rows: grid.columns[0]?.length ?? 3 }
+      : defaultDimensions);
   return {
+    dimensions,
     grid,
     reveal,
     forced: playback.forced.has(reveal),
     positions,
-    held: new Set(held.map(String)),
+    held: new Set<string>([...spinHeld, ...featureHeld]),
+    spinHeld,
+    featureHeld,
+    lockedValues,
     variables: variables.scopes,
   };
 }

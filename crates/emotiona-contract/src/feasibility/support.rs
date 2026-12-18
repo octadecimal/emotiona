@@ -142,6 +142,9 @@ fn natural_support(
             })
         }
         Err(EnumerationError::MultiSpin) => Ok(NaturalSupport::Seeded),
+        Err(EnumerationError::UnsupportedEvaluator) if snapshot.composed().is_some() => {
+            Ok(NaturalSupport::Seeded)
+        }
         Err(EnumerationError::CombinationLimit {
             combinations,
             limit,

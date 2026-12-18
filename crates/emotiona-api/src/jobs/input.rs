@@ -9,7 +9,7 @@ use super::{
 };
 use emotiona_contract::feasibility::PlanInput;
 
-pub(super) const MAX_BODY: usize = 272 * 1024;
+pub(super) const MAX_BODY: usize = 1024 * 1024 + 16 * 1024;
 pub(super) const MAX_INPUT: usize = MAX_BODY;
 pub(super) const BATCH: u32 = 64;
 pub(super) const MAX_SEEDS: u32 = 4096;

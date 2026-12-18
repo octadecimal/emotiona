@@ -6,7 +6,7 @@ use axum::{
 };
 use emotiona_contract::{
     maximum_return::{RoundAward, RoundMaximumReturn},
-    round::{GeneratedRound, Payload, RoundError, Rules, play_resolved_round_bounded},
+    round::{GeneratedRound, Payload, RoundError, play_resolved_round_bounded},
     stream::Seed,
 };
 use serde::{Deserialize, Serialize};
@@ -91,7 +91,7 @@ pub(super) async fn sample(
             Source::Natural => {
                 let (snapshot, cap, _) =
                     generation::analysis_input(&evidence.input, &evidence.job.snapshot_hash)?;
-                let rules = Rules { cap: Some(cap), ..Rules::default() };
+                let rules = snapshot.default_rules(Some(cap));
                 seeds.map(|seed| {
                     let round = play_resolved_round_bounded(
                         &snapshot, seed, rules, crate::MAX_RESPONSE_BYTES,

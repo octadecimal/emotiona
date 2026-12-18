@@ -1,3 +1,7 @@
+import {
+  composedEvaluatorVersion,
+  maxComposedSteps,
+} from "../round-contract/composed";
 import { freeSpinsVersion } from "../round-contract/free-spins";
 import { resolveLines } from "../round-contract/resolution";
 import { readSeededRound } from "../round-contract/seeded";
@@ -7,15 +11,35 @@ import { reportUnauthenticated } from "../auth/client";
 import type { TargetRound } from "./round-partitions";
 
 const maxSeeds = 32;
+const defaultMaxSteps = 4096;
 
 export function isFreeSpinsAuthoring(authoring: string) {
   const draft: unknown = JSON.parse(authoring);
+  if (
+    typeof draft !== "object" ||
+    draft === null ||
+    !("evaluatorVersion" in draft)
+  )
+    return false;
+  if (draft.evaluatorVersion === freeSpinsVersion) return true;
   return (
+    draft.evaluatorVersion === composedEvaluatorVersion &&
+    "features" in draft &&
+    Array.isArray(draft.features) &&
+    draft.features.length > 0
+  );
+}
+
+export function maxRoundEvidenceSteps(authoring: string): number {
+  const draft: unknown = JSON.parse(authoring);
+  if (
     typeof draft === "object" &&
     draft !== null &&
     "evaluatorVersion" in draft &&
-    draft.evaluatorVersion === freeSpinsVersion
-  );
+    draft.evaluatorVersion === composedEvaluatorVersion
+  )
+    return maxComposedSteps;
+  return defaultMaxSteps;
 }
 
 export function seedHex(value: unknown) {
@@ -54,14 +78,21 @@ export async function readTargetRound(
   expected?: ExpectedRoundExecution,
 ) {
   const { events, maximumReturn } = readSeededRound(value, expected);
+  const hasDimensions =
+    typeof value === "object" &&
+    value !== null &&
+    "dimensions" in value &&
+    value.dimensions !== undefined;
   const wire = object(
     value,
-    `version streamVersion evaluatorVersion snapshotId seed wager rules total events${maximumReturn ? " maximumReturn" : ""}`,
+    `version streamVersion evaluatorVersion${hasDimensions ? " dimensions" : ""} snapshotId seed wager rules total events${maximumReturn ? " maximumReturn" : ""}`,
   );
   ensure(
-    wire.evaluatorVersion === freeSpinsVersion,
-    "Targets needs evaluator 5 evidence.",
+    wire.evaluatorVersion === freeSpinsVersion ||
+      wire.evaluatorVersion === composedEvaluatorVersion,
+    "Targets needs evaluator 5 or 8 evidence.",
   );
+  const isV8 = wire.evaluatorVersion === composedEvaluatorVersion;
   const seed = seedHex(wire.seed);
 
   let base = 0n;
@@ -72,21 +103,67 @@ export async function readTargetRound(
     (typeof events)[number]["payload"],
     { kind: "win-rules-evaluated" }
   >["candidates"] = [];
+  let grid: (string | null)[][] = [];
+  let collection:
+    | { id: string; action: string; positions: readonly [number, number][] }
+    | undefined;
+  const entrySeqs: number[] = [];
+  const counterModes: (string | undefined)[] = [];
+  const lockedActions = new Map<string, string>();
   let wins: string[] = [];
   const spins: string[] = [];
   const tags = new Set<string>();
-  for (const { payload, modePath, delta } of events) {
+  for (const { sequence, payload, modePath, delta } of events) {
     switch (payload.kind) {
       case "feature-entered":
         visits += 1;
+        entrySeqs.push(sequence);
+        counterModes.push(undefined);
+        lockedActions.clear();
+        break;
+      case "feature-exited":
+        entrySeqs.pop();
+        counterModes.pop();
+        lockedActions.clear();
+        break;
+      case "grid-revealed":
+      case "cells-revealed":
+        grid = payload.columns;
+        collection = undefined;
+        break;
+      case "grid-transformed":
+        grid = payload.after;
+        if (payload.lockedValues) {
+          for (const [[col, row]] of payload.lockedValues) {
+            const key = `${col},${row}`;
+            if (!lockedActions.has(key)) lockedActions.set(key, payload.action);
+          }
+        }
+        collection =
+          payload.collected > 0n
+            ? {
+                id: `grid-${sequence}.collection`,
+                action: payload.action,
+                positions: payload.positions,
+              }
+            : undefined;
         break;
       case "variable-set":
+        if (
+          payload.scope === "feature" &&
+          payload.id === "counter-mode" &&
+          payload.value.type === "text"
+        ) {
+          if (counterModes.length > 0)
+            counterModes[counterModes.length - 1] = payload.value.value;
+        }
         if (
           payload.scope === "feature" &&
           payload.id === "spins-remaining" &&
           payload.value.type === "counter" &&
           payload.previous?.type === "counter" &&
-          payload.value.value > payload.previous.value
+          payload.value.value > payload.previous.value &&
+          (!isV8 || counterModes.at(-1) === "additive")
         )
           extensions += 1;
         break;
@@ -97,20 +174,68 @@ export async function readTargetRound(
         break;
       case "award-applied": {
         if (delta === 0n) break;
-        const win = candidates.find(({ id }) => id === payload.id);
-        ensure(win, "Missing credited win pattern.");
         const inFeature = modePath.length > 1;
         if (inFeature) bonus += delta;
         else base += delta;
-        tags.add("Symbol · " + win.symbolId);
-        tags.add("Rule · " + win.ruleId);
-        const positions = win.positions
-          .map(([reel, row]) => `${reel + 1}.${row + 1}`)
-          .join(" ");
-        wins.push(
-          `${inFeature ? "Free Spins" : "Base"} · ${win.ruleId} · ${win.symbolId} (${positions})`,
-        );
-        break;
+        const scopeLabel = inFeature
+          ? isV8
+            ? (modePath.at(-1) ?? "Feature")
+            : "Free Spins"
+          : "Base";
+        const win = candidates.find(({ id }) => id === payload.id);
+        if (win) {
+          tags.add("Symbol · " + win.symbolId);
+          tags.add("Rule · " + win.ruleId);
+          const positions = win.positions
+            .map(([reel, row]) => `${reel + 1}.${row + 1}`)
+            .join(" ");
+          const waysSuffix =
+            win.ways !== undefined ? ` ×${win.ways.toString()}` : "";
+          wins.push(
+            `${scopeLabel} · ${win.ruleId} · ${win.symbolId}${waysSuffix} (${positions})`,
+          );
+          break;
+        }
+        if (collection && collection.id === payload.id) {
+          tags.add("Rule · " + collection.action);
+          const positions = collection.positions
+            .map(([reel, row]) => `${reel + 1}.${row + 1}`)
+            .join(" ");
+          wins.push(
+            `${scopeLabel} · ${collection.action} · collect (${positions})`,
+          );
+          break;
+        }
+        const entrySeq = entrySeqs.at(-1);
+        if (
+          entrySeq !== undefined &&
+          payload.id === `feat-${entrySeq}-full-grid`
+        ) {
+          tags.add("Rule · full-grid-bonus");
+          wins.push(`${scopeLabel} · full-grid-bonus`);
+          break;
+        }
+        if (entrySeq !== undefined) {
+          const lockPrefix = `feat-${entrySeq}-lock-`;
+          if (payload.id.startsWith(lockPrefix)) {
+            const coords = payload.id.slice(lockPrefix.length).split("-");
+            if (coords.length === 2) {
+              const col = Number(coords[0]);
+              const row = Number(coords[1]);
+              const action = lockedActions.get(`${col},${row}`);
+              if (action !== undefined) {
+                const symbol = grid[col]?.[row] ?? null;
+                if (symbol) tags.add("Symbol · " + symbol);
+                tags.add("Rule · " + action);
+                wins.push(
+                  `${scopeLabel} · ${action}${symbol ? ` · ${symbol}` : ""} (${col + 1}.${row + 1})`,
+                );
+                break;
+              }
+            }
+          }
+        }
+        ensure(false, "Missing credited win pattern.");
       }
     }
   }

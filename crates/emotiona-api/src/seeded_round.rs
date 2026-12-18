@@ -7,6 +7,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use emotiona_contract::{
+    composed::{
+        EVALUATOR_VERSION as COMPOSED_VERSION, ForcedComposedOptions, forced_composed_round,
+    },
     free_spins::{EVALUATOR_VERSION as FREE_SPINS_VERSION, test_final_spin_retrigger},
     grid_effects::{EVALUATOR_VERSION as GRID_EFFECTS_VERSION, test_grid_effects},
     maximum_return::RoundMaximumReturn,
@@ -18,8 +21,8 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::{
-    ApiError, AppState, MAX_RESPONSE_BYTES, encode_round, handle, request::json_body,
-    round_response_too_large,
+    ApiError, AppState, MAX_RESPONSE_BYTES, MAX_V8_REQUEST_BYTES, encode_round, handle_with_limit,
+    request::json_body, round_response_too_large,
 };
 
 #[derive(Deserialize)]
@@ -33,6 +36,14 @@ struct Input<'a> {
     include_execution_evidence: bool,
     #[serde(rename = "forcedSymbol")]
     forced_symbol: Option<String>,
+    #[serde(default, rename = "forceEnterFeatures")]
+    force_enter_features: Vec<String>,
+    #[serde(default, rename = "forceFinalSpinRetrigger")]
+    force_final_spin_retrigger: bool,
+    #[serde(default, rename = "forceFinalSpinReset")]
+    force_final_spin_reset: bool,
+    #[serde(default, rename = "forceHoldSpinFullGrid")]
+    force_hold_spin_full_grid: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -50,16 +61,27 @@ pub(super) async fn replay(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, calculate).await
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        MAX_V8_REQUEST_BYTES,
+        calculate,
+    )
+    .await
 }
 
 pub(super) async fn test_feature(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, |body| {
-        calculate_round(body, true)
-    })
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        MAX_V8_REQUEST_BYTES,
+        |body| calculate_round(body, true),
+    )
     .await
 }
 
@@ -70,6 +92,10 @@ fn calculate(body: &[u8]) -> Result<Response, ApiError> {
 fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
     let input: Input<'_> = serde_json::from_str(json_body(body)?.get())
         .map_err(|_| ApiError::invalid_spec("round"))?;
+    let has_v8_forced_options = !input.force_enter_features.is_empty()
+        || input.force_final_spin_retrigger
+        || input.force_final_spin_reset
+        || input.force_hold_spin_full_grid;
     let snapshot = resolve_lines(input.draft.get()).map_err(|_| ApiError::invalid_spec("draft"))?;
     let encode_scenario = |kind, trace: &ForcedRound| {
         let maximum_return = trace.maximum_return();
@@ -85,8 +111,27 @@ fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
         forced,
         snapshot.snapshot().evaluator_version,
         input.forced_symbol,
+        has_v8_forced_options,
     ) {
-        (true, GRID_EFFECTS_VERSION, Some(symbol)) => {
+        (true, COMPOSED_VERSION, forced_base_symbol, _) => {
+            let options = ForcedComposedOptions {
+                forced_base_symbol,
+                force_enter_features: input.force_enter_features,
+                force_final_spin_retrigger: input.force_final_spin_retrigger,
+                force_final_spin_reset: input.force_final_spin_reset,
+                force_hold_spin_full_grid: input.force_hold_spin_full_grid,
+            };
+            let trace = forced_composed_round(
+                &snapshot,
+                input.seed,
+                input.rules,
+                Some(MAX_RESPONSE_BYTES),
+                options,
+            )
+            .map_err(round_error)?;
+            encode_scenario("forced-composed", &trace)
+        }
+        (true, GRID_EFFECTS_VERSION, Some(symbol), false) => {
             let trace = test_grid_effects(
                 &snapshot,
                 input.seed,
@@ -97,20 +142,20 @@ fn calculate_round(body: &[u8], forced: bool) -> Result<Response, ApiError> {
             .map_err(round_error)?;
             encode_scenario("forced-grid-effects", &trace)
         }
-        (true, FREE_SPINS_VERSION, None) => {
+        (true, FREE_SPINS_VERSION, None, false) => {
             let trace =
                 test_final_spin_retrigger(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
                     .map_err(round_error)?;
             encode_scenario("forced-final-spin", &trace)
         }
-        (false, _, None) => {
+        (false, _, None, false) => {
             let round =
                 play_resolved_round_bounded(&snapshot, input.seed, input.rules, MAX_RESPONSE_BYTES)
                     .map_err(round_error)?;
             encode_round(&round)
         }
-        (true, _, _) => return Err(ApiError::invalid_spec("draft")),
-        (false, _, _) => return Err(ApiError::invalid_spec("round")),
+        (true, _, _, _) => return Err(ApiError::invalid_spec("draft")),
+        (false, _, _, _) => return Err(ApiError::invalid_spec("round")),
     };
     let bytes = encoded.map_err(|error| {
         if error.is_io() {

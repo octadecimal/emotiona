@@ -14,7 +14,9 @@ use emotiona_contract::{
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::{ApiError, AppState, encode, handle, request::json_body};
+use crate::{
+    ApiError, AppState, MAX_V8_REQUEST_BYTES, encode, handle_with_limit, request::json_body,
+};
 
 // A Studio check shares the same CPU budget as the other math requests.
 const MAX_PREVIEW_COMBINATIONS: u64 = 100_000;
@@ -52,7 +54,14 @@ pub(super) async fn check(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, calculate).await
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        MAX_V8_REQUEST_BYTES,
+        calculate,
+    )
+    .await
 }
 
 fn calculate(bytes: &[u8]) -> Result<Response, ApiError> {

@@ -6,6 +6,11 @@ use std::io::{self, BufRead, Read};
 
 pub(crate) const MAX_ROUNDS: usize = 100_000;
 pub(crate) const MAX_RECORD: usize = 256 * 1024;
+pub(crate) const MAX_RECORD_V8: usize = 2 * 1024 * 1024;
+pub(crate) const DEFINITION_V8: File = File {
+    path: "definition.json",
+    limit: 1024 * 1024 + 1,
+};
 const MAX_SYMBOLS: usize = 256;
 const MAX_STOPS: usize = 8192;
 pub(crate) const MAX_LINES: usize = 243; // 3 rows on each of 5 reels.
@@ -210,15 +215,23 @@ pub(crate) fn next_record<T: Record>(
     input: &mut impl BufRead,
     buffer: &mut Vec<u8>,
 ) -> io::Result<Option<T>> {
+    next_record_with_limit(input, buffer, MAX_RECORD)
+}
+
+pub(crate) fn next_record_with_limit<T: Record>(
+    input: &mut impl BufRead,
+    buffer: &mut Vec<u8>,
+    max_record: usize,
+) -> io::Result<Option<T>> {
     buffer.clear();
     if input
-        .take((MAX_RECORD + 1) as u64)
+        .take((max_record + 1) as u64)
         .read_until(b'\n', buffer)?
         == 0
     {
         return Ok(None);
     }
-    require(buffer.len() <= MAX_RECORD, "NDJSON record exceeds bounds")?;
+    require(buffer.len() <= max_record, "NDJSON record exceeds bounds")?;
     canonical_json(buffer).map(Some)
 }
 

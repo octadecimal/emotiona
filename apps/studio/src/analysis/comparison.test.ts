@@ -90,3 +90,35 @@ it("accepts 500,000-seed per-bucket budgets and rejects larger budgets", () => {
     }),
   ).toThrow("Studio received invalid generation evidence.");
 });
+
+it("extracts execution identity for Evaluator 8 composed snapshots", () => {
+  const composed = [
+    "emotiona-composed-math",
+    8,
+    1,
+    { reels: 4, rows: 2 },
+    null,
+    ["base", ["A", "COIN"], independent, [], [], {}, null],
+    [["hold-spin", { source: cyclic }]],
+    [{ modeId: "hold-spin", behavior: { kind: "reset" } }],
+  ];
+  const result = identity(composed);
+  expect(result.execution).toEqual({
+    base: {
+      snapshot: 1,
+      definition: 1,
+      evaluator: 8,
+      stream: 1,
+      mode: "base",
+      reelModel: "Independent cells",
+    },
+    winRules: 8,
+    freeSpins: null,
+    composed: {
+      dimensions: { reels: 4, rows: 2 },
+      features: [
+        { modeId: "hold-spin", kind: "reset", reelModel: "Cyclic strips" },
+      ],
+    },
+  });
+});

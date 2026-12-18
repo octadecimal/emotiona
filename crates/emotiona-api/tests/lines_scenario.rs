@@ -108,7 +108,7 @@ async fn scenario_limits_body_size_before_parsing() {
     let site = site();
     let router = site.signed_in_router().await;
     let mut input = scenario();
-    input["columns"][0][0] = json!("a".repeat(64 * 1024));
+    input["columns"][0][0] = json!("a".repeat(1024 * 1024 + 64 * 1024));
     assert_eq!(
         post(router, PATH, &input).await.0,
         StatusCode::PAYLOAD_TOO_LARGE

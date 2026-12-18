@@ -492,7 +492,8 @@ function carriesMaximumReturn(input: unknown) {
   );
 }
 
-export type ForcedFeatureKind = "forced-final-spin" | "forced-grid-effects";
+export type ForcedFeatureKind =
+  "forced-final-spin" | "forced-grid-effects" | "forced-composed";
 
 export function readForcedFeatureTest(
   input: unknown,
@@ -507,8 +508,14 @@ export function readForcedFeatureTest(
   ensure(wire.kind === kind, "Invalid forced test response.");
   const maximumReturn = readRoundMaximumReturn(wire.maximumReturn);
   ensure(!hasPolicy || maximumReturn, "missing maximum return data");
-  const execution = readExecution(wire.rules, maximumReturn, expected);
-  const ledger = readSettledEvents(wire.events, execution, maximumReturn);
+  const stepCap = kind === "forced-composed" ? maxComposedSteps : maxSteps;
+  const execution = readExecution(wire.rules, maximumReturn, expected, stepCap);
+  const ledger = readSettledEvents(
+    wire.events,
+    execution,
+    maximumReturn,
+    stepCap,
+  );
   const forced = new Set<number>();
   if (kind === "forced-grid-effects") {
     verifyGridEffects(ledger, true);
@@ -518,10 +525,27 @@ export function readForcedFeatureTest(
         payload.operation === "forced-grid"
       )
         forced.add(sequence);
+  } else if (kind === "forced-composed") {
+    for (const { sequence, payload } of ledger.events)
+      if (
+        payload.kind === "grid-transformed" &&
+        payload.operation === "forced-grid"
+      )
+        forced.add(sequence);
   } else {
     verifyFreeSpins(ledger);
   }
-  return { events: ledger.events, maximumReturn, forced };
+  const firstPayload = ledger.events[0]?.payload;
+  const dimensions =
+    firstPayload?.kind === "round-started"
+      ? firstPayload.dimensions
+      : undefined;
+  return {
+    events: ledger.events,
+    maximumReturn,
+    forced,
+    ...(dimensions && { dimensions }),
+  };
 }
 
 export function readSeededRound(

@@ -1,3 +1,4 @@
+import type { GridDimensions } from "../round-contract/composed";
 import { readLinesLedger } from "../round-contract/consumer";
 import {
   readForcedFeatureTest,
@@ -48,6 +49,7 @@ type LinesEvent = ReturnType<typeof readLinesLedger>["events"][number];
 export interface RoundPlayback {
   readonly kind: RoundSource["kind"];
   readonly label: string;
+  readonly dimensions?: GridDimensions;
   readonly events: readonly (SeededEvent | LinesEvent)[];
   readonly forced: ReadonlySet<number>;
   readonly awards: RecordedAwards;
@@ -81,10 +83,11 @@ function readRecordedAwards(
       "invalid award grid reference",
     );
     const { columns } = grid;
+    const maxPositions = columns.length * (columns[0]?.length ?? 0);
     ensure(
       Array.isArray(positions) &&
         positions.length > 0 &&
-        positions.length <= 15,
+        positions.length <= maxPositions,
       "invalid award positions",
     );
     const cells = array(positions, (position) => {
@@ -122,9 +125,15 @@ export function readPlayback(source: RoundSource): RoundPlayback {
       }),
       "forced positions must reference grid reveal events",
     );
+    const firstPayload = events[0]?.payload;
+    const dimensions =
+      firstPayload?.kind === "round-started"
+        ? firstPayload.dimensions
+        : undefined;
     return {
       kind: source.kind,
       label,
+      ...(dimensions && { dimensions }),
       events,
       forced,
       awards,
@@ -134,9 +143,10 @@ export function readPlayback(source: RoundSource): RoundPlayback {
 
   let events;
   let maximumReturn;
+  let dimensions: GridDimensions | undefined;
   switch (source.protocol) {
     case "seeded-v1":
-      ({ events, maximumReturn } = readSeededRound(
+      ({ events, maximumReturn, dimensions } = readSeededRound(
         source.round,
         source.expectedExecution,
       ));
@@ -153,6 +163,7 @@ export function readPlayback(source: RoundSource): RoundPlayback {
   return {
     kind: source.kind,
     label,
+    ...(dimensions && { dimensions }),
     events,
     forced: new Set<number>(),
     awards,
@@ -165,7 +176,7 @@ export function readFeatureTestPlayback(
   expected: ExpectedRoundExecution,
   kind: ForcedFeatureKind,
 ): RoundPlayback {
-  const { events, maximumReturn, forced } = readForcedFeatureTest(
+  const { events, maximumReturn, forced, dimensions } = readForcedFeatureTest(
     input,
     expected,
     kind,
@@ -173,6 +184,7 @@ export function readFeatureTestPlayback(
   return {
     kind: "scenario",
     label: sourceLabels.scenario,
+    ...(dimensions && { dimensions }),
     events,
     maximumReturn,
     forced,

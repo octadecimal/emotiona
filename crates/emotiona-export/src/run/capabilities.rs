@@ -1,6 +1,7 @@
 use crate::{invalid, require};
 use emotiona_contract::{
     free_spins, grid_effects, independent, lines,
+    resolution::ResolvedSnapshot,
     round::{Event, Payload},
     win_rules,
 };
@@ -14,19 +15,39 @@ pub enum EventCapability {
     ScopedVariables,
     TopologyWinRules,
     GridTransformations,
+    LockedCoins,
 }
 
-/// Event capabilities a seeded archive must declare for this evaluator.
-pub fn required_event_capabilities(version: u32) -> io::Result<&'static [EventCapability]> {
+/// Event capabilities a seeded archive must declare for this resolved snapshot.
+pub fn required_event_capabilities(
+    snapshot: &ResolvedSnapshot,
+) -> io::Result<Vec<EventCapability>> {
     use EventCapability::*;
-    Ok(match version {
+    if let Some(composed) = snapshot.composed() {
+        let mut capabilities = Vec::new();
+        if composed.has_features() {
+            capabilities.push(FeatureTransitions);
+            capabilities.push(ScopedVariables);
+        }
+        if composed.has_topology() {
+            capabilities.push(TopologyWinRules);
+        }
+        if composed.has_grid_effects() {
+            capabilities.push(GridTransformations);
+        }
+        if composed.has_locked_coins() {
+            capabilities.push(LockedCoins);
+        }
+        return Ok(capabilities);
+    }
+    Ok(match snapshot.snapshot().evaluator_version {
         lines::LINES_EVALUATOR_VERSION
         | independent::EVALUATOR_VERSION
-        | win_rules::EVALUATOR_VERSION => &[],
-        free_spins::EVALUATOR_VERSION => &[FeatureTransitions, ScopedVariables],
-        win_rules::TOPOLOGY_EVALUATOR_VERSION => &[TopologyWinRules],
+        | win_rules::EVALUATOR_VERSION => Vec::new(),
+        free_spins::EVALUATOR_VERSION => vec![FeatureTransitions, ScopedVariables],
+        win_rules::TOPOLOGY_EVALUATOR_VERSION => vec![TopologyWinRules],
         // Grid effects can run with either kind of win-rule layout.
-        grid_effects::EVALUATOR_VERSION => &[TopologyWinRules, GridTransformations],
+        grid_effects::EVALUATOR_VERSION => vec![TopologyWinRules, GridTransformations],
         _ => {
             return Err(invalid(
                 "evaluator is unsupported by the seeded archive event contract",
@@ -38,23 +59,49 @@ pub fn required_event_capabilities(version: u32) -> io::Result<&'static [EventCa
 pub(super) fn check_events(capabilities: &[EventCapability], events: &[Event]) -> io::Result<()> {
     use EventCapability::*;
     for event in events {
-        let required = match &event.payload {
-            Payload::FeatureEntered | Payload::FeatureExited => Some(FeatureTransitions),
-            Payload::VariableSet { .. } => Some(ScopedVariables),
-            Payload::GridTransformed(_) => Some(GridTransformations),
+        match &event.payload {
+            Payload::FeatureEntered | Payload::FeatureExited => {
+                require(
+                    capabilities.contains(&FeatureTransitions),
+                    "event requires an undeclared capability",
+                )?;
+            }
+            Payload::VariableSet { .. } => {
+                require(
+                    capabilities.contains(&ScopedVariables),
+                    "event requires an undeclared capability",
+                )?;
+            }
+            Payload::GridTransformed(change) => {
+                require(
+                    capabilities.contains(&GridTransformations),
+                    "event requires an undeclared capability",
+                )?;
+                if !change.locked_values.is_empty()
+                    || matches!(change.operation, "lock" | "carry-lock")
+                {
+                    require(
+                        capabilities.contains(&LockedCoins),
+                        "event requires an undeclared capability",
+                    )?;
+                }
+            }
+            Payload::GridRevealed { locked_values, .. }
+            | Payload::CellsRevealed { locked_values, .. } => {
+                if !locked_values.is_empty() {
+                    require(
+                        capabilities.contains(&LockedCoins),
+                        "event requires an undeclared capability",
+                    )?;
+                }
+            }
             Payload::RoundStarted { .. }
             | Payload::SpinStarted
             | Payload::Drawn { .. }
-            | Payload::GridRevealed { .. }
-            | Payload::CellsRevealed { .. }
             | Payload::WinRulesEvaluated { .. }
             | Payload::AwardApplied { .. }
-            | Payload::RoundCompleted { .. } => None,
-        };
-        require(
-            required.is_none_or(|capability| capabilities.contains(&capability)),
-            "event requires an undeclared capability",
-        )?;
+            | Payload::RoundCompleted { .. } => {}
+        }
     }
     Ok(())
 }

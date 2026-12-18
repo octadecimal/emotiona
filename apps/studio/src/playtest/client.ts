@@ -9,6 +9,10 @@ import {
   requestGeneration,
   requireGenerationOwner,
 } from "../generation/client";
+import {
+  composedEvaluatorVersion,
+  maxComposedSteps,
+} from "../round-contract/composed";
 import type { MaximumReturnPolicy } from "../round-contract/maximum-return";
 import type { ExpectedRoundExecution } from "../round-contract/seeded";
 import {
@@ -25,6 +29,7 @@ import type { AllocationFraction } from "../targets/allocation-fraction";
 
 export const maxPlaytestBatch = 25;
 export const maxPlaytestSteps = 4096;
+export const maxComposedPlaytestSteps = maxComposedSteps;
 export const playtestSeedPattern = /^[a-f0-9]{64}$/iu;
 export const playtestSeedTagPattern = /^[0-9a-f]{8}$/u;
 
@@ -165,13 +170,24 @@ function validateBatchWindow(startIndex: number, count: number): void {
   }
 }
 
-function validateRules(rules: PlaytestRules): {
+export function maxPlaytestStepsForDraft(
+  draft: Readonly<Record<string, unknown>>,
+): number {
+  return draft.evaluatorVersion === composedEvaluatorVersion
+    ? maxComposedPlaytestSteps
+    : maxPlaytestSteps;
+}
+
+function validateRules(
+  rules: PlaytestRules,
+  stepCap = maxPlaytestSteps,
+): {
   stepLimit: number;
   cap: string | null;
 } {
-  if (!isCount(rules.stepLimit, maxPlaytestSteps) || rules.stepLimit < 1) {
+  if (!isCount(rules.stepLimit, stepCap) || rules.stepLimit < 1) {
     throw new PlaytestEvidenceError(
-      `Playtest stepLimit must be between 1 and ${maxPlaytestSteps}.`,
+      `Playtest stepLimit must be between 1 and ${stepCap}.`,
     );
   }
   if (rules.cap !== null && (rules.cap <= 0n || rules.cap > maxAmount)) {
@@ -213,9 +229,9 @@ export function serializeNaturalPlaytestRequest(
     );
   }
   validateBatchWindow(request.startIndex, request.count);
-  const rules = validateRules(request.rules);
-  const sessionSeed = encodeSessionSeed(request.sessionSeed);
   const draft = parseDraftObject(request.draft);
+  const rules = validateRules(request.rules, maxPlaytestStepsForDraft(draft));
+  const sessionSeed = encodeSessionSeed(request.sessionSeed);
   return JSON.stringify({
     draft,
     sessionSeed,
@@ -376,11 +392,12 @@ function decodePlaytestRound(
     );
   }
 
+  const roundStepCap =
+    roundRecord.evaluatorVersion === composedEvaluatorVersion
+      ? maxComposedPlaytestSteps
+      : maxPlaytestSteps;
   const featureEntries = wire.featureEntries;
-  ensure(
-    isCount(featureEntries, maxPlaytestSteps),
-    "invalid feature entry count",
-  );
+  ensure(isCount(featureEntries, roundStepCap), "invalid feature entry count");
   const observedFeatureEntries = playback.events.filter(
     (event) => event.payload.kind === "feature-entered",
   ).length;
@@ -431,12 +448,29 @@ export function decodeNaturalPlaytestResponse(
       );
     }
     validateBatchWindow(expected.startIndex, expected.count);
-    validateRules(expected.rules);
     const expectedSeedBytes = encodeSessionSeed(expected.sessionSeed);
 
     const wire = object(
       input,
       "version source snapshotId sessionSeed startIndex rounds",
+    );
+    const firstRound = Array.isArray(wire.rounds)
+      ? (wire.rounds as unknown[])[0]
+      : undefined;
+    const firstEvaluator =
+      typeof firstRound === "object" &&
+      firstRound !== null &&
+      "round" in firstRound &&
+      typeof firstRound.round === "object" &&
+      firstRound.round !== null &&
+      "evaluatorVersion" in firstRound.round
+        ? firstRound.round.evaluatorVersion
+        : undefined;
+    validateRules(
+      expected.rules,
+      firstEvaluator === composedEvaluatorVersion
+        ? maxComposedPlaytestSteps
+        : maxPlaytestSteps,
     );
     const v = version(wire.version);
     ensure(wire.source === "natural-draft", "unexpected playtest source");

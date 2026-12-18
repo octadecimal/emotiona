@@ -3,10 +3,10 @@ use crate::request::{Fields, valid_game_id};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-pub(super) const MAX_DEFINITION_BYTES: usize = 256 * 1024;
+pub(super) const MAX_DEFINITION_BYTES: usize = 1024 * 1024;
 // The definition arrives as JSON source text, which may itself need escaping.
-const MAX_REQUEST_BYTES: usize = 12 * MAX_DEFINITION_BYTES + 2 * 1024;
-pub(super) const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_REQUEST_BYTES: usize = crate::MAX_RESPONSE_BYTES;
+pub(super) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(
