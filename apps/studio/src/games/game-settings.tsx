@@ -814,7 +814,7 @@ export function GameSettings({
                           setLifecycleError("");
                           setLifecycleStatus("");
                           if (
-                            state.dirty ||
+                            state.hasDraftEdits ||
                             visibility === "public" ||
                             sessionOnly
                           ) {
@@ -864,7 +864,7 @@ export function GameSettings({
 
       <ArchiveGameDialog
         target={archiveDialogOpen ? { gameId, title } : null}
-        dirty={state.dirty}
+        dirty={state.hasDraftEdits}
         sessionOnly={sessionOnly}
         isPublic={visibility === "public"}
         pending={lifecyclePending}
@@ -874,7 +874,7 @@ export function GameSettings({
           setDialogError("");
         }}
         onSaveAndArchive={() => void runArchive(false, true)}
-        onArchive={() => void runArchive(state.dirty, true)}
+        onArchive={() => void runArchive(state.hasDraftEdits, true)}
       />
 
       <DeleteGameDialog

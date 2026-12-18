@@ -433,6 +433,25 @@ function GameWorkspace({
   const [unwrittenReelDraft, setUnwrittenReelDraft] = useState(false);
   const [sessionOnly, setSessionOnly] = useState(false);
   const [unwrittenSymbolDraft, setUnwrittenSymbolDraft] = useState(false);
+  // When an archived game is opened read-only on Targets and later restored in place,
+  // initialize the authoring editor without remounting Workspace (preserving session-only state).
+  const initialEditable = saved?.editable ?? true;
+  useEffect(() => {
+    if (
+      !saved ||
+      !initialEditable ||
+      editor !== null ||
+      workingSelection.current.view === "run"
+    )
+      return;
+    setEditor(
+      saved.activeModel === SYMBOL_MODEL
+        ? symbolEditingState(saved.symbolDraft)
+        : saved.activeModel === REEL_MODEL
+          ? reelEditingState(saved.reelDraft)
+          : { spec: guide ? shortSampleSpec : initialSpec },
+    );
+  }, [saved, initialEditable, editor, guide]);
   useLayoutEffect(() => {
     onSessionOnlyChange?.(
       sessionOnly || unwrittenSymbolDraft || unwrittenReelDraft,

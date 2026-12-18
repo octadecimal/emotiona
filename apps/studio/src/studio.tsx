@@ -565,14 +565,7 @@ function StudioLayout() {
           <Workspace
             key={
               owner
-                ? `${owner.initial.epoch}:${
-                    ownerState &&
-                    (ownerState.game.archivedAt !== null ||
-                      ownerState.contentIssue?.kind === "archived" ||
-                      ownerState.visibilityIssue?.kind === "archived")
-                      ? "archived"
-                      : "active"
-                  }`
+                ? owner.initial.epoch
                 : `${saved.entry.game.id}:${reader?.detail.publicRevision}`
             }
             game={saved.entry.game}

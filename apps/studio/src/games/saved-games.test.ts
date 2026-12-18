@@ -2129,4 +2129,129 @@ describe("saved-game lifecycle client and 0.x archived-game guard", () => {
     expect(receipt).toMatchObject({ gameId: A, deleted: true });
     expect(h.controller.getSnapshot()).toMatchObject({ phase: "welcome" });
   });
+
+  it("reverts in-memory drafts to the last persisted draft on Discard edits & archive and keeps them reverted after restore", async () => {
+    const h = harness();
+    h.use((op) => {
+      if (op.type === "setArchived") {
+        h.stored = {
+          ...h.stored,
+          archivedAt: op.archived ? 800 : null,
+          visibility: "private",
+          savedAt: 810,
+        };
+        return json({
+          gameId: A,
+          title: h.stored.title,
+          visibility: "private",
+          visibilityRevision: h.stored.visibilityRevision,
+          contentRevision: h.stored.contentRevision,
+          savedAt: h.stored.savedAt,
+          archivedAt: h.stored.archivedAt,
+        });
+      }
+      return h.server(op);
+    });
+
+    expect(await h.controller.open(OPERATOR, A)).toBe(true);
+    // Persist seed "111" as the saved draft
+    expect(h.controller.updateDraft(edit("111"))).toBe(true);
+    expect(await h.controller.flush()).toBe(true);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      draft: { targets: { seed: "111" } },
+      dirty: false,
+      hasDraftEdits: false,
+    });
+
+    // Queue an unsaved edit "999" and discard it while archiving
+    h.controller.setAutosavePaused(true);
+    expect(h.controller.updateDraft(edit("999"))).toBe(true);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      draft: { targets: { seed: "999" } },
+      dirty: true,
+      hasDraftEdits: true,
+    });
+    const beforeEpoch = (
+      h.controller.getSnapshot() as Extract<
+        ReturnType<SaveController["getSnapshot"]>,
+        { phase: "open" }
+      >
+    ).epoch;
+
+    const archived = await h.controller.setArchived(true, {
+      operationId: "discard-revert-1",
+      discard: true,
+    });
+    expect(archived?.archivedAt).toBe(800);
+    const afterDiscard = h.controller.getSnapshot() as Extract<
+      ReturnType<SaveController["getSnapshot"]>,
+      { phase: "open" }
+    >;
+    expect(afterDiscard.epoch).toBeGreaterThan(beforeEpoch);
+    expect(afterDiscard.draft?.targets.seed).toBe("111");
+    expect(afterDiscard.dirty).toBe(false);
+    expect(afterDiscard.hasDraftEdits).toBe(false);
+
+    // Restoring keeps the persisted draft "111" (never resurrects "999")
+    const restored = await h.controller.setArchived(false, {
+      operationId: "restore-revert-1",
+    });
+    expect(restored?.archivedAt).toBeNull();
+    const afterRestore = h.controller.getSnapshot() as Extract<
+      ReturnType<SaveController["getSnapshot"]>,
+      { phase: "open" }
+    >;
+    expect(afterRestore.draft?.targets.seed).toBe("111");
+    expect(afterRestore.editable).toBe(true);
+    expect(afterRestore.dirty).toBe(false);
+  });
+
+  it("defers only saveDraft while autosavePaused and still flushes appendRun immediately", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      expect(await h.controller.open(OPERATOR, A)).toBe(true);
+      h.controller.setAutosavePaused(true);
+
+      // Non-draft appendRun must still flush immediately while autosavePaused is true
+      expect(
+        h.controller.appendRun({
+          type: "appendRun",
+          origin: "generated",
+          runId: RUN,
+          spec,
+        }),
+      ).toBe(true);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        phase: "open",
+        hasDraftEdits: false,
+      });
+      await vi.waitFor(() => {
+        expect(h.requests.filter((op) => op.type === "appendRun")).toHaveLength(
+          1,
+        );
+        expect(h.controller.getSnapshot()).toMatchObject({
+          phase: "open",
+          dirty: false,
+          hasDraftEdits: false,
+        });
+      });
+
+      // Subsequent saveDraft stays deferred while autosavePaused is true
+      expect(h.controller.updateDraft(edit("222"))).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.requests.filter((op) => op.type === "saveDraft")).toHaveLength(
+        0,
+      );
+      expect(h.controller.getSnapshot()).toMatchObject({
+        phase: "open",
+        dirty: true,
+        hasDraftEdits: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

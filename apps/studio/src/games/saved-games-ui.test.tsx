@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Studio } from "../studio";
 import { parseRunSpec } from "../targets/service";
 import { createGamesClient } from "./client";
 import type { GameEntry, GamesClient, OwnedEntry, PublicEntry } from "./client";
@@ -300,10 +301,11 @@ describe("GameBrowser lifecycle UI", () => {
     await user.click(
       within(filter).getByRole("button", { name: /My games\s*2/u }),
     );
-    await screen.findByRole("button", { name: "Delete Renamed Alpha" });
-    await user.click(
-      screen.getByRole("button", { name: "Delete Renamed Alpha" }),
-    );
+    const deleteAlphaBtn = await screen.findByRole("button", {
+      name: "Delete Renamed Alpha",
+    });
+    expect(deleteAlphaBtn).toHaveTextContent("Delete permanently");
+    await user.click(deleteAlphaBtn);
     const deleteDialog = screen.getByRole("alertdialog", {
       name: /Delete “Renamed Alpha” permanently\?/u,
     });
@@ -666,5 +668,302 @@ describe("GameSettings Manage game and archived read-only notice", () => {
     );
     await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
     expect(controller.getSnapshot()).toMatchObject({ phase: "welcome" });
+  });
+
+  it("keeps Archive game label stable when a non-draft appendRun arrives while the Archive dialog is open", async () => {
+    const user = userEvent.setup();
+    const runGate = deferred<Response>();
+    let stored = {
+      access: "owner" as const,
+      gameId: A,
+      contentRevision: 1,
+      visibility: "public" as "public" | "private",
+      visibilityRevision: 1,
+      title: "Public Live",
+      owner: OWNER,
+      createdAt: 10,
+      savedAt: 20,
+      archivedAt: null as number | null,
+      hasStudioDraft: false,
+      lastOpenedAt: null,
+      working: {
+        activeModel: "solar-ridge",
+        view: "targets",
+        selectedRunId: null as string | null,
+        drafts: {},
+      },
+    };
+    const client = createGamesClient((path, init) => {
+      if (path === "/api/auth/me")
+        return Promise.resolve(json({ username: OWNER, role: "member" }));
+      if (init.method === "GET")
+        return Promise.resolve(json({ version: 1, context: CONTEXT }));
+      if (typeof init.body !== "string")
+        return Promise.reject(new Error("Missing body"));
+      const { operation } = JSON.parse(init.body) as {
+        operation: { type: string };
+      };
+      if (operation.type === "open" || operation.type === "detail")
+        return Promise.resolve(json(stored));
+      if (operation.type === "appendRun") {
+        stored = { ...stored, contentRevision: stored.contentRevision + 1 };
+        return runGate.promise;
+      }
+      if (operation.type === "setArchived") {
+        stored = {
+          ...stored,
+          archivedAt: 123,
+          visibility: "private",
+          visibilityRevision: stored.visibilityRevision + 1,
+        };
+        return Promise.resolve(
+          json({
+            gameId: A,
+            title: stored.title,
+            visibility: "private",
+            visibilityRevision: stored.visibilityRevision,
+            contentRevision: stored.contentRevision,
+            savedAt: stored.savedAt,
+            archivedAt: 123,
+          }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected op ${operation.type}`));
+    });
+    const controller = new SaveController(client, { initialSpec: spec });
+    expect(await controller.open(OWNER, A)).toBe(true);
+
+    const { rerender } = render(
+      <GameSettings
+        state={
+          controller.getSnapshot() as Extract<
+            ReturnType<SaveController["getSnapshot"]>,
+            { phase: "open" }
+          >
+        }
+        controller={controller}
+        actionTaken={vi.fn()}
+        sessionOnly={false}
+      />,
+    );
+    controller.subscribe(() => {
+      const snap = controller.getSnapshot();
+      if (snap.phase === "open") {
+        rerender(
+          <GameSettings
+            state={snap}
+            controller={controller}
+            actionTaken={vi.fn()}
+            sessionOnly={false}
+          />,
+        );
+      }
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "Game settings for Public Live" }),
+    );
+    await user.click(
+      within(screen.getByRole("region", { name: "Manage game" })).getByRole(
+        "button",
+        { name: "Archive" },
+      ),
+    );
+    const dialog = screen.getByRole("alertdialog", {
+      name: /Archive “Public Live”\?/u,
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Archive game" }),
+    ).toBeVisible();
+
+    // A finished run appends while the Archive dialog is open
+    act(() => {
+      controller.appendRun({
+        type: "appendRun",
+        origin: "generated",
+        runId: C,
+        spec,
+      });
+    });
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      dirty: true,
+      hasDraftEdits: false,
+    });
+    // Button must stay "Archive game" and NOT swap to "Discard edits & archive"
+    expect(
+      within(dialog).getByRole("button", { name: "Archive game" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "Discard edits & archive" }),
+    ).toBeNull();
+
+    // Release the in-flight appendRun
+    await act(() => {
+      runGate.resolve(
+        json({
+          gameId: A,
+          contentRevision: 2,
+          visibility: "public",
+          visibilityRevision: 1,
+        }),
+      );
+      return Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: "open",
+        dirty: false,
+      }),
+    );
+  });
+
+  it("preserves session-only symbol state in Studio across archive and restore without remounting Workspace", async () => {
+    const user = userEvent.setup();
+    let stored = {
+      access: "owner" as const,
+      gameId: A,
+      contentRevision: 1,
+      visibility: "private" as "public" | "private",
+      visibilityRevision: 1,
+      title: "Session Keeper",
+      owner: OWNER,
+      createdAt: 10,
+      savedAt: 20,
+      archivedAt: null as number | null,
+      hasStudioDraft: false,
+      lastOpenedAt: null,
+      working: {
+        activeModel: "solar-ridge",
+        view: "targets",
+        selectedRunId: null as string | null,
+        drafts: {},
+      },
+    };
+    const fetchMock = vi.fn((path: string, init?: RequestInit) => {
+      if (path === "/api/auth/me")
+        return Promise.resolve(json({ username: OWNER, role: "member" }));
+      if (path === "/api/games" && (!init?.method || init.method === "GET")) {
+        // Omit symbolDraftVersion so Symbols edits are session-only
+        return Promise.resolve(json({ version: 1, context: CONTEXT }));
+      }
+      if (path === "/api/games" && typeof init?.body === "string") {
+        const { operation } = JSON.parse(init.body) as {
+          operation: { type: string; archived?: boolean };
+        };
+        if (operation.type === "open" || operation.type === "detail")
+          return Promise.resolve(json(stored));
+        if (operation.type === "runs")
+          return Promise.resolve(
+            json({
+              gameId: A,
+              revision: stored.contentRevision,
+              runs: [],
+              nextOrdinal: null,
+            }),
+          );
+        if (operation.type === "setArchived") {
+          stored = {
+            ...stored,
+            archivedAt: operation.archived ? 500 : null,
+            savedAt: 510,
+          };
+          return Promise.resolve(
+            json({
+              gameId: A,
+              title: stored.title,
+              visibility: "private",
+              visibilityRevision: stored.visibilityRevision,
+              contentRevision: stored.contentRevision,
+              savedAt: stored.savedAt,
+              archivedAt: stored.archivedAt,
+            }),
+          );
+        }
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const originalPathname = window.location.pathname;
+    window.history.replaceState(null, "", `/games/${A}`);
+    try {
+      render(
+        <Studio
+          account={{ username: OWNER, role: "member" }}
+          savedGames
+          legacyHome="/"
+        />,
+      );
+      await screen.findByRole("heading", { name: "Session Keeper" });
+
+      // Switch to Symbols (session-only because service did not advertise symbolDraftVersion)
+      const modelSelect = screen.getByRole("combobox", {
+        name: "Generation model",
+      });
+      await user.selectOptions(modelSelect, "Symbols");
+      await screen.findByText(/Fixed-payout game saved/u);
+
+      const checkBeforeUnload = () => {
+        const ev = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+      expect(checkBeforeUnload()).toBe(true);
+
+      // Open Game settings: sessionOnly triggers the Archive confirmation notice
+      await user.click(
+        screen.getByRole("button", {
+          name: "Game settings for Session Keeper",
+        }),
+      );
+      const settingsDialog = screen.getByRole("dialog", {
+        name: "Game settings",
+      });
+      await user.click(
+        within(
+          within(settingsDialog).getByRole("region", { name: "Manage game" }),
+        ).getByRole("button", { name: "Archive" }),
+      );
+      const archiveDialog = screen.getByRole("alertdialog", {
+        name: /Archive “Session Keeper”\?/u,
+      });
+      expect(archiveDialog).toHaveTextContent(
+        /Session-only symbol changes stay only in this tab until cleared/u,
+      );
+      await user.click(
+        within(archiveDialog).getByRole("button", { name: "Archive game" }),
+      );
+      await waitFor(() =>
+        expect(
+          within(settingsDialog).getByRole("region", { name: "Archived game" }),
+        ).toBeVisible(),
+      );
+      // Session-only status and beforeunload guard must stay active while archived
+      expect(settingsDialog).toHaveTextContent(
+        "Session-only symbol changes stay in this tab.",
+      );
+      expect(checkBeforeUnload()).toBe(true);
+
+      // Restore in place: session-only symbol editor and beforeunload guard stay intact
+      await user.click(
+        within(
+          within(settingsDialog).getByRole("region", { name: "Archived game" }),
+        ).getByRole("button", { name: "Restore game" }),
+      );
+      await waitFor(() =>
+        expect(
+          within(settingsDialog).queryByRole("region", {
+            name: "Archived game",
+          }),
+        ).toBeNull(),
+      );
+      expect(settingsDialog).toHaveTextContent(
+        "Session-only symbol changes stay in this tab.",
+      );
+      expect(checkBeforeUnload()).toBe(true);
+    } finally {
+      window.history.replaceState(null, "", originalPathname);
+      vi.unstubAllGlobals();
+    }
   });
 });

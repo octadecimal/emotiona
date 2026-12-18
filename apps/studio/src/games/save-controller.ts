@@ -95,6 +95,7 @@ export type GameSaveSnapshot =
       readonly recoveryPending: boolean;
       readonly pendingCount: number;
       readonly dirty: boolean;
+      readonly hasDraftEdits: boolean;
       readonly saveStatus: SaveStatus;
       readonly issue: SaveIssue | null;
       readonly contentIssue: SaveIssue | null;
@@ -253,12 +254,51 @@ function activeDraftStatus(workspace: Workspace, model: string): DraftStatus {
   }
 }
 
+function decodePersistedDrafts(
+  game: OwnerGame,
+  initialDraft: FixedDraft,
+): Pick<
+  Workspace,
+  | "draft"
+  | "draftStatus"
+  | "symbolDraft"
+  | "symbolDraftStatus"
+  | "reelDraft"
+  | "reelDraftStatus"
+> {
+  const raw = Object.hasOwn(game.working.drafts, FIXED_MODEL)
+    ? game.working.drafts[FIXED_MODEL]
+    : undefined;
+  const decoded =
+    raw === undefined
+      ? { status: "ready" as const, draft: initialDraft }
+      : decodeFixedDraft(raw);
+  const symbols = game.working.drafts[SYMBOL_MODEL];
+  const symbolDraft =
+    symbols === undefined ? null : decodeSavedSymbolDraft(symbols);
+  const reels = game.working.drafts[REEL_MODEL];
+  const reelDraft = reels === undefined ? null : decodeSavedReelDraft(reels);
+  return {
+    draft: decoded.status === "ready" ? freeze(decoded.draft) : null,
+    draftStatus: decoded.status,
+    symbolDraft:
+      symbolDraft?.status === "ready" ? freeze(symbolDraft.draft) : null,
+    symbolDraftStatus: symbolDraft?.status ?? "ready",
+    reelDraft: reelDraft?.status === "ready" ? freeze(reelDraft.draft) : null,
+    reelDraftStatus: reelDraft?.status ?? "ready",
+  };
+}
+
 function dirty(workspace: Workspace): boolean {
   return (
     workspace.pending.length > 0 ||
     workspace.sharing !== null ||
     workspace.recovery !== null
   );
+}
+
+function hasDraftEdits(workspace: Workspace): boolean {
+  return workspace.pending.some((item) => item.change.type === "saveDraft");
 }
 
 const conflict: SaveIssue = {
@@ -395,6 +435,7 @@ export class SaveController {
         recoveryPending: work.recovery !== null,
         pendingCount: work.pending.length,
         dirty: unsaved,
+        hasDraftEdits: hasDraftEdits(work),
         issue,
         contentIssue: work.contentIssue,
         visibilityIssue: work.visibilityIssue,
@@ -432,32 +473,14 @@ export class SaveController {
   }
 
   private install(session: Session, game: OwnerGame, epoch: number) {
-    const raw = Object.hasOwn(game.working.drafts, FIXED_MODEL)
-      ? game.working.drafts[FIXED_MODEL]
-      : undefined;
-    const decoded =
-      raw === undefined
-        ? { status: "ready" as const, draft: this.options.initialDraft }
-        : decodeFixedDraft(raw);
-    const symbols = game.working.drafts[SYMBOL_MODEL];
-    const symbolDraft =
-      symbols === undefined ? null : decodeSavedSymbolDraft(symbols);
     const reelsSupported = this.client.supportsReels(session.context);
-    const reels = game.working.drafts[REEL_MODEL];
-    const reelDraft = reels === undefined ? null : decodeSavedReelDraft(reels);
     this.workspace = {
       session,
       game: freeze(game),
       epoch,
-      draft: decoded.status === "ready" ? freeze(decoded.draft) : null,
-      draftStatus: decoded.status,
-      symbolDraft:
-        symbolDraft?.status === "ready" ? freeze(symbolDraft.draft) : null,
-      symbolDraftStatus: symbolDraft?.status ?? "ready",
+      ...decodePersistedDrafts(game, this.options.initialDraft),
       symbolsSupported: this.client.supportsSymbols(session.context),
       reelsSupported,
-      reelDraft: reelDraft?.status === "ready" ? freeze(reelDraft.draft) : null,
-      reelDraftStatus: reelDraft?.status ?? "ready",
       pending: [],
       verifiedRuns: new Map(),
       contentIssue: game.archivedAt !== null ? archivedIssue : null,
@@ -842,7 +865,7 @@ export class SaveController {
     });
     this.publish();
     if (change.type === "saveDraft") this.schedule();
-    else if (!this.hidden && !this.autosavePaused) void this.drain(work.epoch);
+    else if (!this.hidden) void this.drain(work.epoch);
     return true;
   }
 
@@ -1034,11 +1057,7 @@ export class SaveController {
 
   private async runDrain(epoch: number) {
     let sent = 0;
-    while (
-      this.isCurrent(epoch) &&
-      (!this.hidden || sent === 0) &&
-      (!this.autosavePaused || this.explicitFlushDepth > 0)
-    ) {
+    while (this.isCurrent(epoch) && (!this.hidden || sent === 0)) {
       const work = this.workspace;
       if (!work) return;
       const sharing = work.sharing;
@@ -1055,9 +1074,14 @@ export class SaveController {
         continue;
       }
       const item = work.pending[0];
+      const draftPaused =
+        this.autosavePaused &&
+        this.explicitFlushDepth === 0 &&
+        item?.change.type === "saveDraft";
       if (
         !item ||
         !this.canSendContent(work) ||
+        draftPaused ||
         (!work.force && this.options.now() < work.draftDueAt)
       )
         return;
@@ -1542,13 +1566,21 @@ export class SaveController {
       const nextAudience = this.applyAudience(current.game, receipt);
       if (archived) {
         this.cancelTimer();
+        const discardedPending =
+          Boolean(options.discard) && current.pending.length > 0;
+        const nextGame = freeze({
+          ...nextAudience,
+          title: receipt.title,
+          savedAt: Math.max(current.game.savedAt, receipt.savedAt),
+          archivedAt: receipt.archivedAt,
+        });
+        const nextEpoch = discardedPending ? this.newAttempt() : current.epoch;
         this.update({
-          game: freeze({
-            ...nextAudience,
-            title: receipt.title,
-            savedAt: Math.max(current.game.savedAt, receipt.savedAt),
-            archivedAt: receipt.archivedAt,
-          }),
+          epoch: nextEpoch,
+          game: nextGame,
+          ...(discardedPending
+            ? decodePersistedDrafts(nextGame, this.options.initialDraft)
+            : {}),
           pending: [],
           sharing: null,
           firstDraftAt: null,

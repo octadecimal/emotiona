@@ -445,11 +445,22 @@ export function useSavedGames(
     return controller.rename(title, operationId);
   }
 
-  function setCurrentArchived(
+  async function setCurrentArchived(
     archived: boolean,
     options?: { readonly operationId?: string; readonly discard?: boolean },
   ) {
-    return controller.setArchived(archived, options);
+    const before = controller.getSnapshot();
+    const receipt = await controller.setArchived(archived, options);
+    const after = controller.getSnapshot();
+    if (
+      receipt &&
+      before.phase === "open" &&
+      after.phase === "open" &&
+      after.epoch !== before.epoch
+    ) {
+      installOwner(false);
+    }
+    return receipt;
   }
 
   async function duplicateCurrent(options?: {

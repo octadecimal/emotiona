@@ -523,7 +523,7 @@ function OwnedGameRow({
               disabled={disabled}
               onClick={() => onDelete(game)}
             >
-              Delete
+              Delete permanently
             </button>
           </>
         )}

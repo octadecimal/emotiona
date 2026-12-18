@@ -134,7 +134,8 @@ Wired rename, duplicate, archive, restore (re-enabling editing in place), delete
 
 Rules:
 
-- `SaveController.setAutosavePaused(true)` pauses background autosave timers while archive or delete confirmations are open, while `setArchived(true, { discard: false })` explicitly flushes the current in-memory draft and rejects archiving if unsaved edits remain.
+- `SaveController.setAutosavePaused(true)` defers only `saveDraft` writes while archive or delete confirmations are open (allowing non-draft mutations such as `appendRun` and `replaceSwaps` to flush normally); `setArchived(true, { discard: false })` explicitly flushes pending changes and rejects archiving if unsaved edits remain, while `setArchived(true, { discard: true })` reverts in-memory drafts to the last persisted drafts before archiving.
+- Archiving, restoring, and cross-tab `409 game_archived` update `Workspace` editing state in place without remounting `Workspace` (preserving session-only symbol edits and `beforeunload` warnings); `Workspace` remounts only when `discard: true` reverts unsaved persisted edits.
 - `GameBrowser` guards list and pagination requests with a monotonic sequence ref and `loadedScope` check so stale pagination replies never append across scope/search changes, and deduplicates appended pagination rows by `gameId`.
 - Lifecycle confirmation dialogs opened over `GameBrowser`, `GameSettings`, or the Studio 1.x mobile Draft & Save sheet stack at `z-index: 40/41` (above `.game-settings-panel` at `31` and `.studio-preview-sheet` at `21`).
 

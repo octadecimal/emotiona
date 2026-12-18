@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import {
   closeDraftMenu,
   closePhonePanelSheet,
@@ -115,6 +116,20 @@ async function deleteGameBestEffort(page: Page, gameId: string | null) {
     gameId,
     operationId: randomUUID(),
   }).catch(() => undefined);
+}
+
+async function readScopeCount(
+  filterGroup: Locator,
+  label: "My games" | "Archived",
+) {
+  const button = filterGroup.getByRole("button", {
+    name: new RegExp(`^${label}\\s+\\d+$`, "u"),
+  });
+  await expect(button).toBeVisible();
+  const text = (await button.innerText()).trim();
+  const match = /(\d+)\s*$/u.exec(text);
+  if (!match) throw new Error(`Could not read count from "${text}"`);
+  return Number(match[1]);
 }
 
 test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation and share revocation", async ({
@@ -364,6 +379,30 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         }),
       ).toHaveCount(0);
 
+      // Post-restore privacy invariants: restored game stays private and shared links stay revoked
+      const restoredDetail = await gamesOp(page, {
+        type: "detail",
+        gameId: originalId,
+      });
+      expect(restoredDetail.status).toBe(200);
+      expect(restoredDetail.data).toMatchObject({
+        visibility: "private",
+        archivedAt: null,
+      });
+      expect(
+        (await gamesOp(guestPage, { type: "detail", gameId: originalId }))
+          .status,
+      ).toBe(404);
+      expect(
+        (
+          await gamesOp(guestPage, {
+            type: "revision",
+            gameId: originalId,
+            revisionId: sharedRevisionId,
+          })
+        ).status,
+      ).toBe(404);
+
       // Switch back to Active, open the restored game, and delete permanently from draft
       await scopes.getByRole("button", { name: /^Active/u }).click();
       await browserSection
@@ -435,19 +474,29 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
 
 test("manages legacy 0.x games in GameSettings and GameBrowser across desktop and phone", async ({
   page,
+  browser,
 }, testInfo) => {
   test.setTimeout(90_000);
   await page.setViewportSize(viewportForProject(testInfo.project.name));
   const owner =
     testInfo.project.name === "desktop" ? "saved-desktop" : "saved-phone";
+  const guestName =
+    testInfo.project.name === "desktop" ? "reader-desktop" : "reader-phone";
   const suffix = randomUUID().slice(0, 8);
   const alphaTitle = `Legacy Alpha ${suffix}`;
   const alphaRenamed = `Legacy Renamed ${suffix}`;
   const publicTitle = `Legacy Public ${suffix}`;
   const createdIds = new Set<string>();
 
+  const guestContext = await browser.newContext({
+    viewport: viewportForProject(testInfo.project.name),
+    storageState: { cookies: [], origins: [] },
+  });
+  const guestPage = await guestContext.newPage();
+
   try {
     await signInUi(page, owner);
+    await signInUi(guestPage, guestName);
 
     const alphaRes = await gamesOp(page, {
       type: "create",
@@ -468,6 +517,26 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
     expect(pubRes.status).toBe(200);
     const publicId = String(pubRes.data.gameId);
     createdIds.add(publicId);
+
+    // Append a completed run so the public 0.x game is readable by signed-in guests
+    const pubRun = await gamesOp(page, {
+      type: "appendRun",
+      gameId: publicId,
+      runId: randomUUID(),
+      model: "reels",
+      origin: "generated",
+      spec: reels.bundle.spec,
+      operationId: randomUUID(),
+      expectedContentRevision: pubRes.data.contentRevision,
+      expectedAudience: {
+        visibility: "public",
+        visibilityRevision: pubRes.data.visibilityRevision,
+      },
+    });
+    expect(pubRun.status).toBe(200);
+    expect(
+      (await gamesOp(guestPage, { type: "detail", gameId: publicId })).status,
+    ).toBe(200);
 
     // Open Legacy 0.x workspace directly via /games/<alphaId>
     await page.goto(`/games/${alphaId}`);
@@ -554,6 +623,7 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
       .getByRole("button", { name: "Delete permanently" })
       .click();
     await expect(deleteCopyDialog).toBeHidden();
+    await expect(page).not.toHaveURL(/\/games\//u);
     createdIds.delete(copyId);
 
     // Now on Legacy 0.x Welcome -> open GameBrowser
@@ -564,12 +634,9 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
     const filterGroup = browserDialog.getByRole("group", {
       name: "Game list filter",
     });
-    await expect(
-      filterGroup.getByRole("button", { name: /^My games\s+\d+/u }),
-    ).toBeVisible();
-    await expect(
-      filterGroup.getByRole("button", { name: /^Archived\s+\d+/u }),
-    ).toBeVisible();
+    const initialActive = await readScopeCount(filterGroup, "My games");
+    const initialArchived = await readScopeCount(filterGroup, "Archived");
+    expect(initialActive).toBeGreaterThanOrEqual(2);
 
     // Search for our public game and archive it (confirming AlertDialog)
     await browserDialog.getByLabel("Search saved games").fill(publicTitle);
@@ -579,6 +646,12 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
         exact: true,
       }),
     ).toBeVisible();
+    await expect(
+      browserDialog.getByRole("button", {
+        name: `Delete ${publicTitle}`,
+        exact: true,
+      }),
+    ).toHaveText("Delete permanently");
 
     if (isPhoneViewport(page)) {
       await assertPhoneTouchTargets(browserDialog);
@@ -599,8 +672,27 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
       .click();
     await expect(archivePubDialog).toBeHidden();
 
-    // Switch to Archived tab and verify Restore + Delete permanently
-    await filterGroup.getByRole("button", { name: /^Archived\s+\d+/u }).click();
+    // Numeric counts update accurately and guest access is revoked (404)
+    await expect(
+      filterGroup.getByRole("button", {
+        name: new RegExp(`^My games\\s+${initialActive - 1}$`, "u"),
+      }),
+    ).toBeVisible();
+    await expect(
+      filterGroup.getByRole("button", {
+        name: new RegExp(`^Archived\\s+${initialArchived + 1}$`, "u"),
+      }),
+    ).toBeVisible();
+    expect(
+      (await gamesOp(guestPage, { type: "detail", gameId: publicId })).status,
+    ).toBe(404);
+
+    // Switch to Archived tab and verify Restore updates counts and keeps visibility private
+    await filterGroup
+      .getByRole("button", {
+        name: new RegExp(`^Archived\\s+${initialArchived + 1}$`, "u"),
+      })
+      .click();
     await expect(
       browserDialog.getByRole("button", {
         name: `Restore ${publicTitle}`,
@@ -616,6 +708,30 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
         exact: true,
       }),
     ).toHaveCount(0);
+    await expect(
+      filterGroup.getByRole("button", {
+        name: new RegExp(`^My games\\s+${initialActive}$`, "u"),
+      }),
+    ).toBeVisible();
+    await expect(
+      filterGroup.getByRole("button", {
+        name: new RegExp(`^Archived\\s+${initialArchived}$`, "u"),
+      }),
+    ).toBeVisible();
+
+    // Post-restore privacy invariants for 0.x: stays private and guest still gets 404
+    const restoredPubDetail = await gamesOp(page, {
+      type: "detail",
+      gameId: publicId,
+    });
+    expect(restoredPubDetail.status).toBe(200);
+    expect(restoredPubDetail.data).toMatchObject({
+      visibility: "private",
+      archivedAt: null,
+    });
+    expect(
+      (await gamesOp(guestPage, { type: "detail", gameId: publicId })).status,
+    ).toBe(404);
 
     // Public games tab stays view-only
     await filterGroup.getByRole("button", { name: "Public games" }).click();
@@ -626,8 +742,13 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
       browserDialog.getByRole("button", { name: /^Delete /u }),
     ).toHaveCount(0);
 
-    // Delete both remaining games from GameBrowser My games tab
-    await filterGroup.getByRole("button", { name: /^My games\s+\d+/u }).click();
+    // Delete both remaining games from GameBrowser My games tab and verify counts decrement
+    await filterGroup
+      .getByRole("button", {
+        name: new RegExp(`^My games\\s+${initialActive}$`, "u"),
+      })
+      .click();
+    let expectedActive = initialActive;
     for (const [id, title] of [
       [publicId, publicTitle],
       [alphaId, alphaRenamed],
@@ -643,11 +764,18 @@ test("manages legacy 0.x games in GameSettings and GameBrowser across desktop an
         .getByRole("button", { name: "Delete permanently" })
         .click();
       await expect(delDialog).toBeHidden();
+      expectedActive -= 1;
+      await expect(
+        filterGroup.getByRole("button", {
+          name: new RegExp(`^My games\\s+${expectedActive}$`, "u"),
+        }),
+      ).toBeVisible();
       createdIds.delete(id);
     }
 
     await assertNoHorizontalOverflow(page);
   } finally {
+    await guestContext.close();
     for (const id of createdIds) {
       await deleteGameBestEffort(page, id);
     }
