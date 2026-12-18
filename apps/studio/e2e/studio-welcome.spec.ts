@@ -46,6 +46,15 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   await expect(
     footer.getByRole("link", { name: /Built with\s*Upshot/u }),
   ).toHaveAttribute("href", "https://www.upshot-plugin.com");
+  if (!isMobile) {
+    // Welcome fits inside a standard 1080p browser viewport (~955px) without vertical scrolling.
+    await page.setViewportSize({ width: 1920, height: 955 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight),
+    ).toBeLessThanOrEqual(955);
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width, height: 1080 });
+  }
   await page.getByText("Personal library", { exact: true }).click();
   await expect(page.getByText("Import definition or table")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(

@@ -903,8 +903,8 @@ export function StudioPreviewHost<Draft>({
       )}
 
       {surface === "chooser" && (
-        <>
-          <header className="studio-header">
+        <div className="studio-welcome-shell">
+          <header className="studio-header studio-welcome-header">
             <div className="studio-container header-content">
               <Brand />
               {(releaseVersion || chooserAccount) && (
@@ -1058,12 +1058,14 @@ export function StudioPreviewHost<Draft>({
                 className="studio-preview-welcome-section"
                 aria-label="Templates"
               >
-                <h2>Start from a template</h2>
-                <p>
-                  {persistence
-                    ? "Each template opens a new draft. Save it to keep your changes."
-                    : "Draft changes are session-only."}
-                </p>
+                <div className="studio-welcome-section-head">
+                  <h2>Start from a template</h2>
+                  <p>
+                    {persistence
+                      ? "Each template opens a new draft. Save it to keep your changes."
+                      : "Draft changes are session-only."}
+                  </p>
+                </div>
                 <div className="studio-preview-sources">
                   {templateSources.map((source) => (
                     <button
@@ -1167,7 +1169,7 @@ export function StudioPreviewHost<Draft>({
               </a>
             </footer>
           </main>
-        </>
+        </div>
       )}
     </TourHostContext.Provider>
   );

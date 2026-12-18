@@ -1792,13 +1792,24 @@
 
 /* Starting point chooser / 1.x Welcome */
 
+.studio-welcome-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.studio-welcome-header .header-content {
+  min-height: clamp(50px, 6.2dvh, 60px);
+  padding-block: 6px;
+}
+
 .studio-preview-start {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 24px;
-  min-height: auto;
-  padding-block: 25px 48px;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: clamp(10px, 1.5dvh, 18px);
+  min-height: 0;
+  padding-block: clamp(10px, 1.5dvh, 18px) clamp(10px, 1.4dvh, 16px);
   font-family: var(--font-sans);
 }
 
@@ -2016,7 +2027,7 @@
 }
 
 .studio-welcome-saved {
-  padding: 8px 20px;
+  padding: clamp(4px, 0.7dvh, 6px) 18px;
   border: 1px solid var(--preview-border);
   border-radius: var(--preview-radius);
   background: var(--preview-raised);
@@ -2028,7 +2039,7 @@
 
 .studio-welcome-saved .studio-library > summary {
   width: 100%;
-  padding-block: 12px;
+  padding-block: 8px;
   color: var(--preview-secondary);
   font-size: 14px;
 }
@@ -2048,7 +2059,7 @@
 .studio-welcome-saved form.studio-saved-controls {
   flex: 1 1 32rem;
   align-items: end;
-  padding-block: 8px;
+  padding-block: 4px;
 }
 
 .studio-welcome-saved form.studio-saved-controls label {
@@ -2079,21 +2090,29 @@
   }
 }
 
-.studio-preview-welcome-section > h2 {
-  font-size: 22px;
+.studio-welcome-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-bottom: clamp(8px, 1.1dvh, 12px);
+}
+
+.studio-welcome-section-head > h2 {
+  font-size: 20px;
   letter-spacing: -0.04em;
 }
 
-.studio-preview-welcome-section > p {
-  margin: 5px 0 16px;
+.studio-welcome-section-head > p {
+  margin: 0;
   color: var(--preview-muted);
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .studio-preview-sources {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
 @media (max-width: 1039px) {
@@ -2105,8 +2124,8 @@
 .studio-preview-sources button {
   display: grid;
   align-content: start;
-  gap: 10px;
-  padding: clamp(16px, 1.7vw, 26px);
+  gap: clamp(6px, 0.8dvh, 8px);
+  padding: clamp(11px, 1.5dvh, 17px) clamp(16px, 1.6vw, 22px);
   border: 1px solid var(--preview-border);
   border-radius: 12px;
   background: var(--preview-surface);
@@ -2136,9 +2155,15 @@
 }
 
 @media (max-width: 760px) {
+  .studio-welcome-shell {
+    min-height: auto;
+  }
+
   .studio-preview-start {
+    flex: none;
+    min-height: auto;
     gap: 16px;
-    padding-block: 14px 32px;
+    padding-block: 14px 28px;
   }
 
   .studio-welcome-tours {
@@ -2195,8 +2220,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px 16px;
-  padding-top: 14px;
+  margin-top: auto;
+  padding-top: clamp(10px, 1.3dvh, 14px);
   border-top: 1px solid var(--preview-border);
+}
+
+@media (max-width: 760px) {
+  .studio-preview-start-footer {
+    margin-top: 0;
+  }
 }
 
 .studio-welcome-footer-meta {
