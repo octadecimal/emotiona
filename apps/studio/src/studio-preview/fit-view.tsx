@@ -82,7 +82,7 @@ import type {
   GeneticScope,
 } from "./fit-settings";
 import { distributionSymbols } from "./fit-variants";
-import { useStudioPreviewViewer } from "./host";
+import { useStudioPreviewViewer, useStudioSavedGameId } from "./host";
 import { StageInspector, useStageInspector } from "./inspector-slot";
 import type { LinesDraft } from "./lines-draft";
 import { orchardFreeSpinsTourSeedPrefix } from "./orchard-free-spins";
@@ -2741,6 +2741,7 @@ export function FitView({
   openStage,
 }: EditorProps<LinesDraft>) {
   const viewer = useStudioPreviewViewer();
+  const savedGameId = useStudioSavedGameId();
   const tourHost = useTourHost();
   const { openInspector } = useStageInspector();
   const actions = fitSession(draft);
@@ -3229,9 +3230,11 @@ export function FitView({
       viewer,
       tourHost?.active
         ? { ephemeral: true, sampleSeed: tourFitSampleSeed }
-        : undefined,
+        : savedGameId !== undefined
+          ? { gameId: savedGameId }
+          : undefined,
     );
-  }, [actions, tourHost?.active, viewer]);
+  }, [actions, savedGameId, tourHost?.active, viewer]);
 
   // Command bar status & progress
   const phaseInfo = useMemo(() => {

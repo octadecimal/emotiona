@@ -180,7 +180,11 @@ export function createRevisionClient(owner: string) {
     ): Promise<LifecycleReceipt> {
       requireId(gameId);
       const context = await games.connect(owner, signal);
-      return games.renameGame(context, { gameId, title, operationId: id }, signal);
+      return games.renameGame(
+        context,
+        { gameId, title, operationId: id },
+        signal,
+      );
     },
     async setArchived(
       gameId: string,

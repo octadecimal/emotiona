@@ -295,6 +295,7 @@ interface Request {
   mathHash: string;
   targetHash: string;
   settings: FitSettings;
+  gameId?: string;
   ephemeral?: boolean;
 }
 
@@ -318,12 +319,29 @@ async function json(path: string, body?: string) {
     );
   if (response.status === 429)
     throw new Error("The fitting service is busy. Try again shortly.");
-  if (!response.ok)
+  if (!response.ok) {
+    if (response.status === 409) {
+      const data: unknown = await response.json().catch(() => null);
+      if (
+        data &&
+        typeof data === "object" &&
+        "error" in data &&
+        data.error &&
+        typeof data.error === "object" &&
+        "code" in data.error &&
+        data.error.code === "game_archived" &&
+        "message" in data.error &&
+        typeof data.error.message === "string"
+      ) {
+        throw new Error(data.error.message);
+      }
+    }
     throw new Error(
       response.status === 400
         ? "The fitting service rejected this source or search scope."
         : "The fitting service could not complete this request.",
     );
+  }
   const value: unknown = await response.json();
   return value;
 }
@@ -360,10 +378,12 @@ export async function runFit(
   active: () => boolean,
   progress: (status: { cursor: number; seedCount: number }) => void,
 ) {
-  const { id, owner, authoring, settings, ephemeral } = request;
+  const { id, owner, authoring, settings, gameId, ephemeral } = request;
+  const gameIdField =
+    gameId !== undefined ? `,"gameId":${JSON.stringify(gameId)}` : "";
   const ephemeralField = ephemeral === true ? `,"ephemeral":true` : "";
   // Inline validated authoring JSON so its exact decimal strings reach the resolver.
-  const body = `{"version":1,"driver":"${driver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
+  const body = `{"version":1,"driver":"${driver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${gameIdField}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
   const deadline = Date.now() + (settings.maxSeconds + 25) * 1_000;
   let status = readStatus(await json("", body), request);
   while (active()) {
@@ -1000,6 +1020,7 @@ interface GeneticRequest {
   readonly settings: GeneticFitSettings;
   readonly expectedPolicyKind?: MaximumReturnKind | null;
   readonly allowUncapped?: boolean;
+  readonly gameId?: string;
   readonly ephemeral?: boolean;
 }
 
@@ -1046,9 +1067,11 @@ export async function runGeneticFit(
   active: () => boolean,
   onProgress: (progress: GeneticProgress) => void,
 ) {
-  const { id, owner, authoring, settings, ephemeral } = request;
+  const { id, owner, authoring, settings, gameId, ephemeral } = request;
+  const gameIdField =
+    gameId !== undefined ? `,"gameId":${JSON.stringify(gameId)}` : "";
   const ephemeralField = ephemeral === true ? `,"ephemeral":true` : "";
-  const body = `{"version":1,"driver":"${geneticDriver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
+  const body = `{"version":1,"driver":"${geneticDriver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${gameIdField}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
   const deadline =
     Date.now() +
     (settings.maxSeconds + (settings.config.targetStop ? 120 : 45)) * 1_000;

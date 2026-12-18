@@ -1719,7 +1719,11 @@ describe("saved-game lifecycle client and 0.x archived-game guard", () => {
         archived: true,
         operationId: "archive-1",
       }),
-    ).resolves.toMatchObject({ gameId: A, archivedAt: 40, visibility: "private" });
+    ).resolves.toMatchObject({
+      gameId: A,
+      archivedAt: 40,
+      visibility: "private",
+    });
 
     // Reject inconsistent archived receipt (visibility still public when archiving)
     h.use(() =>

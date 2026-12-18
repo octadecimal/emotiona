@@ -114,9 +114,8 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   const named = await readRevision();
   await page.reload();
   await page
-    .getByRole("combobox", { name: "Saved game", exact: true })
-    .selectOption({ label: "Sweep fixture" });
-  await page.getByRole("button", { name: "Open saved game" }).click();
+    .getByRole("button", { name: "Open Sweep fixture", exact: true })
+    .click();
   await page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Analyze" })
