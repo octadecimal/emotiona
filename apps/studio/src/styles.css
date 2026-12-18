@@ -775,6 +775,25 @@ h2[tabindex="-1"]:focus {
   margin: clamp(24px, 8vh, 80px) auto;
 }
 
+.sign-in.sign-in-showcase {
+  width: min(1020px, calc(100% - 32px));
+  margin: 36px auto 40px;
+}
+
+@media (max-width: 760px) {
+  .sign-in.sign-in-showcase {
+    width: calc(100% - 24px);
+    margin: 14px auto 32px;
+  }
+}
+
+@media (max-width: 375px) {
+  .sign-in.sign-in-showcase {
+    width: calc(100% - 20px);
+    margin: 12px auto 28px;
+  }
+}
+
 .sign-in-card {
   border: 1px solid #31404c;
   border-radius: 15px;
