@@ -96,7 +96,7 @@ Rules:
 
 ### Slice 3: Zero-scroll Optimize Evolution Cockpit and choreographed playback
 
-- **Status:** in progress
+- **Status:** merged in #292
 - **Merge:** on green
 - **Depends on:** Slice 2
 
