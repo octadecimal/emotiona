@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { readNaturalEvidence } from "../analysis/read-run";
 import type { GenerationReport } from "../generation/report";
 import {
   useGenerationSelection,
@@ -47,15 +48,19 @@ import {
   type PlaytestSource,
 } from "./client";
 import {
+  decodeNaturalPlaytestReference,
+  type NaturalPlaytestReference,
+} from "./session";
+import {
   resolvePlaytestSource,
   sourceHudLabel,
   type PlaytestSourceResolution,
 } from "./source-model";
+import { PlaytestTelemetryRail, type PlaytestRailTab } from "./telemetry";
 import "./playtest.css";
 
 const autoBatchSize = 10;
 const bigWinStopMicros = 5_000_000n;
-const bankrollChoices = [50, 100, 250, 500] as const;
 
 export interface PlaytestSessionSnapshot {
   readonly source: PlaytestSource;
@@ -115,93 +120,6 @@ function makeIdleFrame(
 
 function formatSeedChip(seed: string, spinCount: number): string {
   return `${seed.slice(0, 4)}·${String(spinCount).padStart(4, "0")}`;
-}
-
-function ReservedTelemetryRail({
-  snapshot,
-}: {
-  readonly snapshot: PlaytestSessionSnapshot;
-}) {
-  const net = snapshot.balanceMicros - snapshot.startBankrollMicros;
-  const startUnits = Number(snapshot.startBankrollMicros / wagerMicros);
-
-  return (
-    <aside className="pt-rail" aria-label="Playtest session telemetry">
-      <div className="pt-rail-head">
-        <h2>Session Feel</h2>
-        <div className="pt-seg-group" role="group" aria-label="Right rail view">
-          <button type="button" className="pt-seg-btn" aria-pressed="true">
-            Session
-          </button>
-          <button
-            type="button"
-            className="pt-seg-btn"
-            aria-pressed="false"
-            disabled
-            title="Spin Event Inspector arrives in Slice 3"
-          >
-            Inspect Spin
-          </button>
-        </div>
-      </div>
-
-      <div className="pt-bankroll-card">
-        <div className="pt-bk-stat">
-          <small>Bankroll</small>
-          <strong className={snapshot.balanceMicros < 0n ? "neg" : undefined}>
-            {formatMicrosX(snapshot.balanceMicros)}
-          </strong>
-        </div>
-        <div className="pt-bk-stat">
-          <small>Net return</small>
-          <strong className={net > 0n ? "pos" : net < 0n ? "neg" : undefined}>
-            {formatMicrosX(net, { signed: true })}
-          </strong>
-        </div>
-        <div className="pt-bk-stat">
-          <small>Paid spins</small>
-          <strong>{snapshot.history.length}</strong>
-        </div>
-      </div>
-
-      <div className="pt-bankroll-actions">
-        <span>
-          Start:{" "}
-          <select
-            aria-label="Starting bankroll"
-            className="pt-bankroll-select"
-            value={startUnits}
-            onChange={(event) =>
-              snapshot.onChangeStartBankroll(Number(event.currentTarget.value))
-            }
-          >
-            {bankrollChoices.map((choice) => (
-              <option key={choice} value={choice}>
-                {choice}×
-              </option>
-            ))}
-          </select>
-        </span>
-        <button
-          type="button"
-          className="pt-mini-icon-btn"
-          onClick={snapshot.onResetSession}
-        >
-          Reset
-        </button>
-      </div>
-
-      <div className="pt-rail-slot-placeholder">
-        <strong>Session telemetry &amp; Spin Inspector</strong>
-        <p>
-          Virtual bankroll tracking is active for Stop at 0× balance. The
-          Cumulative Net trajectory, Feel &amp; Cadence KPIs, Observed vs.
-          Expected mix convergence bars, Recent Spins ribbon, and in-rail{" "}
-          <code>seeded-v1</code> Spin Inspector mount in this slot next.
-        </p>
-      </div>
-    </aside>
-  );
 }
 
 export function PlaytestView({
@@ -284,6 +202,48 @@ export function PlaytestView({
     stopOnBig: false,
     stopOnZero: false,
   });
+  const [railTab, setRailTab] = useState<PlaytestRailTab>("session");
+  const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
+  const [naturalRefCache, setNaturalRefCache] = useState<{
+    readonly key: string;
+    readonly value: NaturalPlaytestReference | null;
+  } | null>(null);
+
+  const naturalRunKey =
+    selectedRun &&
+    runReport &&
+    owner &&
+    (activeSource === "natural" ||
+      (activeSource === "natural-draft" && !sourceResolution.diverged))
+      ? `${selectedRun.id}|${selectedRun.inputDigest}|${selectedRun.resultDigest}|${runReport.snapshotHash}`
+      : null;
+
+  useEffect(() => {
+    if (!naturalRunKey || !selectedRun || !runReport) return;
+    if (naturalRefCache?.key === naturalRunKey) return;
+    const controller = new AbortController();
+    void readNaturalEvidence(selectedRun.id, controller.signal)
+      .then((raw) => {
+        if (controller.signal.aborted) return;
+        const decoded = decodeNaturalPlaytestReference(raw, {
+          inputDigest: selectedRun.inputDigest,
+          resultDigest: selectedRun.resultDigest,
+          snapshotHash: runReport.snapshotHash,
+        });
+        setNaturalRefCache({ key: naturalRunKey, value: decoded });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setNaturalRefCache({ key: naturalRunKey, value: null });
+        }
+      });
+    return () => controller.abort();
+  }, [naturalRefCache?.key, naturalRunKey, runReport, selectedRun]);
+
+  const naturalReference =
+    naturalRunKey !== null && naturalRefCache?.key === naturalRunKey
+      ? naturalRefCache.value
+      : null;
 
   const gridKeyRef = useRef(1);
   const [frame, setFrame] = useState<CabinetFrameState>(() =>
@@ -385,6 +345,8 @@ export function PlaytestView({
       balanceMicrosRef.current = targetStart;
       setBalanceMicros(targetStart);
       setHistory([]);
+      setRailTab("session");
+      setInspectedIndex(null);
       setErrorMessage(null);
       gridKeyRef.current += 1;
       setFrame(
@@ -783,7 +745,7 @@ export function PlaytestView({
       amountTone: settledAmountTone,
       outcomeSub: autoStopReason ?? choreography.settledSub,
       chips: choreography.settledChips,
-      canInspectLatest: Boolean(renderRightRail),
+      canInspectLatest: true,
     });
 
     spinningRef.current = false;
@@ -802,7 +764,6 @@ export function PlaytestView({
     clearTimers,
     delayMs,
     fetchNextRound,
-    renderRightRail,
     sourceResolution.finalAvailable,
     stopAuto,
     waitDelay,
@@ -894,6 +855,18 @@ export function PlaytestView({
     },
     [resetSession],
   );
+
+  const handleInspectSpin = useCallback((index: number) => {
+    setInspectedIndex(index);
+    setRailTab("inspect");
+  }, []);
+
+  const handleInspectLatest = useCallback(() => {
+    const latest = committedCountRef.current - 1;
+    if (latest < 0) return;
+    setInspectedIndex(latest);
+    setRailTab("inspect");
+  }, []);
 
   const beaconClass =
     frame.mode === "feature"
@@ -1098,12 +1071,20 @@ export function PlaytestView({
           onStartAuto={handleStartAuto}
           onStopAuto={() => stopAuto("Auto-Spin stopped")}
           onToggleStopRule={handleToggleStopRule}
+          onInspectLatest={renderRightRail ? undefined : handleInspectLatest}
         />
 
         {renderRightRail ? (
           renderRightRail(sessionSnapshot)
         ) : (
-          <ReservedTelemetryRail snapshot={sessionSnapshot} />
+          <PlaytestTelemetryRail
+            snapshot={sessionSnapshot}
+            naturalReference={naturalReference}
+            activeTab={railTab}
+            inspectedIndex={inspectedIndex}
+            onSelectTab={setRailTab}
+            onInspectSpin={handleInspectSpin}
+          />
         )}
       </div>
 
