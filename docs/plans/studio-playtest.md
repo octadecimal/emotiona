@@ -1,6 +1,6 @@
 # Studio Interactive Playtest
 
-**Status:** proposed
+**Status:** complete
 
 Proposed on Dec 17, 2026 from brainstorming and visual design review (`playtest@1`, approved Dec 17, 2026). All three slices are approved for `Merge: on green` once planned and picked by the build coordinator.
 
