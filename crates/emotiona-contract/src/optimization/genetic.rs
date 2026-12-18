@@ -892,6 +892,8 @@ pub struct GeneticCheckpoint {
     pub holdout_completed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason_override: Option<StopReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    training_cv_enabled: Option<bool>,
 }
 
 impl GeneticCheckpoint {
@@ -1194,6 +1196,7 @@ impl<'a> GeneticSearch<'a> {
             target_reached: false,
             holdout_completed: false,
             stop_reason_override: None,
+            training_cv_enabled: None,
         }
     }
 
@@ -1414,6 +1417,29 @@ impl<'a> GeneticSearch<'a> {
         let dynamic_plan = self.active_training_plan(state);
         let eval_plan = dynamic_plan.as_ref().unwrap_or(&self.eval_plan);
 
+        // Decide once per search (on Gen 0 baseline) whether conditional-expectation
+        // training is active so every candidate in the search is ranked with the same estimator.
+        let use_cv = match state.training_cv_enabled {
+            Some(flag) => flag,
+            None => {
+                let enable = match eval_plan {
+                    EvalPlan::SampledSeeds { seeds }
+                        if self.settings.constraints.required_payouts.is_empty()
+                            && self
+                                .source
+                                .composed()
+                                .is_some_and(|c| !c.features.is_empty()) =>
+                    {
+                        measure_composed_training_cv(self.source, seeds, self.settings.cap)
+                            .is_some()
+                    }
+                    _ => false,
+                };
+                state.training_cv_enabled = Some(enable);
+                enable
+            }
+        };
+
         let restarted = self.is_until_target()
             && generation > 0
             && state.stagnation_gens >= STAGNATION_RESTART_GENS;
@@ -1445,7 +1471,7 @@ impl<'a> GeneticSearch<'a> {
                         && state.baseline_training_metrics.is_none()
                     {
                         state.baseline_training_metrics = self
-                            .measure_training_with_plan(self.source, eval_plan)
+                            .measure_training_natural(self.source, eval_plan)
                             .map(|(metrics, _)| metrics);
                     }
                     continue;
@@ -1457,7 +1483,7 @@ impl<'a> GeneticSearch<'a> {
                 existing.clone()
             } else {
                 state.unique_evaluated += 1;
-                let result = match self.measure_training_with_plan(&snapshot, eval_plan) {
+                let result = match self.measure_training_with_plan(&snapshot, eval_plan, use_cv) {
                     None => CachedEval {
                         metrics: None,
                         rejection: Some(Rejection::IncompleteNaturalEvidence),
@@ -1475,7 +1501,14 @@ impl<'a> GeneticSearch<'a> {
             };
 
             if generation == 0 && origin == IndividualOrigin::Baseline {
-                state.baseline_training_metrics = cached.metrics.clone();
+                // Report pre-holdout baseline strictly from unbiased natural rounds.
+                state.baseline_training_metrics = if use_cv {
+                    self.measure_training_natural(&snapshot, eval_plan)
+                        .map(|(metrics, _)| metrics)
+                        .or_else(|| cached.metrics.clone())
+                } else {
+                    cached.metrics.clone()
+                };
             }
 
             if let Some(reason) = cached.rejection {
@@ -2273,7 +2306,7 @@ impl<'a> GeneticSearch<'a> {
         )
     }
 
-    fn measure_training_with_plan(
+    fn measure_training_natural(
         &self,
         snapshot: &ResolvedSnapshot,
         plan: &EvalPlan,
@@ -2283,11 +2316,31 @@ impl<'a> GeneticSearch<'a> {
                 measure_classic_stops(snapshot, stops, self.settings.cap)
             }
             EvalPlan::SampledSeeds { seeds } => {
+                measure_seeds_fast(snapshot, seeds, self.settings.cap).map(|(m, _, p)| (m, p))
+            }
+        }
+    }
+
+    fn measure_training_with_plan(
+        &self,
+        snapshot: &ResolvedSnapshot,
+        plan: &EvalPlan,
+        use_cv: bool,
+    ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
+        match plan {
+            EvalPlan::ExactClassic { stops } | EvalPlan::SampledClassicFixedStops { stops } => {
+                measure_classic_stops(snapshot, stops, self.settings.cap)
+            }
+            EvalPlan::SampledSeeds { seeds } => {
                 // Training-only variance-reduced conditional-expectation estimator for
                 // v8 composed feature games (never used for holdout, screening, or confirmation).
-                if self.settings.constraints.required_payouts.is_empty()
-                    && let Some(est) =
-                        measure_composed_training_cv(snapshot, seeds, self.settings.cap)
+                if use_cv
+                    && let Some(est) = measure_composed_training_cv_inner(
+                        snapshot,
+                        seeds,
+                        self.settings.cap,
+                        false,
+                    )
                 {
                     return Some(est);
                 }
@@ -2758,48 +2811,82 @@ pub fn measure_composed_training_cv(
     seeds: &[Seed],
     cap: Amount,
 ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
+    measure_composed_training_cv_inner(snapshot, seeds, cap, true)
+}
+
+#[inline]
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+fn measure_composed_training_cv_inner(
+    snapshot: &ResolvedSnapshot,
+    seeds: &[Seed],
+    cap: Amount,
+    reject_cap_or_common: bool,
+) -> Option<(Metrics, BTreeSet<RoundAward>)> {
     let comp = snapshot.composed()?;
     if comp.features.is_empty() || seeds.is_empty() || cap.0 == 0 {
         return None;
     }
     let policy = snapshot.maximum_return_policy();
-    let is_natural_limit = policy.is_some_and(|p| p.kind == PolicyKind::NaturalLimit);
+    let policy_kind = policy.map(|p| p.kind);
+    let is_natural_limit = policy_kind == Some(PolicyKind::NaturalLimit);
+    let is_capped_continuation = policy_kind == Some(PolicyKind::CappedContinuation);
+    let is_pool_exclusion = policy_kind == Some(PolicyKind::PoolExclusion);
     let cap_u128 = u128::from(cap.0);
     let target_rounds = seeds.len() as u32;
 
-    // 1. Base-spin micro-batch: 8x training rounds (bounded to 1,024..=4,096) for sharper P(trigger)
-    //    and E[base] estimates while remaining fast (base spins execute no feature loops).
-    let n_base = target_rounds.saturating_mul(8).clamp(1_024, 4_096);
+    // 1. Base-spin micro-batch: 4x training rounds (scaling monotonically up to 16,384 so
+    //    adaptive fine-tuning bumps strictly increase precision) for sharp P(trigger) and E[base].
+    let n_base = target_rounds.saturating_mul(4).clamp(1_024, 16_384);
     let base_seeds = derive_seeds(b"emotiona-ga-ce-base-v3", seeds[0], n_base);
 
-    const MAX_STATES_PER_COMBO: usize = 64;
+    const MAX_STATES_PER_COMBO: usize = 256;
     struct ComboBucket {
         count: u64,
         states: Vec<composed::FastBaseSpin>,
     }
 
+    let mut reservoir_rng = u64::from_le_bytes(seeds[0][..8].try_into().expect("8 bytes"));
     let mut non_trig_units = 0_u128;
     let mut non_trig_hits = 0_u64;
+    let mut non_trig_clipped = 0_u64;
     let mut non_trig_over_limit = 0_u64;
+    let mut non_trig_excluded = 0_u64;
     let mut combos: BTreeMap<u8, ComboBucket> = BTreeMap::new();
     let mut payouts: BTreeSet<RoundAward> = BTreeSet::new();
     let mut max_payout: Option<RoundAward> = None;
 
     for &seed in &base_seeds {
         let spin = composed::fast_base_spin(snapshot, seed, cap).ok()?;
-        if !is_natural_limit && (spin.hit_hard_cap || spin.raw_award >= cap_u128) {
+        let base_cap_hit = spin.hit_hard_cap
+            || spin.raw_award >= cap_u128
+            || (is_pool_exclusion && spin.credited_award > cap_u128);
+        if reject_cap_or_common && !is_natural_limit && base_cap_hit {
             // Base spin collided with cap under HardStop / CappedContinuation / PoolExclusion:
             // fall back cleanly to unbiased natural training.
             return None;
         }
         if spin.trigger_mask == 0 {
-            non_trig_units = non_trig_units.checked_add(spin.credited_award)?;
-            non_trig_hits += u64::from(spin.credited_award > 0);
-            if is_natural_limit && spin.raw_award > cap_u128 {
-                non_trig_over_limit += 1;
+            let pool_eligible = !is_pool_exclusion || spin.credited_award <= cap_u128;
+            if pool_eligible {
+                non_trig_units = non_trig_units.checked_add(spin.credited_award)?;
+                non_trig_hits += u64::from(spin.credited_award > 0);
+                if is_capped_continuation && spin.raw_award > spin.credited_award {
+                    non_trig_clipped += 1;
+                }
+                if is_natural_limit && spin.raw_award > cap_u128 {
+                    non_trig_over_limit += 1;
+                }
+                payouts.insert(RoundAward(spin.credited_award));
+            } else {
+                non_trig_excluded += 1;
             }
-            let award = RoundAward(spin.credited_award);
-            payouts.insert(award);
             max_payout = max_payout.max(Some(RoundAward(spin.raw_award)));
         } else {
             let bucket = combos
@@ -2811,6 +2898,13 @@ pub fn measure_composed_training_cv(
             bucket.count += 1;
             if bucket.states.len() < MAX_STATES_PER_COMBO {
                 bucket.states.push(spin);
+            } else {
+                // Reservoir sampling keeps stored trigger states an unbiased uniform sample
+                // across all `bucket.count` observed triggers.
+                let slot = (splitmix64(&mut reservoir_rng) % bucket.count) as usize;
+                if slot < MAX_STATES_PER_COMBO {
+                    bucket.states[slot] = spin;
+                }
             }
         }
     }
@@ -2818,14 +2912,29 @@ pub fn measure_composed_training_cv(
     // 2. Forced-entry feature micro-batches starting strictly from real captured base trigger states.
     let mut total_units_ratio = Ratio::new(BigUint::from(non_trig_units), BigUint::from(n_base));
     let mut hit_ratio = Ratio::new(BigUint::from(non_trig_hits), BigUint::from(n_base));
+    let mut clipped_ratio = Ratio::new(BigUint::from(non_trig_clipped), BigUint::from(n_base));
     let mut over_limit_ratio =
         Ratio::new(BigUint::from(non_trig_over_limit), BigUint::from(n_base));
+    let mut excluded_ratio = Ratio::new(BigUint::from(non_trig_excluded), BigUint::from(n_base));
 
     if !combos.is_empty() {
-        let per_combo = (96 / combos.len()).clamp(16, 64);
+        let base_per_combo =
+            (((target_rounds as usize) / 2).clamp(64, 1_024) / combos.len()).max(64);
         for (&combo, bucket) in &combos {
+            let expected_natural = ((u128::from(bucket.count) * u128::from(target_rounds))
+                .div_ceil(u128::from(n_base))) as usize;
+            if reject_cap_or_common && expected_natural >= 1_024 {
+                // Ultra-common feature where natural rounds already collect >= 1,024 triggers:
+                // unbiased natural training is faster and already low-variance.
+                return None;
+            }
+            // Ensure forced evaluations m >= 2 * E[natural triggers] so the feature variance
+            // term P^2*sigma^2/m is strictly <= 0.5 * P*sigma^2/n even for common features.
+            let target_evals = base_per_combo
+                .max(expected_natural.saturating_mul(2))
+                .min(2_048);
             let state_count = bucket.states.len();
-            let reps_per_state = per_combo.div_ceil(state_count).max(1);
+            let reps_per_state = target_evals.div_ceil(state_count).max(1);
             let total_evals = (state_count * reps_per_state) as u32;
             let mut domain = Vec::with_capacity(24);
             domain.extend_from_slice(b"emotiona-ga-ce-feat-v3");
@@ -2833,12 +2942,15 @@ pub fn measure_composed_training_cv(
             let feat_seeds = derive_seeds(&domain, seeds[0], total_evals);
             let mut combo_units = 0_u128;
             let mut combo_hits = 0_u64;
+            let mut combo_clipped = 0_u64;
             let mut combo_over_limit = 0_u64;
+            let mut combo_excluded = 0_u64;
             for (j, &fseed) in feat_seeds.iter().enumerate() {
                 let state = &bucket.states[j % state_count];
                 let outcome =
                     composed::fast_forced_features(snapshot, fseed, cap, combo, state).ok()?;
-                if !is_natural_limit
+                if reject_cap_or_common
+                    && !is_natural_limit
                     && (!outcome.pool_eligible
                         || outcome.raw_award.0 >= cap_u128
                         || outcome.raw_award.0 > outcome.credited_award.0)
@@ -2847,26 +2959,51 @@ pub fn measure_composed_training_cv(
                     // PoolExclusion: fall back cleanly to unbiased natural training.
                     return None;
                 }
-                combo_units = combo_units.checked_add(outcome.credited_award.0)?;
-                combo_hits += u64::from(outcome.credited_award.0 > 0);
-                if is_natural_limit && outcome.raw_award.0 > cap_u128 {
-                    combo_over_limit += 1;
+                if outcome.pool_eligible {
+                    combo_units = combo_units.checked_add(outcome.credited_award.0)?;
+                    combo_hits += u64::from(outcome.credited_award.0 > 0);
+                    if is_capped_continuation && outcome.raw_award.0 > outcome.credited_award.0 {
+                        combo_clipped += 1;
+                    }
+                    if is_natural_limit && outcome.raw_award.0 > cap_u128 {
+                        combo_over_limit += 1;
+                    }
+                    payouts.insert(outcome.credited_award);
+                } else {
+                    combo_excluded += 1;
                 }
-                payouts.insert(outcome.credited_award);
                 max_payout = max_payout.max(Some(outcome.raw_award));
             }
             let denom = BigUint::from(n_base) * BigUint::from(total_evals);
             let weight = BigUint::from(bucket.count);
             total_units_ratio += Ratio::new(&weight * BigUint::from(combo_units), denom.clone());
             hit_ratio += Ratio::new(&weight * BigUint::from(combo_hits), denom.clone());
+            if is_capped_continuation && combo_clipped > 0 {
+                clipped_ratio += Ratio::new(&weight * BigUint::from(combo_clipped), denom.clone());
+            }
             if is_natural_limit && combo_over_limit > 0 {
-                over_limit_ratio += Ratio::new(&weight * BigUint::from(combo_over_limit), denom);
+                over_limit_ratio +=
+                    Ratio::new(&weight * BigUint::from(combo_over_limit), denom.clone());
+            }
+            if is_pool_exclusion && combo_excluded > 0 {
+                excluded_ratio += Ratio::new(&weight * BigUint::from(combo_excluded), denom);
             }
         }
     }
 
     // 3. Scale exact rational conditional expectation to `target_rounds` for GA training metrics.
     let rounds_big = BigUint::from(target_rounds);
+    let excluded = if is_pool_exclusion {
+        (excluded_ratio * &rounds_big)
+            .round()
+            .to_integer()
+            .to_u32()
+            .unwrap_or(target_rounds)
+            .min(target_rounds)
+    } else {
+        0
+    };
+    let scored_rounds = target_rounds.saturating_sub(excluded);
     let total_units = (total_units_ratio * &rounds_big)
         .round()
         .to_integer()
@@ -2875,20 +3012,30 @@ pub fn measure_composed_training_cv(
         .round()
         .to_integer()
         .to_u32()
-        .unwrap_or(target_rounds)
-        .min(target_rounds);
+        .unwrap_or(scored_rounds)
+        .min(scored_rounds);
     if total_units == 0 {
         hits = 0;
-    } else if hits == 0 {
+    } else if hits == 0 && scored_rounds > 0 {
         hits = 1;
     }
+    let clipped = if is_capped_continuation {
+        (clipped_ratio * &rounds_big)
+            .round()
+            .to_integer()
+            .to_u32()
+            .unwrap_or(scored_rounds)
+            .min(scored_rounds)
+    } else {
+        0
+    };
     let over_limit = if is_natural_limit {
         (over_limit_ratio * &rounds_big)
             .round()
             .to_integer()
             .to_u32()
-            .unwrap_or(target_rounds)
-            .min(target_rounds)
+            .unwrap_or(scored_rounds)
+            .min(scored_rounds)
     } else {
         0
     };
@@ -2898,10 +3045,10 @@ pub fn measure_composed_training_cv(
         hits,
         total_units,
         distinct_payouts,
-        eligible_rounds: policy.is_some().then_some(target_rounds),
-        clipped: 0,
+        eligible_rounds: policy.is_some().then_some(scored_rounds),
+        clipped,
         over_limit,
-        excluded: 0,
+        excluded,
         unclassified: 0,
         max_payout: policy.is_some().then_some(max_payout).flatten(),
     };

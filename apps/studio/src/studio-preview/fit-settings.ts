@@ -1011,7 +1011,7 @@ function buildHoldSpinRuleBounds(
   const allowUncapped = draft.maximumReturnPolicy?.kind === "natural-limit";
   const initialSpins = {
     min: Math.max(1, Math.min(hs.initialSpins, hs.initialSpins - 1)),
-    max: Math.min(16, Math.max(hs.initialSpins, hs.initialSpins + 3)),
+    max: Math.max(hs.initialSpins, Math.min(16, hs.initialSpins + 3)),
   };
 
   let fullGridBonus: HoldSpinRuleBounds["fullGridBonus"];
@@ -1267,6 +1267,8 @@ export function fitGeneticSettings(
       modeScope.gridCoinWeights && modeSupport.gridCoinWeights
         ? buildGridCoinWeightsSpecs(modeDraft, ["collect", "lock"])
         : [];
+    // Per-mode `freeSpinsRules` supports secondary Free Spins modes when present;
+    // the primary Free Spins mode uses top-level `freeSpinsRules` to avoid conflicts.
     const modeFsRules =
       modeScope.freeSpinsRules &&
       modeSupport.freeSpinsRules &&

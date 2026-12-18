@@ -307,7 +307,20 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
     }
   }
 
-  // Run live Quick GA job optimizing base + per-mode genes, verify Holdout Champion A, inspect & apply.
+  // Uncheck base-mode genes so Champion A is guaranteed to evolve per-mode genes
+  // and render per-mode before → after diffs in Candidate changes.
+  const basePayBox = page.getByRole("checkbox", { name: /^Paytable awards/u });
+  if (await basePayBox.isChecked()) {
+    await basePayBox.uncheck();
+  }
+  const baseReelsBox = page.getByRole("checkbox", {
+    name: /^Base reel counts/u,
+  });
+  if (await baseReelsBox.isChecked()) {
+    await baseReelsBox.uncheck();
+  }
+
+  // Run live Quick GA job optimizing per-mode genes, verify Holdout Champion A, inspect per-mode diffs & apply.
   await page.getByRole("button", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
@@ -326,6 +339,10 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
     exact: true,
   });
   await expect(changes).toBeVisible();
+  await expect(
+    changes.getByText(/Free Spins|Hold & Spin|H&S|FS/u).first(),
+  ).toBeVisible();
+  await expect(changes.getByText(/→/u).first()).toBeVisible();
   await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled({
     timeout: 20_000,
   });

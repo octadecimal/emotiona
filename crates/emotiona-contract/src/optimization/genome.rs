@@ -5274,8 +5274,13 @@ fn repair_hold_spin_rules(space: &HoldSpinRuleSpace, rules: &mut HoldSpinRuleGen
     {
         if let (Some(a), Some(v)) = (space.multiplier_increment, &mut rules.multiplier_increment) {
             let max_inc = max_mult_limit.saturating_sub(init) / steps;
-            *v = (*v).min(max_inc).clamp(a.min, a.max);
-            inc = *v;
+            if max_inc >= a.min {
+                *v = (*v).min(max_inc).clamp(a.min, a.max);
+                inc = *v;
+            } else {
+                *v = a.min;
+                inc = *v;
+            }
         }
         if inc
             .checked_mul(steps)
@@ -5284,8 +5289,13 @@ fn repair_hold_spin_rules(space: &HoldSpinRuleSpace, rules: &mut HoldSpinRuleGen
             && let (Some(a), Some(v)) = (space.initial_multiplier, &mut rules.initial_multiplier)
         {
             let max_init = max_mult_limit.saturating_sub(inc.saturating_mul(steps));
-            *v = (*v).min(max_init).clamp(a.min, a.max);
-            init = *v;
+            if max_init >= a.min {
+                *v = (*v).min(max_init).clamp(a.min, a.max);
+                init = *v;
+            } else {
+                *v = a.min;
+                init = *v;
+            }
         }
     }
     if b.multiply_coins

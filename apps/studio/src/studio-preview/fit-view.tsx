@@ -1033,7 +1033,7 @@ function buildGenomeTiles(
           baseVal: hs.initialSpins,
           currentVal: hsEdits?.initialSpins ?? hs.initialSpins,
           minVal: Math.max(1, hs.initialSpins - 1),
-          maxVal: Math.min(16, hs.initialSpins + 3),
+          maxVal: Math.max(hs.initialSpins, Math.min(16, hs.initialSpins + 3)),
           unit: "sp",
         },
       ];
@@ -1050,6 +1050,43 @@ function buildGenomeTiles(
           currentVal: curBonus,
           minVal: Math.max(1, baseBonus * 0.25),
           maxVal: Math.max(baseBonus * 4, curBonus),
+          unit: "×",
+        });
+      }
+      const multiplierMatters =
+        hs.multiplyCoins === true ||
+        hs.initialMultiplier > 1 ||
+        hs.multiplierIncrement > 0 ||
+        modeDraft.awards.length > 0;
+      if (multiplierMatters) {
+        hsFields.push({
+          key: `m:${modeId}:hs:initialMultiplier`,
+          name: "H&S start mult",
+          baseVal: hs.initialMultiplier,
+          currentVal: hsEdits?.initialMultiplier ?? hs.initialMultiplier,
+          minVal: 1,
+          maxVal: Math.max(
+            hs.initialMultiplier,
+            Math.min(
+              16,
+              Math.max(hs.initialMultiplier + 3, hs.initialMultiplier * 2),
+            ),
+          ),
+          unit: "×",
+        });
+        hsFields.push({
+          key: `m:${modeId}:hs:multiplierIncrement`,
+          name: "H&S mult step",
+          baseVal: hs.multiplierIncrement,
+          currentVal: hsEdits?.multiplierIncrement ?? hs.multiplierIncrement,
+          minVal: 0,
+          maxVal: Math.max(
+            hs.multiplierIncrement,
+            Math.min(
+              8,
+              Math.max(hs.multiplierIncrement + 2, hs.multiplierIncrement * 2),
+            ),
+          ),
           unit: "×",
         });
       }

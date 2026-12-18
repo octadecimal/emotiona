@@ -2130,10 +2130,10 @@ fn v8_conditional_expectation_estimator_tracks_natural_reduces_variance_and_fall
     let (truth_metrics, _, _) = measure_seeds_fast(&snap, &truth_seeds, high_cap).unwrap();
     let truth_rtp = metrics_rtp_ppm(&truth_metrics) as f64;
 
-    // Compare 24 independent training batches of 256 rounds: natural vs conditional-expectation.
-    let mut nat_rtps = Vec::with_capacity(24);
-    let mut cv_rtps = Vec::with_capacity(24);
-    for batch in 0_u8..24 {
+    // Compare 48 independent training batches of 256 rounds: natural vs conditional-expectation.
+    let mut nat_rtps = Vec::with_capacity(48);
+    let mut cv_rtps = Vec::with_capacity(48);
+    for batch in 0_u8..48 {
         let batch_seeds = derive_seeds(b"rare-batch", [batch + 1; 32], 256);
         let (nat_m, _, _) = measure_seeds_fast(&snap, &batch_seeds, high_cap).unwrap();
         let (cv_m, _) = measure_composed_training_cv(&snap, &batch_seeds, high_cap)
@@ -2207,4 +2207,127 @@ fn v8_conditional_expectation_estimator_tracks_natural_reduces_variance_and_fall
         );
         assert_eq!(cand.holdout_confidence, natural_conf);
     }
+
+    // (e) Pre-holdout baseline_training_metrics also uses unbiased natural rounds.
+    let mut gen0 = search.initial_checkpoint();
+    assert!(search.step(&mut gen0));
+    let train_seeds = derive_seeds(
+        b"emotiona-ga-train-v2",
+        settings.sample_seed,
+        settings.config.training_rounds,
+    );
+    let (natural_baseline_train, _, _) =
+        measure_seeds_fast(&snap, &train_seeds, settings.cap).unwrap();
+    assert_eq!(
+        gen0.baseline_training_metrics.as_ref(),
+        Some(&natural_baseline_train),
+        "pre-holdout baseline_training_metrics must come from unbiased natural rounds"
+    );
+}
+
+#[test]
+fn v8_conditional_expectation_scales_with_training_rounds_and_beats_natural_on_common_features() {
+    // Common feature (~1/10 trigger rate) at 4,096 training rounds:
+    // verifies that (1) estimator variance <= natural variance even on common features,
+    // and (2) bumping training_rounds (512 -> 4,096) measurably cuts estimator variance
+    // so adaptive fine-tuning genuinely sharpens selection.
+    let common_doc = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "common-feature-cv-v8",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "winRules": classic_line_win_rules(),
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "independentWeights": [["A", 8], ["B", 8], ["S", 2]],
+                "lines": [
+                    { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                    { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                    { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                ],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 7], ["B", 7], ["S", 2]],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coins",
+                        "kind": "lock",
+                        "select": { "kind": "symbol", "id": "S" },
+                        "values": [["2000000", 3], ["12000000", 1]],
+                        "scope": "feature"
+                    }]
+                }
+            }
+        ],
+        "features": [{
+            "modeId": "hold-spin",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 3,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "reset",
+                "initialSpins": 3,
+                "carryTriggerHolds": true,
+                "fullGridBonus": "25000000",
+                "multiplier": {
+                    "initial": 1,
+                    "increment": 0,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+    let snap = resolve_lines(&common_doc.to_string()).unwrap();
+    let cap = Amount(1_000_000_000);
+
+    let mut nat_4096 = Vec::with_capacity(16);
+    let mut cv_512 = Vec::with_capacity(16);
+    let mut cv_4096 = Vec::with_capacity(16);
+    for batch in 0_u8..16 {
+        let seeds_512 = derive_seeds(b"common-512", [batch + 20; 32], 512);
+        let seeds_4096 = derive_seeds(b"common-4096", [batch + 50; 32], 4_096);
+        let (nat_m, _, _) = measure_seeds_fast(&snap, &seeds_4096, cap).unwrap();
+        let (cv_small, _) = measure_composed_training_cv(&snap, &seeds_512, cap)
+            .expect("common feature at 512 rounds should use CV");
+        let (cv_large, _) = measure_composed_training_cv(&snap, &seeds_4096, cap)
+            .expect("common feature at 4096 rounds should use CV");
+        nat_4096.push(metrics_rtp_ppm(&nat_m) as f64);
+        cv_512.push(metrics_rtp_ppm(&cv_small) as f64);
+        cv_4096.push(metrics_rtp_ppm(&cv_large) as f64);
+    }
+    let mean = |xs: &[f64]| xs.iter().sum::<f64>() / xs.len() as f64;
+    let var = |xs: &[f64]| {
+        let m = mean(xs);
+        xs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (xs.len() as f64 - 1.0)
+    };
+    let nat_var = var(&nat_4096);
+    let small_var = var(&cv_512);
+    let large_var = var(&cv_4096);
+
+    assert!(
+        large_var <= nat_var,
+        "at 4096 rounds on a common feature, CV variance ({large_var:.0}) must not exceed natural variance ({nat_var:.0})"
+    );
+    assert!(
+        large_var < small_var * 0.5,
+        "bumping training_rounds 512 -> 4096 must sharply cut CV variance: small={small_var:.0}, large={large_var:.0}"
+    );
 }
