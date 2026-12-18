@@ -1140,3 +1140,50 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and 
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
   await assertNoHorizontalOverflow(page, width);
 });
+
+test("launches each stage tour from Welcome Feature Showcase and returns to the same slide with zero storage drift", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  const width = isMobile ? 320 : 1280;
+  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
+  await signInTourMember(page, isMobile);
+
+  const beforeWelcome = await readStorageEntries(page);
+  const stages = [
+    { tab: /Reels/i, tourId: "game", expectedHeading: "Game" },
+    { tab: /Targets/i, tourId: "targets", expectedHeading: "Targets" },
+    { tab: /Genetic/i, tourId: "optimize", expectedHeading: "Optimize" },
+    { tab: /Generate/i, tourId: "generate", expectedHeading: "Generate" },
+    { tab: /Export/i, tourId: "export", expectedHeading: "Export" },
+  ] as const;
+
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const card = page.locator('[data-tour-card="active"]');
+
+  for (const stage of stages) {
+    const tab = page.getByRole("tab", { name: stage.tab });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+
+    const tourBtn = page.getByRole("button", { name: /Tour this stage/i });
+    await expect(tourBtn).toHaveAttribute("data-tour-stage", stage.tourId);
+    await tourBtn.click();
+
+    await expect(card).toBeVisible({ timeout: 35_000 });
+    await expect(card).toContainText(stage.expectedHeading, {
+      timeout: 35_000,
+    });
+
+    await card.getByRole("button", { name: "End tour" }).click();
+    await expect(sandbox).toHaveCount(0);
+
+    // Must return to the exact same showcase slide.
+    await expect(page.getByRole("tab", { name: stage.tab })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await readStorageEntries(page)).toEqual(beforeWelcome);
+  }
+});

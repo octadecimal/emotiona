@@ -126,11 +126,46 @@ async function waitForSelectedGeneration(
   });
 }
 
+const BUDGET_BTN_SELECTOR =
+  '[aria-label="Live search"] button[title="Budget & new search"]';
+
 async function openRunConsole(
   ctx: TourStepContext,
   desiredSelector: string,
   signal: AbortSignal,
 ): Promise<void> {
+  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
+  const findReadyControl = () =>
+    ctx.resolveTarget(desiredSelector) ??
+    ctx.resolveTarget('[data-tour="generate-run-tab"]') ??
+    ctx.sandboxRoot()?.querySelector<HTMLButtonElement>(BUDGET_BTN_SELECTOR) ??
+    null;
+
+  if (!findReadyControl()) {
+    await new Promise<void>((resolve) => {
+      const deadline = Date.now() + 5000;
+      let timerId: number | null = null;
+      const finish = () => {
+        if (timerId !== null) window.clearTimeout(timerId);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const poll = () => {
+        if (
+          signal.aborted ||
+          findReadyControl() !== null ||
+          Date.now() >= deadline
+        ) {
+          finish();
+          return;
+        }
+        timerId = window.setTimeout(poll, 30);
+      };
+      signal.addEventListener("abort", finish, { once: true });
+      poll();
+    });
+  }
+
   if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
   const runTab = ctx.resolveTarget('[data-tour="generate-run-tab"]');
   if (runTab) {
@@ -142,9 +177,7 @@ async function openRunConsole(
   }
   const budgetBtn = ctx
     .sandboxRoot()
-    ?.querySelector<HTMLButtonElement>(
-      '[aria-label="Live search"] button[title="Budget & new search"]',
-    );
+    ?.querySelector<HTMLButtonElement>(BUDGET_BTN_SELECTOR);
   if (budgetBtn) {
     budgetBtn.click();
     await waitForSelector(ctx, desiredSelector, signal);

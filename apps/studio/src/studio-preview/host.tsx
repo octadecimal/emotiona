@@ -14,7 +14,9 @@ import type { ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../generation/live-state";
 import { GenerationSelectionProvider } from "../generation/selection";
-import { Landscape } from "../landscape";
+import { FeatureShowcaseHero } from "../showcase/feature-showcase";
+import { clearShowcaseHandoff, peekShowcaseHandoff } from "../showcase/handoff";
+import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
 import { TourController } from "../tour-v1/controller";
 import { cancelAllTourEphemeralJobs } from "../tour-v1/ephemeral-jobs";
 import { TourHostContext } from "../tour-v1/signals";
@@ -25,7 +27,6 @@ import { ReturnIcon, StrokeIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
-import { WelcomeReels } from "./symbol-glyph";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
@@ -243,6 +244,36 @@ export function StudioPreviewHost<Draft>({
   const returnFocus = useRef(false);
   const exitButton = useRef<HTMLButtonElement>(null);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
+  const initialHandoffRef = useRef<ShowcasePlaybackSnapshot | null | undefined>(
+    undefined,
+  );
+  if (initialHandoffRef.current === undefined) {
+    initialHandoffRef.current =
+      surface === "chooser" ? peekShowcaseHandoff() : null;
+  }
+  const showcaseSnapshotRef = useRef<ShowcasePlaybackSnapshot | null>(
+    initialHandoffRef.current,
+  );
+  const [handoffEntrance, setHandoffEntrance] = useState(
+    () => initialHandoffRef.current !== null,
+  );
+
+  useLayoutEffect(() => {
+    clearShowcaseHandoff();
+  }, []);
+
+  useEffect(() => {
+    if (surface !== "chooser" && handoffEntrance) {
+      setHandoffEntrance(false);
+    }
+  }, [surface, handoffEntrance]);
+
+  const handleShowcaseSnapshotChange = useCallback(
+    (next: ShowcasePlaybackSnapshot) => {
+      showcaseSnapshotRef.current = next;
+    },
+    [],
+  );
   const stage = opened
     ? landingStage(available, opened.source.kind, opened.requested)
     : undefined;
@@ -884,10 +915,16 @@ export function StudioPreviewHost<Draft>({
               )}
             </div>
           </header>
-          <main className="studio-preview studio-container studio-preview-start">
-            <section className="landscape-frame welcome-frame">
-              <Landscape animated />
-              <WelcomeReels />
+          <main
+            className="studio-preview studio-container studio-preview-start"
+            data-handoff-enter={handoffEntrance ? "true" : undefined}
+          >
+            <FeatureShowcaseHero
+              surface="welcome"
+              initialSnapshot={showcaseSnapshotRef.current}
+              onSnapshotChange={handleShowcaseSnapshotChange}
+              onTourStage={registry.tourSource ? startTour : undefined}
+            >
               <div className="welcome-copy">
                 {directEntry && (
                   <p className="studio-welcome-lead">Welcome to</p>
@@ -1007,7 +1044,7 @@ export function StudioPreviewHost<Draft>({
                 )}
                 {sourceError && <p role="alert">{sourceError}</p>}
               </div>
-            </section>
+            </FeatureShowcaseHero>
             {SavedChooser && (
               <section
                 className="studio-welcome-saved"
