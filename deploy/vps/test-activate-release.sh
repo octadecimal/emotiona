@@ -225,6 +225,9 @@ if [ "${!#}" = "$EMOTIONA_ROOT/ready-release" ] && [ -n "${STUB_FAIL_MARKER_ID:-
     exit 1
   fi
 fi
+if [ "${!#}" = "$EMOTIONA_ROOT/active-order" ] && [ "${STUB_FAIL_ORDER_PUBLISH:-}" = true ]; then
+  exit 1
+fi
 if [ "${!#}" = "$EMOTIONA_ROOT/current" ] && [ "${STUB_FAIL_SWAP:-}" = true ]; then
   exit 1
 fi
@@ -479,14 +482,20 @@ setup() {
   export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
     EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST \
     EMOTIONA_SYSTEMD_RUN EMOTIONA_JOURNALCTL EMOTIONA_PREFLIGHT_PORT EMOTIONA_PREFLIGHT_TIMEOUT EMOTIONA_ENV_FILE
-  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_SWAP STUB_LATE_SECONDS \
+  unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_ORDER_PUBLISH STUB_FAIL_SWAP STUB_LATE_SECONDS \
     STUB_FAIL_SHA256 STUB_FAIL_SHA256_ONLY STUB_SHA256_GARBAGE STUB_FAIL_OD EMOTIONA_SS
   : >"$STUB_STATE/calls"
 }
 
-# run_activate <id> <archive>: sets OUT, ERR, RC.
+# run_activate <id> <archive> [order/force args...]: sets OUT, ERR, RC.
+# Defaults to order=<artifact id> when no ordering arguments are supplied.
 run_activate() {
-  OUT=$(PATH="$TMP/bin:$PATH" bash "$ACTIVATE" "$1" <"$2" 2>"$CASE/stderr")
+  local id=$1 archive=$2
+  shift 2
+  if [ "$#" -eq 0 ]; then
+    set -- "order=${id##*-}"
+  fi
+  OUT=$(PATH="$TMP/bin:$PATH" bash "$ACTIVATE" "$id" "$@" <"$archive" 2>"$CASE/stderr")
   RC=$?
   ERR=$(cat "$CASE/stderr")
 }
@@ -511,6 +520,7 @@ served_release() {
 index_sha_of() { sha256sum "$1" | cut -d' ' -f1; }
 no_dot_dirs() { [ -z "$(find "$EMOTIONA_ROOT/releases" -mindepth 1 -maxdepth 1 -name '.*' 2>/dev/null)" ]; }
 ready_marker() { cat "$EMOTIONA_ROOT/ready-release" 2>/dev/null; }
+active_order_file() { cat "$EMOTIONA_ROOT/active-order" 2>/dev/null; }
 snapshot() { printf '%s|%s|%s' "$(current_target)" "$(release_dirs)" "$(count_calls restart)"; }
 
 # ---- pre-flight helpers -------------------------------------------------------
@@ -566,13 +576,18 @@ check_untouched() {
   fi
 }
 
-# start_activate <id> <archive>: run activate-release in the background with INT
-# not ignored (a background job of a script ignores it, and it cannot be trapped).
-# Sets ACT_PID; output goes to $CASE/out2 and $CASE/err2.
+# start_activate <id> <archive> [order/force args...]: run activate-release in
+# the background with INT not ignored (a background job of a script ignores it,
+# and it cannot be trapped). Sets ACT_PID; output goes to $CASE/out2 and $CASE/err2.
 start_activate() {
+  local id=$1 archive=$2
+  shift 2
+  if [ "$#" -eq 0 ]; then
+    set -- "order=${id##*-}"
+  fi
   python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
-os.execvp("bash", ["bash"] + sys.argv[1:])' "$ACTIVATE" "$1" <"$2" >"$CASE/out2" 2>"$CASE/err2" &
+os.execvp("bash", ["bash"] + sys.argv[1:])' "$ACTIVATE" "$id" "$@" <"$archive" >"$CASE/out2" 2>"$CASE/err2" &
   ACT_PID=$!
 }
 
@@ -730,12 +745,33 @@ case_bad_arguments() {
   local arg
   bash "$ACTIVATE" </dev/null >/dev/null 2>&1
   check "no argument exits 64" eq "$?" 64
+  bash "$ACTIVATE" "$sha-1" </dev/null >/dev/null 2>&1
+  check "missing order/force argument exits 64" eq "$?" 64
   for arg in "${bad[@]}"; do
-    bash "$ACTIVATE" "$arg" </dev/null >/dev/null 2>&1
+    bash "$ACTIVATE" "$arg" order=1 </dev/null >/dev/null 2>&1
     check "argument '$arg' exits 64" eq "$?" 64
   done
-  bash "$ACTIVATE" "$sha-1" extra </dev/null >/dev/null 2>&1
-  check "extra argument exits 64" eq "$?" 64
+  local -a bad_order=(
+    ""
+    "order="
+    "order=0"
+    "order=01"
+    "order=-1"
+    "order=abc"
+    "order=1234567890123456789"
+    "123"
+    "extra"
+  )
+  for arg in "${bad_order[@]}"; do
+    bash "$ACTIVATE" "$sha-1" "$arg" </dev/null >/dev/null 2>&1
+    check "second argument '$arg' exits 64" eq "$?" 64
+  done
+  bash "$ACTIVATE" "$sha-1" order=1 extra </dev/null >/dev/null 2>&1
+  check "invalid third argument exits 64" eq "$?" 64
+  bash "$ACTIVATE" "$sha-1" force order=1 </dev/null >/dev/null 2>&1
+  check "reversed force and order exits 64" eq "$?" 64
+  bash "$ACTIVATE" "$sha-1" order=1 force extra </dev/null >/dev/null 2>&1
+  check "extra fourth argument exits 64" eq "$?" 64
   check "nothing created" test ! -e "$EMOTIONA_ROOT/releases"
 }
 
@@ -844,7 +880,7 @@ case_closed_output_still_rolls_back() {
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   EMOTIONA_HEALTH_TIMEOUT=2
   # Stdout and stderr go to a pipe whose reader has already exited.
-  bash "$ACTIVATE" "$(id_for 2)" <"$CASE/r2.tgz" 2>&1 | true
+  bash "$ACTIVATE" "$(id_for 2)" order=1002 <"$CASE/r2.tgz" 2>&1 | true
   RC=${PIPESTATUS[0]}
   check "exit 1 despite closed output (got $RC)" eq "$RC" 1
   check "current is back on release 1" eq "$(current_target)" "releases/$(id_for 1)"
@@ -880,25 +916,43 @@ EOF
   chmod +x "$stub_bin/sudo"
 
   rm -f "$CASE/args" "$CASE/stdin"
-  SSH_ORIGINAL_COMMAND="activate $id" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes" 2>/dev/null
-  check "accepted command exits 0 (got $?)" test -f "$CASE/args"
-  check "sudo receives exactly the fixed command and id" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id "
+  SSH_ORIGINAL_COMMAND="activate $id order=42" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes" 2>/dev/null
+  check "accepted order command exits 0 (got $?)" test -f "$CASE/args"
+  check "sudo receives exact order command" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id order=42 "
   check "stdin passes through" eq "$(cat "$CASE/stdin")" "archive bytes"
+
+  rm -f "$CASE/args" "$CASE/stdin"
+  SSH_ORIGINAL_COMMAND="activate $id order=42 force" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes 2" 2>/dev/null
+  check "accepted order+force command exits 0 (got $?)" test -f "$CASE/args"
+  check "sudo receives exact order+force command" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id order=42 force "
+  check "stdin passes through for order+force" eq "$(cat "$CASE/stdin")" "archive bytes 2"
+
+  rm -f "$CASE/args" "$CASE/stdin"
+  SSH_ORIGINAL_COMMAND="activate $id force" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes 3" 2>/dev/null
+  check "accepted force command exits 0 (got $?)" test -f "$CASE/args"
+  check "sudo receives exact force command" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id force "
+  check "stdin passes through for force" eq "$(cat "$CASE/stdin")" "archive bytes 3"
 
   local upper=${id^^}
   local -a refused=(
     ""
     "activate"
-    "activate $upper"
-    "activate $id extra"
-    "activate $id; id"
-    "activate $id"$'\n'
-    "activate $id"$'\nid'
-    "activate  $id"
-    " activate $id"
-    "activate ${id:0:39}-1"
-    "activate $(sha_for 255)-123456789012345678901"
-    "activate ${id}x"
+    "activate $id"
+    "activate $upper order=1"
+    "activate $id order=0"
+    "activate $id order=01"
+    "activate $id order=1234567890123456789"
+    "activate $id order=1 extra"
+    "activate $id force order=1"
+    "activate $id order=1 force extra"
+    "activate $id order=1; id"
+    "activate $id order=1"$'\n'
+    "activate $id order=1"$'\nid'
+    "activate  $id order=1"
+    " activate $id order=1"
+    "activate ${id:0:39}-1 order=1"
+    "activate $(sha_for 255)-123456789012345678901 order=1"
+    "activate ${id}x order=1"
     "sh"
     "scp -t /tmp"
     "rsync --server -logDtpre.iLsfxCIvu . /tmp"
@@ -910,7 +964,7 @@ EOF
     rc=$?
     check "refused (126) for '${command_line//$'\n'/\\n}' (got $rc)" eq "$rc" 126
     check "sudo not run for '${command_line//$'\n'/\\n}'" test ! -e "$CASE/args"
-    check "refusal message" grep -q 'refused: only "activate <sha>-<artifact id>" is allowed' "$CASE/stderr"
+    check "refusal message" grep -q 'refused: only "activate <sha>-<artifact id> (order=<n> \[force\] | force)" is allowed' "$CASE/stderr"
   done
   rm -f "$CASE/args"
   (unset SSH_ORIGINAL_COMMAND; PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" </dev/null 2>/dev/null)
@@ -942,7 +996,7 @@ case_signals_after_swap_still_roll_back() {
   build_release "$CASE/r2.tgz" 2 bad-health-live
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   EMOTIONA_HEALTH_TIMEOUT=3
-  bash "$ACTIVATE" "$(id_for 2)" <"$CASE/r2.tgz" >"$CASE/out2" 2>"$CASE/err2" &
+  bash "$ACTIVATE" "$(id_for 2)" order=1002 <"$CASE/r2.tgz" >"$CASE/out2" 2>"$CASE/err2" &
   local pid=$! _
   for _ in $(seq 1 200); do
     if [ "$(current_target)" = "releases/$(id_for 2)" ]; then break; fi
@@ -974,7 +1028,7 @@ case_term_before_swap_changes_nothing() {
   (
     sleep 1
     cat "$CASE/r2.tgz"
-  ) | bash "$ACTIVATE" "$(id_for 2)" >"$CASE/out2" 2>"$CASE/err2" &
+  ) | bash "$ACTIVATE" "$(id_for 2)" order=1002 >"$CASE/out2" 2>"$CASE/err2" &
   pid=$!
   sleep 0.4
   kill -TERM "$pid" 2>/dev/null
@@ -1881,6 +1935,233 @@ case_preflight_start_timeout_cleans_up() {
   done
 }
 
+# ---- server-side ordering guard -----------------------------------------------
+
+case_ordering_guard_refuses_older_and_preserves_on_failure() {
+  setup orderguard
+  printf 'aaaa  activate-release.sh\n' >"$EMOTIONA_MANIFEST"
+  local want_helper
+  want_helper="helper deploy-vps sha256=$(sha256sum "$EMOTIONA_MANIFEST" | cut -d' ' -f1)"
+
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  build_release "$CASE/r3.tgz" 3 ok
+  build_release "$CASE/r4.tgz" 4 crash
+  build_release "$CASE/r5.tgz" 5 bad-health-live
+
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "release 1 activates at order 10 (got $RC: $ERR)" eq "$RC" 0
+  check "active-order recorded for release 1" eq "$(active_order_file)" "10 $(sha_for 1)"
+  check "active-order mode 644" eq "$(stat -c %a "$EMOTIONA_ROOT/active-order")" 644
+
+  # Same commit at the same order with a new artifact ID is allowed (rerun of release/deploy).
+  run_activate "$(sha_for 1)-9999" "$CASE/r1.tgz" order=10
+  check "same commit at same order activates (got $RC: $ERR)" eq "$RC" 0
+  check "active-order stays at order 10 for release 1" eq "$(active_order_file)" "10 $(sha_for 1)"
+
+  # Newer release advances active-order.
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "release 2 activates at order 20 (got $RC: $ERR)" eq "$RC" 0
+  check "active-order advances to release 2" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  # Older release is refused with exit 66 before pre-flight or restart.
+  capture_state
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "older release exits 66 (got $RC: $ERR)" eq "$RC" 66
+  check "older release prints helper line" eq "$(head -n1 <<<"$OUT")" "$want_helper"
+  check "older release prints no activated line" bash -c '! grep -q "^activated " <<<"$1"' _ "$OUT"
+  check "older release explains why" grep -q "is older than active release $(sha_for 2) (order 20)" <<<"$ERR"
+  check "active-order unchanged after refusal" eq "$(active_order_file)" "20 $(sha_for 2)"
+  check_untouched "$(sha_for 2)"
+
+  # Different commit at the same order is refused with exit 67.
+  capture_state
+  run_activate "$(id_for 3)" "$CASE/r3.tgz" order=20
+  check "different commit at same order exits 67 (got $RC: $ERR)" eq "$RC" 67
+  check "same-order conflict explains why" grep -q "conflicts with active release $(sha_for 2) at the same order (20)" <<<"$ERR"
+  check "active-order unchanged after conflict" eq "$(active_order_file)" "20 $(sha_for 2)"
+  check_untouched "$(sha_for 2)"
+
+  # Rechecking the current release initializes active-order when missing, and
+  # fails cleanly (clearing readiness) if publishing active-order fails.
+  rm -f "$EMOTIONA_ROOT/active-order"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "recheck initializes missing active-order (got $RC: $ERR)" eq "$RC" 0
+  check "active-order written by recheck" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  export STUB_FAIL_ORDER_PUBLISH=true
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  unset STUB_FAIL_ORDER_PUBLISH
+  check "recheck active-order publish failure exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "recheck active-order publish failure clears readiness" test ! -e "$EMOTIONA_ROOT/ready-release"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "subsequent recheck restores readiness (got $RC: $ERR)" eq "$RC" 0
+  check "readiness restored" eq "$(ready_marker)" "$(id_for 2)"
+
+  # Failed pre-flight never advances active-order.
+  capture_state
+  run_activate "$(id_for 4)" "$CASE/r4.tgz" order=30
+  check "failed pre-flight exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "active-order unchanged after failed pre-flight" eq "$(active_order_file)" "20 $(sha_for 2)"
+  check_untouched "$(sha_for 2)"
+
+  # Failed live health + automatic rollback never advances active-order.
+  EMOTIONA_HEALTH_TIMEOUT=2
+  run_activate "$(id_for 5)" "$CASE/r5.tgz" order=30
+  EMOTIONA_HEALTH_TIMEOUT=6
+  check "rolled-back release exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "current is back on release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  check "active-order unchanged after rollback" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  # Failed publish of active-order rolls back and clears readiness for the failed release.
+  export STUB_FAIL_ORDER_PUBLISH=true
+  run_activate "$(id_for 3)" "$CASE/r3.tgz" order=30
+  unset STUB_FAIL_ORDER_PUBLISH
+  check "active-order publish failure exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "active-order publish failure names active order" grep -q "could not publish the active order" <<<"$ERR"
+  check "current rolled back to release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  check "readiness restored to release 2" eq "$(ready_marker)" "$(id_for 2)"
+  check "active-order stayed at release 2" eq "$(active_order_file)" "20 $(sha_for 2)"
+  check "no temp active-order files left" test -z "$(find "$EMOTIONA_ROOT" -maxdepth 1 -name '.active-order.*' -print)"
+}
+
+# The core failure mode behind Slice 10: SSH drops (closed stdout / SIGHUP)
+# during a good activation before CI reads the result line. The server still
+# finishes activating and records active-order, so an older queued run is
+# refused with exit 66.
+case_ordering_guard_after_closed_output_on_good_activation() {
+  setup orderdrop
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+
+  # Stdout and stderr go to a pipe whose reader exits immediately (simulating SSH drop).
+  bash "$ACTIVATE" "$(id_for 2)" order=20 <"$CASE/r2.tgz" 2>&1 | true
+  RC=${PIPESTATUS[0]}
+  check "good activation succeeds despite closed output (got $RC)" eq "$RC" 0
+  check "current switched to release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  check "active-order recorded release 2" eq "$(active_order_file)" "20 $(sha_for 2)"
+  check "readiness recorded release 2" eq "$(ready_marker)" "$(id_for 2)"
+
+  # An older queued run now connects and is refused with exit 66.
+  capture_state
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "older queued run refused with 66 after dropped activation (got $RC: $ERR)" eq "$RC" 66
+  check_untouched "$(sha_for 2)"
+}
+
+case_ordering_guard_force_override() {
+  setup orderforce
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  build_release "$CASE/r3.tgz" 3 ok
+  build_release "$CASE/r4.tgz" 4 ok
+  build_release "$CASE/r5.tgz" 5 ok
+
+  # Plain force works even with no active-order file yet (leaves it absent).
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" force
+  check "plain force on fresh server exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "plain force on fresh server creates no active-order" test ! -e "$EMOTIONA_ROOT/active-order"
+
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "release 2 activates at order 20 (got $RC: $ERR)" eq "$RC" 0
+  check "active-order is 20" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  # Plain force rolls back to release 1 while preserving the floor at 20.
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" force
+  check "force rollback exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "current is release 1" eq "$(current_target)" "releases/$(id_for 1)"
+  check "stub serves release 1" eq "$(served_release)" "$(sha_for 1)"
+  check "plain force preserves existing active-order floor" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  # A stale queued CI run (order 15) is still blocked by the preserved floor.
+  capture_state
+  run_activate "$(id_for 3)" "$CASE/r3.tgz" order=15
+  check "stale run after plain force still exits 66 (got $RC: $ERR)" eq "$RC" 66
+  check_untouched "$(sha_for 1)"
+
+  # A retry of the rolled-back bad commit (order 20, same SHA as floor, but
+  # current is release 1) is ALSO refused with exit 66.
+  capture_state
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "retry of manually rolled-back commit exits 66 (got $RC: $ERR)" eq "$RC" 66
+  check "message mentions current release mismatch" grep -q "matches recorded floor $(sha_for 2), but current release is $(sha_for 1)" <<<"$ERR"
+  check_untouched "$(sha_for 1)"
+
+  # A newer forward commit (order 21) deploys past the floor.
+  run_activate "$(id_for 4)" "$CASE/r4.tgz" order=21
+  check "newer commit after force rollback activates (got $RC: $ERR)" eq "$RC" 0
+  check "active-order updated to 21" eq "$(active_order_file)" "21 $(sha_for 4)"
+
+  # Explicit order=<n> force lowers the floor to 10.
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10 force
+  check "order+force rollback exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "active-order lowered to 10" eq "$(active_order_file)" "10 $(sha_for 1)"
+
+  # Order 9 is now refused, while order 11 succeeds.
+  capture_state
+  run_activate "$(id_for 5)" "$CASE/r5.tgz" order=9
+  check "order 9 refused after lowering floor to 10 (got $RC: $ERR)" eq "$RC" 66
+  check_untouched "$(sha_for 1)"
+
+  run_activate "$(id_for 3)" "$CASE/r3.tgz" order=11
+  check "order 11 succeeds after lowering floor to 10 (got $RC: $ERR)" eq "$RC" 0
+  check "active-order updated to 11" eq "$(active_order_file)" "11 $(sha_for 3)"
+}
+
+case_ordering_guard_corrupt_state_fails_closed() {
+  setup ordercorrupt
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+
+  # Malformed content fails closed without force.
+  local bad_content
+  for bad_content in "garbage" "010 $(sha_for 1)" $'10 '"$(sha_for 1)"$'\nextra' ""; do
+    printf '%s\n' "$bad_content" >"$EMOTIONA_ROOT/active-order"
+    capture_state
+    run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+    check "corrupt active-order ('$bad_content') exits 1 (got $RC: $ERR)" eq "$RC" 1
+    check "corrupt active-order explains refusal" grep -q "is corrupt; refusing activation without force" <<<"$ERR"
+    check_untouched "$(sha_for 1)"
+  done
+
+  # Plain force succeeds on a corrupt active-order with a warning, leaving it corrupt until order=<n> force.
+  printf 'garbage\n' >"$EMOTIONA_ROOT/active-order"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" force
+  check "plain force on corrupt active-order exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "plain force warns about repair" grep -q "pass order=<n> force to repair it" <<<"$ERR"
+  check "corrupt file still present after plain force" eq "$(active_order_file)" "garbage"
+
+  # order=<n> force repairs a corrupt active-order file.
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20 force
+  check "order+force repairs corrupt active-order (got $RC: $ERR)" eq "$RC" 0
+  check "repaired active-order holds 20" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  # Symlink at active-order is always refused, even with force.
+  printf 'victim\n' >"$CASE/victim"
+  rm -f "$EMOTIONA_ROOT/active-order"
+  ln -s "$CASE/victim" "$EMOTIONA_ROOT/active-order"
+  capture_state
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=30 force
+  check "symlink active-order refused even with force (got $RC: $ERR)" eq "$RC" 1
+  check "symlink target untouched" eq "$(cat "$CASE/victim")" "victim"
+  check_untouched "$(sha_for 2)"
+
+  # Directory at active-order is always refused, even with force.
+  rm -f "$EMOTIONA_ROOT/active-order"
+  mkdir "$EMOTIONA_ROOT/active-order"
+  capture_state
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=30 force
+  check "directory active-order refused even with force (got $RC: $ERR)" eq "$RC" 1
+  check "directory still exists" test -d "$EMOTIONA_ROOT/active-order"
+  check_untouched "$(sha_for 2)"
+}
+
 CASES=(
   case_installer_manifest_is_last
   case_installer_refuses_odd_destinations
@@ -1929,6 +2210,10 @@ CASES=(
   case_hash_failure_after_switch_rolls_back
   case_preflight_side_port_check_fails_closed
   case_preflight_journal_is_per_run
+  case_ordering_guard_refuses_older_and_preserves_on_failure
+  case_ordering_guard_after_closed_output_on_good_activation
+  case_ordering_guard_force_override
+  case_ordering_guard_corrupt_state_fails_closed
 )
 
 for name in "${CASES[@]}"; do

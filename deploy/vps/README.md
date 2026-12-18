@@ -47,13 +47,20 @@ Keep the one-year immutable cache for hashed assets under `/assets/`.
 
 ## Activation
 
-`activate-release <sha>-<artifact id>` reads the gzip tar archive on stdin.
+`activate-release <sha>-<artifact id> (order=<n> [force] | force)` reads the gzip tar archive on stdin.
 Its first stdout line is always `helper deploy-vps sha256=<64 hex>`.
 The hash is the SHA-256 of `/usr/local/lib/emotiona/installed.sha256`, the manifest `install.sh` writes last (see "Updating the server setup").
 Without a manifest the line reads `helper deploy-vps sha256=missing`.
 It is printed before the arguments are checked and before the lock, so CI can tell which setup the server runs.
 
 1. It takes a lock, so only one activation runs at a time.
+   It checks the server-side ordering guard in `/opt/emotiona/active-order` (`<order> <sha>`).
+   Unless `force` was passed, it refuses with exit 66 when `order` is less than the recorded active order, or when `order` equals the recorded active order for the same commit but `current` no longer points to that commit (for example after a manual rollback).
+   It refuses with exit 67 when `order` equals the recorded active order for a different commit SHA.
+   In both cases the running service, `current`, `ready-release`, and `active-order` stay untouched.
+   Same commit at the same order while `current` is still on that commit is allowed (for CI deploy reruns).
+   A corrupt `active-order` file fails closed with exit 1 unless `force` is passed; pass `order=<n> force` to repair it (plain `force` bypasses the check for that run without rewriting the file).
+   A symlink or non-regular file at `active-order` is always refused with exit 1, even with `force`.
    After the archive is read it ignores SIGHUP and SIGPIPE, and once the swap is about to happen it ignores SIGINT and SIGTERM too.
    A dropped SSH connection or a cancelled job therefore cannot leave an unverified release current.
 2. It rejects archives over 256 MiB, then validates and extracts them with one Python `tarfile` parser.
@@ -95,9 +102,11 @@ It is printed before the arguments are checked and before the lock, so CI can te
 6. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new SHA.
    Then it requires a signed-out `/` to match the release's `web/sign-in.html` byte for byte.
    The archive must therefore contain `web/sign-in.html` as well as `web/index.html`.
-7. While still holding the lock, it atomically publishes `/opt/emotiona/ready-release` with the verified `<sha>-<artifact id>` and a newline.
-   The service group can read the marker outside the web tree.
-8. On failure, including a failure to publish the marker, it points `current` back at the previous release, restarts, and checks that release before restoring its readiness.
+7. While still holding the lock, it atomically publishes `/opt/emotiona/ready-release` with the verified `<sha>-<artifact id>` and a newline, and then atomically writes, fsyncs, and renames `/opt/emotiona/active-order` with `<order> <sha>` when `order=<n>` was supplied.
+   The service group can read `ready-release` outside the web tree.
+   When `force` is used without `order=`, the existing `active-order` floor is preserved so stale queued CI runs (including retries of a rolled-back commit) cannot overwrite a manual rollback; `order=<n> force` explicitly sets or repairs the floor to `<n>` (use it when moving forward manually or repairing a corrupt file).
+8. On failure, including a failure to publish `ready-release` or `active-order`, it clears `ready-release`, points `current` back at the previous release, restarts, and checks that release before restoring its readiness.
+   `active-order` stays unchanged on any pre-flight failure or rollback.
    With no previous release it stops the service and removes `current`.
 9. On success it keeps the five newest releases, never removing the current or previous one.
 
@@ -120,17 +129,25 @@ An older archive can still pass the health and page checks. Without the private 
 | Exit code | Meaning                                                                                                                                             |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0         | Activated, or the current release re-checked fine.                                                                                                  |
-| 1         | Failed pre-flight (`current`, `ready-release`, and the live service unchanged), or failed after the switch and rolled back, or no previous release. |
+| 1         | Failed pre-flight or corrupt/invalid `active-order` (`current`, `ready-release`, `active-order`, and the live service unchanged), or failed after the switch and rolled back, or no previous release. |
 | 2         | Activation failed and the rollback failed too.                                                                                                      |
 | 64        | Bad usage or argument.                                                                                                                              |
 | 65        | Archive rejected; nothing changed.                                                                                                                  |
+| 66        | Refused by the server-side ordering guard (release older than active, or retry of a manually rolled-back commit); nothing changed.                  |
+| 67        | Refused by the server-side ordering guard (different commit SHA at the same order); nothing changed.                                                |
 | 75        | Another activation holds the lock.                                                                                                                  |
 | 126       | Forced command refused the SSH command.                                                                                                             |
 
 ## Forced command
 
 The `emotiona-deploy` key can only run `deploy-command`.
-It accepts exactly one command, `activate <40 lowercase hex>-<1 to 20 digit artifact id>`, and runs `sudo -n /usr/local/lib/emotiona/activate-release <id>` with stdin passed through.
+It accepts only:
+
+- `activate <40 lowercase hex>-<1 to 20 digit artifact id> order=<1 to 18 digit positive integer>` (CI deploys)
+- `activate <40 lowercase hex>-<1 to 20 digit artifact id> force` (operator override, preserving the existing ordering floor)
+- `activate <40 lowercase hex>-<1 to 20 digit artifact id> order=<1 to 18 digit positive integer> force` (operator override, setting the ordering floor)
+
+and runs `sudo -n /usr/local/lib/emotiona/activate-release <args...>` with stdin passed through.
 There is no environment override, so the command and paths are fixed.
 Anything else is refused with exit 126.
 The first line of stdout is the helper line, `helper deploy-vps sha256=<64 hex or missing>`.
@@ -173,7 +190,8 @@ Do not edit the manifest by hand; run `install.sh` again instead.
 The comparison happens after activation.
 A mismatch, or a missing manifest, fails the job with exit 3, but the new release stays active: the helper still activates and verifies on its own, so the release is either live and healthy or rolled back.
 To fix it, re-run `install.sh` from the PR head, then re-run the failed deploy job.
-Installing a newer setup early is safe: the helper's first line is backward compatible, because an older `deploy.sh` reads only the last line.
+For changes that keep the forced-command syntax compatible, installing a newer setup early is safe: the helper's first line is backward compatible because an older `deploy.sh` reads only the last line.
+When a change alters the forced-command protocol (such as requiring `order=<n>`), let the `emotiona-production` deploy queue drain first, run `install.sh` from the PR head, and merge the PR straight away: older commits' `deploy.sh` cannot talk to the new forced command (exit 126), and the new `deploy.sh` cannot talk to the old forced command (exit 126, so the release does not activate until `install.sh` is updated and the deploy job is re-run).
 
 ### Install again
 
@@ -201,15 +219,18 @@ CI rolls back by itself when the server's checks fail.
 If a release is live and verified on the server but is bad, the usual fix is to revert the commit on `main`, which deploys the revert.
 Re-running the previous run's deploy job does not work: the ordering rule refuses to replace a newer active release with an older one.
 
-To go back faster, activate the previous release yourself through the forced command, with the deploy key and the previous run's archive.
+To go back faster, activate the previous release yourself through the forced command with the explicit `force` override, using the deploy key and the previous run's archive.
 Download the `release` artifact of the previous successful run, unpack nothing, then stream the archive:
 
 ```sh
 dir=$(mktemp -d)
 gh run download <previous run id> --name <release artifact name> --dir "$dir"
 ssh -i ~/.ssh/emotiona_deploy_ed25519 -o IdentitiesOnly=yes emotiona-deploy@<server address> \
-  "activate <previous commit sha>-<artifact id>" < "$dir/emotiona-release.tar.gz"
+  "activate <previous commit sha>-<artifact id> force" < "$dir/emotiona-release.tar.gz"
 ```
+
+Using plain `force` preserves `/opt/emotiona/active-order` at the higher floor so stale queued CI runs (including automatic retries of the rolled-back bad commit) cannot overwrite the rollback, while the next merge or revert on `main` has a higher reachable commit count and deploys forward past it.
+Pass `order=<n> force` when moving forward manually, or when you explicitly need to lower or repair `/opt/emotiona/active-order`.
 
 The artifact id is the number of the previous run's artifact (`gh api repos/<owner>/<repo>/actions/runs/<run id>/artifacts`).
 The helper runs the same checks as in CI and keeps the current release as its fallback.

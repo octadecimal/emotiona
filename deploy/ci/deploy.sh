@@ -27,16 +27,21 @@
 #           Needs GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_OUTPUT,
 #           GH_TOKEN and PUBLIC_URL (https://host, no trailing slash).
 #
-# activate  Applies rules A and B again, then streams the archive over SSH to the
-#           emotiona-deploy forced command (deploy/vps/README.md) and checks the
-#           result line it prints. Appends activated=true to GITHUB_OUTPUT only
-#           after that line verifies. Needs the variables above plus ARTIFACT_ID,
-#           DEPLOY_HOST, DEPLOY_KNOWN_HOSTS, DEPLOY_SSH_KEY and
-#           EMOTIONA_INDEX_PAGE, and optionally DEPLOY_SSH_TIMEOUT in seconds
-#           (default 300). The key is written to a private temporary directory
-#           that is removed on exit and is never printed. This script never
-#           enables shell tracing. It also checks that the VPS helper is the one
-#           in this checkout (exit 3 when not).
+# activate  Applies rules A and B again, computes the monotonic ordering key
+#           (reachable commit count of GITHUB_SHA on a full git checkout),
+#           then streams the archive over SSH to the emotiona-deploy forced
+#           command (deploy/vps/README.md) as `activate <sha>-<id> order=<n>`
+#           and checks the result line it prints. Appends activated=true to
+#           GITHUB_OUTPUT only after that line verifies. If the server refuses
+#           the release as older than the active one (exit 66), emits a warning
+#           and skips cleanly with exit 0 and no activated=true. A same-order
+#           conflict with a different commit (exit 67) fails the job. Needs the
+#           variables above plus ARTIFACT_ID, DEPLOY_HOST, DEPLOY_KNOWN_HOSTS,
+#           DEPLOY_SSH_KEY and EMOTIONA_INDEX_PAGE, and optionally
+#           DEPLOY_SSH_TIMEOUT in seconds (default 300). The key is written to
+#           a private temporary directory that is removed on exit and is never
+#           printed. This script never enables shell tracing. It also checks
+#           that the VPS helper is the one in this checkout (exit 3 when not).
 #
 # public    Polls PUBLIC_URL until /api/health reports GITHUB_SHA and a
 #           signed-out / matches the archive's EMOTIONA_INDEX_PAGE (exit 4 when
@@ -561,6 +566,22 @@ cmd_public() {
   public_check "$GITHUB_SHA" "$EXPECTED_INDEX" "$check_timeout" "$check_interval" "$dir"
 }
 
+# release_order <sha>: the total reachable commit count of <sha> in a full git
+# checkout. Strictly monotonic for every descendant in any Git DAG (including
+# fast-forward merges of branches that merged main) and invariant across reruns.
+release_order() {
+  local sha=$1 shallow count
+  shallow=$(git rev-parse --is-shallow-repository 2>/dev/null) ||
+    die "Cannot check whether the repository checkout is shallow."
+  [[ $shallow == false ]] ||
+    die "Cannot compute release order from a shallow git clone; checkout with fetch-depth: 0."
+  count=$(git rev-list --count "$sha" 2>/dev/null) ||
+    die "Cannot compute reachable commit count for $sha."
+  [[ $count =~ ^[1-9][0-9]{0,17}$ ]] ||
+    die "Unexpected release order '$count' for $sha."
+  printf '%s' "$count"
+}
+
 cmd_activate() {
   local archive=$1
   validate_ordering_inputs
@@ -603,6 +624,9 @@ cmd_activate() {
   archive_index_hash "$archive" "$index_page"
   local expected_index=$EXPECTED_INDEX
 
+  local order
+  order=$(release_order "$sha") || exit $?
+
   umask 077
   local dir
   dir=$(mktemp -d)
@@ -623,20 +647,22 @@ cmd_activate() {
     -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
     -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
     -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-    -i "$dir/key" "emotiona-deploy@$host" "activate $sha-$artifact" \
+    -i "$dir/key" "emotiona-deploy@$host" "activate $sha-$artifact order=$order" \
     <"$archive" >"$dir/out" || status=$?
   cat "$dir/out"
 
   # The release is live once the last non-blank stdout line is the result line for
-  # this commit and artifact, whatever ssh returned: the line is only printed after
-  # the server activated, so a drop of the connection (255) after it, or any other
-  # non-zero status, still means live. Record that at once, before any other check,
-  # so the Record the activation step runs even when this step goes on to fail. A
-  # drop before the result line leaves no marker (a known limit).
+  # this commit and artifact, whatever ssh returned (except exits 66 and 67,
+  # refused by the ordering guard): the line is only printed after the server
+  # activated, so a drop of the connection (255) after it, or any other non-zero
+  # status, still means live. Record that at once, before any other check, so the
+  # Record the activation step runs even when this step goes on to fail. If the
+  # connection drops before the result line, the server's active-order guard
+  # still prevents older runs from replacing it.
   local last result_pattern
   last=$(grep -v '^[[:space:]]*$' "$dir/out" | tail -n 1 || true)
   result_pattern='^activated ([0-9a-f]{40}-[0-9]{1,20}) release=([0-9a-f]{40}) index-sha256=([0-9a-f]{64})$'
-  if [[ $last =~ $result_pattern && ${BASH_REMATCH[1]} == "$sha-$artifact" && ${BASH_REMATCH[2]} == "$sha" ]]; then
+  if [[ $status -ne 66 && $status -ne 67 && $last =~ $result_pattern && ${BASH_REMATCH[1]} == "$sha-$artifact" && ${BASH_REMATCH[2]} == "$sha" ]]; then
     printf 'activated=true\n' >>"$GITHUB_OUTPUT" || die "cannot write to GITHUB_OUTPUT"
   fi
 
@@ -665,6 +691,8 @@ cmd_activate() {
     helper_problem="The VPS activation helper set differs from the files in deploy/vps/ at this commit (activate-release.sh, deploy-command.sh, emotiona.service, install.sh): $detail. This check runs after activation, so a release that activated stays active. Re-run deploy/vps/install.sh from the PR head just before merging a PR that changes deploy/vps/ (see deploy/vps/README.md, Updating the server setup), then re-run this deploy job."
     case $status in
       0) die "$helper_problem" 3 ;;
+      # An older commit refused by the server may naturally predate the server's setup.
+      66) ;;
       # The helper never ran, so a missing line says nothing about it.
       124 | 126 | 137 | 255) [[ -z $helper_seen ]] || printf '::error::%s\n' "$helper_problem" >&2 ;;
       *) printf '::error::%s\n' "$helper_problem" >&2 ;;
@@ -673,7 +701,13 @@ cmd_activate() {
 
   case $status in
     0) ;;
-    1) die "Activation failed; the release failed its pre-flight check and never took traffic, or the server rolled back to the previous release (or had none to return to). See the server log above." 1 ;;
+    66)
+      printf '::warning::Skipping %s: the server ordering guard refused order %s (a newer release is active or this commit was rolled back). See the server log above.\n' "$sha" "$order" >&2
+      printf 'Skipping %s: the server ordering guard refused order %s.\n' "$sha" "$order"
+      return 0
+      ;;
+    67) die "The server ordering guard refused $sha at order $order because a different commit is recorded at the same order. See the server log above." 67 ;;
+    1) die "Activation failed; the release failed its pre-flight check and never took traffic, active-order was corrupt or invalid, or the server rolled back to the previous release (or had none to return to). See the server log above." 1 ;;
     2) die "Activation failed and the rollback failed too; the server needs attention." 2 ;;
     64) die "The server rejected the command as a usage error." 64 ;;
     65) die "The server rejected the release archive." 65 ;;
