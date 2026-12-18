@@ -555,3 +555,44 @@ for (const viewport of [
     expect((await measure()).fits).toBe(true);
   });
 }
+
+test("animates the mobile inspector sheet in over 0.5s and dims the workspace", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/e2e/studio-shell.html");
+  await page.getByRole("button", { name: "From template" }).click();
+
+  await page
+    .getByRole("button", { name: "Amber", exact: true })
+    .first()
+    .click();
+
+  const sheet = page.getByRole("dialog", { name: "Inspector" });
+  const scrim = page.locator(".studio-preview-sheet-scrim");
+  await expect(sheet).toBeVisible();
+  await expect(scrim).toBeVisible();
+  await expect(sheet).toHaveCSS("animation-name", "studio-sheet-slide-in");
+  await expect(sheet).toHaveCSS("animation-duration", "0.5s");
+  await expect(scrim).toHaveCSS("animation-name", "studio-sheet-scrim-in");
+  await expect(scrim).toHaveCSS("animation-duration", "0.5s");
+  await expect(scrim).toHaveCSS("background-color", "rgba(4, 7, 12, 0.72)");
+  await expect(scrim).toHaveCSS("backdrop-filter", "blur(2px)");
+  const workspace = page.locator('main.studio-preview[data-stage="game"]');
+  await expect(workspace).toHaveAttribute("inert", "");
+
+  await scrim.click({ position: { x: 20, y: 20 } });
+  await expect(sheet).toHaveCount(0);
+  await expect(workspace).not.toHaveAttribute("inert", "");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page
+    .getByRole("button", { name: "Amber", exact: true })
+    .first()
+    .click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCSS("animation-name", "none");
+  await expect(scrim).toHaveCSS("animation-name", "none");
+  await expect(scrim).toHaveCSS("background-color", "rgba(4, 7, 12, 0.72)");
+});
