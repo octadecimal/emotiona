@@ -472,8 +472,9 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
 
   await expect(card).toContainText("Choose a ranking priority");
   await page
-    .locator('[data-tour="optimize-priority"] select')
-    .selectOption("edits");
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize fewer edits" })
+    .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
 
@@ -707,8 +708,9 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Choose a ranking priority");
   await page
-    .locator('[data-tour="optimize-priority"] select')
-    .selectOption("edits");
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize fewer edits" })
+    .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Run an ephemeral comparison");

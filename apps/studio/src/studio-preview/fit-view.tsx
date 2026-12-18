@@ -1,10 +1,37 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { CSSProperties, KeyboardEvent } from "react";
+import { awardUnits } from "../round-contract/resolution-exact";
 import { fraction } from "../targets/allocation-fraction";
 import { decimalText, multiplier } from "../targets/live-mix-display";
+import { emitTourEvent, useTourHost } from "../tour-v1/signals";
 import { useStudioValue } from "./draft";
-import { useStudioPreviewViewer } from "./host";
-import { StageInspector, useStageInspector } from "./inspector-slot";
+import {
+  buildEvolutionTimeline,
+  EVOLUTION_SPEEDS,
+  formatSpeedLabel,
+  interpolateSwarmPoints,
+  loadChimePreference,
+  metricsToHitPct,
+  metricsToRtpPct,
+  playBreakthroughChime,
+  playHoldoutVerifiedChime,
+  prefersReducedMotion,
+  saveChimePreference,
+  stepDurationMs,
+} from "./evolution-timeline";
+import type {
+  EvolutionFrame,
+  EvolutionSpeed,
+  EvolutionTimeline,
+} from "./evolution-timeline";
+import type { GeneticCandidateEdits } from "./fit-candidate";
 import {
   fitEditCount,
   fitGoals,
@@ -13,38 +40,47 @@ import {
   fitPresets,
   fitRtp as rtp,
   fitWeightTotal,
+  geneticCandidateMetrics,
   priorityLossBar,
   weightedFitLoss,
 } from "./fit-ranking";
-import type { FitWeights } from "./fit-ranking";
+import type { FitLosses, FitPreset, FitWeights } from "./fit-ranking";
+import type {
+  FitCandidate,
+  FitMetrics,
+  FitReport,
+  GeneticHoldoutConfidence,
+  GeneticOrigin,
+} from "./fit-service";
 import { fitSession } from "./fit-session";
+import type { FitStrategy, GeneticState } from "./fit-session";
 import {
   fitArrangementHelp,
   fitBlockReason,
   fitCountScope,
   fitTargets,
+  geneticBlockReason,
+  geneticGeneSupport,
+  geneticPresets,
   plannedExactPayouts,
 } from "./fit-settings";
-import type { FitScope, FitSettings } from "./fit-settings";
+import type {
+  FitScope,
+  FitSettings,
+  GeneticConfigInput,
+  GeneticScope,
+} from "./fit-settings";
 import { distributionSymbols } from "./fit-variants";
-import { cellWeightRows } from "./reel-source";
-import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
+import { useStudioPreviewViewer } from "./host";
+import { StageInspector, useStageInspector } from "./inspector-slot";
 import type { LinesDraft } from "./lines-draft";
-import type { EditorProps } from "./registry";
-import { emitTourEvent, useTourHost } from "../tour-v1/signals";
 import { orchardFreeSpinsTourSeedPrefix } from "./orchard-free-spins";
-import { countStops, maxReelLength } from "./reel-constraints";
+import { readPayCell } from "./paytable-model";
+import { countStops, maxReelLength, reelConstraints } from "./reel-constraints";
+import { cellWeightRows } from "./reel-source";
 import { hasArrangementLimits } from "./reel-weighting";
+import type { EditorProps } from "./registry";
 import "./fit.css";
-
-const percent = (format: ReturnType<typeof fraction> | null) =>
-  format === null ? "—" : `${decimalText(format, 100n, 2)}%`;
-const lossText = (value: ReturnType<typeof fraction> | null) =>
-  decimalText(value, 1n, 4);
-const candidateName = (candidate: FitCandidate) =>
-  `Candidate ${candidate.iteration}`;
-const rankCode = (index: number) =>
-  index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
 
 const tourFitSampleSeed: readonly number[] = [
   ...orchardFreeSpinsTourSeedPrefix,
@@ -58,62 +94,90 @@ const tourFitSampleSeed: readonly number[] = [
   0x65,
 ];
 
-const rankBadgeColors = ["#68e5ca", "#a8a1f7", "#ffbf78", "#77c5fa"] as const;
+const rankBadgeColors = ["#68e5ca", "#b79cf9", "#ffbd75", "#77c5fa"] as const;
 const goalPalette: Record<(typeof fitGoals)[number]["key"], string> = {
   rtp: "#68e5ca",
   hit: "#77c5fa",
   edits: "#c1a3ff",
   diversity: "#ffc17b",
 };
-const name = (draft: LinesDraft, id: string) =>
+
+const percent = (value: ReturnType<typeof fraction> | null) =>
+  value === null ? "—" : `${decimalText(value, 100n, 2)}%`;
+
+const shortHash = (hash: string | undefined) =>
+  hash && hash.length >= 12 ? `${hash.slice(0, 6)}…${hash.slice(-4)}` : "—";
+
+const rankCode = (index: number) =>
+  index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+
+const symbolName = (draft: LinesDraft, id: string) =>
   draft.symbols.find((symbol) => symbol.id === id)?.name ?? id;
 
-const stopLabels = {
-  "space-exhausted": "Search space exhausted",
-  "iteration-limit": "Trial limit reached",
-  "time-limit": "The search reached its time limit",
-  "no-adjustable-parameters": "No adjustable parameters",
-};
+const fractionNumber = (value: ReturnType<typeof fraction> | null) =>
+  value === null ? 0 : Number(value.numerator) / Number(value.denominator);
 
 type FitSession = ReturnType<typeof fitSession>;
-type ResultState = Extract<
+type LatticeReportState = Extract<
   ReturnType<FitSession["state"]["get"]>,
   { kind: "report" }
 >;
-type FitMetric = "rtp" | "hit";
+type GeneticReportState = Extract<GeneticState, { kind: "report" }>;
+type RibbonMetric = "loss" | "rtp" | "hit";
+type GeneFilter = "all" | "aw" | "rl" | "wt";
 type InspectorMode = "tuning" | "candidate";
 
-function hitInterval({ hits, rounds }: FitMetrics) {
+function hitInterval(metrics: FitMetrics) {
+  const { hits, rounds } = metrics;
   const p = hits / rounds;
-  // Wilson score interval for one binomial hit proportion at nominal 95%.
   const z = 1.96;
   const z2 = z ** 2;
   const center = p + z2 / (2 * rounds);
   const half = z * Math.sqrt((p * (1 - p)) / rounds + z2 / (4 * rounds ** 2));
-  const bound = (distance: number) =>
-    `${(100 * Math.max(0, Math.min(1, (center + distance) / (1 + z2 / rounds)))).toFixed(1)}%`;
-  return `${bound(-half)}–${bound(half)}`;
+  const lo =
+    100 * Math.max(0, Math.min(1, (center - half) / (1 + z2 / rounds)));
+  const hi =
+    100 * Math.max(0, Math.min(1, (center + half) / (1 + z2 / rounds)));
+  const halfPp = (hi - lo) / 2;
+  return {
+    range: `${lo.toFixed(1)}%–${hi.toFixed(1)}%`,
+    halfPp,
+  };
 }
 
-function scopeLabel(draft: LinesDraft, scope: FitScope) {
-  if (scope.kind === "arrangement") return `Reel ${scope.reel + 1} arrangement`;
-  if (scope.kind === "distribution")
-    return `${scope.feature ? "Free Spins" : "Base game"} · ${scope.symbolId ? name(draft, scope.symbolId) + " cell weight" : "cell weights"}`;
-  if (scope.kind === "reel") return `Reel ${scope.reel + 1} counts`;
-  if (scope.kind === "paytable") return `${name(draft, scope.symbolId)} awards`;
-  return scope.awards
-    ? scope.reels
-      ? scope.reel === undefined
-        ? "Awards and reel counts"
-        : `Awards and reel ${scope.reel + 1} counts`
-      : "Paytable awards"
-    : scope.reel === undefined
-      ? "Reel counts"
-      : `Reel ${scope.reel + 1} counts`;
+function holdoutRtpCi(conf: GeneticHoldoutConfidence | null) {
+  if (!conf) return null;
+  const lo = conf.rtpLowPpm / 10_000;
+  const hi = conf.rtpHighPpm / 10_000;
+  const halfPp = Math.max(0, (hi - lo) / 2);
+  return {
+    range: `${lo.toFixed(1)}%–${hi.toFixed(1)}%`,
+    halfPp,
+  };
+}
+
+function holdoutHitCi(
+  conf: GeneticHoldoutConfidence | null,
+  metrics: FitMetrics,
+) {
+  if (!conf) return hitInterval(metrics);
+  const lo = conf.hitLowPpm / 10_000;
+  const hi = conf.hitHighPpm / 10_000;
+  const halfPp = Math.max(0, (hi - lo) / 2);
+  return {
+    range: `${lo.toFixed(1)}%–${hi.toFixed(1)}%`,
+    halfPp,
+  };
 }
 
 function protectedValues(draft: LinesDraft): readonly string[] {
   const items: string[] = [];
+
+  if (draft.freeSpins) {
+    items.push(
+      `${symbolName(draft, draft.freeSpins.symbolId)} (FS scatter) exempt from cross-tier order`,
+    );
+  }
 
   for (const rule of draft.paytable?.rules ?? []) {
     if (rule.policy === "Locked") {
@@ -122,11 +186,11 @@ function protectedValues(draft: LinesDraft): readonly string[] {
           award.symbolId === rule.symbolId && award.count === rule.count,
       )?.multiplier;
       items.push(
-        `${name(draft, rule.symbolId)} · ${rule.count} matches locked${amount ? ` at ${amount}×` : ""}`,
+        `${symbolName(draft, rule.symbolId)} · ${rule.count} matches locked${amount ? ` at ${amount}×` : ""}`,
       );
     } else if (rule.policy === "Bounded" && rule.min && rule.max) {
       items.push(
-        `${name(draft, rule.symbolId)} · ${rule.count} matches bounded to ${rule.min}–${rule.max}×`,
+        `${symbolName(draft, rule.symbolId)} · ${rule.count} matches bounded to ${rule.min}–${rule.max}×`,
       );
     }
   }
@@ -178,7 +242,7 @@ function protectedValues(draft: LinesDraft): readonly string[] {
     }
     for (const lock of rule.counts) {
       items.push(
-        `Reel ${rule.reel + 1} · ${name(draft, lock.symbolId)} locked at ${lock.count} ${lock.count === 1 ? "stop" : "stops"}`,
+        `Reel ${rule.reel + 1} · ${symbolName(draft, lock.symbolId)} locked at ${lock.count} ${lock.count === 1 ? "stop" : "stops"}`,
       );
     }
   }
@@ -192,425 +256,1811 @@ function protectedValues(draft: LinesDraft): readonly string[] {
   return items;
 }
 
-function targetGapLabel(
-  metric: FitMetric,
-  current: number,
-  target: number | null,
-) {
-  const metricName = metric === "rtp" ? "RTP" : "hit rate";
-  if (target === null) return `Natural ${metricName}`;
-  const diffPp = (current - target) * 100;
-  if (Math.abs(diffPp) < 0.005) return `Natural ${metricName} · on target`;
-  return `Natural ${metricName} · ${Math.abs(diffPp).toFixed(2)} pp ${diffPp < 0 ? "below" : "above"} target`;
+interface GenomeTile {
+  readonly key: string;
+  readonly kind: "aw" | "rl" | "wt";
+  readonly kindLabel: string;
+  readonly name: string;
+  readonly baseVal: number;
+  readonly currentVal: number;
+  readonly minVal: number;
+  readonly maxVal: number;
+  readonly unit: "×" | "st" | "w";
+  readonly changed: boolean;
+  readonly flash?: "c" | "m" | undefined;
 }
 
-function Convergence({
-  report,
-  source,
-  metric,
-  ranking,
-  selected,
-  statusText,
-}: {
-  report: FitReport;
-  source: LinesDraft;
-  metric: FitMetric;
-  ranking: ResultState["ranking"];
-  selected?: FitCandidate | undefined;
-  statusText: string;
-}) {
-  const washId = useId();
-  const frameRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ width: 540, height: 155 });
+const emptyGeneticEdits: GeneticCandidateEdits = {
+  awards: [],
+  counts: [],
+  baseWeights: [],
+  featureWeights: [],
+  stripArrangements: [],
+};
 
-  useLayoutEffect(() => {
-    const element = frameRef.current;
-    if (!element) return;
-    const update = () => {
-      const rect = element.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const nextWidth = Math.round(rect.width);
-        const nextHeight = Math.round(rect.height);
-        setBox((previous) =>
-          previous.width === nextWidth && previous.height === nextHeight
-            ? previous
-            : { width: nextWidth, height: nextHeight },
-        );
-      }
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+function buildGenomeTiles(
+  draft: LinesDraft,
+  scope: GeneticScope,
+  edits: GeneticCandidateEdits,
+  flashedGenes?: ReadonlyMap<string, "c" | "m">,
+): {
+  readonly tiles: readonly GenomeTile[];
+  readonly totalUnlocked: number;
+  readonly totalEvolved: number;
+  readonly awardCount: number;
+  readonly reelCount: number;
+  readonly weightCount: number;
+  readonly weightLabel: string;
+} {
+  const support = geneticGeneSupport(draft);
+  const awardTiles: GenomeTile[] = [];
+  const reelTiles: GenomeTile[] = [];
+  const weightTiles: GenomeTile[] = [];
 
-  const measure = metric === "rtp" ? rtp : hit;
-  const goals = fitTargets(source);
-  const target = metric === "rtp" ? goals.rtp : goals.hit;
-  const numeric = (value: ReturnType<typeof fraction>) =>
-    Number(value.numerator) / Number(value.denominator);
-
-  const initial = report.baseline;
-  const convergencePoints = report.convergence.map((row) => ({
-    trial: row.iteration + 1,
-    value: measure(row.metrics),
-  }));
-  if (initial && convergencePoints[0]?.trial !== 1) {
-    convergencePoints.unshift({ trial: 1, value: measure(initial) });
-  }
-
-  const tracedRows: {
-    candidate: FitCandidate;
-    color: string;
-    selected: boolean;
-  }[] = [];
-  const topRows = ranking.slice(0, 3);
-  for (const [index, row] of topRows.entries()) {
-    tracedRows.push({
-      candidate: row.candidate,
-      color: rankBadgeColors[index % rankBadgeColors.length] ?? "#68e5ca",
-      selected: row.candidate === selected,
-    });
-  }
-  if (selected && !tracedRows.some((entry) => entry.candidate === selected)) {
-    const selectedIndex = ranking.findIndex(
-      (entry) => entry.candidate === selected,
+  const awardEditMap = new Map<string, number>();
+  for (const a of edits.awards) {
+    awardEditMap.set(
+      `${a.symbolId}:${a.count}`,
+      Number(BigInt(a.amount)) / 1_000_000,
     );
-    tracedRows.push({
-      candidate: selected,
-      color:
-        selectedIndex >= 0
-          ? (rankBadgeColors[selectedIndex % rankBadgeColors.length] ??
-            "#68e5ca")
-          : "#68e5ca",
-      selected: true,
-    });
+  }
+  const countEditMap = new Map<string, number>();
+  for (const c of edits.counts) {
+    countEditMap.set(`${c.reel}:${c.symbolId}`, c.count);
+  }
+  const baseWeightEditMap = new Map<string, number>();
+  for (const w of edits.baseWeights) {
+    baseWeightEditMap.set(w.symbolId, w.weight);
+  }
+  const featureWeightEditMap = new Map<string, number>();
+  for (const w of edits.featureWeights) {
+    featureWeightEditMap.set(w.symbolId, w.weight);
   }
 
-  const startMetric =
-    (initial ? measure(initial) : convergencePoints[0]?.value) ?? null;
-  const activeTrace =
-    tracedRows.find((entry) => entry.selected) ?? tracedRows[0];
-  const leadMetric = activeTrace
-    ? measure(activeTrace.candidate.metrics)
-    : (convergencePoints.at(-1)?.value ?? startMetric);
-  if (!leadMetric || !startMetric) return null;
-
-  const activeColor = activeTrace?.color ?? "#68e5ca";
-  const allValues = [
-    numeric(startMetric),
-    ...convergencePoints.map((point) => numeric(point.value)),
-    ...tracedRows.map((entry) => numeric(measure(entry.candidate.metrics))),
-    ...(target ? [numeric(target)] : []),
-  ];
-  const rawMin = Math.min(...allValues);
-  const rawMax = Math.max(...allValues);
-  const span = rawMax - rawMin || Math.max(0.01, Math.abs(rawMax) * 0.05);
-  const lo = rawMin - span * 0.12;
-  const hi = rawMax + span * 0.2;
-
-  const padLeft = 9;
-  const padRight = 12;
-  const plotTop = 18;
-  const plotBottom = Math.max(plotTop + 20, box.height - 8);
-  const plotWidth = Math.max(40, box.width - padLeft - padRight);
-  const plotHeight = plotBottom - plotTop;
-
-  const x = (trial: number) =>
-    report.pointsInBudget <= 1
-      ? padLeft
-      : padLeft +
-        (plotWidth * (trial - 1)) / Math.max(1, report.pointsInBudget - 1);
-  const y = (value: number) =>
-    plotBottom - ((value - lo) / (hi - lo || 1)) * plotHeight;
-
-  const endX =
-    report.pointsInBudget <= 1
-      ? padLeft + plotWidth
-      : x(Math.max(1, report.iterationsEvaluated));
-  const startY = y(numeric(startMetric));
-
-  const leaderHash = report.convergence.at(-1)?.snapshotHash;
-  const tracePath = (candidate: FitCandidate) => {
-    if (
-      leaderHash &&
-      candidate.snapshotHash === leaderHash &&
-      convergencePoints.length > 1
-    ) {
-      const steps = convergencePoints
-        .map(({ trial, value }, index) => {
-          const px = x(trial);
-          const py = y(numeric(value));
-          return index === 0 ? `M${px} ${py}` : `H${px} V${py}`;
-        })
-        .join(" ");
-      return `${steps} H${endX}`;
+  // 1. Awards
+  if (scope.awards && support.awards) {
+    for (const award of draft.awards) {
+      if (scope.paytableSymbolId && award.symbolId !== scope.paytableSymbolId)
+        continue;
+      const { rule, increment, policy } = readPayCell(draft, {
+        symbolId: award.symbolId,
+        count: award.count,
+      });
+      if (policy === "Locked") continue;
+      const baseVal =
+        Number(BigInt(awardUnits([award.multiplier], "exact"))) / 1_000_000;
+      const step = Number(BigInt(awardUnits([increment], "exact"))) / 1_000_000;
+      const minVal = rule?.min
+        ? Number(BigInt(awardUnits([rule.min], "exact"))) / 1_000_000
+        : Math.max(step, baseVal * 0.4);
+      const maxVal = rule?.max
+        ? Number(BigInt(awardUnits([rule.max], "exact"))) / 1_000_000
+        : Math.max(baseVal * 1.8, baseVal + step * 10);
+      const editKey = `${award.symbolId}:${award.count}`;
+      const currentVal = awardEditMap.get(editKey) ?? baseVal;
+      const flashKey = `aw:${award.symbolId}:${award.count}`;
+      awardTiles.push({
+        key: flashKey,
+        kind: "aw",
+        kindLabel: "Award",
+        name: `${symbolName(draft, award.symbolId)} ${award.count}×`,
+        baseVal,
+        currentVal,
+        minVal,
+        maxVal: Math.max(maxVal, currentVal, baseVal + 0.1),
+        unit: "×",
+        changed: Math.abs(currentVal - baseVal) > 1e-6,
+        flash: flashedGenes?.get(flashKey),
+      });
     }
-    const trialX = Math.max(
-      padLeft + 1,
-      Math.min(endX, x(candidate.iteration + 1)),
-    );
-    const candidateY = y(numeric(measure(candidate.metrics)));
-    return `M${padLeft} ${startY} L${trialX} ${candidateY} H${endX}`;
+  }
+
+  // 2. Reel counts (or strip arrangements)
+  if (scope.reelCounts && support.reelCounts && !scope.stripArrangement) {
+    const countScope: FitScope =
+      scope.reel !== undefined
+        ? { kind: "reel", reel: scope.reel }
+        : { kind: "all", awards: false, reels: true };
+    const { included } = fitCountScope(draft, countScope);
+    for (const reel of included) {
+      const strip = draft.strips[reel] ?? [];
+      const fixedCounts = reelConstraints(draft, reel).counts;
+      const locks = (draft.lockedStops ?? []).filter((l) => l.reel === reel);
+      for (const sym of draft.symbols) {
+        if (
+          !sym.enabled ||
+          sym.weight.policy === "Locked" ||
+          fixedCounts.some((f) => f.symbolId === sym.id)
+        )
+          continue;
+        const baseVal = countStops(strip, sym.id);
+        const editKey = `${reel}:${sym.id}`;
+        const currentVal = countEditMap.get(editKey) ?? baseVal;
+        const minVal = locks.filter((l) => strip[l.stop] === sym.id).length;
+        const maxVal = Math.max(baseVal + 4, currentVal, strip.length);
+        const flashKey = `rl:${reel}:${sym.id}`;
+        reelTiles.push({
+          key: flashKey,
+          kind: "rl",
+          kindLabel: "Reel",
+          name: `R${reel + 1} ${sym.name}`,
+          baseVal,
+          currentVal,
+          minVal,
+          maxVal,
+          unit: "st",
+          changed: currentVal !== baseVal,
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
+    }
+  } else if (scope.stripArrangement && support.stripArrangement) {
+    const targetReels =
+      scope.reel !== undefined ? [scope.reel] : draft.strips.map((_, i) => i);
+    for (const reel of targetReels) {
+      const baseLen = draft.strips[reel]?.length ?? 12;
+      const patch = edits.stripArrangements.find(
+        (entry) => entry.reel === reel,
+      )?.patch;
+      const changedStops = patch?.stops.length ?? 0;
+      const flashKey = `ar:${reel}`;
+      reelTiles.push({
+        key: flashKey,
+        kind: "rl",
+        kindLabel: "Strip",
+        name: `Reel ${reel + 1} strip`,
+        baseVal: baseLen,
+        currentVal: patch?.length ?? baseLen,
+        minVal: Math.max(1, baseLen - 4),
+        maxVal: baseLen + 4,
+        unit: "st",
+        changed:
+          changedStops > 0 || (patch !== undefined && patch.length !== baseLen),
+        flash: flashedGenes?.get(flashKey),
+      });
+    }
+  }
+
+  // 3. Base or Free Spins cell weights
+  const useFeatureWeights = scope.featureWeights && support.featureWeights;
+  const useBaseWeights = scope.baseWeights && support.baseWeights;
+  const weightLabel = useFeatureWeights ? "FS Wt" : "Base Wt";
+  if (useFeatureWeights) {
+    const rows = draft.featureWeights ?? [];
+    for (const [id, baseVal] of rows) {
+      const sym = draft.symbols.find((s) => s.id === id);
+      if (!sym?.enabled || sym.weight.policy === "Locked") continue;
+      const currentVal = featureWeightEditMap.get(id) ?? baseVal;
+      const minVal =
+        sym.weight.policy === "Bounded" ? (sym.weight.min ?? 1) : 1;
+      const maxVal =
+        sym.weight.policy === "Bounded"
+          ? (sym.weight.max ?? 60)
+          : Math.max(60, baseVal, currentVal);
+      const flashKey = `wt:${id}`;
+      weightTiles.push({
+        key: flashKey,
+        kind: "wt",
+        kindLabel: "FS Wt",
+        name: `FS ${sym.name}`,
+        baseVal,
+        currentVal,
+        minVal,
+        maxVal,
+        unit: "w",
+        changed: currentVal !== baseVal,
+        flash: flashedGenes?.get(flashKey),
+      });
+    }
+  } else if (useBaseWeights) {
+    const rows = cellWeightRows(draft) ?? [];
+    for (const [id, baseVal] of rows) {
+      const sym = draft.symbols.find((s) => s.id === id);
+      if (!sym?.enabled || sym.weight.policy === "Locked") continue;
+      const currentVal = baseWeightEditMap.get(id) ?? baseVal;
+      const minVal =
+        sym.weight.policy === "Bounded" ? (sym.weight.min ?? 1) : 1;
+      const maxVal =
+        sym.weight.policy === "Bounded"
+          ? (sym.weight.max ?? 60)
+          : Math.max(60, baseVal, currentVal);
+      const flashKey = `bw:${id}`;
+      weightTiles.push({
+        key: flashKey,
+        kind: "wt",
+        kindLabel: "Base Wt",
+        name: `Base ${sym.name}`,
+        baseVal,
+        currentVal,
+        minVal,
+        maxVal,
+        unit: "w",
+        changed: currentVal !== baseVal,
+        flash: flashedGenes?.get(flashKey),
+      });
+    }
+  }
+
+  const allTiles = [...awardTiles, ...reelTiles, ...weightTiles];
+  const totalUnlocked = allTiles.length;
+  const totalEvolved =
+    edits.awards.length +
+    edits.counts.length +
+    edits.baseWeights.length +
+    edits.featureWeights.length +
+    edits.stripArrangements.length;
+
+  // Select up to 10 key tiles with balanced representation across Awards, Reels, and Weights,
+  // prioritizing mutated genes inside each group so `All` always showcases multi-layer evolution.
+  const picked: GenomeTile[] = [];
+  const seen = new Set<string>();
+  const addTile = (tile: GenomeTile) => {
+    if (seen.has(tile.key) || picked.length >= 10) return;
+    seen.add(tile.key);
+    picked.push(tile);
   };
 
-  const fallbackPath = convergencePoints
-    .map(({ trial, value }, index) => {
-      const px = x(trial);
-      const py = y(numeric(value));
-      return index === 0 ? `M${px} ${py}` : `H${px} V${py}`;
-    })
-    .join(" ");
+  const changedAwards = awardTiles.filter((t) => t.changed);
+  const changedReels = reelTiles.filter((t) => t.changed);
+  const changedWeights = weightTiles.filter((t) => t.changed);
 
-  const sortedTraces = [...tracedRows].sort(
-    (left, right) => Number(left.selected) - Number(right.selected),
+  for (const tile of changedAwards.slice(0, 4)) addTile(tile);
+  for (const tile of changedReels.slice(0, 3)) addTile(tile);
+  for (const tile of changedWeights.slice(0, 3)) addTile(tile);
+  for (const tile of allTiles) {
+    if (tile.changed) addTile(tile);
+  }
+  // Fill balanced defaults across enabled groups up to 10 tiles
+  const buckets = [
+    awardTiles.slice(0, 4),
+    reelTiles.slice(0, 2),
+    weightTiles.slice(0, 4),
+  ];
+  for (const bucket of buckets) {
+    for (const tile of bucket) addTile(tile);
+  }
+  for (const tile of allTiles) addTile(tile);
+
+  return {
+    tiles: picked,
+    totalUnlocked,
+    totalEvolved,
+    awardCount: awardTiles.length,
+    reelCount: reelTiles.length,
+    weightCount: weightTiles.length,
+    weightLabel,
+  };
+}
+
+function formatGeneValue(tile: GenomeTile, val: number) {
+  if (tile.unit === "×") {
+    return `${Number.isInteger(val) ? val.toFixed(1) : val.toFixed(1)}×`;
+  }
+  if (tile.unit === "st") return `${Math.round(val)}st`;
+  return `${Math.round(val)}`;
+}
+
+function formatGeneDelta(tile: GenomeTile) {
+  const diff = Number((tile.currentVal - tile.baseVal).toFixed(1));
+  const sign = diff > 0 ? "+" : "";
+  if (tile.unit === "×") return `${sign}${diff.toFixed(1)}`;
+  return `${sign}${Math.round(diff)}`;
+}
+
+function scopeSummaryLabel(draft: LinesDraft, scope: GeneticScope) {
+  const support = geneticGeneSupport(draft);
+  const parts: string[] = [];
+  if (scope.awards && support.awards) parts.push("Awards");
+  if (scope.reelCounts && support.reelCounts && !scope.stripArrangement)
+    parts.push("Reels");
+  if (scope.stripArrangement && support.stripArrangement) parts.push("Strips");
+  if (scope.baseWeights && support.baseWeights) parts.push("Base Wt");
+  if (scope.featureWeights && support.featureWeights) parts.push("FS Wt");
+  return parts.length > 0 ? parts.join(" + ") : "No genes selected";
+}
+
+function latticeScopeSummary(draft: LinesDraft, scope: FitScope) {
+  if (scope.kind === "arrangement") return `Reel ${scope.reel + 1} arrangement`;
+  if (scope.kind === "distribution")
+    return `${scope.feature ? "FS" : "Base"} ${scope.symbolId ? symbolName(draft, scope.symbolId) : "weights"}`;
+  if (scope.kind === "reel") return `Reel ${scope.reel + 1} counts`;
+  if (scope.kind === "paytable")
+    return `${symbolName(draft, scope.symbolId)} awards`;
+  return scope.awards ? (scope.reels ? "Awards + Reels" : "Awards") : "Reels";
+}
+
+function originTagClass(origin: GeneticOrigin, isVerifiedLeader: boolean) {
+  if (isVerifiedLeader) return "holdout";
+  return origin;
+}
+
+function originTagLabel(origin: GeneticOrigin, isVerifiedLeader: boolean) {
+  if (isVerifiedLeader) return "Holdout ✓";
+  if (origin === "elite") return "Elite";
+  if (origin === "crossover") return "Crossover";
+  if (origin === "mutation") return "Mutated";
+  if (origin === "immigrant") return "Immigrant";
+  if (origin === "seeded") return "Seeded";
+  return "Baseline";
+}
+
+function originDotColor(origin: GeneticOrigin) {
+  if (origin === "elite") return "#68e5ca";
+  if (origin === "crossover") return "#60d3ee";
+  if (origin === "mutation" || origin === "immigrant") return "#b79cf9";
+  return "#a5b6cc";
+}
+
+interface SwarmPointDisplay {
+  readonly id: string;
+  readonly rtpPct: number;
+  readonly hitPct: number;
+  readonly prevRtpPct?: number | undefined;
+  readonly prevHitPct?: number | undefined;
+  readonly loss: number;
+  readonly origin: GeneticOrigin;
+  readonly isLeader: boolean;
+  readonly title: string;
+  readonly ariaLabel: string;
+  readonly tagClass: string;
+  readonly tagLabel: string;
+  readonly color: string;
+}
+
+function SwarmPanel({
+  isLattice,
+  timeline,
+  activeFrame,
+  blend,
+  reducedMotion,
+  targetRtpPct,
+  targetHitPct,
+  isVerified,
+  totalRejections,
+  latticeReport,
+  latticeRanking,
+  reachableCeilingHitPct,
+}: {
+  isLattice: boolean;
+  timeline: EvolutionTimeline;
+  activeFrame: EvolutionFrame | undefined;
+  blend: number;
+  reducedMotion: boolean;
+  targetRtpPct: number | null;
+  targetHitPct: number;
+  isVerified: boolean;
+  totalRejections: number;
+  latticeReport: FitReport | undefined;
+  latticeRanking: LatticeReportState["ranking"] | undefined;
+  reachableCeilingHitPct: number | null;
+}) {
+  const [focusedDotIdx, setFocusedDotIdx] = useState(0);
+  const dotRefs = useRef<(SVGGElement | null)[]>([]);
+
+  const points: readonly SwarmPointDisplay[] = useMemo(() => {
+    if (isLattice) {
+      if (!latticeReport) {
+        return [
+          {
+            id: "base",
+            rtpPct: timeline.baselineRtpPct,
+            hitPct: timeline.baselineHitPct,
+            loss: timeline.baselineLoss,
+            origin: "baseline",
+            isLeader: false,
+            title: "Current Draft",
+            ariaLabel: `Baseline draft, ${timeline.baselineRtpPct.toFixed(2)}% RTP, ${timeline.baselineHitPct.toFixed(1)}% hit`,
+            tagClass: "baseline",
+            tagLabel: "Baseline",
+            color: "#a5b6cc",
+          },
+        ];
+      }
+      const list: SwarmPointDisplay[] = [];
+      if (latticeReport.baseline) {
+        const bRtp = metricsToRtpPct(latticeReport.baseline);
+        const bHit = metricsToHitPct(latticeReport.baseline);
+        list.push({
+          id: "base",
+          rtpPct: bRtp,
+          hitPct: bHit,
+          loss: 0,
+          origin: "baseline",
+          isLeader: false,
+          title: "Current Draft",
+          ariaLabel: `Baseline, ${bRtp.toFixed(2)}% RTP, ${bHit.toFixed(1)}% hit`,
+          tagClass: "baseline",
+          tagLabel: "Baseline",
+          color: "#a5b6cc",
+        });
+      }
+      const leaderHash = latticeRanking?.[0]?.candidate.snapshotHash;
+      const lossByHash = new Map(
+        (latticeRanking ?? []).map((row) => [
+          row.candidate.snapshotHash,
+          fractionNumber(row.loss),
+        ]),
+      );
+      for (const cand of latticeReport.ranked.slice(0, 32)) {
+        const cRtp = metricsToRtpPct(cand.metrics);
+        const cHit = metricsToHitPct(cand.metrics);
+        const cLoss = lossByHash.get(cand.snapshotHash) ?? 0;
+        const isLeader = cand.snapshotHash === leaderHash;
+        list.push({
+          id: `${cand.iteration}:${cand.snapshotHash}`,
+          rtpPct: cRtp,
+          hitPct: cHit,
+          loss: cLoss,
+          origin: isLeader ? "elite" : "crossover",
+          isLeader,
+          title: `Trial ${cand.iteration}`,
+          ariaLabel: `Trial ${cand.iteration}, ${cRtp.toFixed(2)}% RTP, ${cHit.toFixed(1)}% hit, loss ${cLoss.toFixed(3)}`,
+          tagClass: isLeader ? "elite" : "crossover",
+          tagLabel: isLeader ? "Best trial" : "Trial",
+          color: isLeader ? "#68e5ca" : "#60d3ee",
+        });
+      }
+      return list;
+    }
+
+    if (!activeFrame || activeFrame.population.length === 0) {
+      return [
+        {
+          id: "base",
+          rtpPct: timeline.baselineRtpPct,
+          hitPct: timeline.baselineHitPct,
+          loss: timeline.baselineLoss,
+          origin: "baseline",
+          isLeader: false,
+          title: "Current Draft",
+          ariaLabel: `Baseline draft, ${timeline.baselineRtpPct.toFixed(2)}% RTP, ${timeline.baselineHitPct.toFixed(1)}% hit`,
+          tagClass: "baseline",
+          tagLabel: "Baseline",
+          color: "#a5b6cc",
+        },
+      ];
+    }
+
+    const interpolated = interpolateSwarmPoints(
+      activeFrame,
+      blend,
+      reducedMotion,
+    );
+    return interpolated.map((pt, idx) => {
+      const verifiedLeader = isVerified && pt.isLeader;
+      return {
+        id: `${activeFrame.generation}:${idx}:${pt.snapshotHash}`,
+        rtpPct: pt.rtpPct,
+        hitPct: pt.hitPct,
+        prevRtpPct: pt.prevRtpPct,
+        prevHitPct: pt.prevHitPct,
+        loss: pt.loss,
+        origin: pt.origin,
+        isLeader: pt.isLeader,
+        title: pt.isLeader
+          ? verifiedLeader
+            ? "Champion A"
+            : `Gen ${activeFrame.generation} Leader`
+          : pt.origin === "baseline"
+            ? "Current Draft"
+            : `Genome #${idx + 1}`,
+        ariaLabel: `Genome ${idx + 1} (${pt.origin}), ${pt.rtpPct.toFixed(2)}% RTP, ${pt.hitPct.toFixed(1)}% hit, loss ${pt.loss.toFixed(3)}`,
+        tagClass: originTagClass(pt.origin, verifiedLeader),
+        tagLabel: originTagLabel(pt.origin, verifiedLeader),
+        color: originDotColor(pt.origin),
+      };
+    });
+  }, [
+    activeFrame,
+    blend,
+    isLattice,
+    isVerified,
+    latticeRanking,
+    latticeReport,
+    reducedMotion,
+    timeline.baselineHitPct,
+    timeline.baselineLoss,
+    timeline.baselineRtpPct,
+  ]);
+
+  const safeIdx = Math.min(focusedDotIdx, Math.max(0, points.length - 1));
+  const activePoint = points[safeIdx] ?? points[0];
+
+  // Outlier-resistant Swarm axes: in Genetic mode trust timeline percentile bounds;
+  // in Lattice mode span Target, Baseline, and evaluated Lattice points cleanly.
+  const [rtpLo, rtpHi, hitLo, hitHi] = useMemo(() => {
+    if (!isLattice) {
+      return [
+        timeline.rtpDomain[0],
+        timeline.rtpDomain[1],
+        timeline.hitDomain[0],
+        timeline.hitDomain[1],
+      ] as const;
+    }
+    const anchorRtp = targetRtpPct ?? 95;
+    let minR = anchorRtp - 4;
+    let maxR = anchorRtp + 4;
+    let minH = targetHitPct - 4;
+    let maxH = targetHitPct + 4;
+    if (latticeReport) {
+      for (const p of points) {
+        if (p.rtpPct < minR) minR = p.rtpPct;
+        if (p.rtpPct > maxR) maxR = p.rtpPct;
+        if (p.hitPct < minH) minH = p.hitPct;
+        if (p.hitPct > maxH) maxH = p.hitPct;
+      }
+    }
+    const rSpan = Math.max(8, maxR - minR);
+    const hSpan = Math.max(8, maxH - minH);
+    const loR = Math.max(0, Math.floor((minR - rSpan * 0.1) / 2) * 2);
+    const hiR = Math.ceil((maxR + rSpan * 0.1) / 2) * 2;
+    const loH = Math.max(0, Math.floor((minH - hSpan * 0.1) / 2) * 2);
+    const hiH = Math.min(100, Math.ceil((maxH + hSpan * 0.1) / 2) * 2);
+    return [loR, Math.max(loR + 6, hiR), loH, Math.max(loH + 6, hiH)] as const;
+  }, [
+    isLattice,
+    latticeReport,
+    points,
+    targetHitPct,
+    targetRtpPct,
+    timeline.hitDomain,
+    timeline.rtpDomain,
+  ]);
+
+  const sx = useCallback(
+    (v: number) =>
+      40 +
+      ((Math.max(rtpLo, Math.min(rtpHi, v)) - rtpLo) /
+        Math.max(1, rtpHi - rtpLo)) *
+        402,
+    [rtpLo, rtpHi],
   );
-  const progressRatio =
-    report.pointsInBudget > 0
-      ? Math.min(1, report.iterationsEvaluated / report.pointsInBudget)
-      : 1;
-  const targetY = target ? y(numeric(target)) : null;
+  const sy = useCallback(
+    (v: number) =>
+      172 -
+      ((Math.max(hitLo, Math.min(hitHi, v)) - hitLo) /
+        Math.max(1, hitHi - hitLo)) *
+        150,
+    [hitLo, hitHi],
+  );
+
+  // Place interior ticks with generous margins away from `RTP →` and top tip overlay
+  const rtpTicks = useMemo(
+    () =>
+      [0.12, 0.34, 0.56, 0.78].map((f) =>
+        Math.round(rtpLo + (rtpHi - rtpLo) * f),
+      ),
+    [rtpLo, rtpHi],
+  );
+
+  const hitTicks = useMemo(
+    () =>
+      [0.14, 0.4, 0.66, 0.88].map((f) =>
+        Math.round(hitLo + (hitHi - hitLo) * f),
+      ),
+    [hitLo, hitHi],
+  );
+
+  const tx = sx(targetRtpPct ?? timeline.baselineRtpPct);
+  const ty = sy(targetHitPct);
+  const bx = sx(
+    isLattice && latticeReport?.baseline
+      ? metricsToRtpPct(latticeReport.baseline)
+      : timeline.baselineRtpPct,
+  );
+  const by = sy(
+    isLattice && latticeReport?.baseline
+      ? metricsToHitPct(latticeReport.baseline)
+      : timeline.baselineHitPct,
+  );
+
+  const championPathPoints = useMemo(() => {
+    if (isLattice || !activeFrame || activeFrame.generation <= 0) return "";
+    return timeline.frames
+      .filter((f) => f.generation <= activeFrame.generation)
+      .map(
+        (f) => `${sx(f.bestRtpPct).toFixed(1)},${sy(f.bestHitPct).toFixed(1)}`,
+      )
+      .join(" ");
+  }, [activeFrame, isLattice, sx, sy, timeline.frames]);
+
+  const handleDotKeyDown = (
+    event: KeyboardEvent<SVGGElement>,
+    index: number,
+  ) => {
+    if (points.length === 0) return;
+    let next: number | undefined;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      next = (index + 1) % points.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      next = (index - 1 + points.length) % points.length;
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = points.length - 1;
+    }
+    if (next === undefined) return;
+    event.preventDefault();
+    setFocusedDotIdx(next);
+    dotRefs.current[next]?.focus();
+  };
+
+  const subtitle = isLattice
+    ? latticeReport
+      ? `${latticeReport.iterationsEvaluated} / ${latticeReport.pointsInBudget} deterministic trials`
+      : "Deterministic lattice neighborhood"
+    : !activeFrame || activeFrame.generation === 0
+      ? "Baseline vs Target"
+      : `${activeFrame.population.length} genomes · Gen ${activeFrame.generation}${
+          activeFrame.rejectedCount > 0
+            ? ` · ${activeFrame.rejectedCount} blocked`
+            : totalRejections > 0
+              ? ` · ${totalRejections} blocked total`
+              : ""
+        }`;
 
   return (
-    <div className="studio-fit-convergence">
-      <div className="studio-fit-chartline">
-        <b className="studio-fit-big" style={{ color: activeColor }}>
-          {percent(leadMetric)}
-        </b>
-        <small>
-          {targetGapLabel(
-            metric,
-            numeric(leadMetric),
-            target ? numeric(target) : null,
-          )}
-        </small>
-      </div>
-      <div ref={frameRef} className="studio-fit-chart-frame">
-        <svg
-          className="studio-fit-trace"
-          viewBox={`0 0 ${box.width} ${box.height}`}
-          role="img"
-          aria-label="Candidate estimates by search iteration"
-        >
-          <defs>
-            <linearGradient id={washId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={activeColor} stopOpacity="0.18" />
-              <stop offset="100%" stopColor={activeColor} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[0.25, 0.5, 0.75, 1].map((fractionX) => {
-            const gx = padLeft + fractionX * plotWidth;
-            return (
-              <path
-                key={fractionX}
-                d={`M${gx} 10 V${plotBottom}`}
-                stroke="#29394b"
-                fill="none"
-              />
-            );
-          })}
-          {[0, 0.36, 0.72].map((fractionY) => {
-            const gy = plotBottom - fractionY * plotHeight;
-            return (
-              <path
-                key={fractionY}
-                d={`M${padLeft} ${gy} H${padLeft + plotWidth}`}
-                stroke="#2a3948"
-                fill="none"
-              />
-            );
-          })}
-          {target && targetY !== null && (
+    <section
+      className="opt-panel-card"
+      aria-label={isLattice ? "Trial space" : "Population swarm"}
+      data-tour="optimize-swarm"
+    >
+      <div className="opt-panel-head">
+        <h2>
+          {isLattice ? "Trial space" : "Population swarm"}{" "}
+          <small>{subtitle}</small>
+        </h2>
+        <div className="opt-legend-row">
+          {isLattice ? (
             <>
-              <path
-                d={`M${padLeft} ${targetY} H${padLeft + plotWidth}`}
-                stroke="#c7d5dd"
-                strokeDasharray="4 5"
-                fill="none"
-              />
-              <text
-                x={padLeft}
-                y={Math.max(12, Math.min(plotBottom - 4, targetY - 5))}
-                fill="#c2cfe2"
-                fontSize="11"
-              >
-                Target {percent(target)}
-              </text>
+              <span className="opt-lg">
+                <i style={{ background: "#68e5ca" }} />
+                Best
+              </span>
+              <span className="opt-lg">
+                <i style={{ background: "#60d3ee" }} />
+                Trial
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="opt-lg">
+                <i style={{ background: "#68e5ca" }} />
+                Elite
+              </span>
+              <span className="opt-lg">
+                <i style={{ background: "#60d3ee" }} />
+                Cross
+              </span>
+              <span className="opt-lg">
+                <i style={{ background: "#b79cf9" }} />
+                Mutate
+              </span>
             </>
           )}
-          {sortedTraces.length > 0 ? (
-            sortedTraces.map(({ candidate, color, selected: isSelected }) => {
-              const path = tracePath(candidate);
-              const cy = y(numeric(measure(candidate.metrics)));
+        </div>
+      </div>
+      <div className="opt-swarm-wrap">
+        {activePoint && (
+          <div className="opt-swarm-tip">
+            <span className={`opt-tag ${activePoint.tagClass}`}>
+              {activePoint.tagLabel}
+            </span>
+            <b>{activePoint.title}</b>
+            <span>
+              {activePoint.rtpPct.toFixed(2)}% RTP ·{" "}
+              {activePoint.hitPct.toFixed(1)}% Hit
+              {activePoint.loss > 0
+                ? ` · Loss ${activePoint.loss.toFixed(3)}`
+                : ""}
+            </span>
+          </div>
+        )}
+        <svg
+          className="opt-swarm-svg"
+          viewBox="0 0 460 196"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label={
+            isLattice
+              ? "Lattice trial space plotting RTP versus hit rate"
+              : "Population swarm plotting RTP versus hit rate"
+          }
+        >
+          {rtpTicks.map((tick) => {
+            const x = sx(tick);
+            return (
+              <g key={`r:${tick}`}>
+                <line
+                  x1={x}
+                  y1={14}
+                  x2={x}
+                  y2={174}
+                  stroke="#1b2637"
+                  strokeWidth={1}
+                />
+                <text
+                  x={x}
+                  y={189}
+                  textAnchor="middle"
+                  fill="#6f8099"
+                  fontSize="9.5"
+                >
+                  {tick}%
+                </text>
+              </g>
+            );
+          })}
+          {hitTicks.map((tick) => {
+            const y = sy(tick);
+            return (
+              <g key={`h:${tick}`}>
+                <line
+                  x1={36}
+                  y1={y}
+                  x2={446}
+                  y2={y}
+                  stroke="#1b2637"
+                  strokeWidth={1}
+                />
+                <text
+                  x={31}
+                  y={y + 3}
+                  textAnchor="end"
+                  fill="#6f8099"
+                  fontSize="9.5"
+                >
+                  {tick}%
+                </text>
+              </g>
+            );
+          })}
+          <text x={444} y={189} textAnchor="end" fill="#7d8aa0" fontSize="9">
+            RTP →
+          </text>
+          <text
+            x={12}
+            y={170}
+            fill="#7d8aa0"
+            fontSize="8.5"
+            transform="rotate(-90 12 170)"
+          >
+            Hit Rate ↑
+          </text>
+
+          {reachableCeilingHitPct !== null && (
+            <g>
+              <rect
+                x={36}
+                y={14}
+                width={410}
+                height={Math.max(0, sy(reachableCeilingHitPct) - 14)}
+                fill="#ffbd75"
+                fillOpacity={0.04}
+              />
+              <line
+                x1={36}
+                y1={sy(reachableCeilingHitPct)}
+                x2={446}
+                y2={sy(reachableCeilingHitPct)}
+                stroke="#ffbd75"
+                strokeOpacity={0.55}
+                strokeDasharray="4 3"
+              />
+              <text
+                x={442}
+                y={Math.max(24, sy(reachableCeilingHitPct) - 5)}
+                textAnchor="end"
+                fill="#ffbd75"
+                fontSize="9"
+              >
+                Scope ceiling ≈ {reachableCeilingHitPct.toFixed(1)}% hit (base
+                strips locked)
+              </text>
+            </g>
+          )}
+
+          {/* Target crosshair & rings */}
+          <g>
+            <circle
+              cx={tx}
+              cy={ty}
+              r={54}
+              fill="none"
+              stroke="#ffbd75"
+              strokeOpacity={0.11}
+              strokeDasharray="3 3"
+            />
+            <circle
+              cx={tx}
+              cy={ty}
+              r={28}
+              fill="none"
+              stroke="#ffbd75"
+              strokeOpacity={0.2}
+              strokeDasharray="2 2"
+            />
+            <line
+              x1={tx - 11}
+              y1={ty}
+              x2={tx + 11}
+              y2={ty}
+              stroke="#ffbd75"
+              strokeWidth={1.3}
+              strokeOpacity={0.85}
+            />
+            <line
+              x1={tx}
+              y1={ty - 11}
+              x2={tx}
+              y2={ty + 11}
+              stroke="#ffbd75"
+              strokeWidth={1.3}
+              strokeOpacity={0.85}
+            />
+            <circle
+              cx={tx}
+              cy={ty}
+              r={4.5}
+              fill="none"
+              stroke="#ffbd75"
+              strokeWidth={1.5}
+            />
+            <text
+              x={Math.min(410, tx + 9)}
+              y={Math.max(24, ty - 9)}
+              fill="#ffbd75"
+              fontSize="9.5"
+              fontWeight="650"
+            >
+              Target
+            </text>
+          </g>
+
+          {/* Baseline marker */}
+          <g>
+            <circle
+              cx={bx}
+              cy={by}
+              r={4.5}
+              fill="#182233"
+              stroke="#899bb4"
+              strokeWidth={1.4}
+              strokeDasharray="2 1.5"
+            />
+            <text x={bx + 7} y={by + 11} fill="#899bb4" fontSize="9">
+              Baseline
+            </text>
+          </g>
+
+          {/* Champion path */}
+          {championPathPoints && (
+            <polyline
+              points={championPathPoints}
+              fill="none"
+              stroke="#68e5ca"
+              strokeOpacity={0.42}
+              strokeWidth={1.5}
+              strokeDasharray="3 2"
+            />
+          )}
+
+          {/* Parent-child lineage lines */}
+          {!isLattice &&
+            activeFrame &&
+            activeFrame.generation > 0 &&
+            points.map((pt) => {
+              if (pt.prevRtpPct === undefined || pt.prevHitPct === undefined)
+                return null;
               return (
-                <g key={candidate.snapshotHash}>
-                  {isSelected && (
-                    <path
-                      d={`${path} V${plotBottom} H${padLeft} Z`}
-                      fill={`url(#${washId})`}
-                    />
-                  )}
-                  <path
-                    d={path}
+                <line
+                  key={`line:${pt.id}`}
+                  x1={sx(pt.prevRtpPct).toFixed(1)}
+                  y1={sy(pt.prevHitPct).toFixed(1)}
+                  x2={sx(pt.rtpPct).toFixed(1)}
+                  y2={sy(pt.hitPct).toFixed(1)}
+                  stroke={pt.color}
+                  strokeOpacity={pt.origin === "elite" ? 0.32 : 0.14}
+                  strokeWidth={1}
+                />
+              );
+            })}
+
+          {/* Interactive population dots with roving tabindex */}
+          {points.map((pt, idx) => {
+            const x = sx(pt.rtpPct);
+            const y = sy(pt.hitPct);
+            const r = pt.isLeader ? 5.5 : pt.origin === "elite" ? 4.3 : 3.5;
+            return (
+              <g
+                key={pt.id}
+                ref={(el) => {
+                  dotRefs.current[idx] = el;
+                }}
+                className="opt-swarm-dot"
+                role="button"
+                tabIndex={idx === safeIdx ? 0 : -1}
+                aria-label={pt.ariaLabel}
+                onMouseEnter={() => setFocusedDotIdx(idx)}
+                onFocus={() => setFocusedDotIdx(idx)}
+                onClick={() => setFocusedDotIdx(idx)}
+                onKeyDown={(event) => handleDotKeyDown(event, idx)}
+              >
+                {pt.isLeader && (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={11}
+                    fill="#68e5ca"
+                    fillOpacity={0.14}
+                  />
+                )}
+                <circle
+                  className="opt-hit-ring"
+                  cx={x}
+                  cy={y}
+                  r={r + 4}
+                  fill="transparent"
+                  stroke="transparent"
+                />
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={r}
+                  fill={pt.color}
+                  fillOpacity={pt.isLeader ? 1 : 0.82}
+                  stroke={pt.isLeader ? "#ffffff" : undefined}
+                  strokeWidth={pt.isLeader ? 1.6 : undefined}
+                />
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </section>
+  );
+}
+
+function RibbonPanel({
+  isLattice,
+  metric,
+  onMetric,
+  timeline,
+  activeFrame,
+  playCursor,
+  maxScrubGen,
+  onScrub,
+  targetRtpPct,
+  targetHitPct,
+  latticeReport,
+  latticeRanking,
+  latticeBaselineLoss,
+}: {
+  isLattice: boolean;
+  metric: RibbonMetric;
+  onMetric: (next: RibbonMetric) => void;
+  timeline: EvolutionTimeline;
+  activeFrame: EvolutionFrame | undefined;
+  playCursor: number;
+  maxScrubGen: number;
+  onScrub: (gen: number) => void;
+  targetRtpPct: number | null;
+  targetHitPct: number;
+  latticeReport: FitReport | undefined;
+  latticeRanking: LatticeReportState["ranking"] | undefined;
+  latticeBaselineLoss: number;
+}) {
+  const fillId = useId();
+  const W = 400;
+  const H = 112;
+  const padL = 32;
+  const padR = 10;
+  const padT = 10;
+  const padB = 18;
+  const gw = W - padL - padR;
+  const gh = H - padT - padB;
+
+  const totalGens = Math.max(1, timeline.totalGenerations);
+  const currentGen = activeFrame?.generation ?? playCursor;
+
+  // Compute KPIs
+  const latticeLeader = latticeRanking?.[0];
+  const bestLoss = isLattice
+    ? latticeLeader
+      ? fractionNumber(latticeLeader.loss)
+      : latticeBaselineLoss
+    : (activeFrame?.bestLoss ?? 0);
+  const rawBaseLoss = isLattice
+    ? latticeBaselineLoss
+    : timeline.frames.length > 0
+      ? timeline.baselineLoss
+      : 0;
+  const dropPct =
+    bestLoss > 0 && rawBaseLoss > 0 && bestLoss < rawBaseLoss
+      ? Math.round((1 - bestLoss / rawBaseLoss) * 100)
+      : 0;
+
+  const currentRtp = isLattice
+    ? latticeLeader
+      ? metricsToRtpPct(latticeLeader.candidate.metrics)
+      : latticeReport?.baseline
+        ? metricsToRtpPct(latticeReport.baseline)
+        : (targetRtpPct ?? 95)
+    : (activeFrame?.bestRtpPct ?? timeline.baselineRtpPct);
+  const currentHit = isLattice
+    ? latticeLeader
+      ? metricsToHitPct(latticeLeader.candidate.metrics)
+      : latticeReport?.baseline
+        ? metricsToHitPct(latticeReport.baseline)
+        : targetHitPct
+    : (activeFrame?.bestHitPct ?? timeline.baselineHitPct);
+
+  const gapPp =
+    targetRtpPct !== null
+      ? currentRtp - targetRtpPct
+      : currentHit - targetHitPct;
+
+  const opsLabel = isLattice
+    ? latticeReport
+      ? `${latticeReport.method === "exact" ? "Exact" : "Sampled"} · ${latticeReport.rounds}r`
+      : "BFS · 64 trials"
+    : !activeFrame || activeFrame.generation === 0
+      ? "Baseline"
+      : `${activeFrame.operatorCounts.elite}E · ${activeFrame.operatorCounts.crossover}C · ${activeFrame.operatorCounts.mutation}M`;
+
+  const uniqueMain = isLattice
+    ? latticeReport
+      ? `${latticeReport.ranked.length}`
+      : "0"
+    : `${activeFrame?.uniqueEvaluated ?? 0}`;
+  const uniqueDenom = isLattice
+    ? latticeReport
+      ? `/${latticeReport.iterationsEvaluated}`
+      : "/64"
+    : `/${activeFrame?.totalEvaluated ?? 0}`;
+
+  // Plot geometry
+  const frameVal = useCallback(
+    (frame: EvolutionFrame, kind: "best" | "med" | "worst") => {
+      if (metric === "loss") {
+        return kind === "best"
+          ? frame.bestLoss
+          : kind === "med"
+            ? frame.medianLoss
+            : frame.worstLoss;
+      }
+      if (metric === "rtp") {
+        const deltaMed = Math.max(0, frame.medianLoss - frame.bestLoss);
+        const deltaWorst = Math.max(0, frame.worstLoss - frame.bestLoss);
+        return kind === "best"
+          ? frame.bestRtpPct
+          : kind === "med"
+            ? frame.bestRtpPct - deltaMed * 2.5
+            : frame.bestRtpPct - deltaWorst * 3.5;
+      }
+      const deltaMed = Math.max(0, frame.medianLoss - frame.bestLoss);
+      const deltaWorst = Math.max(0, frame.worstLoss - frame.bestLoss);
+      return kind === "best"
+        ? frame.bestHitPct
+        : kind === "med"
+          ? frame.bestHitPct - deltaMed * 2
+          : frame.bestHitPct - deltaWorst * 3;
+    },
+    [metric],
+  );
+
+  const [minV, maxV] = useMemo(() => {
+    if (metric === "loss") {
+      const top = isLattice
+        ? Math.max(0.25, latticeBaselineLoss * 1.15)
+        : Math.max(0.15, timeline.maxLoss);
+      return [0, top] as const;
+    }
+    if (metric === "rtp") {
+      const lo = Math.min(
+        timeline.rtpDomain[0],
+        (targetRtpPct ?? timeline.baselineRtpPct) - 3,
+      );
+      const hi = Math.max(
+        timeline.rtpDomain[1],
+        (targetRtpPct ?? timeline.baselineRtpPct) + 1.5,
+      );
+      return [lo, Math.max(lo + 4, hi)] as const;
+    }
+    const lo = Math.min(timeline.hitDomain[0], targetHitPct - 3);
+    const hi = Math.max(timeline.hitDomain[1], targetHitPct + 1.5);
+    return [lo, Math.max(lo + 4, hi)] as const;
+  }, [
+    isLattice,
+    latticeBaselineLoss,
+    metric,
+    targetHitPct,
+    targetRtpPct,
+    timeline.baselineRtpPct,
+    timeline.hitDomain,
+    timeline.maxLoss,
+    timeline.rtpDomain,
+  ]);
+
+  const xAt = (gen: number) => padL + (gen / totalGens) * gw;
+  const yAt = (v: number) =>
+    padT +
+    (1 - Math.max(0, Math.min(1, (v - minV) / Math.max(1e-6, maxV - minV)))) *
+      gh;
+
+  const yTicks = useMemo(() => {
+    if (metric === "loss") {
+      return [maxV * 0.15, maxV * 0.5, maxV * 0.85];
+    }
+    const tgt = metric === "rtp" ? targetRtpPct : targetHitPct;
+    const base = [minV + (maxV - minV) * 0.2, minV + (maxV - minV) * 0.55];
+    return tgt !== null
+      ? [...base, tgt]
+      : [...base, minV + (maxV - minV) * 0.85];
+  }, [maxV, metric, minV, targetHitPct, targetRtpPct]);
+
+  const shownFrames = useMemo(
+    () => timeline.frames.filter((f) => f.generation <= currentGen),
+    [currentGen, timeline.frames],
+  );
+
+  const genAxisTicks = useMemo(() => {
+    const step = Math.max(1, Math.round(totalGens / 4));
+    const set = new Set<number>([0, totalGens]);
+    for (let g = step; g < totalGens; g += step) set.add(g);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [totalGens]);
+
+  const scrubPct =
+    maxScrubGen > 0
+      ? Math.max(0, Math.min(100, (playCursor / maxScrubGen) * 100))
+      : 0;
+
+  return (
+    <section
+      className="opt-panel-card"
+      aria-label={isLattice ? "Lattice convergence" : "Fitness convergence"}
+      data-tour="optimize-ribbon"
+    >
+      <div className="opt-panel-head">
+        <h2>
+          {isLattice ? "Convergence" : "Fitness ribbon"}{" "}
+          <small>
+            {isLattice ? "Best trial loss" : "Best / Median / Spread"}
+          </small>
+        </h2>
+        <div className="opt-metric-tabs" role="group" aria-label="Chart metric">
+          {(
+            [
+              ["loss", "Loss"],
+              ["rtp", "RTP"],
+              ["hit", "Hit"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={metric === key ? "on" : undefined}
+              aria-pressed={metric === key}
+              onClick={() => onMetric(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="opt-kpi-strip">
+        <div className="opt-kpi">
+          <span>Best Loss</span>
+          <strong className="opt-green">
+            {bestLoss > 0 ? bestLoss.toFixed(3) : "—"}
+            {dropPct > 0 && <em className="opt-green">-{dropPct}%</em>}
+          </strong>
+        </div>
+        <div className="opt-kpi">
+          <span>{targetRtpPct !== null ? "RTP Gap" : "Hit Gap"}</span>
+          <strong>
+            {gapPp >= 0 ? "+" : ""}
+            {gapPp.toFixed(2)}
+            <em className="opt-muted">pp</em>
+          </strong>
+        </div>
+        <div className="opt-kpi">
+          <span>{isLattice ? "Method" : "Operators"}</span>
+          <strong className="opt-ops-val">{opsLabel}</strong>
+        </div>
+        <div className="opt-kpi">
+          <span>{isLattice ? "Eligible" : "Unique"}</span>
+          <strong>
+            {uniqueMain}
+            <em className="opt-dim">{uniqueDenom}</em>
+          </strong>
+        </div>
+      </div>
+
+      <div className="opt-ribbon-wrap">
+        <svg
+          className="opt-ribbon-svg"
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="Optimization convergence trace"
+        >
+          <defs>
+            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#68e5ca" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#68e5ca" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
+          {yTicks.map((tk, i) => {
+            const y = yAt(tk);
+            const isTarget =
+              (metric === "rtp" &&
+                targetRtpPct !== null &&
+                Math.abs(tk - targetRtpPct) < 1e-4) ||
+              (metric === "hit" && Math.abs(tk - targetHitPct) < 1e-4);
+            return (
+              <g key={`yt:${i}`}>
+                <line
+                  x1={padL}
+                  y1={y}
+                  x2={W - padR}
+                  y2={y}
+                  stroke={isTarget ? "#ffbd75" : "#1b2637"}
+                  strokeOpacity={isTarget ? 0.55 : 1}
+                  strokeDasharray={isTarget ? "3 3" : undefined}
+                />
+                <text
+                  x={padL - 4}
+                  y={y + 3}
+                  textAnchor="end"
+                  fill={isTarget ? "#ffbd75" : "#6f8099"}
+                  fontSize="8.5"
+                >
+                  {metric === "loss" ? tk.toFixed(2) : `${Math.round(tk)}%`}
+                </text>
+              </g>
+            );
+          })}
+
+          {isLattice ? (
+            <>
+              {latticeReport && latticeReport.convergence.length > 0 && (
+                <polyline
+                  points={[
+                    ...(latticeReport.baseline
+                      ? [
+                          `${padL.toFixed(1)},${yAt(
+                            metric === "loss"
+                              ? latticeBaselineLoss
+                              : metric === "rtp"
+                                ? metricsToRtpPct(latticeReport.baseline)
+                                : metricsToHitPct(latticeReport.baseline),
+                          ).toFixed(1)}`,
+                        ]
+                      : []),
+                    ...latticeReport.convergence.map((row) => {
+                      const tx =
+                        padL +
+                        ((row.iteration + 1) /
+                          Math.max(1, latticeReport.pointsInBudget)) *
+                          gw;
+                      const matched = latticeRanking?.find(
+                        (r) => r.candidate.snapshotHash === row.snapshotHash,
+                      );
+                      const tv =
+                        metric === "loss"
+                          ? matched
+                            ? fractionNumber(matched.loss)
+                            : latticeBaselineLoss
+                          : metric === "rtp"
+                            ? metricsToRtpPct(row.metrics)
+                            : metricsToHitPct(row.metrics);
+                      return `${tx.toFixed(1)},${yAt(tv).toFixed(1)}`;
+                    }),
+                  ].join(" ")}
+                  fill="none"
+                  stroke="#77c5fa"
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+              )}
+              {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                const trials = Math.round(
+                  ratio * (latticeReport?.pointsInBudget ?? 64),
+                );
+                return (
+                  <text
+                    key={`t:${ratio}`}
+                    x={padL + ratio * gw}
+                    y={H - 4}
+                    textAnchor="middle"
+                    fill="#6f8099"
+                    fontSize="8.5"
+                  >
+                    T{trials}
+                  </text>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              {shownFrames.length > 1 && (
+                <>
+                  <polygon
+                    points={[
+                      ...shownFrames.map(
+                        (f) =>
+                          `${xAt(f.generation).toFixed(1)},${yAt(frameVal(f, "best")).toFixed(1)}`,
+                      ),
+                      ...[...shownFrames]
+                        .reverse()
+                        .map(
+                          (f) =>
+                            `${xAt(f.generation).toFixed(1)},${yAt(frameVal(f, "worst")).toFixed(1)}`,
+                        ),
+                    ].join(" ")}
+                    fill="#60d3ee"
+                    fillOpacity={0.1}
+                  />
+                  <polyline
+                    points={shownFrames
+                      .map(
+                        (f) =>
+                          `${xAt(f.generation).toFixed(1)},${yAt(frameVal(f, "med")).toFixed(1)}`,
+                      )
+                      .join(" ")}
                     fill="none"
-                    stroke={color}
-                    strokeOpacity={isSelected ? 1 : 0.7}
-                    strokeWidth={isSelected ? 2.8 : 1.7}
+                    stroke="#77c5fa"
+                    strokeOpacity={0.58}
+                    strokeWidth={1.2}
+                    strokeDasharray="3 2.5"
+                  />
+                  <polygon
+                    points={`${shownFrames
+                      .map(
+                        (f) =>
+                          `${xAt(f.generation).toFixed(1)},${yAt(frameVal(f, "best")).toFixed(1)}`,
+                      )
+                      .join(
+                        " ",
+                      )} ${xAt(currentGen).toFixed(1)},${H - padB} ${xAt(0).toFixed(1)},${H - padB}`}
+                    fill={`url(#${fillId})`}
+                  />
+                  <polyline
+                    points={shownFrames
+                      .map(
+                        (f) =>
+                          `${xAt(f.generation).toFixed(1)},${yAt(frameVal(f, "best")).toFixed(1)}`,
+                      )
+                      .join(" ")}
+                    fill="none"
+                    stroke="#68e5ca"
+                    strokeWidth={2.1}
                     strokeLinejoin="round"
                   />
-                  <circle
-                    cx={endX}
-                    cy={cy}
-                    r={isSelected ? 4.5 : 3}
-                    fill={color}
+                </>
+              )}
+
+              {shownFrames
+                .filter((f) => f.isBreakthrough)
+                .map((f) => {
+                  const x = xAt(f.generation);
+                  const y = yAt(frameVal(f, "best"));
+                  return (
+                    <polygon
+                      key={`bt:${f.generation}`}
+                      points={`${x},${y - 4.2} ${x + 4.2},${y} ${x},${y + 4.2} ${x - 4.2},${y}`}
+                      fill="#ffbd75"
+                      stroke="#0b111c"
+                      strokeWidth={1}
+                    />
+                  );
+                })}
+
+              {activeFrame && (
+                <>
+                  <line
+                    x1={xAt(activeFrame.generation)}
+                    y1={padT}
+                    x2={xAt(activeFrame.generation)}
+                    y2={H - padB}
+                    stroke="#68e5ca"
+                    strokeOpacity={0.45}
+                    strokeWidth={1}
                   />
-                </g>
-              );
-            })
-          ) : (
-            <g>
-              <path
-                d={`${fallbackPath} H${endX} V${plotBottom} H${padLeft} Z`}
-                fill={`url(#${washId})`}
-              />
-              <path
-                d={`${fallbackPath} H${endX}`}
-                fill="none"
-                stroke="#68e5ca"
-                strokeWidth="2.8"
-                strokeLinejoin="round"
-              />
-              <circle
-                cx={endX}
-                cy={y(numeric(leadMetric))}
-                r="4.5"
-                fill="#68e5ca"
-              />
-            </g>
+                  <circle
+                    cx={xAt(activeFrame.generation)}
+                    cy={yAt(frameVal(activeFrame, "best"))}
+                    r={3.6}
+                    fill="#68e5ca"
+                    stroke="#ffffff"
+                    strokeWidth={1.3}
+                  />
+                </>
+              )}
+
+              {genAxisTicks.map((gx) => (
+                <text
+                  key={`g:${gx}`}
+                  x={xAt(gx)}
+                  y={H - 4}
+                  textAnchor="middle"
+                  fill="#6f8099"
+                  fontSize="8.5"
+                >
+                  G{gx}
+                </text>
+              ))}
+            </>
           )}
         </svg>
       </div>
-      <div className="studio-fit-status-row" role="status">
-        <span>Start {percent(startMetric)}</span>
-        <span>
-          {statusText} · {report.iterationsEvaluated.toLocaleString("en-US")} /{" "}
-          {report.pointsInBudget.toLocaleString("en-US")} trials
-        </span>
-      </div>
-      <div className="studio-fit-meter" aria-hidden="true">
-        <i style={{ width: `${(progressRatio * 100).toFixed(1)}%` }} />
-      </div>
-    </div>
+
+      {!isLattice && (
+        <div className="opt-scrubber">
+          <span className="opt-scrubber-label">
+            Gen <b>{playCursor}</b>/{maxScrubGen}
+          </span>
+          <div className="opt-scrub-track">
+            <div className="opt-scrub-rail" />
+            <div
+              className="opt-scrub-fill"
+              style={{ width: `${scrubPct.toFixed(1)}%` }}
+            />
+            {maxScrubGen > 0 &&
+              timeline.breakthroughGenerations.map((bt) => {
+                if (bt > maxScrubGen) return null;
+                return (
+                  <span
+                    key={bt}
+                    className="opt-scrub-diamond"
+                    style={{
+                      left: `${((bt / maxScrubGen) * 100).toFixed(2)}%`,
+                    }}
+                    title={`Breakthrough at Gen ${bt}`}
+                  />
+                );
+              })}
+            <div
+              className="opt-scrub-thumb"
+              style={{ left: `${scrubPct.toFixed(1)}%` }}
+            />
+            <input
+              className="opt-scrub-input"
+              type="range"
+              min={0}
+              max={Math.max(1, maxScrubGen)}
+              value={Math.min(playCursor, Math.max(1, maxScrubGen))}
+              disabled={maxScrubGen === 0}
+              aria-label="Scrub generation"
+              onChange={(event) => onScrub(Number(event.currentTarget.value))}
+            />
+          </div>
+          <span className="opt-scrub-bt">
+            ◆ {timeline.breakthroughGenerations.length}{" "}
+            {timeline.breakthroughGenerations.length === 1
+              ? "breakthrough"
+              : "breakthroughs"}
+          </span>
+        </div>
+      )}
+    </section>
   );
 }
 
-function TrialHistory({
-  report,
-  metric,
+function GenomePanel({
+  draft,
+  scope,
+  edits,
+  flashedGenes,
+  snapshotHash,
+  isLattice,
+  protectedCount,
 }: {
-  report: FitReport;
-  metric: FitMetric;
+  draft: LinesDraft;
+  scope: GeneticScope;
+  edits: GeneticCandidateEdits;
+  flashedGenes?: ReadonlyMap<string, "c" | "m"> | undefined;
+  snapshotHash: string | undefined;
+  isLattice: boolean;
+  protectedCount: number;
 }) {
-  const measure = metric === "rtp" ? rtp : hit;
-  const points = report.convergence.map((row) => ({
-    trial: row.iteration + 1,
-    value: measure(row.metrics),
-  }));
-  if (report.baseline && points[0]?.trial !== 1) {
-    points.unshift({ trial: 1, value: measure(report.baseline) });
-  }
-  if (points.length === 0) return null;
+  const [filter, setFilter] = useState<GeneFilter>("all");
+  const model = useMemo(
+    () =>
+      buildGenomeTiles(
+        draft,
+        scope,
+        edits,
+        isLattice ? undefined : flashedGenes,
+      ),
+    [draft, edits, flashedGenes, isLattice, scope],
+  );
+
+  const visibleTiles = useMemo(
+    () =>
+      filter === "all"
+        ? model.tiles
+        : model.tiles.filter((tile) => tile.kind === filter),
+    [filter, model.tiles],
+  );
+
   return (
-    <details className="studio-fit-trials">
-      <summary>Leading results by trial</summary>
-      <ol>
-        {points.map(({ trial, value }) => (
-          <li key={trial}>
-            Trial {trial} · {percent(value)}
-          </li>
-        ))}
-      </ol>
-    </details>
+    <section
+      className="opt-panel-card"
+      aria-label="Champion genome"
+      data-tour="optimize-genome"
+    >
+      <div className="opt-panel-head">
+        <h2>
+          Champion genome{" "}
+          <small>
+            {model.totalUnlocked} genes · {model.totalEvolved} evolved
+          </small>
+        </h2>
+        <div className="opt-metric-tabs" role="group" aria-label="Filter genes">
+          {(
+            [
+              ["all", "All"],
+              ["aw", "Awards"],
+              ["rl", "Reels"],
+              ["wt", model.weightLabel],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={filter === key ? "on" : undefined}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="opt-genome-grid">
+        {visibleTiles.length > 0 ? (
+          visibleTiles.map((tile) => {
+            const span = Math.max(0.001, tile.maxVal - tile.minVal);
+            const pct = Math.max(
+              6,
+              Math.min(100, ((tile.currentVal - tile.minVal) / span) * 100),
+            );
+            const cls = [
+              "opt-gene",
+              tile.kind === "wt"
+                ? "wt-gene"
+                : tile.kind === "rl"
+                  ? "rl-gene"
+                  : "",
+              tile.changed ? "changed" : "",
+              tile.flash ? `flash-${tile.flash}` : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            return (
+              <div
+                key={tile.key}
+                className={cls}
+                title={`${tile.name}: baseline ${formatGeneValue(tile, tile.baseVal)} → ${formatGeneValue(tile, tile.currentVal)}`}
+              >
+                <div className="opt-gene-top">
+                  <span className={`opt-gene-kind ${tile.kind}`}>
+                    {tile.kindLabel}
+                  </span>
+                  {tile.flash && (
+                    <span
+                      className={`opt-gene-pip ${tile.flash === "c" ? "opt-cyan" : "opt-violet"}`}
+                    >
+                      {tile.flash === "c" ? "C" : "M"}
+                    </span>
+                  )}
+                </div>
+                <div className="opt-gene-name">{tile.name}</div>
+                <div className="opt-gene-val">
+                  <span>{formatGeneValue(tile, tile.currentVal)}</span>
+                  {tile.changed ? (
+                    <span
+                      className={`opt-delta ${tile.currentVal > tile.baseVal ? "opt-green" : "opt-gold"}`}
+                    >
+                      {formatGeneDelta(tile)}
+                    </span>
+                  ) : (
+                    <span className="opt-dim" style={{ fontSize: "9.5px" }}>
+                      base
+                    </span>
+                  )}
+                </div>
+                <div className="opt-gene-bar">
+                  <i style={{ width: `${pct.toFixed(0)}%` }} />
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <p className="opt-fine" style={{ gridColumn: "1 / -1" }}>
+            No unlocked genes match this filter. Enable parameter groups in
+            Tuning.
+          </p>
+        )}
+      </div>
+
+      <div className="opt-genome-foot">
+        <span>
+          Tied awards synced · {protectedCount}{" "}
+          {protectedCount === 1 ? "locked rule" : "locked rules"} preserved
+        </span>
+        <code>sha256: {shortHash(snapshotHash)} ✓</code>
+      </div>
+    </section>
   );
 }
 
-function CandidateChanges({
+function CandidateDiffList({
   original,
   preview,
-  candidate,
-  variants,
+  geneticEdits,
+  latticeCandidate,
+  latticeVariants,
 }: {
   original: LinesDraft;
-  preview: LinesDraft;
-  candidate: FitCandidate;
-  variants: FitSettings["variants"];
+  preview: LinesDraft | undefined;
+  geneticEdits?: GeneticCandidateEdits | undefined;
+  latticeCandidate?: FitCandidate | undefined;
+  latticeVariants?: FitSettings["variants"] | undefined;
 }) {
-  const weightedReelChanged = candidate.edits.counts.some(({ reel }) =>
-    original.reelWeights?.some(
-      (entry) => entry.reel === reel && entry.rows.length > 0,
-    ),
-  );
-  const weightChange =
-    variants?.kind === "weights"
-      ? {
-          id: variants.symbolId,
-          before: variants.weights.find(
-            ([id]) => id === variants.symbolId,
-          )?.[1],
-          after: (variants.feature
-            ? preview.featureWeights
-            : cellWeightRows(preview)
-          )?.find(([id]) => id === variants.symbolId)?.[1],
-        }
-      : undefined;
+  const rows: {
+    key: string;
+    kind: "aw" | "rl" | "wt";
+    kindLabel: string;
+    label: string;
+    before: string;
+    after: string;
+  }[] = [];
+
+  if (geneticEdits) {
+    for (const a of geneticEdits.awards) {
+      const before =
+        original.awards.find(
+          (entry) => entry.symbolId === a.symbolId && entry.count === a.count,
+        )?.multiplier ?? "—";
+      rows.push({
+        key: `aw:${a.symbolId}:${a.count}`,
+        kind: "aw",
+        kindLabel: "Award",
+        label: `${symbolName(original, a.symbolId)} ${a.count}×`,
+        before: `${before}×`,
+        after: `${multiplier(BigInt(a.amount))}`,
+      });
+    }
+    for (const c of geneticEdits.counts) {
+      rows.push({
+        key: `rl:${c.reel}:${c.symbolId}`,
+        kind: "rl",
+        kindLabel: "Reel",
+        label: `R${c.reel + 1} ${symbolName(original, c.symbolId)}`,
+        before: `${countStops(original.strips[c.reel] ?? [], c.symbolId)} stops`,
+        after: `${c.count} stops`,
+      });
+    }
+    for (const w of geneticEdits.baseWeights) {
+      const before = cellWeightRows(original)?.find(
+        ([id]) => id === w.symbolId,
+      )?.[1];
+      rows.push({
+        key: `bw:${w.symbolId}`,
+        kind: "wt",
+        kindLabel: "Base Wt",
+        label: `Base ${symbolName(original, w.symbolId)}`,
+        before: `${before ?? "—"}`,
+        after: `${w.weight}`,
+      });
+    }
+    for (const w of geneticEdits.featureWeights) {
+      const before = original.featureWeights?.find(
+        ([id]) => id === w.symbolId,
+      )?.[1];
+      rows.push({
+        key: `wt:${w.symbolId}`,
+        kind: "wt",
+        kindLabel: "FS Wt",
+        label: `FS ${symbolName(original, w.symbolId)}`,
+        before: `${before ?? "—"}`,
+        after: `${w.weight}`,
+      });
+    }
+    for (const s of geneticEdits.stripArrangements) {
+      const oldLen = original.strips[s.reel]?.length ?? 0;
+      rows.push({
+        key: `ar:${s.reel}`,
+        kind: "rl",
+        kindLabel: "Strip",
+        label: `Reel ${s.reel + 1} arrangement`,
+        before: `${oldLen} stops`,
+        after: `${s.patch.length} stops (${s.patch.stops.length} changed)`,
+      });
+    }
+  } else if (latticeCandidate) {
+    if (latticeVariants?.kind === "weights" && preview) {
+      const before = latticeVariants.weights.find(
+        ([id]) => id === latticeVariants.symbolId,
+      )?.[1];
+      const after = (
+        latticeVariants.feature
+          ? preview.featureWeights
+          : cellWeightRows(preview)
+      )?.find(([id]) => id === latticeVariants.symbolId)?.[1];
+      rows.push({
+        key: `lw:${latticeVariants.symbolId}`,
+        kind: "wt",
+        kindLabel: latticeVariants.feature ? "FS Wt" : "Base Wt",
+        label: `${symbolName(original, latticeVariants.symbolId)} weight`,
+        before: `${before ?? "—"}`,
+        after: `${after ?? "—"}`,
+      });
+    }
+    for (const a of latticeCandidate.edits.awards) {
+      const before =
+        original.awards.find(
+          (entry) => entry.symbolId === a.symbolId && entry.count === a.count,
+        )?.multiplier ?? "—";
+      rows.push({
+        key: `law:${a.symbolId}:${a.count}`,
+        kind: "aw",
+        kindLabel: "Award",
+        label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
+        before: `${before}×`,
+        after: `${multiplier(BigInt(a.amount))}`,
+      });
+    }
+    for (const c of latticeCandidate.edits.counts) {
+      rows.push({
+        key: `lrl:${c.reel}:${c.symbolId}`,
+        kind: "rl",
+        kindLabel: "Reel",
+        label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
+        before: `${countStops(original.strips[c.reel] ?? [], c.symbolId)}`,
+        after: `${c.count} stops`,
+      });
+    }
+  }
+
   return (
     <>
-      <ul className="studio-fit-diffs">
-        {weightChange && (
-          <li>
-            <span>
-              {name(original, weightChange.id)} ·{" "}
-              {variants?.kind === "weights" && variants.feature
-                ? "Free Spins"
-                : "Base game"}{" "}
-              cell weight
-            </span>
-            {weightChange.before} → <strong>{weightChange.after}</strong>
-          </li>
+      <div className="opt-diff-list">
+        {rows.length > 0 ? (
+          rows.map((row) => (
+            <div key={row.key} className="opt-diff-row">
+              <span className="opt-dl">
+                <span className={`opt-gene-kind ${row.kind}`}>
+                  {row.kindLabel}
+                </span>
+                {row.label}
+              </span>
+              <span className="opt-dr">
+                {row.before} → <span className="opt-green">{row.after}</span>
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="opt-fine">No parameter changes from baseline.</p>
         )}
-        {candidate.edits.awards.map(({ symbolId, count, amount }) => (
-          <li key={`${symbolId}:${count}`}>
-            <span>
-              {name(original, symbolId)} · {count} matches
-            </span>
-            {
-              original.awards.find(
-                (award) => award.symbolId === symbolId && award.count === count,
-              )?.multiplier
-            }
-            × → <strong>{multiplier(BigInt(amount))}</strong>
-          </li>
-        ))}
-        {candidate.edits.counts.map(({ reel, symbolId, count }) => (
-          <li key={`${reel}:${symbolId}`}>
-            <span>
-              Reel {reel + 1} · {name(original, symbolId)}
-            </span>
-            {countStops(original.strips[reel] ?? [], symbolId)} →{" "}
-            <strong>{count} stops</strong>
-          </li>
-        ))}
-      </ul>
-      {preview.strips.map((strip, reel) => {
-        const old = original.strips[reel] ?? [];
-        const changed = Array.from(
-          { length: Math.max(old.length, strip.length) },
-          (_, stop) => ({ stop, before: old[stop], symbol: strip[stop] }),
-        ).filter(({ before, symbol }) => before !== symbol);
-        return (
-          changed.length > 0 && (
-            <details key={reel} className="studio-fit-strip">
+      </div>
+      {preview &&
+        preview.strips.map((strip, reel) => {
+          const old = original.strips[reel] ?? [];
+          const changed = Array.from(
+            { length: Math.max(old.length, strip.length) },
+            (_, stop) => ({ stop, before: old[stop], symbol: strip[stop] }),
+          ).filter(({ before, symbol }) => before !== symbol);
+          if (changed.length === 0) return null;
+          return (
+            <details key={reel} className="opt-strip-details">
               <summary>
                 Reel {reel + 1} will be rebuilt · {changed.length}{" "}
                 {changed.length === 1 ? "stop" : "stops"} changed
@@ -621,793 +2071,208 @@ function CandidateChanges({
                 {changed.map(({ stop, before, symbol }) => (
                   <li key={stop}>
                     Stop {stop + 1} ·{" "}
-                    {before ? name(original, before) : "Empty"} →{" "}
-                    {symbol ? name(original, symbol) : "Removed"}
+                    {before ? symbolName(original, before) : "Empty"} →{" "}
+                    {symbol ? symbolName(original, symbol) : "Removed"}
                   </li>
                 ))}
               </ul>
             </details>
-          )
-        );
-      })}
-      {weightedReelChanged && (
-        <p className="studio-fit-fine">
-          Regenerating a reel in Reels uses its saved frequency weights.
-        </p>
-      )}
+          );
+        })}
     </>
   );
 }
 
-function MetricComparison({
-  report,
-  original,
-  candidate,
-}: {
-  report: FitReport;
-  original: LinesDraft;
-  candidate?: FitCandidate | undefined;
-}) {
-  const targets = fitTargets(original);
-  return (
-    <div
-      className="studio-fit-metrics"
-      role="table"
-      aria-label="Selected candidate natural odds"
-    >
-      <div className="studio-fit-metric studio-fit-metric-head" role="row">
-        <small role="columnheader">Natural odds</small>
-        <small role="columnheader">Current</small>
-        <small role="columnheader">Proposed</small>
-        <small role="columnheader">Target</small>
-      </div>
-      <div className="studio-fit-metric" role="row">
-        <span role="rowheader">RTP</span>
-        <span role="cell">
-          {percent(report.baseline && rtp(report.baseline))}
-        </span>
-        <b className="studio-fit-green" role="cell">
-          {percent(candidate ? rtp(candidate.metrics) : null)}
-        </b>
-        <span role="cell">{percent(targets.rtp)}</span>
-      </div>
-      <div className="studio-fit-metric" role="row">
-        <span role="rowheader">Hit rate</span>
-        <span role="cell">
-          {percent(report.baseline && hit(report.baseline))}
-        </span>
-        <b className="studio-fit-green" role="cell">
-          {percent(candidate ? hit(candidate.metrics) : null)}
-        </b>
-        <span role="cell">{percent(targets.hit)}</span>
-      </div>
-    </div>
-  );
-}
-
-function ProtectedValues({ draft }: { draft: LinesDraft }) {
-  const items = useMemo(() => protectedValues(draft), [draft]);
-  const shown = items.slice(0, 5);
-  const extra = items.slice(5);
-  return (
-    <div className="studio-fit-scope">
-      <b className="studio-fit-gold">◆ Protected values</b>
-      {items.length > 0 ? (
-        <>
-          <ul className="studio-fit-protected-list">
-            {shown.map((entry) => (
-              <li key={entry}>{entry}</li>
-            ))}
-          </ul>
-          {extra.length > 0 && (
-            <details className="studio-fit-protected-more">
-              <summary>
-                +{extra.length} more protected{" "}
-                {extra.length === 1 ? "value" : "values"}
-              </summary>
-              <ul className="studio-fit-protected-list">
-                {extra.map((entry) => (
-                  <li key={entry}>{entry}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </>
-      ) : (
-        <p className="studio-fit-fine">
-          No locked or bounded values yet. Locks set in Symbols, Reels, or
-          Paytable always apply.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function PriorityControls({
-  actions,
-  hasRtp,
-  disabled,
-  canRank,
-  leader,
-  leaderCode,
-}: {
-  actions: FitSession;
-  hasRtp: boolean;
-  disabled: boolean;
-  canRank: boolean;
-  leader?: FitCandidate | undefined;
-  leaderCode?: string | undefined;
-}) {
-  const { mode, preset, weights, custom } = useStudioValue(actions.priority);
-  const presets = Object.entries(fitPresets);
-  return (
-    <fieldset
-      className="studio-fit-fieldset"
-      data-tour="optimize-priority"
-      disabled={disabled}
-    >
-      <legend className="studio-preview-sr-only">Priorities</legend>
-      <div
-        className="studio-fit-switch studio-fit-prefs"
-        role="group"
-        aria-label="Priority mode"
-      >
-        <button
-          type="button"
-          className={mode === "basic" ? "studio-preview-soft" : undefined}
-          aria-pressed={mode === "basic"}
-          onClick={() => actions.setMode("basic")}
-        >
-          Basic
-        </button>
-        <button
-          type="button"
-          className={mode === "advanced" ? "studio-preview-soft" : undefined}
-          aria-pressed={mode === "advanced"}
-          onClick={() => actions.setMode("advanced")}
-        >
-          Advanced
-        </button>
-      </div>
-      <div className="studio-fit-scope">
-        <h3>Priorities</h3>
-        {mode === "basic" ? (
-          <>
-            <label className="studio-fit-select-field">
-              <span className="studio-preview-sr-only">Priority preset</span>
-              <select
-                value={preset}
-                onChange={(event) => {
-                  const key = event.currentTarget.value;
-                  if (
-                    key === "custom" ||
-                    key === "rtp" ||
-                    key === "edits" ||
-                    key === "hit" ||
-                    key === "diversity"
-                  )
-                    actions.setPreset(key);
-                }}
-              >
-                {presets.map(([key, entry]) => (
-                  <option key={key} value={key}>
-                    {entry.label}
-                  </option>
-                ))}
-                {custom && <option value="custom">Custom weights</option>}
-              </select>
-            </label>
-            <p className="studio-fit-fine">
-              Choose a starting point. Fine-tune its weights in Advanced.
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="studio-fit-fine">
-              Relative weights. Zero ignores an objective.
-            </p>
-            <div className="studio-fit-sliders">
-              {fitGoals.map(({ key, label }) => {
-                const color = goalPalette[key];
-                return (
-                  <label key={key} className="studio-fit-slab">
-                    <span>
-                      {label}
-                      <b aria-hidden="true" style={{ color }}>
-                        {weights[key]}
-                      </b>
-                    </span>
-                    <input
-                      aria-label={label}
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={weights[key]}
-                      disabled={key === "rtp" && !hasRtp}
-                      style={{ accentColor: color }}
-                      onChange={(event) =>
-                        actions.setWeight(
-                          key,
-                          event.currentTarget.valueAsNumber,
-                        )
-                      }
-                    />
-                  </label>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              className="studio-preview-outline studio-fit-sm studio-preview-full"
-              onClick={() => actions.setPreset("rtp")}
-            >
-              Reset weights
-            </button>
-          </>
-        )}
-        {!canRank && (
-          <p role="alert" className="studio-fit-gold studio-fit-fine">
-            {hasRtp
-              ? "Give at least one objective a weight."
-              : "Give at least one available objective a weight."}
-          </p>
-        )}
-        {canRank && leader && (
-          <div className="studio-fit-callout">
-            Leading fit ·{" "}
-            <strong>
-              {leaderCode ? `${leaderCode} / ` : ""}
-              {candidateName(leader)}
-            </strong>
-          </div>
-        )}
-        <p className="studio-fit-fine">
-          Changing priorities reranks the existing search.
-        </p>
-        {!hasRtp && (
-          <p className="studio-fit-fine">
-            RTP accuracy is unavailable without a planned RTP.
-          </p>
-        )}
-      </div>
-    </fieldset>
-  );
-}
-
-function ScopeControls({
+function LatticeScopeControls({
   draft,
   scope,
-  session,
   disabled,
-  distribution,
-  symbolSelected,
-  eligible,
-  preferredReel,
+  onScope,
 }: {
   draft: LinesDraft;
   scope: FitScope;
-  session: FitSession;
   disabled: boolean;
-  distribution: readonly { id: string; name: string }[];
-  symbolSelected: boolean;
-  eligible: readonly number[];
-  preferredReel: number | undefined;
+  onScope: (next: FitScope) => void;
 }) {
-  const variantScope =
-    scope.kind === "arrangement" || scope.kind === "distribution"
-      ? scope
-      : undefined;
+  const baseSymbols = useMemo(() => distributionSymbols(draft, false), [draft]);
+  const featureSymbols = useMemo(
+    () => distributionSymbols(draft, true),
+    [draft],
+  );
+  const exactPayouts = useMemo(() => plannedExactPayouts(draft), [draft]);
+  const symbolOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return draft.awards
+      .filter(({ symbolId }) => {
+        if (seen.has(symbolId)) return false;
+        seen.add(symbolId);
+        return true;
+      })
+      .map(({ symbolId }) => ({
+        id: symbolId,
+        label: symbolName(draft, symbolId),
+      }));
+  }, [draft]);
+
+  const modeKey =
+    scope.kind === "all"
+      ? scope.awards && scope.reels
+        ? "all"
+        : scope.awards
+          ? "awards"
+          : "reels"
+      : scope.kind === "distribution"
+        ? scope.feature
+          ? "feature-distribution"
+          : "base-distribution"
+        : scope.kind;
+
+  const handleModeChange = (next: string) => {
+    if (next === "all") onScope({ kind: "all", awards: true, reels: true });
+    else if (next === "awards")
+      onScope({ kind: "all", awards: true, reels: false });
+    else if (next === "reels")
+      onScope({ kind: "all", awards: false, reels: true });
+    else if (next === "paytable" && symbolOptions[0])
+      onScope({ kind: "paytable", symbolId: symbolOptions[0].id });
+    else if (next === "reel") onScope({ kind: "reel", reel: 0 });
+    else if (next === "arrangement") onScope({ kind: "arrangement", reel: 0 });
+    else if (next === "base-distribution" && baseSymbols[0])
+      onScope({
+        kind: "distribution",
+        feature: false,
+        symbolId: baseSymbols[0].id,
+      });
+    else if (next === "feature-distribution" && featureSymbols[0])
+      onScope({
+        kind: "distribution",
+        feature: true,
+        symbolId: featureSymbols[0].id,
+      });
+  };
+
   return (
-    <div className="studio-fit-scope" data-tour="optimize-scope">
-      <h3>Allowed changes</h3>
-      <fieldset className="studio-fit-fieldset" disabled={disabled}>
-        <legend className="studio-preview-sr-only">Allowed changes</legend>
-        <label className="studio-fit-select-field">
-          <span>Search scope</span>
+    <div className="opt-check-list">
+      <label className="opt-mini-field">
+        <span>Lattice scope</span>
+        <select
+          aria-label="Lattice scope"
+          disabled={disabled}
+          value={modeKey}
+          onChange={(event) => handleModeChange(event.currentTarget.value)}
+        >
+          <option value="awards">Paytable awards</option>
+          <option value="reels">Reel counts</option>
+          <option value="all">Awards and reel counts</option>
+          <option value="paytable">One paytable row</option>
+          <option value="reel">One reel’s counts</option>
+          <option value="arrangement">One reel’s arrangement</option>
+          {draft.source === "independent" && (
+            <option value="base-distribution">Base cell weights</option>
+          )}
+          {draft.freeSpins && draft.featureWeights && (
+            <option value="feature-distribution">
+              Free Spins cell weights
+            </option>
+          )}
+        </select>
+      </label>
+
+      {scope.kind === "paytable" && (
+        <label className="opt-mini-field">
+          <span>Symbol</span>
           <select
-            value={
-              scope.kind === "distribution"
-                ? scope.feature
-                  ? "feature"
-                  : "base"
-                : scope.kind === "arrangement"
-                  ? "arrangement"
-                  : "classic"
+            aria-label="Paytable symbol"
+            disabled={disabled}
+            value={scope.symbolId}
+            onChange={(event) =>
+              onScope({ kind: "paytable", symbolId: event.currentTarget.value })
             }
-            onChange={(event) => {
-              const choice = event.currentTarget.value;
-              const constraint =
-                variantScope?.requiredPayout !== undefined
-                  ? { requiredPayout: variantScope.requiredPayout }
-                  : {};
-              if (choice === "arrangement") {
-                session.setScope({
-                  kind: "arrangement",
-                  reel: scope.kind === "reel" ? scope.reel : 0,
-                  ...constraint,
-                });
-              } else if (choice === "feature" || choice === "base") {
-                const feature = choice === "feature";
-                const symbolId =
-                  distributionSymbols(draft, feature)[0]?.id ?? "";
-                session.setScope({
-                  kind: "distribution",
-                  feature,
-                  symbolId,
-                  ...constraint,
-                });
-              } else {
-                session.setScope({ kind: "all", awards: true, reels: false });
-              }
-            }}
           >
-            <option value="classic">Awards and reel counts</option>
-            <option value="arrangement">Reel arrangement</option>
-            <option value="base">Base cell weights</option>
-            <option value="feature">Free Spins cell weights</option>
+            {symbolOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
           </select>
         </label>
-        {scope.kind === "arrangement" && (
-          <>
-            <label className="studio-fit-select-field">
-              <span>Reel</span>
-              <select
-                value={scope.reel}
-                onChange={(event) =>
-                  session.setScope({
-                    ...scope,
-                    reel: Number(event.currentTarget.value),
-                  })
-                }
-              >
-                {draft.strips.map((_, reel) => (
-                  <option key={reel} value={reel}>
-                    Reel {reel + 1}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="studio-fit-fine">
-              Tries changes to order and clustering. Length varies within the
-              bounds set in Reels.
-            </p>
-          </>
-        )}
-        {scope.kind === "distribution" && distribution.length > 0 && (
-          <label className="studio-fit-select-field">
-            <span>Symbol weight</span>
-            <select
-              value={symbolSelected ? scope.symbolId : ""}
-              onChange={(event) =>
-                session.setScope({
-                  ...scope,
-                  symbolId: event.currentTarget.value,
-                })
-              }
-            >
-              {!symbolSelected && <option value="">Choose a symbol</option>}
-              {distribution.map(({ id, name: symbolName }) => (
-                <option key={id} value={id}>
-                  {symbolName}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {variantScope && (
-          <label className="studio-fit-select-field">
-            <span>Required exact payout</span>
-            <select
-              title="A trial must observe this payout in its sample."
-              value={variantScope.requiredPayout ?? ""}
-              onChange={(event) =>
-                session.setScope({
-                  ...variantScope,
-                  requiredPayout: event.currentTarget.value,
-                })
-              }
-            >
-              <option value="">None</option>
-              {plannedExactPayouts(draft).map((payout) => (
-                <option key={payout} value={payout}>
-                  {multiplier(BigInt(payout))}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {scope.kind === "all" ? (
-          <div className="studio-fit-checkboxes">
-            <label className="studio-fit-field">
-              <input
-                type="checkbox"
-                checked={scope.awards}
-                onChange={(event) => {
-                  const reel = preferredReel;
-                  session.setScope({
-                    ...scope,
-                    awards: event.currentTarget.checked,
-                    ...(event.currentTarget.checked &&
-                      scope.reels &&
-                      reel !== undefined && { reel }),
-                  });
-                }}
-              />
-              <span>Paytable awards</span>
-            </label>
-            <label className="studio-fit-field">
-              <input
-                type="checkbox"
-                checked={scope.reels}
-                onChange={(event) => {
-                  const reel = preferredReel;
-                  session.setScope({
-                    ...scope,
-                    reels: event.currentTarget.checked,
-                    ...(event.currentTarget.checked &&
-                      scope.awards &&
-                      reel !== undefined && { reel }),
-                  });
-                }}
-              />
-              <span>Reel counts</span>
-            </label>
-            {scope.reels && (
-              <label className="studio-fit-select-field">
-                <span>Reels</span>
-                <select
-                  value={scope.reel ?? ""}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    session.setScope({
-                      kind: "all",
-                      awards: scope.awards,
-                      reels: true,
-                      ...(value !== "" && { reel: Number(value) }),
-                    });
-                  }}
-                >
-                  <option value="">All reels</option>
-                  {draft.strips.map((_, reel) => (
-                    <option
-                      key={reel}
-                      value={reel}
-                      disabled={!eligible.includes(reel)}
-                    >
-                      Reel {reel + 1}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        ) : (
-          !variantScope && (
-            <button
-              type="button"
-              className="studio-preview-outline studio-fit-sm studio-preview-full"
-              onClick={() =>
-                session.setScope({ kind: "all", awards: true, reels: false })
-              }
-            >
-              Change scope
-            </button>
-          )
-        )}
-      </fieldset>
-    </div>
-  );
-}
-
-function CandidateInspectorBody({
-  state,
-  actions,
-  applying,
-  pending,
-  weights,
-  onEditScope,
-}: {
-  state: ResultState;
-  actions: FitSession;
-  applying: boolean;
-  pending: boolean;
-  weights: FitWeights;
-  onEditScope: () => void;
-}) {
-  const { comparison, ranking, selected, preview, problem } = state;
-  if (!selected) return null;
-  const {
-    report,
-    scoring,
-    settings,
-    revision: { value: original },
-  } = comparison;
-  const chosen = ranking.find((row) => row.candidate === selected);
-  const baselineLoss = report.baseline
-    ? weightedFitLoss(fitLosses(report.baseline, 0, scoring), weights)
-    : null;
-
-  return (
-    <section className="studio-fit-inspector" aria-label="Candidate changes">
-      <h2>{candidateName(selected)} changes</h2>
-      <p className="studio-fit-fine">
-        {selected.metrics.distinctPayouts} distinct payouts{" "}
-        {report.method === "sampled" ? "observed" : "enumerated"}
-      </p>
-      {preview ? (
-        <CandidateChanges
-          original={original}
-          preview={preview}
-          candidate={selected}
-          variants={settings.variants}
-        />
-      ) : (
-        !problem && <p role="status">Verifying candidate snapshot…</p>
       )}
-      {problem && <p role="alert">{problem}</p>}
-      <button
-        type="button"
-        className="studio-preview-primary studio-preview-full"
-        data-tour="optimize-apply"
-        disabled={!chosen || !preview || applying || pending || !!problem}
-        onClick={() => void actions.apply()}
-      >
-        {applying ? "Applying candidate…" : "Apply candidate"}
-      </button>
-      <button
-        type="button"
-        className="studio-preview-outline studio-preview-full"
-        onClick={onEditScope}
-      >
-        Edit search scope
-      </button>
-      {chosen && (
-        <details className="studio-fit-losses studio-fit-scope" open>
-          <summary>Priority loss · {lossText(chosen.loss)}</summary>
-          <dl>
-            {fitGoals.map(({ key, short }) => (
-              <div key={key}>
-                <dt>{short}</dt>
-                <dd>
-                  {lossText(chosen.losses[key])} · weight{" "}
-                  {chosen.losses[key] === null ? "—" : weights[key]}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {baselineLoss && (
-            <p className="studio-fit-fine">
-              Current draft loss · {lossText(baselineLoss)}
-            </p>
-          )}
-          <p className="studio-fit-fine">
-            Lower is better. RTP and hit rate losses divide each absolute gap by{" "}
-            {decimalText(scoring.oddsGapScale, 100n, 0)} percentage points, so
-            larger gaps can score above 1. The weighted mean also uses edits per{" "}
-            {scoring.eligibleEdits} eligible parameters and the share of the{" "}
-            {scoring.diversityGoal} distinct payout goal still missing. Zero
-            payout counts toward coverage.
-          </p>
-        </details>
-      )}
-      {report.method === "sampled" && report.baseline && (
-        <p className="studio-fit-fine">
-          Hit rate uncertainty, nominal 95% intervals per trial. Current{" "}
-          {hitInterval(report.baseline)} · Proposed{" "}
-          {hitInterval(selected.metrics)}. Selection on the same sample can
-          favor chance improvements.
-        </p>
-      )}
-    </section>
-  );
-}
 
-function CompareCandidatesCard({
-  state,
-  applying,
-  weights,
-  onSelectCandidate,
-}: {
-  state: ResultState;
-  applying: boolean;
-  weights: FitWeights;
-  onSelectCandidate: (candidate: FitCandidate) => void;
-}) {
-  const { comparison, ranking, selected } = state;
-  const {
-    report,
-    scoring,
-    settings,
-    evidence,
-    revision: { value: original },
-  } = comparison;
-  const requiredPayout = settings.constraints?.requiredPayouts[0];
-  return (
-    <div className="studio-fit-results">
-      <section
-        className="studio-preview-card"
-        aria-label="Candidate comparison"
-      >
-        <div className="studio-fit-lead">
-          <h2>Compare candidates</h2>
-          <small>
-            {evidence.length}{" "}
-            {evidence.length === 1 ? "candidate" : "candidates"}
-          </small>
-        </div>
-        <p className="studio-fit-fine studio-fit-subtitle">
-          {report.rounds}{" "}
-          {report.method === "exact"
-            ? "enumerated stop tuples"
-            : settings.variants
-              ? "sampled complete rounds using the same seeds"
-              : "shared sampled stop tuples"}{" "}
-          per trial
-        </p>
-        {requiredPayout !== undefined && (
-          <p className="studio-fit-fine">
-            Required payout · {multiplier(BigInt(requiredPayout))} must appear
-            in the sample.
-          </p>
-        )}
-        {report.baseline === null && (
-          <p className="studio-fit-fine">
-            {settings.variants && report.iterationsEvaluated > 0
-              ? "The current draft did not settle every sampled round within the execution limits. Review the active rules and run a new comparison."
-              : "The search stopped before measuring the current draft. Try a smaller scope, such as one reel or paytable row."}
-          </p>
-        )}
-        {report.stopReason === "time-limit" && report.baseline && (
-          <p className="studio-fit-fine">
-            You can review the trials that finished before the time limit.
-          </p>
-        )}
-        {report.baseline && evidence.length === 0 && (
-          <p className="studio-fit-fine">
-            No eligible change was found in this search.
-          </p>
-        )}
-        {ranking.length > 0 && (
-          <div
-            className="studio-fit-ranked"
-            data-tour="optimize-candidates"
-            role="region"
-            aria-label="Ranked candidates"
-            tabIndex={0}
+      {(scope.kind === "reel" || scope.kind === "arrangement") && (
+        <label className="opt-mini-field">
+          <span>Reel</span>
+          <select
+            aria-label="Lattice reel"
+            disabled={disabled}
+            value={scope.reel}
+            onChange={(event) =>
+              onScope({
+                ...scope,
+                reel: Number(event.currentTarget.value),
+              })
+            }
           >
-            <div
-              className="studio-fit-pick-table"
-              role="table"
-              aria-label="Ranked candidates"
-            >
-              <div
-                className="studio-fit-pick studio-fit-pick-labels"
-                role="row"
-              >
-                <span role="columnheader">Candidate</span>
-                <span role="columnheader">RTP</span>
-                <span role="columnheader">Hit rate</span>
-                <span role="columnheader">Edits</span>
-                <span role="columnheader">Loss</span>
-              </div>
-              {ranking.map(({ candidate: row, loss }, index) => {
-                const badgeColor =
-                  rankBadgeColors[index % rankBadgeColors.length] ?? "#68e5ca";
-                const isSelected = selected === row;
-                return (
-                  <div
-                    key={row.snapshotHash}
-                    role="row"
-                    className={`studio-fit-pick${isSelected ? " selected" : ""}`}
-                    data-selected={isSelected ? "true" : undefined}
-                  >
-                    <span role="rowheader" className="studio-fit-candidate">
-                      <span
-                        className="studio-fit-badge"
-                        aria-hidden="true"
-                        data-rank={rankCode(index)}
-                        style={{ "--badge-color": badgeColor } as CSSProperties}
-                      />
-                      <button
-                        type="button"
-                        className="studio-fit-row-trigger"
-                        aria-pressed={isSelected}
-                        disabled={applying}
-                        onClick={() => onSelectCandidate(row)}
-                      >
-                        {candidateName(row)}
-                      </button>
-                    </span>
-                    <span role="cell">{percent(rtp(row.metrics))}</span>
-                    <span role="cell">{percent(hit(row.metrics))}</span>
-                    <span role="cell">
-                      {fitEditCount(row, scoring.usesVariants)}
-                    </span>
-                    <span role="cell">{lossText(loss)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-        {report.baseline !== null && (
-          <MetricComparison
-            report={report}
-            original={original}
-            candidate={selected}
-          />
-        )}
-        {ranking.length > 0 && (
-          <div className="studio-fit-score-section" aria-hidden="true">
-            <div className="studio-fit-lead">
-              <h3>Priority fit</h3>
-              <small>Lower loss · longer bar</small>
-            </div>
-            {ranking
-              .slice(0, 5)
-              .map(({ candidate: row, loss, losses }, index) => {
-                const { segments } = priorityLossBar(loss, losses, weights);
-                return (
-                  <div key={row.snapshotHash} className="studio-fit-score-row">
-                    <b>{rankCode(index)}</b>
-                    <div className="studio-fit-score-track">
-                      {segments.map(({ key, percent: segmentPercent }) =>
-                        segmentPercent > 0 ? (
-                          <i
-                            key={key}
-                            style={{
-                              width: `${segmentPercent.toFixed(1)}%`,
-                              background: goalPalette[key],
-                            }}
-                          />
-                        ) : null,
-                      )}
-                    </div>
-                    <b>{lossText(loss)}</b>
-                  </div>
-                );
-              })}
-            <div className="studio-fit-score-legend">
-              <span style={{ color: goalPalette.rtp }}>● RTP</span>
-              <span style={{ color: goalPalette.hit }}>● Hit rate</span>
-              <span style={{ color: goalPalette.edits }}>● Fewer edits</span>
-              <span style={{ color: goalPalette.diversity }}>● Diversity</span>
-            </div>
-          </div>
-        )}
-        {report.method === "sampled" && report.baseline && (
-          <p className="studio-fit-fine">
-            Rare payouts can be missed by these samples. The job reports total
-            return without payout variance, so an RTP interval is unavailable.
-          </p>
-        )}
-        {report.rejections.length > 0 && (
-          <details className="studio-fit-trials">
-            <summary>Rejected trials</summary>
-            <ul>
-              {report.rejections.map(({ reason, count }) => (
-                <li key={reason}>
-                  {reason.replaceAll("-", " ")} · {count}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </section>
-      {report.rejections.some(
-        ({ reason }) =>
-          reason === "required-payout-unobserved" ||
-          reason === "required-payout-missing",
-      ) && (
-        <section className="studio-preview-card" aria-label="Suggestions">
-          <h2>Suggestions</h2>
-          <p>
-            Some trials did not produce every required exact payout. Check the
-            award and active rules in Game, or use generation for a larger
-            search. Missing a payout in a sample does not establish that it is
-            unreachable.
-          </p>
-        </section>
+            {draft.strips.map((_, idx) => (
+              <option key={idx} value={idx}>
+                Reel {idx + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {scope.kind === "distribution" && (
+        <label className="opt-mini-field">
+          <span>Symbol weight</span>
+          <select
+            aria-label="Distribution symbol"
+            disabled={disabled}
+            value={scope.symbolId ?? ""}
+            onChange={(event) =>
+              onScope({
+                ...scope,
+                symbolId: event.currentTarget.value,
+              })
+            }
+          >
+            {(scope.feature ? featureSymbols : baseSymbols).map((sym) => (
+              <option key={sym.id} value={sym.id}>
+                {sym.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {(scope.kind === "arrangement" || scope.kind === "distribution") && (
+        <label className="opt-mini-field">
+          <span>Required payout</span>
+          <select
+            aria-label="Required exact payout"
+            disabled={disabled}
+            value={scope.requiredPayout ?? ""}
+            onChange={(event) => {
+              const val = event.currentTarget.value;
+              const next: FitScope = val
+                ? { ...scope, requiredPayout: val }
+                : scope.kind === "arrangement"
+                  ? { kind: "arrangement", reel: scope.reel }
+                  : {
+                      kind: "distribution",
+                      feature: scope.feature,
+                      symbolId: scope.symbolId,
+                    };
+              onScope(next);
+            }}
+          >
+            <option value="">None</option>
+            {exactPayouts.map((payout) => (
+              <option key={payout} value={payout}>
+                {multiplier(BigInt(payout))}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
     </div>
   );
@@ -1421,369 +2286,2220 @@ export function FitView({
   const viewer = useStudioPreviewViewer();
   const tourHost = useTourHost();
   const { openInspector } = useStageInspector();
-  const session = fitSession(draft);
-  const current = useStudioValue(draft.revision);
+  const actions = fitSession(draft);
+
+  const revision = useStudioValue(draft.revision);
   const pending = useStudioValue(draft.pending);
-  const scope = useStudioValue(session.scope);
-  const state = useStudioValue(session.state);
-  const heading = useId();
-  const [metric, setMetric] = useState<FitMetric>("rtp");
+  const strategy = useStudioValue(actions.strategy);
+  const scope = useStudioValue(actions.scope);
+  const geneticScope = useStudioValue(actions.geneticScope);
+  const geneticConfig = useStudioValue(actions.geneticConfig);
+  const latticeState = useStudioValue(actions.state);
+  const geneticState = useStudioValue(actions.geneticState);
+  const appliedRevision = useStudioValue(actions.appliedRevision);
+  const applying = useStudioValue(actions.applying);
+  const priority = useStudioValue(actions.priority);
+
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("tuning");
-  const [seenComparison, setSeenComparison] = useState<
-    ResultState["comparison"] | undefined
-  >(undefined);
+  const [ribbonMetric, setRibbonMetric] = useState<RibbonMetric>("loss");
+  const [playing, setPlaying] = useState(false);
+  const [speedIndex, setSpeedIndex] = useState(1); // default 1×
+  const [playCursor, setPlayCursor] = useState(0);
+  const [blend, setBlend] = useState(1);
+  const [chimesEnabled, setChimesEnabled] = useState<boolean>(() =>
+    loadChimePreference(),
+  );
 
-  const comparison = state.kind === "report" ? state.comparison : undefined;
-  const stale =
-    state.kind === "stale" || (!!comparison && current !== comparison.revision);
-  const activeReport = state.kind === "report" && !stale ? state : undefined;
+  const reducedMotion = prefersReducedMotion();
+  const speed: EvolutionSpeed = EVOLUTION_SPEEDS[speedIndex] ?? 1;
+  const isLattice = strategy === "lattice";
+  const currentDraft = revision.value;
+  const targets = useMemo(() => fitTargets(currentDraft), [currentDraft]);
+  const targetRtpPct = targets.rtp ? fractionNumber(targets.rtp) * 100 : null;
+  const targetHitPct = fractionNumber(targets.hit) * 100;
+  const support = useMemo(
+    () => geneticGeneSupport(currentDraft),
+    [currentDraft],
+  );
+  const protectedItems = useMemo(
+    () => protectedValues(currentDraft),
+    [currentDraft],
+  );
+  const exactPayouts = useMemo(
+    () => plannedExactPayouts(currentDraft),
+    [currentDraft],
+  );
 
-  if (activeReport?.comparison !== seenComparison) {
-    setSeenComparison(activeReport?.comparison);
-    setInspectorMode(activeReport?.selected ? "candidate" : "tuning");
-  }
+  // Extract live or completed GA generation stream
+  const rawGenerations = useMemo(() => {
+    if (geneticState.kind === "running") return geneticState.generations;
+    if (geneticState.kind === "report")
+      return geneticState.comparison.report.generations;
+    return [];
+  }, [geneticState]);
 
-  const running = state.kind === "running";
-  const applying = useStudioValue(session.applying);
-  const variantScope =
-    scope.kind === "arrangement" || scope.kind === "distribution";
-  const distribution =
-    scope.kind === "distribution"
-      ? distributionSymbols(current.value, scope.feature)
-      : [];
-  const symbolSelected =
-    scope.kind !== "distribution" ||
-    distribution.some(({ id }) => id === scope.symbolId);
-  const blocked =
-    fitBlockReason(current.value, scope) ??
-    (scope.kind === "distribution" && distribution.length === 0
-      ? "Unlock a symbol weight to fit this distribution."
-      : undefined);
-  const applied = useStudioValue(session.appliedRevision) === current;
-  const { weights } = useStudioValue(session.priority);
-  const hasRtp = fitTargets(current.value).rtp !== null;
-  const canRank = fitWeightTotal(weights, hasRtp) > 0;
-  const { included, excluded } = fitCountScope(current.value, scope);
-  const mayFitAwards =
-    scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
-  const excludedReels = excluded.map((reel) => reel + 1).join(", ");
-  const eligible = fitCountScope(current.value, {
-    kind: "all",
-    awards: false,
-    reels: true,
-  }).included;
-  const preferredReel =
-    scope.kind === "all" &&
-    scope.reel !== undefined &&
-    eligible.includes(scope.reel)
-      ? scope.reel
-      : eligible[0];
+  const baselineMetrics = useMemo(() => {
+    if (geneticState.kind === "running") return geneticState.baselineTraining;
+    if (geneticState.kind === "report")
+      return (
+        geneticState.comparison.report.baselineTraining ??
+        geneticState.comparison.report.baseline
+      );
+    return null;
+  }, [geneticState]);
 
-  const runDisabled =
-    !viewer ||
-    pending ||
-    applying ||
-    Boolean(blocked) ||
-    !symbolSelected ||
-    !canRank ||
-    (!variantScope && !mayFitAwards && included.length === 0);
+  const totalConfigGens =
+    geneticState.kind === "running"
+      ? geneticState.totalGenerations
+      : geneticState.kind === "report"
+        ? geneticState.comparison.report.totalGenerations
+        : geneticConfig.generations;
 
-  const selectedCandidate = activeReport?.selected;
-  const showCandidateInspector =
-    inspectorMode === "candidate" && Boolean(activeReport && selectedCandidate);
-  const selectedRankIndex =
-    activeReport && selectedCandidate
-      ? activeReport.ranking.findIndex(
-          (row) => row.candidate === selectedCandidate,
-        )
-      : -1;
-  const inspectorTitle = showCandidateInspector
-    ? selectedRankIndex >= 0
-      ? `Candidate ${rankCode(selectedRankIndex)}`
-      : "Candidate"
-    : "Search settings";
+  const timeline = useMemo(
+    () =>
+      buildEvolutionTimeline(rawGenerations, {
+        targetRtpPct,
+        targetHitPct,
+        baselineMetrics,
+        totalGenerations: totalConfigGens,
+      }),
+    [
+      baselineMetrics,
+      rawGenerations,
+      targetHitPct,
+      targetRtpPct,
+      totalConfigGens,
+    ],
+  );
 
-  const statusText = activeReport
-    ? activeReport.comparison.settings.variants &&
-      activeReport.comparison.report.stopReason === "space-exhausted"
-      ? "Bounded trials completed"
-      : stopLabels[activeReport.comparison.report.stopReason]
-    : "";
+  const maxAvailableGen =
+    timeline.frames[timeline.frames.length - 1]?.generation ?? 0;
 
-  const liveBadge = applied
-    ? "Applied to draft"
-    : running
-      ? "● Searching"
-      : activeReport
-        ? "Search complete"
-        : state.kind === "cancelled"
-          ? "Search cancelled"
-          : "Ready";
+  // Auto-start playback when a GA run begins; chime once when holdout verifies
+  const prevGeneticKindRef = useRef<GeneticState["kind"]>(geneticState.kind);
+  const lastReportRef = useRef<GeneticReportState["comparison"] | null>(null);
+  const lastChimingGenRef = useRef<number>(-1);
 
-  const openTuning = () => {
-    setInspectorMode("tuning");
-    openInspector();
-  };
+  useEffect(() => {
+    const prev = prevGeneticKindRef.current;
+    prevGeneticKindRef.current = geneticState.kind;
+    if (geneticState.kind === "running" && prev !== "running") {
+      setPlayCursor(0);
+      setBlend(1);
+      lastChimingGenRef.current = -1;
+      if (reducedMotion || !Number.isFinite(speed)) {
+        setPlaying(false);
+      } else {
+        setPlaying(true);
+      }
+    } else if (
+      geneticState.kind === "report" &&
+      geneticState.comparison !== lastReportRef.current
+    ) {
+      lastReportRef.current = geneticState.comparison;
+      if (reducedMotion || !Number.isFinite(speed)) {
+        setPlayCursor(maxAvailableGen);
+        setBlend(1);
+        setPlaying(false);
+      }
+      if (geneticState.comparison.report.holdoutVerified) {
+        playHoldoutVerifiedChime(chimesEnabled);
+      }
+    } else if (
+      geneticState.kind === "idle" ||
+      geneticState.kind === "cancelled" ||
+      geneticState.kind === "stale"
+    ) {
+      setPlaying(false);
+      setPlayCursor(0);
+      setBlend(1);
+    }
+  }, [chimesEnabled, geneticState, maxAvailableGen, reducedMotion, speed]);
 
-  const handleSelectCandidate = (candidate: FitCandidate) => {
-    session.select(candidate);
-    setInspectorMode("candidate");
-    openInspector();
-    emitTourEvent({ type: "optimize:candidate" });
-  };
+  // If reduced motion or Max speed, snap cursor to newest generation as it streams in
+  useEffect(() => {
+    if (
+      (reducedMotion || !Number.isFinite(speed)) &&
+      (geneticState.kind === "running" || geneticState.kind === "report") &&
+      maxAvailableGen > playCursor
+    ) {
+      setPlayCursor(maxAvailableGen);
+      setBlend(1);
+    }
+  }, [geneticState.kind, maxAvailableGen, playCursor, reducedMotion, speed]);
 
-  const startFit = () => {
-    void session.start(
+  // RAF playback loop advancing through streamed generations smoothly
+  useEffect(() => {
+    if (!playing || isLattice) return;
+    if (reducedMotion || !Number.isFinite(speed)) {
+      setPlayCursor(maxAvailableGen);
+      setBlend(1);
+      if (geneticState.kind === "report") setPlaying(false);
+      return;
+    }
+    if (playCursor >= maxAvailableGen) {
+      setBlend(1);
+      if (geneticState.kind === "report") setPlaying(false);
+      return;
+    }
+    const duration = stepDurationMs(speed);
+    let rafId = 0;
+    let startedAt: number | null = null;
+    const step = (now: number) => {
+      if (startedAt === null) startedAt = now;
+      const elapsed = now - startedAt;
+      const progress = Math.min(1, elapsed / Math.max(1, duration));
+      setBlend(progress);
+      if (progress >= 1) {
+        const nextGen = Math.min(maxAvailableGen, playCursor + 1);
+        const frame = timeline.frames.find((f) => f.generation === nextGen);
+        if (frame?.isBreakthrough && nextGen !== lastChimingGenRef.current) {
+          lastChimingGenRef.current = nextGen;
+          playBreakthroughChime(frame.breakthroughIndex, chimesEnabled);
+        }
+        setPlayCursor(nextGen);
+        setBlend(0);
+        return;
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    chimesEnabled,
+    geneticState.kind,
+    isLattice,
+    maxAvailableGen,
+    playCursor,
+    playing,
+    reducedMotion,
+    speed,
+    timeline.frames,
+  ]);
+
+  // Auto-open candidate inspector when a Lattice report completes (matching existing workflow)
+  const prevLatticeKindRef = useRef(latticeState.kind);
+  useEffect(() => {
+    const prev = prevLatticeKindRef.current;
+    prevLatticeKindRef.current = latticeState.kind;
+    if (latticeState.kind === "report" && prev !== "report") {
+      setInspectorMode("candidate");
+    } else if (latticeState.kind !== "report" && isLattice) {
+      setInspectorMode("tuning");
+    }
+  }, [isLattice, latticeState.kind]);
+
+  const activeFrame = useMemo(() => {
+    if (timeline.frames.length === 0) return undefined;
+    return (
+      timeline.frames.find((f) => f.generation === playCursor) ??
+      timeline.frames[
+        Math.min(playCursor, Math.max(0, timeline.frames.length - 1))
+      ]
+    );
+  }, [playCursor, timeline.frames]);
+
+  // Active states for current strategy
+  const activeRunning = isLattice
+    ? latticeState.kind === "running"
+    : geneticState.kind === "running";
+  const activeReport = isLattice
+    ? latticeState.kind === "report"
+      ? latticeState
+      : undefined
+    : undefined;
+  const activeGeneticReport = !isLattice
+    ? geneticState.kind === "report"
+      ? geneticState
+      : undefined
+    : undefined;
+
+  const activeBlockReason = isLattice
+    ? fitBlockReason(currentDraft, scope)
+    : geneticBlockReason(currentDraft, geneticScope);
+  const weightTotal = fitWeightTotal(priority.weights, targets.rtp !== null);
+  const isApplied = appliedRevision === revision && !activeRunning;
+  const canStart =
+    Boolean(viewer) &&
+    !activeRunning &&
+    !applying &&
+    !pending &&
+    weightTotal > 0 &&
+    !activeBlockReason;
+
+  const isVerifiedGenetic = Boolean(
+    activeGeneticReport?.comparison.report.holdoutVerified,
+  );
+  const isStale = isLattice
+    ? latticeState.kind === "stale"
+    : geneticState.kind === "stale";
+  const isCancelled = isLattice
+    ? latticeState.kind === "cancelled"
+    : geneticState.kind === "cancelled";
+  const activeError = isLattice
+    ? latticeState.kind === "error"
+      ? latticeState.message
+      : undefined
+    : geneticState.kind === "error"
+      ? geneticState.message
+      : undefined;
+  const isIdle =
+    !activeRunning &&
+    !activeReport &&
+    !activeGeneticReport &&
+    !isApplied &&
+    !isStale &&
+    !activeError;
+
+  // Reachable frontier detection: Awards-only / Base-strips-locked scope with >1.5pp hit gap
+  const topGeneticCandidate = activeGeneticReport?.ranking[0]?.candidate;
+  const topGeneticMetrics = topGeneticCandidate
+    ? geneticCandidateMetrics(topGeneticCandidate)
+    : undefined;
+  const reachableGap =
+    !isLattice &&
+    activeGeneticReport &&
+    support.reelCounts &&
+    !geneticScope.reelCounts &&
+    !geneticScope.stripArrangement &&
+    topGeneticMetrics &&
+    Math.abs(metricsToHitPct(topGeneticMetrics) - targetHitPct) > 1.5;
+  const reachableCeilingHitPct =
+    reachableGap && topGeneticMetrics
+      ? metricsToHitPct(topGeneticMetrics)
+      : null;
+
+  // Selected candidate resolution for Inspector & Apply
+  const selectedGeneticIndex = activeGeneticReport?.selected
+    ? activeGeneticReport.ranking.findIndex(
+        (row) => row.candidate === activeGeneticReport.selected,
+      )
+    : -1;
+  const selectedGeneticRow =
+    selectedGeneticIndex >= 0
+      ? activeGeneticReport?.ranking[selectedGeneticIndex]
+      : activeGeneticReport?.ranking[0];
+
+  const selectedLatticeIndex = activeReport?.selected
+    ? activeReport.ranking.findIndex(
+        (row) => row.candidate === activeReport.selected,
+      )
+    : -1;
+  const selectedLatticeRow =
+    selectedLatticeIndex >= 0
+      ? activeReport?.ranking[selectedLatticeIndex]
+      : activeReport?.ranking[0];
+
+  const selectedRankCode = isLattice
+    ? selectedLatticeIndex >= 0
+      ? rankCode(selectedLatticeIndex)
+      : "A"
+    : selectedGeneticIndex >= 0
+      ? rankCode(selectedGeneticIndex)
+      : "A";
+
+  const hasSelectedCandidate = isLattice
+    ? Boolean(selectedLatticeRow)
+    : Boolean(selectedGeneticRow);
+
+  const canApplySelected = isLattice
+    ? Boolean(
+        activeReport &&
+        activeReport.preview &&
+        activeReport.selected &&
+        !applying &&
+        !pending,
+      )
+    : Boolean(
+        activeGeneticReport &&
+        activeGeneticReport.preview &&
+        activeGeneticReport.selected &&
+        !applying &&
+        !pending,
+      );
+
+  // Baseline loss calculation for Lattice mode
+  const latticeBaselineLoss = useMemo(() => {
+    if (!activeReport?.comparison.report.baseline) return 0;
+    const losses = fitLosses(
+      activeReport.comparison.report.baseline,
+      0,
+      activeReport.comparison.scoring,
+    );
+    return fractionNumber(weightedFitLoss(losses, priority.weights));
+  }, [activeReport, priority.weights]);
+
+  // Baseline loss calculation for Genetic mode
+  const geneticBaselineLoss = useMemo(() => {
+    if (!activeGeneticReport?.comparison.report.baseline) {
+      return timeline.baselineLoss;
+    }
+    const losses = fitLosses(
+      activeGeneticReport.comparison.report.baseline,
+      0,
+      activeGeneticReport.comparison.scoring,
+    );
+    return fractionNumber(weightedFitLoss(losses, priority.weights));
+  }, [activeGeneticReport, priority.weights, timeline.baselineLoss]);
+
+  // Genome strip edits: show selected candidate edits when inspecting report, or live frame bestEdits while scrubbing/evolving
+  const displayedGenomeEdits: GeneticCandidateEdits = useMemo(() => {
+    if (isLattice) {
+      if (!selectedLatticeRow) return emptyGeneticEdits;
+      return {
+        awards: selectedLatticeRow.candidate.edits.awards,
+        counts: selectedLatticeRow.candidate.edits.counts,
+        baseWeights: [],
+        featureWeights: [],
+        stripArrangements: [],
+      };
+    }
+    if (
+      activeGeneticReport &&
+      playCursor >= maxAvailableGen &&
+      selectedGeneticRow
+    ) {
+      return selectedGeneticRow.candidate.edits;
+    }
+    if (activeFrame) return activeFrame.bestEdits;
+    return emptyGeneticEdits;
+  }, [
+    activeFrame,
+    activeGeneticReport,
+    isLattice,
+    maxAvailableGen,
+    playCursor,
+    selectedGeneticRow,
+    selectedLatticeRow,
+  ]);
+
+  const displayedGenomeHash = isLattice
+    ? (selectedLatticeRow?.candidate.snapshotHash ??
+      activeReport?.comparison.identity.mathHash)
+    : activeGeneticReport && playCursor >= maxAvailableGen && selectedGeneticRow
+      ? selectedGeneticRow.candidate.snapshotHash
+      : (activeFrame?.bestSnapshotHash ??
+        activeGeneticReport?.comparison.identity.mathHash);
+
+  const totalRejections = useMemo(() => {
+    if (geneticState.kind === "running") {
+      return geneticState.rejections.reduce((sum, r) => sum + r.count, 0);
+    }
+    if (geneticState.kind === "report") {
+      return geneticState.comparison.report.rejections.reduce(
+        (sum, r) => sum + r.count,
+        0,
+      );
+    }
+    return 0;
+  }, [geneticState]);
+
+  const startRun = useCallback(() => {
+    if (!viewer) return;
+    void actions.start(
       viewer,
       tourHost?.active
         ? { ephemeral: true, sampleSeed: tourFitSampleSeed }
         : undefined,
     );
+  }, [actions, tourHost?.active, viewer]);
+
+  // Command bar status & progress
+  const phaseInfo = useMemo(() => {
+    if (activeError) return { label: "Error", beacon: "err" };
+    if (isStale) return { label: "Stale comparison", beacon: "err" };
+    if (isApplied)
+      return {
+        label: isLattice
+          ? "Applied candidate"
+          : `Applied Champion ${selectedRankCode}`,
+        beacon: "",
+      };
+    if (activeRunning) {
+      if (isLattice) return { label: "Comparing trials", beacon: "live" };
+      if (geneticState.kind === "running") {
+        if (geneticState.phase === "queued")
+          return { label: "Queued", beacon: "live" };
+        if (geneticState.phase === "holdout")
+          return { label: "Verifying holdout", beacon: "live" };
+      }
+      return {
+        label: playing || reducedMotion ? "Evolving" : "Paused",
+        beacon: playing ? "live" : "",
+      };
+    }
+    if (activeGeneticReport) {
+      if (reachableGap) return { label: "Best in scope", beacon: "warn" };
+      return {
+        label: isVerifiedGenetic ? "Verified" : "Complete",
+        beacon: "",
+      };
+    }
+    if (activeReport) return { label: "Complete · Lattice", beacon: "" };
+    if (isCancelled) return { label: "Cancelled", beacon: "idle" };
+    if (activeBlockReason) return { label: "Scope blocked", beacon: "warn" };
+    return {
+      label: isLattice ? "Ready to compare" : "Ready to evolve",
+      beacon: "idle",
+    };
+  }, [
+    activeBlockReason,
+    activeError,
+    activeGeneticReport,
+    activeReport,
+    activeRunning,
+    geneticState,
+    isApplied,
+    isCancelled,
+    isLattice,
+    isStale,
+    isVerifiedGenetic,
+    playing,
+    reachableGap,
+    reducedMotion,
+    selectedRankCode,
+  ]);
+
+  const progressPct = useMemo(() => {
+    if (isLattice) {
+      if (latticeState.kind === "running") {
+        return latticeState.seedCount
+          ? Math.min(100, (latticeState.cursor / latticeState.seedCount) * 100)
+          : 15;
+      }
+      if (activeReport) return 100;
+      return 0;
+    }
+    if (geneticState.kind === "running") {
+      if (geneticState.phase === "holdout") return 96;
+      const denom = Math.max(1, geneticState.totalGenerations);
+      return Math.min(92, (geneticState.generationsCompleted / denom) * 92);
+    }
+    if (activeGeneticReport) {
+      return maxAvailableGen > 0
+        ? Math.min(100, (playCursor / maxAvailableGen) * 100)
+        : 100;
+    }
+    return 0;
+  }, [
+    activeGeneticReport,
+    activeReport,
+    geneticState,
+    isLattice,
+    latticeState,
+    maxAvailableGen,
+    playCursor,
+  ]);
+
+  const strategyPillText = isLattice
+    ? `Lattice · ${activeReport?.comparison.report.pointsInBudget ?? 64} trials`
+    : isVerifiedGenetic
+      ? `Holdout · ${(activeGeneticReport?.comparison.report.holdoutRounds ?? geneticConfig.holdoutRounds).toLocaleString("en-US")}r ✓`
+      : `Genetic · ${geneticConfig.populationSize} pop · ${geneticConfig.trainingRounds}r`;
+
+  const strategyPillClass = isLattice
+    ? "bfs"
+    : isVerifiedGenetic
+      ? "holdout"
+      : "ga";
+
+  const evalsPerSecond =
+    !isLattice && geneticState.kind === "running"
+      ? geneticState.evalsPerSecond
+      : undefined;
+
+  const inspectorTitle =
+    inspectorMode === "candidate" && hasSelectedCandidate
+      ? `Candidate ${selectedRankCode}`
+      : "Optimize tuning";
+
+  const activePresetLabel =
+    priority.preset === "custom"
+      ? "Custom weights"
+      : fitPresets[priority.preset].label;
+
+  const handleStrategySwitch = (next: FitStrategy) => {
+    if (activeRunning || applying) return;
+    actions.setStrategy(next);
+    setInspectorMode("tuning");
   };
 
-  const runningRatio =
-    state.kind === "running" && state.seedCount
-      ? Math.min(100, (state.cursor / state.seedCount) * 100)
-      : 12;
+  const handleGeneToggle = (
+    field:
+      | "awards"
+      | "reelCounts"
+      | "baseWeights"
+      | "featureWeights"
+      | "stripArrangement",
+    checked: boolean,
+  ) => {
+    const next: GeneticScope = {
+      ...geneticScope,
+      [field]: checked,
+      // Enforce mutual exclusion between Base reel counts and Reel arrangement
+      ...(field === "reelCounts" && checked ? { stripArrangement: false } : {}),
+      ...(field === "stripArrangement" && checked ? { reelCounts: false } : {}),
+    };
+    actions.setGeneticScope(next);
+  };
+
+  const handlePresetPick = (key: keyof typeof geneticPresets) => {
+    actions.setGeneticConfig(geneticPresets[key]);
+  };
+
+  const handleKnobChange = (
+    field: keyof GeneticConfigInput,
+    raw: number,
+    min: number,
+    max: number,
+  ) => {
+    if (!Number.isFinite(raw)) return;
+    const clamped = Math.max(min, Math.min(max, Math.round(raw)));
+    actions.setGeneticConfig({
+      ...geneticConfig,
+      preset: "custom",
+      [field]: clamped,
+    });
+  };
+
+  const handleToggleChimes = () => {
+    const next = !chimesEnabled;
+    setChimesEnabled(next);
+    saveChimePreference(next);
+    if (next) playBreakthroughChime(3, true);
+  };
+
+  const handlePlayToggle = () => {
+    if (maxAvailableGen === 0) return;
+    if (playCursor >= maxAvailableGen && !playing) {
+      setPlayCursor(0);
+      setBlend(0);
+      setPlaying(true);
+      return;
+    }
+    setPlaying((prev) => !prev);
+  };
+
+  const handleCycleSpeed = () => {
+    setSpeedIndex((prev) => (prev + 1) % EVOLUTION_SPEEDS.length);
+  };
+
+  const scopePillCount = useMemo(
+    () =>
+      buildGenomeTiles(currentDraft, geneticScope, emptyGeneticEdits)
+        .totalUnlocked,
+    [currentDraft, geneticScope],
+  );
+
+  // Conditional command-strip sub-row
+  const subrow = useMemo(() => {
+    if (activeError) {
+      return { kind: "err" as const, text: activeError };
+    }
+    if (isStale) {
+      return {
+        kind: "err" as const,
+        text: "Draft changed since this search started. Previous champions are locked from Apply until re-run on the live draft.",
+      };
+    }
+    if (activeBlockReason) {
+      return { kind: "warn" as const, text: activeBlockReason };
+    }
+    if (isApplied) {
+      return {
+        kind: "ok" as const,
+        text: "Draft updated in one undoable revision · canonical hash verified.",
+        right: "Ready for Generate",
+      };
+    }
+    if (activeGeneticReport?.priorityDiverged) {
+      return {
+        kind: "warn" as const,
+        text: "Re-ranked from current holdout finalists under your new priority weights. Re-run evolution to search specifically for this priority.",
+        ctaLabel: "Re-run",
+        onCta: startRun,
+      };
+    }
+    if (reachableGap && reachableCeilingHitPct !== null) {
+      return {
+        kind: "warn" as const,
+        text: `${targetHitPct.toFixed(1)}% hit rate lies outside this scope's ceiling (~${reachableCeilingHitPct.toFixed(1)}%). Enable Base reel counts to move hit rate, or apply the closest RTP fit.`,
+        ctaLabel: "Enable reel counts",
+        onCta: () => handleGeneToggle("reelCounts", true),
+      };
+    }
+    if (isCancelled) {
+      return {
+        kind: "ok" as const,
+        text: "Optimization cancelled. Your draft is unchanged.",
+      };
+    }
+    return null;
+  }, [
+    activeBlockReason,
+    activeError,
+    activeGeneticReport?.priorityDiverged,
+    isApplied,
+    isCancelled,
+    isStale,
+    reachableCeilingHitPct,
+    reachableGap,
+    startRun,
+    targetHitPct,
+  ]);
+
+  const showGenerateCta = available.includes("generate") && !activeRunning;
+
+  const leaderboardBaseline =
+    activeGeneticReport?.comparison.report.baseline ?? baselineMetrics;
 
   return (
-    <div className="studio-fit">
-      <StageInspector title={inspectorTitle}>
-        <div className="studio-fit-rail">
-          {showCandidateInspector && activeReport ? (
-            <CandidateInspectorBody
-              state={activeReport}
-              actions={session}
-              applying={applying}
-              pending={pending}
-              weights={weights}
-              onEditScope={() => setInspectorMode("tuning")}
+    <div className="studio-fit" data-tour="optimize-card">
+      {/* 1. Unified Single-Row Command Strip */}
+      <section className="opt-cmdbar" aria-label="Optimization controls">
+        <div className="opt-cmd-main">
+          <div className="opt-cmd-left">
+            <span
+              className={`opt-beacon${phaseInfo.beacon ? ` ${phaseInfo.beacon}` : ""}`}
+              aria-hidden="true"
             />
-          ) : (
-            <>
-              <PriorityControls
-                actions={session}
-                hasRtp={hasRtp}
-                disabled={applying}
-                canRank={canRank}
-                leader={activeReport?.ranking[0]?.candidate}
-                leaderCode={activeReport?.ranking[0] ? rankCode(0) : undefined}
-              />
-              <ScopeControls
-                draft={current.value}
-                scope={scope}
-                session={session}
-                disabled={running || pending || applying}
-                distribution={distribution}
-                symbolSelected={symbolSelected}
-                eligible={eligible}
-                preferredReel={preferredReel}
-              />
-              {!running && (
-                <button
-                  type="button"
-                  className="studio-preview-primary studio-preview-full"
-                  data-tour="optimize-run-inspector"
-                  disabled={runDisabled}
-                  onClick={startFit}
-                >
-                  Compare fits
-                </button>
+            <span className="opt-cmd-phase" role="status">
+              {phaseInfo.label}
+            </span>
+            <span className="opt-cmd-cursor">
+              {isLattice ? (
+                <>
+                  Trial{" "}
+                  <strong>
+                    {latticeState.kind === "running"
+                      ? latticeState.cursor
+                      : (activeReport?.comparison.report.iterationsEvaluated ??
+                        0)}
+                  </strong>{" "}
+                  /{" "}
+                  {latticeState.kind === "running"
+                    ? (latticeState.seedCount ?? 64)
+                    : (activeReport?.comparison.report.pointsInBudget ?? 64)}
+                </>
+              ) : (
+                <>
+                  Gen <strong>{playCursor}</strong> / {totalConfigGens}
+                </>
               )}
-              {applied && available.includes("generate") && (
-                <button
-                  type="button"
-                  className="studio-preview-outline studio-preview-full"
-                  onClick={() => openStage("generate")}
-                >
-                  Open Generate →
-                </button>
-              )}
-            </>
-          )}
-          <ProtectedValues draft={current.value} />
-        </div>
-      </StageInspector>
-
-      <section
-        className="studio-preview-card"
-        data-tour="optimize-card"
-        aria-labelledby={heading}
-      >
-        <div className="studio-fit-lead">
-          <div>
-            <h2 id={heading}>Fit natural odds</h2>
-            <p className="studio-fit-scope-label">
-              {scopeLabel(current.value, scope)}
-            </p>
-          </div>
-          <div
-            className="studio-fit-switch"
-            aria-label="Convergence metric"
-            role="group"
-          >
-            <button
-              type="button"
-              className={metric === "rtp" ? "studio-preview-soft" : undefined}
-              aria-pressed={metric === "rtp"}
-              onClick={() => setMetric("rtp")}
-            >
-              RTP
-            </button>
-            <button
-              type="button"
-              className={metric === "hit" ? "studio-preview-soft" : undefined}
-              aria-pressed={metric === "hit"}
-              onClick={() => setMetric("hit")}
-            >
-              Hit rate
-            </button>
-          </div>
-        </div>
-        {blocked && (
-          <p className="studio-fit-gold">
-            {variantScope && <strong>Suggestion · </strong>}
-            {blocked}
-          </p>
-        )}
-        {!blocked && excluded.length > 0 && (
-          <p className="studio-fit-fine">
-            Applied arrangement limits exclude{" "}
-            {excluded.length === 1 ? "reel" : "reels"} {excludedReels} from
-            count changes. {fitArrangementHelp}
-          </p>
-        )}
-        {state.kind === "running" && (
-          <>
-            <div className="studio-fit-status-row" role="status">
-              <span>
-                {state.seedCount === undefined
-                  ? "Starting search…"
-                  : `Searching · ${state.cursor} / ${state.seedCount} trials`}
+            </span>
+            <span className={`opt-cmd-pill ${strategyPillClass}`}>
+              {strategyPillText}
+            </span>
+            {evalsPerSecond !== undefined && (
+              <span className="opt-cmd-pill">
+                <b>{evalsPerSecond.toLocaleString("en-US")}</b> evals/s
               </span>
-            </div>
-            <div className="studio-fit-meter" aria-hidden="true">
-              <i style={{ width: `${runningRatio.toFixed(1)}%` }} />
-            </div>
-          </>
-        )}
-        {state.kind === "error" && <p role="alert">{state.message}</p>}
-        {state.kind === "cancelled" && <p role="status">Search cancelled.</p>}
-        {stale && (
-          <p role="status" className="studio-fit-fine">
-            {blocked
-              ? "The previous comparison no longer matches this draft."
-              : "Draft or targets changed. Run a new comparison."}
-          </p>
-        )}
-        {applied && (
-          <div className="studio-fit-callout" role="status">
-            Candidate applied to the draft.
+            )}
           </div>
-        )}
-        {activeReport &&
-          (!activeReport.comparison.settings.variants ||
-            activeReport.comparison.report.baseline) && (
-            <Convergence
-              report={activeReport.comparison.report}
-              source={activeReport.comparison.revision.value}
-              metric={metric}
-              ranking={activeReport.ranking}
-              selected={activeReport.selected}
-              statusText={statusText}
-            />
-          )}
-        {activeReport &&
-          activeReport.comparison.settings.variants &&
-          !activeReport.comparison.report.baseline && (
-            <p role="status" className="studio-fit-fine">
-              {statusText} ·{" "}
-              {activeReport.comparison.report.iterationsEvaluated} /{" "}
-              {activeReport.comparison.report.pointsInBudget} trials
-            </p>
-          )}
-        <div className="studio-fit-lead studio-fit-footer-bar">
-          <span className="studio-fit-live">{liveBadge}</span>
-          <div className="studio-fit-switcher">
-            {applied && (
+
+          <div className="opt-cmd-right">
+            {!isLattice && (
+              <div
+                className="opt-vcr"
+                role="group"
+                aria-label="Playback controls"
+              >
+                <button
+                  type="button"
+                  title="Generation 0"
+                  aria-label="Jump to baseline"
+                  disabled={maxAvailableGen === 0}
+                  onClick={() => {
+                    setPlaying(false);
+                    setPlayCursor(0);
+                    setBlend(1);
+                  }}
+                >
+                  ⏮
+                </button>
+                <button
+                  type="button"
+                  className="opt-play-btn studio-preview-soft"
+                  aria-pressed={playing}
+                  disabled={maxAvailableGen === 0}
+                  onClick={handlePlayToggle}
+                >
+                  {playing ? "⏸ Pause" : "▶ Play"}
+                </button>
+                <button
+                  type="button"
+                  className="opt-spd-btn"
+                  title="Playback speed"
+                  aria-label={`Playback speed ${formatSpeedLabel(speed)}`}
+                  onClick={handleCycleSpeed}
+                >
+                  {formatSpeedLabel(speed)}
+                </button>
+                <button
+                  type="button"
+                  title="Final generation"
+                  aria-label="Jump to end"
+                  disabled={maxAvailableGen === 0}
+                  onClick={() => {
+                    setPlaying(false);
+                    setPlayCursor(maxAvailableGen);
+                    setBlend(1);
+                  }}
+                >
+                  ⏭
+                </button>
+                <button
+                  type="button"
+                  className={`opt-bell-btn${chimesEnabled ? " on" : ""}`}
+                  title="Harmonic breakthrough chimes (off by default)"
+                  aria-pressed={chimesEnabled}
+                  aria-label="Toggle chimes"
+                  onClick={handleToggleChimes}
+                >
+                  🔔
+                </button>
+              </div>
+            )}
+
+            {activeRunning && (
               <button
                 type="button"
-                className="studio-preview-outline studio-fit-sm"
-                disabled={pending || applying}
-                onClick={session.undo}
+                className="opt-danger-outline"
+                onClick={actions.cancel}
+              >
+                Cancel
+              </button>
+            )}
+
+            {isApplied && (
+              <button
+                type="button"
+                className="studio-preview-outline opt-cmd-btn"
+                disabled={applying || pending}
+                onClick={actions.undo}
               >
                 Undo fit
               </button>
             )}
-            {running ? (
+
+            <button
+              type="button"
+              className="studio-preview-outline opt-cmd-btn opt-phone-tuning-trigger"
+              data-tour="optimize-priorities-trigger"
+              onClick={() => {
+                setInspectorMode("tuning");
+                openInspector();
+              }}
+            >
+              Tuning
+            </button>
+
+            {!activeRunning && !isApplied && (
+              <>
+                {activeGeneticReport || activeReport ? (
+                  <button
+                    type="button"
+                    className="studio-preview-primary opt-cmd-btn"
+                    disabled={!canApplySelected}
+                    onClick={() => void actions.apply()}
+                  >
+                    {applying
+                      ? "Applying…"
+                      : isLattice
+                        ? `Apply Candidate ${selectedRankCode} →`
+                        : `Apply Champion ${selectedRankCode} →`}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="studio-preview-primary opt-cmd-btn"
+                    data-tour="optimize-run"
+                    disabled={!canStart}
+                    onClick={startRun}
+                  >
+                    {isStale
+                      ? isLattice
+                        ? "Re-run comparison"
+                        : "Re-run evolution"
+                      : isLattice
+                        ? "Run comparison"
+                        : "Run evolution"}
+                  </button>
+                )}
+              </>
+            )}
+
+            {showGenerateCta && (
               <button
                 type="button"
-                className="studio-preview-outline studio-fit-sm"
-                onClick={session.cancel}
+                className="studio-preview-soft opt-cmd-btn"
+                aria-label="Continue to Generate"
+                onClick={() => openStage("generate")}
               >
-                Cancel search
+                Generate →
               </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="studio-preview-outline studio-fit-sm"
-                  data-tour="optimize-priorities-trigger"
-                  onClick={openTuning}
-                >
-                  Priorities
-                </button>
-                <button
-                  type="button"
-                  className={
-                    activeReport
-                      ? "studio-preview-soft studio-fit-sm"
-                      : "studio-preview-primary studio-fit-sm"
-                  }
-                  data-tour="optimize-run"
-                  disabled={runDisabled}
-                  onClick={startFit}
-                >
-                  Run comparison
-                </button>
-              </>
             )}
           </div>
         </div>
-        <p className="studio-fit-fine">
-          Fitting changes the draft only when you apply a candidate. The planned
-          payout mix stays fixed.
-        </p>
-        {activeReport &&
-          (!activeReport.comparison.settings.variants ||
-            activeReport.comparison.report.baseline) && (
-            <TrialHistory
-              report={activeReport.comparison.report}
-              metric={metric}
-            />
-          )}
+
+        {subrow && (
+          <div
+            className={`opt-cmd-subrow${
+              subrow.kind === "warn"
+                ? " is-warn"
+                : subrow.kind === "err"
+                  ? " is-err"
+                  : ""
+            }`}
+          >
+            <span>{subrow.text}</span>
+            {"right" in subrow && subrow.right && (
+              <span className="opt-green">{subrow.right}</span>
+            )}
+            {"ctaLabel" in subrow && subrow.ctaLabel && subrow.onCta && (
+              <button
+                type="button"
+                className="studio-preview-outline opt-subrow-cta"
+                onClick={subrow.onCta}
+              >
+                {subrow.ctaLabel}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div
+          className={`opt-cmd-progress${
+            isVerifiedGenetic ||
+            (geneticState.kind === "running" &&
+              geneticState.phase === "holdout")
+              ? " holdout"
+              : ""
+          }`}
+          aria-hidden="true"
+        >
+          <i style={{ width: `${progressPct.toFixed(1)}%` }} />
+        </div>
       </section>
 
-      {activeReport && (
-        <CompareCandidatesCard
-          state={activeReport}
-          applying={applying}
-          weights={weights}
-          onSelectCandidate={handleSelectCandidate}
-        />
-      )}
-
-      {available.includes("generate") && (
-        <div className="studio-preview-actions studio-preview-next">
+      {/* Phone quick launch bar (visible ONLY when <= 640px AND idle) */}
+      <div className={`opt-phone-launch${isIdle ? " is-idle" : ""}`}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <strong style={{ fontSize: "12.5px", color: "#f1f5fc" }}>
+            {isLattice
+              ? "Lattice (BFS) · 64 trials"
+              : `Genetic · ${geneticConfig.preset === "custom" ? "Custom" : geneticConfig.preset[0]?.toUpperCase() + geneticConfig.preset.slice(1)} (${geneticConfig.generations}×${geneticConfig.populationSize})`}
+          </strong>
+          <span className="opt-muted" style={{ fontSize: "11px" }}>
+            {isLattice
+              ? latticeScopeSummary(currentDraft, scope)
+              : scopeSummaryLabel(currentDraft, geneticScope)}
+          </span>
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr auto",
+            gap: "6px",
+          }}
+        >
           <button
             type="button"
             className="studio-preview-primary"
-            onClick={() => openStage("generate")}
+            disabled={!canStart}
+            onClick={startRun}
           >
-            Continue to Generate
+            {isLattice ? "Run comparison" : "Run evolution"}
+          </button>
+          <button
+            type="button"
+            className="studio-preview-outline"
+            onClick={() => {
+              setInspectorMode("tuning");
+              openInspector();
+            }}
+          >
+            Tuning
           </button>
         </div>
+      </div>
+
+      {/* 2. Evolution Hero Row */}
+      <div className="opt-evo-row">
+        <SwarmPanel
+          isLattice={isLattice}
+          timeline={timeline}
+          activeFrame={activeFrame}
+          blend={blend}
+          reducedMotion={reducedMotion}
+          targetRtpPct={targetRtpPct}
+          targetHitPct={targetHitPct}
+          isVerified={isVerifiedGenetic}
+          totalRejections={totalRejections}
+          latticeReport={activeReport?.comparison.report}
+          latticeRanking={activeReport?.ranking}
+          reachableCeilingHitPct={reachableCeilingHitPct}
+        />
+        <RibbonPanel
+          isLattice={isLattice}
+          metric={ribbonMetric}
+          onMetric={setRibbonMetric}
+          timeline={timeline}
+          activeFrame={activeFrame}
+          playCursor={playCursor}
+          maxScrubGen={maxAvailableGen}
+          onScrub={(gen) => {
+            setPlaying(false);
+            setPlayCursor(gen);
+            setBlend(1);
+          }}
+          targetRtpPct={targetRtpPct}
+          targetHitPct={targetHitPct}
+          latticeReport={activeReport?.comparison.report}
+          latticeRanking={activeReport?.ranking}
+          latticeBaselineLoss={latticeBaselineLoss}
+        />
+      </div>
+
+      {/* 3. Bottom Bento Row */}
+      <div className="opt-bento-row">
+        <GenomePanel
+          draft={currentDraft}
+          scope={geneticScope}
+          edits={displayedGenomeEdits}
+          flashedGenes={activeFrame?.flashedGenes}
+          snapshotHash={displayedGenomeHash}
+          isLattice={isLattice}
+          protectedCount={protectedItems.length}
+        />
+
+        {/* 3B. Top Champions / Ranked Trials Leaderboard */}
+        <section
+          className="opt-panel-card"
+          aria-label={isLattice ? "Ranked trials" : "Top champions"}
+          data-tour="optimize-candidates"
+        >
+          <div className="opt-panel-head">
+            <h2>
+              {isLattice ? "Ranked trials" : "Top champions"}{" "}
+              <small>
+                {isLattice
+                  ? activeReport
+                    ? `${activeReport.comparison.report.iterationsEvaluated} shared stop tuples`
+                    : "64 local trials"
+                  : isVerifiedGenetic
+                    ? `Holdout verified · ${(activeGeneticReport?.comparison.report.holdoutRounds ?? geneticConfig.holdoutRounds).toLocaleString("en-US")}r`
+                    : `Training ${geneticConfig.trainingRounds}r · holdout pending`}
+              </small>
+            </h2>
+            <small className="opt-green">{activePresetLabel}</small>
+          </div>
+
+          <div className="opt-champ-table">
+            <div className="opt-champ-hdr">
+              <span>{isLattice ? "Trial" : "Champion"}</span>
+              <span className="opt-hide-sm">{isLattice ? "Step" : "Gen"}</span>
+              <span>RTP</span>
+              <span>Hit</span>
+              <span className="opt-hide-sm">Edits</span>
+              <span style={{ textAlign: "right" }}>Loss</span>
+            </div>
+
+            {/* Baseline dashed row */}
+            <div className="opt-champ-row base-row">
+              <span className="opt-rank-id">
+                <span
+                  className="opt-rank-badge"
+                  style={
+                    { "--rc": "#56667c", color: "#e4ebf5" } as CSSProperties
+                  }
+                >
+                  0
+                </span>
+                Baseline
+              </span>
+              <span className="opt-hide-sm">{isLattice ? "T0" : "G0"}</span>
+              <span>
+                {isLattice
+                  ? activeReport?.comparison.report.baseline
+                    ? `${metricsToRtpPct(activeReport.comparison.report.baseline).toFixed(2)}%`
+                    : "—"
+                  : leaderboardBaseline
+                    ? `${metricsToRtpPct(leaderboardBaseline).toFixed(2)}%`
+                    : "—"}
+              </span>
+              <span>
+                {isLattice
+                  ? activeReport?.comparison.report.baseline
+                    ? `${metricsToHitPct(activeReport.comparison.report.baseline).toFixed(1)}%`
+                    : "—"
+                  : leaderboardBaseline
+                    ? `${metricsToHitPct(leaderboardBaseline).toFixed(1)}%`
+                    : "—"}
+              </span>
+              <span className="opt-hide-sm">0</span>
+              <span className="opt-loss-cell">
+                <b>
+                  {isLattice
+                    ? latticeBaselineLoss > 0
+                      ? latticeBaselineLoss.toFixed(3)
+                      : "—"
+                    : geneticBaselineLoss > 0
+                      ? geneticBaselineLoss.toFixed(3)
+                      : "—"}
+                </b>
+              </span>
+            </div>
+
+            {/* Ranked rows */}
+            {isLattice
+              ? activeReport?.ranking.slice(0, 4).map((row, idx) => {
+                  const code = rankCode(idx);
+                  const color =
+                    rankBadgeColors[idx % rankBadgeColors.length] ?? "#68e5ca";
+                  const selected = activeReport.selected === row.candidate;
+                  const rowLoss = fractionNumber(row.loss);
+                  const bar = priorityLossBar(
+                    row.loss,
+                    row.losses,
+                    priority.weights,
+                  );
+                  return (
+                    <button
+                      key={row.candidate.snapshotHash}
+                      type="button"
+                      className={`opt-champ-row studio-fit-row-trigger${selected ? " sel" : ""}`}
+                      aria-pressed={selected}
+                      data-selected={selected ? "true" : undefined}
+                      onClick={() => {
+                        actions.select(row.candidate);
+                        emitTourEvent({ type: "optimize:candidate" });
+                        setInspectorMode("candidate");
+                        openInspector();
+                      }}
+                    >
+                      <span className="opt-rank-id">
+                        <span
+                          className="opt-rank-badge"
+                          style={{ "--rc": color } as CSSProperties}
+                        >
+                          {code}
+                        </span>
+                        Candidate {row.candidate.iteration}
+                      </span>
+                      <span className="opt-hide-sm opt-muted">
+                        T{row.candidate.iteration}
+                      </span>
+                      <span className="opt-green">
+                        {metricsToRtpPct(row.candidate.metrics).toFixed(2)}%
+                      </span>
+                      <span>
+                        {metricsToHitPct(row.candidate.metrics).toFixed(1)}%
+                      </span>
+                      <span className="opt-hide-sm opt-muted">
+                        {fitEditCount(
+                          row.candidate,
+                          activeReport.comparison.scoring.usesVariants,
+                        )}
+                      </span>
+                      <span className="opt-loss-cell">
+                        <span className="opt-mini-bar" aria-hidden="true">
+                          {bar.segments.map((seg) => (
+                            <i
+                              key={seg.key}
+                              style={{
+                                width: `${seg.percent.toFixed(1)}%`,
+                                background: goalPalette[seg.key],
+                              }}
+                            />
+                          ))}
+                        </span>
+                        <b>{rowLoss.toFixed(3)}</b>
+                      </span>
+                    </button>
+                  );
+                })
+              : activeGeneticReport?.ranking.slice(0, 4).map((row, idx) => {
+                  const code = rankCode(idx);
+                  const color =
+                    rankBadgeColors[idx % rankBadgeColors.length] ?? "#68e5ca";
+                  const selected =
+                    activeGeneticReport.selected === row.candidate;
+                  const metrics = geneticCandidateMetrics(row.candidate);
+                  const rowLoss = fractionNumber(row.loss);
+                  const bar = priorityLossBar(
+                    row.loss,
+                    row.losses,
+                    priority.weights,
+                  );
+                  return (
+                    <button
+                      key={row.candidate.snapshotHash}
+                      type="button"
+                      className={`opt-champ-row studio-fit-row-trigger${selected ? " sel" : ""}`}
+                      aria-pressed={selected}
+                      data-selected={selected ? "true" : undefined}
+                      onClick={() => {
+                        actions.selectGenetic(row.candidate);
+                        emitTourEvent({ type: "optimize:candidate" });
+                        setInspectorMode("candidate");
+                        openInspector();
+                      }}
+                    >
+                      <span className="opt-rank-id">
+                        <span
+                          className="opt-rank-badge"
+                          style={{ "--rc": color } as CSSProperties}
+                        >
+                          {code}
+                        </span>
+                        Champ {code}
+                      </span>
+                      <span className="opt-hide-sm opt-muted">
+                        G{row.candidate.firstGeneration}
+                      </span>
+                      <span className="opt-green">
+                        {metricsToRtpPct(metrics).toFixed(2)}%
+                      </span>
+                      <span>{metricsToHitPct(metrics).toFixed(1)}%</span>
+                      <span className="opt-hide-sm opt-muted">
+                        {row.candidate.editCount}
+                      </span>
+                      <span className="opt-loss-cell">
+                        <span className="opt-mini-bar" aria-hidden="true">
+                          {bar.segments.map((seg) => (
+                            <i
+                              key={seg.key}
+                              style={{
+                                width: `${seg.percent.toFixed(1)}%`,
+                                background: goalPalette[seg.key],
+                              }}
+                            />
+                          ))}
+                        </span>
+                        <b>{rowLoss.toFixed(3)}</b>
+                      </span>
+                    </button>
+                  );
+                })}
+
+            {!isLattice &&
+              !activeGeneticReport &&
+              activeFrame &&
+              activeFrame.generation > 0 && (
+                <div className="opt-champ-row">
+                  <span className="opt-rank-id">
+                    <span
+                      className="opt-rank-badge"
+                      style={{ "--rc": "#68e5ca" } as CSSProperties}
+                    >
+                      A
+                    </span>
+                    Gen {activeFrame.generation} Leader
+                  </span>
+                  <span className="opt-hide-sm opt-muted">
+                    G{activeFrame.generation}
+                  </span>
+                  <span className="opt-green">
+                    {activeFrame.bestRtpPct.toFixed(2)}%
+                  </span>
+                  <span>{activeFrame.bestHitPct.toFixed(1)}%</span>
+                  <span className="opt-hide-sm opt-muted">
+                    {activeFrame.bestEdits.awards.length +
+                      activeFrame.bestEdits.counts.length +
+                      activeFrame.bestEdits.baseWeights.length +
+                      activeFrame.bestEdits.featureWeights.length +
+                      activeFrame.bestEdits.stripArrangements.length}
+                  </span>
+                  <span className="opt-loss-cell">
+                    <b>{activeFrame.bestLoss.toFixed(3)}</b>
+                  </span>
+                </div>
+              )}
+          </div>
+
+          <div className="opt-lb-foot">
+            {isLattice ? (
+              <>
+                <span>Breadth-first lattice · local 1–2 step neighborhood</span>
+                <span className="opt-muted">
+                  {activeReport
+                    ? `${activeReport.comparison.report.iterationsEvaluated} / ${activeReport.comparison.report.pointsInBudget} trials`
+                    : "64 trials max"}
+                </span>
+              </>
+            ) : isVerifiedGenetic && selectedGeneticRow ? (
+              (() => {
+                const rtpCi = holdoutRtpCi(
+                  selectedGeneticRow.candidate.holdoutConfidence,
+                );
+                const hitCi = holdoutHitCi(
+                  selectedGeneticRow.candidate.holdoutConfidence,
+                  geneticCandidateMetrics(selectedGeneticRow.candidate),
+                );
+                return (
+                  <>
+                    <span className="opt-green">
+                      ✓ Ranked on{" "}
+                      {(
+                        activeGeneticReport?.comparison.report.holdoutRounds ??
+                        geneticConfig.holdoutRounds
+                      ).toLocaleString("en-US")}{" "}
+                      fresh holdout rounds
+                    </span>
+                    <span className="opt-muted">
+                      {rtpCi ? `±${rtpCi.halfPp.toFixed(1)}pp RTP · ` : ""}±
+                      {hitCi.halfPp.toFixed(1)}pp Hit
+                    </span>
+                  </>
+                );
+              })()
+            ) : (
+              <>
+                <span>
+                  Top {geneticConfig.holdoutTopK} finalists verify on{" "}
+                  {geneticConfig.holdoutRounds.toLocaleString("en-US")} holdout
+                  rounds
+                </span>
+                <span className="opt-muted">Apply gated on holdout</span>
+              </>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* 4. Active Right Rail Inspector (<StageInspector> Tuning | Candidate) */}
+      <StageInspector title={inspectorTitle} width="default">
+        <div className="opt-rail">
+          <div
+            className="opt-rail-seg"
+            role="group"
+            aria-label="Inspector views"
+          >
+            <button
+              type="button"
+              className={inspectorMode === "tuning" ? "on" : undefined}
+              aria-pressed={inspectorMode === "tuning"}
+              onClick={() => setInspectorMode("tuning")}
+            >
+              Tuning
+            </button>
+            <button
+              type="button"
+              className={inspectorMode === "candidate" ? "on" : undefined}
+              aria-pressed={inspectorMode === "candidate"}
+              disabled={!hasSelectedCandidate}
+              onClick={() => setInspectorMode("candidate")}
+            >
+              Candidate {selectedRankCode}
+            </button>
+          </div>
+
+          {inspectorMode === "tuning" || !hasSelectedCandidate ? (
+            <div className="opt-rail-body">
+              <div className="opt-rail-sec">
+                <h3>Search strategy</h3>
+                <div
+                  className="opt-strat-seg"
+                  role="group"
+                  aria-label="Search strategy"
+                >
+                  <button
+                    type="button"
+                    className={`opt-strat-btn${!isLattice ? " on" : ""}`}
+                    aria-pressed={!isLattice}
+                    disabled={activeRunning || applying}
+                    onClick={() => handleStrategySwitch("genetic")}
+                  >
+                    Genetic (GA)
+                  </button>
+                  <button
+                    type="button"
+                    className={`opt-strat-btn${isLattice ? " on" : ""}`}
+                    aria-pressed={isLattice}
+                    disabled={activeRunning || applying}
+                    onClick={() => handleStrategySwitch("lattice")}
+                  >
+                    Lattice (BFS)
+                  </button>
+                </div>
+              </div>
+
+              <div className="opt-rail-sec" data-tour="optimize-scope">
+                <h3>
+                  Allowed changes{" "}
+                  {!isLattice && (
+                    <span className="opt-green">{scopePillCount} genes</span>
+                  )}
+                </h3>
+
+                {isLattice ? (
+                  <LatticeScopeControls
+                    draft={currentDraft}
+                    scope={scope}
+                    disabled={activeRunning || applying}
+                    onScope={(next) => actions.setScope(next)}
+                  />
+                ) : (
+                  <>
+                    <div className="opt-check-list">
+                      <div className="opt-check-item">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={geneticScope.awards && support.awards}
+                            disabled={
+                              !support.awards || activeRunning || applying
+                            }
+                            onChange={(e) =>
+                              handleGeneToggle(
+                                "awards",
+                                e.currentTarget.checked,
+                              )
+                            }
+                          />
+                          Paytable awards
+                        </label>
+                        <small>
+                          {currentDraft.paytable?.increment ?? "0.1"}×
+                        </small>
+                      </div>
+
+                      {support.reelCounts && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={
+                                geneticScope.reelCounts &&
+                                !geneticScope.stripArrangement
+                              }
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "reelCounts",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Base reel counts
+                          </label>
+                          <small>
+                            {currentDraft.strips.length} reels · cyclic
+                          </small>
+                        </div>
+                      )}
+
+                      {support.baseWeights && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={geneticScope.baseWeights}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "baseWeights",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Base cell weights
+                          </label>
+                          <small>independent</small>
+                        </div>
+                      )}
+
+                      {support.featureWeights && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={geneticScope.featureWeights}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "featureWeights",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Free Spins weights
+                          </label>
+                          <small>
+                            {currentDraft.featureWeights?.length ?? 0} symbols
+                          </small>
+                        </div>
+                      )}
+
+                      {support.stripArrangement && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={geneticScope.stripArrangement}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "stripArrangement",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Reel arrangement
+                          </label>
+                          <small>excl. w/ counts</small>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="opt-inline-select-row">
+                      {support.reelCounts && (
+                        <label className="opt-mini-field">
+                          <span>Reels</span>
+                          <select
+                            aria-label="Reels scope"
+                            disabled={activeRunning || applying}
+                            value={
+                              geneticScope.reel === undefined
+                                ? "all"
+                                : String(geneticScope.reel)
+                            }
+                            onChange={(e) => {
+                              const raw = e.currentTarget.value;
+                              const next: GeneticScope = {
+                                awards: geneticScope.awards,
+                                reelCounts: geneticScope.reelCounts,
+                                baseWeights: geneticScope.baseWeights,
+                                featureWeights: geneticScope.featureWeights,
+                                stripArrangement: geneticScope.stripArrangement,
+                                ...(geneticScope.paytableSymbolId !==
+                                  undefined && {
+                                  paytableSymbolId:
+                                    geneticScope.paytableSymbolId,
+                                }),
+                                ...(geneticScope.requiredPayout !==
+                                  undefined && {
+                                  requiredPayout: geneticScope.requiredPayout,
+                                }),
+                                ...(raw !== "all" && { reel: Number(raw) }),
+                              };
+                              actions.setGeneticScope(next);
+                            }}
+                          >
+                            <option value="all">
+                              All eligible ({currentDraft.strips.length})
+                            </option>
+                            {currentDraft.strips.map((_, idx) => (
+                              <option key={idx} value={String(idx)}>
+                                Reel {idx + 1}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+
+                      <label className="opt-mini-field">
+                        <span>Required payout</span>
+                        <select
+                          aria-label="Required exact payout"
+                          disabled={activeRunning || applying}
+                          value={geneticScope.requiredPayout ?? ""}
+                          onChange={(e) => {
+                            const raw = e.currentTarget.value;
+                            const next: GeneticScope = {
+                              awards: geneticScope.awards,
+                              reelCounts: geneticScope.reelCounts,
+                              baseWeights: geneticScope.baseWeights,
+                              featureWeights: geneticScope.featureWeights,
+                              stripArrangement: geneticScope.stripArrangement,
+                              ...(geneticScope.reel !== undefined && {
+                                reel: geneticScope.reel,
+                              }),
+                              ...(geneticScope.paytableSymbolId !==
+                                undefined && {
+                                paytableSymbolId: geneticScope.paytableSymbolId,
+                              }),
+                              ...(raw && { requiredPayout: raw }),
+                            };
+                            actions.setGeneticScope(next);
+                          }}
+                        >
+                          <option value="">None</option>
+                          {exactPayouts.map((payout) => (
+                            <option key={payout} value={payout}>
+                              {multiplier(BigInt(payout))}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    {support.winRulesNonLineDisclosure && (
+                      <p className="opt-disclosure-note">
+                        Win Rules includes ways or scatter rules. Evolution
+                        evaluates them faithfully using the live evaluator.
+                      </p>
+                    )}
+
+                    {support.gridEffectsDisclosure && (
+                      <p className="opt-disclosure-note">
+                        Grid effects are active; reel stop order and cluster
+                        dynamics are preserved during evaluation.
+                      </p>
+                    )}
+
+                    {fitCountScope(currentDraft, {
+                      kind: "all",
+                      awards: false,
+                      reels: true,
+                    }).excluded.length > 0 &&
+                      geneticScope.reelCounts && (
+                        <p className="opt-fine">{fitArrangementHelp}</p>
+                      )}
+                  </>
+                )}
+              </div>
+
+              {!isLattice && (
+                <div className="opt-rail-sec">
+                  <h3>Evolution + holdout budget</h3>
+                  <div
+                    className="opt-preset-grid"
+                    role="group"
+                    aria-label="GA budget presets"
+                  >
+                    {(
+                      [
+                        ["quick", "Quick", "16×16 · 256r"],
+                        ["standard", "Standard", "24×24 · 512r"],
+                        ["deep", "Deep", "40×32 · 1024r"],
+                      ] as const
+                    ).map(([key, label, sub]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`opt-preset-card${geneticConfig.preset === key ? " on" : ""}`}
+                        aria-pressed={geneticConfig.preset === key}
+                        disabled={activeRunning || applying}
+                        onClick={() => handlePresetPick(key)}
+                      >
+                        <b>{label}</b>
+                        <small>{sub}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <details className="opt-knobs-details">
+                    <summary>Custom GA &amp; holdout knobs</summary>
+                    <div className="opt-knobs-grid">
+                      <label className="opt-knob">
+                        <span>Generations</span>
+                        <input
+                          type="number"
+                          min={8}
+                          max={64}
+                          disabled={activeRunning || applying}
+                          value={geneticConfig.generations}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "generations",
+                              Number(e.currentTarget.value),
+                              8,
+                              64,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Population</span>
+                        <input
+                          type="number"
+                          min={8}
+                          max={48}
+                          disabled={activeRunning || applying}
+                          value={geneticConfig.populationSize}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "populationSize",
+                              Number(e.currentTarget.value),
+                              8,
+                              48,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Elites</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={4}
+                          disabled={activeRunning || applying}
+                          value={geneticConfig.elitismCount ?? 2}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "elitismCount",
+                              Number(e.currentTarget.value),
+                              1,
+                              4,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Tournament k</span>
+                        <input
+                          type="number"
+                          min={2}
+                          max={4}
+                          disabled={activeRunning || applying}
+                          value={geneticConfig.tournamentSize ?? 3}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "tournamentSize",
+                              Number(e.currentTarget.value),
+                              2,
+                              4,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Crossover %</span>
+                        <input
+                          type="number"
+                          min={40}
+                          max={95}
+                          disabled={activeRunning || applying}
+                          value={Math.round(
+                            (geneticConfig.crossoverRatePpm ?? 750_000) /
+                              10_000,
+                          )}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "crossoverRatePpm",
+                              Number(e.currentTarget.value) * 10_000,
+                              400_000,
+                              950_000,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Mutation %</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={60}
+                          disabled={activeRunning || applying}
+                          value={Math.round(
+                            (geneticConfig.mutationRatePpm ?? 300_000) / 10_000,
+                          )}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "mutationRatePpm",
+                              Number(e.currentTarget.value) * 10_000,
+                              50_000,
+                              600_000,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Training rounds</span>
+                        <input
+                          type="number"
+                          min={128}
+                          max={1024}
+                          step={128}
+                          disabled={activeRunning || applying}
+                          value={geneticConfig.trainingRounds}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "trainingRounds",
+                              Number(e.currentTarget.value),
+                              128,
+                              1024,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="opt-knob">
+                        <span>Holdout rounds</span>
+                        <input
+                          type="number"
+                          min={4096}
+                          max={32768}
+                          step={4096}
+                          disabled={activeRunning || applying}
+                          value={geneticConfig.holdoutRounds}
+                          onChange={(e) =>
+                            handleKnobChange(
+                              "holdoutRounds",
+                              Number(e.currentTarget.value),
+                              4096,
+                              32768,
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                  </details>
+                </div>
+              )}
+
+              <fieldset
+                className="opt-fieldset"
+                data-tour="optimize-priority"
+                disabled={applying}
+              >
+                <legend className="studio-preview-sr-only">Priorities</legend>
+                <div className="opt-rail-sec">
+                  <h3>
+                    Priority goal
+                    {!isLattice && activeRunning ? " (frozen)" : ""}
+                  </h3>
+                  <div
+                    className="opt-prio-pills"
+                    role="group"
+                    aria-label="Priority presets"
+                  >
+                    {(
+                      Object.entries(fitPresets) as [
+                        Exclude<FitPreset, "custom">,
+                        (typeof fitPresets)[Exclude<FitPreset, "custom">],
+                      ][]
+                    ).map(([key, entry]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={priority.preset === key ? "on" : undefined}
+                        aria-pressed={priority.preset === key}
+                        onClick={() => actions.setPreset(key)}
+                      >
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+                  <details
+                    className="opt-knobs-details"
+                    open={priority.mode === "advanced"}
+                    onToggle={(e) => {
+                      const open = e.currentTarget.open;
+                      if ((open ? "advanced" : "basic") !== priority.mode) {
+                        actions.setMode(open ? "advanced" : "basic");
+                      }
+                    }}
+                  >
+                    <summary>
+                      Advanced weights ({priority.weights.rtp} /{" "}
+                      {priority.weights.hit} / {priority.weights.edits} /{" "}
+                      {priority.weights.diversity})
+                    </summary>
+                    <div className="opt-knobs-grid">
+                      {fitGoals.map((goal) => (
+                        <label key={goal.key} className="opt-knob">
+                          <span>
+                            {goal.label} ({priority.weights[goal.key]})
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            aria-label={goal.label}
+                            style={{ accentColor: goalPalette[goal.key] }}
+                            disabled={
+                              goal.key === "rtp" && targets.rtp === null
+                            }
+                            value={priority.weights[goal.key]}
+                            onChange={(e) =>
+                              actions.setWeight(
+                                goal.key,
+                                Number(e.currentTarget.value),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                </div>
+              </fieldset>
+
+              <details className="opt-knobs-details">
+                <summary>
+                  Protected values ({protectedItems.length}{" "}
+                  {protectedItems.length === 1 ? "rule" : "rules"})
+                </summary>
+                {protectedItems.length > 0 ? (
+                  <ul className="opt-prot-list">
+                    {protectedItems.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="opt-fine" style={{ marginTop: "6px" }}>
+                    No locked or bounded values yet. Locks set in Symbols,
+                    Reels, or Paytable always apply.
+                  </p>
+                )}
+              </details>
+
+              <button
+                type="button"
+                className="studio-preview-primary"
+                style={{ width: "100%", minHeight: "34px" }}
+                disabled={!canStart}
+                onClick={startRun}
+              >
+                {isLattice ? "Run comparison" : "Run evolution"}
+              </button>
+            </div>
+          ) : (
+            <div className="opt-rail-body">
+              {isLattice && selectedLatticeRow && activeReport ? (
+                <LatticeCandidateInspector
+                  draft={currentDraft}
+                  rankLabel={selectedRankCode}
+                  reportState={activeReport}
+                  selectedRow={selectedLatticeRow}
+                  weights={priority.weights}
+                  applying={applying}
+                  canApply={canApplySelected}
+                  onApply={() => void actions.apply()}
+                  onBack={() => setInspectorMode("tuning")}
+                />
+              ) : (
+                selectedGeneticRow &&
+                activeGeneticReport && (
+                  <GeneticCandidateInspector
+                    draft={currentDraft}
+                    rankLabel={selectedRankCode}
+                    reportState={activeGeneticReport}
+                    selectedRow={selectedGeneticRow}
+                    weights={priority.weights}
+                    applying={applying}
+                    canApply={canApplySelected}
+                    onApply={() => void actions.apply()}
+                    onBack={() => setInspectorMode("tuning")}
+                  />
+                )
+              )}
+            </div>
+          )}
+        </div>
+      </StageInspector>
+    </div>
+  );
+}
+
+function GeneticCandidateInspector({
+  draft,
+  rankLabel,
+  reportState,
+  selectedRow,
+  weights,
+  applying,
+  canApply,
+  onApply,
+  onBack,
+}: {
+  draft: LinesDraft;
+  rankLabel: string;
+  reportState: GeneticReportState;
+  selectedRow: GeneticReportState["ranking"][number];
+  weights: FitWeights;
+  applying: boolean;
+  canApply: boolean;
+  onApply: () => void;
+  onBack: () => void;
+}) {
+  const cand = selectedRow.candidate;
+  const metrics = geneticCandidateMetrics(cand);
+  const baseMetrics =
+    reportState.comparison.report.baseline ??
+    reportState.comparison.report.baselineTraining;
+  const verified = reportState.comparison.report.holdoutVerified;
+  const rtpCi = holdoutRtpCi(cand.holdoutConfidence);
+  const hitCi = holdoutHitCi(cand.holdoutConfidence, metrics);
+  const totalLoss = fractionNumber(selectedRow.loss);
+
+  return (
+    <>
+      <div className="opt-cand-hero">
+        <div className="opt-cand-hero-top">
+          <strong>
+            Champion {rankLabel} ·{" "}
+            {verified
+              ? "Holdout verified"
+              : `Gen ${cand.firstGeneration} (training)`}
+          </strong>
+          <span className="opt-hash-pill">
+            {reportState.preview
+              ? `${shortHash(cand.snapshotHash)} ✓`
+              : "Verifying…"}
+          </span>
+        </div>
+        <small className="opt-muted">
+          {verified
+            ? `${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} fresh holdout rounds · canonical hash verified`
+            : `${reportState.comparison.report.trainingRounds} shared training rounds`}
+        </small>
+        <div className="opt-cand-stats">
+          <div className="opt-cand-stat">
+            <span>{verified ? "Holdout RTP (95% CI)" : "Training RTP"}</span>
+            <b className="opt-green">
+              {baseMetrics
+                ? `${metricsToRtpPct(baseMetrics).toFixed(1)}% → `
+                : ""}
+              {metricsToRtpPct(metrics).toFixed(1)}%
+            </b>
+            <small>
+              {rtpCi
+                ? `${rtpCi.range} (±${rtpCi.halfPp.toFixed(1)}pp)`
+                : `${metrics.rounds.toLocaleString("en-US")} rounds`}
+            </small>
+          </div>
+          <div className="opt-cand-stat">
+            <span>{verified ? "Holdout Hit (95% CI)" : "Training Hit"}</span>
+            <b className="opt-cyan">
+              {baseMetrics
+                ? `${metricsToHitPct(baseMetrics).toFixed(1)}% → `
+                : ""}
+              {metricsToHitPct(metrics).toFixed(1)}%
+            </b>
+            <small>
+              {hitCi.range} (±{hitCi.halfPp.toFixed(1)}pp)
+            </small>
+          </div>
+        </div>
+      </div>
+
+      {reportState.problem && (
+        <p className="opt-disclosure-note" role="alert">
+          {reportState.problem}
+        </p>
       )}
+
+      <div
+        className="opt-rail-sec"
+        role="region"
+        aria-label="Candidate changes"
+      >
+        <h3>
+          Verified parameter diff{" "}
+          <span className="opt-green">
+            {cand.editCount} {cand.editCount === 1 ? "edit" : "edits"}
+          </span>
+        </h3>
+        <CandidateDiffList
+          original={draft}
+          preview={reportState.preview}
+          geneticEdits={cand.edits}
+        />
+      </div>
+
+      <div className="opt-rail-sec">
+        <h3>
+          Priority loss ·{" "}
+          <span className="opt-green">{totalLoss.toFixed(3)}</span>
+        </h3>
+        <LossBreakdownBars losses={selectedRow.losses} weights={weights} />
+      </div>
+
+      <div style={{ display: "grid", gap: "6px" }}>
+        <button
+          type="button"
+          className="studio-preview-primary"
+          data-tour="optimize-apply"
+          style={{ width: "100%", minHeight: "34px" }}
+          disabled={!canApply}
+          onClick={onApply}
+        >
+          {applying
+            ? "Applying…"
+            : reportState.preview
+              ? `Apply Champion ${rankLabel}`
+              : "Verifying canonical hash…"}
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline"
+          style={{ width: "100%" }}
+          onClick={onBack}
+        >
+          Edit search tuning
+        </button>
+      </div>
+    </>
+  );
+}
+
+function LatticeCandidateInspector({
+  draft,
+  rankLabel,
+  reportState,
+  selectedRow,
+  weights,
+  applying,
+  canApply,
+  onApply,
+  onBack,
+}: {
+  draft: LinesDraft;
+  rankLabel: string;
+  reportState: LatticeReportState;
+  selectedRow: LatticeReportState["ranking"][number];
+  weights: FitWeights;
+  applying: boolean;
+  canApply: boolean;
+  onApply: () => void;
+  onBack: () => void;
+}) {
+  const cand = selectedRow.candidate;
+  const baseMetrics = reportState.comparison.report.baseline;
+  const hitCi = hitInterval(cand.metrics);
+  const totalLoss = fractionNumber(selectedRow.loss);
+  const editCount = fitEditCount(
+    cand,
+    reportState.comparison.scoring.usesVariants,
+  );
+
+  return (
+    <>
+      <div className="opt-cand-hero">
+        <div className="opt-cand-hero-top">
+          <strong>Candidate {cand.iteration} · Lattice</strong>
+          <span className="opt-hash-pill">
+            {reportState.preview
+              ? `${shortHash(cand.snapshotHash)} ✓`
+              : "Verifying…"}
+          </span>
+        </div>
+        <small className="opt-muted">
+          {reportState.comparison.report.rounds} shared rounds ·{" "}
+          {reportState.comparison.report.method}
+        </small>
+        <div className="opt-cand-stats">
+          <div className="opt-cand-stat">
+            <span>Natural RTP</span>
+            <b className="opt-green">
+              {baseMetrics ? `${percent(rtp(baseMetrics))} → ` : ""}
+              {percent(rtp(cand.metrics))}
+            </b>
+            <small>{reportState.comparison.report.rounds} rounds</small>
+          </div>
+          <div className="opt-cand-stat">
+            <span>Natural Hit (95% CI)</span>
+            <b className="opt-cyan">
+              {baseMetrics ? `${percent(hit(baseMetrics))} → ` : ""}
+              {percent(hit(cand.metrics))}
+            </b>
+            <small>{hitCi.range}</small>
+          </div>
+        </div>
+      </div>
+
+      {reportState.problem && (
+        <p className="opt-disclosure-note" role="alert">
+          {reportState.problem}
+        </p>
+      )}
+
+      <div
+        className="opt-rail-sec"
+        role="region"
+        aria-label="Candidate changes"
+      >
+        <h3>
+          Verified parameter diff{" "}
+          <span className="opt-green">
+            {editCount} {editCount === 1 ? "edit" : "edits"}
+          </span>
+        </h3>
+        <CandidateDiffList
+          original={draft}
+          preview={reportState.preview}
+          latticeCandidate={cand}
+          latticeVariants={reportState.comparison.settings.variants}
+        />
+      </div>
+
+      <div className="opt-rail-sec">
+        <h3>
+          Priority loss ·{" "}
+          <span className="opt-green">{totalLoss.toFixed(3)}</span>
+        </h3>
+        <LossBreakdownBars losses={selectedRow.losses} weights={weights} />
+      </div>
+
+      <div style={{ display: "grid", gap: "6px" }}>
+        <button
+          type="button"
+          className="studio-preview-primary"
+          data-tour="optimize-apply"
+          style={{ width: "100%", minHeight: "34px" }}
+          disabled={!canApply}
+          onClick={onApply}
+        >
+          {applying
+            ? "Applying…"
+            : reportState.preview
+              ? `Apply Candidate ${rankLabel}`
+              : "Verifying canonical hash…"}
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline"
+          style={{ width: "100%" }}
+          onClick={onBack}
+        >
+          Edit search tuning
+        </button>
+      </div>
+    </>
+  );
+}
+
+function LossBreakdownBars({
+  losses,
+  weights,
+}: {
+  losses: FitLosses;
+  weights: FitWeights;
+}) {
+  return (
+    <div className="opt-loss-bars">
+      {fitGoals.map((goal) => {
+        const lossVal = losses[goal.key];
+        const numeric = lossVal === null ? 0 : fractionNumber(lossVal);
+        const pct = Math.min(100, numeric * 140);
+        return (
+          <div key={goal.key} className="opt-lbar-row">
+            <div className="opt-lbar-top">
+              <span>
+                {goal.label} (wt {weights[goal.key]})
+              </span>
+              <b>{lossVal === null ? "—" : numeric.toFixed(3)}</b>
+            </div>
+            <div className="opt-lbar-track">
+              <i
+                style={{
+                  width: `${pct.toFixed(0)}%`,
+                  background: goalPalette[goal.key],
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

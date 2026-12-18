@@ -19,9 +19,11 @@ import { orchardFreeSpins } from "./orchard-free-spins";
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps Lattice (lines-optimizer-v1) as the default strategy in Slice 2", () => {
+it("defaults Optimize to Genetic (lines-optimizer-v2) in Slice 3 while retaining Lattice (BFS)", () => {
   const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
   const fit = fitSession(draft);
+  expect(fit.strategy.get()).toBe("genetic");
+  fit.setStrategy("lattice");
   expect(fit.strategy.get()).toBe("lattice");
 });
 
