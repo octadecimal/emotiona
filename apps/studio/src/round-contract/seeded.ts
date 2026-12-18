@@ -1,4 +1,12 @@
 import { amount, array, ensure, id, index, object, version } from "./wire";
+import {
+  composedEvaluatorVersion,
+  defaultDimensions,
+  holdScopes,
+  maxComposedSteps,
+  readDimensions,
+} from "./composed";
+import type { GridDimensions, HoldScope } from "./composed";
 import { independentEvaluatorVersion, maxCellWeight } from "./independent";
 import { freeSpinsVersion, verifyFreeSpins } from "./free-spins";
 import {
@@ -42,14 +50,67 @@ function readVariable(input: unknown) {
   }
 }
 
-function readPayload(input: unknown) {
+function readHeldCells(
+  input: unknown,
+  dimensions: GridDimensions,
+): { position: [number, number]; scope: HoldScope }[] {
+  return array(input, (entry) => {
+    const wire = object(entry, "position scope");
+    const [column, row] = array(wire.position, index, 2);
+    ensure(
+      column !== undefined &&
+        column < dimensions.reels &&
+        row !== undefined &&
+        row < dimensions.rows,
+      "invalid held cell position",
+    );
+    const scope = holdScopes.find((item) => item === wire.scope);
+    ensure(scope !== undefined, "invalid held cell scope");
+    return { position: [column, row], scope };
+  });
+}
+
+function readLockedValues(
+  input: unknown,
+  dimensions: GridDimensions,
+): [[number, number], bigint][] {
+  return array(input, (entry) => {
+    ensure(
+      Array.isArray(entry) && entry.length === 2,
+      "invalid locked coin value",
+    );
+    const [column, row] = array(entry[0], index, 2);
+    ensure(
+      column !== undefined &&
+        column < dimensions.reels &&
+        row !== undefined &&
+        row < dimensions.rows,
+      "invalid locked coin position",
+    );
+    return [[column, row], amount(entry[1])];
+  });
+}
+
+function readPayload(
+  input: unknown,
+  dimensions: GridDimensions = defaultDimensions,
+  allowNullCells = false,
+) {
   ensure(
     typeof input === "object" && input !== null && "kind" in input,
     "missing event kind",
   );
   const { kind } = input;
   switch (kind) {
-    case "round-started":
+    case "round-started": {
+      const hasDimensions =
+        "dimensions" in input && input.dimensions !== undefined;
+      const wire = object(input, hasDimensions ? "kind dimensions" : "kind");
+      return {
+        kind,
+        ...(hasDimensions && { dimensions: readDimensions(wire.dimensions) }),
+      };
+    }
     case "spin-started":
     case "feature-entered":
     case "feature-exited":
@@ -64,22 +125,60 @@ function readPayload(input: unknown) {
       return { kind, id: seededId(wire.id), bound, value, rejected };
     }
     case "grid-revealed": {
-      const wire = object(input, "kind stops columns");
+      const hasHeld = "heldCells" in input && input.heldCells !== undefined;
+      const hasLocked =
+        "lockedValues" in input && input.lockedValues !== undefined;
+      const wire = object(
+        input,
+        `kind stops columns${hasHeld ? " heldCells" : ""}${hasLocked ? " lockedValues" : ""}`,
+      );
+      const cellReader = allowNullCells
+        ? (cell: unknown) => (cell === null ? null : seededId(cell))
+        : seededId;
       return {
         kind,
-        stops: array(wire.stops, u32, 5),
-        columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
+        stops: array(wire.stops, u32, dimensions.reels),
+        columns: array(
+          wire.columns,
+          (column) => array(column, cellReader, dimensions.rows),
+          dimensions.reels,
+        ),
+        ...(hasHeld && {
+          heldCells: readHeldCells(wire.heldCells, dimensions),
+        }),
+        ...(hasLocked && {
+          lockedValues: readLockedValues(wire.lockedValues, dimensions),
+        }),
       };
     }
     case "cells-revealed": {
-      const wire = object(input, "kind columns");
+      const hasHeld = "heldCells" in input && input.heldCells !== undefined;
+      const hasLocked =
+        "lockedValues" in input && input.lockedValues !== undefined;
+      const wire = object(
+        input,
+        `kind columns${hasHeld ? " heldCells" : ""}${hasLocked ? " lockedValues" : ""}`,
+      );
+      const cellReader = allowNullCells
+        ? (cell: unknown) => (cell === null ? null : seededId(cell))
+        : seededId;
       return {
         kind,
-        columns: array(wire.columns, (column) => array(column, seededId, 3), 5),
+        columns: array(
+          wire.columns,
+          (column) => array(column, cellReader, dimensions.rows),
+          dimensions.reels,
+        ),
+        ...(hasHeld && {
+          heldCells: readHeldCells(wire.heldCells, dimensions),
+        }),
+        ...(hasLocked && {
+          lockedValues: readLockedValues(wire.lockedValues, dimensions),
+        }),
       };
     }
     case "grid-transformed":
-      return readGridTransformation(input);
+      return readGridTransformation(input, dimensions);
     case "variable-set": {
       const {
         scope,
@@ -107,7 +206,10 @@ function readPayload(input: unknown) {
     }
     case "win-rules-evaluated": {
       const wire = object(input, "kind candidates");
-      return { kind, candidates: readWinCandidates(wire.candidates) };
+      return {
+        kind,
+        candidates: readWinCandidates(wire.candidates, dimensions),
+      };
     }
     case "award-applied": {
       const wire = object(input, "kind id requested");
@@ -126,14 +228,19 @@ function readPayload(input: unknown) {
   }
 }
 
-function readEvent(input: unknown, readTotal: typeof amount) {
+function readEvent(
+  input: unknown,
+  readTotal: typeof amount,
+  dimensions: GridDimensions,
+  allowNullCells: boolean,
+) {
   const wire = object(input, "sequence modePath delta runningTotal payload");
   return {
     sequence: index(wire.sequence),
     modePath: array(wire.modePath, seededId),
     delta: amount(wire.delta),
     runningTotal: readTotal(wire.runningTotal),
-    payload: readPayload(wire.payload),
+    payload: readPayload(wire.payload, dimensions, allowNullCells),
   };
 }
 
@@ -186,12 +293,53 @@ export function readSeededEvents(
   input: unknown,
   continuationCap?: bigint,
   readTotal = amount,
+  maxEventSteps = maxSteps,
+  explicitDimensions?: GridDimensions,
 ) {
   ensure(
-    Array.isArray(input) && input.length >= 2 && input.length <= maxSteps + 2,
+    Array.isArray(input) && input.length >= 2,
     "expected a complete sequence of round events",
   );
-  const events = array(input, (event) => readEvent(event, readTotal));
+  // Peek round-started dimensions so self-contained v8 ledgers validate without a snapshot.
+  let dimensions = explicitDimensions ?? defaultDimensions;
+  let hasV8Dimensions = explicitDimensions !== undefined;
+  const rawFirst: unknown = input[0];
+  if (
+    typeof rawFirst === "object" &&
+    rawFirst !== null &&
+    "payload" in rawFirst
+  ) {
+    const rawPayload: unknown = rawFirst.payload;
+    if (
+      typeof rawPayload === "object" &&
+      rawPayload !== null &&
+      "dimensions" in rawPayload
+    ) {
+      const rawDims: unknown = rawPayload.dimensions;
+      if (rawDims !== undefined) {
+        const parsedDims = readDimensions(rawDims);
+        if (explicitDimensions) {
+          ensure(
+            parsedDims.reels === explicitDimensions.reels &&
+              parsedDims.rows === explicitDimensions.rows,
+            "round dimensions mismatch",
+          );
+        }
+        dimensions = parsedDims;
+        hasV8Dimensions = true;
+      }
+    }
+  }
+  const effectiveStepCap = hasV8Dimensions
+    ? Math.max(maxEventSteps, maxComposedSteps)
+    : maxEventSteps;
+  ensure(
+    input.length <= effectiveStepCap + 2,
+    "expected a complete sequence of round events",
+  );
+  const events = array(input, (event) =>
+    readEvent(event, readTotal, dimensions, hasV8Dimensions),
+  );
   const first = events[0];
   const last = events.at(-1);
   ensure(
@@ -289,12 +437,13 @@ function readExecution(
   input: unknown,
   maximumReturn: ReturnType<typeof readRoundMaximumReturn>,
   expected?: ExpectedRoundExecution,
+  stepCap = maxSteps,
 ) {
   const rules = object(input, "stepLimit cap");
   const limit = u32(rules.stepLimit);
   const cap = rules.cap === null ? null : amount(rules.cap);
   ensure(
-    limit >= 1 && limit <= maxSteps && cap !== 0n,
+    limit >= 1 && limit <= stepCap && cap !== 0n,
     "invalid execution rules",
   );
   if (expected) {
@@ -313,6 +462,8 @@ function readSettledEvents(
   input: unknown,
   { limit, cap }: ReturnType<typeof readExecution>,
   maximumReturn: ReturnType<typeof readRoundMaximumReturn>,
+  stepCap = maxSteps,
+  dimensions?: GridDimensions,
 ) {
   const continuationCap =
     maximumReturn?.policy.kind === "capped-continuation"
@@ -322,6 +473,8 @@ function readSettledEvents(
     input,
     continuationCap,
     maximumReturn ? roundAward : amount,
+    stepCap,
+    dimensions,
   );
   ensure(
     ledger.events.length - (ledger.completion === "hard-cap" ? 2 : 1) <= limit,
@@ -374,9 +527,14 @@ export function readSeededRound(
   expected?: ExpectedRoundExecution,
 ) {
   const hasPolicy = carriesMaximumReturn(input);
+  const hasDimensions =
+    typeof input === "object" &&
+    input !== null &&
+    "dimensions" in input &&
+    input.dimensions !== undefined;
   const wire = object(
     input,
-    `version streamVersion evaluatorVersion snapshotId seed wager rules total events${hasPolicy ? " maximumReturn" : ""}`,
+    `version streamVersion evaluatorVersion${hasDimensions ? " dimensions" : ""} snapshotId seed wager rules total events${hasPolicy ? " maximumReturn" : ""}`,
   );
   const maximumReturn = readRoundMaximumReturn(wire.maximumReturn);
   ensure(!hasPolicy || maximumReturn, "missing maximum return data");
@@ -392,9 +550,19 @@ export function readSeededRound(
       freeSpinsVersion,
       topologyEvaluatorVersion,
       gridEffectsVersion,
+      composedEvaluatorVersion,
     ].includes(evaluator),
     "unsupported evaluator version",
   );
+  const composed = evaluator === composedEvaluatorVersion;
+  ensure(
+    composed === hasDimensions,
+    "Evaluator 8 rounds require explicit grid dimensions",
+  );
+  const dimensions = hasDimensions
+    ? readDimensions(wire.dimensions)
+    : undefined;
+  const stepCap = composed ? maxComposedSteps : maxSteps;
   ensure(
     /^[0-9a-f]{64}$/.test(seededId(wire.snapshotId)),
     "invalid snapshot identity",
@@ -404,14 +572,34 @@ export function readSeededRound(
     "invalid seed",
   );
   ensure(amount(wire.wager) === 1_000_000n, "invalid total wager");
-  const execution = readExecution(wire.rules, maximumReturn, expected);
-  const ledger = readSettledEvents(wire.events, execution, maximumReturn);
+  const execution = readExecution(wire.rules, maximumReturn, expected, stepCap);
+  const ledger = readSettledEvents(
+    wire.events,
+    execution,
+    maximumReturn,
+    stepCap,
+    dimensions,
+  );
   const { events, total, completion } = ledger;
+  const first = events[0];
+  if (composed) {
+    ensure(
+      first?.payload.kind === "round-started" &&
+        first.payload.dimensions !== undefined,
+      "Evaluator 8 rounds require dimensions in round-started.",
+    );
+  } else {
+    ensure(
+      first?.payload.kind === "round-started" &&
+        first.payload.dimensions === undefined,
+      "Unexpected dimensions in round-started.",
+    );
+  }
   const freeSpins = evaluator === freeSpinsVersion;
   const gridEffects = evaluator === gridEffectsVersion;
   if (freeSpins) verifyFreeSpins(ledger);
   if (gridEffects) verifyGridEffects(ledger);
-  else
+  else if (!composed)
     ensure(
       events.every(({ payload }) => payload.kind !== "grid-transformed"),
       "Unexpected grid transformation.",
@@ -441,7 +629,7 @@ export function readSeededRound(
           .every(({ payload }) => payload.kind === "award-applied"),
       "invalid independent cell ledger",
     );
-  } else if (!freeSpins && !gridEffects) {
+  } else if (!freeSpins && !gridEffects && !composed) {
     ensure(
       events.every(({ payload }) => payload.kind !== "cells-revealed"),
       "invalid grid source for evaluator",
@@ -494,13 +682,13 @@ export function readSeededRound(
         ),
       "Win Rules credits disagree with the accepted trace.",
     );
-  } else if (!freeSpins && !gridEffects) {
+  } else if (!freeSpins && !gridEffects && !composed) {
     ensure(
       traces.length === 0,
       "Unexpected Win Rules trace for this evaluator.",
     );
   }
-  return { events, maximumReturn };
+  return { events, maximumReturn, ...(dimensions && { dimensions }) };
 }
 
 function verifySettlement(

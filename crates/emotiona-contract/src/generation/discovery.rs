@@ -413,7 +413,7 @@ impl Generation<'_> {
             return self.describe_free_spins(index, round, payout);
         }
         if self.snapshot.grid_effects().is_some() {
-            return self.describe_grid_effects(index, round, grid, payout);
+            return self.describe_grid_effects(index, round, &grid, payout);
         }
         let credits: Vec<_> = round
             .events()
@@ -452,7 +452,7 @@ impl Generation<'_> {
                     ))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            if let Some(active_grid) = win_rules.project_grid(grid) {
+            if let Some(active_grid) = win_rules.project_grid(&grid) {
                 return Ok(Outcome {
                     ordinal: index,
                     seed: self.settings.seed(index),
@@ -473,11 +473,11 @@ impl Generation<'_> {
                 payout,
                 raw_award,
                 trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
-                grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", grid)?,
+                grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", &grid)?,
                 pattern_hash: digest_hex(b"emotiona-win-rules-pattern-v4\0", &pattern)?,
                 experience_hash: digest_hex(
                     b"emotiona-win-rules-experience-v4\0",
-                    &(grid, &pattern, &credits, reason),
+                    &(&grid, &pattern, &credits, reason),
                 )?,
             });
         }
@@ -497,11 +497,11 @@ impl Generation<'_> {
             payout,
             raw_award,
             trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
-            grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", grid)?,
+            grid_hash: digest_hex(b"emotiona-lines-grid-v1\0", &grid)?,
             pattern_hash: digest_hex(b"emotiona-lines-pattern-v1\0", &pattern)?,
             experience_hash: digest_hex(
                 b"emotiona-lines-experience-v1\0",
-                &(grid, &pattern, &credits, reason),
+                &(&grid, &pattern, &credits, reason),
             )?,
         })
     }
@@ -605,8 +605,8 @@ impl Generation<'_> {
         let mut state = Vec::new();
         for event in round.events() {
             match &event.payload {
-                Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
-                    grids.push(columns.as_ref());
+                Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
+                    grids.push(columns);
                 }
                 Payload::WinRulesEvaluated {
                     candidates: evaluated,
@@ -662,13 +662,22 @@ impl Generation<'_> {
     }
 }
 
-pub(super) fn revealed_grid(round: &GeneratedRound) -> Option<&[[String; 3]; 5]> {
+pub(super) fn revealed_grid(round: &GeneratedRound) -> Option<[[String; 3]; 5]> {
     round
         .events()
         .iter()
         .find_map(|event| match &event.payload {
-            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
-                Some(columns.as_ref())
+            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
+                if columns.len() != 5 || columns.iter().any(|c| c.len() != 3) {
+                    return None;
+                }
+                let mut out: [[String; 3]; 5] = Default::default();
+                for (reel, col) in columns.iter().enumerate() {
+                    for (row, cell) in col.iter().enumerate() {
+                        out[reel][row] = cell.clone()?;
+                    }
+                }
+                Some(out)
             }
             _ => None,
         })

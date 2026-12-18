@@ -42,7 +42,7 @@ pub(super) fn check_events(capabilities: &[EventCapability], events: &[Event]) -
             Payload::FeatureEntered | Payload::FeatureExited => Some(FeatureTransitions),
             Payload::VariableSet { .. } => Some(ScopedVariables),
             Payload::GridTransformed(_) => Some(GridTransformations),
-            Payload::RoundStarted
+            Payload::RoundStarted { .. }
             | Payload::SpinStarted
             | Payload::Drawn { .. }
             | Payload::GridRevealed { .. }

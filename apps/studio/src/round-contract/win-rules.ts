@@ -1,4 +1,4 @@
-import { amount, array, ensure, object } from "./wire";
+import { amount, array, ensure, index, object } from "./wire";
 import {
   activeCells,
   adjacencies,
@@ -10,6 +10,7 @@ import {
   topologyKinds,
   topologyWork,
 } from "./topology";
+import type { Layout } from "./topology";
 
 export const winRulesVersion = 4;
 
@@ -265,6 +266,247 @@ export function readWinRules(
   };
 }
 
+export function readWinRulesV8(
+  input: unknown,
+  definition: RuleDefinition,
+  dimensions: { readonly reels: number; readonly rows: number },
+  layout: Layout | undefined,
+  roundMultiplier = 1,
+) {
+  const wire = object(input, "between stack wilds multipliers rules");
+  const cells = layout
+    ? activeCells(layout).length
+    : dimensions.reels * dimensions.rows;
+  const between = choice(wire.between, betweenModes);
+  const stack = choice(wire.stack, stackingModes);
+  const enabled = new Set(definition.symbols);
+  const symbol = (value: unknown) => {
+    const id = ruleId(value);
+    ensure(
+      enabled.has(id),
+      "Remove references to disabled symbols in Win Rules first.",
+    );
+    return id;
+  };
+  const symbols = (value: unknown) =>
+    unique(array(value, symbol), (id) => id).sort(byId);
+  const wilds = unique(
+    array(wire.wilds, (value) => {
+      const entry = object(value, "symbolId excludes ownPay");
+      return {
+        symbolId: symbol(entry.symbolId),
+        excludes: symbols(entry.excludes),
+        ownPay: bool(entry.ownPay),
+      };
+    }),
+    (entry) => entry.symbolId,
+  ).sort((a, b) => byId(a.symbolId, b.symbolId));
+  const multipliers = unique(
+    array(wire.multipliers, (value) => {
+      const entry = object(value, "symbolId factor scope");
+      return {
+        symbolId: symbol(entry.symbolId),
+        factor: integer(entry.factor, 2, 16),
+        scope: choice(entry.scope, multiplierScopes),
+      };
+    }),
+    (entry) => entry.symbolId,
+  ).sort((a, b) => byId(a.symbolId, b.symbolId));
+  const rules = unique(
+    array(wire.rules, (value) => {
+      const rawKind =
+        typeof value === "object" && value !== null && "kind" in value
+          ? value.kind
+          : undefined;
+      const geometry =
+        rawKind === "cluster"
+          ? " adjacency"
+          : rawKind === "pattern"
+            ? " patterns"
+            : "";
+      const entry = object(
+        value,
+        "id kind direction minimum priority exclusive overlap within symbols awards" +
+          geometry,
+      );
+      const kind = choice(entry.kind, ruleKinds);
+      const limit =
+        kind === "line" || kind === "ways" ? dimensions.reels : cells;
+      const minimum = integer(entry.minimum, 1, limit);
+      const rule = {
+        id: ruleId(entry.id),
+        kind,
+        direction: choice(entry.direction, directions),
+        minimum,
+        priority: integer(entry.priority, 0, 65535),
+        exclusive: bool(entry.exclusive),
+        overlap: bool(entry.overlap),
+        within: choice(entry.within, withinModes),
+        symbols: symbols(entry.symbols),
+        awards: unique(
+          array(entry.awards, (awardVal) => {
+            const award = object(awardVal, "count amount");
+            const payout = amount(award.amount);
+            ensure(payout > 0n, "Enter a positive grid award.");
+            return {
+              count: integer(award.count, minimum, limit),
+              amount: payout.toString(),
+            };
+          }),
+          ({ count }) => String(count),
+        ).sort((a, b) => a.count - b.count),
+      };
+      ensure(
+        kind === "line"
+          ? rule.awards.length === 0
+          : rule.symbols.length > 0 &&
+              (kind === "ways" || rule.direction === "left-to-right") &&
+              rule.awards.length > 0,
+        "Grid rules need qualifying symbols and awards. Line rules use the paytable.",
+      );
+      ensure(
+        (kind === "pattern") === (entry.patterns !== undefined) &&
+          (kind === "cluster") === (entry.adjacency !== undefined),
+        "Patterns need geometry and clusters need explicit adjacency.",
+      );
+      if (layout && kind === "line")
+        ensure(
+          definition.lines.every(({ rows }) =>
+            rows.every((row, reel) => isActive(layout, [reel, row])),
+          ),
+          "Enabled paylines must use active cells.",
+        );
+      return {
+        ...rule,
+        ...(kind === "cluster" && {
+          adjacency: choice(entry.adjacency, adjacencies),
+        }),
+        ...(kind === "pattern" && {
+          patterns: readPatterns(
+            entry.patterns,
+            layout,
+            rule.awards,
+            dimensions,
+          ),
+        }),
+      };
+    }),
+    (rule) => rule.id,
+  ).sort((a, b) => b.priority - a.priority || byId(a.id, b.id));
+  ensure(
+    rules.length >= 1 && rules.length <= 8,
+    "Configure one to eight win rules.",
+  );
+
+  const allOverlap = rules.every((rule) => rule.overlap);
+  const canCollapseWays = (rule: (typeof rules)[number]) => {
+    if (rule.kind !== "ways" || !allOverlap) return false;
+    if (rule.within === "sum" || rule.within === "highest") return true;
+    const qualifying = rule.symbols.filter((sym) => {
+      const w = wilds.find((item) => item.symbolId === sym);
+      return !w || w.ownPay;
+    });
+    if (qualifying.length <= 1 || wilds.length === 0) return true;
+    let sharedMask: string | undefined;
+    for (const wild of wilds) {
+      const mask = qualifying.map((sym) => !wild.excludes.includes(sym));
+      const count = mask.filter(Boolean).length;
+      if (count <= 1) continue;
+      if (
+        wild.ownPay &&
+        qualifying.includes(wild.symbolId) &&
+        multipliers.some(
+          (m) => m.symbolId === wild.symbolId && m.scope === "substitution",
+        )
+      ) {
+        return false;
+      }
+      const key = mask.map(Number).join("");
+      if (sharedMask === undefined) sharedMask = key;
+      else if (sharedMask !== key) return false;
+    }
+    return true;
+  };
+
+  const factor = (grid: boolean) =>
+    BigInt(
+      Math.max(
+        1,
+        ...multipliers
+          .filter(({ scope }) => !grid || scope === "grid")
+          .map(({ factor }) => factor),
+      ),
+    );
+  const gridFactor = factor(true);
+  const matchFactor = factor(false);
+  const maxU64 = (1n << 64n) - 1n;
+  const maxBudget = maxU64 / BigInt(roundMultiplier);
+  const scale = (count: bigint) =>
+    stack === "highest"
+      ? matchFactor
+      : stack === "product"
+        ? matchFactor ** count * gridFactor ** (BigInt(cells) - count)
+        : 1n +
+          count * (matchFactor - 1n) +
+          (BigInt(cells) - count) * (gridFactor - 1n);
+
+  const reelSizes = layout
+    ? layout.heights.map(
+        (height, reel) =>
+          height - layout.inactive.filter(([column]) => column === reel).length,
+      )
+    : Array.from({ length: dimensions.reels }, () => dimensions.rows);
+
+  let work = 0;
+  for (const rule of rules) {
+    const awards =
+      rule.kind === "line"
+        ? definition.awards.filter(
+            ({ symbolId, count }) =>
+              count >= rule.minimum &&
+              (rule.symbols.length === 0 || rule.symbols.includes(symbolId)),
+          )
+        : rule.awards;
+    work +=
+      rule.kind === "ways" || rule.kind === "pattern" || rule.kind === "cluster"
+        ? topologyWork(layout, rule, dimensions, canCollapseWays(rule))
+        : awards.length *
+          (rule.kind === "line"
+            ? definition.lines.length * (rule.direction === "both" ? 2 : 1)
+            : rule.symbols.length);
+    for (const award of awards) {
+      let maxWays = 1n;
+      if (rule.kind === "ways") {
+        const dirs =
+          rule.direction === "both"
+            ? [reelSizes, [...reelSizes].reverse()]
+            : rule.direction === "right-to-left"
+              ? [[...reelSizes].reverse()]
+              : [reelSizes];
+        for (const sizes of dirs) {
+          const prod = sizes
+            .slice(0, award.count)
+            .reduce((acc, size) => acc * BigInt(size), 1n);
+          if (prod > maxWays) maxWays = prod;
+        }
+      }
+      const total = BigInt(award.amount) * scale(BigInt(award.count)) * maxWays;
+      ensure(
+        total <= maxBudget,
+        "A multiplied award can exceed the exact payout limit.",
+      );
+    }
+  }
+  ensure(work <= candidateLimit, "Win Rules exceed the 4000 candidate limit.");
+  return {
+    between,
+    stack,
+    wilds,
+    multipliers,
+    rules,
+  };
+}
+
 export type WinRules = ReturnType<typeof readWinRules>;
 export const classicWinRules: WinRules = {
   between: "sum",
@@ -299,23 +541,35 @@ const dispositions = [
   "other-rule",
 ] as const;
 
-export function readWinCandidates(input: unknown) {
+export function readWinCandidates(
+  input: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+) {
   ensure(
     Array.isArray(input) && input.length <= candidateLimit,
     "Invalid Win Rules trace.",
   );
+  const maxCells = dimensions.reels * dimensions.rows;
   return unique(
     array(input, (value) => {
+      const hasWays =
+        typeof value === "object" &&
+        value !== null &&
+        "ways" in value &&
+        value.ways !== undefined;
       const entry = object(
         value,
-        "id ruleId lineId symbolId positions base bonuses multiplier amount disposition",
+        `id ruleId lineId symbolId positions base bonuses multiplier amount disposition${hasWays ? " ways" : ""}`,
       );
       const positions = unique(
-        array(entry.positions, readWinPosition),
+        array(entry.positions, (pos) => readCell(pos, dimensions)),
         (position) => position.join(),
       );
       ensure(
-        positions.length > 0 && positions.length <= 15,
+        positions.length > 0 && positions.length <= maxCells,
         "Invalid win positions.",
       );
       const base = amount(entry.base);
@@ -329,12 +583,14 @@ export function readWinCandidates(input: unknown) {
         array(entry.bonuses, (value) => {
           const bonus = object(value, "position factor");
           return {
-            position: readWinPosition(bonus.position),
+            position: readCell(bonus.position, dimensions),
             factor: integer(bonus.factor, 2, 16),
           };
         }),
         ({ position }) => position.join(),
       );
+      const ways = hasWays ? index(entry.ways) : undefined;
+      if (ways !== undefined) ensure(ways >= 1, "Invalid ways count.");
       return {
         id: ruleId(entry.id),
         ruleId: ruleId(entry.ruleId),
@@ -346,6 +602,7 @@ export function readWinCandidates(input: unknown) {
         multiplier,
         amount: payout,
         disposition: choice(entry.disposition, dispositions),
+        ...(ways !== undefined && { ways }),
       };
     }),
     ({ id }) => id,

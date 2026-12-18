@@ -183,7 +183,7 @@ fn inactive_symbols_do_not_create_seeded_diversity() {
         let Payload::GridRevealed { columns, .. } = &replay.events()[7].payload else {
             panic!("expected a real cyclic reveal");
         };
-        if columns[0][0] == "a" {
+        if columns[0][0].as_deref() == Some("a") {
             raw_columns.insert(columns[0].clone());
             grids.insert(&outcome.grid_hash);
             experiences.insert(&outcome.experience_hash);

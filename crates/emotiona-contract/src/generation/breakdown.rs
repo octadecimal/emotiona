@@ -299,16 +299,21 @@ fn record_round(
             sequence: event.sequence,
         };
         match &event.payload {
-            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => {
+            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
                 first_grid.get_or_insert(event.sequence);
                 grid_sequence = event.sequence;
-                grid = columns
-                    .each_ref()
-                    .map(|column| column.each_ref().map(|cell| Some(cell.as_str())));
+                grid = std::array::from_fn(|reel| {
+                    std::array::from_fn(|row| {
+                        columns
+                            .get(reel)
+                            .and_then(|c| c.get(row))
+                            .and_then(|cell| cell.as_deref())
+                    })
+                });
                 if generation.snapshot.win_rules().is_none() {
-                    let columns = columns
-                        .each_ref()
-                        .map(|column| column.each_ref().map(String::as_str));
+                    let columns: [[&str; 3]; 5] = std::array::from_fn(|reel| {
+                        std::array::from_fn(|row| grid[reel][row].unwrap_or(""))
+                    });
                     classic = trace_grid(&generation.snapshot.snapshot().definition, &columns)
                         .into_iter()
                         .filter_map(|trace| {
@@ -325,10 +330,15 @@ fn record_round(
             }
             Payload::GridTransformed(change) => {
                 grid_sequence = event.sequence;
-                grid = change
-                    .after
-                    .each_ref()
-                    .map(|column| column.each_ref().map(Option::as_deref));
+                grid = std::array::from_fn(|reel| {
+                    std::array::from_fn(|row| {
+                        change
+                            .after
+                            .get(reel)
+                            .and_then(|c| c.get(row))
+                            .and_then(|cell| cell.as_deref())
+                    })
+                });
                 candidates.clear();
                 collection = Some((format!("grid-{}.collection", event.sequence), change));
             }

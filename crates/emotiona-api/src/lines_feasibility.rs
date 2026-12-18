@@ -69,6 +69,9 @@ fn calculate(bytes: &[u8]) -> Result<Response, ApiError> {
                 "Set a positive Lines cap in millionths of the wager.",
                 Some("plan.cap"),
             ),
+            SupportError::Enumeration(EnumerationError::UnsupportedEvaluator) => {
+                ApiError::invalid_spec("draft")
+            }
             _ => ApiError::internal(),
         })?;
     let support = match evidence.natural() {

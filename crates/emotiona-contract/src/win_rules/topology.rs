@@ -1,16 +1,20 @@
-use super::{Candidate, Direction, Grid, Kind, Position, Rule, WinRules, all_positions};
-use crate::{require, resolution::Object};
+use super::{Candidate, Direction, Kind, Position, Rule, WinRules};
+use crate::{
+    composed::{DEFAULT_DIMENSIONS, GridDimensions},
+    require,
+    resolution::Object,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeSet;
 
 pub const EVALUATOR_VERSION: u32 = 6;
 const MAX_PATTERNS: usize = 32;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
-    heights: [usize; 5],
-    inactive: Vec<Position>,
+    pub(crate) heights: Vec<usize>,
+    pub(crate) inactive: Vec<Position>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,19 +35,40 @@ pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 impl Layout {
+    pub fn full(dimensions: GridDimensions) -> Self {
+        Self {
+            heights: vec![dimensions.rows; dimensions.reels],
+            inactive: Vec::new(),
+        }
+    }
+
     pub fn is_active(&self, [reel, row]: Position) -> bool {
         self.heights.get(reel).is_some_and(|&height| row < height)
             && !self.inactive.contains(&[reel, row])
     }
 
-    pub(super) fn positions(&self) -> impl Iterator<Item = Position> + '_ {
-        all_positions().filter(|&position| self.is_active(position))
+    pub(crate) fn positions_for(
+        &self,
+        dimensions: GridDimensions,
+    ) -> impl Iterator<Item = Position> + '_ {
+        dimensions
+            .positions()
+            .filter(|&position| self.is_active(position))
     }
 
     pub(super) fn normalize(&mut self) -> Result<(), &'static str> {
+        self.normalize_for(DEFAULT_DIMENSIONS)
+    }
+
+    pub(crate) fn normalize_for(&mut self, dimensions: GridDimensions) -> Result<(), &'static str> {
+        dimensions.validate()?;
         require(
-            self.heights.iter().all(|height| (1..=3).contains(height)),
-            "Use one to three rows on each of five reels",
+            self.heights.len() == dimensions.reels
+                && self
+                    .heights
+                    .iter()
+                    .all(|height| (1..=dimensions.rows).contains(height)),
+            "Layout heights must match grid dimensions",
         )?;
         self.inactive.sort_unstable();
         require(
@@ -55,13 +80,27 @@ impl Layout {
             "Inactive cells must be unique and inside the layout",
         )?;
         require(
-            (0..5).all(|reel| self.positions().any(|[column, _]| reel == column)),
+            (0..dimensions.reels).all(|reel| {
+                self.positions_for(dimensions)
+                    .any(|[column, _]| reel == column)
+            }),
             "Keep at least one active cell on each reel",
         )
     }
 
-    pub(super) fn directional_counts(&self, direction: Direction) -> [usize; 5] {
-        reels(direction).map(|reel| self.positions().filter(|&[col, _]| col == reel).count())
+    pub(super) fn directional_counts(
+        &self,
+        dimensions: GridDimensions,
+        direction: Direction,
+    ) -> Vec<usize> {
+        reels_for(dimensions.reels, direction)
+            .into_iter()
+            .map(|reel| {
+                self.positions_for(dimensions)
+                    .filter(|&[col, _]| col == reel)
+                    .count()
+            })
+            .collect()
     }
 }
 
@@ -73,17 +112,22 @@ impl Rule {
     pub(super) fn normalize_topology(
         &mut self,
         layout: Option<&Layout>,
+        dimensions: GridDimensions,
+        v8_layout_optional: bool,
     ) -> Result<(), &'static str> {
         require(
             (self.kind == Kind::Pattern) == self.patterns.is_some()
                 && (self.kind == Kind::Cluster) == self.adjacency.is_some(),
             "Patterns need geometry and clusters need explicit adjacency",
         )?;
-        if self.is_topology() {
+        if self.is_topology() && !v8_layout_optional {
             require(layout.is_some(), "Topology rules require an active layout")?;
         }
+        let is_active = |cell: Position| match layout {
+            Some(layout) => layout.is_active(cell),
+            None => cell[0] < dimensions.reels && cell[1] < dimensions.rows,
+        };
         if let Some(patterns) = &mut self.patterns {
-            let layout = layout.ok_or("Patterns require an active layout")?;
             require(
                 (1..=MAX_PATTERNS).contains(&patterns.len()),
                 "Configure 1–32 patterns per rule",
@@ -92,7 +136,7 @@ impl Rule {
                 cells.sort_unstable();
                 require(
                     !cells.is_empty()
-                        && cells.iter().all(|&cell| layout.is_active(cell))
+                        && cells.iter().all(|&cell| is_active(cell))
                         && cells.windows(2).all(|pair| pair[0] != pair[1])
                         && self.awards.iter().any(|award| award.count == cells.len()),
                     "Each pattern needs distinct active cells and an award at its size",
@@ -107,67 +151,108 @@ impl Rule {
         Ok(())
     }
 
-    pub(super) fn topology_work(&self, layout: &Layout) -> usize {
+    pub(super) fn topology_work(
+        &self,
+        layout: Option<&Layout>,
+        dimensions: GridDimensions,
+        collapsed_ways: bool,
+    ) -> usize {
+        let cell_count = match layout {
+            Some(layout) => layout.positions_for(dimensions).count(),
+            None => dimensions.cells(),
+        };
         let per_symbol = match self.kind {
+            Kind::Ways if collapsed_ways => directions(self.direction).count(),
             Kind::Ways => directions(self.direction)
                 .map(|direction| {
-                    let counts = layout.directional_counts(direction);
+                    let counts = match layout {
+                        Some(layout) => layout.directional_counts(dimensions, direction),
+                        None => vec![dimensions.rows; dimensions.reels],
+                    };
                     self.awards
                         .iter()
-                        .map(|award| counts[..award.count].iter().product::<usize>())
-                        .sum::<usize>()
+                        .map(|award| {
+                            counts[..award.count]
+                                .iter()
+                                .fold(1_usize, |acc, &c| acc.saturating_mul(c))
+                        })
+                        .fold(0_usize, usize::saturating_add)
                 })
-                .sum(),
+                .fold(0_usize, usize::saturating_add),
             Kind::Cluster => self
                 .awards
                 .iter()
-                .map(|award| layout.positions().count() / award.count)
+                .map(|award| cell_count / award.count)
                 .sum(),
             Kind::Pattern => self.patterns.as_ref().map_or(0, Vec::len),
             _ => unreachable!("only topology rules have topology work"),
         };
-        per_symbol * self.symbols.len()
+        per_symbol.saturating_mul(self.symbols.len())
     }
 }
 
-fn reels(direction: Direction) -> [usize; 5] {
+pub(super) fn reels_for(reels: usize, direction: Direction) -> Vec<usize> {
     if direction == Direction::RightToLeft {
-        [4, 3, 2, 1, 0]
+        (0..reels).rev().collect()
     } else {
-        [0, 1, 2, 3, 4]
+        (0..reels).collect()
     }
 }
 
-fn directions(configured: Direction) -> impl Iterator<Item = Direction> {
+pub(super) fn directions(configured: Direction) -> impl Iterator<Item = Direction> {
     [Direction::LeftToRight, Direction::RightToLeft]
         .into_iter()
         .filter(move |&direction| configured == Direction::Both || configured == direction)
 }
 
 impl WinRules {
-    pub(super) fn topology_candidates(
+    pub(super) fn topology_candidates_for(
         &self,
-        layout: &Layout,
-        grid: &Grid<'_>,
+        dimensions: GridDimensions,
+        layout: Option<&Layout>,
+        grid: &[Vec<Option<&str>>],
         rule: &Rule,
+        collapse_ways: bool,
+        all_rules_overlap: bool,
     ) -> Vec<Candidate> {
+        if rule.kind == Kind::Ways && collapse_ways && all_rules_overlap {
+            return self.ways_candidates_collapsed(dimensions, layout, grid, rule);
+        }
         let mut candidates = Vec::new();
+        let active_positions: Vec<Position> = match layout {
+            Some(layout) => layout.positions_for(dimensions).collect(),
+            None => dimensions.positions().collect(),
+        };
         for symbol in rule.symbols.iter().filter(|symbol| self.own_pay(symbol)) {
-            let matches = |[reel, row]: Position| self.matches(grid[reel][row], symbol);
-            let matched: Vec<_> = layout.positions().filter(|&cell| matches(cell)).collect();
+            let matches = |[reel, row]: Position| {
+                grid.get(reel)
+                    .and_then(|col| col.get(row))
+                    .and_then(|cell| *cell)
+                    .is_some_and(|actual| self.matches(actual, symbol))
+            };
+            let matched: Vec<_> = active_positions
+                .iter()
+                .copied()
+                .filter(|&cell| matches(cell))
+                .collect();
             let mut add = |cells, amount| {
-                candidates.push(self.candidate(rule, grid, None, symbol, cells, amount));
+                candidates.push(
+                    self.candidate_for(dimensions, layout, rule, grid, None, symbol, cells, amount),
+                );
             };
             match rule.kind {
                 Kind::Ways => {
                     for direction in directions(rule.direction) {
-                        let columns = reels(direction).map(|reel| {
-                            matched
-                                .iter()
-                                .copied()
-                                .filter(|cell| cell[0] == reel)
-                                .collect::<Vec<_>>()
-                        });
+                        let columns: Vec<Vec<Position>> = reels_for(dimensions.reels, direction)
+                            .into_iter()
+                            .map(|reel| {
+                                matched
+                                    .iter()
+                                    .copied()
+                                    .filter(|cell| cell[0] == reel)
+                                    .collect::<Vec<_>>()
+                            })
+                            .collect();
                         let span = columns
                             .iter()
                             .take_while(|column| !column.is_empty())
@@ -226,7 +311,7 @@ impl WinRules {
     }
 }
 
-fn ways(
+pub(super) fn ways(
     columns: &[Vec<Position>],
     selected: &mut Vec<Position>,
     add: &mut impl FnMut(Vec<Position>),

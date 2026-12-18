@@ -43,8 +43,13 @@ impl SnapshotIdentity {
     }
 
     pub fn rules(&self) -> Rules {
+        let step_limit = if self.evaluator_version == crate::composed::EVALUATOR_VERSION {
+            crate::composed::MAX_STEPS_V8
+        } else {
+            MAX_STEPS
+        };
         Rules {
-            step_limit: MAX_STEPS,
+            step_limit,
             cap: Some(self.cap),
         }
     }

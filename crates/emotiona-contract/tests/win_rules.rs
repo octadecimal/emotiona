@@ -411,12 +411,24 @@ fn both_sources_credit_the_same_oracle_grid_and_keep_source_identity() {
         assert_eq!(replay.total(), Amount(7_000_000).into());
         let revealed = if cells { 17 } else { 7 };
         match &replay.events()[revealed].payload {
-            Payload::CellsRevealed { columns: actual } if cells => {
-                assert_eq!(actual.as_ref(), &columns)
+            Payload::CellsRevealed {
+                columns: actual, ..
+            } if cells => {
+                let actual: Vec<Vec<&str>> = actual
+                    .iter()
+                    .map(|col| col.iter().map(|c| c.as_deref().unwrap_or("")).collect())
+                    .collect();
+                assert_eq!(actual, columns)
             }
             Payload::GridRevealed {
                 columns: actual, ..
-            } if !cells => assert_eq!(actual.as_ref(), &columns),
+            } if !cells => {
+                let actual: Vec<Vec<&str>> = actual
+                    .iter()
+                    .map(|col| col.iter().map(|c| c.as_deref().unwrap_or("")).collect())
+                    .collect();
+                assert_eq!(actual, columns)
+            }
             _ => panic!("unexpected reveal"),
         }
         let Payload::WinRulesEvaluated { candidates } = &replay.events()[revealed + 1].payload

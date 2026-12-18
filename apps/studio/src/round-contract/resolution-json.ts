@@ -1,24 +1,29 @@
 const MAX_BYTES = 256 * 1024;
+const MAX_BYTES_V8 = 1024 * 1024;
 
 export const linesLimits = {
   modes: 32,
   symbols: 128,
-  strips: 5,
+  strips: 8,
   independentWeights: 128,
   stops: 4096,
-  rows: 5,
-  lines: 243,
-  awards: 640,
+  rows: 8,
+  lines: 1024,
+  awards: 1024,
   amount: 31,
   rules: 8,
   patterns: 32,
-  pattern: 15,
+  pattern: 64,
   wilds: 128,
   multipliers: 128,
   excludes: 128,
   actions: 8,
   refill: 128,
   values: 8,
+  features: 8,
+  heights: 8,
+  inactive: 64,
+  from: 8,
 } as const;
 
 export function requireValue(
@@ -30,10 +35,10 @@ export function requireValue(
 
 // JSON.parse alone erases duplicate keys and integer spelling. Read the bounded
 // structure before returning any values to the schema reader.
-export function readDraftJson(text: string): unknown {
+export function readDraftJson(text: string, maxBytes = MAX_BYTES_V8): unknown {
   requireValue(
-    text.length <= MAX_BYTES &&
-      new TextEncoder().encode(text).length <= MAX_BYTES,
+    text.length <= maxBytes &&
+      new TextEncoder().encode(text).length <= maxBytes,
     "draft exceeds byte limit",
   );
   // Frame strings here and let JSON.parse check escapes and control characters.
@@ -64,7 +69,7 @@ export function readDraftJson(text: string): unknown {
     const result = Object.create(null) as Record<string, unknown>;
     let token = next();
     if (token === "}") return result;
-    const max = depth === 1 ? 12 : field === "rule" ? 11 : 10;
+    const max = depth === 1 ? 15 : field === "rule" ? 11 : 10;
     for (let count = 0; count < max; count++) {
       const key = string(token);
       requireValue(!Object.hasOwn(result, key), "duplicate JSON key");
@@ -123,5 +128,17 @@ export function readDraftJson(text: string): unknown {
     /^[ \t\n\r]*$/u.test(text.slice(position)),
     "trailing JSON data",
   );
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).evaluatorVersion !== 8
+  ) {
+    requireValue(
+      text.length <= MAX_BYTES &&
+        new TextEncoder().encode(text).length <= MAX_BYTES,
+      "draft exceeds byte limit",
+    );
+  }
   return value;
 }
