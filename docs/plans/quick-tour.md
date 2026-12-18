@@ -1,8 +1,8 @@
 # Studio 1.x Quick Tour and Welcome Tour Prominence
 
-**Status:** active
+**Status:** complete
 
-Proposed on Dec 17, 2026 following the Quick Tour and Welcome Screen brainstorm. Builds directly on the completed [Studio 1.x interactive guided tour](studio-tour.md) engine and [Studio Generation live demo dashboard](generation-demo-dashboard.md).
+Proposed on Dec 17, 2026 following the Quick Tour and Welcome Screen brainstorm. Builds directly on the completed [Studio 1.x interactive guided tour](studio-tour.md) engine and [Studio Generation live demo dashboard](generation-demo-dashboard.md). Slice 1 merged in `#284`.
 
 [Planning index](../plans.md) · [Studio 1.x interactive guided tour](studio-tour.md) · [Studio Generation live demo dashboard](generation-demo-dashboard.md)
 
@@ -46,16 +46,13 @@ Meanwhile, the Welcome screen in [host.tsx](../../apps/studio/src/studio-preview
 
 ### Slice 1: Quick Tour (~50s), Option A Welcome hero prominence, and Help menu integration
 
-- **Status:** in progress
+- **Status:** merged in #284
 - **Merge:** after testing
 - **Depends on:** studio-tour/5, generation-demo-dashboard/4
 
-Approved mockup: [Option A Welcome hero (Desktop, 375px, 320px)](mockups/quick-tour/1.html).
+Shipped the 8-step Guided Quick Tour (`launchId: "quick"`, `Quick tour · Step N of 8 · ~Xs left`) across all six Studio 1.x stages—pairing zero-friction `Next` highlights (`Game › Overview`, `Targets`, `Optimize`) with a live Generate **Start search** click into the choreographed vessel/matrix simulation (reusing the run immediately via `sandbox-run.ts`), a 1-click **Chance / Variance** metric switch in `Analyze › Distribution`, a two-step Export Readiness + Round Replay finale, and a wrap-up CTA into the Full Interactive Tour; elevated **Quick Tour (`Guided · ~50s`)** with a reduced-motion-safe sheen sweep beside **Full Tour (`Interactive · ~10m`)** on the Welcome hero and at the top of the `?` Help popover (keeping `Quick Tour`, `Full Tour`, and `Quick start` inside `320×640` mobile viewports with zero horizontal overflow); and defaulted Generate discovery chimes to on with Web Audio unlock on **Start search** / **Play** plus two-tier softer quota-met and brighter saturation chimes.
 
-Implement the 8-step Guided Quick Tour (`launchId: "quick"`) with step count and estimated time-remaining breadcrumbs, the single interactive Generate search beat into the live vessel simulation, the two-step Export Readiness + Round Replay finale, the Quick Tour wrap-up CTA into the Full Tour, the approved Option A Welcome hero with animated Quick Tour sheen and balanced desktop/mobile ergonomics, and dual Quick/Full Tour entries in the `?` Help popover.
+Rules:
 
-Acceptance criteria:
-
-- Clicking **Quick Tour** (`Guided · ~50s`) from Welcome or `?` Help launches the 8-step Quick Tour inside the isolated Orchard Free Spins sandbox with `Quick tour · Step N of 8 · ~Xs left` headers and zero leaks into personal drafts, storage, or `/api/generation/history`.
-- Step 4 highlights **Start search** as an interactive action (with **Skip step** fallback) and auto-advances into Step 5's live vessel-filling simulation (`generate:replay`), followed by Analyze, Export Readiness, Export Round Replay, and the wrap-up card with a one-click jump into the Full Tour.
-- Welcome hero matches [1.html](mockups/quick-tour/1.html) at desktop and phone widths (`375px`, `320×640`), respects `prefers-reduced-motion: reduce`, keeps `Quick Tour`, `Full Tour`, and `Quick start` visible in viewport with zero horizontal overflow at `320×640`, and passes unit tests + `studio-welcome.spec.ts` + `studio-tour.spec.ts`.
+- Keep `Quick Tour`, `Full Tour`, and `Quick start` visible in viewport with zero horizontal overflow at `320×640` phone widths, and gate the Quick Tour sheen/glow keyframes strictly behind `@media (prefers-reduced-motion: no-preference)`.
+- Keep `playBucketChime(frequency, offsetSeconds = 0, options?)` backward-compatible for callers omitting `options`, and default Generate chimes to on (`localStorage.getItem("emotiona:generation-chimes") !== "off"`) with gesture unlock on Start search and Play/Replay.
