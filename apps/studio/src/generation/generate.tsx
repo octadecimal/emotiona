@@ -1354,7 +1354,11 @@ function GenerateWorkspace({
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const storage = selection?.storage ?? "persistent";
-  const { active: stageActive, openInspector } = useStageInspector();
+  const {
+    active: stageActive,
+    openInspector,
+    closeInspector,
+  } = useStageInspector();
   const isTablet = useIsTabletViewport();
   const isPhone = useIsPhoneViewport();
   const targets = useStudioSelector(
@@ -1368,7 +1372,7 @@ function GenerateWorkspace({
   const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
     value.targets ? retainedOutcomesFloor(value.targets) : 0,
   );
-  const defaultPreset: PresetName = tourHost?.active ? "Preview" : "Standard";
+  const defaultPreset: PresetName = "Standard";
   const [selectedPreset, setSelectedPreset] =
     useState<PresetName>(defaultPreset);
   const [customMode, setCustomMode] = useState(false);
@@ -1509,6 +1513,9 @@ function GenerateWorkspace({
       setLaunchedJobId(id);
       setRailMode("bucket");
       publish(next);
+      if (isPhone) {
+        closeInspector();
+      }
       emitTourEvent({ type: "generate:started", jobId: id });
     } catch (error) {
       unregisterTourEphemeralJob(id);

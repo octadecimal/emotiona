@@ -93,10 +93,10 @@ async function waitForSavedGeneration(
       cleanup();
       reject(
         new Error(
-          "The Preview search did not finish in time. Retry to continue.",
+          "The Standard search did not finish in time. Retry to continue.",
         ),
       );
-    }, 30_000);
+    }, 60_000);
 
     const check = () => {
       if (signal.aborted) {
@@ -143,7 +143,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="overview-grid"]',
       title: "Author real slot math visually",
-      body: "You’re looking at Orchard Free Spins in an isolated sandbox—a live 5×3 slot with multi-tier symbols, cyclic reel strips, paylines, and Star-triggered Free Spins. Click any tile to inspect it, or press Next.",
+      body: "You’re looking at Orchard Free Spins in an isolated sandbox: a live 5×3 slot with multi-tier symbols, cyclic reel strips, paylines, and Star-triggered Free Spins. Click any tile to inspect it, or press Next.",
       allowTargetInteraction: true,
       entry: { stage: "game", gameView: "Overview" },
       before: async (ctx, signal) => {
@@ -184,7 +184,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="optimize-card"]',
       title: "Fit parameters automatically",
-      body: "Optimize tests bounded parameter edits against your targets while protecting locked symbols, reel stops, and paytable rules—ranking candidate improvements before you run a full pool search.",
+      body: "Optimize tests bounded parameter edits against your targets while protecting locked symbols, reel stops, and paytable rules, ranking candidate improvements before you run a full pool search.",
       allowTargetInteraction: true,
       entry: { stage: "optimize" },
       before: async (ctx, signal) => {
@@ -207,7 +207,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "action",
       target: '[data-tour="generate-start"]',
       title: "Start a live Rust seed search",
-      body: "Click Start search to run an ephemeral 512-seed deterministic job against the Rust backend—then watch every payout vessel fill in real time.",
+      body: "Click Start search to run an ephemeral 10,000-seed Standard search against the Rust backend, then watch every payout vessel fill in real time.",
       entry: { stage: "generate", resetCanonicalDraft: true },
       before: async (ctx, signal) => {
         await openRunConsole(ctx, '[data-tour="generate-start"]', signal);
@@ -264,9 +264,9 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="generate-discovery"]',
       title: "Watch payout vessels saturate live",
-      body: "Every spin is deterministically seeded, sorted into its payout vessel, and streamed through the 48-cell decision matrix—with pause/resume checkpoints and pool diversity fitting. Scrub or replay anytime.",
+      body: "Every spin is deterministically seeded, sorted into its payout vessel, and streamed through the 48-cell decision matrix, with pause/resume checkpoints and pool diversity fitting. Scrub or replay anytime.",
       allowTargetInteraction: true,
-      preparingMessage: "Running 512-seed Preview search…",
+      preparingMessage: "Running 10,000-seed Standard search…",
       entry: { stage: "generate" },
       before: async (ctx, signal) => {
         if ((ctx.generation?.()?.saved.length ?? 0) === 0) {
@@ -302,7 +302,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "action",
       target: '[data-tour="analyze-metric-switch"]',
       title: "Compare Chance, RTP, and Variance",
-      body: "Switch to Chance or Variance to see how each payout band shifts between hit frequency, return share, and volatility—computed in exact rational math from your run.",
+      body: "Switch to Chance or Variance to see how each payout band shifts between hit frequency, return share, and volatility, computed in exact rational math from your run.",
       autoAdvance: false,
       entry: {
         stage: "analyze",
@@ -372,7 +372,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="export-replay-board"]',
       title: "Replay any recorded round step-by-step",
-      body: "Every exported round replays deterministically from its frozen package. Click Next → on the board to step through a recorded Free Spins round, or press Next to finish.",
+      body: "Every exported round replays deterministically from its frozen package. Click Next → on the board to step through a recorded Free Spins round, or press Next to continue.",
       allowTargetInteraction: true,
       preparingMessage: "Loading deterministic replay…",
       entry: { stage: "export", exportView: "Round replay", requiresRun: true },
@@ -394,6 +394,25 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
             restart.click();
           }
         }
+      },
+    },
+  },
+  {
+    stage: "analyze",
+    stageLabel: "Analyze",
+    remainingSeconds: 2,
+    step: {
+      id: "quick-generated-stats",
+      kind: "explain",
+      target: '[data-tour="analyze-overview"]',
+      title: "Review generated run statistics",
+      body: "Analyze summarizes the verified pool’s Final RTP, Hit rate, and standard deviation alongside exact payout ranges and percentile bounds, ready for your own experiments.",
+      allowTargetInteraction: true,
+      preparingMessage: "Loading generated run statistics…",
+      entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
+      before: async (ctx, signal) => {
+        await ctx.closeSheet?.(signal);
+        await waitForSelector(ctx, '[data-tour="analyze-overview"]', signal);
       },
     },
   },

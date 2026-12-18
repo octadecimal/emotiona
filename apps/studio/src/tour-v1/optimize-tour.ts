@@ -197,7 +197,7 @@ export const optimizeSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="optimize-card"]',
     title: "Co-evolve parameters with Holdout Verification",
-    body: "Optimize runs a deterministic Rust Genetic Algorithm across unlocked paytable awards, base reel counts, and Free Spins weights—then re-scores top finalists on fresh holdout rounds before enabling Apply.",
+    body: "Optimize runs a deterministic Rust Genetic Algorithm across unlocked paytable awards, base reel counts, and Free Spins weights, then re-scores top finalists on fresh holdout rounds before enabling Apply.",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       ensureGeneticTourConfig(asLinesDraft(ctx));

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,6 +15,8 @@ import {
 } from "../studio-preview/inspector-slot";
 import type { EditorProps } from "../studio-preview/registry";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import * as generationClient from "./client";
 import type { GenerationJob, RetentionPolicy } from "./client";
 import { Generate } from "./generate";
 import { readLiveGeneration } from "./live-state";
@@ -132,13 +140,17 @@ const noopOpen = () => undefined;
 
 function InspectorShell({
   openInspector = noopOpen,
+  closeInspector = noopOpen,
   children,
 }: {
   openInspector?: () => void;
+  closeInspector?: () => void;
   children: ReactNode;
 }) {
-  const { store, metadataByStage, setStageHost } =
-    useStageInspectorHost(openInspector);
+  const { store, metadataByStage, setStageHost } = useStageInspectorHost(
+    openInspector,
+    closeInspector,
+  );
   const title = metadataByStage.generate?.title ?? "Inspector";
   return (
     <StageInspectorHostProvider store={store}>
@@ -146,6 +158,7 @@ function InspectorShell({
         stageId="generate"
         active={true}
         openInspector={openInspector}
+        closeInspector={closeInspector}
       >
         <main>{children}</main>
         <aside aria-label={title}>
@@ -727,5 +740,72 @@ describe("Generate extension bounds and defaults", () => {
     expect(submitBtn).toBeDisabled();
     fireEvent.click(screen.getByLabelText("Search payout targets only"));
     expect(submitBtn).toBeEnabled();
+  });
+
+  it("closes the inspector on mobile when starting a search", async () => {
+    const openInspector = vi.fn();
+    const closeInspector = vi.fn();
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media === "(max-width: 640px)",
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.mocked(readLiveGeneration).mockReturnValue(null);
+    mockState.roundTargetsRevision = undefined;
+    mockState.selection = {
+      owner: "test-owner",
+      current: null,
+      report: null,
+      saved: [],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    const submitSpy = vi
+      .spyOn(generationClient, "submitGeneration")
+      .mockResolvedValue({
+        id: "job-mobile-1",
+        state: "queued",
+        cursor: 0,
+        seedCount: 10_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: null,
+        failure: null,
+      });
+
+    try {
+      const mobileDraft = {
+        revision: { get: () => ({ id: 1, value: orchardFreeSpins }) },
+      } as unknown as EditorProps<LinesDraft>["draft"];
+      render(
+        <InspectorShell
+          openInspector={openInspector}
+          closeInspector={closeInspector}
+        >
+          <Generate
+            draft={mobileDraft}
+            stage="generate"
+            available={["generate", "targets"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      const consoleRail = screen.getByRole("complementary", {
+        name: "Search console",
+      });
+      fireEvent.click(
+        within(consoleRail).getByRole("button", { name: /Start search/u }),
+      );
+
+      await waitFor(() => {
+        expect(submitSpy).toHaveBeenCalledTimes(1);
+        expect(closeInspector).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      submitSpy.mockRestore();
+    }
   });
 });

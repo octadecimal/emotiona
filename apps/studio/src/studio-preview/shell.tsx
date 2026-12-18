@@ -386,7 +386,7 @@ function DraftMenu<Draft>({
               </>
             ) : sandbox ? (
               <p className="studio-preview-muted">
-                Tour sandbox — changes stay temporary and are never saved.
+                Tour sandbox: changes stay temporary and are never saved.
               </p>
             ) : (
               historyNode
@@ -1006,6 +1006,15 @@ export function StudioShell<Draft>({
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
   }, [draft, phone]);
+  const closeInspector = useCallback(() => {
+    if (draft.pending.get()) return;
+    if (phone) {
+      setPhoneSheetOpen(false);
+      setPanel(null);
+    } else if (panel === "inspector") {
+      setPanel(null);
+    }
+  }, [draft, panel, phone]);
   const inspect = useCallback(
     (selected: StudioSelection) => {
       if (draft.pending.get()) return;
@@ -1018,7 +1027,7 @@ export function StudioShell<Draft>({
     store: inspectorHostStore,
     metadataByStage,
     setStageHost,
-  } = useStageInspectorHost(openInspector);
+  } = useStageInspectorHost(openInspector, closeInspector);
   const editorProps: EditorProps<Draft> = {
     draft,
     stage,
@@ -1467,6 +1476,7 @@ export function StudioShell<Draft>({
                       stageId={id}
                       active={active}
                       openInspector={openInspector}
+                      closeInspector={closeInspector}
                     >
                       <section aria-label={stages[id]}>
                         <View {...editorProps} />

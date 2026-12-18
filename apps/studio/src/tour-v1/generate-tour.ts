@@ -47,10 +47,10 @@ async function waitForSavedGeneration(
       cleanup();
       reject(
         new Error(
-          "The Preview search did not finish in time. Retry to continue.",
+          "The Standard search did not finish in time. Retry to continue.",
         ),
       );
-    }, 30_000);
+    }, 60_000);
 
     const check = () => {
       if (signal.aborted) {
@@ -189,8 +189,8 @@ export const generateSteps: readonly TourStepDef[] = [
     id: "generate-intro",
     kind: "explain",
     target: '[data-tour="generate-budget"]',
-    title: "Frozen snapshots and Preview budgets",
-    body: "Generate freezes your game and targets into an immutable search snapshot with Pause/Resume checkpoints. For this walkthrough, any earlier sandbox tweaks are reset to canonical Orchard Free Spins so the 512-seed Preview preset fills every payout vessel cleanly.",
+    title: "Frozen snapshots and Standard budgets",
+    body: "Generate freezes your game and targets into an immutable search snapshot with Pause/Resume checkpoints. For this walkthrough, any earlier sandbox tweaks are reset to canonical Orchard Free Spins so the 10,000-seed Standard preset fills every payout vessel cleanly.",
     entry: { stage: "generate", resetCanonicalDraft: true },
     before: async (ctx, signal) => {
       await openRunConsole(ctx, '[data-tour="generate-budget"]', signal);
@@ -200,8 +200,8 @@ export const generateSteps: readonly TourStepDef[] = [
     id: "generate-start",
     kind: "action",
     target: '[data-tour="generate-start"]',
-    title: "Start a deterministic Preview search",
-    body: "Click Start search to run an ephemeral 512/512 Preview job with a pinned tour seed. The tour waits for completion on this stage so polling never stalls before moving on.",
+    title: "Start a deterministic Standard search",
+    body: "Click Start search to run an ephemeral 10,000-seed Standard job with a pinned tour seed. The tour waits for completion on this stage so polling never stalls before moving on.",
     entry: { stage: "generate", resetCanonicalDraft: true },
     before: async (ctx, signal) => {
       await openRunConsole(ctx, '[data-tour="generate-start"]', signal);
@@ -250,7 +250,7 @@ export const generateSteps: readonly TourStepDef[] = [
     title: "Watch and replay the discovery simulation",
     body: "Watch the simulation fill each payout vessel and stream seed decisions live. Use the playback bar to pause, change speed, scrub, or click ↺ Replay anytime.",
     allowTargetInteraction: true,
-    preparingMessage: "Running 512-seed Preview search…",
+    preparingMessage: "Running 10,000-seed Standard search…",
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
       if ((ctx.generation?.()?.saved.length ?? 0) === 0) {
@@ -278,7 +278,7 @@ export const generateSteps: readonly TourStepDef[] = [
     title: "Inspect a filled payout vessel",
     body: "Click any payout vessel to open the Bucket inspector and review retained seeds, exact payouts, and saturation caps.",
     autoAdvance: false,
-    preparingMessage: "Running 512-seed Preview search…",
+    preparingMessage: "Running 10,000-seed Standard search…",
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
       if ((ctx.generation?.()?.saved.length ?? 0) === 0) {
@@ -318,7 +318,7 @@ export const generateSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="generate-saved-results"]',
     title: "Select the completed run",
-    body: "Click the completed Result button in Saved results to verify and activate this run—carrying it directly into Pattern Weights, Analyze, and Export.",
+    body: "Click the completed Result button in Saved results to verify and activate this run, carrying it directly into Pattern Weights, Analyze, and Export.",
     entry: { stage: "generate" },
     before: async (ctx, signal) => {
       await waitForSavedGeneration(ctx, signal);

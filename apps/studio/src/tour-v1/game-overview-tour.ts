@@ -15,7 +15,7 @@ export const gameOverviewSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="overview-grid"]',
     title: "Meet the live 5×3 Game overview",
-    body: "This grid previews Orchard Free Spins—six symbols across five paylines, plus Star scatters that trigger Free Spins. Every stage in this tour runs on a temporary sandbox copy so your own drafts stay untouched.",
+    body: "This grid previews Orchard Free Spins: six symbols across five paylines, plus Star scatters that trigger Free Spins. Every stage in this tour runs on a temporary sandbox copy so your own drafts stay untouched.",
     entry: { stage: "game", gameView: "Overview" },
   },
   {

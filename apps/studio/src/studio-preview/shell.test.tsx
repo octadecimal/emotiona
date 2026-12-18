@@ -1420,7 +1420,7 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
     const draft = createStudioDraft(1, Number, "base");
 
     function MobileStage({ draft: d }: EditorProps<number>) {
-      const { openInspector } = useStageInspector();
+      const { openInspector, closeInspector } = useStageInspector();
       return (
         <div>
           <button type="button" onClick={openInspector}>
@@ -1436,6 +1436,9 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
             </button>
             <button type="button" onClick={() => d.setPending(false)}>
               Clear pending
+            </button>
+            <button type="button" onClick={closeInspector}>
+              Close from stage
             </button>
           </StageInspector>
         </div>
@@ -1484,6 +1487,15 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
     );
     await user.click(
       within(dialog).getByRole("button", { name: "Close panels" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Reopen and verify closeInspector() closes PhonePanelsSheet on mobile.
+    await user.click(screen.getByRole("button", { name: "Inspect detail" }));
+    const reopened = screen.getByRole("dialog", { name: "Stage details" });
+    expect(reopened).toBeVisible();
+    await user.click(
+      within(reopened).getByRole("button", { name: "Close from stage" }),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });

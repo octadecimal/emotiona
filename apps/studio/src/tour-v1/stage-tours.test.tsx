@@ -215,7 +215,7 @@ describe("Generate stage tour steps and canonical reset", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "Frozen snapshots and Preview budgets",
+        name: "Frozen snapshots and Standard budgets",
       }),
     ).toBeVisible();
     expect(draft.dirty.get()).toBe(false);
