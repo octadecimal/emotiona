@@ -1249,7 +1249,9 @@ export function StudioShell<Draft>({
             <h1 ref={heading} tabIndex={-1}>
               {title}
             </h1>
-            {registry.contextualHelp && stage !== "generate" && <SelectedRun />}
+            {registry.contextualHelp &&
+              stage !== "generate" &&
+              stage !== "optimize" && <SelectedRun />}
           </div>
           {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
         </div>
