@@ -393,6 +393,7 @@ pub(super) fn resolve_draft_v8(draft: Draft) -> Result<ResolvedSnapshot, String>
         base,
         feature_modes,
         features,
+        fast: std::sync::OnceLock::new(),
     };
 
     let canonical_math = encode_composed_math(&resolved_composed, draft.stream_version)?;
@@ -698,6 +699,7 @@ pub(super) fn read_canonical_composed(bytes: &[u8]) -> Result<ResolvedSnapshot, 
         base,
         feature_modes,
         features,
+        fast: std::sync::OnceLock::new(),
     };
 
     let canonical_math = encode_composed_math(&resolved_composed, stream_version)?;

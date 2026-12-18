@@ -1,0 +1,1006 @@
+use super::{
+    ComposedModeDefinition, FeatureBehavior, GridDimensions, HoldScope, MAX_CELLS, MAX_FEATURES,
+    MAX_REELS, MAX_STEPS_V8, ModeSource, MultiplierConfig, Resolved, StepOn, TriggerTiming, play,
+};
+use crate::{
+    Amount,
+    grid_effects::{ActionKind, Repeat, Selection},
+    maximum_return::{FastRoundOutcome, PolicyKind, RoundAward},
+    resolution::ResolvedSnapshot,
+    round::{Payload, RoundError, Rules},
+    stream::{DrawStream, Seed},
+    win_rules::fast::{EMPTY_SYM, FastWin, FastWinRules},
+};
+use std::{collections::HashMap, num::NonZeroU32};
+
+const FALLBACK_STEP_MARGIN: u32 = 256;
+
+#[derive(Debug)]
+enum WeightedTable<T: Copy> {
+    Direct {
+        bound: NonZeroU32,
+        entries: Vec<T>,
+    },
+    Cumulative {
+        bound: NonZeroU32,
+        entries: Vec<(u32, T)>,
+    },
+}
+
+impl<T: Copy> WeightedTable<T> {
+    fn from_pairs(pairs: &[(T, u32)]) -> Self {
+        let total: u32 = pairs.iter().map(|&(_, w)| w).sum();
+        let bound = NonZeroU32::new(total).expect("validated non-zero distribution");
+        if total <= 4096 {
+            let mut entries = Vec::with_capacity(total as usize);
+            for &(value, weight) in pairs {
+                for _ in 0..weight {
+                    entries.push(value);
+                }
+            }
+            Self::Direct { bound, entries }
+        } else {
+            let mut entries = Vec::with_capacity(pairs.len());
+            let mut acc = 0_u32;
+            for &(value, weight) in pairs {
+                acc += weight;
+                entries.push((acc, value));
+            }
+            Self::Cumulative { bound, entries }
+        }
+    }
+
+    #[inline]
+    fn bound(&self) -> NonZeroU32 {
+        match self {
+            Self::Direct { bound, .. } | Self::Cumulative { bound, .. } => *bound,
+        }
+    }
+
+    #[inline]
+    fn pick(&self, ticket: u32) -> T {
+        match self {
+            Self::Direct { entries, .. } => entries[ticket as usize],
+            Self::Cumulative { entries, .. } => {
+                let idx = entries.partition_point(|&(cum, _)| cum <= ticket);
+                entries[idx].1
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+enum FastSource {
+    Cyclic {
+        strips: Vec<Vec<u16>>,
+        bounds: Vec<NonZeroU32>,
+    },
+    Independent(WeightedTable<u16>),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum FastSelection {
+    All,
+    Symbol(u16),
+    Position(u8),
+    Random,
+}
+
+#[derive(Debug)]
+struct FastAction {
+    kind: ActionKind,
+    select: FastSelection,
+    values: Option<WeightedTable<u64>>,
+    scope: HoldScope,
+}
+
+#[derive(Debug)]
+struct FastGridEffects {
+    repeat: Repeat,
+    limit: u8,
+    refill: Option<WeightedTable<u16>>,
+    actions: Vec<FastAction>,
+}
+
+#[derive(Debug)]
+struct FastMode {
+    source: FastSource,
+    win_rules: FastWinRules,
+    grid_effects: Option<FastGridEffects>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FastFeature {
+    trigger_sym: u16,
+    entry_threshold: usize,
+    timing: TriggerTiming,
+    initial_spins: u32,
+    retrigger_threshold: usize,
+    retrigger_spins: u32,
+    multiplier: MultiplierConfig,
+}
+
+#[derive(Debug)]
+pub(crate) struct FastComposed {
+    dimensions: GridDimensions,
+    inactive_mask: u64,
+    active_mask: u64,
+    global_symbols: Vec<String>,
+    base: FastMode,
+    /// Aligned 1-to-1 with `Resolved.features` (already sorted in canonical priority order).
+    feature_modes: Vec<FastMode>,
+    /// Index into `Resolved.feature_modes` for fallback `evaluate_composed` access.
+    feature_mode_indices: Vec<usize>,
+    features: Vec<FastFeature>,
+    has_reset: bool,
+}
+
+impl FastComposed {
+    pub(crate) fn compile(resolved: &Resolved) -> Self {
+        let dims = resolved.dimensions;
+        let mut inactive_mask = 0_u64;
+        let mut active_mask = 0_u64;
+        for pos in dims.positions() {
+            let bit = dims.bit(pos);
+            if resolved.layout.as_ref().is_none_or(|l| l.is_active(pos)) {
+                active_mask |= bit;
+            } else {
+                inactive_mask |= bit;
+            }
+        }
+
+        // Collect all symbols in sorted lexical order so u16 comparison == &str lexical order.
+        let mut global_symbols: Vec<String> = resolved.base.symbols.clone();
+        for mode in &resolved.feature_modes {
+            global_symbols.extend(mode.symbols.iter().cloned());
+        }
+        global_symbols.sort_unstable();
+        global_symbols.dedup();
+
+        let sym_to_id: HashMap<&str, u16> = global_symbols
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.as_str(), i as u16))
+            .collect();
+        let num_syms = global_symbols.len();
+
+        let compile_mode = |mode: &ComposedModeDefinition| -> FastMode {
+            let source = match &mode.source {
+                ModeSource::Cyclic(strips) => {
+                    let compiled_strips: Vec<Vec<u16>> = strips
+                        .iter()
+                        .map(|strip| strip.iter().map(|s| sym_to_id[s.as_str()]).collect())
+                        .collect();
+                    let bounds: Vec<NonZeroU32> = compiled_strips
+                        .iter()
+                        .map(|s| NonZeroU32::new(s.len() as u32).expect("validated strip"))
+                        .collect();
+                    FastSource::Cyclic {
+                        strips: compiled_strips,
+                        bounds,
+                    }
+                }
+                ModeSource::Independent(weights) => {
+                    let pairs: Vec<(u16, u32)> = weights
+                        .iter()
+                        .map(|(s, w)| (sym_to_id[s.as_str()], *w))
+                        .collect();
+                    FastSource::Independent(WeightedTable::from_pairs(&pairs))
+                }
+            };
+            let win_rules = FastWinRules::compile(
+                &mode.win_rules,
+                &mode.lines,
+                &mode.awards,
+                dims,
+                resolved.layout.as_ref(),
+                &sym_to_id,
+                num_syms,
+            );
+            let grid_effects = mode.grid_effects.as_ref().map(|cfg| {
+                let refill = (!cfg.refill.is_empty()).then(|| {
+                    let pairs: Vec<(u16, u32)> = cfg
+                        .refill
+                        .iter()
+                        .map(|(s, w)| (sym_to_id[s.as_str()], *w))
+                        .collect();
+                    WeightedTable::from_pairs(&pairs)
+                });
+                let actions = cfg
+                    .actions
+                    .iter()
+                    .map(|action| {
+                        let select = match &action.select {
+                            Selection::All => FastSelection::All,
+                            Selection::Random => FastSelection::Random,
+                            Selection::Symbol { id } => {
+                                FastSelection::Symbol(sym_to_id[id.as_str()])
+                            }
+                            Selection::Position { column, row } => {
+                                FastSelection::Position((*column * dims.rows + *row) as u8)
+                            }
+                        };
+                        let values = action.values.as_ref().map(|vals| {
+                            let pairs: Vec<(u64, u32)> =
+                                vals.iter().map(|(amt, w)| (amt.0, *w)).collect();
+                            WeightedTable::from_pairs(&pairs)
+                        });
+                        FastAction {
+                            kind: action.kind,
+                            select,
+                            values,
+                            scope: action.scope.unwrap_or(HoldScope::Spin),
+                        }
+                    })
+                    .collect();
+                FastGridEffects {
+                    repeat: cfg.repeat,
+                    limit: cfg.limit,
+                    refill,
+                    actions,
+                }
+            });
+            FastMode {
+                source,
+                win_rules,
+                grid_effects,
+            }
+        };
+
+        let base = compile_mode(&resolved.base);
+        let has_reset = resolved.features.iter().any(|f| f.behavior.is_reset());
+        let mut feature_modes = Vec::with_capacity(resolved.features.len());
+        let mut feature_mode_indices = Vec::with_capacity(resolved.features.len());
+        let mut features = Vec::with_capacity(resolved.features.len());
+        for feat in &resolved.features {
+            let mode_idx = resolved
+                .feature_modes
+                .iter()
+                .position(|m| m.mode_id == feat.mode_id)
+                .expect("validated feature mode");
+            feature_mode_indices.push(mode_idx);
+            feature_modes.push(compile_mode(&resolved.feature_modes[mode_idx]));
+            let (initial_spins, retrigger_threshold, retrigger_spins, multiplier) =
+                match feat.behavior {
+                    FeatureBehavior::Additive {
+                        initial_spins,
+                        retrigger_threshold,
+                        retrigger_spins,
+                        multiplier,
+                    } => (
+                        initial_spins,
+                        retrigger_threshold,
+                        retrigger_spins,
+                        multiplier,
+                    ),
+                    FeatureBehavior::Reset {
+                        initial_spins,
+                        multiplier,
+                        ..
+                    } => (initial_spins, 1, 1, multiplier),
+                };
+            features.push(FastFeature {
+                trigger_sym: sym_to_id[feat.trigger.symbol_id.as_str()],
+                entry_threshold: feat.trigger.entry_threshold,
+                timing: feat.trigger.timing,
+                initial_spins,
+                retrigger_threshold,
+                retrigger_spins,
+                multiplier,
+            });
+        }
+
+        Self {
+            dimensions: dims,
+            inactive_mask,
+            active_mask,
+            global_symbols,
+            base,
+            feature_modes,
+            feature_mode_indices,
+            features,
+            has_reset,
+        }
+    }
+}
+
+/// Fast policy-aware `Evaluator 8` execution matching [`crate::round::play_resolved_round`]
+/// bit-for-bit across all four `MaximumReturnPolicy` modes without event ledger allocations.
+pub fn fast_outcome(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<FastRoundOutcome, RoundError> {
+    fast_outcome_with_draws(snapshot, seed, cap).map(|(outcome, _)| outcome)
+}
+
+/// Same as [`fast_outcome`], also returning the exact RNG draw count consumed by the round.
+pub fn fast_outcome_with_draws(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<(FastRoundOutcome, u64), RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let resolved = snapshot
+        .composed()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let fast = resolved.fast();
+    if fast.has_reset {
+        return Err(RoundError::Evaluation(
+            "Reset features are not yet supported",
+        ));
+    }
+
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let apply_cap = matches!(
+        policy.map(|p| p.kind),
+        None | Some(PolicyKind::CappedContinuation)
+    );
+    let cap_u128 = u128::from(cap.0);
+
+    let mut stream =
+        DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+    let mut draws = 0_u64;
+    let mut steps = 0_u32;
+    let mut raw = 0_u128;
+    let mut credited = 0_u128;
+
+    let mut grid = [EMPTY_SYM; MAX_CELLS];
+    let mut scratch_wins: Vec<FastWin> = Vec::new();
+
+    let fallback = || -> Result<(FastRoundOutcome, u64), RoundError> {
+        let round = play(
+            snapshot,
+            seed,
+            Rules {
+                step_limit: MAX_STEPS_V8,
+                cap: Some(cap),
+            },
+            None,
+        )?;
+        let draw_count = round
+            .events()
+            .iter()
+            .filter(|e| matches!(e.payload, Payload::Drawn { .. }))
+            .count() as u64;
+        let outcome = match round.maximum_return() {
+            Some(mr) => FastRoundOutcome {
+                raw_award: mr.raw_award,
+                credited_award: mr.credited_award,
+                pool_eligible: mr.pool_eligible,
+            },
+            None => FastRoundOutcome {
+                raw_award: round.total(),
+                credited_award: round.total(),
+                pool_eligible: true,
+            },
+        };
+        Ok((outcome, draw_count))
+    };
+
+    // Base spin
+    let mut base_initial_counts = [0_usize; MAX_FEATURES];
+    let mut base_accumulated_counts = [0_usize; MAX_FEATURES];
+    let mut feature_held = 0_u64;
+
+    let hit_cap = run_spin(
+        fast,
+        resolved,
+        &fast.base,
+        &resolved.base,
+        None,
+        &mut grid,
+        &mut feature_held,
+        &mut stream,
+        &mut draws,
+        &mut steps,
+        &mut raw,
+        &mut credited,
+        cap_u128,
+        stop_at_cap,
+        apply_cap,
+        &mut base_initial_counts,
+        &mut base_accumulated_counts,
+        &mut 0,
+        &mut 0,
+        &mut 1,
+        &mut 1,
+        &mut scratch_wins,
+    )?;
+
+    if hit_cap {
+        if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+            return fallback();
+        }
+        return Ok((
+            FastRoundOutcome {
+                raw_award: RoundAward(credited),
+                credited_award: RoundAward(credited),
+                pool_eligible: true,
+            },
+            draws,
+        ));
+    }
+    if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+        return fallback();
+    }
+
+    // Evaluate all base triggers in canonical order before entering any feature.
+    let mut pending = [0_usize; MAX_FEATURES];
+    let mut pending_len = 0_usize;
+    for (idx, feat) in fast.features.iter().enumerate() {
+        let count = match feat.timing {
+            TriggerTiming::Initial => base_initial_counts[idx],
+            TriggerTiming::Settled => count_sym_fast(&grid, fast.active_mask, feat.trigger_sym),
+            TriggerTiming::Accumulated => base_accumulated_counts[idx],
+        };
+        if count >= feat.entry_threshold {
+            pending[pending_len] = idx;
+            pending_len += 1;
+        }
+    }
+
+    for &feat_idx in &pending[..pending_len] {
+        if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+            return fallback();
+        }
+        let feat = fast.features[feat_idx];
+        let feat_mode = &fast.feature_modes[feat_idx];
+        let feat_def = &resolved.feature_modes[fast.feature_mode_indices[feat_idx]];
+        let mult_cfg = feat.multiplier;
+
+        let mut remaining = feat.initial_spins;
+        let mut current_mult = mult_cfg.initial;
+        let mut next_mult = mult_cfg.initial;
+        feature_held = 0;
+
+        // EnterFeature + 4 FeatureInit SetVariable effects.
+        steps += 5;
+
+        while remaining > 0 {
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return fallback();
+            }
+            remaining -= 1;
+            // FeatureConsume SetVariable (spins-remaining)
+            steps += 1;
+
+            // FeatureSpinMultiplier right after BeginSpin (counted inside run_spin):
+            if mult_cfg.step_on == StepOn::Cascade && mult_cfg.reset_per_spin {
+                if next_mult != mult_cfg.initial {
+                    next_mult = mult_cfg.initial;
+                    steps += 1;
+                }
+                if current_mult != mult_cfg.initial {
+                    current_mult = mult_cfg.initial;
+                    steps += 1;
+                }
+            } else if current_mult != next_mult {
+                current_mult = next_mult;
+                steps += 1;
+            }
+
+            let spin_start_feature_held = feature_held;
+            let mut feat_initial_count = 0_usize;
+            let mut feat_accumulated_count = 0_usize;
+
+            let hit_cap = run_spin(
+                fast,
+                resolved,
+                feat_mode,
+                feat_def,
+                Some(feat_idx),
+                &mut grid,
+                &mut feature_held,
+                &mut stream,
+                &mut draws,
+                &mut steps,
+                &mut raw,
+                &mut credited,
+                cap_u128,
+                stop_at_cap,
+                apply_cap,
+                &mut base_initial_counts,
+                &mut base_accumulated_counts,
+                &mut feat_initial_count,
+                &mut feat_accumulated_count,
+                &mut current_mult,
+                &mut next_mult,
+                &mut scratch_wins,
+            )?;
+
+            if hit_cap {
+                if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                    return fallback();
+                }
+                return Ok((
+                    FastRoundOutcome {
+                        raw_award: RoundAward(credited),
+                        credited_award: RoundAward(credited),
+                        pool_eligible: true,
+                    },
+                    draws,
+                ));
+            }
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return fallback();
+            }
+
+            // End of feature spin: stepOn: "spin" updates next_multiplier before retrigger/exit.
+            if mult_cfg.step_on == StepOn::Spin && mult_cfg.increment > 0 {
+                next_mult = next_mult
+                    .checked_add(mult_cfg.increment)
+                    .ok_or(RoundError::Evaluation("composed multiplier overflow"))?;
+                steps += 1;
+            }
+
+            // Retrigger check (counting only non-spin_start_feature_held active cells).
+            let count = match feat.timing {
+                TriggerTiming::Initial => feat_initial_count,
+                TriggerTiming::Settled => count_sym_fast(
+                    &grid,
+                    fast.active_mask & !spin_start_feature_held,
+                    feat.trigger_sym,
+                ),
+                TriggerTiming::Accumulated => feat_accumulated_count,
+            };
+            if count >= feat.retrigger_threshold {
+                remaining = remaining
+                    .checked_add(feat.retrigger_spins)
+                    .ok_or(RoundError::Evaluation("composed feature spins overflow"))?;
+                steps += 1;
+            }
+        }
+
+        // ExitFeature
+        steps += 1;
+    }
+
+    // Finish
+    steps += 1;
+    if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+        return fallback();
+    }
+
+    let pool_eligible =
+        policy.map(|p| p.kind) != Some(PolicyKind::PoolExclusion) || credited <= cap_u128;
+    Ok((
+        FastRoundOutcome {
+            raw_award: RoundAward(if stop_at_cap { credited } else { raw }),
+            credited_award: RoundAward(credited),
+            pool_eligible,
+        },
+        draws,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn run_spin(
+    fast: &FastComposed,
+    resolved: &Resolved,
+    mode: &FastMode,
+    mode_def: &ComposedModeDefinition,
+    active_feature: Option<usize>,
+    grid: &mut [u16; MAX_CELLS],
+    feature_held: &mut u64,
+    stream: &mut DrawStream,
+    draws: &mut u64,
+    steps: &mut u32,
+    raw: &mut u128,
+    credited: &mut u128,
+    cap_u128: u128,
+    stop_at_cap: bool,
+    apply_cap: bool,
+    base_initial_counts: &mut [usize; MAX_FEATURES],
+    base_accumulated_counts: &mut [usize; MAX_FEATURES],
+    feat_initial_count: &mut usize,
+    feat_accumulated_count: &mut usize,
+    current_mult: &mut u32,
+    next_mult: &mut u32,
+    scratch_wins: &mut Vec<FastWin>,
+) -> Result<bool, RoundError> {
+    let dims = fast.dimensions;
+    let mut spin_held = 0_u64;
+    let spin_start_feature_held = *feature_held;
+    let mut repeats = 0_u8;
+
+    // BeginSpin
+    *steps += 1;
+
+    // Reveal
+    match &mode.source {
+        FastSource::Cyclic { strips, bounds } => {
+            let mut stops = [0_usize; MAX_REELS];
+            for (reel, &bound) in bounds.iter().enumerate() {
+                stops[reel] = stream.draw(bound).map_err(RoundError::Stream)?.value as usize;
+                *draws += 1;
+            }
+            *steps += dims.reels as u32 + 1;
+            for (reel, strip) in strips.iter().enumerate() {
+                let stop = stops[reel];
+                let len = strip.len();
+                let col_base = reel * dims.rows;
+                for row in 0..dims.rows {
+                    let cell = col_base + row;
+                    let bit = 1_u64 << cell;
+                    if fast.inactive_mask & bit != 0 {
+                        grid[cell] = EMPTY_SYM;
+                    } else if *feature_held & bit == 0 {
+                        grid[cell] = strip[(stop + row) % len];
+                    }
+                }
+            }
+        }
+        FastSource::Independent(table) => {
+            let bound = table.bound();
+            let mut draw_cells = fast.active_mask & !*feature_held;
+            let mut draw_count = 0_u32;
+            // Clear inactive cells (feature_held cells retain their pinned symbol).
+            let mut inactive = fast.inactive_mask;
+            while inactive != 0 {
+                let cell = inactive.trailing_zeros() as usize;
+                inactive &= inactive - 1;
+                grid[cell] = EMPTY_SYM;
+            }
+            while draw_cells != 0 {
+                let cell = draw_cells.trailing_zeros() as usize;
+                draw_cells &= draw_cells - 1;
+                let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                *draws += 1;
+                draw_count += 1;
+                grid[cell] = table.pick(ticket);
+            }
+            *steps += draw_count + 1;
+        }
+    }
+
+    // Initial trigger counts
+    if let Some(feat_idx) = active_feature {
+        let sym = fast.features[feat_idx].trigger_sym;
+        let cnt = count_sym_fast(grid, fast.active_mask & !spin_start_feature_held, sym);
+        *feat_initial_count = cnt;
+        *feat_accumulated_count = cnt;
+    } else {
+        for (idx, feat) in fast.features.iter().enumerate() {
+            let cnt = count_sym_fast(grid, fast.active_mask, feat.trigger_sym);
+            base_initial_counts[idx] = cnt;
+            base_accumulated_counts[idx] = cnt;
+        }
+    }
+
+    let feat_mult_cfg = active_feature.map(|idx| fast.features[idx].multiplier);
+    let mut pos_buf = [0_u8; MAX_CELLS];
+
+    loop {
+        if *steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+            return Ok(false);
+        }
+
+        // Grid actions (if any)
+        if let Some(grid_cfg) = &mode.grid_effects {
+            for action in &grid_cfg.actions {
+                let blocked = fast.inactive_mask | spin_held | *feature_held;
+                let mut pos_len = 0_usize;
+                let is_refill = action.kind == ActionKind::Refill;
+                match action.select {
+                    FastSelection::Position(cell) => {
+                        let c = cell as usize;
+                        if (blocked & (1_u64 << cell)) == 0 && (grid[c] == EMPTY_SYM) == is_refill {
+                            pos_buf[0] = cell;
+                            pos_len = 1;
+                        }
+                    }
+                    FastSelection::Symbol(target) => {
+                        let mut eligible = fast.active_mask & !blocked;
+                        while eligible != 0 {
+                            let cell = eligible.trailing_zeros() as usize;
+                            eligible &= eligible - 1;
+                            if grid[cell] == target {
+                                pos_buf[pos_len] = cell as u8;
+                                pos_len += 1;
+                            }
+                        }
+                    }
+                    FastSelection::All | FastSelection::Random => {
+                        let mut eligible = fast.active_mask & !blocked;
+                        while eligible != 0 {
+                            let cell = eligible.trailing_zeros() as usize;
+                            eligible &= eligible - 1;
+                            if (grid[cell] == EMPTY_SYM) == is_refill {
+                                pos_buf[pos_len] = cell as u8;
+                                pos_len += 1;
+                            }
+                        }
+                    }
+                }
+                if pos_len == 0 {
+                    continue;
+                }
+                if matches!(action.select, FastSelection::Random) {
+                    let bound = NonZeroU32::new(pos_len as u32).expect("eligible positions");
+                    let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value as usize;
+                    *draws += 1;
+                    *steps += 1;
+                    pos_buf[0] = pos_buf[ticket];
+                    pos_len = 1;
+                }
+
+                match action.kind {
+                    ActionKind::Mystery | ActionKind::Refill => {
+                        let refill = grid_cfg.refill.as_ref().expect("validated refill");
+                        let bound = refill.bound();
+                        for &cell in &pos_buf[..pos_len] {
+                            let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                            *draws += 1;
+                            let sym = refill.pick(ticket);
+                            grid[cell as usize] = sym;
+                            add_accumulated_sym(
+                                fast,
+                                active_feature,
+                                sym,
+                                base_accumulated_counts,
+                                feat_accumulated_count,
+                            );
+                        }
+                        *steps += pos_len as u32 + 1;
+                    }
+                    ActionKind::Hold => {
+                        for &cell in &pos_buf[..pos_len] {
+                            let bit = 1_u64 << cell;
+                            match action.scope {
+                                HoldScope::Spin => spin_held |= bit,
+                                HoldScope::Feature => *feature_held |= bit,
+                            }
+                        }
+                        *steps += 1;
+                    }
+                    ActionKind::Remove => {
+                        for &cell in &pos_buf[..pos_len] {
+                            grid[cell as usize] = EMPTY_SYM;
+                        }
+                        *steps += 1;
+                    }
+                    ActionKind::Collect => {
+                        let values = action.values.as_ref().expect("validated coin values");
+                        let bound = values.bound();
+                        let mut base_sum = 0_u64;
+                        for &cell in &pos_buf[..pos_len] {
+                            let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                            *draws += 1;
+                            base_sum = base_sum.checked_add(values.pick(ticket)).ok_or(
+                                RoundError::Evaluation("composed coin collection overflow"),
+                            )?;
+                            grid[cell as usize] = EMPTY_SYM;
+                        }
+                        let coin_mult = match feat_mult_cfg {
+                            Some(cfg) if cfg.multiply_coins => *current_mult,
+                            _ => 1,
+                        };
+                        let collected = base_sum
+                            .checked_mul(u64::from(coin_mult))
+                            .ok_or(RoundError::Evaluation("composed coin collection overflow"))?;
+                        // draws + TransformGrid + CollectCredit
+                        *steps += pos_len as u32 + 2;
+                        let amt = u128::from(collected);
+                        *raw += amt;
+                        *credited = if apply_cap {
+                            (*credited + amt).min(cap_u128)
+                        } else {
+                            *credited + amt
+                        };
+                        if stop_at_cap && *credited == cap_u128 {
+                            return Ok(true);
+                        }
+                    }
+                    ActionKind::Expand => {
+                        let mut col_sym = [EMPTY_SYM; MAX_REELS];
+                        for &cell in &pos_buf[..pos_len] {
+                            let col = (cell as usize) / dims.rows;
+                            if col_sym[col] == EMPTY_SYM {
+                                col_sym[col] = grid[cell as usize];
+                            }
+                        }
+                        for (col, &sym) in col_sym.iter().enumerate().take(dims.reels) {
+                            if sym == EMPTY_SYM {
+                                continue;
+                            }
+                            let col_base = col * dims.rows;
+                            for row in 0..dims.rows {
+                                let cell = col_base + row;
+                                if (blocked & (1_u64 << cell)) == 0 && grid[cell] != sym {
+                                    grid[cell] = sym;
+                                    add_accumulated_sym(
+                                        fast,
+                                        active_feature,
+                                        sym,
+                                        base_accumulated_counts,
+                                        feat_accumulated_count,
+                                    );
+                                }
+                            }
+                        }
+                        *steps += 1;
+                    }
+                    ActionKind::Lock => {
+                        return Err(RoundError::Evaluation("Lock actions are not yet supported"));
+                    }
+                }
+            }
+        }
+
+        // Evaluate Win Rules
+        let win_mask = mode.win_rules.evaluate(
+            grid,
+            &mode_def.win_rules,
+            &mode_def.lines,
+            &mode_def.awards,
+            resolved.layout.as_ref(),
+            &fast.global_symbols,
+            scratch_wins,
+        );
+        *steps += 1;
+
+        let mult = if active_feature.is_some() {
+            *current_mult
+        } else {
+            1
+        };
+        for win in scratch_wins.iter() {
+            *steps += 1;
+            let amount = win
+                .amount
+                .checked_mul(u64::from(mult))
+                .ok_or(RoundError::Evaluation("composed award overflow"))?;
+            let amt = u128::from(amount);
+            *raw += amt;
+            *credited = if apply_cap {
+                (*credited + amt).min(cap_u128)
+            } else {
+                *credited + amt
+            };
+            if stop_at_cap && *credited == cap_u128 {
+                return Ok(true);
+            }
+        }
+
+        // Check repeat
+        let Some(grid_cfg) = &mode.grid_effects else {
+            return Ok(false);
+        };
+        match grid_cfg.repeat {
+            Repeat::None => return Ok(false),
+            Repeat::Cascade => {
+                let barriers = fast.inactive_mask | spin_held | *feature_held;
+                let remove_mask = win_mask & !barriers;
+                if remove_mask == 0 || repeats >= grid_cfg.limit {
+                    return Ok(false);
+                }
+                repeats += 1;
+                // Remove winning non-barrier cells
+                let mut rm = remove_mask;
+                while rm != 0 {
+                    let cell = rm.trailing_zeros() as usize;
+                    rm &= rm - 1;
+                    grid[cell] = EMPTY_SYM;
+                }
+                // Gravity drop within each reel respecting barriers
+                for col in 0..dims.reels {
+                    let col_base = col * dims.rows;
+                    let mut bottom = dims.rows;
+                    for row in (0..dims.rows).rev() {
+                        let cell = col_base + row;
+                        if (barriers & (1_u64 << cell)) != 0 {
+                            bottom = row;
+                        } else if grid[cell] != EMPTY_SYM {
+                            bottom -= 1;
+                            grid.swap(cell, col_base + bottom);
+                        }
+                    }
+                }
+                // Refill empty non-barrier cells in canonical (col, row) order
+                let refill = grid_cfg.refill.as_ref().expect("validated refill");
+                let bound = refill.bound();
+                let mut refill_count = 0_u32;
+                let mut open = fast.active_mask & !barriers;
+                while open != 0 {
+                    let cell = open.trailing_zeros() as usize;
+                    open &= open - 1;
+                    if grid[cell] == EMPTY_SYM {
+                        let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                        *draws += 1;
+                        refill_count += 1;
+                        let sym = refill.pick(ticket);
+                        grid[cell] = sym;
+                        add_accumulated_sym(
+                            fast,
+                            active_feature,
+                            sym,
+                            base_accumulated_counts,
+                            feat_accumulated_count,
+                        );
+                    }
+                }
+                // draws + TransformGrid
+                *steps += refill_count + 1;
+
+                // stepOn: "cascade" multiplier progression
+                if let Some(cfg) = feat_mult_cfg
+                    && cfg.step_on == StepOn::Cascade
+                    && cfg.increment > 0
+                {
+                    *current_mult = current_mult
+                        .checked_add(cfg.increment)
+                        .ok_or(RoundError::Evaluation("composed multiplier overflow"))?;
+                    *next_mult = *current_mult;
+                    *steps += 2;
+                }
+            }
+            Repeat::Respin => {
+                let barriers = fast.inactive_mask | spin_held | *feature_held;
+                let mut open = fast.active_mask & !barriers;
+                if open == 0 || repeats >= grid_cfg.limit {
+                    return Ok(false);
+                }
+                repeats += 1;
+                let refill = grid_cfg.refill.as_ref().expect("validated refill");
+                let bound = refill.bound();
+                let mut refill_count = 0_u32;
+                while open != 0 {
+                    let cell = open.trailing_zeros() as usize;
+                    open &= open - 1;
+                    let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                    *draws += 1;
+                    refill_count += 1;
+                    let sym = refill.pick(ticket);
+                    grid[cell] = sym;
+                    add_accumulated_sym(
+                        fast,
+                        active_feature,
+                        sym,
+                        base_accumulated_counts,
+                        feat_accumulated_count,
+                    );
+                }
+                *steps += refill_count + 1;
+            }
+        }
+    }
+}
+
+#[inline]
+fn count_sym_fast(grid: &[u16; MAX_CELLS], mut mask: u64, sym: u16) -> usize {
+    let mut count = 0_usize;
+    while mask != 0 {
+        let cell = mask.trailing_zeros() as usize;
+        mask &= mask - 1;
+        if grid[cell] == sym {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[inline]
+fn add_accumulated_sym(
+    fast: &FastComposed,
+    active_feature: Option<usize>,
+    sym: u16,
+    base_accumulated_counts: &mut [usize; MAX_FEATURES],
+    feat_accumulated_count: &mut usize,
+) {
+    if let Some(feat_idx) = active_feature {
+        if fast.features[feat_idx].trigger_sym == sym {
+            *feat_accumulated_count += 1;
+        }
+    } else {
+        for (idx, feat) in fast.features.iter().enumerate() {
+            if feat.trigger_sym == sym {
+                base_accumulated_counts[idx] += 1;
+            }
+        }
+    }
+}

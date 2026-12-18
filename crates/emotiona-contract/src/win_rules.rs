@@ -1,3 +1,4 @@
+pub(crate) mod fast;
 mod topology;
 
 use topology::{Adjacency, directions, present, read_layout, reels_for};

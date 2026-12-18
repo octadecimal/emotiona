@@ -1,4 +1,11 @@
 //! Unified composable Evaluator 8 (`emotiona-composed-math`) domain types and validation.
+mod engine;
+mod fast;
+
+pub(crate) use engine::play;
+pub use engine::{ForcedComposedOptions, forced_composed_round};
+pub use fast::{fast_outcome, fast_outcome_with_draws};
+
 use crate::{
     Amount, Award,
     grid_effects::{self, ActionKind, Selection},
@@ -9,6 +16,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 pub const EVALUATOR_VERSION: u32 = 8;
 pub const MAX_BYTES_V8: usize = 1024 * 1024;
@@ -215,9 +223,13 @@ pub struct Resolved {
     pub base: ComposedModeDefinition,
     pub feature_modes: Vec<ComposedModeDefinition>,
     pub features: Vec<FeatureConfig>,
+    pub(crate) fast: OnceLock<fast::FastComposed>,
 }
 
 impl Resolved {
+    pub(crate) fn fast(&self) -> &fast::FastComposed {
+        self.fast.get_or_init(|| fast::FastComposed::compile(self))
+    }
     pub fn is_multi_spin(&self) -> bool {
         !self.features.is_empty() || self.base.grid_effects.is_some()
     }
