@@ -23,17 +23,17 @@ pub(crate) const REMAINING: &str = "spins-remaining";
 const CURRENT: &str = "current-multiplier";
 const NEXT: &str = "next-multiplier";
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Config {
     pub(crate) mode_id: String,
     symbol_id: String,
     entry_threshold: usize,
     retrigger_threshold: usize,
-    initial_spins: u32,
-    retrigger_spins: u32,
-    initial_multiplier: u32,
-    multiplier_increment: u32,
+    pub(crate) initial_spins: u32,
+    pub(crate) retrigger_spins: u32,
+    pub(crate) initial_multiplier: u32,
+    pub(crate) multiplier_increment: u32,
 }
 
 #[derive(Debug)]

@@ -23,8 +23,10 @@ pub use genetic::{
     measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
 };
 pub use genome::{
-    CompactGenome, GeneSpace, GeneSupport, GeneticEdits, StripArrangementBounds,
-    StripArrangementEdit, SupportBlockReason, WeightBounds, WeightEdit, WeightGeneSpec,
+    CompactGenome, FreeSpinsRuleBounds, FreeSpinsRuleGenome, GeneSpace, GeneSupport, GeneticEdits,
+    GridCoinWeightBounds, GridCoinWeightEdit, GridCollectWeightsSpec, RuleAwardBounds,
+    RuleAwardEdit, RuleAwardKey, StripArrangementBounds, StripArrangementEdit, SupportBlockReason,
+    U32Bounds, WeightBounds, WeightEdit, WeightGeneSpec,
 };
 pub use parameters::{
     AwardBounds, AwardEdit, AwardKey, CountBounds, CountEdit, CountLock, Edits, StopLock,

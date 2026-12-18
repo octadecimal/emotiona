@@ -17,14 +17,14 @@ use std::{cell::RefCell, num::NonZeroU32};
 pub const EVALUATOR_VERSION: u32 = 7;
 const MAX_REPEATS: u8 = 8;
 const MAX_ACTIONS: usize = 8;
-const MAX_WEIGHT: u32 = 10_000;
+pub(crate) const MAX_WEIGHT: u32 = 10_000;
 const MAX_COIN: u64 = 1_000_000_000_000;
 
 type Position = [usize; 2];
 type Grid = [[Option<String>; 3]; 5];
 type Mask = [[bool; 3]; 5];
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Config {
     repeat: Repeat,
@@ -40,7 +40,7 @@ enum Repeat {
     Respin,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Action {
     id: String,
@@ -60,7 +60,7 @@ fn coin_values<'de, D: serde::Deserializer<'de>>(
     Vec::deserialize(input).map(Some)
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum ActionKind {
     Mystery,
@@ -71,7 +71,7 @@ enum ActionKind {
     Refill,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 enum Selection {
     All,
@@ -81,6 +81,46 @@ enum Selection {
 }
 
 impl Config {
+    pub(crate) fn refill(&self) -> &[(String, u32)] {
+        &self.refill
+    }
+
+    pub(crate) fn has_collect_actions(&self) -> bool {
+        self.actions
+            .iter()
+            .any(|action| action.kind == ActionKind::Collect && action.values.is_some())
+    }
+
+    pub(crate) fn collect_values(&self, action_id: &str) -> Option<&[(Amount, u32)]> {
+        self.actions
+            .iter()
+            .find(|action| action.kind == ActionKind::Collect && action.id == action_id)
+            .and_then(|action| action.values.as_deref())
+    }
+
+    pub(crate) fn with_patched_weights(
+        &self,
+        definition: &Definition,
+        rules: &WinRules,
+        refill: Option<Vec<(String, u32)>>,
+        collect: &[(String, Vec<(Amount, u32)>)],
+    ) -> Result<Self, &'static str> {
+        let mut next = self.clone();
+        if let Some(refill) = refill {
+            next.refill = refill;
+        }
+        for (action_id, values) in collect {
+            let action = next
+                .actions
+                .iter_mut()
+                .find(|action| action.kind == ActionKind::Collect && action.id == *action_id)
+                .ok_or("unknown grid collect action")?;
+            action.values = Some(values.clone());
+        }
+        next.normalize(definition, rules)?;
+        Ok(next)
+    }
+
     pub(crate) fn normalize(
         &mut self,
         definition: &Definition,
@@ -146,7 +186,7 @@ impl Config {
     }
 }
 
-fn normalize_weights<T: Ord>(rows: &mut [(T, u32)]) -> Result<(), &'static str> {
+pub(crate) fn normalize_weights<T: Ord>(rows: &mut [(T, u32)]) -> Result<(), &'static str> {
     require(
         !rows.is_empty()
             && rows
