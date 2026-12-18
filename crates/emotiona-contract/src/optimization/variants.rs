@@ -39,13 +39,13 @@ pub enum Variants {
     },
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArrangementLimit {
-    symbol_id: String,
-    min_separation: usize,
-    max_stack: usize,
-    max_visible: usize,
+    pub symbol_id: String,
+    pub min_separation: usize,
+    pub max_stack: usize,
+    pub max_visible: usize,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -226,7 +226,7 @@ impl Variants {
     }
 }
 
-fn keeps_arrangement_scope(original: &[String], candidate: &[String]) -> bool {
+pub(super) fn keeps_arrangement_scope(original: &[String], candidate: &[String]) -> bool {
     if original.len() != candidate.len() {
         let shared = original.len().min(candidate.len());
         return original[..shared] == candidate[..shared];
@@ -238,7 +238,7 @@ fn keeps_arrangement_scope(original: &[String], candidate: &[String]) -> bool {
     before == after
 }
 
-fn normalized_weights(weights: &[(String, u32)]) -> Option<Vec<(String, u32)>> {
+pub(super) fn normalized_weights(weights: &[(String, u32)]) -> Option<Vec<(String, u32)>> {
     let mut positive: Vec<_> = weights
         .iter()
         .filter(|(_, weight)| *weight > 0)
@@ -270,7 +270,7 @@ fn with_source(bytes: &[u8], source: &impl Serialize) -> Option<Box<RawValue>> {
     .ok()
 }
 
-fn respects_limits(strip: &[String], limits: &[ArrangementLimit]) -> bool {
+pub(super) fn respects_limits(strip: &[String], limits: &[ArrangementLimit]) -> bool {
     limits.iter().all(|rule| {
         let mut positions = strip
             .iter()

@@ -143,6 +143,10 @@ impl WinRules {
         self.layout.as_ref()
     }
 
+    pub fn has_line_rules(&self) -> bool {
+        self.rules.iter().any(|rule| rule.kind == Kind::Line)
+    }
+
     pub(crate) fn version(&self) -> u32 {
         if self.layout.is_some() {
             TOPOLOGY_EVALUATOR_VERSION
