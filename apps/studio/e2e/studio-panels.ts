@@ -47,10 +47,15 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
   const closeButton = page
     .getByRole("dialog")
     .getByRole("button", { name: "Close panels" });
+  if (!(await closeButton.isVisible())) return;
+  await Promise.race([
+    closeButton.click({ timeout: 2_000 }).catch(() => undefined),
+    closeButton.waitFor({ state: "hidden" }),
+  ]);
   if (await closeButton.isVisible()) {
     await closeButton.click();
-    await closeButton.waitFor({ state: "hidden" });
   }
+  await closeButton.waitFor({ state: "hidden" });
 }
 
 export async function openDraftMenu(page: Page): Promise<Locator> {

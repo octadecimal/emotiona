@@ -267,6 +267,14 @@ export function extendGenerationJob(
   return jobRequest(`${path(source)}/extend`, input.id, signal, input);
 }
 
+export function reclassifyGenerationJob(
+  source: string,
+  input: { owner: string; id: string; mathHash: string; plan: object },
+  signal: AbortSignal,
+) {
+  return jobRequest(`${path(source)}/reclassify`, input.id, signal, input);
+}
+
 export async function refineGenerationWeights(
   source: string,
   input: RefinementSource & { pins: Pins },

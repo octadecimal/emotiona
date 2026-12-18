@@ -191,6 +191,31 @@
   font-size: 11.5px;
 }
 
+.generation-cmd-sub-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.generation-cmd-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.studio-preview .generation-cmd-recovery button {
+  min-height: 24px;
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
 .generation-cmd-sub p {
   margin: 0;
   color: var(--preview-muted);
@@ -503,6 +528,51 @@
 }
 
 .generation-rail-gap-note {
+  font-size: 10.5px;
+  color: var(--preview-muted);
+  line-height: 1.35;
+}
+
+.generation-rail-recovery {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid #4c3b26;
+}
+
+.generation-rail-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.studio-preview .generation-rail-recovery-actions button {
+  min-height: 26px;
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.generation-rail-confirm {
+  display: grid;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: #1b150f;
+  border: 1px solid #5c462c;
+}
+
+.generation-rail-confirm-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--preview-text);
+  line-height: 1.3;
+}
+
+.generation-rail-confirm-copy {
+  margin: 0;
   font-size: 10.5px;
   color: var(--preview-muted);
   line-height: 1.35;
@@ -2168,6 +2238,12 @@
   .studio-preview .generation-cmd-right > button {
     min-height: 44px;
     padding: 8px 12px;
+  }
+
+  .studio-preview .generation-cmd-recovery button,
+  .studio-preview .generation-rail-recovery-actions button {
+    min-height: 36px;
+    padding: 6px 10px;
   }
 
   .studio-preview .generation-runbox {

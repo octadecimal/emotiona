@@ -467,7 +467,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
 
   // 2. Optimize tour (ephemeral lines-optimizer-v2 GA + Holdout Verification)
   await expect(card).toContainText(
-    "Co-evolve parameters with Holdout Verification",
+    "Co-evolve real-game math with Holdout Verification",
   );
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
@@ -485,9 +485,15 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(runButton).toBeVisible();
   await runButton.click();
 
-  await expect(card).toContainText("Inspect a holdout-verified champion", {
+  await expect(card).toContainText("Watch and scrub the evolution playback", {
     timeout: 60_000,
   });
+  await expect(
+    sandbox.locator('[data-tour="optimize-card"] .opt-vcr'),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Inspect a holdout-verified champion");
   await sandbox
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first()
@@ -707,7 +713,7 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
 
   // Stage 3: Optimize (ephemeral Rust GA + Holdout Verification)
   await expect(card).toContainText(
-    "Co-evolve parameters with Holdout Verification",
+    "Co-evolve real-game math with Holdout Verification",
   );
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Choose an evolution priority");
@@ -719,9 +725,11 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Run an ephemeral evolution");
   await sandbox.locator('[data-tour="optimize-run"]').click();
-  await expect(card).toContainText("Inspect a holdout-verified champion", {
+  await expect(card).toContainText("Watch and scrub the evolution playback", {
     timeout: 60_000,
   });
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect(card).toContainText("Inspect a holdout-verified champion");
   await sandbox
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first()
@@ -1049,11 +1057,11 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await assertNoHorizontalOverflow(page, width);
 });
 
-test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and Export replay to Full Tour handoff", async ({
+test("walks the Guided Quick Tour (~50s) from Welcome through live Optimize, Generate, and Export replay to Full Tour handoff", async ({
   page,
   isMobile,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const width = isMobile ? 320 : 1280;
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
   await signInTourMember(page, isMobile);

@@ -181,11 +181,11 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
 describe("compileTour on default Slice 5 catalog", () => {
   it("compiles full tour with welcome intro, all 6 stages, sub-tab & stage bridges, and wrap-up card", () => {
     const compiled = compileTour("full");
-    // 46 (intro + Game + Targets + Optimize + Generate with discovery simulation)
+    // 47 (intro + Game + Targets + Optimize with evolution playback + Generate with discovery simulation)
     // + 1 stage bridge (Analyze) + 5 results + 1 subtab + 3 breakdowns + 1 subtab + 3 experiments
     // + 1 stage bridge (Export) + 2 readiness + 1 subtab + 1 package + 1 subtab + 1 replay
-    // + 1 wrap-up card = 68
-    expect(compiled).toHaveLength(68);
+    // + 1 wrap-up card = 69
+    expect(compiled).toHaveLength(69);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");

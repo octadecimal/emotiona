@@ -37,6 +37,7 @@ export type TourEvent =
   | { readonly type: "features:test-open" }
   | { readonly type: "features:test-step" }
   | { readonly type: "optimize:candidate" }
+  | { readonly type: "optimize:replay" }
   | { readonly type: "generate:started"; readonly jobId: string }
   | { readonly type: "generate:completed"; readonly runId: string }
   | { readonly type: "generate:vessel" }
@@ -95,6 +96,7 @@ export interface TourStepContext {
   readonly generation?: (() => TourGenerationSnapshot | null) | undefined;
   readonly generationSignal?:
     TourReadableSignal<TourGenerationSnapshot | null> | undefined;
+  readonly isCompleted?: boolean | undefined;
 }
 
 export type TourStepKind = "intro" | "explain" | "action";

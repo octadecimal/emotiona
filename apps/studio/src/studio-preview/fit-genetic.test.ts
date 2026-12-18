@@ -8,11 +8,13 @@ import { decodeGeneticProgress, decodeGeneticReport } from "./fit-service";
 import { fitSession } from "./fit-session";
 import {
   defaultGeneticScope,
+  defaultTargetStopFor,
   fitBlockReason,
   fitGeneticSettings,
   geneticBlockReason,
   geneticGeneSupport,
   geneticPresets,
+  scopeCanChangeHitRate,
 } from "./fit-settings";
 import { fitHit, fitRtp } from "./fit-ranking";
 import { metricsToHitPct, metricsToRtpPct } from "./evolution-timeline";
@@ -1133,4 +1135,217 @@ it("rejects tampered policy/metrics reports (L1) and decodes extreme NaturalLimi
     { cursor: 2, seedCount: 2, failure: null },
   );
   expect(extreme.baselineHoldoutConfidence?.rtpHighPpm).toBe(1.8e19);
+});
+
+it("computes scope- and priority-aware default Until target tolerances and validates deep-confirmed reports", async () => {
+  const orchard = decodeLinesDraft(orchardFreeSpins);
+  const fullScope = defaultGeneticScope(orchard);
+  expect(scopeCanChangeHitRate(orchard, fullScope)).toBe(true);
+
+  const fullDefault = defaultTargetStopFor(
+    orchard,
+    fullScope,
+    fitPresets.rtp.weights,
+  );
+  expect(fullDefault).toEqual({
+    rtpTolerancePpm: 2_000,
+    hitTolerancePpm: 5_000,
+    confirmRounds: 256_000,
+  });
+
+  // Award-only scope cannot change hit rate -> Hit tolerance auto-disabled.
+  const awardsOnly = {
+    awards: true,
+    reelCounts: false,
+    baseWeights: false,
+    featureWeights: false,
+    stripArrangement: false,
+  };
+  expect(scopeCanChangeHitRate(orchard, awardsOnly)).toBe(false);
+  expect(
+    defaultTargetStopFor(orchard, awardsOnly, fitPresets.rtp.weights),
+  ).toEqual({
+    rtpTolerancePpm: 2_000,
+    confirmRounds: 256_000,
+  });
+
+  // Zeroing RTP weight disables RTP tolerance when hit can still move.
+  expect(
+    defaultTargetStopFor(orchard, fullScope, {
+      rtp: 0,
+      hit: 90,
+      edits: 5,
+      diversity: 5,
+    }),
+  ).toEqual({
+    hitTolerancePpm: 5_000,
+    confirmRounds: 256_000,
+  });
+
+  // Settings builder forwards targetStop and soft safety-cap maxSeconds.
+  const untilSettings = fitGeneticSettings(
+    orchard,
+    fullScope,
+    geneticPresets["until-target"],
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(5),
+  );
+  expect(untilSettings.maxSeconds).toBe(900);
+  expect(untilSettings.config.preset).toBe("until-target");
+  expect(untilSettings.config.generations).toBe(5_000);
+  expect(untilSettings.config.targetStop).toEqual({
+    rtpTolerancePpm: 2_000,
+    hitTolerancePpm: 5_000,
+    confirmRounds: 256_000,
+  });
+
+  // Decodes target-reached progress + 256,000-round deep-confirmed holdout metrics cleanly.
+  const identity = await fitIdentity(orchard);
+  const prog = decodeGeneticProgress(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      id: "until1",
+      state: "running",
+      phase: "evolving",
+      snapshotHash: identity.mathHash,
+      cursor: 48,
+      seedCount: 502,
+      since: 0,
+      method: "sampled",
+      trainingRounds: 512,
+      holdoutRounds: 16_384,
+      confirmRounds: 256_000,
+      untilTarget: true,
+      targetStop: {
+        rtpTolerancePpm: 1_000,
+        hitTolerancePpm: 2_500,
+        confirmRounds: 256_000,
+      },
+      lastConfirmation: {
+        checks: 3,
+        generation: 47,
+        roundsChecked: 64_000,
+        rtpPpm: 958_500,
+        hitPpm: 351_000,
+        passed: false,
+        trainingEpoch: 1,
+        trainingRounds: 2_048,
+      },
+      trainingEpoch: 1,
+      activeTrainingRounds: 2_048,
+      totalGenerations: 500,
+      generationsCompleted: 47,
+      holdoutSteps: 1,
+      populationSize: 24,
+      totalEvaluated: 1_152,
+      uniqueEvaluated: 980,
+      rejections: {},
+      generations: [],
+    },
+    {
+      id: "until1",
+      mathHash: identity.mathHash,
+      cap: BigInt(untilSettings.cap),
+    },
+  );
+  expect(prog.untilTarget).toBe(true);
+  expect(prog.confirmRounds).toBe(256_000);
+  expect(prog.lastConfirmation?.checks).toBe(3);
+
+  const report = decodeGeneticReport(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      snapshotHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      method: "sampled",
+      support: {
+        awards: true,
+        reelCounts: true,
+        baseWeights: false,
+        featureWeights: true,
+        stripArrangement: true,
+      },
+      trainingRounds: 512,
+      holdoutRounds: 16_384,
+      confirmRounds: 256_000,
+      targetStop: {
+        rtpTolerancePpm: 1_000,
+        hitTolerancePpm: 2_500,
+        confirmRounds: 256_000,
+      },
+      confirmationChecks: 4,
+      trainingEpoch: 1,
+      totalGenerations: 500,
+      generationsCompleted: 52,
+      populationSize: 24,
+      eligibleEdits: 54,
+      priority: fitPresets.rtp.weights,
+      totalEvaluated: 1_248,
+      uniqueEvaluated: 1_050,
+      holdoutVerified: true,
+      stopReason: "target-reached",
+      baselineMetrics: {
+        rounds: 16_384,
+        hits: 5_000,
+        totalUnits: String(16_384 * 920_000),
+        distinctPayouts: 12,
+      },
+      ranked: [
+        {
+          snapshotHash: "b".repeat(64),
+          genome: {
+            awards: [],
+            reelCounts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+          },
+          edits: {
+            awards: [],
+            counts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+          },
+          editCount: 2,
+          firstGeneration: 52,
+          origin: "mutation",
+          trainingMetrics: {
+            rounds: 2_048,
+            hits: 716,
+            totalUnits: String(2_048 * 960_200),
+            distinctPayouts: 16,
+          },
+          holdoutMetrics: {
+            rounds: 256_000,
+            hits: 89_600,
+            totalUnits: String(256_000 * 960_400),
+            distinctPayouts: 24,
+          },
+          holdoutConfidence: {
+            rtpLowPpm: 955_000,
+            rtpHighPpm: 965_800,
+            rtpSePpm: 2_750,
+            hitLowPpm: 348_000,
+            hitHighPpm: 352_000,
+          },
+          trainingLoss: { numerator: "1", denominator: "100" },
+          holdoutLoss: { numerator: "1", denominator: "120" },
+        },
+      ],
+      rejections: {},
+      generations: [],
+    },
+    {
+      mathHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      settings: untilSettings,
+      expectedPolicyKind: null,
+    },
+    { cursor: 54, seedCount: 502, failure: null },
+  );
+  expect(report.stopReason).toBe("target-reached");
+  expect(report.ranked[0]?.holdoutMetrics?.rounds).toBe(256_000);
 });

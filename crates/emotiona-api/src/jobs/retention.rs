@@ -48,16 +48,17 @@ const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
     failure TEXT,
     driver TEXT,
     ephemeral INTEGER NOT NULL DEFAULT 0 CHECK (ephemeral IN (0, 1)),
+    stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1)),
     PRIMARY KEY (owner, id),
     CHECK (lease_until IS NULL OR state = 'running'),
     CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
     CHECK ((failure IS NOT NULL) = (state = 'failed')),
-    CHECK (state <> 'succeeded' OR cursor = seed_count OR (driver = 'lines-generation-v1' AND cursor > 0))
+    CHECK (state <> 'succeeded' OR cursor = seed_count OR (driver IN ('lines-generation-v1', 'lines-optimizer-v2') AND cursor > 0))
 ";
 
 const GENERATION_JOBS_COLUMNS: &str = "owner, id, state, input_digest, snapshot_hash, seed_count, \
     cursor, retained, checkpoint_digest, reserved_bytes, batches, lease_epoch, lease_until, \
-    created_at, last_claim, expires_at, failure, driver, ephemeral";
+    created_at, last_claim, expires_at, failure, driver, ephemeral, stop_requested";
 
 fn needs_generation_jobs_rebuild(conn: &Connection) -> rusqlite::Result<bool> {
     let sql: Option<String> = conn
@@ -69,7 +70,9 @@ fn needs_generation_jobs_rebuild(conn: &Connection) -> rusqlite::Result<bool> {
         .optional()?;
     Ok(sql.is_some_and(|ddl| {
         !ddl.contains("BETWEEN 1 AND 500000")
-            || !ddl.contains("driver = 'lines-generation-v1' AND cursor > 0")
+            || !ddl
+                .contains("driver IN ('lines-generation-v1', 'lines-optimizer-v2') AND cursor > 0")
+            || !ddl.contains("stop_requested")
     }))
 }
 
@@ -148,6 +151,16 @@ fn migrate_in_transaction(db: &mut Connection, allow_rebuild: bool) -> rusqlite:
     if !has_ephemeral {
         tx.execute_batch(
             "ALTER TABLE generation_jobs ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0 CHECK (ephemeral IN (0, 1));",
+        )?;
+    }
+    let has_stop_requested: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'stop_requested')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_stop_requested {
+        tx.execute_batch(
+            "ALTER TABLE generation_jobs ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1));",
         )?;
     }
     let rebuilt = allow_rebuild && needs_generation_jobs_rebuild(&tx)?;

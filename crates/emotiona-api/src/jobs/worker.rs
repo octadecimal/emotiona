@@ -21,6 +21,7 @@ use super::{
 };
 
 pub(super) const LEASE_SECONDS: i64 = 30;
+pub(super) const HEARTBEAT_TIMEOUT_SECONDS: i64 = 60;
 const INSTALLATION_SLOTS: i64 = 2;
 const INTERRUPTED_BATCHES: u32 = 4;
 const WARM_CHECKPOINTS: usize = 8;
@@ -31,6 +32,7 @@ type CachedProgress = (String, Arc<generation::VerifiedProgress>);
 struct CheckpointCache {
     entries: VecDeque<CachedProgress>,
     rates: VecDeque<(String, u64)>,
+    heartbeats: VecDeque<(String, i64)>,
 }
 
 #[derive(Default)]
@@ -58,6 +60,30 @@ impl Checkpoints {
             .rates
             .iter()
             .find_map(|(id, rate)| (id == job_id).then_some(*rate))
+    }
+
+    pub(super) fn touch_heartbeat(&self, job_id: &str, now: i64) {
+        let mut cache = self.0.lock().unwrap();
+        cache.heartbeats.retain(|(id, _)| id != job_id);
+        cache.heartbeats.push_front((job_id.to_owned(), now));
+        cache.heartbeats.truncate(128);
+    }
+
+    pub(super) fn last_heartbeat(&self, job_id: &str) -> Option<i64> {
+        self.0
+            .lock()
+            .unwrap()
+            .heartbeats
+            .iter()
+            .find_map(|(id, ts)| (id == job_id).then_some(*ts))
+    }
+
+    pub(super) fn forget_heartbeat(&self, job_id: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .heartbeats
+            .retain(|(id, _)| id != job_id);
     }
 
     fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
@@ -137,6 +163,7 @@ pub(super) struct Lease {
     claimed_at: i64,
     real: bool,
     driver: Option<String>,
+    stop_requested: bool,
     allow_stub: bool,
 }
 
@@ -260,7 +287,14 @@ fn claim_pending(
     } else {
         BATCH
     };
-    if batches >= seed_count.div_ceil(batch) + INTERRUPTED_BATCHES {
+    let max_batches = if driver.as_deref() == Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
+        seed_count.saturating_add(INTERRUPTED_BATCHES)
+    } else {
+        seed_count
+            .div_ceil(batch)
+            .saturating_add(INTERRUPTED_BATCHES)
+    };
+    if batches >= max_batches {
         finish(tx, owner, &id, "failed", Some("work_limit"), now)?;
         return Ok(None);
     }
@@ -269,7 +303,8 @@ fn claim_pending(
     }
     let lease = tx.query_row(
         "SELECT j.lease_epoch + 1, j.cursor, j.snapshot_hash, j.input_digest,
-                    i.bytes, j.retained, j.checkpoint_digest, j.created_at, r.job_id IS NOT NULL
+                    i.bytes, j.retained, j.checkpoint_digest, j.created_at,
+                    r.job_id IS NOT NULL, j.stop_requested
              FROM generation_jobs j LEFT JOIN generation_artifacts i
               ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
              LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
@@ -291,6 +326,7 @@ fn claim_pending(
                 claimed_at: now,
                 real: row.get(8)?,
                 driver: driver.clone(),
+                stop_requested: row.get(9)?,
                 allow_stub,
             })
         },
@@ -340,10 +376,16 @@ pub(super) fn tick_with_cache(
 ) -> Result<()> {
     if let Some(lease) = claim(auth, allow_stub, try_slot)? {
         let (progress, verified, rate) = evaluate_with_rate(&lease, checkpoints);
+        let finished = progress.as_ref().is_some_and(|p| p.result.is_some());
         let published = publish_cached(auth, &lease, checkpoints, progress, verified)?;
-        if published && let Some(rate) = rate {
-            let mut cache = checkpoints.0.lock().unwrap();
-            Checkpoints::remember_rate(&mut cache.rates, lease.id.clone(), rate);
+        if published {
+            if finished {
+                checkpoints.forget_heartbeat(&lease.id);
+            }
+            if let Some(rate) = rate {
+                let mut cache = checkpoints.0.lock().unwrap();
+                Checkpoints::remember_rate(&mut cache.rates, lease.id.clone(), rate);
+            }
         }
     }
     Ok(())
@@ -414,6 +456,11 @@ fn evaluate_with_rate(
     }
     if lease.driver.as_deref() == Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
         let elapsed = lease.claimed_at.saturating_sub(lease.created_at).max(0) as u64;
+        let last_seen = checkpoints
+            .last_heartbeat(&lease.id)
+            .unwrap_or(lease.created_at);
+        let heartbeat_expired =
+            lease.claimed_at.saturating_sub(last_seen) >= HEARTBEAT_TIMEOUT_SECONDS;
         return match super::optimizer::evaluate_v2(
             bytes,
             &lease.snapshot_hash,
@@ -421,6 +468,8 @@ fn evaluate_with_rate(
             lease.cursor,
             &lease.ids,
             elapsed,
+            lease.stop_requested,
+            heartbeat_expired,
         ) {
             Some((progress, rate)) => (Some(progress), None, rate),
             None => (None, None, None),

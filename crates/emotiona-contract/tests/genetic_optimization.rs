@@ -8,8 +8,9 @@ use emotiona_contract::{
         FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticConfig, GeneticPreset, GeneticSearch,
         GeneticSettings, GridCoinWeightBounds, GridCollectWeightsSpec, Method, Metrics,
         PriorityWeights, Rejection, RuleAwardBounds, RuleAwardKey, Search as V1Search,
-        Settings as V1Settings, StopLock, StripArrangementBounds, U32Bounds, WeightBounds,
-        WeightGeneSpec, derive_seeds, measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
+        Settings as V1Settings, StopLock, StopReason, StripArrangementBounds, TargetStopConfig,
+        U32Bounds, WeightBounds, WeightGeneSpec, derive_seeds, measure_seeds_fast, metrics_hit_ppm,
+        metrics_rtp_ppm,
     },
     resolution::{ResolvedSnapshot, resolve_lines},
     round::{RoundError, Rules, play_resolved_round},
@@ -644,6 +645,7 @@ fn snapshot_hash_deduplication_keeps_fewest_edits_for_gcd_equivalent_weights() {
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: [3; 32],
@@ -724,6 +726,7 @@ fn deterministic_across_batch_and_checkpoint_boundaries() {
         tournament_size: None,
         crossover_rate_ppm: None,
         mutation_rate_ppm: None,
+        target_stop: None,
     };
     let settings = orchard_settings(17, config);
     let search = GeneticSearch::new(&source, &settings).unwrap();
@@ -802,6 +805,7 @@ fn exact_enumeration_and_strip_arrangement_work_cleanly() {
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: [5; 32],
@@ -1357,6 +1361,7 @@ fn maximum_return_policy_training_holdout_and_all_excluded_rejection() {
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: [9; 32],
@@ -1481,6 +1486,7 @@ fn maximum_return_policy_training_holdout_and_all_excluded_rejection() {
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
     );
     pe_ga_settings.cap = Amount(2_000_000);
@@ -1523,6 +1529,7 @@ fn unclassified_step_limit_and_grid_repeat_limit_rejected_as_incomplete_natural_
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: [1; 32],
@@ -1659,6 +1666,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
     );
     h1_settings.constraints = Constraints {
@@ -1743,6 +1751,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: rare_seed,
@@ -1824,6 +1833,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: [3; 32],
@@ -1936,6 +1946,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
             tournament_size: None,
             crossover_rate_ppm: None,
             mutation_rate_ppm: None,
+            target_stop: None,
         },
         max_seconds: None,
         sample_seed: [seed_byte; 32],
@@ -2187,6 +2198,7 @@ fn non_line_win_rules_ways_and_clusters_evolve_with_exact_math_hash_parity() {
                 tournament_size: None,
                 crossover_rate_ppm: None,
                 mutation_rate_ppm: None,
+                target_stop: None,
             },
             max_seconds: None,
             sample_seed: [13; 32],
@@ -2441,6 +2453,7 @@ fn grid_effects_refill_and_collect_weights_evolve_with_gcd_parity_across_policie
                 tournament_size: None,
                 crossover_rate_ppm: None,
                 mutation_rate_ppm: None,
+                target_stop: None,
             },
             max_seconds: None,
             sample_seed: [29; 32],
@@ -2580,6 +2593,7 @@ fn free_spins_rule_genes_evolve_with_math_hash_parity_and_overflow_rejection() {
                 tournament_size: None,
                 crossover_rate_ppm: None,
                 mutation_rate_ppm: None,
+                target_stop: None,
             },
         );
         settings.free_spins_rules = Some(FreeSpinsRuleBounds {
@@ -2843,4 +2857,251 @@ fn locked_top_award_repair_non_ascending_line_baseline_and_malformed_counts_safe
         space.snapshot_for(&overflow_counts).unwrap_err(),
         Rejection::ReelCountBounds
     );
+}
+
+#[test]
+fn until_target_exact_reaches_target_and_validates_config() {
+    // Small 2x2x2x2x2 = 32 stop classic cyclic draft -> Method::Exact!
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "exact-until-target",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["cherry", "lemon"],
+            "strips": [
+                ["cherry", "lemon"],
+                ["cherry", "lemon"],
+                ["cherry", "lemon"],
+                ["cherry", "lemon"],
+                ["cherry", "lemon"]
+            ],
+            "lines": [{"id": "middle", "rows": [1, 1, 1, 1, 1]}],
+            "awards": [
+                {"symbolId": "cherry", "count": 3, "amount": ["1"], "quantize": "exact"},
+                {"symbolId": "lemon", "count": 3, "amount": ["1"], "quantize": "exact"}
+            ]
+        }]
+    });
+    let source = resolve_lines(&draft.to_string()).unwrap();
+
+    // Exact RTP for 3-of-a-kind on 1 middle line with 2-stop reels:
+    // Each symbol matches 3+ on 1/8 of stops -> P(cherry >= 3) = 1/8, P(lemon >= 3) = 1/8.
+    // Setting cherry=4.0x and lemon=3.68x gives exact RTP = (4.0 + 3.68) / 8 = 0.9600 (96.00%)!
+    let base_settings = GeneticSettings {
+        config: GeneticConfig {
+            preset: GeneticPreset::UntilTarget,
+            generations: 200,
+            population_size: 16,
+            training_rounds: 64,
+            holdout_rounds: 256,
+            holdout_top_k: 4,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+            target_stop: Some(TargetStopConfig {
+                rtp_tolerance_ppm: Some(1_000), // ±0.10pp
+                hit_tolerance_ppm: None,
+                confirm_rounds: None,
+            }),
+        },
+        max_seconds: Some(600),
+        sample_seed: [42; 32],
+        cap: Amount(20_000_000),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: Some(250_000),
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: vec![
+            AwardBounds {
+                symbol_id: "cherry".into(),
+                count: 3,
+                min: Amount(1_000_000),
+                max: Amount(6_000_000),
+                increment: Amount(40_000),
+            },
+            AwardBounds {
+                symbol_id: "lemon".into(),
+                count: 3,
+                min: Amount(1_000_000),
+                max: Amount(6_000_000),
+                increment: Amount(40_000),
+            },
+        ],
+        counts: vec![],
+        ties: vec![],
+        award_order: vec![],
+        stop_locks: vec![],
+        count_locks: vec![],
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: vec![],
+        rule_awards: vec![],
+        rule_award_ties: vec![],
+        rule_award_order: vec![],
+        grid_refill_weights: None,
+        grid_collect_weights: vec![],
+        free_spins_rules: None,
+        mirror_feature_source: None,
+        constraints: Constraints::default(),
+    };
+
+    // Validation checks for TargetStopConfig bounds.
+    let mut bad_empty = base_settings.clone();
+    bad_empty.config.target_stop = Some(TargetStopConfig {
+        rtp_tolerance_ppm: None,
+        hit_tolerance_ppm: None,
+        confirm_rounds: None,
+    });
+    assert!(GeneticSearch::new(&source, &bad_empty).is_none());
+
+    let mut bad_too_tight = base_settings.clone();
+    bad_too_tight.config.target_stop = Some(TargetStopConfig {
+        rtp_tolerance_ppm: Some(50), // below 100 ppm minimum
+        hit_tolerance_ppm: None,
+        confirm_rounds: None,
+    });
+    assert!(GeneticSearch::new(&source, &bad_too_tight).is_none());
+
+    let mut bad_confirm = base_settings.clone();
+    bad_confirm.config.target_stop = Some(TargetStopConfig {
+        rtp_tolerance_ppm: Some(1_000),
+        hit_tolerance_ppm: None,
+        confirm_rounds: Some(1_000), // below 32_000 minimum
+    });
+    assert!(GeneticSearch::new(&source, &bad_confirm).is_none());
+
+    let search = GeneticSearch::new(&source, &base_settings).expect("valid until-target search");
+    assert_eq!(search.method(), Method::Exact);
+    assert!(search.is_until_target());
+
+    let state = search.run_all();
+    let report = search.report(&state, None, false);
+    assert_eq!(report.stop_reason, StopReason::TargetReached);
+    assert!(
+        report.generations_completed < 200,
+        "exact until-target should terminate well before the 200-gen safety cap, took {}",
+        report.generations_completed
+    );
+    let best = report.ranked.first().expect("ranked candidate");
+    assert!(
+        search.within_target(&best.training_metrics),
+        "winning exact candidate RTP {} must be within ±1,000 ppm of 960,000",
+        metrics_rtp_ppm(&best.training_metrics)
+    );
+}
+
+#[test]
+fn until_target_sampled_funnel_compaction_determinism_and_early_finalize() {
+    let source = resolve_lines(ORCHARD_FREE_SPINS_JSON).unwrap();
+
+    // 1. Sampled run with fast 32k deep confirm and reachable tolerance should reach target
+    //    deterministically across checkpoint boundaries and preserve 32k metrics on winner.
+    let settings_hit = orchard_settings(
+        73,
+        GeneticConfig {
+            preset: GeneticPreset::UntilTarget,
+            generations: 80,
+            population_size: 16,
+            training_rounds: 256,
+            holdout_rounds: 2_048,
+            holdout_top_k: 4,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+            target_stop: Some(TargetStopConfig {
+                rtp_tolerance_ppm: Some(50_000),
+                hit_tolerance_ppm: Some(50_000),
+                confirm_rounds: Some(32_000),
+            }),
+        },
+    );
+    let search_hit = GeneticSearch::new(&source, &settings_hit).unwrap();
+    let state_a = search_hit.run_all();
+    let mut state_b = search_hit.initial_checkpoint();
+    while search_hit.step(&mut state_b) {
+        let bytes = serde_json::to_vec(&state_b).unwrap();
+        state_b = serde_json::from_slice(&bytes).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&state_a).unwrap(),
+        serde_json::to_vec(&state_b).unwrap(),
+        "until-target sampled search must be byte-deterministic across checkpoints"
+    );
+    let report_hit = search_hit.report(&state_a, None, false);
+    assert_eq!(report_hit.stop_reason, StopReason::TargetReached);
+    assert!(report_hit.holdout_verified);
+    assert_eq!(report_hit.confirm_rounds, Some(32_000));
+    assert!(
+        report_hit.confirmation_checks.unwrap_or(0) >= 1,
+        "at least one confirmation check must run before TargetReached"
+    );
+    assert!(
+        report_hit.ranked.iter().any(|c| c
+            .holdout_metrics
+            .as_ref()
+            .is_some_and(|m| m.rounds == 32_000)),
+        "confirmed winner must preserve its deep 32,000-round holdout metrics in report.ranked"
+    );
+
+    // 2. Early graceful finalize (UserStopped) runs holdout verification and emits valid report.
+    let settings_stop = orchard_settings(
+        79,
+        GeneticConfig {
+            preset: GeneticPreset::UntilTarget,
+            generations: 80,
+            population_size: 8,
+            training_rounds: 64,
+            holdout_rounds: 512,
+            holdout_top_k: 3,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+            target_stop: Some(TargetStopConfig {
+                rtp_tolerance_ppm: Some(100),
+                hit_tolerance_ppm: Some(500),
+                confirm_rounds: Some(32_000),
+            }),
+        },
+    );
+    let search_stop = GeneticSearch::new(&source, &settings_stop).unwrap();
+    let mut state_stop = search_stop.initial_checkpoint();
+    assert!(search_stop.step(&mut state_stop)); // Gen 0
+    assert!(search_stop.step(&mut state_stop)); // Gen 1
+    assert!(search_stop.finalize_early(&mut state_stop, StopReason::UserStopped));
+    assert!(search_stop.is_complete(&state_stop));
+    let report_stop = search_stop.report(&state_stop, None, false);
+    assert_eq!(report_stop.stop_reason, StopReason::UserStopped);
+    assert!(report_stop.holdout_verified);
+    assert!(!report_stop.ranked.is_empty());
+
+    // 3. Long run > 64 generations compacts checkpoint generations to <= 64 and hits SafetyLimit.
+    let mut settings_compact = settings_stop;
+    settings_compact.config.generations = 70;
+    settings_compact.config.population_size = 4;
+    settings_compact.config.training_rounds = 32;
+    settings_compact.config.holdout_rounds = 256;
+    settings_compact.target_rtp = Some(Amount(10_000)); // unreachable 1% RTP to exercise safety cap
+    settings_compact.config.target_stop = Some(TargetStopConfig {
+        rtp_tolerance_ppm: Some(100),
+        hit_tolerance_ppm: None,
+        confirm_rounds: Some(32_000),
+    });
+    let search_compact = GeneticSearch::new(&source, &settings_compact).unwrap();
+    let state_compact = search_compact.run_all();
+    assert!(
+        state_compact.generations.len() <= 64,
+        "checkpoint generations must compact to <= 64, got {}",
+        state_compact.generations.len()
+    );
+    assert_eq!(state_compact.generations[0].generation, 0);
+    assert_eq!(state_compact.completed_generation_count(), 70);
+    let report_compact = search_compact.report(&state_compact, None, false);
+    assert_eq!(report_compact.stop_reason, StopReason::SafetyLimit);
+    assert_eq!(report_compact.generations_completed, 70);
+    assert!(report_compact.holdout_verified);
 }

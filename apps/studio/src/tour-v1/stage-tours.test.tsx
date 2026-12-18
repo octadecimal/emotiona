@@ -18,6 +18,7 @@ import {
 } from "./ephemeral-jobs";
 import { generateSteps } from "./generate-tour";
 import { optimizeSteps } from "./optimize-tour";
+import { quickTourEntries } from "./quick-tour";
 import {
   emitTourEvent,
   type TourGenerationSnapshot,
@@ -153,10 +154,15 @@ describe("Optimize stage tour steps", () => {
     expect(priorityStep.isSatisfied?.(ctx, baseline, null)).toBe(true);
   });
 
-  it("advances candidate selection on optimize:candidate event", () => {
+  it("advances candidate selection on optimize:candidate event and exposes interactive playback step", () => {
     const draft = createOrchardDraft();
     const { ctx } = createStepContext(draft, "optimize");
-    const selectStep = optimizeSteps[3]!;
+    const simulationStep = optimizeSteps[3]!;
+    expect(simulationStep.id).toBe("optimize-simulation");
+    expect(simulationStep.allowTargetInteraction).toBe(true);
+
+    const selectStep = optimizeSteps[4]!;
+    expect(selectStep.id).toBe("optimize-select-candidate");
     const received: string[] = [];
     const unsubscribe = selectStep.subscribe?.(ctx, (event) => {
       if (event) received.push(event.type);
@@ -167,6 +173,39 @@ describe("Optimize stage tour steps", () => {
       selectStep.isSatisfied?.(ctx, undefined, { type: "optimize:candidate" }),
     ).toBe(true);
     unsubscribe?.();
+  });
+
+  it("configures hands-free Optimize steps in Quick Tour with a detuned baseline and quick genetic preset", async () => {
+    const draft = createOrchardDraft();
+    const { ctx } = createStepContext(draft, "optimize");
+    const session = fitSession(draft);
+
+    const quickEvolve = quickTourEntries.find(
+      (entry) => entry.step.id === "quick-optimize-evolve",
+    )?.step;
+    const quickChampions = quickTourEntries.find(
+      (entry) => entry.step.id === "quick-optimize-champions",
+    )?.step;
+    const quickApply = quickTourEntries.find(
+      (entry) => entry.step.id === "quick-optimize-apply",
+    )?.step;
+    expect(quickEvolve?.kind).toBe("explain");
+    expect(quickEvolve?.allowTargetInteraction).toBe(true);
+    expect(quickChampions?.kind).toBe("explain");
+    expect(quickApply?.kind).toBe("explain");
+
+    const cardEl = document.createElement("div");
+    cardEl.setAttribute("data-tour", "optimize-card");
+    document.body.append(cardEl);
+
+    try {
+      await quickEvolve?.before?.(ctx, new AbortController().signal);
+      expect(session.strategy.get()).toBe("genetic");
+      expect(session.geneticConfig.get().preset).toBe("quick");
+      expect(draft.revision.get().value.freeSpins?.initialMultiplier).toBe(1);
+    } finally {
+      cardEl.remove();
+    }
   });
 });
 
