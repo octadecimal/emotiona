@@ -88,9 +88,11 @@ pub struct Feature {
     pub entry_probability: Share,
     pub visits_per_round: Share,
     pub retriggers_per_round: Share,
+    pub resets_per_round: Share,
     pub rtp: Share,
     pub entries: Vec<EventRef>,
     pub retriggers: Vec<EventRef>,
+    pub resets: Vec<EventRef>,
 }
 
 impl Default for Feature {
@@ -99,9 +101,11 @@ impl Default for Feature {
             entry_probability: Share::zero(),
             visits_per_round: Share::zero(),
             retriggers_per_round: Share::zero(),
+            resets_per_round: Share::zero(),
             rtp: Share::zero(),
             entries: Vec::new(),
             retriggers: Vec::new(),
+            resets: Vec::new(),
         }
     }
 }
@@ -383,17 +387,25 @@ fn record_round(
                 id,
                 previous: Some(Variable::Counter(previous)),
                 value: Variable::Counter(next),
-            } if id == crate::free_spins::REMAINING
-                && next > previous
-                && (generation.snapshot.free_spins().is_some()
+            } if id == crate::free_spins::REMAINING && next > previous => {
+                if generation.snapshot.free_spins().is_some()
                     || (generation.snapshot.composed().is_some()
-                        && counter_modes.last().copied().flatten() == Some("additive"))) =>
-            {
-                let feature = features
-                    .get_mut(&event.mode_path)
-                    .ok_or(Error::InvalidTrace)?;
-                feature.retriggers_per_round = &feature.retriggers_per_round + weight;
-                example(&mut feature.retriggers, reference);
+                        && counter_modes.last().copied().flatten() == Some("additive"))
+                {
+                    let feature = features
+                        .get_mut(&event.mode_path)
+                        .ok_or(Error::InvalidTrace)?;
+                    feature.retriggers_per_round = &feature.retriggers_per_round + weight;
+                    example(&mut feature.retriggers, reference);
+                } else if generation.snapshot.composed().is_some()
+                    && counter_modes.last().copied().flatten() == Some("reset")
+                {
+                    let feature = features
+                        .get_mut(&event.mode_path)
+                        .ok_or(Error::InvalidTrace)?;
+                    feature.resets_per_round = &feature.resets_per_round + weight;
+                    example(&mut feature.resets, reference);
+                }
             }
             Payload::AwardApplied { id, requested } => {
                 let (rule, line, symbol, positions) = if let Some(win) = candidates.get(id.as_str())
@@ -912,5 +924,12 @@ mod tests {
             "Hold & Spin counter resets must NOT be counted as Free Spins retriggers"
         );
         assert!(hs_feature.retriggers.is_empty());
+        assert!(
+            hs_feature.resets_per_round > share(0, 1),
+            "Hold & Spin counter resets should be tracked separately in resets_per_round"
+        );
+        assert!(!hs_feature.resets.is_empty());
+        assert_eq!(fs_feature.resets_per_round, share(0, 1));
+        assert!(fs_feature.resets.is_empty());
     }
 }

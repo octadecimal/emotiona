@@ -101,6 +101,15 @@ export function enabledModes(draft: LinesDraft): readonly ModeInfo[] {
           : draft.freeSpins.modeId,
     });
   }
+  if (draft.holdSpin) {
+    entries.push({
+      id: draft.holdSpin.modeId,
+      label:
+        draft.holdSpin.modeId === "hold-spin"
+          ? "Hold & Spin"
+          : draft.holdSpin.modeId,
+    });
+  }
   const key = entries.map(({ id, label }) => `${id}:${label}`).join("|");
   const cached = modeListCache.get(key);
   if (cached) return cached;
@@ -110,7 +119,10 @@ export function enabledModes(draft: LinesDraft): readonly ModeInfo[] {
 }
 
 export function enabledFeatureModeIds(draft: LinesDraft): readonly string[] {
-  return draft.freeSpins ? [draft.freeSpins.modeId] : [];
+  const ids: string[] = [];
+  if (draft.freeSpins) ids.push(draft.freeSpins.modeId);
+  if (draft.holdSpin) ids.push(draft.holdSpin.modeId);
+  return ids;
 }
 
 /**
@@ -133,6 +145,7 @@ export function modeLabel(draft: LinesDraft, modeId: string): string {
   if (match) return match.label;
   if (modeId === linesMode.id) return linesMode.label;
   if (modeId === "free-spins") return "Free Spins";
+  if (modeId === "hold-spin") return "Hold & Spin";
   return modeId;
 }
 

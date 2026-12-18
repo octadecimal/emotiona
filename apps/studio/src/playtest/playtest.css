@@ -265,6 +265,11 @@
   box-shadow: inset 0 0 28px rgba(255, 203, 130, 0.08);
 }
 
+.pt-cabinet.mode-hold-spin {
+  border-color: rgba(255, 203, 130, 0.78);
+  box-shadow: inset 0 0 30px rgba(255, 203, 130, 0.11);
+}
+
 /* Feature / Round Status HUD */
 .pt-cabinet-hud {
   display: flex;
@@ -291,7 +296,8 @@
   border-color: rgba(171, 151, 248, 0.45);
 }
 
-.pt-cabinet.mode-cascade .pt-cabinet-hud {
+.pt-cabinet.mode-cascade .pt-cabinet-hud,
+.pt-cabinet.mode-hold-spin .pt-cabinet-hud {
   background: linear-gradient(
     90deg,
     rgba(53, 40, 24, 0.9),
@@ -338,7 +344,8 @@
   color: var(--pt-lavender);
 }
 
-.pt-hud-badge.cascade {
+.pt-hud-badge.cascade,
+.pt-hud-badge.hold-spin {
   background: var(--pt-gold-soft);
   color: var(--pt-gold);
 }
@@ -517,6 +524,21 @@
     inset 0 0 0 1px rgba(171, 151, 248, 0.45);
 }
 
+.pt-cell.is-locked-coin {
+  border-color: var(--pt-gold);
+  background: linear-gradient(180deg, #3a2b14 0%, #20180d 100%);
+  box-shadow:
+    0 0 14px rgba(255, 203, 130, 0.32),
+    inset 0 0 0 1px rgba(255, 203, 130, 0.48);
+}
+
+.pt-cell.is-win.is-locked-coin {
+  border-color: var(--pt-mint);
+  box-shadow:
+    0 0 15px rgba(104, 229, 202, 0.32),
+    inset 0 0 0 1.5px rgba(255, 203, 130, 0.78);
+}
+
 .pt-cell.is-win.is-feature-held {
   border-color: var(--pt-mint);
   box-shadow:
@@ -549,6 +571,12 @@
 .pt-cell-tag.feature-held {
   background: var(--pt-lavender);
   color: #19102e;
+}
+
+.pt-cell-tag.locked-coin {
+  background: var(--pt-gold);
+  color: #211505;
+  font-variant-numeric: tabular-nums;
 }
 
 .pt-cell-tag.new {
@@ -718,6 +746,12 @@
   background: var(--pt-lavender-soft);
   border-color: rgba(171, 151, 248, 0.5);
   color: #d8cbff;
+}
+
+.pt-win-chip.hold-spin {
+  background: var(--pt-gold-soft);
+  border-color: rgba(255, 203, 130, 0.55);
+  color: #ffe2b3;
 }
 
 .pt-win-chip.nearmiss {

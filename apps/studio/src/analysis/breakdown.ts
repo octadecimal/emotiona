@@ -180,9 +180,12 @@ export function readBreakdown(
       entryProbability,
       visitsPerRound,
       retriggersPerRound: ratio(row.retriggersPerRound),
+      resetsPerRound:
+        row.resetsPerRound === undefined ? zero : ratio(row.resetsPerRound),
       rtp: ratio(row.rtp),
       entries: references(row.entries),
       retriggers: references(row.retriggers),
+      resets: row.resets === undefined ? [] : references(row.resets),
     };
   });
   const seen = new Set<number>();

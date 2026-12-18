@@ -132,13 +132,76 @@ type LineGroup = {
   readonly awards: readonly Breakdown["awards"][number][];
 };
 
+function formatRuleLabel(rule: string | null): string | null {
+  if (rule === null) return null;
+  if (rule === "full-grid-bonus") return "Full-grid bonus";
+  if (rule === "carry-lock") return "Carried locked coins";
+  return rule;
+}
+
+function isHoldSpinFeature(
+  feature: Breakdown["features"][number],
+  report: Breakdown,
+  draft?: LinesDraft,
+): boolean {
+  const leaf = feature.path.at(-1);
+  if (
+    feature.resetsPerRound.numerator > 0n ||
+    feature.resets.length > 0 ||
+    leaf === "hold-spin" ||
+    (draft?.holdSpin !== undefined && draft.holdSpin.modeId === leaf)
+  ) {
+    return true;
+  }
+  const pathKey = JSON.stringify(feature.path);
+  return report.awards.some(
+    (award) =>
+      JSON.stringify(award.mode) === pathKey &&
+      (award.rule === "full-grid-bonus" || award.rule === "carry-lock"),
+  );
+}
+
+function summarizeHoldSpinAwards(
+  featurePath: readonly string[],
+  report: Breakdown,
+  draft?: LinesDraft,
+): {
+  readonly fullGridBonusRtp: AllocationFraction;
+  readonly lockedCoinsRtp: AllocationFraction;
+} {
+  const pathKey = JSON.stringify(featurePath);
+  const lockActionIds = new Set<string>(["carry-lock", "lock-coins"]);
+  const hsModeId = draft?.holdSpin?.modeId;
+  if (hsModeId) {
+    const ge = draft?.modeOverrides?.[hsModeId]?.gridEffects;
+    for (const action of ge?.actions ?? []) {
+      if (action.kind === "lock") lockActionIds.add(action.id);
+    }
+  }
+  let fullGridBonusRtp = zeroFraction;
+  let lockedCoinsRtp = zeroFraction;
+  for (const award of report.awards) {
+    if (JSON.stringify(award.mode) !== pathKey) continue;
+    if (award.rule === "full-grid-bonus") {
+      fullGridBonusRtp = sum(fullGridBonusRtp, award.rtp);
+    } else if (
+      award.rule !== null &&
+      award.line === null &&
+      (lockActionIds.has(award.rule) || award.rule.startsWith("lock"))
+    ) {
+      lockedCoinsRtp = sum(lockedCoinsRtp, award.rtp);
+    }
+  }
+  return { fullGridBonusRtp, lockedCoinsRtp };
+}
+
 function groupSymbols(report: Breakdown, draft?: LinesDraft): SymbolGroup[] {
   const map = new Map<
     string,
     { rtp: AllocationFraction; awards: Breakdown["awards"][number][] }
   >();
   for (const award of report.awards) {
-    const key = award.symbol ?? award.rule ?? "Other";
+    const key = award.symbol ?? formatRuleLabel(award.rule) ?? "Other";
     const entry = map.get(key);
     if (entry) {
       entry.rtp = sum(entry.rtp, award.rtp);
@@ -694,7 +757,7 @@ function Symbols({
                         />
                       )}
                       <b>
-                        {[matched?.name ?? symbol, line, rule]
+                        {[matched?.name ?? symbol, line, formatRuleLabel(rule)]
                           .filter(Boolean)
                           .join(" · ")}
                       </b>
@@ -782,11 +845,13 @@ function Symbols({
 
 function Features({
   report,
+  draft,
   selectedFeature,
   onSelectFeature,
   inspect,
 }: {
   report: Breakdown;
+  draft: LinesDraft | undefined;
   selectedFeature: number;
   onSelectFeature: (index: number) => void;
   inspect: Inspect;
@@ -959,81 +1024,121 @@ function Features({
             )}
 
             <div className="analysis-feature-details">
-              {report.features.map(
-                (
-                  {
-                    path,
-                    entryProbability,
-                    visitsPerRound,
-                    retriggersPerRound,
-                    rtp,
-                    entries,
-                    retriggers,
-                  },
-                  index,
-                ) => {
-                  const color = modeColorAt(index + 1);
-                  const pct = Math.max(
-                    0,
-                    Math.min(
-                      100,
-                      ((approximate(rtp) * 100) / maxModeRtp) * 100,
-                    ),
-                  );
-                  return (
-                    <div
-                      key={JSON.stringify(path)}
-                      className="analysis-feature-block"
-                    >
-                      <div className="analysis-breakdown-heading">
-                        <h4>{path.join(" / ")}</h4>
-                        <strong>
+              {report.features.map((feature, index) => {
+                const {
+                  path,
+                  entryProbability,
+                  visitsPerRound,
+                  retriggersPerRound,
+                  resetsPerRound,
+                  rtp,
+                  entries,
+                  retriggers,
+                  resets,
+                } = feature;
+                const color = modeColorAt(index + 1);
+                const pct = Math.max(
+                  0,
+                  Math.min(100, ((approximate(rtp) * 100) / maxModeRtp) * 100),
+                );
+                const isReset = isHoldSpinFeature(feature, report, draft);
+                const holdSpinAwards = isReset
+                  ? summarizeHoldSpinAwards(path, report, draft)
+                  : null;
+                return (
+                  <div
+                    key={JSON.stringify(path)}
+                    className="analysis-feature-block"
+                  >
+                    <div className="analysis-breakdown-heading">
+                      <h4>{path.join(" / ")}</h4>
+                      <strong>
+                        <Exact value={rtp} unit=" pp" />
+                      </strong>
+                    </div>
+                    <div className="analysis-mini" aria-hidden="true">
+                      <i style={{ width: `${pct}%`, background: color }} />
+                    </div>
+                    <dl className="analysis-kpis analysis-kpis-4">
+                      <div>
+                        <dt>Entry probability</dt>
+                        <dd>
+                          <Exact value={entryProbability} />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Visits per paid round</dt>
+                        <dd>
+                          <Exact value={visitsPerRound} unit="" />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>
+                          {isReset
+                            ? "Counter resets per paid round"
+                            : "Retriggers per paid round"}
+                        </dt>
+                        <dd>
+                          <Exact
+                            value={
+                              isReset ? resetsPerRound : retriggersPerRound
+                            }
+                            unit=""
+                          />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Credited inside feature</dt>
+                        <dd>
                           <Exact value={rtp} unit=" pp" />
-                        </strong>
+                        </dd>
                       </div>
-                      <div className="analysis-mini" aria-hidden="true">
-                        <i style={{ width: `${pct}%`, background: color }} />
-                      </div>
-                      <dl className="analysis-kpis analysis-kpis-4">
-                        <div>
-                          <dt>Entry probability</dt>
-                          <dd>
-                            <Exact value={entryProbability} />
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Visits per paid round</dt>
-                          <dd>
-                            <Exact value={visitsPerRound} unit="" />
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Retriggers per paid round</dt>
-                          <dd>
-                            <Exact value={retriggersPerRound} unit="" />
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Credited inside feature</dt>
-                          <dd>
-                            <Exact value={rtp} unit=" pp" />
-                          </dd>
-                        </div>
-                      </dl>
+                    </dl>
+                    {holdSpinAwards &&
+                      (holdSpinAwards.lockedCoinsRtp.numerator > 0n ||
+                        holdSpinAwards.fullGridBonusRtp.numerator > 0n) && (
+                        <dl className="analysis-kpis analysis-kpis-2">
+                          <div>
+                            <dt>Deferred locked coins RTP</dt>
+                            <dd>
+                              <Exact
+                                value={holdSpinAwards.lockedCoinsRtp}
+                                unit=" pp"
+                              />
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Full-grid bonus RTP</dt>
+                            <dd>
+                              <Exact
+                                value={holdSpinAwards.fullGridBonusRtp}
+                                unit=" pp"
+                              />
+                            </dd>
+                          </div>
+                        </dl>
+                      )}
+                    <EventButtons
+                      events={entries}
+                      name="feature entry"
+                      inspect={inspect}
+                    />
+                    {isReset ? (
                       <EventButtons
-                        events={entries}
-                        name="feature entry"
+                        events={resets}
+                        name="respin reset"
                         inspect={inspect}
                       />
+                    ) : (
                       <EventButtons
                         events={retriggers}
                         name="retrigger"
                         inspect={inspect}
                       />
-                    </div>
-                  );
-                },
-              )}
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         ) : (
@@ -1431,19 +1536,36 @@ function EventInspector({
   if (!event) return null;
   const { payload } = event;
   let grid: (string | null)[][] | undefined;
+  let lockedValues = new Map<string, bigint>();
   for (const frame of data.slice(0, index + 1)) {
     switch (frame.payload.kind) {
       case "feature-entered":
       case "feature-exited":
+        grid = undefined;
+        lockedValues = new Map();
+        break;
       case "spin-started":
         grid = undefined;
         break;
       case "grid-revealed":
       case "cells-revealed":
         grid = frame.payload.columns;
+        if (
+          "lockedValues" in frame.payload &&
+          frame.payload.lockedValues !== undefined
+        ) {
+          lockedValues = new Map(
+            frame.payload.lockedValues.map(([pos, amt]) => [String(pos), amt]),
+          );
+        }
         break;
       case "grid-transformed":
         grid = frame.payload.after;
+        if (frame.payload.lockedValues !== undefined) {
+          lockedValues = new Map(
+            frame.payload.lockedValues.map(([pos, amt]) => [String(pos), amt]),
+          );
+        }
         break;
     }
   }
@@ -1473,9 +1595,15 @@ function EventInspector({
           <tbody>
             {Array.from({ length: grid[0]?.length ?? 3 }, (_, row) => (
               <tr key={row}>
-                {grid.map((column, col) => (
-                  <td key={col}>{column[row] ?? "—"}</td>
-                ))}
+                {grid.map((column, col) => {
+                  const locked = lockedValues.get(`${col},${row}`);
+                  return (
+                    <td key={col}>
+                      {column[row] ?? "—"}
+                      {locked !== undefined ? ` (${multiplier(locked)})` : ""}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -1483,6 +1611,11 @@ function EventInspector({
       )}
       {payload.kind === "award-applied" && (
         <p>
+          {"id" in payload && /^feat-\d+-full-grid$/u.test(payload.id)
+            ? "Full-grid bonus · "
+            : "id" in payload && /^feat-\d+-lock-\d+-\d+$/u.test(payload.id)
+              ? "Deferred locked coin · "
+              : ""}
           Requested {multiplier(payload.requested)} · Credited{" "}
           {multiplier(event.delta)}
         </p>
@@ -1496,7 +1629,13 @@ function EventInspector({
       {payload.kind === "grid-transformed" && (
         <p>
           {payload.action} · {payload.operation}
+          {payload.lockedValues &&
+            payload.lockedValues.length > 0 &&
+            ` · ${payload.lockedValues.length} locked coins (${multiplier(
+              payload.lockedValues.reduce((acc, [, amt]) => acc + amt, 0n),
+            )})`}
           {payload.heldCells &&
+            (!payload.lockedValues || payload.lockedValues.length === 0) &&
             payload.heldCells.some((c) => c.scope === "feature") &&
             ` · ${payload.heldCells.filter((c) => c.scope === "feature").length} sticky`}
           {payload.collected > 0n && ` · +${multiplier(payload.collected)}`}
@@ -1781,14 +1920,58 @@ export function BreakdownInspector({
               )}
             </strong>
           </div>
-          {selectedFeature && (
-            <div className="analysis-kv-row">
-              <span>Retriggers per round</span>
-              <strong>
-                <Exact value={selectedFeature.retriggersPerRound} unit="" />
-              </strong>
-            </div>
-          )}
+          {selectedFeature &&
+            (() => {
+              const isReset = isHoldSpinFeature(selectedFeature, report, draft);
+              const holdSpinAwards = isReset
+                ? summarizeHoldSpinAwards(selectedFeature.path, report, draft)
+                : null;
+              return (
+                <>
+                  <div className="analysis-kv-row">
+                    <span>
+                      {isReset
+                        ? "Counter resets per round"
+                        : "Retriggers per round"}
+                    </span>
+                    <strong>
+                      <Exact
+                        value={
+                          isReset
+                            ? selectedFeature.resetsPerRound
+                            : selectedFeature.retriggersPerRound
+                        }
+                        unit=""
+                      />
+                    </strong>
+                  </div>
+                  {holdSpinAwards &&
+                    holdSpinAwards.lockedCoinsRtp.numerator > 0n && (
+                      <div className="analysis-kv-row">
+                        <span>Deferred locked coins</span>
+                        <strong>
+                          <Exact
+                            value={holdSpinAwards.lockedCoinsRtp}
+                            unit=" pp"
+                          />
+                        </strong>
+                      </div>
+                    )}
+                  {holdSpinAwards &&
+                    holdSpinAwards.fullGridBonusRtp.numerator > 0n && (
+                      <div className="analysis-kv-row">
+                        <span>Full-grid bonus</span>
+                        <strong>
+                          <Exact
+                            value={holdSpinAwards.fullGridBonusRtp}
+                            unit=" pp"
+                          />
+                        </strong>
+                      </div>
+                    )}
+                </>
+              );
+            })()}
           <div className="analysis-kv-row">
             <span>Share of RTP</span>
             <strong>{share ? <Exact value={share} unit="%" /> : "—"}</strong>
@@ -2055,6 +2238,7 @@ export function BreakdownView({
       {data && view === "Features" && (
         <Features
           report={data}
+          draft={draft}
           selectedFeature={breakdownSelection.selectedFeature}
           onSelectFeature={(index) => {
             onBreakdownSelectionChange({

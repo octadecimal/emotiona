@@ -5,8 +5,10 @@ import { canGridRemoveTriggerSymbol } from "../round-contract/grid-effects";
 import type { GridEffectsConfigV8 } from "../round-contract/grid-effects";
 import { maxCellWeight } from "../round-contract/independent";
 import { resolveLines } from "../round-contract/resolution";
+import { awardUnits } from "../round-contract/resolution-exact";
 import { activeCells } from "../round-contract/topology";
 import { classicWinRules } from "../round-contract/win-rules";
+import { formatAmount } from "../round-player/frame";
 import { useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
 import {
@@ -25,12 +27,16 @@ import {
 } from "./grid-effects-editor";
 import { StageInspector, useStageInspector } from "./inspector-slot";
 import {
+  defaultHoldSpinGridEffects,
+  holdSpinModeId,
   linesAuthoringJson,
   withoutFreeSpins,
   withoutGridEffects,
+  withoutHoldSpin,
 } from "./lines-draft";
 import type {
   DraftFreeSpinsConfig,
+  DraftHoldSpinConfig,
   LinesDraft,
   LinesSymbol,
 } from "./lines-draft";
@@ -52,7 +58,16 @@ import "./features.css";
 const views = ["Flow", "Rules", "Test"] as const;
 type FeatureView = (typeof views)[number];
 type FeaturePart =
-  "entry" | "feature" | "credit" | "retrigger" | "exit" | "base";
+  | "entry"
+  | "feature"
+  | "credit"
+  | "retrigger"
+  | "exit"
+  | "base"
+  | "hs-entry"
+  | "hs-feature"
+  | "hs-credit"
+  | "hs-exit";
 type NumericField = keyof typeof freeSpinsFields;
 type Edit = (label: string, change: (current: LinesDraft) => unknown) => void;
 
@@ -62,6 +77,15 @@ const retriggerThresholdPresets = [3, 4, 5] as const;
 const retriggerSpinsPresets = [1, 3, 5, 10] as const;
 const multiplierIncrementPresets = [1, 2, 3] as const;
 const initialMultiplierPresets = [1, 2, 3, 5] as const;
+const holdSpinThresholdPresets = [3, 4, 5, 6] as const;
+const holdSpinSpinsPresets = [2, 3, 5] as const;
+const fullGridBonusPresets: readonly (string | undefined)[] = [
+  undefined,
+  "25000000",
+  "50000000",
+  "100000000",
+  "250000000",
+];
 
 const flowConnectorPath =
   "M200 78V157 M200 217V332 M88 187H38Q21 187 21 204V243 M21 274V286H200 M312 187H365Q380 187 380 204V240 M380 272V286H200";
@@ -73,15 +97,32 @@ const partLabels: Record<FeaturePart, string> = {
   retrigger: "Retrigger",
   exit: "Round end",
   base: "Base game",
+  "hs-entry": "Hold & Spin entry",
+  "hs-feature": "Hold & Spin",
+  "hs-credit": "Bonus & multiplier",
+  "hs-exit": "Hold & Spin settlement",
 };
 
-const ruleSequence: readonly Exclude<FeaturePart, "base">[] = [
-  "entry",
-  "feature",
-  "credit",
-  "retrigger",
-  "exit",
-];
+const ruleSequence: readonly (
+  "entry" | "feature" | "credit" | "retrigger" | "exit"
+)[] = ["entry", "feature", "credit", "retrigger", "exit"];
+
+const holdSpinRuleSequence: readonly (
+  "hs-entry" | "hs-feature" | "hs-credit" | "hs-exit"
+)[] = ["hs-entry", "hs-feature", "hs-credit", "hs-exit"];
+
+function orderedSiblingKinds(
+  freeSpins: DraftFreeSpinsConfig,
+  holdSpin: DraftHoldSpinConfig,
+): readonly ("free-spins" | "hold-spin")[] {
+  const fsPriority = freeSpins.priority ?? 0;
+  const hsPriority = holdSpin.priority;
+  if (hsPriority > fsPriority) return ["hold-spin", "free-spins"];
+  if (fsPriority > hsPriority) return ["free-spins", "hold-spin"];
+  return freeSpins.modeId < holdSpin.modeId
+    ? ["free-spins", "hold-spin"]
+    : ["hold-spin", "free-spins"];
+}
 
 const timingOptions: readonly {
   readonly value: TriggerTiming;
@@ -109,11 +150,14 @@ function summarizeGridEffects(config: GridEffectsConfigV8 | undefined): string {
         ? `Respin · up to ${config.limit}`
         : "Actions only";
   const actionCount = config.actions.length;
+  const lockCount = config.actions.filter((a) => a.kind === "lock").length;
   const stickyCount = config.actions.filter(
     (a) => a.kind === "hold" && a.scope === "feature",
   ).length;
   const parts = [repeatText];
-  if (stickyCount > 0) {
+  if (lockCount > 0) {
+    parts.push("Lock coins");
+  } else if (stickyCount > 0) {
     parts.push("Sticky holds");
   } else if (actionCount > 0) {
     parts.push(`${actionCount} ${actionCount === 1 ? "action" : "actions"}`);
@@ -121,8 +165,50 @@ function summarizeGridEffects(config: GridEffectsConfigV8 | undefined): string {
   return parts.join(" · ");
 }
 
+function holdSpinRuleDescription(
+  part: "hs-entry" | "hs-feature" | "hs-credit" | "hs-exit",
+  config: DraftHoldSpinConfig,
+  symbolName: string,
+): string {
+  const plural = pluralizeSymbol(symbolName, config.entryThreshold);
+  const spinWord = config.initialSpins === 1 ? "respin" : "respins";
+  const timing = config.timing ?? "initial";
+  const stepOn = config.stepOn ?? "spin";
+  switch (part) {
+    case "hs-entry": {
+      const when =
+        timing === "settled"
+          ? "On the settled paid grid"
+          : timing === "accumulated"
+            ? "Accumulated across the paid spin"
+            : "After the paid spin";
+      return `${when}, ${config.entryThreshold} or more ${plural} enter Hold & Spin with ${config.initialSpins} resetting ${spinWord}.`;
+    }
+    case "hs-feature":
+      return `${
+        config.carryTriggerHolds
+          ? `Carry triggering ${plural} onto the board as locked coins.`
+          : "Start on a fresh Hold & Spin board."
+      } Every newly locked ${symbolName} resets spins remaining to ${config.initialSpins}.`;
+    case "hs-credit": {
+      const bonusPart = config.fullGridBonus
+        ? `Full-grid bonus +${formatAmount(BigInt(config.fullGridBonus))}.`
+        : "No full-grid bonus.";
+      const multPart =
+        config.multiplierIncrement > 0
+          ? `Multiplier starts at ${config.initialMultiplier}× (+${config.multiplierIncrement}×/${stepOn})${config.multiplyCoins ? ", applied to locked coins" : ""}.`
+          : config.initialMultiplier > 1
+            ? `Fixed ${config.initialMultiplier}× multiplier${config.multiplyCoins ? " on wins and coins" : ""}.`
+            : "1× multiplier.";
+      return `${bonusPart} ${multPart}`;
+    }
+    case "hs-exit":
+      return "Finish when respins reach 0 or every active cell is locked, then credit final spin wins, optional full-grid bonus, and all locked coins in column-row order.";
+  }
+}
+
 function ruleDescription(
-  part: Exclude<FeaturePart, "base">,
+  part: "entry" | "feature" | "credit" | "retrigger" | "exit",
   config: DraftFreeSpinsConfig,
   symbolName: string,
   hasFeatureWeights: boolean,
@@ -299,29 +385,56 @@ function CustomValuesDisclosure({
   );
 }
 
-function ScopedState({ config }: { config: DraftFreeSpinsConfig }) {
-  const stepOn = config.stepOn ?? "spin";
+function ScopedState({
+  config,
+  holdSpin,
+}: {
+  config?: DraftFreeSpinsConfig;
+  holdSpin?: DraftHoldSpinConfig;
+}) {
+  const stepOn = config?.stepOn ?? "spin";
   return (
     <details className="studio-feature-state">
       <summary>Scoped state</summary>
       <dl>
         <dt>Round · credited total (payout units)</dt>
         <dd>Starts at 0 for each paid round.</dd>
-        <dt>Feature · spins-remaining (counter)</dt>
-        <dd>Starts at {config.initialSpins} on entry.</dd>
-        <dt>Feature · next-multiplier (counter)</dt>
-        <dd>
-          Starts at {config.initialMultiplier} on entry
-          {stepOn === "cascade" && config.resetPerSpin
-            ? " and resets to starting multiplier each free spin."
-            : "."}
-        </dd>
-        <dt>Feature · current-multiplier (counter)</dt>
-        <dd>
-          {stepOn === "cascade"
-            ? "Copies next-multiplier at spin start and increments on each cascade repeat."
-            : "Copies next-multiplier on each free spin."}
-        </dd>
+        {config && (
+          <>
+            <dt>Free Spins · spins-remaining (additive counter)</dt>
+            <dd>
+              Starts at {config.initialSpins} on entry and adds +
+              {config.retriggerSpins} on retrigger.
+            </dd>
+            <dt>Free Spins · next-multiplier / current-multiplier</dt>
+            <dd>
+              Starts at {config.initialMultiplier}× on entry
+              {stepOn === "cascade" && config.resetPerSpin
+                ? " and resets to starting multiplier each free spin."
+                : "."}
+            </dd>
+          </>
+        )}
+        {holdSpin && (
+          <>
+            <dt>Hold &amp; Spin · spins-remaining (reset counter)</dt>
+            <dd>
+              Starts at {holdSpin.initialSpins} on entry and resets to{" "}
+              {holdSpin.initialSpins} whenever a new coin locks.
+            </dd>
+            <dt>Hold &amp; Spin · lockedValues (deferred coins)</dt>
+            <dd>
+              Persists across respins
+              {holdSpin.carryTriggerHolds
+                ? " (including carried trigger coins)"
+                : ""}{" "}
+              and credits on feature exit
+              {holdSpin.fullGridBonus
+                ? ` after the ${formatAmount(BigInt(holdSpin.fullGridBonus))} full-grid bonus.`
+                : "."}
+            </dd>
+          </>
+        )}
       </dl>
     </details>
   );
@@ -486,22 +599,464 @@ function FeatureFlow({
   );
 }
 
+function HoldSpinFlow({
+  value,
+  holdSpin,
+  baseSymbol,
+  triggerSymbol,
+  selected,
+  onSelect,
+}: {
+  value: LinesDraft;
+  holdSpin: DraftHoldSpinConfig;
+  baseSymbol: LinesSymbol | undefined;
+  triggerSymbol: LinesSymbol | undefined;
+  selected: FeaturePart;
+  onSelect: (part: FeaturePart) => void;
+}) {
+  const triggerName = triggerSymbol?.name ?? holdSpin.symbolId;
+  const triggerPlural = pluralizeSymbol(triggerName, holdSpin.entryThreshold);
+  const spinWord = holdSpin.initialSpins === 1 ? "respin" : "respins";
+  const hsResolved = resolveModeDraft(value, holdSpin.modeId);
+  const baseSubtitle = value.gridEffects
+    ? summarizeGridEffects(value.gridEffects)
+    : "One paid spin";
+  const featureSubtitle = holdSpin.carryTriggerHolds
+    ? `Carry holds · ${summarizeGridEffects(hsResolved.draft.gridEffects)}`
+    : summarizeGridEffects(hsResolved.draft.gridEffects);
+  const bonusLabel = holdSpin.fullGridBonus
+    ? `Full grid +${formatAmount(BigInt(holdSpin.fullGridBonus))}`
+    : holdSpin.multiplierIncrement > 0
+      ? `${holdSpin.initialMultiplier}× · +${holdSpin.multiplierIncrement}×/${holdSpin.stepOn ?? "spin"}`
+      : holdSpin.initialMultiplier > 1
+        ? `Fixed ${holdSpin.initialMultiplier}×`
+        : "Bonus & mult";
+
+  return (
+    <>
+      <div
+        className="studio-feature-flow"
+        role="group"
+        aria-label="Feature flow"
+        data-tour="features-flow"
+      >
+        <svg
+          viewBox="0 0 400 383"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d={flowConnectorPath}
+            fill="none"
+            stroke="#38536a"
+            strokeWidth="2"
+          />
+          <path
+            d={flowConnectorPath}
+            fill="none"
+            stroke="#f2c078"
+            className="studio-feature-tracepath"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M195 147l5 6 5-6M195 322l5 6 5-6"
+            stroke="#f2c078"
+            strokeWidth="2"
+            fill="none"
+          />
+        </svg>
+        <button
+          type="button"
+          data-node="base"
+          className="studio-feature-node is-base"
+          aria-pressed={selected === "base"}
+          onClick={() => onSelect("base")}
+        >
+          {baseSymbol && (
+            <span className="studio-feature-badge">
+              <SymbolGlyph symbol={baseSymbol} />
+            </span>
+          )}
+          <span>
+            <b>Base game</b>
+            <small>{baseSubtitle}</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          data-node="hs-entry"
+          className="studio-feature-token is-trigger"
+          aria-pressed={selected === "hs-entry"}
+          onClick={() => onSelect("hs-entry")}
+        >
+          <span className="studio-preview-sr-only">
+            Hold &amp; Spin entry:{" "}
+          </span>
+          <span aria-hidden="true">🔒 &nbsp; </span>
+          {holdSpin.entryThreshold}+ {triggerPlural} &nbsp; → &nbsp;{" "}
+          {holdSpin.initialSpins} {spinWord}
+        </button>
+        <button
+          type="button"
+          data-node="hs-feature"
+          className="studio-feature-node is-hold-spin"
+          aria-pressed={selected === "hs-feature"}
+          onClick={() => onSelect("hs-feature")}
+        >
+          {triggerSymbol && (
+            <span className="studio-feature-badge">
+              <SymbolGlyph symbol={triggerSymbol} />
+            </span>
+          )}
+          <span>
+            <b>Hold &amp; Spin</b>
+            <small>{featureSubtitle}</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          data-node="hs-credit"
+          className="studio-feature-token is-boost"
+          aria-pressed={selected === "hs-credit"}
+          onClick={() => onSelect("hs-credit")}
+        >
+          <span className="studio-preview-sr-only">
+            Bonus &amp; multiplier:{" "}
+          </span>
+          {bonusLabel}
+        </button>
+        <button
+          type="button"
+          data-node="hs-reset"
+          className="studio-feature-token is-repeat"
+          aria-pressed={selected === "hs-feature"}
+          onClick={() => onSelect("hs-feature")}
+        >
+          <span aria-hidden="true">↻ &nbsp; </span>Lock resets to{" "}
+          {holdSpin.initialSpins}
+        </button>
+        <span className="studio-feature-exit">0 respins or grid full</span>
+        <button
+          type="button"
+          data-node="hs-exit"
+          className="studio-feature-node is-end"
+          aria-pressed={selected === "hs-exit"}
+          onClick={() => onSelect("hs-exit")}
+        >
+          Settle locked coins
+        </button>
+      </div>
+      <p className="studio-feature-hint">
+        Select a node to configure Hold &amp; Spin. Locked coins persist across
+        respins and settle on exit.
+      </p>
+    </>
+  );
+}
+
+function SiblingFeaturesFlow({
+  value,
+  freeSpins,
+  holdSpin,
+  baseSymbol,
+  fsTriggerSymbol,
+  hsTriggerSymbol,
+  selected,
+  onSelect,
+}: {
+  value: LinesDraft;
+  freeSpins: DraftFreeSpinsConfig;
+  holdSpin: DraftHoldSpinConfig;
+  baseSymbol: LinesSymbol | undefined;
+  fsTriggerSymbol: LinesSymbol | undefined;
+  hsTriggerSymbol: LinesSymbol | undefined;
+  selected: FeaturePart;
+  onSelect: (part: FeaturePart) => void;
+}) {
+  const order = orderedSiblingKinds(freeSpins, holdSpin);
+  const firstLabel = order[0] === "free-spins" ? "Free Spins" : "Hold & Spin";
+  const secondLabel = order[1] === "free-spins" ? "Free Spins" : "Hold & Spin";
+  const baseSubtitle = value.gridEffects
+    ? summarizeGridEffects(value.gridEffects)
+    : "One paid spin";
+  const fsTriggerName = fsTriggerSymbol?.name ?? freeSpins.symbolId;
+  const hsTriggerName = hsTriggerSymbol?.name ?? holdSpin.symbolId;
+  const fsResolved = resolveModeDraft(value, freeSpins.modeId);
+  const hsResolved = resolveModeDraft(value, holdSpin.modeId);
+
+  return (
+    <>
+      <div
+        className="studio-sibling-flow"
+        role="group"
+        aria-label="Feature flow"
+        data-tour="features-flow"
+      >
+        <div className="studio-sibling-anchor">
+          <button
+            type="button"
+            data-node="base"
+            className="studio-feature-node is-base"
+            aria-pressed={selected === "base"}
+            onClick={() => onSelect("base")}
+          >
+            {baseSymbol && (
+              <span className="studio-feature-badge">
+                <SymbolGlyph symbol={baseSymbol} />
+              </span>
+            )}
+            <span>
+              <b>Base game</b>
+              <small>{baseSubtitle}</small>
+            </span>
+          </button>
+        </div>
+
+        <div className="studio-sibling-branches">
+          {order.map((kind, idx) => {
+            const rank = idx + 1;
+            if (kind === "free-spins") {
+              const priority = freeSpins.priority ?? 0;
+              const triggerPlural = pluralizeSymbol(
+                fsTriggerName,
+                freeSpins.entryThreshold,
+              );
+              const spinWord = freeSpins.initialSpins === 1 ? "spin" : "spins";
+              const boost =
+                freeSpins.multiplierIncrement > 0
+                  ? `${freeSpins.initialMultiplier}× · +${freeSpins.multiplierIncrement}×/${freeSpins.stepOn ?? "spin"}`
+                  : freeSpins.initialMultiplier > 1
+                    ? `Fixed ${freeSpins.initialMultiplier}×`
+                    : "Multiplier 1×";
+              return (
+                <div
+                  key="free-spins"
+                  className="studio-sibling-branch is-free"
+                  data-sibling="free-spins"
+                  data-rank={rank}
+                >
+                  <div className="studio-sibling-branch-head">
+                    <span className="studio-sibling-rank">#{rank}</span>
+                    <span>Priority {priority}</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-node="entry"
+                    className="studio-feature-token"
+                    aria-pressed={selected === "entry"}
+                    onClick={() => onSelect("entry")}
+                  >
+                    ★ {freeSpins.entryThreshold}+ {triggerPlural} →{" "}
+                    {freeSpins.initialSpins} {spinWord}
+                  </button>
+                  <button
+                    type="button"
+                    data-node="feature"
+                    className="studio-feature-node is-free"
+                    aria-pressed={selected === "feature"}
+                    onClick={() => onSelect("feature")}
+                  >
+                    {fsTriggerSymbol && (
+                      <span className="studio-feature-badge">
+                        <SymbolGlyph symbol={fsTriggerSymbol} />
+                      </span>
+                    )}
+                    <span>
+                      <b>Free Spins</b>
+                      <small>
+                        {fsResolved.draft.gridEffects
+                          ? summarizeGridEffects(fsResolved.draft.gridEffects)
+                          : "Additive spins"}
+                      </small>
+                    </span>
+                  </button>
+                  <div className="studio-sibling-tokens">
+                    <button
+                      type="button"
+                      data-node="credit"
+                      className="studio-feature-token is-boost"
+                      aria-pressed={selected === "credit"}
+                      onClick={() => onSelect("credit")}
+                    >
+                      {boost}
+                    </button>
+                    <button
+                      type="button"
+                      data-node="retrigger"
+                      className="studio-feature-token is-repeat"
+                      aria-pressed={selected === "retrigger"}
+                      onClick={() => onSelect("retrigger")}
+                    >
+                      ↻ Retrigger +{freeSpins.retriggerSpins}
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            const triggerPlural = pluralizeSymbol(
+              hsTriggerName,
+              holdSpin.entryThreshold,
+            );
+            const spinWord = holdSpin.initialSpins === 1 ? "respin" : "respins";
+            const bonusText = holdSpin.fullGridBonus
+              ? `Full grid +${formatAmount(BigInt(holdSpin.fullGridBonus))}`
+              : holdSpin.multiplierIncrement > 0
+                ? `${holdSpin.initialMultiplier}× · +${holdSpin.multiplierIncrement}×/${holdSpin.stepOn ?? "spin"}`
+                : holdSpin.initialMultiplier > 1
+                  ? `Fixed ${holdSpin.initialMultiplier}×`
+                  : "Bonus & mult";
+            return (
+              <div
+                key="hold-spin"
+                className="studio-sibling-branch is-hold-spin"
+                data-sibling="hold-spin"
+                data-rank={rank}
+              >
+                <div className="studio-sibling-branch-head">
+                  <span className="studio-sibling-rank">#{rank}</span>
+                  <span>Priority {holdSpin.priority}</span>
+                </div>
+                <button
+                  type="button"
+                  data-node="hs-entry"
+                  className="studio-feature-token"
+                  aria-pressed={selected === "hs-entry"}
+                  onClick={() => onSelect("hs-entry")}
+                >
+                  🔒 {holdSpin.entryThreshold}+ {triggerPlural} →{" "}
+                  {holdSpin.initialSpins} {spinWord}
+                </button>
+                <button
+                  type="button"
+                  data-node="hs-feature"
+                  className="studio-feature-node is-hold-spin"
+                  aria-pressed={selected === "hs-feature"}
+                  onClick={() => onSelect("hs-feature")}
+                >
+                  {hsTriggerSymbol && (
+                    <span className="studio-feature-badge">
+                      <SymbolGlyph symbol={hsTriggerSymbol} />
+                    </span>
+                  )}
+                  <span>
+                    <b>Hold &amp; Spin</b>
+                    <small>
+                      {holdSpin.carryTriggerHolds
+                        ? `Carry · ${summarizeGridEffects(hsResolved.draft.gridEffects)}`
+                        : summarizeGridEffects(hsResolved.draft.gridEffects)}
+                    </small>
+                  </span>
+                </button>
+                <div className="studio-sibling-tokens">
+                  <button
+                    type="button"
+                    data-node="hs-credit"
+                    className="studio-feature-token is-boost"
+                    aria-pressed={selected === "hs-credit"}
+                    onClick={() => onSelect("hs-credit")}
+                  >
+                    {bonusText}
+                  </button>
+                  <button
+                    type="button"
+                    data-node="hs-exit"
+                    className="studio-feature-token is-repeat"
+                    aria-pressed={selected === "hs-exit"}
+                    onClick={() => onSelect("hs-exit")}
+                  >
+                    ↻ Lock resets to {holdSpin.initialSpins} · Settle
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="studio-sibling-anchor">
+          <button
+            type="button"
+            data-node="exit"
+            className="studio-feature-node is-end"
+            aria-pressed={selected === "exit" || selected === "hs-exit"}
+            onClick={() => onSelect("exit")}
+          >
+            Round ends
+          </button>
+        </div>
+      </div>
+      <p className="studio-feature-hint">
+        Simultaneous sibling triggers run in priority order: #{1} {firstLabel}{" "}
+        runs first from the frozen base grid, followed by #{2} {secondLabel}.
+      </p>
+    </>
+  );
+}
+
+function HoldSpinRulesList({
+  holdSpin,
+  symbolName,
+  selected,
+  onSelect,
+  heading = "Hold & Spin · execution order",
+}: {
+  holdSpin: DraftHoldSpinConfig;
+  symbolName: string;
+  selected: FeaturePart;
+  onSelect: (part: FeaturePart) => void;
+  heading?: string;
+}) {
+  return (
+    <div className="studio-feature-rules-view studio-feature-rules-group">
+      <p className="studio-feature-rules-intro">{heading}</p>
+      <ol
+        className="studio-feature-rules"
+        aria-label="Ordered Hold & Spin rules"
+      >
+        {holdSpinRuleSequence.map((part, index) => (
+          <li key={part}>
+            <button
+              type="button"
+              className="studio-feature-rulecard"
+              data-rule={part}
+              aria-pressed={selected === part}
+              onClick={() => onSelect(part)}
+            >
+              <span className="studio-feature-idx" aria-hidden="true">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span>
+                <b>{partLabels[part]}</b>
+                <small>
+                  {holdSpinRuleDescription(part, holdSpin, symbolName)}
+                </small>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function FeatureRulesList({
   value,
   config,
   symbolName,
   selected,
   onSelect,
+  heading = "Free Spins · execution order",
 }: {
   value: LinesDraft;
   config: DraftFreeSpinsConfig;
   symbolName: string;
   selected: FeaturePart;
   onSelect: (part: FeaturePart) => void;
+  heading?: string;
 }) {
   return (
-    <div className="studio-feature-rules-view">
-      <p className="studio-feature-rules-intro">Free Spins · execution order</p>
+    <div className="studio-feature-rules-view studio-feature-rules-group">
+      <p className="studio-feature-rules-intro">{heading}</p>
       <ol className="studio-feature-rules" aria-label="Ordered feature rules">
         {ruleSequence.map((part, index) => (
           <li key={part}>
@@ -671,6 +1226,28 @@ function FeaturePartInspector({
               </p>
             )}
           </div>
+          {value.holdSpin && (
+            <div className="studio-feature-field">
+              <label>
+                Trigger priority (higher runs first)
+                <input
+                  type="number"
+                  min={0}
+                  max={65_535}
+                  step={1}
+                  value={config.priority ?? 0}
+                  onChange={(event) => {
+                    const next = Number(event.currentTarget.value);
+                    if (Number.isInteger(next) && next >= 0 && next <= 65_535) {
+                      onPatchConfig("Edit Free Spins priority", {
+                        priority: next,
+                      });
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          )}
           <CustomValuesDisclosure
             config={config}
             symbols={symbols}
@@ -1108,26 +1685,607 @@ function FeatureTestInspector({
   );
 }
 
+function HoldSpinPartInspector({
+  value,
+  holdSpin,
+  symbols,
+  triggerSymbol,
+  selected,
+  lastNonZeroIncrement,
+  onSelectPart,
+  onPatchHoldSpin,
+  onOpenGameView,
+  edit,
+}: {
+  value: LinesDraft;
+  holdSpin: DraftHoldSpinConfig;
+  symbols: readonly LinesSymbol[];
+  triggerSymbol: LinesSymbol | undefined;
+  selected: "hs-entry" | "hs-feature" | "hs-credit" | "hs-exit" | "base";
+  lastNonZeroIncrement: number;
+  onSelectPart: (part: FeaturePart) => void;
+  onPatchHoldSpin: (label: string, patch: Partial<DraftHoldSpinConfig>) => void;
+  onOpenGameView: (next: GameView, modeId?: string) => void;
+  edit: Edit;
+}) {
+  const triggerName = triggerSymbol?.name ?? holdSpin.symbolId;
+  const triggerPlural = pluralizeSymbol(triggerName, 2);
+  const activeCount = value.winRules?.layout
+    ? activeCells(value.winRules.layout).length
+    : 15;
+  const timing: TriggerTiming = holdSpin.timing ?? "initial";
+  const stepOn: StepOn = holdSpin.stepOn ?? "spin";
+  const hsResolved = resolveModeDraft(value, holdSpin.modeId);
+  const hsGridEffects = hsResolved.draft.gridEffects;
+  const baseSettledConflict =
+    value.gridEffects !== undefined &&
+    canGridRemoveTriggerSymbol(
+      value.gridEffects,
+      holdSpin.symbolId,
+      value.winRules?.layout,
+    );
+  const overriddenSections = (
+    [
+      ["reels", "Reels"],
+      ["paytable", "Paytable"],
+      ["lines", "Paylines"],
+      ["winRules", "Win Rules"],
+      ["gridEffects", "Grid Effects"],
+    ] as const
+  )
+    .filter(([key]) => hsResolved.overridden[key])
+    .map(([, label]) => label);
+  const customBonusWager = holdSpin.fullGridBonus
+    ? formatAmount(BigInt(holdSpin.fullGridBonus)).replace(/×$/u, "")
+    : "";
+
+  return (
+    <div className="studio-feature-inspector" data-tour="features-inspector">
+      <h2>{partLabels[selected]}</h2>
+
+      {selected === "hs-entry" && (
+        <>
+          <p>After evaluating the paid grid</p>
+          <div className="studio-feature-field">
+            <label>
+              Trigger &amp; lock symbol
+              <select
+                value={holdSpin.symbolId}
+                onChange={(event) => {
+                  const nextSymbolId = event.currentTarget.value;
+                  if (nextSymbolId === holdSpin.symbolId) return;
+                  edit("Edit Hold & Spin trigger symbol", (current) => {
+                    if (!current.holdSpin) return current;
+                    const oldId = current.holdSpin.symbolId;
+                    const hsGe =
+                      current.modeOverrides?.[current.holdSpin.modeId]
+                        ?.gridEffects;
+                    const updatedGe = hsGe
+                      ? {
+                          ...hsGe,
+                          actions: hsGe.actions.map((action) =>
+                            action.kind === "lock" &&
+                            action.select.kind === "symbol" &&
+                            action.select.id === oldId
+                              ? {
+                                  ...action,
+                                  select: {
+                                    kind: "symbol" as const,
+                                    id: nextSymbolId,
+                                  },
+                                }
+                              : action,
+                          ),
+                        }
+                      : defaultHoldSpinGridEffects(nextSymbolId);
+                    const withGe = setModeGridEffects(
+                      current,
+                      current.holdSpin.modeId,
+                      updatedGe,
+                    );
+                    return {
+                      ...withGe,
+                      holdSpin: {
+                        ...current.holdSpin,
+                        symbolId: nextSymbolId,
+                      },
+                    };
+                  });
+                }}
+              >
+                {symbols.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <OptionPills
+            label={`Minimum ${triggerPlural}`}
+            value={holdSpin.entryThreshold}
+            presets={holdSpinThresholdPresets.filter((n) => n <= activeCount)}
+            onSelect={(entryThreshold) =>
+              onPatchHoldSpin("Edit Hold & Spin entry threshold", {
+                entryThreshold,
+              })
+            }
+          />
+          <OptionPills
+            label="Starting respins"
+            value={holdSpin.initialSpins}
+            presets={holdSpinSpinsPresets}
+            onSelect={(initialSpins) =>
+              onPatchHoldSpin("Edit Hold & Spin starting respins", {
+                initialSpins,
+              })
+            }
+          />
+          <div className="studio-feature-field">
+            <span className="studio-feature-field-label">Trigger timing</span>
+            <div
+              className="studio-feature-options"
+              role="group"
+              aria-label="Hold & Spin trigger timing presets"
+            >
+              {timingOptions.map((option) => {
+                const blockedByCarry =
+                  option.value === "accumulated" && holdSpin.carryTriggerHolds;
+                const blockedBySettled =
+                  option.value === "settled" &&
+                  baseSettledConflict &&
+                  timing !== "settled";
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={
+                      timing === option.value
+                        ? "studio-preview-soft"
+                        : undefined
+                    }
+                    aria-pressed={timing === option.value}
+                    disabled={blockedByCarry || blockedBySettled}
+                    onClick={() =>
+                      onPatchHoldSpin("Edit Hold & Spin trigger timing", {
+                        timing: option.value,
+                      })
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {holdSpin.carryTriggerHolds && (
+              <p className="studio-feature-notice">
+                Accumulated timing requires disabling Carry trigger holds.
+              </p>
+            )}
+            {baseSettledConflict && (
+              <p className="studio-feature-warning" role="status">
+                Settled timing conflicts with a Base collect or remove action on{" "}
+                {triggerName}. Use Initial timing.
+              </p>
+            )}
+          </div>
+          <div className="studio-feature-field">
+            <label>
+              Trigger priority (higher runs first)
+              <input
+                type="number"
+                min={0}
+                max={65_535}
+                step={1}
+                value={holdSpin.priority}
+                onChange={(event) => {
+                  const next = Number(event.currentTarget.value);
+                  if (Number.isInteger(next) && next >= 0 && next <= 65_535) {
+                    onPatchHoldSpin("Edit Hold & Spin priority", {
+                      priority: next,
+                    });
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <details className="studio-feature-custom">
+            <summary>Custom values</summary>
+            <form
+              key={JSON.stringify([
+                holdSpin.entryThreshold,
+                holdSpin.initialSpins,
+              ])}
+              className="studio-feature-custom-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                onPatchHoldSpin("Edit Hold & Spin entry", {
+                  entryThreshold: Number(form.get("entryThreshold")),
+                  initialSpins: Number(form.get("initialSpins")),
+                });
+              }}
+            >
+              <label>
+                Entry threshold
+                <input
+                  required
+                  name="entryThreshold"
+                  type="number"
+                  step={1}
+                  min={1}
+                  max={activeCount}
+                  defaultValue={holdSpin.entryThreshold}
+                />
+              </label>
+              <label>
+                Starting respins
+                <input
+                  required
+                  name="initialSpins"
+                  type="number"
+                  step={1}
+                  min={1}
+                  max={100}
+                  defaultValue={holdSpin.initialSpins}
+                />
+              </label>
+              <button
+                type="submit"
+                className="studio-preview-outline studio-preview-full"
+              >
+                Apply custom values
+              </button>
+            </form>
+          </details>
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            onClick={() => onSelectPart("hs-feature")}
+          >
+            Edit Hold &amp; Spin mode →
+          </button>
+        </>
+      )}
+
+      {selected === "hs-feature" && (
+        <>
+          <p>
+            {overriddenSections.length > 0
+              ? `Overridden: ${overriddenSections.join(", ")}`
+              : "Inherits from Base game"}
+          </p>
+          <div className="studio-feature-links">
+            {(
+              [
+                ["Edit Reels", "Reels"],
+                ["Edit Paytable", "Paytable"],
+                ["Edit Win Rules", "Win Rules"],
+              ] as const
+            ).map(([label, target]) => (
+              <button
+                key={target}
+                type="button"
+                className="studio-preview-outline studio-preview-full"
+                onClick={() => onOpenGameView(target, holdSpin.modeId)}
+              >
+                {label} ↗
+              </button>
+            ))}
+          </div>
+          <label className="studio-feature-switchline">
+            <input
+              type="checkbox"
+              checked={holdSpin.carryTriggerHolds}
+              disabled={timing === "accumulated" && !holdSpin.carryTriggerHolds}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                onPatchHoldSpin("Toggle carry trigger holds", {
+                  carryTriggerHolds: checked,
+                  ...(checked && timing === "accumulated"
+                    ? { timing: "initial" }
+                    : {}),
+                });
+              }}
+            />
+            Carry trigger coins on entry
+          </label>
+          <div className="studio-preview-line">
+            <div className="studio-feature-row">
+              <span>Reset counter</span>
+              <b>{holdSpin.initialSpins} respins</b>
+            </div>
+            <div className="studio-feature-row">
+              <span>Grid Effects</span>
+              <b>{summarizeGridEffects(hsGridEffects)}</b>
+            </div>
+          </div>
+          <div className="studio-preview-line">
+            <FeatureDistribution
+              value={value}
+              modeId={holdSpin.modeId}
+              modeName="Hold & Spin"
+              edit={edit}
+            />
+          </div>
+          <button
+            type="button"
+            className="studio-preview-soft studio-preview-full"
+            onClick={() => onSelectPart("hs-credit")}
+          >
+            Edit bonus &amp; multiplier
+          </button>
+        </>
+      )}
+
+      {selected === "hs-credit" && (
+        <>
+          <div className="studio-feature-field">
+            <span className="studio-feature-field-label">Full-grid bonus</span>
+            <div
+              className="studio-feature-options"
+              role="group"
+              aria-label="Full-grid bonus presets"
+            >
+              {fullGridBonusPresets.map((preset) => {
+                const active = holdSpin.fullGridBonus === preset;
+                return (
+                  <button
+                    key={preset ?? "off"}
+                    type="button"
+                    className={active ? "studio-preview-soft" : undefined}
+                    aria-pressed={active}
+                    onClick={() => {
+                      edit("Edit full-grid bonus", (current) => {
+                        if (!current.holdSpin) return current;
+                        const next = { ...current.holdSpin };
+                        if (preset === undefined) {
+                          delete (next as { fullGridBonus?: string })
+                            .fullGridBonus;
+                        } else {
+                          next.fullGridBonus = preset;
+                        }
+                        return { ...current, holdSpin: next };
+                      });
+                    }}
+                  >
+                    {preset === undefined
+                      ? "Off"
+                      : formatAmount(BigInt(preset))}
+                  </button>
+                );
+              })}
+            </div>
+            <form
+              key={customBonusWager}
+              className="studio-feature-custom-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const field = form.get("bonusWager");
+                const raw = typeof field === "string" ? field.trim() : "";
+                edit("Edit full-grid bonus", (current) => {
+                  if (!current.holdSpin) return current;
+                  const next = { ...current.holdSpin };
+                  if (!raw || raw === "0") {
+                    delete (next as { fullGridBonus?: string }).fullGridBonus;
+                  } else {
+                    next.fullGridBonus = awardUnits([raw], "exact");
+                  }
+                  return { ...current, holdSpin: next };
+                });
+              }}
+            >
+              <label>
+                Custom full-grid bonus (× wager, blank for off)
+                <input
+                  name="bonusWager"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="e.g. 100"
+                  defaultValue={customBonusWager}
+                />
+              </label>
+              <button
+                type="submit"
+                className="studio-preview-outline studio-preview-full"
+              >
+                Apply full-grid bonus
+              </button>
+            </form>
+          </div>
+
+          <div className="studio-feature-field">
+            <span className="studio-feature-field-label">
+              Step multiplier on
+            </span>
+            <div
+              className="studio-feature-options"
+              role="group"
+              aria-label="Hold & Spin step multiplier on"
+            >
+              {stepOnOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={
+                    stepOn === option.value ? "studio-preview-soft" : undefined
+                  }
+                  aria-pressed={stepOn === option.value}
+                  onClick={() =>
+                    onPatchHoldSpin("Edit Hold & Spin multiplier trigger", {
+                      stepOn: option.value,
+                      ...(option.value === "spin" && { resetPerSpin: false }),
+                    })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="studio-feature-switchline">
+            <input
+              type="checkbox"
+              checked={holdSpin.multiplierIncrement > 0}
+              onChange={(event) =>
+                onPatchHoldSpin("Toggle Hold & Spin multiplier progression", {
+                  multiplierIncrement: event.currentTarget.checked
+                    ? Math.max(1, lastNonZeroIncrement)
+                    : 0,
+                })
+              }
+            />
+            {stepOn === "cascade"
+              ? "Increase after each cascade"
+              : "Increase after each respin"}
+          </label>
+          {stepOn === "cascade" && (
+            <label className="studio-feature-switchline">
+              <input
+                type="checkbox"
+                checked={Boolean(holdSpin.resetPerSpin)}
+                onChange={(event) =>
+                  onPatchHoldSpin("Toggle Hold & Spin multiplier reset", {
+                    resetPerSpin: event.currentTarget.checked,
+                  })
+                }
+              />
+              Reset multiplier each respin
+            </label>
+          )}
+          <label className="studio-feature-switchline">
+            <input
+              type="checkbox"
+              checked={Boolean(holdSpin.multiplyCoins)}
+              onChange={(event) =>
+                onPatchHoldSpin("Toggle Hold & Spin coin multiplier", {
+                  multiplyCoins: event.currentTarget.checked,
+                })
+              }
+            />
+            Multiply locked coins &amp; full-grid bonus
+          </label>
+          <OptionPills
+            label="Starting multiplier"
+            value={holdSpin.initialMultiplier}
+            presets={initialMultiplierPresets}
+            suffix="×"
+            onSelect={(initialMultiplier) =>
+              onPatchHoldSpin("Edit Hold & Spin starting multiplier", {
+                initialMultiplier,
+              })
+            }
+          />
+          {holdSpin.multiplierIncrement > 0 && (
+            <OptionPills
+              label="Increase by"
+              value={holdSpin.multiplierIncrement}
+              presets={multiplierIncrementPresets}
+              suffix="×"
+              onSelect={(multiplierIncrement) =>
+                onPatchHoldSpin("Edit Hold & Spin multiplier increment", {
+                  multiplierIncrement,
+                })
+              }
+            />
+          )}
+        </>
+      )}
+
+      {selected === "hs-exit" && (
+        <>
+          <p>
+            Ends when respins reach 0 or every active cell holds a locked coin.
+          </p>
+          <code>spinsRemaining == 0 || allActiveCellsLocked</code>
+          <div className="studio-preview-line">
+            <div className="studio-feature-row">
+              <span>1. Final spin wins</span>
+              <b>× current-multiplier</b>
+            </div>
+            <div className="studio-feature-row">
+              <span>2. Full-grid bonus</span>
+              <b>
+                {holdSpin.fullGridBonus
+                  ? formatAmount(BigInt(holdSpin.fullGridBonus))
+                  : "Off"}
+              </b>
+            </div>
+            <div className="studio-feature-row">
+              <span>3. Deferred coins</span>
+              <b>(col, row) order{holdSpin.multiplyCoins ? " × mult" : ""}</b>
+            </div>
+            <p>
+              Locked coin values stay deferred until exit settlement and clear
+              on ExitFeature.
+            </p>
+          </div>
+        </>
+      )}
+
+      {selected === "base" && (
+        <>
+          <p>
+            One paid spin starts the round. Evaluate all active win rules before
+            checking feature triggers.
+          </p>
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            onClick={() => onOpenGameView("Win Rules", linesMode.id)}
+          >
+            View Win Rules
+          </button>
+          <button
+            type="button"
+            className="studio-preview-soft studio-preview-full"
+            onClick={() => onSelectPart("hs-entry")}
+          >
+            Edit Hold &amp; Spin entry
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function PerModeGridEffectsCard({
   value,
-  config,
+  freeSpins,
+  holdSpin,
   symbols,
   edit,
 }: {
   value: LinesDraft;
-  config: DraftFreeSpinsConfig;
+  freeSpins: DraftFreeSpinsConfig | undefined;
+  holdSpin: DraftHoldSpinConfig | undefined;
   symbols: readonly LinesSymbol[];
   edit: Edit;
 }) {
-  const [targetMode, setTargetMode] = useState<"base" | "free-spins">("base");
-  const modeId = config.modeId;
-  const fsOverride = value.modeOverrides?.[modeId]?.gridEffects;
+  const [requestedMode, setRequestedMode] = useState<
+    "base" | "free-spins" | "hold-spin"
+  >(holdSpin && !freeSpins ? "hold-spin" : "base");
+  const targetMode: "base" | "free-spins" | "hold-spin" =
+    requestedMode === "free-spins" && !freeSpins
+      ? "base"
+      : requestedMode === "hold-spin" && !holdSpin
+        ? "base"
+        : requestedMode;
+  const fsModeId = freeSpins?.modeId ?? "free-spins";
+  const fsOverride = freeSpins
+    ? value.modeOverrides?.[fsModeId]?.gridEffects
+    : undefined;
   const fsState: "inherit" | "disabled" | "override" =
     fsOverride === undefined
       ? "inherit"
       : fsOverride === null
         ? "disabled"
         : "override";
+  const hsModeId = holdSpin?.modeId ?? holdSpinModeId;
+  const hsOverride = holdSpin
+    ? value.modeOverrides?.[hsModeId]?.gridEffects
+    : undefined;
 
   return (
     <section
@@ -1147,20 +2305,34 @@ function PerModeGridEffectsCard({
               targetMode === "base" ? "studio-preview-soft" : undefined
             }
             aria-pressed={targetMode === "base"}
-            onClick={() => setTargetMode("base")}
+            onClick={() => setRequestedMode("base")}
           >
             Base game
           </button>
-          <button
-            type="button"
-            className={
-              targetMode === "free-spins" ? "studio-preview-soft" : undefined
-            }
-            aria-pressed={targetMode === "free-spins"}
-            onClick={() => setTargetMode("free-spins")}
-          >
-            Free Spins
-          </button>
+          {freeSpins && (
+            <button
+              type="button"
+              className={
+                targetMode === "free-spins" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={targetMode === "free-spins"}
+              onClick={() => setRequestedMode("free-spins")}
+            >
+              Free Spins
+            </button>
+          )}
+          {holdSpin && (
+            <button
+              type="button"
+              className={
+                targetMode === "hold-spin" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={targetMode === "hold-spin"}
+              onClick={() => setRequestedMode("hold-spin")}
+            >
+              Hold &amp; Spin
+            </button>
+          )}
         </div>
       </div>
 
@@ -1193,7 +2365,7 @@ function PerModeGridEffectsCard({
           <div className="studio-grid-mode-empty">
             <p className="studio-feature-notice">
               Off on Base game. Add cascades, respins, mystery reveals, or coin
-              collection alongside Free Spins.
+              collection alongside your features.
             </p>
             <div className="studio-preview-actions">
               <button
@@ -1209,7 +2381,7 @@ function PerModeGridEffectsCard({
             </div>
           </div>
         )
-      ) : (
+      ) : targetMode === "free-spins" && freeSpins ? (
         <div className="studio-grid-mode-body">
           <div
             className="studio-feature-options studio-grid-mode-policy"
@@ -1224,7 +2396,7 @@ function PerModeGridEffectsCard({
               aria-pressed={fsState === "inherit"}
               onClick={() =>
                 edit("Inherit Free Spins Grid Effects", (current) =>
-                  setModeGridEffects(current, modeId, undefined),
+                  setModeGridEffects(current, fsModeId, undefined),
                 )
               }
             >
@@ -1238,7 +2410,7 @@ function PerModeGridEffectsCard({
               aria-pressed={fsState === "disabled"}
               onClick={() =>
                 edit("Disable Free Spins Grid Effects", (current) =>
-                  setModeGridEffects(current, modeId, null),
+                  setModeGridEffects(current, fsModeId, null),
                 )
               }
             >
@@ -1255,7 +2427,7 @@ function PerModeGridEffectsCard({
                 edit("Override Free Spins Grid Effects", (current) =>
                   setModeGridEffects(
                     current,
-                    modeId,
+                    fsModeId,
                     current.gridEffects
                       ? structuredClone(current.gridEffects)
                       : defaultFeatureGridEffects(current),
@@ -1285,13 +2457,61 @@ function PerModeGridEffectsCard({
               allowFeatureScope
               onSave={(label, next) =>
                 edit(`Free Spins: ${label}`, (current) =>
-                  setModeGridEffects(current, modeId, next),
+                  setModeGridEffects(current, fsModeId, next),
                 )
               }
             />
           )}
         </div>
-      )}
+      ) : holdSpin ? (
+        <div className="studio-grid-mode-body">
+          <p className="studio-feature-notice">
+            Hold &amp; Spin requires an explicit Grid Effects configuration with
+            exactly one Lock weighted coins action targeting its trigger symbol.
+          </p>
+          {hsOverride ? (
+            <GridEffectsConfigForm
+              config={hsOverride}
+              symbols={symbols}
+              allowFeatureScope
+              allowLock
+              requiredLockSymbolId={holdSpin.symbolId}
+              onRestoreDefaultLock={() =>
+                edit("Restore Hold & Spin Lock action", (current) =>
+                  setModeGridEffects(
+                    current,
+                    hsModeId,
+                    defaultHoldSpinGridEffects(holdSpin.symbolId),
+                  ),
+                )
+              }
+              onSave={(label, next) =>
+                edit(`Hold & Spin: ${label}`, (current) =>
+                  setModeGridEffects(current, hsModeId, next),
+                )
+              }
+            />
+          ) : (
+            <div className="studio-preview-actions">
+              <button
+                type="button"
+                className="studio-preview-soft"
+                onClick={() =>
+                  edit("Restore Hold & Spin Lock action", (current) =>
+                    setModeGridEffects(
+                      current,
+                      hsModeId,
+                      defaultHoldSpinGridEffects(holdSpin.symbolId),
+                    ),
+                  )
+                }
+              >
+                Restore default Lock action
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -1306,11 +2526,27 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
   const lastNonZeroIncrementRef = useRef(1);
+  const lastHsIncrementRef = useRef(1);
 
   const config = value.freeSpins;
+  const holdSpin = value.holdSpin;
   if (config && config.multiplierIncrement > 0) {
     lastNonZeroIncrementRef.current = config.multiplierIncrement;
   }
+  if (holdSpin && holdSpin.multiplierIncrement > 0) {
+    lastHsIncrementRef.current = holdSpin.multiplierIncrement;
+  }
+
+  const effectiveSelected: FeaturePart =
+    !config && holdSpin
+      ? selected.startsWith("hs-") || selected === "base"
+        ? selected
+        : "hs-entry"
+      : config && !holdSpin
+        ? selected.startsWith("hs-")
+          ? "entry"
+          : selected
+        : selected;
 
   const symbols = value.symbols.filter(({ enabled }) => enabled);
   const triggerSymbol = config
@@ -1318,10 +2554,23 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       value.symbols.find(({ id }) => id === config.symbolId) ??
       symbols[0])
     : undefined;
+  const hsTriggerSymbol = holdSpin
+    ? (symbols.find(({ id }) => id === holdSpin.symbolId) ??
+      value.symbols.find(({ id }) => id === holdSpin.symbolId) ??
+      symbols[0])
+    : undefined;
   const baseSymbol =
-    symbols.find(({ id }) => id === "diamond" && id !== triggerSymbol?.id) ??
-    symbols.find(({ id }) => id !== triggerSymbol?.id) ??
-    triggerSymbol;
+    symbols.find(
+      ({ id }) =>
+        id === "diamond" &&
+        id !== triggerSymbol?.id &&
+        id !== hsTriggerSymbol?.id,
+    ) ??
+    symbols.find(
+      ({ id }) => id !== triggerSymbol?.id && id !== hsTriggerSymbol?.id,
+    ) ??
+    triggerSymbol ??
+    hsTriggerSymbol;
 
   const sampleFrames = useMemo(
     () => (config ? buildSampleFeatureFrames(value, config, paidTriggers) : []),
@@ -1369,6 +2618,14 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     }));
   }
 
+  function patchHoldSpin(label: string, patch: Partial<DraftHoldSpinConfig>) {
+    if (!holdSpin) return;
+    edit(label, (current) => ({
+      ...current,
+      holdSpin: { ...holdSpin, ...patch },
+    }));
+  }
+
   function enableFreeSpins() {
     const symbol = symbols.find(({ id }) => id === "star") ?? symbols[0];
     if (!symbol) return;
@@ -1388,6 +2645,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       }),
       freeSpins: {
         modeId: "free-spins",
+        ...(current.holdSpin !== undefined && { priority: 100 }),
         symbolId: symbol.id,
         entryThreshold: threshold,
         retriggerThreshold: threshold,
@@ -1397,6 +2655,54 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         multiplierIncrement: 1,
       },
     }));
+  }
+
+  function enableHoldSpin() {
+    const preferred =
+      symbols.find(
+        ({ id }) => id === "bell" && id !== value.freeSpins?.symbolId,
+      ) ??
+      symbols.find(({ id }) => id !== value.freeSpins?.symbolId) ??
+      symbols[0];
+    if (!preferred) return;
+    const maxCells = value.winRules?.layout
+      ? activeCells(value.winRules.layout).length
+      : 15;
+    const threshold = Math.min(3, Math.max(1, maxCells));
+    setView("Flow");
+    setSelected("hs-entry");
+    setStep(0);
+    edit("Enable Hold & Spin", (current) => {
+      const existingHsGe = current.modeOverrides?.[holdSpinModeId]?.gridEffects;
+      const withGe = existingHsGe
+        ? current
+        : setModeGridEffects(
+            current,
+            holdSpinModeId,
+            defaultHoldSpinGridEffects(preferred.id),
+          );
+      return {
+        ...withGe,
+        ...(!withGe.winRules && {
+          winRules: classicWinRules,
+          autoHoldSpinWinRules: true,
+        }),
+        ...(withGe.freeSpins &&
+          withGe.freeSpins.priority === undefined && {
+            freeSpins: { ...withGe.freeSpins, priority: 100 },
+          }),
+        holdSpin: {
+          modeId: holdSpinModeId,
+          priority: 50,
+          symbolId: preferred.id,
+          entryThreshold: threshold,
+          initialSpins: 3,
+          carryTriggerHolds: true,
+          initialMultiplier: 1,
+          multiplierIncrement: 0,
+        },
+      };
+    });
   }
 
   function selectPart(part: FeaturePart) {
@@ -1423,7 +2729,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     gameView(draft).set(next);
   }
 
-  if (!config && value.gridEffects) {
+  if (!config && !holdSpin && value.gridEffects) {
     return (
       <div className="studio-features-stack">
         <section
@@ -1436,6 +2742,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             edit={edit}
             revisionId={id}
             onEnableFreeSpins={enableFreeSpins}
+            onEnableHoldSpin={enableHoldSpin}
           />
           {error && <p role="alert">{error}</p>}
         </section>
@@ -1446,7 +2753,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     );
   }
 
-  if (!config) {
+  if (!config && !holdSpin) {
     const symbol = symbols.find(({ id }) => id === "star") ?? symbols[0];
     return (
       <div className="studio-features-stack">
@@ -1454,9 +2761,9 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
           <div className="studio-feature-inspector">
             <h2>Features</h2>
             <p>
-              Enable Free Spins, Grid Effects, or both together to compose
-              triggers, cascades, sticky holds, and interactive round replays
-              here.
+              Enable Free Spins, Hold &amp; Spin, Grid Effects, or compose them
+              together with explicit trigger priorities and interactive round
+              replays here.
             </p>
           </div>
         </StageInspector>
@@ -1468,8 +2775,8 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             <h2>Features</h2>
           </div>
           <p className="studio-preview-muted">
-            Add Free Spins, Grid Effects, or compose them together with any Win
-            Rules layout.
+            Add Free Spins, Hold &amp; Spin, or Grid Effects — or compose all
+            three together with any Win Rules layout.
           </p>
           <div className="studio-preview-actions">
             <button
@@ -1479,6 +2786,14 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
               onClick={enableFreeSpins}
             >
               Enable Free Spins
+            </button>
+            <button
+              type="button"
+              className="studio-preview-soft"
+              disabled={!symbol}
+              onClick={enableHoldSpin}
+            >
+              Enable Hold &amp; Spin
             </button>
             <button
               type="button"
@@ -1498,10 +2813,20 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     );
   }
 
+  const cardHeading =
+    config && holdSpin
+      ? "Features · Free Spins & Hold & Spin"
+      : config
+        ? "Free Spins"
+        : "Hold & Spin";
+
+  const showHoldSpinInspector =
+    holdSpin !== undefined && (!config || effectiveSelected.startsWith("hs-"));
+
   return (
     <div className="studio-features-stack">
       <StageInspector title="Inspector">
-        {view === "Test" ? (
+        {view === "Test" && config ? (
           <FeatureTestInspector
             value={value}
             config={config}
@@ -1522,13 +2847,83 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
               switchView("Flow");
             }}
           />
-        ) : (
+        ) : view === "Test" && holdSpin ? (
+          <div
+            className="studio-feature-inspector"
+            data-tour="features-inspector"
+          >
+            <h2>Hold &amp; Spin test</h2>
+            <p>
+              Run seeded rounds or forced scenarios to verify carry-lock,
+              resetting respin counters, full-grid bonuses, and deferred locked
+              coin settlement.
+            </p>
+            <div className="studio-preview-line">
+              <div className="studio-feature-row">
+                <span>Trigger</span>
+                <b>
+                  {holdSpin.entryThreshold}+{" "}
+                  {pluralizeSymbol(
+                    hsTriggerSymbol?.name ?? holdSpin.symbolId,
+                    holdSpin.entryThreshold,
+                  )}
+                </b>
+              </div>
+              <div className="studio-feature-row">
+                <span>Reset counter</span>
+                <b>{holdSpin.initialSpins} respins</b>
+              </div>
+              <div className="studio-feature-row">
+                <span>Full-grid bonus</span>
+                <b>
+                  {holdSpin.fullGridBonus
+                    ? formatAmount(BigInt(holdSpin.fullGridBonus))
+                    : "Off"}
+                </b>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="studio-preview-soft studio-preview-full"
+              onClick={() => {
+                setSelected("hs-entry");
+                switchView("Flow");
+              }}
+            >
+              Edit Hold &amp; Spin
+            </button>
+          </div>
+        ) : showHoldSpinInspector ? (
+          <HoldSpinPartInspector
+            value={value}
+            holdSpin={holdSpin}
+            symbols={symbols}
+            triggerSymbol={hsTriggerSymbol}
+            selected={
+              effectiveSelected === "hs-entry" ||
+              effectiveSelected === "hs-feature" ||
+              effectiveSelected === "hs-credit" ||
+              effectiveSelected === "hs-exit" ||
+              effectiveSelected === "base"
+                ? effectiveSelected
+                : "hs-entry"
+            }
+            lastNonZeroIncrement={lastHsIncrementRef.current}
+            onSelectPart={(part) => {
+              setError("");
+              setSelected(part);
+            }}
+            onPatchHoldSpin={patchHoldSpin}
+            onOpenGameView={openGameSubView}
+            edit={edit}
+          />
+        ) : config ? (
           <FeaturePartInspector
             value={value}
             config={config}
             symbols={symbols}
             triggerSymbol={triggerSymbol}
-            selected={selected}
+            selected={effectiveSelected}
             lastNonZeroIncrement={lastNonZeroIncrementRef.current}
             onSelectPart={(part) => {
               setError("");
@@ -1538,7 +2933,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             onOpenGameView={openGameSubView}
             edit={edit}
           />
-        )}
+        ) : null}
       </StageInspector>
 
       <section
@@ -1546,7 +2941,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         data-tour="features-workspace"
       >
         <div className="studio-feature-head">
-          <h2>Free Spins</h2>
+          <h2>{cardHeading}</h2>
           <div
             className="studio-feature-switch"
             role="group"
@@ -1576,25 +2971,81 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         </div>
 
         {view === "Flow" ? (
-          <FeatureFlow
-            value={value}
-            config={config}
-            baseSymbol={baseSymbol}
-            triggerSymbol={triggerSymbol}
-            selected={selected}
-            onSelect={selectPart}
-          />
+          config && holdSpin ? (
+            <SiblingFeaturesFlow
+              value={value}
+              freeSpins={config}
+              holdSpin={holdSpin}
+              baseSymbol={baseSymbol}
+              fsTriggerSymbol={triggerSymbol}
+              hsTriggerSymbol={hsTriggerSymbol}
+              selected={effectiveSelected}
+              onSelect={selectPart}
+            />
+          ) : config ? (
+            <FeatureFlow
+              value={value}
+              config={config}
+              baseSymbol={baseSymbol}
+              triggerSymbol={triggerSymbol}
+              selected={effectiveSelected}
+              onSelect={selectPart}
+            />
+          ) : holdSpin ? (
+            <HoldSpinFlow
+              value={value}
+              holdSpin={holdSpin}
+              baseSymbol={baseSymbol}
+              triggerSymbol={hsTriggerSymbol}
+              selected={effectiveSelected}
+              onSelect={selectPart}
+            />
+          ) : null
         ) : view === "Rules" ? (
-          <FeatureRulesList
-            value={value}
-            config={config}
-            symbolName={triggerSymbol?.name ?? config.symbolId}
-            selected={selected}
-            onSelect={selectPart}
-          />
+          config && holdSpin ? (
+            <>
+              {orderedSiblingKinds(config, holdSpin).map((kind, idx) =>
+                kind === "free-spins" ? (
+                  <FeatureRulesList
+                    key="free-spins"
+                    value={value}
+                    config={config}
+                    symbolName={triggerSymbol?.name ?? config.symbolId}
+                    selected={effectiveSelected}
+                    onSelect={selectPart}
+                    heading={`#${idx + 1} Free Spins · Priority ${config.priority ?? 0}`}
+                  />
+                ) : (
+                  <HoldSpinRulesList
+                    key="hold-spin"
+                    holdSpin={holdSpin}
+                    symbolName={hsTriggerSymbol?.name ?? holdSpin.symbolId}
+                    selected={effectiveSelected}
+                    onSelect={selectPart}
+                    heading={`#${idx + 1} Hold & Spin · Priority ${holdSpin.priority}`}
+                  />
+                ),
+              )}
+            </>
+          ) : config ? (
+            <FeatureRulesList
+              value={value}
+              config={config}
+              symbolName={triggerSymbol?.name ?? config.symbolId}
+              selected={effectiveSelected}
+              onSelect={selectPart}
+            />
+          ) : holdSpin ? (
+            <HoldSpinRulesList
+              holdSpin={holdSpin}
+              symbolName={hsTriggerSymbol?.name ?? holdSpin.symbolId}
+              selected={effectiveSelected}
+              onSelect={selectPart}
+            />
+          ) : null
         ) : (
           <div data-tour="features-test-panel">
-            {triggerSymbol && (
+            {config && triggerSymbol && (
               <FeatureSampleReplay
                 config={config}
                 triggerSymbol={triggerSymbol}
@@ -1637,7 +3088,8 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       {view !== "Test" && (
         <PerModeGridEffectsCard
           value={value}
-          config={config}
+          freeSpins={config}
+          holdSpin={holdSpin}
           symbols={symbols}
           edit={edit}
         />
@@ -1646,15 +3098,53 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       <div className="studio-feature-meta">
         <div className="studio-feature-meta-row">
           <MathIdentity key={`math-${id}`} value={value} />
-          <button
-            type="button"
-            className="studio-preview-outline studio-feature-disable"
-            onClick={() => edit("Disable Free Spins", withoutFreeSpins)}
-          >
-            Disable Free Spins
-          </button>
+          <div className="studio-preview-actions">
+            {!config && (
+              <button
+                type="button"
+                className="studio-preview-soft"
+                disabled={symbols.length === 0}
+                onClick={enableFreeSpins}
+              >
+                Enable Free Spins
+              </button>
+            )}
+            {!holdSpin && (
+              <button
+                type="button"
+                className="studio-preview-soft"
+                disabled={symbols.length === 0}
+                onClick={enableHoldSpin}
+              >
+                Enable Hold &amp; Spin
+              </button>
+            )}
+            {config && (
+              <button
+                type="button"
+                className="studio-preview-outline studio-feature-disable"
+                onClick={() => edit("Disable Free Spins", withoutFreeSpins)}
+              >
+                Disable Free Spins
+              </button>
+            )}
+            {holdSpin && (
+              <button
+                type="button"
+                className="studio-preview-outline studio-feature-disable"
+                onClick={() => edit("Disable Hold & Spin", withoutHoldSpin)}
+              >
+                Disable Hold &amp; Spin
+              </button>
+            )}
+          </div>
         </div>
-        {view !== "Test" && <ScopedState config={config} />}
+        {view !== "Test" && (
+          <ScopedState
+            {...(config !== undefined && { config })}
+            {...(holdSpin !== undefined && { holdSpin })}
+          />
+        )}
       </div>
     </div>
   );
@@ -1685,12 +3175,16 @@ function MathIdentity({ value }: { value: LinesDraft }) {
 
 function FeatureDistribution({
   value,
+  modeId: requestedModeId,
+  modeName = "Free Spins",
   edit,
 }: {
   value: LinesDraft;
+  modeId?: string;
+  modeName?: string;
   edit: (label: string, change: (current: LinesDraft) => unknown) => void;
 }) {
-  const modeId = value.freeSpins?.modeId ?? "free-spins";
+  const modeId = requestedModeId ?? value.freeSpins?.modeId ?? "free-spins";
   const reelsOverride = value.modeOverrides?.[modeId]?.reels;
   const weights = featureIndependentWeights(value, modeId);
   const weighted =
@@ -1716,7 +3210,7 @@ function FeatureDistribution({
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            edit("Edit Free Spins weights", (current) =>
+            edit(`Edit ${modeName} weights`, (current) =>
               withFeatureIndependentWeights(
                 current,
                 rows.map(([id]) => [id, Number(form.get(id))] as const),
@@ -1759,7 +3253,7 @@ function FeatureDistribution({
           type="button"
           className="studio-preview-outline studio-preview-full"
           onClick={() =>
-            edit("Restore Free Spins inheritance", (current) =>
+            edit(`Restore ${modeName} inheritance`, (current) =>
               revertSection(current, modeId, "reels"),
             )
           }
@@ -1771,7 +3265,7 @@ function FeatureDistribution({
           type="button"
           className="studio-preview-outline studio-preview-full"
           onClick={() =>
-            edit("Override Free Spins source", (current) =>
+            edit(`Override ${modeName} source`, (current) =>
               withFeatureIndependentWeights(
                 current,
                 cellWeightRows(current),
